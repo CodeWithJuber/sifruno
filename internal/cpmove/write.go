@@ -159,10 +159,16 @@ func (t *tarWriter) write(ctx context.Context, e Export, php string) error {
 	return t.home(ctx, e)
 }
 
-// home writes the account's home under homedir/, in name order.
+// home writes the account's home under homedir/, in name order. An entry
+// that is gone by the time it is read (a live site's cache file, removed
+// after its folder was listed) is left out, as it would be from a copy made
+// a moment later.
 func (t *tarWriter) home(ctx context.Context, e Export) error {
 	return fs.WalkDir(e.Home, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
+			if name != "." && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			return err
 		}
 		if ctx.Err() != nil {
@@ -178,6 +184,9 @@ func (t *tarWriter) home(ctx context.Context, e Export) error {
 			return nil
 		}
 		info, err := fs.Lstat(e.Home, name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -194,6 +203,9 @@ func (t *tarWriter) home(ctx context.Context, e Export) error {
 			return t.tw.WriteHeader(h)
 		case info.Mode()&fs.ModeSymlink != 0:
 			target, err := fs.ReadLink(e.Home, name)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -201,6 +213,9 @@ func (t *tarWriter) home(ctx context.Context, e Export) error {
 			return t.tw.WriteHeader(h)
 		case info.Mode().IsRegular():
 			f, err := e.Home.Open(name)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}

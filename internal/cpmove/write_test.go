@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -132,6 +133,70 @@ func (g grownFS) Lstat(name string) (fs.FileInfo, error) {
 type smallerInfo struct{ fs.FileInfo }
 
 func (smallerInfo) Size() int64 { return 1 }
+
+// vanishingFS is a home whose public_html lists a file and a folder that
+// are gone when the export reaches them, as a live site's cache entries are.
+type vanishingFS struct{ fs.FS }
+
+type goneEntry struct {
+	name string
+	dir  bool
+}
+
+func (g goneEntry) Name() string { return g.name }
+func (g goneEntry) IsDir() bool  { return g.dir }
+func (g goneEntry) Type() fs.FileMode {
+	if g.dir {
+		return fs.ModeDir
+	}
+	return 0
+}
+func (g goneEntry) Info() (fs.FileInfo, error) { return nil, fs.ErrNotExist }
+
+func (v vanishingFS) ReadLink(name string) (string, error) { return fs.ReadLink(v.FS, name) }
+func (v vanishingFS) Lstat(name string) (fs.FileInfo, error) {
+	if name == "public_html/gone.txt" {
+		return nil, fs.ErrNotExist
+	}
+	if name == "public_html/gone-cache" {
+		return fs.Lstat(v.FS, "public_html")
+	}
+	return fs.Lstat(v.FS, name)
+}
+func (v vanishingFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	if name == "public_html/gone-cache" {
+		return nil, fs.ErrNotExist
+	}
+	entries, err := fs.ReadDir(v.FS, name)
+	if name == "public_html" {
+		entries = append(entries, goneEntry{"gone-cache", true}, goneEntry{"gone.txt", false})
+		sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	}
+	return entries, err
+}
+
+// An entry removed between the listing of its folder and its read is left
+// out; the rest of the home is written.
+func TestExportLeavesOutWhatIsGone(t *testing.T) {
+	e := shopExport(t)
+	e.Home = vanishingFS{e.Home}
+	var out bytes.Buffer
+	if err := Write(context.Background(), &out, e); err != nil {
+		t.Fatal(err)
+	}
+	_, sink, err := readShop(t, out.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sink.files["home/public_html/index.php"] != "<?php echo 'shop';\n" {
+		t.Fatalf("files %v", sink.files)
+	}
+	for name := range sink.files {
+		if strings.Contains(name, "gone") {
+			t.Fatalf("%s was written", name)
+		}
+	}
+}
 
 // A file whose size changed after the walk saw it is written as it is when
 // opened, so a live site's export does not stop at its first busy file.

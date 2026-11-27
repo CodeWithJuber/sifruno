@@ -115,3 +115,38 @@ func TestExportRefusesWhatItCannotWrite(t *testing.T) {
 		t.Fatal(ExportName("shop"))
 	}
 }
+
+// grownFS is a home whose index.php grew between the walk and the open,
+// as a live site's log or cache file may while it is exported.
+type grownFS struct{ fs.FS }
+
+func (g grownFS) ReadLink(name string) (string, error) { return fs.ReadLink(g.FS, name) }
+func (g grownFS) Lstat(name string) (fs.FileInfo, error) {
+	info, err := fs.Lstat(g.FS, name)
+	if err == nil && name == "public_html/index.php" {
+		return smallerInfo{info}, nil
+	}
+	return info, err
+}
+
+type smallerInfo struct{ fs.FileInfo }
+
+func (smallerInfo) Size() int64 { return 1 }
+
+// A file whose size changed after the walk saw it is written as it is when
+// opened, so a live site's export does not stop at its first busy file.
+func TestExportWritesAFileAsOpened(t *testing.T) {
+	e := shopExport(t)
+	e.Home = grownFS{e.Home}
+	var out bytes.Buffer
+	if err := Write(context.Background(), &out, e); err != nil {
+		t.Fatal(err)
+	}
+	_, sink, err := readShop(t, out.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sink.files["home/public_html/index.php"] != "<?php echo 'shop';\n" {
+		t.Fatalf("index.php = %q", sink.files["home/public_html/index.php"])
+	}
+}

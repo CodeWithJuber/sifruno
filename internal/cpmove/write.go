@@ -206,12 +206,14 @@ func (t *tarWriter) home(ctx context.Context, e Export) error {
 			}
 			defer f.Close()
 			opened, err := f.Stat()
-			// The entry must still be the regular file walked to, of the
-			// same size: a home that changes under the export stops it.
-			if err != nil || !opened.Mode().IsRegular() || opened.Size() != info.Size() || (e.Owned != nil && !e.Owned(name, opened)) {
+			// The entry must still be a regular file the account owns. A
+			// live site's file may have grown or shrunk since the walk: it
+			// is written at the size it has when opened, and one that
+			// shrinks while it is read stops the export.
+			if err != nil || !opened.Mode().IsRegular() || (e.Owned != nil && !e.Owned(name, opened)) {
 				return ErrExport
 			}
-			h.Typeflag, h.Size = tar.TypeReg, info.Size()
+			h.Typeflag, h.Size = tar.TypeReg, opened.Size()
 			if err := t.tw.WriteHeader(h); err != nil {
 				return err
 			}

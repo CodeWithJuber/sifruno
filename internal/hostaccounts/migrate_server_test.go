@@ -39,10 +39,10 @@ const serverWPConfig = "<?php\ndefine('DB_NAME', 'wordpress');\ndefine('DB_USER'
 // serverStat is stat over the folders on the way to /var/www/blog.
 const serverStat = "/var|directory|root|0|755\n/var/www|directory|root|0|755\n/var/www/blog|directory|nginx|995|755\n"
 
-// serverUser is the old server's database answer for wpuser: its password
-// hash and a grant on db.
-func serverUser(hash, db string) string {
-	return "sifruno-user\twpuser\nCREATE USER `wpuser`@`localhost` IDENTIFIED BY PASSWORD '" + hash + "'\nsifruno-grant\twpuser\t" + db + "\t" + strings.TrimSuffix(strings.Repeat("Y\t", 18), "\t") + "\n"
+// serverGrant is the old server's database answer to root's question
+// about wpuser's grants: all privileges on db.
+func serverGrant(db string) string {
+	return "sifruno-grant\twpuser\t" + db + "\t" + strings.TrimSuffix(strings.Repeat("Y\t", 18), "\t") + "\n"
 }
 
 // serverHash is the mysql_native_password hash of the password config
@@ -71,13 +71,14 @@ func serverMigrate(t *testing.T) (*store, *fakeMigrate, Migration) {
 		sitesource.FPMPoolsCommand:     "== /etc/php-fpm.d/www.conf\nlisten = /run/php-fpm/www.sock\n",
 		sitesource.FPMVersionsCommand:  "== /usr/sbin/php-fpm PHP 8.2.13 (fpm-fcgi) (built: Nov 21 2023)\n",
 		stat:                           serverStat,
-		cpsource.SQLCommand():          serverUser(serverHash(t, serverWPConfig), "wordpress"),
+		cpsource.SQLCommand():          serverGrant("wordpress"),
 		wp:                             serverWPConfig,
 		du:                             "12\t/var/www/blog\n",
 		cron:                           "*/10 * * * * php /var/www/blog/wp-cron.php\n",
 	} {
 		f.answers[command] = answer
 	}
+	f.answers[sitesource.DatabaseSignInCommand] = "wpuser@localhost\n"
 	m, err := s.openMigration(context.Background(), MigrationOpenInput{Host: "source.example.test", Port: 22, Via: ViaServer, Reason: "Move a website here"}, "test operator")
 	if err != nil {
 		t.Fatal(err)
@@ -218,30 +219,32 @@ func TestServerWithoutAWebServerSaysSo(t *testing.T) {
 }
 
 // A database moves only when the site proves it is its own: wp-config.php
-// names a website's database, and the old server's user it names has the
-// password it gives and a grant on it. Otherwise the site moves without it.
+// names a website's database, and the old server's user it names signs in
+// with the password it gives and has a grant on it. Otherwise the site
+// moves without it.
 func TestServerDatabaseMovesOnlyWhenTheSiteOwnsIt(t *testing.T) {
-	hash := serverHash(t, serverWPConfig)
-	other := serverHash(t, strings.Replace(serverWPConfig, "fixture-db-secret", "fixture-db-other", 1))
 	wp, _ := sitesource.WPConfigCommand("/var/www/blog", sitesource.Owner{Name: "nginx", UID: 995})
+	denied := fakeFailure{out: "ERROR 1045 (28000): Access denied for user 'wpuser'@'localhost' (using password: YES)", code: 1}
 	for _, c := range []struct {
-		name, config, users, want string
-		fails                     bool
+		name, config, signIn, grants, want string
+		fails                              map[string]fakeFailure
+		signsIn                            bool
 	}{
-		{"the server's own database", strings.Replace(serverWPConfig, "'wordpress'", "'MySQL'", 1), serverUser(hash, "wordpress"), "the database server's own database", false},
-		{"another password", serverWPConfig, serverUser(other, "wordpress"), "is not the old server's password", false},
-		{"a grant on another database", serverWPConfig, serverUser(hash, "bob_shop"), "has no grant on the database wordpress", false},
-		{"no such user", serverWPConfig, "", "did not answer for the user wpuser", true},
-		{"another sign-in method", serverWPConfig, "sifruno-user\twpuser\nCREATE USER `wpuser`@`localhost` IDENTIFIED VIA unix_socket\n", "signs in another way", false},
+		{"the server's own database", strings.Replace(serverWPConfig, "'wordpress'", "'MySQL'", 1), "wpuser@localhost\n", serverGrant("MySQL"), "the database server's own database", nil, false},
+		{"the database's root user", strings.Replace(serverWPConfig, "'wpuser'", "'root'", 1), "root@localhost\n", serverGrant("wordpress"), "signs in to the database as root", nil, false},
+		{"another password", serverWPConfig, "", serverGrant("wordpress"), "does not sign in to the old server's database as the user wpuser", map[string]fakeFailure{sitesource.DatabaseSignInCommand: denied}, true},
+		{"the same name at another host", serverWPConfig, "wpuser@%\n", serverGrant("wordpress"), "does not sign in to the old server's database as the user wpuser", nil, true},
+		{"a grant on another database", serverWPConfig, "wpuser@localhost\n", serverGrant("bob_shop"), "has no grant on the database wordpress", nil, true},
+		{"root cannot ask", serverWPConfig, "wpuser@localhost\n", "", "did not tell root the grants of the user wpuser", map[string]fakeFailure{cpsource.SQLCommand(): {out: "ERROR 1045 (28000): Access denied for user 'root'@'localhost'", code: 1}}, true},
+		{"a control character in the password", strings.Replace(serverWPConfig, "'fixture-db-secret'", `"fixture\tsecret"`, 1), "wpuser@localhost\n", serverGrant("wordpress"), "has a control character", nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, f, m := serverMigrate(t)
 			ctx := context.Background()
 			f.answers[wp] = c.config
-			f.answers[cpsource.SQLCommand()] = c.users
-			if c.fails {
-				f.fails = map[string]fakeFailure{cpsource.SQLCommand(): {out: "ERROR 1141 (42000) at line 2: There is no such grant defined for user 'wpuser' on host 'localhost'", code: 1}}
-			}
+			f.answers[sitesource.DatabaseSignInCommand] = c.signIn
+			f.answers[cpsource.SQLCommand()] = c.grants
+			f.fails = c.fails
 			plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
 			if err != nil {
 				t.Fatal(err)
@@ -255,12 +258,70 @@ func TestServerDatabaseMovesOnlyWhenTheSiteOwnsIt(t *testing.T) {
 			if len(plan.Databases) != 0 || len(plan.Users) != 0 || !strings.Contains(notes, c.want) {
 				t.Fatalf("databases %+v users %+v, notes:\n%s", plan.Databases, plan.Users, notes)
 			}
+			if slices.Contains(f.commands, sitesource.DatabaseSignInCommand) != c.signsIn {
+				t.Fatalf("signed in: %v, want %v", !c.signsIn, c.signsIn)
+			}
 			a := createFixtureNamed(t, s, "blog", "blog.example.test")
 			var failed *MigrationError
 			if _, err := s.migrateDatabase(ctx, a.ID, MigrateDatabaseInput{Migration: m.ID, Database: "blog_wordpress", ExpectedRevision: a.Revision, Reason: "x"}, "test operator"); !errors.As(err, &failed) || failed.Step != "database" || len(f.databases) != 0 {
 				t.Fatalf("copied a database the site does not own: %v %v", err, f.databases)
 			}
 		})
+	}
+}
+
+// MySQL 8 keeps a caching_sha2_password user's password in a form Sifruno
+// cannot make, so the site proves its database is its own by signing in
+// as wp-config.php's user with its password, over the move's SSH, the
+// password on standard input only. Root's question is then only about
+// the user's grants: MySQL 8's SHOW CREATE USER prints the hash's salt
+// raw, a tab or a line break among its bytes.
+func TestServerDatabaseOfAMySQL8UserMovesWhenItsPasswordSignsIn(t *testing.T) {
+	s, f, m := serverMigrate(t)
+	var signIns []string
+	f.reply = func(command string, stdin []byte) (string, int, bool) {
+		switch {
+		case strings.Contains(command, "CURRENT_USER()"):
+			signIns = append(signIns, string(stdin))
+			if !strings.Contains(string(stdin), "fixture-db-secret") {
+				return "ERROR 1045 (28000): Access denied for user 'wpuser'@'localhost' (using password: YES)", 1, true
+			}
+			return "wpuser@localhost\n", 0, true
+		case command == cpsource.SQLCommand():
+			answer := ""
+			if strings.Contains(string(stdin), "SHOW CREATE USER") {
+				answer += "sifruno-user\twpuser\nCREATE USER `wpuser`@`localhost` IDENTIFIED WITH 'caching_sha2_password' AS '$A$005$salt\tsalt\nsaltsalt" + strings.Repeat("h", 43) + "' REQUIRE NONE PASSWORD EXPIRE DEFAULT ACCOUNT UNLOCK\n"
+			}
+			if strings.Contains(string(stdin), "FROM mysql.db") {
+				answer += "sifruno-grant\twpuser\twordpress\t" + strings.TrimSuffix(strings.Repeat("Y\t", 18), "\t") + "\n"
+			}
+			return answer, 0, true
+		}
+		return "", 0, false
+	}
+	plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := ""
+	for _, item := range plan.NotCarried {
+		notes += item.Text + "\n"
+	}
+	if len(plan.Databases) != 1 || plan.Databases[0].Name != "blog_wordpress" || len(plan.Users) != 1 || plan.Users[0].Name != "blog_wpuser" || plan.Users[0].Hash != serverHash(t, serverWPConfig) {
+		t.Fatalf("databases %+v users %+v, notes:\n%s", plan.Databases, plan.Users, notes)
+	}
+	c, err := sitesource.ParseWPConfig([]byte(serverWPConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := c.SignInOptions()
+	if err != nil || len(signIns) == 0 || signIns[0] != string(want) {
+		t.Fatalf("sign-ins: %q, want %q", signIns, want)
+	}
+	for _, command := range f.commands {
+		if strings.Contains(command, "fixture-db-secret") {
+			t.Fatalf("the password is in a command: %q", command)
+		}
 	}
 }
 

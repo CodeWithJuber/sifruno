@@ -306,11 +306,13 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   can change is refused, so a tenant cannot lead root's reads elsewhere.
 - **Whose database.** wp-config.php is the tenant's file, and the dump runs
   as the database's root, so the database it names moves only when the
-  site proves it is its own: not one of the server's own schemas, and the
-  named localhost user has the password wp-config.php gives
-  (mysql_native_password) and a grant on that database. A user that signs
-  in another way (MySQL 8's `caching_sha2_password`) cannot be checked
-  this way, so its database does not move and the summary says so.
+  site proves it is its own: not one of the server's own schemas, its
+  user not the database's root, and the named localhost user signs in to
+  the old server's database with the password wp-config.php gives and has
+  a grant on that database. The sign-in runs over the move's SSH against
+  the database's local socket, the password on standard input, so it
+  holds for MySQL 8's `caching_sha2_password` as for
+  mysql_native_password.
 - **Two web servers.** A domain both nginx and Apache name (nginx in front
   of Apache, as Plesk and HestiaCP run them) is refused for now, as are
   two blocks for one domain that serve it differently.

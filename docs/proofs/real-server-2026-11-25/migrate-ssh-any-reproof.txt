@@ -1,0 +1,858 @@
+# Move a website from another Linux server again, on new real servers, against the branch head, 2026-11-27
+# The first proof (migrate-ssh-any.txt, 126 passed) ran before two fixes an independent review asked for: 0e39927
+# (a database moves only when wp-config.php's user and password are that database's own on the old server, and the
+# server's own databases are refused; a website folder a link could redirect is refused) and 0c13660 (an over-long
+# password is refused without being echoed). This run proves them on real servers, adds a MySQL 8 source, and proves
+# 36d1f30, which checks the database's owner by signing in to it on the old server, so a MySQL 8 user with
+# caching_sha2_password moves its database too (it did not before).
+#
+# Panel server: a new Linode g6-standard-2 (de-fra-2) that scripts/ci/nightly-fresh-install.sh made and kept
+# (SIFRUNO_NIGHTLY_KEEP=1, the owner's admin key added): AlmaLinux 9.8, SELinux Enforcing, OpenLiteSpeed 1.9.5,
+# MariaDB 10.11.18. Its fresh-install test passed 17 checks, 0 failed, with the release built from 0c13660; the
+# release built from 36d1f30 (the branch head) was then installed in place with its own install.sh, and every
+# section below ran on it. The installer adds LSPHP 8.3 only, so lsphp82 and the same extensions as lsphp83 were
+# added by hand (dnf install lsphp82 ...) before any move, as in the first proof: the Apache and nginx stand-ins
+# run PHP 8.2.
+# Three stand-ins, new Linodes made through the Linode API, tagged sifruno-test and delete-after-use, labeled
+# sifruno-owner-test-reprove-httpd, -nginx and -mysql, each behind its own Cloud Firewall that admits TCP 22, 80
+# and 443 from the runner and the panel server only, the owner's admin key added:
+#   Apache stand-in (g6-nanode-1): AlmaLinux 9.8, httpd 2.4.62 with PHP-FPM 8.2.36 (the php:8.2 module; RHEL's
+#     php.conf hands every site's PHP to one pool), MariaDB 10.5.29, SELinux Enforcing. The first proof's WordPress
+#     at /var/www/wp (apache's) and plain PHP site at /var/www/plain (its own user's), and three folders the move
+#     must refuse (section 11).
+#   nginx stand-in (g6-nanode-1): Debian 12.15, nginx 1.22.1 with PHP-FPM 8.2.36, MariaDB 10.11.19. The first
+#     proof's WordPress at /var/www/blog (www-data's) and proxy_pass application, and two sites whose wp-config.php
+#     names a database that is not theirs (section 13).
+#   MySQL 8 stand-in (g6-standard-1): Ubuntu 24.04.5, Apache 2.4.58 with PHP-FPM 8.3.6 (Ubuntu's php8.3-fpm conf for
+#     every site), MySQL 8.0.46 (new users sign in with caching_sha2_password, root with auth_socket). A WordPress
+#     at /var/www/shop (www-data's), database shop, user shopwp, whose password holds " # \ ' $ ; and a space between
+#     random letters, with the same deny folder, redirect and cron job as the others; two sites whose wp-config.php
+#     names shop without being its owner (section 16).
+# The browser: agent-browser 0.45.0 (Chrome) on the runner, on the panel's loopback through an SSH forward. Root's
+# password, the private key and its passphrase, the database passwords, the admin's password and code reached the
+# browser and the servers on stdin only. SERVER_IP is the panel server and SOURCE_IP the stand-in each section
+# names; their sslip.io names read SOURCE-IP. A PASS or FAIL line with two spaces is a check this proof made.
+# Each step's screen was captured with the addresses masked; those captures are not in the repository (the first
+# proof's are, in docs/proofs/move-website-ssh/).
+#
+# A first move of the Apache stand-in's WordPress succeeded (its database too), but this proof's own runner lost
+# that run's PASS lines (its output went into a pipe that closed). Its argument watchers ended with 0 hits. The
+# moved website was deleted from its page and the move run again (section 2).
+
+## 1. The panel: first-run setup in the browser (the panel on its loopback, through an SSH forward on a port the panel admits as its own origin)
+PASS  the admin is made and signed in
+
+## 2. Move the Apache stand-in's WordPress (wp.SOURCE-IP.sslip.io) at 1440 px, letting Sifruno in with root's password
+PASS  Move a website here asks where the website is, with Another Linux server as an answer
+PASS  the page shows the fingerprint ssh-keygen -lf prints on the old server (the same SHA256 fingerprint; the server is deleted)
+PASS  the fingerprint is confirmed; the page asks how Sifruno gets in
+PASS  the move's key got in (password) and the old server's websites are listed
+PASS  the form no longer holds the password or key
+  sites listed: move-site-linked.SOURCE-IP.sslip.io, move-site-plain.SOURCE-IP.sslip.io, move-site-rootdir.SOURCE-IP.sslip.io, move-site-swapdir.SOURCE-IP.sslip.io, move-site-wp.SOURCE-IP.sslip.io
+  summary of the site:
+    | wp.SOURCE-IP.sslip.io
+    | Web server
+    | Apache
+    | Files
+    | /var/www/wp owned by apache; they go into the account's public_html
+    | Also answers
+    | www.wp.SOURCE-IP.sslip.io
+    | PHP
+    | 8.2 (the old server runs php8.2-fpm)
+    | Database
+    | wordpress, named in wp-config.php: it moves with its user and password, under the account's name
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | What will not move, or moves differently
+    | The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.2 only, so that is its version.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    | Account name here
+    |
+    | The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.
+PASS  the summary lists what will not move before anything is made
+  account name here: wpsite
+PASS  the move starts and the page follows its job
+  job state: succeeded
+    source   done     Found wp.SOURCE-IP.sslip.io on apache (/etc/httpd/conf.d/wp.conf line 1): files in /var/www/wp owned by apache, its database wordpress, 1 scheduled job(s), PHP 8.2 (php8.2-fpm), rules OpenLiteSpeed acts on. 3 rule(s) become the web server's config: /private/ (closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png, akismet-admin-rtl.css, akismet-admin.css, akismet-admin.js, akismet-frontend.js, ak
+    account  done     Created the hosting account wpsite for wp.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.2 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/wp (owned by apache there) into public_html, read as apache. It is a WordPress site; its wp-config.php now names the database wpsite_wordpress and the user wpsite_wpuser. The converted .htaccess rules went into the web server's config before the files did: /private/ (closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png, akismet-admin-rtl.css, akismet-admin.css, akismet-admin.js, akism
+    database done     Copied the database wordpress as wpsite_wordpress, with its user as wpsite_wpuser and the same password: 12 tables, 156 rows, every table's rows match.
+    cron     done     Copied 1 scheduled job(s) of apache's crontab; they run as the site's user on this server's clock, and where they named /var/www/wp they now name /home/wpsite/public_html.
+    ssl      skipped  The old server has no certificate for wp.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   running
+    key      pending
+  the job, once its comparison and key steps ended:
+    source   done     Found wp.SOURCE-IP.sslip.io on apache (/etc/httpd/conf.d/wp.conf line 1): files in /var/www/wp owned by apache, its database wordpress, 1 scheduled job(s), PHP 8.2 (php8.2-fpm), rules OpenLiteSpeed acts on. 3 rule(s) become the web server's config: /private/ (closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png, akismet-admin-rtl.css, akismet-admin.css, akismet-admin.js, akismet-frontend.js, ak
+    account  done     Created the hosting account wpsite for wp.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.2 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/wp (owned by apache there) into public_html, read as apache. It is a WordPress site; its wp-config.php now names the database wpsite_wordpress and the user wpsite_wpuser. The converted .htaccess rules went into the web server's config before the files did: /private/ (closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png, akismet-admin-rtl.css, akismet-admin.css, akismet-admin.js, akism
+    database done     Copied the database wordpress as wpsite_wordpress, with its user as wpsite_wpuser and the same password: 12 tables, 156 rows, every table's rows match.
+    cron     done     Copied 1 scheduled job(s) of apache's crontab; they run as the site's user on this server's clock, and where they named /var/www/wp they now name /home/wpsite/public_html.
+    ssl      skipped  The old server has no certificate for wp.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site
+  pages 7 compared, 7 pass, 0 to check, 0 fail; closed URLs 6 as the old site, 0 not
+  notes: []
+  gate: open
+
+## 3. Checks of the moved WordPress on both servers
+PASS  every file arrived with the same content (3787 files, sha256 each)
+PASS  the copy's files are the account's own
+  wp-config.php on the old server: define('DB_NAME','wordpress'); define('DB_USER','wpuser'); define('DB_HOST','localhost');
+  wp-config.php here:              define('DB_NAME','wpsite_wordpress'); define('DB_USER','wpsite_wpuser'); define('DB_HOST','localhost');
+PASS  wp-config.php names the database wpsite_wordpress, the user wpsite_wpuser and localhost
+PASS  its DB_PASSWORD line and every other line are unchanged
+  rows: wp_commentmeta 0 wp_comments 1 wp_links 0 wp_options 125 wp_postmeta 2 wp_posts 4 wp_term_relationships 1 wp_term_taxonomy 1 wp_termmeta 0 wp_terms 1 wp_usermeta 16 wp_users 1
+PASS  every table has the same rows on both servers (12 tables)
+PASS  wpsite_wpuser signs in to wpsite_wordpress here with the old password
+  PHP: the old server runs PHP 8.2.36 (PHP-FPM); the copy's vhost runs /usr/local/lsws/lsphp82/bin/lsphp
+PASS  the copy runs the old site's PHP version
+  deny rule: old: 403  | copy: 403
+PASS  the deny rule answers 403 on the copy, as on the old site
+  redirect: old: 301 http://wp.SOURCE-IP.sslip.io/new-page | copy: 301 http://wp.SOURCE-IP.sslip.io/new-page
+PASS  the redirect answers 301 to the same place on the copy
+  home page: old 'Apache stand-in blog', copy 'Apache stand-in blog'
+PASS  the copy's home page is the old one's
+  cron here: MAILTO="" */15 * * * * /usr/bin/php /home/wpsite/public_html/wp-cron.php >/dev/null 2>&1
+PASS  the scheduled job runs the copy's own folder
+  process arguments, read five times a second during the move: panel samples=301 hits=0; old server samples=294 hits=0
+PASS  no password, key passphrase or password hash was in any process's arguments, on either server
+  secrets found in the panel's state, the broker's state and the two services' logs: 0 files, 0 log lines
+PASS  the job record, the broker's records and the logs hold none of them
+
+## 4. Move the Apache stand-in's plain PHP site (plain.SOURCE-IP.sslip.io) at 390 px, the admin running the key line as root
+PASS  Move a website here asks where the website is, with Another Linux server as an answer
+PASS  the page shows the fingerprint ssh-keygen -lf prints on the old server (the same SHA256 fingerprint; the server is deleted)
+PASS  the fingerprint is confirmed; the page asks how Sifruno gets in
+PASS  the admin ran the shown line as root on the old server
+PASS  the move's key got in (command) and the old server's websites are listed
+  sites listed: move-site-linked.SOURCE-IP.sslip.io, move-site-plain.SOURCE-IP.sslip.io, move-site-rootdir.SOURCE-IP.sslip.io, move-site-swapdir.SOURCE-IP.sslip.io, move-site-wp.SOURCE-IP.sslip.io
+  summary of the site:
+    | plain.SOURCE-IP.sslip.io
+    | Web server
+    | Apache
+    | Files
+    | /var/www/plain owned by plainsite; they go into the account's public_html
+    | Also answers
+    | www.plain.SOURCE-IP.sslip.io
+    | PHP
+    | 8.2 (the old server runs php8.2-fpm)
+    | Database
+    | None found
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | What will not move, or moves differently
+    | The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.2 only, so that is its version.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    | Account name here
+    |
+    | The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.
+PASS  the summary lists what will not move before anything is made
+  account name here: plainsite
+PASS  the move starts and the page follows its job
+  job state: succeeded
+    source   done     Found plain.SOURCE-IP.sslip.io on apache (/etc/httpd/conf.d/plain.conf line 1): files in /var/www/plain owned by plainsite, no database, 1 scheduled job(s), PHP 8.2 (php8.2-fpm), rules OpenLiteSpeed acts on. 2 rule(s) become the web server's config: /private/ (closed to everyone (403)); /old-page (redirect (301) to /about.html).
+    account  done     Created the hosting account plainsite for plain.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.2 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/plain (owned by plainsite there) into public_html, read as plainsite. The converted .htaccess rules went into the web server's config before the files did: /private/ (closed to everyone (403)); /old-page (redirect (301) to /about.html).
+    database skipped  The account has no databases.
+    cron     done     Copied 1 scheduled job(s) of plainsite's crontab; they run as the site's user on this server's clock, and where they named /var/www/plain they now name /home/plainsite/public_html.
+    ssl      skipped  The old server has no certificate for plain.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  the job, once its comparison and key steps ended:
+    source   done     Found plain.SOURCE-IP.sslip.io on apache (/etc/httpd/conf.d/plain.conf line 1): files in /var/www/plain owned by plainsite, no database, 1 scheduled job(s), PHP 8.2 (php8.2-fpm), rules OpenLiteSpeed acts on. 2 rule(s) become the web server's config: /private/ (closed to everyone (403)); /old-page (redirect (301) to /about.html).
+    account  done     Created the hosting account plainsite for plain.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.2 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/plain (owned by plainsite there) into public_html, read as plainsite. The converted .htaccess rules went into the web server's config before the files did: /private/ (closed to everyone (403)); /old-page (redirect (301) to /about.html).
+    database skipped  The account has no databases.
+    cron     done     Copied 1 scheduled job(s) of plainsite's crontab; they run as the site's user on this server's clock, and where they named /var/www/plain they now name /home/plainsite/public_html.
+    ssl      skipped  The old server has no certificate for plain.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site
+  pages 1 compared, 1 pass, 0 to check, 0 fail; closed URLs 1 as the old site, 0 not
+  notes: ["The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied. Copy it by hand if it has one (the Databases tab makes one here)."]
+  gate: closed
+
+## 5. Checks of the moved plain PHP site on both servers
+PASS  every file arrived with the same content (6 files, sha256 each)
+PASS  the copy's files are the account's own
+  PHP: the old server runs PHP 8.2.36 (PHP-FPM); the copy's vhost runs /usr/local/lsws/lsphp82/bin/lsphp
+PASS  the copy runs the old site's PHP version
+  deny rule: old: 403  | copy: 403
+PASS  the deny rule answers 403 on the copy, as on the old site
+  redirect: old: 301 http://plain.SOURCE-IP.sslip.io/about.html | copy: 301 http://plain.SOURCE-IP.sslip.io/about.html
+PASS  the redirect answers 301 to the same place on the copy
+  home page: old 'Plain site on PHP 8.2.36', copy 'Plain site on PHP 8.2.36'
+PASS  the copy's home page is the old one's
+  cron here: MAILTO="" */30 * * * * /usr/bin/php /home/plainsite/public_html/task.php
+PASS  the scheduled job runs the copy's own folder
+  process arguments, read five times a second during the move: panel samples=263 hits=0; old server samples=258 hits=0
+PASS  no password, key passphrase or password hash was in any process's arguments, on either server
+  secrets found in the panel's state, the broker's state and the two services' logs: 0 files, 0 log lines
+PASS  the job record, the broker's records and the logs hold none of them
+  accepted with the reason "The plain site uses no database.": 200 accepted
+PASS  the cutover gate is open once a person accepted the note
+
+
+# The first move of the nginx stand-in's WordPress (below, run again) copied an empty database: the stand-in's
+# WordPress installer request had reached nginx before the reload that added the blog took effect, so WordPress
+# was never installed there (0 tables; its home page, a redirect to install.php, gave no title, and that check
+# failed). The moved website was deleted from its page, the installer run again on the stand-in, and the move run
+# again.
+
+## 6. Move the nginx stand-in's WordPress (blog.SOURCE-IP.sslip.io) at 390 px, letting Sifruno in with a private key and its passphrase; its proxy_pass site is refused
+PASS  Move a website here asks where the website is, with Another Linux server as an answer
+PASS  the page shows the fingerprint ssh-keygen -lf prints on the old server (the same SHA256 fingerprint; the server is deleted)
+PASS  the fingerprint is confirmed; the page asks how Sifruno gets in
+PASS  the move's key got in (key) and the old server's websites are listed
+PASS  the form no longer holds the password or key
+  sites listed: move-site-app.SOURCE-IP.sslip.io, move-site-blog.SOURCE-IP.sslip.io, move-site-otherdb.SOURCE-IP.sslip.io, move-site-sysdb.SOURCE-IP.sslip.io
+PASS  app.SOURCE-IP.sslip.io is shown as one that cannot move as it is
+PASS  it names proxy_pass in plain words
+PASS  and offers no Move button for it
+PASS  its file and line are under Technical details
+  summary of the site:
+    | blog.SOURCE-IP.sslip.io
+    | Web server
+    | nginx
+    | Files
+    | /var/www/blog owned by www-data; they go into the account's public_html
+    | Also answers
+    | www.blog.SOURCE-IP.sslip.io
+    | PHP
+    | 8.2 (the old server runs php8.2-fpm)
+    | Database
+    | wordpress, named in wp-config.php: it moves with its user and password, under the account's name
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | What will not move, or moves differently
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    | .htaccess files in the website's folder are left out: nginx does not read them, so they were not in force there. Its own rules come over instead.
+    | Account name here
+    |
+    | The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.
+PASS  the summary lists what will not move before anything is made
+  account name here: blog
+PASS  the move starts and the page follows its job
+  job state: succeeded
+    source   done     Found blog.SOURCE-IP.sslip.io on nginx (/etc/nginx/sites-enabled/blog line 1): files in /var/www/blog owned by www-data, its database wordpress, 1 scheduled job(s), PHP 8.2 (php8.2-fpm), rules OpenLiteSpeed acts on. 1 rule(s) become the web server's config: /private/ (closed to everyone (403)).
+    account  done     Created the hosting account blog for blog.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.2 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/blog (owned by www-data there) into public_html, read as www-data. nginx's rules became the .htaccess files OpenLiteSpeed reads; the folder's own .htaccess files stayed there, as nginx never read them. It is a WordPress site; its wp-config.php now names the database blog_wordpress and the user blog_wpuser. The converted .htaccess rules went into the web server's config before the files did: /private/ (closed to everyone (403)).
+    database done     Copied the database wordpress as blog_wordpress, with its user as blog_wpuser and the same password: 12 tables, 156 rows, every table's rows match.
+    cron     done     Copied 1 scheduled job(s) of www-data's crontab; they run as the site's user on this server's clock, and where they named /var/www/blog they now name /home/blog/public_html.
+    ssl      skipped  The old server has no certificate for blog.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  the job, once its comparison and key steps ended:
+    source   done     Found blog.SOURCE-IP.sslip.io on nginx (/etc/nginx/sites-enabled/blog line 1): files in /var/www/blog owned by www-data, its database wordpress, 1 scheduled job(s), PHP 8.2 (php8.2-fpm), rules OpenLiteSpeed acts on. 1 rule(s) become the web server's config: /private/ (closed to everyone (403)).
+    account  done     Created the hosting account blog for blog.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.2 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/blog (owned by www-data there) into public_html, read as www-data. nginx's rules became the .htaccess files OpenLiteSpeed reads; the folder's own .htaccess files stayed there, as nginx never read them. It is a WordPress site; its wp-config.php now names the database blog_wordpress and the user blog_wpuser. The converted .htaccess rules went into the web server's config before the files did: /private/ (closed to everyone (403)).
+    database done     Copied the database wordpress as blog_wordpress, with its user as blog_wpuser and the same password: 12 tables, 156 rows, every table's rows match.
+    cron     done     Copied 1 scheduled job(s) of www-data's crontab; they run as the site's user on this server's clock, and where they named /var/www/blog they now name /home/blog/public_html.
+    ssl      skipped  The old server has no certificate for blog.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site
+  pages 9 compared, 9 pass, 0 to check, 0 fail; closed URLs 1 as the old site, 0 not
+  notes: []
+  gate: open
+
+## 7. Checks of the moved nginx WordPress on both servers
+PASS  nginx's own .htaccess files were left out of the copy (wp-content/.htaccess is not there)
+  .htaccess files in the copy, written from nginx's rules: ./.htaccess ./private/.htaccess
+PASS  every file arrived with the same content (3783 files, sha256 each)
+PASS  the copy's files are the account's own
+  wp-config.php on the old server: define('DB_NAME','wordpress'); define('DB_USER','wpuser'); define('DB_HOST','localhost');
+  wp-config.php here:              define('DB_NAME','blog_wordpress'); define('DB_USER','blog_wpuser'); define('DB_HOST','localhost');
+PASS  wp-config.php names the database blog_wordpress, the user blog_wpuser and localhost
+PASS  its DB_PASSWORD line and every other line are unchanged
+  rows: wp_commentmeta 0 wp_comments 1 wp_links 0 wp_options 125 wp_postmeta 2 wp_posts 4 wp_term_relationships 1 wp_term_taxonomy 1 wp_termmeta 0 wp_terms 1 wp_usermeta 16 wp_users 1
+PASS  every table has the same rows on both servers (12 tables)
+PASS  blog_wpuser signs in to blog_wordpress here with the old password
+  PHP: the old server runs PHP 8.2.36 (PHP-FPM); the copy's vhost runs /usr/local/lsws/lsphp82/bin/lsphp
+PASS  the copy runs the old site's PHP version
+  deny rule: old: 403  | copy: 403
+PASS  the deny rule answers 403 on the copy, as on the old site
+  redirect: old: 301 http://blog.SOURCE-IP.sslip.io/new-page | copy: 301 http://blog.SOURCE-IP.sslip.io/new-page
+PASS  the redirect answers 301 to the same place on the copy
+  home page: old 'nginx stand-in blog', copy 'nginx stand-in blog'
+PASS  the copy's home page is the old one's
+  cron here: MAILTO="" */10 * * * * /usr/bin/php /home/blog/public_html/wp-cron.php >/dev/null 2>&1
+PASS  the scheduled job runs the copy's own folder
+  process arguments, read five times a second during the move: panel samples=280 hits=0; old server samples=283 hits=0
+PASS  no password, key passphrase or password hash was in any process's arguments, on either server
+  secrets found in the panel's state, the broker's state and the two services' logs: 0 files, 0 log lines
+PASS  the job record, the broker's records and the logs hold none of them
+
+## 8. The refused site at 1440 px: app.SOURCE-IP.sslip.io, which nginx passes to an application (proxy_pass)
+PASS  Move a website here asks where the website is, with Another Linux server as an answer
+PASS  the page shows the fingerprint ssh-keygen -lf prints on the old server (the same SHA256 fingerprint; the server is deleted)
+PASS  the fingerprint is confirmed; the page asks how Sifruno gets in
+PASS  the move's key got in (key) and the old server's websites are listed
+PASS  the form no longer holds the password or key
+  sites listed: move-site-app.SOURCE-IP.sslip.io, move-site-blog.SOURCE-IP.sslip.io, move-site-otherdb.SOURCE-IP.sslip.io, move-site-sysdb.SOURCE-IP.sslip.io
+PASS  app.SOURCE-IP.sslip.io is shown as one that cannot move as it is
+PASS  it names proxy_pass in plain words
+PASS  and offers no Move button for it
+PASS  its file and line are under Technical details
+  the API asked to move app.SOURCE-IP.sslip.io anyway: 202 25ffe64a5530b7079e35ef86d5d8cab2
+    source   failed   The old server's configuration for app.SOURCE-IP.sslip.io has lines this server does not convert (/etc/nginx/sites-enabled/app line 5), so moving it as it is would change what it does. Nothing was created here.
+    account  skipped
+    web      skipped
+    files    skipped
+    database skipped
+    cron     skipped
+    ssl      skipped
+    verify   skipped
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  what: The website on the old server cannot be moved as it is.
+  why: The old server's configuration for app.SOURCE-IP.sslip.io has lines this server does not convert (/etc/nginx/sites-enabled/app line 5), so moving it as it is would change what it does. Nothing was created here.
+  next: Leave this website on the old server for now, or change those lines there (Technical details says why for each), then move it again.
+  technical details: refused: /etc/nginx/sites-enabled/app line 5: proxy_pass: Sifruno does not convert this directive, so the site would behave differently here.
+PASS  the move ends at its first step with the refused line named
+PASS  nothing was made: no account appsite, no database
+
+## 9. Move the MySQL 8 stand-in's WordPress (shop.SOURCE-IP.sslip.io) at 1440 px, letting Sifruno in with root's password; its database user shopwp signs in with caching_sha2_password, with a password holding " # \ ' $ ; and a space
+PASS  Move a website here asks where the website is, with Another Linux server as an answer
+PASS  the page shows the fingerprint ssh-keygen -lf prints on the old server (the same SHA256 fingerprint; the server is deleted)
+PASS  the fingerprint is confirmed; the page asks how Sifruno gets in
+PASS  the move's key got in (password) and the old server's websites are listed
+PASS  the form no longer holds the password or key
+  sites listed: move-site-guess.SOURCE-IP.sslip.io, move-site-rootdb.SOURCE-IP.sslip.io, move-site-shop.SOURCE-IP.sslip.io
+  summary of the site:
+    | shop.SOURCE-IP.sslip.io
+    | Web server
+    | Apache
+    | Files
+    | /var/www/shop owned by www-data; they go into the account's public_html
+    | Also answers
+    | www.shop.SOURCE-IP.sslip.io
+    | PHP
+    | 8.3 (the old server runs php8.3-fpm)
+    | Database
+    | shop, named in wp-config.php: it moves with its user and password, under the account's name
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | What will not move, or moves differently
+    | The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.3 only, so that is its version.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    | Account name here
+    |
+    | The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.
+PASS  the summary lists what will not move before anything is made
+  account name here: shop
+PASS  the move starts and the page follows its job
+  job state: succeeded
+    source   done     Found shop.SOURCE-IP.sslip.io on apache (/etc/apache2/sites-enabled/shop.conf line 1): files in /var/www/shop owned by www-data, its database shop, 1 scheduled job(s), PHP 8.3 (php8.3-fpm), rules OpenLiteSpeed acts on. 3 rule(s) become the web server's config: /private/ (closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png, akismet-admin-rtl.css, akismet-admin.css, akismet-admin.js, akismet-fro
+    account  done     Created the hosting account shop for shop.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.3 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/shop (owned by www-data there) into public_html, read as www-data. It is a WordPress site; its wp-config.php now names the database shop_shop and the user shop_shopwp. The converted .htaccess rules went into the web server's config before the files did: /private/ (closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png, akismet-admin-rtl.css, akismet-admin.css, akismet-admin.js, akismet-
+    database done     Copied the database shop as shop_shop, with its user as shop_shopwp and the same password: 12 tables, 156 rows, every table's rows match.
+    cron     done     Copied 1 scheduled job(s) of www-data's crontab; they run as the site's user on this server's clock, and where they named /var/www/shop they now name /home/shop/public_html.
+    ssl      skipped  The old server has no certificate for shop.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  the job, once its comparison and key steps ended:
+    source   done     Found shop.SOURCE-IP.sslip.io on apache (/etc/apache2/sites-enabled/shop.conf line 1): files in /var/www/shop owned by www-data, its database shop, 1 scheduled job(s), PHP 8.3 (php8.3-fpm), rules OpenLiteSpeed acts on. 3 rule(s) become the web server's config: /private/ (closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png, akismet-admin-rtl.css, akismet-admin.css, akismet-admin.js, akismet-fro
+    account  done     Created the hosting account shop for shop.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.3 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/shop (owned by www-data there) into public_html, read as www-data. It is a WordPress site; its wp-config.php now names the database shop_shop and the user shop_shopwp. The converted .htaccess rules went into the web server's config before the files did: /private/ (closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png, akismet-admin-rtl.css, akismet-admin.css, akismet-admin.js, akismet-
+    database done     Copied the database shop as shop_shop, with its user as shop_shopwp and the same password: 12 tables, 156 rows, every table's rows match.
+    cron     done     Copied 1 scheduled job(s) of www-data's crontab; they run as the site's user on this server's clock, and where they named /var/www/shop they now name /home/shop/public_html.
+    ssl      skipped  The old server has no certificate for shop.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site
+  pages 9 compared, 9 pass, 0 to check, 0 fail; closed URLs 6 as the old site, 0 not
+  notes: []
+  gate: open
+
+## 10. Checks of the moved MySQL 8 WordPress on both servers
+PASS  every file arrived with the same content (3787 files, sha256 each)
+PASS  the copy's files are the account's own
+  wp-config.php on the old server: define('DB_NAME','shop'); define('DB_USER','shopwp'); define('DB_HOST','localhost');
+  wp-config.php here:              define('DB_NAME','shop_shop'); define('DB_USER','shop_shopwp'); define('DB_HOST','localhost');
+PASS  wp-config.php names the database shop_shop, the user shop_shopwp and localhost
+PASS  its DB_PASSWORD line and every other line are unchanged
+  rows: wp_commentmeta 0 wp_comments 1 wp_links 0 wp_options 125 wp_postmeta 2 wp_posts 4 wp_term_relationships 1 wp_term_taxonomy 1 wp_termmeta 0 wp_terms 1 wp_usermeta 16 wp_users 1
+PASS  every table has the same rows on both servers (12 tables)
+PASS  shop_shopwp signs in to shop_shop here with the old password
+  PHP: the old server runs PHP 8.3.6 (PHP-FPM); the copy's vhost runs /usr/local/lsws/lsphp83/bin/lsphp
+PASS  the copy runs the old site's PHP version
+  deny rule: old: 403  | copy: 403
+PASS  the deny rule answers 403 on the copy, as on the old site
+  redirect: old: 301 http://shop.SOURCE-IP.sslip.io/new-page | copy: 301 http://shop.SOURCE-IP.sslip.io/new-page
+PASS  the redirect answers 301 to the same place on the copy
+  home page: old 'MySQL 8 stand-in shop', copy 'MySQL 8 stand-in shop'
+PASS  the copy's home page is the old one's
+  cron here: MAILTO="" */20 * * * * /usr/bin/php /home/shop/public_html/wp-cron.php >/dev/null 2>&1
+PASS  the scheduled job runs the copy's own folder
+  process arguments, read five times a second during the move: panel samples=300 hits=0; old server samples=298 hits=0
+PASS  no password, key passphrase or password hash was in any process's arguments, on either server
+  secrets found in the panel's state, the broker's state and the two services' logs: 0 files, 0 log lines
+PASS  the job record, the broker's records and the logs hold none of them
+  old server: shopwp@localhost caching_sha2_password ( Ver 8.0.46-0ubuntu0.24.04.5)
+  here:       shop_shopwp@localhost mysql_native_password
+PASS  the old server's user signs in with caching_sha2_password, whose hash Sifruno cannot make
+PASS  the copy's user has the same password as a mysql_native_password user here
+
+## 11. The Apache stand-in's three folders that could lead root's reads elsewhere (0e39927), at 1440 px, after an over-long password and passphrase (0c13660)
+# linked:  /var/www/linked is a link to /srv/linked-real; the site's folder is /var/www/linked/site (apache's).
+# rootdir: /var/www/rootdir is root's, but its uploads/ is mode 0777.
+# swapdir: /var/www/swapdir is root's and mode 0777; the site's folder /var/www/swapdir/site below it is apache's.
+PASS  Move a website here asks where the website is, with Another Linux server as an answer
+PASS  the page shows the fingerprint ssh-keygen -lf prints on the old server (the same SHA256 fingerprint; the server is deleted)
+PASS  the fingerprint is confirmed; the page asks how Sifruno gets in
+  an over-long password, then an over-long passphrase (2000 bytes each, over the 1024-byte limits), sent to the install-key route:
+    422 205 false "Give root's password or a private key, not both and not neither; a password without line breaks." | 422 205 false "Give root's password or a private key, not both and not neither; a password without line breaks."
+PASS  each is refused with 422
+PASS  and neither answer repeats it
+PASS  nor do the panel's and the broker's logs (0 lines)
+PASS  nor any process's arguments on the panel server now
+PASS  the move's key got in (password) and the old server's websites are listed
+  sites listed: move-site-linked.SOURCE-IP.sslip.io, move-site-plain.SOURCE-IP.sslip.io, move-site-rootdir.SOURCE-IP.sslip.io, move-site-swapdir.SOURCE-IP.sslip.io, move-site-wp.SOURCE-IP.sslip.io
+  the page on linked.SOURCE-IP.sslip.io:
+    | linked.SOURCE-IP.sslip.io
+    | Web server
+    | Apache
+    | Files
+    | /var/www/linked/site
+    | PHP
+    | 8.2 (the old server runs php8.2-fpm)
+    | Database
+    | None found
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | This website cannot move as it is
+    |
+    | Its web server configuration has lines this server does not convert, so the copy would behave differently. Nothing is made for it here.
+    |
+    | The website's folder /var/www/linked/site, or a folder on its way, is a link or not a folder. Point the web server at the real folder, or move the files there.
+    | Technical details
+    |
+    | Next step: Leave this website on the old server for now, or change those lines there (Technical details names the file and line), then press Stop and connect again.
+    |
+    | What will not move, or moves differently
+    | The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.2 only, so that is its version.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+PASS  linked.SOURCE-IP.sslip.io is shown as one that cannot move as it is
+PASS  the reason says why: "is a link or not a folder"
+PASS  and the page offers no Move button for it
+  the page on rootdir.SOURCE-IP.sslip.io:
+    | rootdir.SOURCE-IP.sslip.io
+    | Web server
+    | Apache
+    | Files
+    | /var/www/rootdir
+    | PHP
+    | 8.2 (the old server runs php8.2-fpm)
+    | Database
+    | None found
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | This website cannot move as it is
+    |
+    | Its web server configuration has lines this server does not convert, so the copy would behave differently. Nothing is made for it here.
+    |
+    | The website's folder /var/www/rootdir belongs to root, but /var/www/rootdir/uploads in it can be changed by another user. Sifruno reads a folder as root only when nobody else can change what is in it. Give the folder to the website's own user on the old server (chown -R), then try again.
+    | Technical details
+    |
+    | Next step: Leave this website on the old server for now, or change those lines there (Technical details names the file and line), then press Stop and connect again.
+    |
+    | What will not move, or moves differently
+    | The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.2 only, so that is its version.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+PASS  rootdir.SOURCE-IP.sslip.io is shown as one that cannot move as it is
+PASS  the reason says why: "belongs to root, but /var/www/rootdir/uploads in it can be changed by another user"
+PASS  and the page offers no Move button for it
+  the page on swapdir.SOURCE-IP.sslip.io:
+    | swapdir.SOURCE-IP.sslip.io
+    | Web server
+    | Apache
+    | Files
+    | /var/www/swapdir/site
+    | PHP
+    | 8.2 (the old server runs php8.2-fpm)
+    | Database
+    | None found
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | This website cannot move as it is
+    |
+    | Its web server configuration has lines this server does not convert, so the copy would behave differently. Nothing is made for it here.
+    |
+    | The folder /var/www/swapdir on the way to /var/www/swapdir/site belongs to another user than the website's folder, or others may write it, so it could lead somewhere else by the time Sifruno copies. Give it to root (and take others' write away) or to the folder's owner on the old server.
+    | Technical details
+    |
+    | Next step: Leave this website on the old server for now, or change those lines there (Technical details names the file and line), then press Stop and connect again.
+    |
+    | What will not move, or moves differently
+    | The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.2 only, so that is its version.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+PASS  swapdir.SOURCE-IP.sslip.io is shown as one that cannot move as it is
+PASS  the reason says why: "The folder /var/www/swapdir on the way to /var/www/swapdir/site"
+PASS  and the page offers no Move button for it
+  the API asked to move linked.SOURCE-IP.sslip.io anyway: 202 1c5a7c78c46d3c0e094182bb1fa940a7
+    source   failed   The old server's account cannot be moved as it is. The website's folder /var/www/linked/site, or a folder on its way, is a link or not a folder. Point the web server at the real folder, or move the files there.
+    account  skipped
+    web      skipped
+    files    skipped
+    database skipped
+    cron     skipped
+    ssl      skipped
+    verify   skipped
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  what: The website on the old server cannot be moved as it is.
+  why: The old server's account cannot be moved as it is. The website's folder /var/www/linked/site, or a folder on its way, is a link or not a folder. Point the web server at the real folder, or move the files there.
+  next: Fix what the message names on the old server, then move the website again.
+PASS  the move ends at its first step, nothing past it run
+PASS  nothing was made: no account linkedsite, no database
+PASS  the old server's root keys hold no migration line
+
+## 12. The root-owned folder another user can write (rootdir), at 390 px, asked of the API anyway
+PASS  Move a website here asks where the website is, with Another Linux server as an answer
+PASS  the page shows the fingerprint ssh-keygen -lf prints on the old server (the same SHA256 fingerprint; the server is deleted)
+PASS  the fingerprint is confirmed; the page asks how Sifruno gets in
+PASS  the move's key got in (password) and the old server's websites are listed
+  sites listed: move-site-linked.SOURCE-IP.sslip.io, move-site-plain.SOURCE-IP.sslip.io, move-site-rootdir.SOURCE-IP.sslip.io, move-site-swapdir.SOURCE-IP.sslip.io, move-site-wp.SOURCE-IP.sslip.io
+  the page on rootdir.SOURCE-IP.sslip.io:
+    | rootdir.SOURCE-IP.sslip.io
+    | Web server
+    | Apache
+    | Files
+    | /var/www/rootdir
+    | PHP
+    | 8.2 (the old server runs php8.2-fpm)
+    | Database
+    | None found
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | This website cannot move as it is
+    |
+    | Its web server configuration has lines this server does not convert, so the copy would behave differently. Nothing is made for it here.
+    |
+    | The website's folder /var/www/rootdir belongs to root, but /var/www/rootdir/uploads in it can be changed by another user. Sifruno reads a folder as root only when nobody else can change what is in it. Give the folder to the website's own user on the old server (chown -R), then try again.
+    | Technical details
+    |
+    | Next step: Leave this website on the old server for now, or change those lines there (Technical details names the file and line), then press Stop and connect again.
+    |
+    | What will not move, or moves differently
+    | The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.2 only, so that is its version.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+PASS  rootdir.SOURCE-IP.sslip.io is shown as one that cannot move as it is
+PASS  the reason says why: "belongs to root, but /var/www/rootdir/uploads in it can be changed by another user"
+PASS  and the page offers no Move button for it
+  the API asked to move rootdir.SOURCE-IP.sslip.io anyway: 202 9848453c7c8487813524f0b7021f4415
+    source   failed   The old server's account cannot be moved as it is. The website's folder /var/www/rootdir belongs to root, but /var/www/rootdir/uploads in it can be changed by another user. Sifruno reads a folder as root only when nobody else can change what is in it. Give the folder to the website's own user on the old server (chown -R), then try again.
+    account  skipped
+    web      skipped
+    files    skipped
+    database skipped
+    cron     skipped
+    ssl      skipped
+    verify   skipped
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  what: The website on the old server cannot be moved as it is.
+  why: The old server's account cannot be moved as it is. The website's folder /var/www/rootdir belongs to root, but /var/www/rootdir/uploads in it can be changed by another user. Sifruno reads a folder as root only when nobody else can change what is in it. Give the folder to the website's own user on the old server (chown -R), then try again.
+  next: Fix what the message names on the old server, then move the website again.
+PASS  the move ends at its first step, nothing past it run
+PASS  nothing was made: no account rootdirsite, no database
+PASS  the old server's root keys hold no migration line
+
+## 13. The nginx stand-in's two sites whose wp-config.php names a database that is not theirs (0e39927), at 1440 px
+# sysdb:   wp-config.php names the database server's own database mysql, with wpuser and wpuser's real password.
+# otherdb: wp-config.php names the blog's database wordpress, with its own user shopuser and shopuser's real
+#          password; shopuser has a grant on the database shop only.
+PASS  Move a website here asks where the website is, with Another Linux server as an answer
+PASS  the page shows the fingerprint ssh-keygen -lf prints on the old server (the same SHA256 fingerprint; the server is deleted)
+PASS  the fingerprint is confirmed; the page asks how Sifruno gets in
+PASS  the move's key got in (password) and the old server's websites are listed
+  sites listed: move-site-app.SOURCE-IP.sslip.io, move-site-blog.SOURCE-IP.sslip.io, move-site-otherdb.SOURCE-IP.sslip.io, move-site-sysdb.SOURCE-IP.sslip.io
+  the page on sysdb.SOURCE-IP.sslip.io:
+    | sysdb.SOURCE-IP.sslip.io
+    | Web server
+    | nginx
+    | Files
+    | /var/www/sysdb owned by www-data; they go into the account's public_html
+    | PHP
+    | 8.2 (the old server runs php8.2-fpm)
+    | Database
+    | None found
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | What will not move, or moves differently
+    | Its wp-config.php names mysql, the database server's own database, not a website's, so no database is copied.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    | .htaccess files in the website's folder are left out: nginx does not read them, so they were not in force there. Its own rules come over instead.
+    | Account name here
+    |
+    | The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.
+PASS  sysdb.SOURCE-IP.sslip.io can move, and its database line says none moves
+PASS  what will not move says why: "names mysql, the database server's own database"
+  the page on otherdb.SOURCE-IP.sslip.io:
+    | otherdb.SOURCE-IP.sslip.io
+    | Web server
+    | nginx
+    | Files
+    | /var/www/otherdb owned by www-data; they go into the account's public_html
+    | PHP
+    | 8.2 (the old server runs php8.2-fpm)
+    | Database
+    | None found
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | What will not move, or moves differently
+    | The database user shopuser has no grant on the database wordpress on the old server, so Sifruno cannot tell that the database is this site's. It is not copied.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    | .htaccess files in the website's folder are left out: nginx does not read them, so they were not in force there. Its own rules come over instead.
+    | Account name here
+    |
+    | The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.
+PASS  otherdb.SOURCE-IP.sslip.io can move, and its database line says none moves
+PASS  what will not move says why: "has no grant on the database wordpress"
+  after Stop and remove the key: Stopped. The old server now refuses the migration key. This server deleted its own copy of the key.
+PASS  Stop and remove the key takes the key off the old server and deletes it here
+PASS  the old server's root keys hold no migration line
+
+## 14. Move sysdb.SOURCE-IP.sslip.io (wp-config.php names mysql) at 390 px, the admin running the key line as root: it moves without a database
+PASS  Move a website here asks where the website is, with Another Linux server as an answer
+PASS  the page shows the fingerprint ssh-keygen -lf prints on the old server (the same SHA256 fingerprint; the server is deleted)
+PASS  the fingerprint is confirmed; the page asks how Sifruno gets in
+PASS  the admin ran the shown line as root on the old server
+PASS  the move's key got in (command) and the old server's websites are listed
+  sites listed: move-site-app.SOURCE-IP.sslip.io, move-site-blog.SOURCE-IP.sslip.io, move-site-otherdb.SOURCE-IP.sslip.io, move-site-sysdb.SOURCE-IP.sslip.io
+  summary of the site:
+    | sysdb.SOURCE-IP.sslip.io
+    | Web server
+    | nginx
+    | Files
+    | /var/www/sysdb owned by www-data; they go into the account's public_html
+    | PHP
+    | 8.2 (the old server runs php8.2-fpm)
+    | Database
+    | None found
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | What will not move, or moves differently
+    | Its wp-config.php names mysql, the database server's own database, not a website's, so no database is copied.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    | .htaccess files in the website's folder are left out: nginx does not read them, so they were not in force there. Its own rules come over instead.
+    | Account name here
+    |
+    | The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.
+PASS  the summary lists what will not move before anything is made
+  account name here: sysdb
+PASS  the move starts and the page follows its job
+  job state: succeeded
+    source   done     Found sysdb.SOURCE-IP.sslip.io on nginx (/etc/nginx/sites-enabled/sysdb line 1): files in /var/www/sysdb owned by www-data, no database, 1 scheduled job(s), PHP 8.2 (php8.2-fpm), rules OpenLiteSpeed acts on.
+    account  done     Created the hosting account sysdb for sysdb.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.2 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/sysdb (owned by www-data there) into public_html, read as www-data. nginx's rules became the .htaccess files OpenLiteSpeed reads; the folder's own .htaccess files stayed there, as nginx never read them. It is a WordPress site.
+    database skipped  The account has no databases.
+    cron     done     Copied 1 scheduled job(s); they run as the site's user on this server's clock.
+    ssl      skipped  The old server has no certificate for sysdb.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  the job, once its comparison and key steps ended:
+    source   done     Found sysdb.SOURCE-IP.sslip.io on nginx (/etc/nginx/sites-enabled/sysdb line 1): files in /var/www/sysdb owned by www-data, no database, 1 scheduled job(s), PHP 8.2 (php8.2-fpm), rules OpenLiteSpeed acts on.
+    account  done     Created the hosting account sysdb for sysdb.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.2 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/sysdb (owned by www-data there) into public_html, read as www-data. nginx's rules became the .htaccess files OpenLiteSpeed reads; the folder's own .htaccess files stayed there, as nginx never read them. It is a WordPress site.
+    database skipped  The account has no databases.
+    cron     done     Copied 1 scheduled job(s); they run as the site's user on this server's clock.
+    ssl      skipped  The old server has no certificate for sysdb.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site
+  pages 3 compared, 3 pass, 0 to check, 0 fail; closed URLs 0 as the old site, 0 not
+  notes: ["Its wp-config.php names mysql, the database server's own database, not a website's, so no database is copied. (/var/www/sysdb/wp-config.php)"]
+  gate: closed
+
+## 15. Checks of the moved sysdb site on both servers
+PASS  the job's database step copied nothing
+  databases and database users here named sysdb_...: none
+PASS  no database and no database user were made for it here
+PASS  its files arrived with the same content (1 files besides wp-config.php and .htaccess, sha256 each)
+  wp-config.php on the old server: define('DB_NAME','mysql'); define('DB_USER','wpuser'); define('DB_HOST','localhost');
+  wp-config.php here:              define('DB_NAME','mysql'); define('DB_USER','wpuser'); define('DB_HOST','localhost');
+  home page: old 'sysdb site', copy 'sysdb site'
+PASS  the copy's home page is the old one's
+  process arguments, read five times a second during the move: panel samples=277 hits=0; old server samples=267 hits=0
+PASS  no password, key passphrase or password hash was in any process's arguments, on either server
+  secrets found in the panel's state, the broker's state and the two services' logs: 0 files, 0 log lines
+PASS  the job record, the broker's records and the logs hold none of them
+
+## 16. The MySQL 8 stand-in's two sites whose wp-config.php names the shop's database without being its owner, at 390 px
+# guess:  wp-config.php names shop and shopwp with a wrong password.
+# rootdb: wp-config.php names shop with the database's root user (MySQL's auth_socket lets root in from root with any
+#         password, so the broker refuses root before any sign-in).
+PASS  Move a website here asks where the website is, with Another Linux server as an answer
+PASS  the page shows the fingerprint ssh-keygen -lf prints on the old server (the same SHA256 fingerprint; the server is deleted)
+PASS  the fingerprint is confirmed; the page asks how Sifruno gets in
+PASS  the move's key got in (password) and the old server's websites are listed
+  sites listed: move-site-guess.SOURCE-IP.sslip.io, move-site-rootdb.SOURCE-IP.sslip.io, move-site-shop.SOURCE-IP.sslip.io
+  the page on guess.SOURCE-IP.sslip.io:
+    | guess.SOURCE-IP.sslip.io
+    | Web server
+    | Apache
+    | Files
+    | /var/www/guess owned by guess; they go into the account's public_html
+    | Also answers
+    | www.guess.SOURCE-IP.sslip.io
+    | PHP
+    | 8.3 (the old server runs php8.3-fpm)
+    | Database
+    | None found
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | What will not move, or moves differently
+    | The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.3 only, so that is its version.
+    | Technical details
+    | The password in wp-config.php does not sign in to the old server's database as the user shopwp at localhost (a wrong password, no such user there, or a database that does not answer), so Sifruno cannot tell that the database shop is this site's. It is not copied; check that the site works on the old server.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    | Account name here
+    |
+    | The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.
+PASS  guess.SOURCE-IP.sslip.io can move, and its database line says none moves
+PASS  what will not move says why: "does not sign in to the old server's database as the user shopwp at localhost"
+  the page on rootdb.SOURCE-IP.sslip.io:
+    | rootdb.SOURCE-IP.sslip.io
+    | Web server
+    | Apache
+    | Files
+    | /var/www/rootdb owned by rootdb; they go into the account's public_html
+    | Also answers
+    | www.rootdb.SOURCE-IP.sslip.io
+    | PHP
+    | 8.3 (the old server runs php8.3-fpm)
+    | Database
+    | None found
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | What will not move, or moves differently
+    | The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.3 only, so that is its version.
+    | Technical details
+    | Its wp-config.php signs in to the database as root, the database server's administrator, not a user of the website's own, so Sifruno cannot tell that the database shop is this site's. It is not copied.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    | Account name here
+    |
+    | The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.
+PASS  rootdb.SOURCE-IP.sslip.io can move, and its database line says none moves
+PASS  what will not move says why: "signs in to the database as root"
+  after Stop and remove the key: Stopped. The old server now refuses the migration key. This server deleted its own copy of the key.
+PASS  Stop and remove the key takes the key off the old server and deletes it here
+PASS  the old server's root keys hold no migration line
+
+## 17. Move guess.SOURCE-IP.sslip.io (a wrong database password in wp-config.php) at 1440 px, letting Sifruno in with root's password: it moves without a database
+PASS  Move a website here asks where the website is, with Another Linux server as an answer
+PASS  the page shows the fingerprint ssh-keygen -lf prints on the old server (the same SHA256 fingerprint; the server is deleted)
+PASS  the fingerprint is confirmed; the page asks how Sifruno gets in
+PASS  the move's key got in (password) and the old server's websites are listed
+PASS  the form no longer holds the password or key
+  sites listed: move-site-guess.SOURCE-IP.sslip.io, move-site-rootdb.SOURCE-IP.sslip.io, move-site-shop.SOURCE-IP.sslip.io
+  summary of the site:
+    | guess.SOURCE-IP.sslip.io
+    | Web server
+    | Apache
+    | Files
+    | /var/www/guess owned by guess; they go into the account's public_html
+    | Also answers
+    | www.guess.SOURCE-IP.sslip.io
+    | PHP
+    | 8.3 (the old server runs php8.3-fpm)
+    | Database
+    | None found
+    | Certificate
+    | None named; the site uses http here until its domain points here
+    | What will not move, or moves differently
+    | The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.3 only, so that is its version.
+    | Technical details
+    | The password in wp-config.php does not sign in to the old server's database as the user shopwp at localhost (a wrong password, no such user there, or a database that does not answer), so Sifruno cannot tell that the database shop is this site's. It is not copied; check that the site works on the old server.
+    | Technical details
+    | Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    | Account name here
+    |
+    | The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.
+PASS  the summary lists what will not move before anything is made
+  account name here: guess
+PASS  the move starts and the page follows its job
+  job state: succeeded
+    source   done     Found guess.SOURCE-IP.sslip.io on apache (/etc/apache2/sites-enabled/guess.conf line 1): files in /var/www/guess owned by guess, no database, 0 scheduled job(s), PHP 8.3 (php8.3-fpm), rules OpenLiteSpeed acts on.
+    account  done     Created the hosting account guess for guess.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.3 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/guess (owned by guess there) into public_html, read as guess. It is a WordPress site.
+    database skipped  The account has no databases.
+    cron     skipped  No scheduled jobs to copy.
+    ssl      skipped  The old server has no certificate for guess.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  the job, once its comparison and key steps ended:
+    source   done     Found guess.SOURCE-IP.sslip.io on apache (/etc/apache2/sites-enabled/guess.conf line 1): files in /var/www/guess owned by guess, no database, 0 scheduled job(s), PHP 8.3 (php8.3-fpm), rules OpenLiteSpeed acts on.
+    account  done     Created the hosting account guess for guess.SOURCE-IP.sslip.io.
+    web      done     The site is on this server with PHP 8.3 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied /var/www/guess (owned by guess there) into public_html, read as guess. It is a WordPress site.
+    database skipped  The account has no databases.
+    cron     skipped  No scheduled jobs to copy.
+    ssl      skipped  The old server has no certificate for guess.SOURCE-IP.sslip.io. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site
+  pages 3 compared, 3 pass, 0 to check, 0 fail; closed URLs 0 as the old site, 0 not
+  notes: ["The password in wp-config.php does not sign in to the old server's database as the user shopwp at localhost (a wrong password, no such user there, or a database that does not answer), so Sifruno cannot tell that the database shop is this site's. It is not copied; check that the site works on the old server. (/var/www/guess/wp-config.php)"]
+  gate: closed
+
+## 18. Checks of the moved guess site on both servers
+PASS  the job's database step copied nothing
+  databases and database users here named guess_...: none
+PASS  no database and no database user were made for it here
+PASS  its files arrived with the same content (1 files besides wp-config.php and .htaccess, sha256 each)
+  wp-config.php on the old server: define('DB_NAME','shop'); define('DB_USER','shopwp'); define('DB_HOST','localhost');
+  wp-config.php here:              define('DB_NAME','shop'); define('DB_USER','shopwp'); define('DB_HOST','localhost');
+  home page: old 'guess site', copy 'guess site'
+PASS  the copy's home page is the old one's
+  process arguments, read five times a second during the move: panel samples=247 hits=0; old server samples=250 hits=0
+PASS  no password, key passphrase or password hash was in any process's arguments, on either server
+  secrets found in the panel's state, the broker's state and the two services' logs: 0 files, 0 log lines
+PASS  the job record, the broker's records and the logs hold none of them
+
+
+## 19. The broker's sign-in command on its own, on each stand-in's database
+# Run as root over SSH from the runner before the moves, with sitesource.DatabaseSignInCommand's exact text and an
+# option file quoted as SignInOptions quotes it (each value in double quotes, \ and " escaped), on stdin: a
+# temporary user optcheck@localhost made with the MySQL 8 stand-in's password (" # \ ' $ ; and a space), then
+# dropped. The three checks below are read from the three lines above them.
+  MariaDB 10.5.29 (Apache stand-in):  the password signs in as optcheck@localhost; a wrong one: exit 1, ERROR 1045 (28000): Access denied; root, whatever password it gives, signs in as root@localhost
+  MariaDB 10.11.19 (nginx stand-in):  the password signs in as optcheck@localhost; a wrong one: exit 1, ERROR 1045 (28000): Access denied; root, whatever password it gives, signs in as root@localhost
+  MySQL 8.0.46 (MySQL 8 stand-in):    the password signs in as optcheck@localhost; a wrong one: exit 1, ERROR 1045 (28000): Access denied; root, whatever password it gives, signs in as root@localhost
+PASS  the quoted password signs in on all three, so their option file readers give it back as it is
+PASS  a wrong password does not sign in on any of them
+PASS  root signs in with any password on all three (unix_socket, auth_socket): why the broker refuses a wp-config.php that names root before any sign-in (section 16)
+
+# Not run here: a source whose database is on another server, a MariaDB or MySQL user at another host than
+# localhost (covered by the unit tests: the sign-in must answer the user at localhost), DirectAdmin, Plesk,
+# HestiaCP and CyberPanel servers, and a source with GTID on or a MySQL 8 table in utf8mb4_0900_ai_ci (WordPress
+# chose utf8mb4_unicode_520_ci on MySQL 8 here; MariaDB 10.11 has no 0900 collations).
+# The page's alert for a refused folder (sections 11 and 12) reads "Its web server configuration has lines this
+# server does not convert" and "Next step: ... change those lines there (Technical details names the file and
+# line)", which fit a refused line, not a folder; the reason itself, below the alert, is right. Reported, not
+# changed here.
+
+RESULT: 175 passed, 0 failed

@@ -1586,7 +1586,11 @@ root step. The design, with the owner's choices recorded from Jev on
   rsync, the dump, `crontab -l` and SQL are not cPanel's tools and still
   run over SSH), refuses a step without `cpanel`, and does not list
   accounts itself; an SSH migration refuses `cpanel`.
-- `GET /v1/migrations/{id}/accounts` lists the source's accounts;
+- `GET /v1/migrations/{id}/accounts` lists the source's accounts, each
+  with its main domain's PHP package from `php_get_vhost_versions` when
+  the old server answers it (a server that does not still lists its
+  accounts; the panel lists them the same way through WHM, and a backup
+  file's one account has its `userdata` `phpversion`);
   `POST /v1/migrations/{id}/plan` (`username`, `reason`) reads one: its
   domain, home and document root (which must be `<home>/public_html`), PHP
   package, databases and users (which must carry the `<user>_` prefix),

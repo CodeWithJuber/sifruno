@@ -465,12 +465,12 @@ func TestFailedReloadSaysTheFilesAreInPlace(t *testing.T) {
 
 func TestRedLinesKeepTheGateClosedUntilAccepted(t *testing.T) {
 	f := newMigrationFixture(t)
-	f.broker.plan.PHPSource = "ea-php74"
+	f.broker.plan.PHPSource = "ea-php56"
 	f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 1 failed check(s)", Counts: migrateverify.Counts{PagesCompared: 3, PagesFail: 1},
 		Pages: []migrateverify.PageResult{{Path: "/shop/", Result: migrateverify.Fail, Reason: "status 200 on the old site, 500 on the new"}}}
 	job := f.migrate(t)
 	m := job.Migration
-	if job.State != StateSucceeded || m.Gate != GateClosed || len(m.Notes) == 0 || !strings.Contains(m.Notes[0], "8.1") || len(m.Verify.Lines) == 0 {
+	if job.State != StateSucceeded || m.Gate != GateClosed || len(m.Notes) == 0 || !strings.Contains(m.Notes[0], "7.4") || len(m.Verify.Lines) == 0 {
 		t.Fatalf("job: %+v %+v", job.State, m)
 	}
 	if _, err := f.runner.ReadyMigration(context.Background(), job.ID, "test operator"); !errors.Is(err, ErrConflict) {

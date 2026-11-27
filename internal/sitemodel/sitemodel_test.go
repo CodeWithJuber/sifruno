@@ -29,7 +29,7 @@ func TestCheckRefusesWhatCannotBeHosted(t *testing.T) {
 		"account":         func(s *Site) { s.Account = "Shop" },
 		"domain":          func(s *Site) { s.Domain = "Example.COM" },
 		"alias":           func(s *Site) { s.Aliases = []string{"example.com"} },
-		"php":             func(s *Site) { s.PHP.Version = "7.4" },
+		"php":             func(s *Site) { s.PHP.Version = "7.3" },
 		"docroot outside": func(s *Site) { s.DocRoot = "../etc" },
 		"docroot abs":     func(s *Site) { s.DocRoot = "/var/www" },
 		"other database":  func(s *Site) { s.Databases = []Database{{Name: "other_wp"}} },

@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"sifruno/internal/cpsource"
+	"sifruno/internal/olsweb"
 )
 
 // Write is the way back (docs/migration-design.md, Export): a Sifruno
@@ -234,13 +236,12 @@ func (c *contextReader) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
-// eaPHP is cPanel's EasyApache name for a PHP version.
+// eaPHP is cPanel's EasyApache name for a PHP version a site here runs.
 func eaPHP(v string) (string, bool) {
-	switch v {
-	case "8.1", "8.2", "8.3", "8.4":
-		return "ea-php" + strings.ReplaceAll(v, ".", ""), true
+	if !slices.Contains(olsweb.PHPVersions, v) {
+		return "", false
 	}
-	return "", false
+	return "ea-php" + strings.ReplaceAll(v, ".", ""), true
 }
 
 func mainUserdata(e Export) string {

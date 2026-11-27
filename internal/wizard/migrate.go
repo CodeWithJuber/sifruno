@@ -631,7 +631,7 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	php, exact := cpsource.PHPVersion(plan.PHPSource)
 	mr.php = php
 	if !exact {
-		j.note(fmt.Sprintf("The old server runs PHP %q; this server offers 8.1 to 8.4, so the copy runs PHP %s. Check the preview for errors.", clip(plan.PHPSource), php))
+		j.note(fmt.Sprintf("The old server runs PHP %q; this server offers 7.4 to 8.4, so the copy runs PHP %s. Check the preview for errors.", clip(plan.PHPSource), php))
 	}
 	// The plan as the website model: what it does not carry is a note.
 	site := cpanelSite(plan, siteSource(m.Via), php, exact)

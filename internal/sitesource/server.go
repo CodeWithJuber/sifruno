@@ -436,23 +436,15 @@ func ParseDiskMiB(out []byte) (int64, error) {
 }
 
 // PHPVersion maps a source's PHP ("php8.2-fpm", or "" when nothing names
-// it) to the version this server runs the copy with (8.1 to 8.4). exact is
-// false when they differ: older than 8.1 becomes 8.1, newer than 8.4
-// becomes 8.4, unknown becomes 8.3.
+// it) to a version this server can run the copy with (7.4 to 8.4,
+// cpsource.OnList). exact is false when they differ: older than 7.4
+// becomes 7.4, newer than 8.4 becomes 8.4, unknown becomes 8.3.
 func PHPVersion(source string) (version string, exact bool) {
 	m := fpmSource.FindStringSubmatch(source)
 	if m == nil {
-		return "8.3", false
+		return cpsource.DefaultPHP, false
 	}
-	v := m[1] + "." + m[2]
-	switch v {
-	case "8.1", "8.2", "8.3", "8.4":
-		return v, true
-	}
-	if v < "8.1" {
-		return "8.1", false
-	}
-	return "8.4", false
+	return cpsource.OnList(m[1] + "." + m[2])
 }
 
 // AccountName is the account name a site from another server gets here

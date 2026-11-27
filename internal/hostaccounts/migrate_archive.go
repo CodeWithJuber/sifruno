@@ -38,7 +38,8 @@ const (
 // validArchive checks what a record says a backup file holds.
 func validArchive(a *MigrationArchive) bool {
 	if a == nil || !cpsource.UserPattern.MatchString(a.User) || !cpsource.ValidDomain(a.Domain) || a.Bytes <= 0 || a.Bytes > maxArchiveBytes || a.HomeBytes < 0 ||
-		len(a.Databases) > cpsource.MaxDatabases || len(a.NotCarried) > sitemodel.MaxNotCarried || !validArchiveHome(a.Home, a.User) {
+		len(a.Databases) > cpsource.MaxDatabases || len(a.NotCarried) > sitemodel.MaxNotCarried || !validArchiveHome(a.Home, a.User) ||
+		(a.PHPSource != "" && !validText(a.PHPSource, 64)) {
 		return false
 	}
 	for _, d := range a.Databases {
@@ -103,6 +104,11 @@ func (s *store) openArchiveMigration(ctx context.Context, in MigrationArchiveInp
 		home = "/home/" + a.Site.Account
 	}
 	archive := &MigrationArchive{User: a.Site.Account, Domain: a.Site.Domain, Databases: []string{}, Bytes: in.Size, HomeBytes: a.HomeBytes, Home: home, NotCarried: slices.Clone(a.Site.NotCarried)}
+	// The site's PHP package as userdata names it (ea-php74), for the
+	// summary; one that is not plain text is left out.
+	if validText(a.Site.PHP.Source, 64) {
+		archive.PHPSource = a.Site.PHP.Source
+	}
 	for _, d := range a.Site.Databases {
 		archive.Databases = append(archive.Databases, d.Name)
 	}
@@ -148,7 +154,7 @@ func (s *store) reserveArchive(ctx context.Context) (string, error) {
 // archiveAccounts is the one account a backup file holds.
 func archiveAccounts(m migrationRecord) []cpsource.Account {
 	a := m.Archive
-	return []cpsource.Account{{User: a.User, Domain: a.Domain, DiskUsedMiB: mibOf(a.HomeBytes)}}
+	return []cpsource.Account{{User: a.User, Domain: a.Domain, DiskUsedMiB: mibOf(a.HomeBytes), PHPSource: a.PHPSource}}
 }
 
 func mibOf(n int64) int64 { return (n + 1<<20 - 1) >> 20 }

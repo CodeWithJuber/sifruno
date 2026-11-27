@@ -133,9 +133,27 @@ func TestParseVhostPHPAndMap(t *testing.T) {
 	for source, want := range map[string]struct {
 		v     string
 		exact bool
-	}{"ea-php81": {"8.1", true}, "ea-php84": {"8.4", true}, "alt-php82": {"8.2", true}, "ea-php74": {"8.1", false}, "ea-php56": {"8.1", false}, "ea-php85": {"8.4", false}, "inherit": {"8.3", false}, "": {"8.3", false}} {
+	}{"ea-php81": {"8.1", true}, "ea-php84": {"8.4", true}, "alt-php82": {"8.2", true}, "ea-php74": {"7.4", true}, "ea-php80": {"8.0", true}, "alt-php74": {"7.4", true}, "ea-php73": {"7.4", false}, "ea-php56": {"7.4", false}, "ea-php85": {"8.4", false}, "inherit": {"8.3", false}, "": {"8.3", false}, "ea-php8": {"8.3", false}, "ea-php7x": {"8.3", false}} {
 		if v, exact := PHPVersion(source); v != want.v || exact != want.exact {
 			t.Errorf("%q: %s %v", source, v, exact)
+		}
+	}
+}
+
+func TestAccountsGetTheirMainDomainsPHP(t *testing.T) {
+	out := `{"data":{"versions":[{"account":"shopone","vhost":"shop.example.test","version":"ea-php74"},{"account":"shopone","vhost":"addon.example.test","version":"ea-php83"},{"account":"other","vhost":"blog.example.test","version":"ea-php81\u0007"}]},"metadata":{"command":"php_get_vhost_versions","result":1}}`
+	in := []Account{{User: "shopone", Domain: "shop.example.test"}, {User: "other", Domain: "blog.example.test"}, {User: "staff", Domain: "staff.example.test"}}
+	got, err := WithPHP([]byte(out), in)
+	if err != nil || got[0].PHPSource != "ea-php74" || got[1].PHPSource != "ea-php81" || got[2].PHPSource != "" || in[0].PHPSource != "" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if same, err := WithPHP([]byte("not json"), in); err == nil || len(same) != 3 || same[0].PHPSource != "" {
+		t.Fatalf("%+v %v", same, err)
+	}
+	for v, want := range map[string]string{"7.4": "7.4 true", "7.0": "7.4 false", "8.4": "8.4 true", "8.5": "8.4 false", "9.1": "8.4 false"} {
+		got, exact := OnList(v)
+		if got+" "+map[bool]string{true: "true", false: "false"}[exact] != want {
+			t.Errorf("%s: %s %v", v, got, exact)
 		}
 	}
 }

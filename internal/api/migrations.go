@@ -151,6 +151,7 @@ type MigrationAccount struct {
 	DiskLimitMiB int64  `json:"disk_limit_mib" doc:"0 means unlimited."`
 	Suspended    bool   `json:"suspended"`
 	Problem      string `json:"problem,omitempty"`
+	PHPSource    string `json:"php_source,omitempty" doc:"The PHP package of the account's main domain on the old server, such as ea-php74; left out when the old server did not say."`
 }
 
 type migrationAccountsOutput struct {

@@ -248,7 +248,7 @@ func TestPHPComesFromThePoolOrTheOnlyVersion(t *testing.T) {
 	if static.PHPSource != "" || len(static.Notes) != 0 {
 		t.Fatalf("static = %+v", static)
 	}
-	for source, want := range map[string]string{"php8.2-fpm": "8.2 true", "php8.0-fpm": "8.1 false", "php7.4-fpm": "8.1 false", "php9.0-fpm": "8.4 false", "": "8.3 false"} {
+	for source, want := range map[string]string{"php8.2-fpm": "8.2 true", "php8.0-fpm": "8.0 true", "php7.4-fpm": "7.4 true", "php7.3-fpm": "7.4 false", "php5.6-fpm": "7.4 false", "php8.5-fpm": "8.4 false", "php9.0-fpm": "8.4 false", "": "8.3 false"} {
 		v, exact := PHPVersion(source)
 		if got := v + " " + map[bool]string{true: "true", false: "false"}[exact]; got != want {
 			t.Errorf("%q: %s, want %s", source, got, want)

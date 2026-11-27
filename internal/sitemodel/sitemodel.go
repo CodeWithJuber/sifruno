@@ -13,10 +13,12 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"sifruno/internal/cpsource"
+	"sifruno/internal/olsweb"
 )
 
 // The sources a Site can come from.
@@ -159,10 +161,7 @@ func (s *Site) Skip(part, text, where string) {
 // ErrInvalid wraps every reason Check refuses a Site.
 var ErrInvalid = errors.New("the website cannot be hosted here as read")
 
-var (
-	settingName = regexp.MustCompile(`^[a-z][a-z0-9_.]{0,63}$`)
-	phpVersions = map[string]bool{"8.1": true, "8.2": true, "8.3": true, "8.4": true}
-)
+var settingName = regexp.MustCompile(`^[a-z][a-z0-9_.]{0,63}$`)
 
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, a...)...)
@@ -183,7 +182,7 @@ func (s *Site) Check() error {
 	case len(s.Aliases) > MaxAliases, len(s.Databases) > MaxDatabases, len(s.Users) > MaxUsers, len(s.Cron) > MaxCron,
 		len(s.PHP.Settings) > MaxSettings, len(s.NotCarried) > MaxNotCarried, len(s.Rules.Rewrites) > MaxRewrites:
 		return invalid("the website holds more than this server takes in one move")
-	case !phpVersions[s.PHP.Version]:
+	case !slices.Contains(olsweb.PHPVersions, s.PHP.Version):
 		return invalid("PHP %q is not one this server runs", s.PHP.Version)
 	case s.DiskUsedMiB < 0 || s.DiskLimitMiB < 0:
 		return invalid("the disk figures are negative")

@@ -55,7 +55,7 @@ func (j *run) serverSource(ctx context.Context, plan hostaccounts.MigrationPlan)
 		if source == "" {
 			source = "a version it does not name"
 		}
-		j.note(fmt.Sprintf("The old server runs PHP as %s; this server offers 8.1 to 8.4, so the copy runs PHP %s. Check the preview for errors.", clip(source), php))
+		j.note(fmt.Sprintf("The old server runs PHP as %s; this server offers 7.4 to 8.4, so the copy runs PHP %s. Check the preview for errors.", clip(source), php))
 	}
 	site := serverModel(plan, php, exact)
 	for _, item := range site.NotCarried {

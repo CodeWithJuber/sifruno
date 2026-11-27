@@ -368,9 +368,10 @@ func TestConnectWithTheWHMLogin(t *testing.T) {
 	if ok, options := whm.Authorized("ssh-ed25519 AAAA sifruno-migration-" + testSourceID); !ok || options != "restrict" {
 		t.Fatalf("the key for root: %v %q", ok, options)
 	}
-	// The accounts are listed again through WHM, with the login in memory.
+	// The accounts are listed again through WHM, with the login in memory:
+	// listaccts, then php_get_vhost_versions for their PHP versions.
 	before := len(whm.CallList())
-	if w = websiteRequest(f.handler, "GET", "/api/v1/websites/migrations/sources/"+testSourceID+"/accounts", nil, cookie, ""); w.Code != 200 || len(whm.CallList()) != before+1 {
+	if w = websiteRequest(f.handler, "GET", "/api/v1/websites/migrations/sources/"+testSourceID+"/accounts", nil, cookie, ""); w.Code != 200 || len(whm.CallList()) != before+2 || !strings.Contains(w.Body.String(), `"php_source":"ea-php82"`) {
 		t.Fatalf("accounts through WHM: %d %s", w.Code, w.Body.String())
 	}
 	// Stopping removes the key over SSH, then its file through WHM, and

@@ -89,7 +89,7 @@ func TestExportReadsBackAsTheSameWebsite(t *testing.T) {
 func TestExportRefusesWhatItCannotWrite(t *testing.T) {
 	for name, change := range map[string]func(*Export){
 		"account":    func(e *Export) { e.User = "Shop" },
-		"php":        func(e *Export) { e.PHP = "7.4" },
+		"php":        func(e *Export) { e.PHP = "7.3" },
 		"other db":   func(e *Export) { e.Databases[0].Name = "other_wp" },
 		"key alone":  func(e *Export) { e.CertificatePEM = nil },
 		"short dump": func(e *Export) { e.Databases[0].Size += 10 },

@@ -588,7 +588,19 @@ func (s *store) migrationAccounts(ctx context.Context, id string) ([]cpsource.Ac
 	work, cancel := backupContext(ctx, migrateRemoteTimeout)
 	defer cancel()
 	// A WHM migration's accounts are listed by the panel through WHM.
-	return s.sourceAccounts(work, m, nil)
+	items, err := s.sourceAccounts(work, m, nil)
+	if err != nil {
+		return nil, err
+	}
+	// Each account's PHP version, for the summary before a move (whmapi1
+	// php_get_vhost_versions). A server that does not answer it leaves the
+	// versions out; the move reads its site's again.
+	if out, e := s.remote(work, m, cpsource.VhostPHPCommand(), nil, "cpanel_tool"); e == nil {
+		if withPHP, e := cpsource.WithPHP(out, items); e == nil {
+			items = withPHP
+		}
+	}
+	return items, nil
 }
 
 // sourceSite reads the source account's main site: its home must end in

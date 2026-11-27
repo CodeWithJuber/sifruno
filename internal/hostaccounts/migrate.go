@@ -133,6 +133,9 @@ type MigrationArchive struct {
 	// Home is the home the old server gave the account (userdata), where
 	// its .htaccess files' AuthUserFile lines point.
 	Home string `json:"home"`
+	// PHPSource is the site's PHP package as userdata names it, such as
+	// "ea-php74"; "" when it names none.
+	PHPSource string `json:"php_source,omitempty"`
 }
 
 // MigrationArchiveInput is an upload's framing line: the file's exact

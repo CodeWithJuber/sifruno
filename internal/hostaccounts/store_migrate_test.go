@@ -272,8 +272,17 @@ func TestMigrationNeedsTheConfirmedHostKey(t *testing.T) {
 		t.Fatalf("pin: %+v %v", pinned, err)
 	}
 	items, err := s.migrationAccounts(ctx, m.ID)
-	if err != nil || len(items) != 1 || items[0].User != "fixtureacct" {
+	if err != nil || len(items) != 1 || items[0].User != "fixtureacct" || items[0].PHPSource != "ea-php82" {
 		t.Fatalf("accounts: %+v %v", items, err)
+	}
+	// An old server that does not answer for its PHP versions still lists
+	// its accounts, without them.
+	f.mu.Lock()
+	f.fails = map[string]fakeFailure{cpsource.VhostPHPCommand(): {out: "whmapi1: not allowed", code: 1}}
+	f.mu.Unlock()
+	items, err = s.migrationAccounts(ctx, m.ID)
+	if err != nil || len(items) != 1 || items[0].PHPSource != "" {
+		t.Fatalf("accounts without PHP: %+v %v", items, err)
 	}
 }
 

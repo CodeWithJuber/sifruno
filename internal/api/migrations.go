@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -83,11 +84,36 @@ type MigrationSource struct {
 	Pinned         string                          `json:"pinned_fingerprint" doc:"The confirmed fingerprint; empty until the admin confirms one."`
 	Via            string                          `json:"via" doc:"whm when connected with the old server's WHM login, archive for an uploaded cPanel backup file, server for another Linux server (Apache or nginx), empty for the cPanel SSH path."`
 	Archive        *hostaccounts.MigrationArchive  `json:"archive,omitempty" doc:"For an uploaded backup file: the account, domain and databases it holds, and what will not move."`
+	PHP            *MigrationPHP                   `json:"php,omitempty" doc:"For an uploaded backup file: the PHP version the copy runs, and whether it is installed here."`
 	ExpiresAt      time.Time                       `json:"expires_at"`
 }
 
 func migrationSource(m hostaccounts.Migration) MigrationSource {
-	return MigrationSource{ID: m.ID, Host: m.Host, Port: m.Port, KeyLine: m.PublicKey, InstallCommand: m.InstallCommand, HostKeys: m.HostKeys, Pinned: m.Pinned, Via: m.Via, Archive: m.Archive, ExpiresAt: m.ExpiresAt}
+	out := MigrationSource{ID: m.ID, Host: m.Host, Port: m.Port, KeyLine: m.PublicKey, InstallCommand: m.InstallCommand, HostKeys: m.HostKeys, Pinned: m.Pinned, Via: m.Via, Archive: m.Archive, ExpiresAt: m.ExpiresAt}
+	if m.Archive != nil {
+		php := migrationPHP(cpsource.PHPVersion(m.Archive.PHPSource))
+		out.PHP = &php
+	}
+	return out
+}
+
+// MigrationPHP is the PHP version the copy of a site runs, said before
+// anything is made (docs/migration-design.md, PHP versions). When it is
+// not installed here, the move asks: install it, so the site keeps its
+// version (php install, the default), or run the nearest installed
+// version, which may break the site (php nearest).
+type MigrationPHP struct {
+	PHP          string `json:"php" doc:"The PHP version the copy keeps: the old site's when this server can run it (7.4 to 8.4), else the nearest of those."`
+	PHPExact     bool   `json:"php_exact" doc:"php is the old site's own version."`
+	PHPInstalled bool   `json:"php_installed" doc:"php is installed on this server."`
+	PHPNearest   string `json:"php_nearest" doc:"The installed version the copy runs when the move is started with php nearest; empty when no version is installed."`
+}
+
+// migrationPHP is a site's MigrationPHP, as the versions installed here
+// are now.
+func migrationPHP(version string, exact bool) MigrationPHP {
+	installed := installedPHP()
+	return MigrationPHP{PHP: version, PHPExact: exact, PHPInstalled: slices.Contains(installed, version), PHPNearest: wizard.NearestPHP(version, installed)}
 }
 
 // migrationWHMInput is the WHM login form. The token and the password are
@@ -112,7 +138,8 @@ type migrationWHMOutput struct {
 func migrationAccounts(items []cpsource.Account) []MigrationAccount {
 	out := make([]MigrationAccount, 0, len(items))
 	for _, a := range items {
-		out = append(out, MigrationAccount(a))
+		out = append(out, MigrationAccount{User: a.User, Domain: a.Domain, DiskUsedMiB: a.DiskUsedMiB, DiskLimitMiB: a.DiskLimitMiB, Suspended: a.Suspended, Problem: a.Problem, PHPSource: a.PHPSource,
+			MigrationPHP: migrationPHP(cpsource.PHPVersion(a.PHPSource))})
 	}
 	return out
 }
@@ -152,6 +179,7 @@ type MigrationAccount struct {
 	Suspended    bool   `json:"suspended"`
 	Problem      string `json:"problem,omitempty"`
 	PHPSource    string `json:"php_source,omitempty" doc:"The PHP package of the account's main domain on the old server, such as ea-php74; left out when the old server did not say."`
+	MigrationPHP
 }
 
 type migrationAccountsOutput struct {
@@ -189,6 +217,7 @@ type migrationStartInput struct {
 		Source   string `json:"source" pattern:"^[a-f0-9]{32}$" doc:"The old server's migration ID."`
 		Username string `json:"username" maxLength:"32" doc:"The account to move; it keeps this name here. For another Linux server, the account name the website gets here."`
 		Site     string `json:"site,omitempty" maxLength:"253" doc:"For another Linux server only: the domain of the website to move, as its web server names it."`
+		PHP      string `json:"php,omitempty" enum:"install,nearest" doc:"When the site's PHP version is not installed here: install, to install it first so the site keeps its version (the default), or nearest, to run the nearest installed version, which may break the site."`
 	}
 }
 type migrationAcceptInput struct {
@@ -379,7 +408,7 @@ func registerMigrations(a huma.API, o Options) {
 		if _, err := broker(); err != nil {
 			return nil, err
 		}
-		job, err := o.Wizard.StartMigration(ctx, wizard.MigrationInput{Source: in.Body.Source, Username: in.Body.Username, Site: in.Body.Site}, siteActor(ctx))
+		job, err := o.Wizard.StartMigration(ctx, wizard.MigrationInput{Source: in.Body.Source, Username: in.Body.Username, Site: in.Body.Site, PHP: in.Body.PHP}, siteActor(ctx))
 		if err != nil {
 			return nil, wizardError(err)
 		}

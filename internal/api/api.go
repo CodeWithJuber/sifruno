@@ -104,6 +104,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWizard(api, o)
 	registerMigrations(api, o)
 	registerWebsites(api, o)
+	registerPHPVersions(api, o)
 	registerWebsiteDomains(api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
@@ -389,7 +390,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			// site action waits for the broker, whose web change takes minutes
 			// on a busy host.
 			wait := 60 * time.Second
-			if mutation && websiteAction(r.URL.Path) != "" {
+			if mutation && (websiteAction(r.URL.Path) != "" || r.URL.Path == phpInstallPath) {
 				wait = websiteActionWait
 			}
 			if mutation && allowedBackupMutation(r) {

@@ -49,7 +49,6 @@ func (j *run) serverSource(ctx context.Context, plan hostaccounts.MigrationPlan)
 		j.note("A .htaccess line is not carried over: " + w)
 	}
 	php, exact := sitesource.PHPVersion(plan.PHPSource)
-	mr.php = php
 	if !exact {
 		source := plan.PHPSource
 		if source == "" {
@@ -57,6 +56,10 @@ func (j *run) serverSource(ctx context.Context, plan hostaccounts.MigrationPlan)
 		}
 		j.note(fmt.Sprintf("The old server runs PHP as %s; this server offers 7.4 to 8.4, so the copy runs PHP %s. Check the preview for errors.", clip(source), php))
 	}
+	if failure := j.decidePHP(ctx, php); failure != nil {
+		return "", failure
+	}
+	php = mr.php
 	site := serverModel(plan, php, exact)
 	for _, item := range site.NotCarried {
 		j.note(item.Text)

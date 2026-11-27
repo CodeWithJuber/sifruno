@@ -90,7 +90,9 @@ var wizardFields = map[string][]wizardField{
 	"migration-stale-cleared": {},
 	"migration-archive":       {}, // the backup file's bytes, read as a stream
 
-	"migration":        {{name: "source"}, {name: "username"}, {name: "site"}},
+	"migration": {{name: "source"}, {name: "username"}, {name: "site"}, {name: "php"}},
+	// Install a PHP version (php_versions.go).
+	"php-install":      {{name: "version"}},
 	"migration-verify": {},
 	"migration-accept": {{name: "reason"}},
 	"migration-ready":  {},
@@ -108,6 +110,8 @@ func wizardRoute(r *http.Request) string {
 		return "wordpress"
 	case "/api/v1/websites/php":
 		return "php-site"
+	case phpInstallPath:
+		return "php-install"
 	}
 	if route := migrationRoute(r.URL.Path); route != "" {
 		return route

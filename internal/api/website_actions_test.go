@@ -200,8 +200,8 @@ func TestWebsitePHPChangeKeepsTheQuota(t *testing.T) {
 		status int
 		detail string
 	}{
-		"a version that does not exist": {map[string]any{"php_version": "7.4", "expected_revision": site.Revision}, 422, "php_version must be 8.1, 8.2, 8.3 or 8.4."},
-		"no version":                    {map[string]any{"expected_revision": site.Revision}, 422, "php_version must be 8.1, 8.2, 8.3 or 8.4."},
+		"a version that does not exist": {map[string]any{"php_version": "7.3", "expected_revision": site.Revision}, 422, "php_version must be 7.4, 8.0, 8.1, 8.2, 8.3 or 8.4."},
+		"no version":                    {map[string]any{"expected_revision": site.Revision}, 422, "php_version must be 7.4, 8.0, 8.1, 8.2, 8.3 or 8.4."},
 		"no revision":                   {map[string]any{"php_version": "8.3"}, 422, websiteNoRevision},
 		"a stale revision":              {map[string]any{"php_version": "8.3", "expected_revision": site.Revision - 1}, 409, websiteStale},
 	} {

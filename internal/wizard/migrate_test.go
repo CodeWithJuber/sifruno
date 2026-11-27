@@ -57,6 +57,11 @@ type fakeMigrationBroker struct {
 	certificate hostaccounts.MigrateCertificateResult
 	certErr     error
 	withSSL     []string
+	// PHP versions (migrate_php_test.go).
+	phpInstalled []string
+	phpFail      string
+	phpVanish    bool
+	phpReasons   []string
 }
 
 func (f *fakeMigrationBroker) ClearStaleMigrationKey(context.Context, string, hostaccounts.MigrationFinishInput, string) error {

@@ -68,15 +68,16 @@ type WebsiteHTTPS struct {
 // WebsiteDetail is one site as its own page needs it.
 type WebsiteDetail struct {
 	Website
-	PHPVersions []string          `json:"php_versions" doc:"The PHP versions installed on this server, which the site can change to."`
-	Redirects   []WebsiteRedirect `json:"redirects" doc:"The website's redirects: whole domains first, then paths. Empty when the account service did not answer for them; redirect_count still says how many there are."`
+	PHPVersions    []string          `json:"php_versions" doc:"The PHP versions installed on this server, which the site can change to."`
+	PHPInstallable []string          `json:"php_installable" doc:"The PHP versions this server can install (POST /api/v1/websites/php-versions) and does not have yet."`
+	Redirects      []WebsiteRedirect `json:"redirects" doc:"The website's redirects: whole domains first, then paths. Empty when the account service did not answer for them; redirect_count still says how many there are."`
 }
 
 // WebsitePHPBody, WebsiteStateBody and WebsiteDeleteBody are the site page's
 // three changes. The middleware has already checked that each holds only
 // its own keys, each once, text as text and the revision as a whole number.
 type WebsitePHPBody struct {
-	PHPVersion       string `json:"php_version" enum:"8.1,8.2,8.3,8.4" doc:"The PHP version to run the site with. The disk quota is kept."`
+	PHPVersion       string `json:"php_version" enum:"7.4,8.0,8.1,8.2,8.3,8.4" doc:"The PHP version to run the site with; it must be installed on this server. The disk quota is kept."`
 	ExpectedRevision uint64 `json:"expected_revision" minimum:"1" doc:"The revision the site entry had."`
 }
 type WebsiteStateBody struct {
@@ -166,7 +167,7 @@ const (
 var (
 	websiteAccountID  = regexp.MustCompile(websiteAccountForm)
 	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https)$`)
-	websitePHP        = []string{"8.1", "8.2", "8.3", "8.4"}
+	websitePHP        = olsweb.PHPVersions
 	// phpRoot holds the lsphpNN packages; tests point it at a directory of
 	// their own.
 	phpRoot = olsweb.ServerRoot
@@ -179,6 +180,19 @@ func websiteAction(path string) string {
 		return m[1]
 	}
 	return ""
+}
+
+// websiteDetail is a site with the PHP versions installed here and those
+// this server can install.
+func websiteDetail(site Website, redirects []WebsiteRedirect) WebsiteDetail {
+	installed := installedPHP()
+	installable := []string{}
+	for _, v := range websitePHP {
+		if !slices.Contains(installed, v) {
+			installable = append(installable, v)
+		}
+	}
+	return WebsiteDetail{Website: site, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects}
 }
 
 // installedPHP lists the PHP versions whose lsphp binary is on this server,
@@ -206,7 +220,7 @@ func registerWebsites(a huma.API, o Options) {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/" + action, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
 	detail := func(ctx context.Context, site Website) *websiteOutput {
-		return &websiteOutput{Body: WebsiteDetail{Website: site, PHPVersions: installedPHP(), Redirects: websiteRedirects(ctx, o, site)}}
+		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site))}
 	}
 	huma.Register(a, op("list-websites", "/api/v1/websites/sites"), func(ctx context.Context, _ *struct{}) (*websiteListOutput, error) {
 		p, admitted := requestPrincipal(ctx)
@@ -243,7 +257,7 @@ func registerWebsites(a huma.API, o Options) {
 		case !ok:
 			return nil, huma.Error503ServiceUnavailable(websitesNotSetUp)
 		case !slices.Contains(websitePHP, version):
-			return nil, huma.Error422UnprocessableEntity("php_version must be 8.1, 8.2, 8.3 or 8.4.")
+			return nil, huma.Error422UnprocessableEntity("php_version must be 7.4, 8.0, 8.1, 8.2, 8.3 or 8.4.")
 		case in.Body.ExpectedRevision == 0:
 			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
 		case in.Body.ExpectedRevision != account.Revision:
@@ -258,6 +272,9 @@ func registerWebsites(a huma.API, o Options) {
 		ctx, cancel := context.WithTimeout(ctx, websiteChangeLimit)
 		defer cancel()
 		res, err := web.SetWeb(ctx, account.ID, hostaccounts.WebInput{PHPVersion: version, QuotaMiB: account.Web.QuotaMiB, ExpectedRevision: in.Body.ExpectedRevision, Reason: websitePHPChanged}, siteActor(ctx))
+		if errors.Is(err, hostaccounts.ErrPHPMissing) {
+			return nil, huma.Error409Conflict("PHP "+version+" is not installed on this server, so the site kept PHP "+account.Web.PHPVersion+". Install it under Install another PHP version, then change the site to it.", errors.New("account service: "+err.Error()))
+		}
 		if err != nil {
 			return nil, websiteChangeError(err, "The web server's configuration test failed with PHP "+version+", so the site kept PHP "+account.Web.PHPVersion+". PHP "+version+" may not be installed on this server.")
 		}

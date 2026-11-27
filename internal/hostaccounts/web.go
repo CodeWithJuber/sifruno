@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"time"
 
@@ -64,13 +65,14 @@ const (
 	maxQuotaMiB = 1 << 20 // 1 TiB
 )
 
-var webPHPVersions = map[string]bool{"8.1": true, "8.2": true, "8.3": true, "8.4": true}
-var webDigestPattern = regexp.MustCompile(`^php=8\.[1-4];quota=[1-9][0-9]{1,6}$`)
+// A site runs a version of olsweb.PHPVersions; the digest pattern names
+// the same list.
+var webDigestPattern = regexp.MustCompile(`^php=(7\.4|8\.[0-4]);quota=[1-9][0-9]{1,6}$`)
 
 func (w WebState) enabled() bool { return w.PHPVersion != "" }
 
 func validWebState(w WebState) bool {
-	return webPHPVersions[w.PHPVersion] && w.QuotaMiB >= minQuotaMiB && w.QuotaMiB <= maxQuotaMiB
+	return slices.Contains(olsweb.PHPVersions, w.PHPVersion) && w.QuotaMiB >= minQuotaMiB && w.QuotaMiB <= maxQuotaMiB
 }
 
 // webDigest is the journal target for a web operation.

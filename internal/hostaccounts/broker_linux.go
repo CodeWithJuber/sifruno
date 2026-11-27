@@ -185,6 +185,14 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	}
 	defer s.close()
 	s.web = web
+	// PHP versions: dnf installs one from the fixed list (php.go), and a
+	// web change to a version not installed is refused. An install the
+	// broker stopped in the middle of is marked interrupted; nothing waits
+	// on it.
+	s.php = newLinuxPHP(s.opts.StateDir)
+	if s.reconcilePHPInstalls() != nil {
+		fmt.Fprintln(os.Stderr, "sifruno broker: the PHP install journal could not be read or written at start; PHP installs answer unavailable until it can")
+	}
 	// "Always use HTTPS" stops at a certificate's NotAfter: with the web
 	// operation on, the expiry loop renders the config again then
 	// (https_expiry.go). Every journaled change wakes it from here on; it

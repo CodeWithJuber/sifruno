@@ -485,6 +485,45 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			json.NewEncoder(w).Encode(item)
+		case r.Method == "GET" && r.URL.Path == "/v1/php":
+			if r.ContentLength != 0 {
+				writeError(w, ErrInvalid)
+				return
+			}
+			status, err := s.phpStatus(ctx)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(status)
+		case r.Method == "POST" && r.URL.Path == "/v1/php/install":
+			// One PHP version from the fixed list (php.go), journaled.
+			var in struct {
+				Input PHPInstallInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"version", "reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, phpInstallTimeout) {
+				return
+			}
+			result, err := s.installPHP(ctx, in.Input, in.Actor)
+			var failed *PHPInstallError
+			if errors.As(err, &failed) {
+				w.WriteHeader(422)
+				json.NewEncoder(w).Encode(struct {
+					Error  string `json:"error"`
+					Detail string `json:"detail"`
+				}{"php_install_failed", failed.Detail})
+				return
+			}
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(result)
 		case r.Method == "GET" && r.URL.Path == "/v1/backup":
 			if r.ContentLength != 0 {
 				writeError(w, ErrInvalid)
@@ -658,6 +697,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "not_found", 404
 	case errors.Is(err, ErrWebRejected):
 		code, status = "web_rejected", 422
+	case errors.Is(err, ErrPHPMissing):
+		code, status = "php_missing", 409
 	case errors.Is(err, ErrCertificateRejected):
 		code, status = "certificate_rejected", 422
 	case errors.Is(err, ErrRecovery):

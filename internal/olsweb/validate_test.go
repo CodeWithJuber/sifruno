@@ -90,7 +90,7 @@ func TestValidateHostile(t *testing.T) {
 		{"group wheel", site0(func(x *Site) { x.Group = "wheel" }), "sites[0].group"},
 		{"group of another tenant", site0(func(x *Site) { x.Group = "legacyapp" }), "sites[0].group"},
 		{"empty group", site0(func(x *Site) { x.Group = "" }), "sites[0].group"},
-		{"unknown php version", site0(func(x *Site) { x.PHPVersion = "7.4" }), "sites[0].php_version"},
+		{"unknown php version", site0(func(x *Site) { x.PHPVersion = "7.3" }), "sites[0].php_version"},
 		{"php version with space", site0(func(x *Site) { x.PHPVersion = "8.3 " }), "sites[0].php_version"},
 		{"php version as path", site0(func(x *Site) { x.PHPVersion = "/usr/bin/php" }), "sites[0].php_version"},
 		{"empty site name", site0(func(x *Site) { x.Name = "" }), "sites[0].name"},

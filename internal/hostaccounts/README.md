@@ -537,7 +537,8 @@ Limits for now (not yet run on the dev VM):
 ## Websites
 
 `SetWeb` puts an account's site live on OpenLiteSpeed with a PHP version
-(8.1 to 8.4) and a disk quota (64 MiB to 1 TiB). It is off unless hostbroker
+(7.4, 8.0, 8.1, 8.2, 8.3 or 8.4, installed on this server: PHP versions,
+below) and a disk quota (64 MiB to 1 TiB). It is off unless hostbroker
 runs with `--web-user` (OpenLiteSpeed's `user` from `httpd_config.conf`); only
 then does the broker admit its tools (`xfs_quota`, `openlitespeed`
 and `systemctl`). The web settings are not part of
@@ -767,6 +768,54 @@ Limits for now:
   run against Linux 6.8 with a non-root directory mark. The filesystem mark
   on AlmaLinux 9 (`TestRootOnlyHtaccessWatchRestartsOnceForAWrite` and
   `scripts/devvm/proofs/htaccess-reload.guest.sh`) has not been run yet.
+
+## PHP versions
+
+The installer ships LSPHP 8.3 only. A site moved here may need another
+version, so the broker lists and installs PHP versions, one at a time,
+from a fixed list (`olsweb.PHPVersions`: 7.4, 8.0, 8.1, 8.2, 8.3 and 8.4).
+Why these, and what the LiteSpeed repository offers, is in
+docs/migration-design.md, PHP versions.
+
+- `GET /v1/php` answers the versions on the list whose
+  `/usr/local/lsws/lsphpXY/bin/lsphp` is a regular, executable, root-owned
+  file in root-owned folders that only root can change (a link never
+  counts), the list itself, the version an install is running for, and the
+  newest 16 journal rows.
+- `POST /v1/php/install` (`version`, `reason`, actor) installs one version
+  of the list and refuses any other before anything is journaled or run.
+  It runs `/usr/bin/dnf-3 --assumeyes --quiet install` with that version's
+  fixed packages and nothing else: `lsphpXY` and its `-common`, `-mysqlnd`,
+  `-gd`, `-mbstring`, `-xml`, `-opcache`, `-intl`, `-zip`, `-process`,
+  `-bcmath` and `-pdo` packages (the installer's set for 8.3), and
+  `lsphp74-json` for 7.4 (from 8.0 JSON is part of PHP). `/usr/bin/dnf` is
+  a link to `dnf-3`, and the broker runs no program through a link; dnf-3
+  is checked (root's, only root may change it and its folders) each time
+  it runs, not pinned at start, because a system update replaces it. dnf
+  runs with no shell, a fixed environment (`PATH`, `LANG=C`, `HOME` the
+  state folder), its own process group, and the end of its output kept
+  (64 KiB) for a failure's detail. The repositories and their signing keys
+  are the installer's (LiteSpeed's, EPEL, CRB and Remi), with dnf's own
+  signature checks.
+- One install runs at a time (a second answers 409 conflict), outside the
+  accounts' lock, for at most 10 minutes; it does not follow the caller's
+  context, so a panel that gives up does not stop dnf half way.
+- The journal is its own bucket (`hostbroker-php-v1`), not an account's
+  history, since an install changes no account: an `intended` row before
+  dnf runs, then `succeeded` or `failed` with the end of dnf's output
+  (printable ASCII, 512 bytes), each with the operation ID, the version,
+  the actor and the reason. dnf succeeding without the version's lsphp in
+  place is a failure. A start that finds an intent without its result adds
+  an `interrupted` row; dnf's own transaction decides what was installed,
+  and installing the version again finishes it. The newest 64 rows are
+  kept.
+- A failed install answers 422 `php_install_failed` with the detail.
+- `SetWeb` refuses a version whose lsphp is not installed (409
+  `php_missing`) before anything is journaled. Without that check, on a
+  server the nightly script made (AlmaLinux 9.8, LSPHP 8.3 only), a PHP
+  8.2 site's web change stopped at its apply (`step="apply" error="differs
+  from what the broker recorded"`) and held up every account until LSPHP
+  8.2 was installed by hand and the broker restarted, which finished it.
 
 ## Domains and redirects
 

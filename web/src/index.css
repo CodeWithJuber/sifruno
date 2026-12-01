@@ -1,5 +1,5 @@
-/* App CSS stays unlayered so local brand overrides take precedence over
-   Tailwind's layers. */
+/* The panel's one design system: Tailwind 4 themed from the brand tokens.
+   docs/design-system.md explains every token below and when to use it. */
 @import "../../assets/design-tokens.css";
 @import "tailwindcss";
 @import "tw-animate-css";
@@ -27,20 +27,61 @@
   --color-popover-foreground: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
   --color-secondary: var(--secondary);
+  --color-secondary-hover: var(--secondary-hover);
   --color-secondary-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--secondary);
   --color-accent-foreground: var(--foreground);
-  --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
-  --color-ring: var(--primary);
+  --color-ring: var(--ring);
+  /* Status tones. Each tone is a text and icon colour plus a tinted surface;
+     the pair passes AA (4.5:1) in both themes. A tone never stands alone:
+     it comes with a word and, in alerts, an icon. */
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-surface: var(--destructive-surface);
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+
+  /* Radius: three levels. rounded-none for table rows and flush edges,
+     rounded-lg (DESIGN.md's modest 8px corner) for every control and surface,
+     rounded-full for pills, switches, progress bars and avatars. */
+  --radius-lg: 8px;
+  /* Legacy keys that screens still use (docs/design-system.md lists where).
+     They keep their old values until each screen moves to rounded-lg; then
+     delete them. The design gate counts them as extra levels. */
   --radius-sm: 4px;
   --radius-md: 6px;
-  --radius-lg: 8px;
   --radius-xl: 10px;
+
+  /* Elevation: none (flat, with a border) is the default. shadow-sm raises
+     an element a little inside a surface (the selected tab); shadow-lg is
+     for overlays (dialog, sheet, menus, tooltips). Nothing else casts one. */
+  --shadow-sm: 0 1px 2px 0 var(--shadow-color);
+  --shadow-lg: 0 2px 6px -2px var(--shadow-color), 0 12px 32px -8px var(--shadow-color);
+
+  /* Type scale on Inter: 12, 14, 16, 18 and 24px. Body text is text-sm; the
+     loaded weights are 400, 500 and 600 only. */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --tracking-tight: -0.02em;
 }
 @font-face { font-family: Inter; font-style: normal; font-weight: 400; font-display: swap; src: url("/brand/fonts/inter-latin-400.woff2") format("woff2"); }
 @font-face { font-family: Inter; font-style: normal; font-weight: 500; font-display: swap; src: url("/brand/fonts/inter-latin-500.woff2") format("woff2"); }
@@ -48,20 +89,31 @@
 
 /* Brand colours come from assets/design-tokens.json (via design-tokens.css).
    Teal leads on light surfaces and mint on dark ones, as the brand guide says;
-   the mixes below only tint neutral surfaces, they add no new hues.
+   the mixes below only tint neutral surfaces, they add no new hues except the
+   red and amber status tones.
    Chart lines: in both themes the first series is teal lifted with 22% mint
    and the second is neutral, ink on the light card and paper on the dark one.
    The two lines differ by 3.4:1 or more and each stands 3.3:1 or more against
    its card (teal and the slate mix were 1.06:1 apart in light, mint and
    dark-muted 1.2:1 in dark). */
 :root {
-  --brand-ink: var(--sifruno-ink); --brand-teal: var(--sifruno-teal); --brand-mint: var(--sifruno-mint);
   --background: var(--sifruno-paper); --foreground: var(--sifruno-ink); --card: var(--sifruno-white);
   --muted: color-mix(in srgb, var(--sifruno-line) 30%, var(--sifruno-paper)); --muted-foreground: var(--sifruno-muted);
   --primary: var(--sifruno-teal); --primary-foreground: var(--sifruno-white);
   --secondary: color-mix(in srgb, var(--sifruno-mint) 30%, var(--sifruno-white));
+  /* Hover moves a fill a step towards the text colour: darker on light,
+     lighter on dark, so its label only gains contrast. */
+  --primary-hover: color-mix(in srgb, var(--primary) 85%, var(--foreground));
+  --secondary-hover: color-mix(in srgb, var(--secondary) 92%, var(--foreground));
   --border: var(--sifruno-line); --input: color-mix(in srgb, var(--sifruno-muted) 75%, var(--sifruno-line));
-  --destructive: #b33838; --radius: 6px;
+  --ring: var(--primary);
+  --destructive: #b33838; --destructive-foreground: var(--sifruno-white);
+  --destructive-surface: color-mix(in srgb, var(--destructive) 8%, var(--sifruno-white));
+  --success: color-mix(in srgb, var(--sifruno-teal) 85%, var(--sifruno-ink)); --success-surface: var(--secondary);
+  /* Amber is the warning hue: the light tint here, the text on dark. */
+  --amber: #f2c46d;
+  --warning: #8a5a00; --warning-surface: color-mix(in srgb, var(--amber) 22%, var(--sifruno-white));
+  --shadow-color: rgb(20 47 53 / 0.12);
   --chart-primary: color-mix(in srgb, var(--sifruno-mint) 22%, var(--sifruno-teal));
   --chart-memory: var(--sifruno-ink);
   --sidebar: var(--sifruno-ink); --sidebar-foreground: var(--sifruno-paper);
@@ -77,79 +129,53 @@
   --primary: var(--sifruno-mint); --primary-foreground: var(--sifruno-ink);
   --secondary: color-mix(in srgb, var(--sifruno-mint) 16%, var(--sifruno-dark-surface));
   --border: var(--sifruno-dark-line); --input: color-mix(in srgb, var(--sifruno-dark-muted) 55%, var(--sifruno-dark-line));
-  --destructive: #ffaca9;
+  --destructive: #ffaca9; --destructive-foreground: var(--sifruno-ink);
+  --destructive-surface: color-mix(in srgb, var(--destructive) 12%, var(--sifruno-dark-surface));
+  --success: var(--sifruno-mint);
+  --warning: var(--amber); --warning-surface: color-mix(in srgb, var(--warning) 12%, var(--sifruno-dark-surface));
+  --shadow-color: rgb(0 0 0 / 0.4);
   --chart-memory: var(--sifruno-paper);
   --sidebar: color-mix(in srgb, var(--sifruno-ink) 70%, black);
 }
-/* Base styles the screens were built and checked with. The old component
-   library's reset and theme set them; they stay below Tailwind's utilities. */
+
+/* Element defaults sit in the base layer, so a utility on an element (a
+   colour on a <p>, a size on a heading) wins without "!". */
 @layer base {
   :root { color-scheme: light; }
   :root.dark { color-scheme: dark; }
-  body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-  p, code, pre { line-height: 1.4286; }
+  html { min-width: 320px; font-family: var(--font-sans); }
+  body {
+    background: var(--background); color: var(--foreground);
+    font-size: var(--text-sm); line-height: calc(1.25 / 0.875);
+    -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  }
+  h1, h2, h3 { font-weight: var(--font-weight-semibold); color: var(--foreground); }
+  h1 { font-size: var(--text-2xl); line-height: var(--text-2xl--line-height); letter-spacing: var(--tracking-tight); }
+  h2 { font-size: var(--text-lg); line-height: var(--text-lg--line-height); letter-spacing: -0.01em; }
+  h3 { font-size: var(--text-sm); line-height: var(--text-sm--line-height); }
+  p { color: var(--muted-foreground); }
+  a { color: inherit; text-decoration: none; }
+  svg { flex-shrink: 0; }
+  button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
   :where(:disabled, [aria-disabled="true"]) { cursor: default; }
+  button, a, input, select { -webkit-tap-highlight-color: transparent; }
+  /* One focus ring for everything a keyboard reaches: 2px in the ring colour
+     (teal on light, mint on dark, both 3:1 or more against every surface),
+     2px away from the element. An outline, so Windows high contrast keeps it. */
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 }
-* { box-sizing: border-box; }
-html { min-width: 320px; font-family: var(--font-sans); }
-body { margin: 0; background: var(--background); color: var(--foreground); font-size: 14px; line-height: 1.5; }
-button, input, select { font: inherit; }
-button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
-button, a, input, select { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
-/* The palette input is the dialog's only field; its group border shows focus instead. */
-[data-slot="command-input"]:focus-visible { outline: none; }
-a { color: inherit; text-decoration: none; }
-h1,h2,h3,p,dl,dd { margin: 0; }
-h1,h2,h3 { font-weight: 600; line-height: 1.25; color: var(--foreground); }
-h1 { font-size: 32px; letter-spacing: -0.035em; }
-h2 { font-size: 17px; letter-spacing: -0.025em; }
-h3 { font-size: 14px; }
-p { color: var(--muted-foreground); }
-svg { flex-shrink: 0; }
-.skip-link { position: fixed; inset-inline-start: 16px; top: -80px; background: var(--card); color: var(--foreground); border: 1px solid var(--input); border-radius: 6px; padding: 12px; z-index: 20; }
+
+.skip-link { position: fixed; inset-inline-start: 16px; top: -80px; background: var(--card); color: var(--foreground); border: 1px solid var(--input); border-radius: 8px; padding: 12px; z-index: 20; }
 .skip-link:focus { top: 12px; }
-.status-dot { display: inline-block; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--primary); }
-.connection-notice { display: flex; gap: 8px; align-items: center; color: var(--muted-foreground); font-size: 12px; }
-.connection-notice > svg { width: 16px; height: 16px; }
 
-/* Existing real compatibility/recovery/budget views remain secondary tools. */
-.content-stack { gap: 20px; }
-.surface { border-radius: 8px; padding: 20px; }
-.evidence-summary { border: 1px solid var(--border); border-radius: 8px; }
-[data-slot="input"], [data-slot="native-select"] { height: 36px; border: 1px solid var(--input); border-radius: 6px; background: var(--card); font-size: 12px; }
-[data-slot="button"] { min-height: 30px; border-radius: 6px; }
-[data-slot="badge"] { border: 1px solid var(--border); border-radius: 4px; height: 23px; font-size: 10px; }
-[data-slot="alert"] { border: 1px solid var(--border); border-radius: 8px; background: var(--muted); padding: 16px; }
-[data-slot="alert-description"] { line-height: 1.7; }
+/* The compatibility, recovery and budget views (Tools.tsx) still use the
+   class-based styles in tools.css; these adjust them to the panel. */
+.surface { border-radius: 8px; }
 .section-heading h2 { font-size: 16px; }
-.obligation-detail { border-radius: 6px; }
-.budget-meter { border-radius: 6px; overflow: hidden; }
-.filter-fields [data-slot="field-label"] { font-size: 12px; }
-.search-field > svg { top: 10px; }
-[data-slot="table-container"] { overflow-x: auto; }
-
-@media (max-width: 1190px) {
-  .readiness-layout { grid-template-columns: 1fr; }
-}
-@media (max-width: 960px) {
-  .evidence-summary { flex-direction: column; align-items: flex-start; }
-  .filter-fields[data-slot="field-group"] { grid-template-columns: 1fr; }
-}
+.budget-meter { border-radius: 9999px; overflow: hidden; }
 @media (max-width: 760px) {
-  h1 { font-size: 27px; }
   .surface { padding: 16px; }
-  .summary-counts { width: 100%; justify-content: space-between; gap: 16px; }
-  .summary-counts dd { font-size: 24px; }
-  .category-cell { display: none; }
-  .obligations [data-slot="table-cell"] { padding: 12px 4px; }
-  .obligations .section-heading { flex-direction: column; }
-  .obligations [data-slot="button"] { padding-inline: 6px; font-size: 11px; }
-  .obligations [data-slot="button"] svg { display: none; }
-  .obligation-detail dl { flex-wrap: wrap; gap: 12px; }
-  .trail-principles { grid-template-columns: 1fr; gap: 20px; }
-  .platform-current dl { grid-template-columns: 1fr; }
-  .profile-list .section-heading { flex-direction: column; }
+  .trail-principles { grid-template-columns: 1fr; gap: 24px; }
 }
 @media (max-width: 480px) {
   .budget-breakdown { gap: 12px; }
@@ -157,11 +183,4 @@ svg { flex-shrink: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
-}
-
-
-/* The page heading. */
-h1 { font-size: 26px; letter-spacing: -.035em; }
-@media (max-width: 760px) {
-  h1 { font-size: 24px; }
 }

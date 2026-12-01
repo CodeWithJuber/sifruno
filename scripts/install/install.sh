@@ -113,6 +113,8 @@ readonly STAMP
 
 PANEL_HOST=""
 ACME_EMAIL=""
+PUBLIC_IP=""
+PUBLIC_IP_FROM=""
 START=yes
 DRY_RUN=no
 REFUSALS=0
@@ -137,7 +139,7 @@ FIREWALL_CHANGE=unchanged
 
 usage() {
   cat <<'USAGE'
-usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--no-start] [--no-firewall] [--dry-run]
+usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--no-start] [--no-firewall] [--dry-run]
   --panel-host NAME   also serve the panel over HTTPS on 0.0.0.0:8443 for this
                       host name or IP (several: comma-separated), and
                       phpMyAdmin on 0.0.0.0:8444. Without it the panel
@@ -145,6 +147,12 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--no-start] [--no-fir
   --acme-email ADDR   contact address for Let's Encrypt. It turns on website
                       certificates and accepts the certificate authority's
                       terms of service.
+  --public-ip ADDR    this server's public IP address. DNS records the panel
+                      writes point at it, and a moved website can be marked
+                      ready for cutover only once the panel knows it. Without
+                      it the installer uses the address of the default route
+                      when that address is public, and leaves it unset behind
+                      NAT.
   --no-start          install everything, but do not enable or start the two
                       Sifruno units.
   --no-firewall       leave firewalld as it is. Without it, when firewalld
@@ -197,6 +205,12 @@ parse_args() {
         ACME_EMAIL="$2"
         shift 2
         ;;
+      --public-ip)
+        [ $# -ge 2 ] || { usage >&2; exit 2; }
+        PUBLIC_IP="$2"
+        PUBLIC_IP_FROM=option
+        shift 2
+        ;;
       --no-start) START=no; shift ;;
       --no-firewall) FIREWALL=no; shift ;;
       --dry-run) DRY_RUN=yes; shift ;;
@@ -215,6 +229,11 @@ parse_args() {
     die "--acme-email is not an email address: $ACME_EMAIL" \
       "It becomes the contact address of the panel's Let's Encrypt account, so it must be one plain address." \
       "Type an address you read, at a domain you own, such as the one you use for your business. Put nothing else in it."
+  fi
+  if [ -n "$PUBLIC_IP" ] && ! public_ip_literal "$PUBLIC_IP"; then
+    die "--public-ip is not a public IP address: $PUBLIC_IP" \
+      "It becomes the panel's --dns-ip option: the address DNS records point at when a moved website is ready for cutover, so a loopback, private or unspecified address would send visitors nowhere." \
+      "Give this server's public IPv4 address, such as 203.0.113.10, or its public IPv6 address."
   fi
   local refused
   refused="$(acme_email_refused)"
@@ -1968,6 +1987,11 @@ panel_unit() { # panel_unit PHPMYADMIN_UID
   if [ -n "$ACME_EMAIL" ]; then
     remote="$remote --acme-email $ACME_EMAIL"
   fi
+  # The address DNS records point at, and the one a moved website's
+  # cutover names: without it the panel refuses to mark a move ready.
+  if [ -n "$PUBLIC_IP" ]; then
+    remote="$remote --dns-ip $PUBLIC_IP"
+  fi
   cat <<UNIT
 # Written by the Sifruno installer (install.sh); a new run rewrites it.
 [Unit]
@@ -2193,6 +2217,16 @@ print_firewall_note() { # print_firewall_note PORTS
   esac
 }
 
+# print_public_ip says which address DNS records and cutover use, and what
+# to do when the installer found none.
+print_public_ip() {
+  case "$PUBLIC_IP_FROM" in
+    option) printf '\nPublic address: %s (from --public-ip). DNS records and a moved website'"'"'s cutover use it.\n' "$PUBLIC_IP" ;;
+    route) printf '\nPublic address: %s (the default route'"'"'s address). DNS records and a moved website'"'"'s cutover use it.\n  If visitors reach this server at another address, run install.sh again with --public-ip ADDR.\n' "$PUBLIC_IP" ;;
+    *) printf '\nPublic address: not set. This server'"'"'s own address is private (behind NAT?), so the panel cannot name DNS records,\n  and a moved website cannot be marked ready for cutover. Run install.sh again with --public-ip and the address visitors reach.\n' ;;
+  esac
+}
+
 print_first_run() {
   cat <<TEXT
 
@@ -2352,8 +2386,49 @@ TEXT
 TEXT
 }
 
+# public_ip_literal ADDR succeeds for an IPv4 or IPv6 literal that the
+# internet can reach: not loopback, unspecified, link-local, private
+# (RFC 1918), shared (RFC 6598) or IPv6 unique-local.
+public_ip_literal() {
+  local a="$1" o1 o2 o3 o4
+  # No leading zeros: Go's net.ParseIP, which reads --dns-ip, refuses them.
+  if [[ "$a" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+    o1=$((10#${BASH_REMATCH[1]})); o2=$((10#${BASH_REMATCH[2]})); o3=$((10#${BASH_REMATCH[3]})); o4=$((10#${BASH_REMATCH[4]}))
+    [ "$o1" -le 255 ] && [ "$o2" -le 255 ] && [ "$o3" -le 255 ] && [ "$o4" -le 255 ] || return 1
+    case "$o1" in
+      0 | 10 | 127) return 1 ;;
+      100) [ "$o2" -ge 64 ] && [ "$o2" -le 127 ] && return 1 ;;
+      169) [ "$o2" -eq 254 ] && return 1 ;;
+      172) [ "$o2" -ge 16 ] && [ "$o2" -le 31 ] && return 1 ;;
+      192) [ "$o2" -eq 168 ] && return 1 ;;
+    esac
+    [ "$o1" -lt 224 ] || return 1
+    return 0
+  fi
+  [[ "$a" =~ ^[0-9A-Fa-f:]+$ ]] && [[ "$a" == *:* ]] || return 1
+  case "${a,,}" in
+    :: | ::1 | fe8* | fe9* | fea* | feb* | fc* | fd*) return 1 ;;
+  esac
+  return 0
+}
+
+# find_public_ip sets PUBLIC_IP from the default route's source address
+# when --public-ip was not given and that address is public. Behind NAT the
+# address on the server is private, so PUBLIC_IP stays empty and the end of
+# the run says what to do.
+find_public_ip() {
+  [ -z "$PUBLIC_IP" ] || return 0
+  local src
+  src="$(ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
+  if [ -n "$src" ] && public_ip_literal "$src"; then
+    PUBLIC_IP="$src"
+    PUBLIC_IP_FROM=route
+  fi
+}
+
 main() {
   parse_args "$@"
+  find_public_ip
   preflight
   if [ "$REFUSALS" -gt 0 ] && [ "$DRY_RUN" = no ]; then
     printf '\ninstall.sh: %d check(s) refused this server. Nothing was changed.\n' "$REFUSALS" >&2
@@ -2405,6 +2480,7 @@ main() {
   if [ "$DRY_RUN" = yes ]; then
     print_units
     print_first_run
+    print_public_ip
     print_rollback
     if [ "$REFUSALS" -gt 0 ]; then
       printf '\nDry run: nothing was changed. A real run stops at the %d refused check(s) above.\n' "$REFUSALS"
@@ -2422,6 +2498,7 @@ main() {
     printf '  - %s\n' "${CHANGES[@]}"
   fi
   print_first_run
+  print_public_ip
   print_rollback
 }
 

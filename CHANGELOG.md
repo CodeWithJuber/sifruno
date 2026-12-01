@@ -321,6 +321,11 @@
 
 ### Fixed
 
+- Installed servers can mark a moved website ready for cutover. The installer
+  never told the panel the server's public address, so the panel refused
+  every cutover and new DNS zones pointed at 127.0.0.1. It now uses
+  `--public-ip`, or the default route's address when that address is
+  public, and says what to do behind NAT.
 - A WordPress site with LiteSpeed Cache now moves: its
   `wp-content/plugins/litespeed-cache/data/.htaccess` no longer stops the
   move at line 5 (`RewriteEngine on`). Rewrite lines that can only refuse

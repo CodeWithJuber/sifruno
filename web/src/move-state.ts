@@ -301,7 +301,10 @@ export function useBackupMove() {
 
 // The move's job, polled every 2 seconds while the copy, a comparison or
 // any step still runs (a move can end while its key step finishes), and
-// every 5 while the panel cannot reach the server.
+// every 5 while the panel cannot reach the server. An answer from a button
+// (Compare again) that says a comparison now runs starts the polling again:
+// before, the page said "Comparing…" until it was reloaded.
+const busyJob = (job: WebsiteJob) => job.state === "running" || Boolean(job.migration?.verify?.running) || job.steps.some((s) => s.state === "running");
 export function useMoveJob(jobId: string, enabled: boolean) {
   const { revision } = useShell();
   const [job, setJob] = useState<WebsiteJob>();
@@ -317,7 +320,7 @@ export function useMoveJob(jobId: string, enabled: boolean) {
         const next = await getMigrationJob(jobId, { signal: controller.signal });
         if (!live) return;
         setJob(next); setProblem(undefined);
-        if (next.state === "running" || next.migration?.verify?.running || next.steps.some((s) => s.state === "running")) timer = window.setTimeout(() => void poll(), 2000);
+        if (busyJob(next)) timer = window.setTimeout(() => void poll(), 2000);
       } catch (error) {
         if (!live) return;
         const found = problemFrom(error, "The move's progress could not be loaded.");
@@ -328,7 +331,11 @@ export function useMoveJob(jobId: string, enabled: boolean) {
     void poll();
     return () => { live = false; window.clearTimeout(timer); controller.abort(); };
   }, [enabled, jobId, revision, attempt]);
-  return { job, problem, setJob, reload: () => setAttempt((n) => n + 1) };
+  return {
+    job, problem,
+    reload: () => setAttempt((n) => n + 1),
+    setJob: (next: WebsiteJob) => { setJob(next); if (busyJob(next)) setAttempt((n) => n + 1); },
+  };
 }
 
 // The comparison and Cutover's buttons: compare again, accept the

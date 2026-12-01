@@ -1,0 +1,75 @@
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { adoptCurrentFolder, changePhpVersion, deleteWebsite, folderNotice, installPhpVersion, phpChange, phpInstall, setWebsiteState } from "@/lib/websites-api";
+import type { WebsiteDeleted, WebsiteDetail } from "@/lib/websites-api";
+import { useShell } from "@/shell/context";
+import { useChange } from "./state";
+import type { Announcer } from "./state";
+
+// A website's Settings: its PHP version, the folder notice, suspend or
+// resume, and delete after the domain is typed. Each change sends the
+// revision the page has; the server's answer becomes the page's newest read.
+
+export type SiteAction = "folder" | "php" | "install" | "state" | "resuspend" | "delete";
+
+export function useSiteActions({ site, onChanged, onDeleted, onReload, announcer }: {
+  site: WebsiteDetail; onChanged: (site: WebsiteDetail) => void; onDeleted: (done: WebsiteDeleted) => void; onReload: () => void; announcer: Announcer;
+}) {
+  const { viewer } = useShell();
+  // Each part shows only when the viewer may use its route.
+  const can = {
+    folder: viewer.can("POST /api/v1/websites/sites/{account_id}/folder"),
+    php: viewer.can("POST /api/v1/websites/sites/{account_id}/php"),
+    // Installing a PHP version changes the server: admins only.
+    install: viewer.can("POST /api/v1/websites/php-versions"),
+    state: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
+    delete: viewer.can("POST /api/v1/websites/sites/{account_id}/delete"),
+  };
+  const change = useChange<SiteAction>(announcer);
+  const [version, setVersion] = useState("");
+  const [installVersion, setInstallVersion] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [typed, setTyped] = useState("");
+
+  const php = phpChange(site);
+  const install = phpInstall(site);
+  const folder = folderNotice(site);
+  const chosen = php.kind === "ready" ? (php.versions.includes(version) ? version : php.versions[0]) : "";
+  const toInstall = install.kind === "ready" ? (install.versions.includes(installVersion) ? installVersion : install.versions[0]) : "";
+  const suspended = site.state === "suspended";
+  const partly = site.state === "partly_deleted";
+
+  const changePhp = () => void change.run("php", "The PHP version was not changed.", () => changePhpVersion(site, chosen),
+    (next) => { onChanged(next); return `${next.domain} now runs PHP ${next.php_version}.`; });
+  // The answer says what is installed now; the website itself did not change.
+  const installPhp = () => void change.run("install", "The PHP version was not installed.", () => installPhpVersion(toInstall),
+    (done) => { onChanged({ ...site, php_versions: done.installed, php_installable: done.installable }); return `PHP ${done.version} is installed. Choose it under Change to.`; });
+  const toggleState = () => void change.run("state", suspended ? "The website was not resumed." : "The website was not suspended.", () => setWebsiteState(site, suspended ? "active" : "suspended"),
+    (next) => { onChanged(next); return next.state === "suspended" ? `${next.domain} is suspended.` : `${next.domain} is live again.`; });
+  const reapplySuspension = () => void change.run("resuspend", "The suspension was not applied again.", () => setWebsiteState(site, "suspended"),
+    (next) => { onChanged(next); return `${next.domain} stays suspended. Its settings were written again.`; });
+  const adoptFolder = () => void change.run("folder", "The current public_html was not used.", () => adoptCurrentFolder(site),
+    (next) => { onChanged(next); return `${next.domain} now uses the public_html in its hosting account.`; });
+
+  const matches = typed === site.domain;
+  const removeSite = (event: FormEvent) => {
+    event.preventDefault();
+    if (!matches) return;
+    // The deleted view announces the outcome once the dialog is gone.
+    void change.run("delete", "The website was not deleted.", () => deleteWebsite(site, typed), (done) => { onDeleted(done); return ""; });
+  };
+  // Closing the dialog after a failed delete reads the website again: part
+  // of it may be gone. A delete in progress keeps the dialog open.
+  const setDialog = (open: boolean) => {
+    if (change.busy === "delete") return;
+    setConfirming(open);
+    if (open) { setTyped(""); change.reset(); return; }
+    if (change.failed("delete")) { change.reset(); onReload(); }
+  };
+
+  return {
+    can, ...change, php, install, folder, chosen, setVersion, toInstall, setInstallVersion, suspended, partly,
+    changePhp, installPhp, toggleState, reapplySuspension, adoptFolder,
+    confirming, setDialog, typed, setTyped, matches, removeSite,
+  };
+}

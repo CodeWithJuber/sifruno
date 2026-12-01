@@ -57,8 +57,8 @@ const readCustomers = (signal: AbortSignal): Promise<CustomerList> => listCustom
 const stateWords: Record<StepState, string> = { done: "Done", todo: "To do", waiting: "Waiting", unknown: "Not checked" };
 
 function StateIcon({ state }: { state: StepState }) {
-  const common = "mt-0.5 size-5 shrink-0";
-  if (state === "done") return <CircleCheck className={`${common} text-primary`} aria-hidden="true" />;
+  const common = "size-5 shrink-0";
+  if (state === "done") return <CircleCheck className={`${common} text-success`} aria-hidden="true" />;
   if (state === "waiting") return <Clock3 className={`${common} text-muted-foreground`} aria-hidden="true" />;
   if (state === "unknown") return <CircleHelp className={`${common} text-muted-foreground`} aria-hidden="true" />;
   return <Circle className={`${common} text-muted-foreground`} aria-hidden="true" />;
@@ -75,7 +75,7 @@ function StepAction({ step, primary, howId, howOpen, onHow }: { step: Step; prim
   if (action.kind === "address") return <a href={action.href} target="_blank" rel="noopener noreferrer" className={linkButton(variant, "shrink-0")} data-testid={testId}>
     {action.label}<ExternalLink aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
   </a>;
-  return <Button variant={variant} className="h-9 shrink-0 pointer-coarse:h-11" aria-expanded={howOpen} aria-controls={howId} onClick={onHow} data-testid={testId}>{howOpen ? "Hide the steps" : action.label}</Button>;
+  return <Button variant={variant} className="shrink-0" aria-expanded={howOpen} aria-controls={howId} onClick={onHow} data-testid={testId}>{howOpen ? "Hide the steps" : action.label}</Button>;
 }
 
 export function GetStarted({ revision, origin }: { revision: number; origin: string }) {
@@ -95,16 +95,16 @@ export function GetStarted({ revision, origin }: { revision: number; origin: str
   // flash on each visit; it comes back only if a step is no longer done.
   if (hidden && (complete || checking)) return null;
   return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby={`${baseId}-heading`} data-testid="get-started" data-complete={String(complete)} aria-busy={checking}>
-    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-4 md:px-5">
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border p-4 md:px-6">
       <div className="min-w-0 flex-1 basis-64">
         <h2 id={`${baseId}-heading`}>{complete ? "Your server is ready for customers" : "Get started"}</h2>
         <div className="mt-1 text-sm text-muted-foreground">{complete
           ? "Every step below is done. The list stays here until you hide it, and comes back if a step stops being done."
           : "What makes this server ready for customers. Each step ticks itself when the panel sees it done."}</div>
       </div>
-      {complete && <Button variant="ghost" className="h-9 pointer-coarse:h-11" onClick={() => { writeHidden(); setHidden(true); }} data-testid="get-started-hide">Hide this list</Button>}
+      {complete && <Button variant="ghost" onClick={() => { writeHidden(); setHidden(true); }} data-testid="get-started-hide">Hide this list</Button>}
     </div>
-    <Progress value={done} max={total} getAriaValueText={() => `${done} of ${total} steps done`} className="items-baseline px-4 pt-4 md:px-5" data-testid="get-started-progress">
+    <Progress value={done} max={total} getAriaValueText={() => `${done} of ${total} steps done`} className="items-baseline px-4 pt-4 md:px-6" data-testid="get-started-progress">
       <ProgressLabel className="text-sm font-medium">Ready for customers</ProgressLabel>
       <span className="ms-auto text-sm text-muted-foreground tabular-nums" aria-hidden="true">{done} of {total} steps done</span>
     </Progress>
@@ -112,13 +112,13 @@ export function GetStarted({ revision, origin }: { revision: number; origin: str
       {steps.map((step) => {
         const howId = `${baseId}-${step.id}-how`;
         const howOpen = openHow === step.id;
-        return <li key={step.id} className="flex flex-wrap items-start gap-x-3 gap-y-3 border-t border-border px-4 py-4 md:px-5" data-testid={`get-started-${step.id}`} data-state={step.state}>
+        return <li key={step.id} className="flex flex-wrap items-start gap-3 border-t border-border p-4 md:px-6" data-testid={`get-started-${step.id}`} data-state={step.state}>
           <StateIcon state={step.state} />
           <div className="min-w-0 flex-1 basis-56">
             <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">{step.title}{step.optional && <Badge variant="outline" className="text-muted-foreground">Optional</Badge>}</h3>
-            <div className="mt-0.5 text-sm text-muted-foreground">{step.why}</div>
-            <div className="mt-1.5 text-sm text-foreground wrap-anywhere" data-testid={`get-started-${step.id}-status`}><span className="sr-only">{stateWords[step.state]}: </span>{step.status}</div>
-            {step.action?.kind === "how" && <ol id={howId} hidden={!howOpen} className="mt-2 flex list-decimal flex-col gap-1.5 ps-5 text-sm text-foreground marker:text-muted-foreground">
+            <div className="mt-1 text-sm text-muted-foreground">{step.why}</div>
+            <div className="mt-2 text-sm text-foreground wrap-anywhere" data-testid={`get-started-${step.id}-status`}><span className="sr-only">{stateWords[step.state]}: </span>{step.status}</div>
+            {step.action?.kind === "how" && <ol id={howId} hidden={!howOpen} className="mt-2 flex list-decimal flex-col gap-2 ps-6 text-sm text-foreground marker:text-muted-foreground">
               {step.action.lines.map((line) => <li key={line} className="wrap-anywhere">{line}</li>)}
             </ol>}
           </div>

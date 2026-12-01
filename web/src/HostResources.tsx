@@ -33,7 +33,7 @@ function DiskDetails({ disk, sampledAt }: { disk: Disk; sampledAt: string }) {
     ["Mount path", "Not reported by collector"], ["Filesystem", "Not reported by collector"],
     ["Last sampled", <time dateTime={sampledAt}>{dateLabel(sampledAt)}</time>],
   ];
-  return <div className="flex flex-col gap-4 rounded-md bg-muted p-4 text-start" data-testid="volume-details" role="group" aria-label={`Volume details for ${disk.label || disk.id}`}>
+  return <div className="flex flex-col gap-4 rounded-lg bg-muted p-4 text-start" data-testid="volume-details" role="group" aria-label={`Volume details for ${disk.label || disk.id}`}>
     <h3 className="wrap-anywhere">{disk.label || disk.id}</h3>
     <dl className="grid grid-cols-1 gap-4 @sm:grid-cols-2 @2xl:grid-cols-3">
       {facts.map(([label, value]) => <div key={label} className="flex min-w-0 flex-col gap-1"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm wrap-anywhere text-foreground">{value}</dd></div>)}
@@ -70,10 +70,10 @@ export function Storage({ report }: { report: ServerReport }) {
         <div className="min-w-0"><h2 id="volumes-heading">Volume inventory</h2><div className="mt-1 text-sm text-muted-foreground">Inspect capacity and usage for each reported volume.</div></div>
         <div className="flex w-full flex-wrap items-center gap-3 @2xl:w-auto">
           <div className="relative min-w-0 flex-1 basis-full @md:basis-auto @2xl:w-52 @2xl:flex-none">
-            <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input type="search" name="volume-search" autoComplete="off" spellCheck={false} aria-label="Search volumes" placeholder="Search volumes…" data-testid="volume-search" className="ps-8 pointer-coarse:h-11!" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input type="search" name="volume-search" autoComplete="off" spellCheck={false} aria-label="Search volumes" placeholder="Search volumes…" data-testid="volume-search" className="ps-9" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
-          <NativeSelect aria-label="Sort volumes" data-testid="volume-sort" className="min-w-40 flex-1 @md:flex-none [&>select]:text-foreground pointer-coarse:[&>select]:h-11!" value={sort} onChange={(e) => setSort(e.target.value)}>
+          <NativeSelect aria-label="Sort volumes" data-testid="volume-sort" className="min-w-40 flex-1 @md:flex-none" value={sort} onChange={(e) => setSort(e.target.value)}>
             <NativeSelectOption value="label">Volume name</NativeSelectOption><NativeSelectOption value="used">Most used first</NativeSelectOption><NativeSelectOption value="free">Least free first</NativeSelectOption>
           </NativeSelect>
         </div>
@@ -82,11 +82,11 @@ export function Storage({ report }: { report: ServerReport }) {
         <table className="w-full text-sm">
           <TableHeader className="bg-muted">
             <TableRow className="border-border hover:bg-transparent">
-              <TableHead scope="col" className="text-start font-normal text-muted-foreground">Volume</TableHead>
-              <TableHead scope="col" className="text-start font-normal text-muted-foreground @max-xl:hidden">Capacity</TableHead>
-              <TableHead scope="col" className="text-start font-normal text-muted-foreground @max-4xl:hidden">Used</TableHead>
-              <TableHead scope="col" className="text-start font-normal text-muted-foreground">Free</TableHead>
-              <TableHead scope="col" className="text-start font-normal text-muted-foreground @max-xl:hidden">Utilization</TableHead>
+              <TableHead scope="col">Volume</TableHead>
+              <TableHead scope="col" className="@max-xl:hidden">Capacity</TableHead>
+              <TableHead scope="col" className="@max-4xl:hidden">Used</TableHead>
+              <TableHead scope="col">Free</TableHead>
+              <TableHead scope="col" className="@max-xl:hidden">Utilization</TableHead>
               <TableHead scope="col" className="text-end"><span className="sr-only">Details</span></TableHead>
             </TableRow>
           </TableHeader>
@@ -95,8 +95,8 @@ export function Storage({ report }: { report: ServerReport }) {
             const open = selected === disk.id;
             return <Fragment key={disk.id}>
               <TableRow className={`border-border ${open ? "border-b-0" : ""}`} data-testid="volume-row" data-volume-id={disk.id}>
-                <th scope="row" className="p-2 text-start align-middle font-medium text-foreground">
-                  <span className="flex items-start gap-2.5 wrap-anywhere"><HardDrive className="mt-0.5 size-4 shrink-0 text-muted-foreground @max-xl:hidden" aria-hidden="true" /><span>{name}
+                <th scope="row" className="px-3 py-2 text-start align-middle font-medium text-foreground">
+                  <span className="flex items-start gap-2 wrap-anywhere"><HardDrive className="size-4 shrink-0 translate-y-0.5 text-muted-foreground @max-xl:hidden" aria-hidden="true" /><span>{name}
                     <small className="mt-1 block text-xs font-normal text-muted-foreground">{disk.id}</small>
                     {!disk.available && <small className="mt-1 block text-xs font-normal text-muted-foreground">Unavailable{disk.reason ? ` · ${disk.reason}` : ""}</small>}
                   </span></span>
@@ -106,13 +106,13 @@ export function Storage({ report }: { report: ServerReport }) {
                 <TableCell className="tabular-nums">{bytes(reading(disk.available, disk.free_bytes))}</TableCell>
                 <TableCell className="min-w-28 tabular-nums @max-xl:hidden">
                   <span>{percent(reading(disk.available, disk.used_percent))}</span>
-                  {disk.available && disk.used_percent !== null && <Progress className="mt-1.5" value={disk.used_percent} aria-label={`${name} used`} />}
+                  {disk.available && disk.used_percent !== null && <Progress className="mt-2" value={disk.used_percent} aria-label={`${name} used`} />}
                 </TableCell>
                 <TableCell className="text-end">
-                  <Button size="sm" variant="outline" className="pointer-coarse:h-11" aria-expanded={open} aria-controls={open ? `volume-detail-${index}` : undefined} onClick={() => setSelected(open ? undefined : disk.id)}>{open ? "Close" : "Details"}<span className="sr-only"> for {name}</span></Button>
+                  <Button size="sm" variant="outline" aria-expanded={open} aria-controls={open ? `volume-detail-${index}` : undefined} onClick={() => setSelected(open ? undefined : disk.id)}>{open ? "Close" : "Details"}<span className="sr-only"> for {name}</span></Button>
                 </TableCell>
               </TableRow>
-              {open && <TableRow className="border-border hover:bg-transparent"><td colSpan={6} className="p-2 pt-0"><div id={`volume-detail-${index}`}><DiskDetails disk={disk} sampledAt={report.sampled_at} /></div></td></TableRow>}
+              {open && <TableRow className="border-border hover:bg-transparent"><td colSpan={6} className="px-2 pb-2"><div id={`volume-detail-${index}`}><DiskDetails disk={disk} sampledAt={report.sampled_at} /></div></td></TableRow>}
             </Fragment>;
           })}</TableBody>
         </table>
@@ -123,9 +123,9 @@ export function Storage({ report }: { report: ServerReport }) {
           <EmptyTitle><h3>{query ? "No matching volumes" : "No volumes reported"}</h3></EmptyTitle>
           <EmptyDescription>{query ? "Try a different volume name or ID." : storage.reason || "The collector returned an empty volume inventory."}</EmptyDescription>
         </EmptyHeader>
-        {query && <EmptyContent><Button variant="outline" className="h-9 pointer-coarse:h-11" onClick={() => setQuery("")}>Clear volume search</Button></EmptyContent>}
+        {query && <EmptyContent><Button variant="outline" onClick={() => setQuery("")}>Clear volume search</Button></EmptyContent>}
       </Empty>}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-2.5 text-xs text-muted-foreground"><span>{disks.length} of {storage.disks.length} volumes</span><span>Reported measurements · no disk changes</span></div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted-foreground"><span>{disks.length} of {storage.disks.length} volumes</span><span>Reported measurements · no disk changes</span></div>
     </section>
   </div>;
 }
@@ -147,7 +147,7 @@ function NetworkChart({ report, range, setRange }: { report: ServerReport; range
     <div className="flex flex-wrap items-center justify-between gap-3 p-4"><h2 id="network-activity-heading">Network activity</h2><Segments label="Network chart time range" testId="network-range" value={range} onChange={setRange} options={rangeSegments} /></div>
     <div className="px-3 max-[480px]:px-2">
       {/* The chart's own coordinates are left-to-right; the page around it follows the reading direction. */}
-      <svg className="block h-47 w-full [direction:ltr] max-[480px]:h-43.5" viewBox="0 0 660 238" role="img" aria-labelledby="network-chart-title network-chart-description"><title id="network-chart-title">Received and sent network rates</title><desc id="network-chart-description">{samples.length} recorded samples. Gaps indicate unavailable rates. The vertical scale adapts to the observed rates.</desc>
+      <svg className="block h-48 w-full [direction:ltr] max-[480px]:h-44" viewBox="0 0 660 238" role="img" aria-labelledby="network-chart-title network-chart-description"><title id="network-chart-title">Received and sent network rates</title><desc id="network-chart-description">{samples.length} recorded samples. Gaps indicate unavailable rates. The vertical scale adapts to the observed rates.</desc>
         {[0, 0.5, 1].map((fraction) => <g key={fraction}><line className={chartGrid} x1="92" x2="618" y1={y(maximum * fraction)} y2={y(maximum * fraction)} /><text className={chartText} x="80" y={y(maximum * fraction) + 4} textAnchor="end">{rate(maximum * fraction)}</text></g>)}
         {samples.length > 1 && [0, 0.5, 1].map((fraction) => <text className={chartText} key={fraction} x={92 + fraction * 526} y="220" textAnchor={fraction === 0 ? "start" : fraction === 1 ? "end" : "middle"}>{time(start + (end - start) * fraction)}</text>)}
         {(["network_rx_bytes_per_second", "network_tx_bytes_per_second"] as const).map((key, index) => <g key={key} className={index ? "text-(--chart-memory)" : "text-(--chart-primary)"} data-testid={index ? "network-tx-chart" : "network-rx-chart"}><path d={path(key)} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />{samples.map((s) => s[key] === null ? null : <circle key={s.sampled_at} cx={x(s)} cy={y(s[key])} r={samples.length === 1 ? 3 : 2} fill="currentColor"><title>{time(Date.parse(s.sampled_at))} · {index ? "Sent" : "Received"} {rate(s[key])}</title></circle>)}</g>)}

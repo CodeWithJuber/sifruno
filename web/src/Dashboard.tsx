@@ -44,12 +44,15 @@ const time = (timestamp: string) => new Date(timestamp).toLocaleTimeString(undef
 // A one-of-a-few choice drawn as joined segments. It stays a radio group, as
 // the old segmented control was: one tab stop, arrow keys move the choice.
 // data-value keeps the hook the older browser checks select segments by.
+// It takes the look of the Tabs component's segmented control (a muted
+// track, the chosen one a raised card with a border); no radio component in
+// components/ui draws segments, so it is built here from the same tokens.
 export interface Segment { value: string; label: string; short?: string }
 export function Segments({ label, value, onChange, options, testId }: { label: string; value: string; onChange: (value: string) => void; options: readonly Segment[]; testId?: string }) {
   return <RadioGroupPrimitive aria-label={label} value={value} onValueChange={(next) => onChange(String(next))} data-testid={testId}
-    className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-input bg-card p-0.5 pointer-coarse:h-11">
+    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-muted p-1 pointer-coarse:h-11">
     {options.map((option) => <RadioPrimitive.Root key={option.value} value={option.value} data-value={option.value} aria-label={option.short ? option.label : undefined}
-      className="inline-flex h-full min-w-10 cursor-pointer items-center justify-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground outline-none select-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary focus-visible:outline-solid data-checked:bg-primary data-checked:text-primary-foreground data-checked:hover:bg-primary">
+      className="inline-flex h-full min-w-10 cursor-pointer items-center justify-center rounded-lg border border-transparent px-3 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors select-none hover:text-foreground data-checked:border-border data-checked:bg-card data-checked:text-foreground data-checked:shadow-sm">
       {option.short ?? option.label}
     </RadioPrimitive.Root>)}
   </RadioGroupPrimitive>;
@@ -69,29 +72,29 @@ export function MetricTile({ label, icon, children }: { label: string; icon: Rea
   </div>;
 }
 export const metricRow = "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border @3xl:grid-cols-4";
-export const metricValue = "block text-2xl leading-tight font-semibold tracking-tight tabular-nums text-foreground wrap-anywhere @max-sm:text-xl";
+export const metricValue = "block text-2xl font-semibold tracking-tight tabular-nums text-foreground wrap-anywhere @max-sm:text-lg";
 export const metricNote = "text-xs text-muted-foreground wrap-anywhere";
 
 // A reading that is partly or wholly missing. It is a state, not an error.
 export function CollectorNotice({ children }: { children: ReactNode }) {
-  return <div className="flex items-start gap-2 text-xs text-muted-foreground" role="status"><Info className="mt-px size-4 shrink-0" aria-hidden="true" /><span className="wrap-anywhere">{children}</span></div>;
+  return <div className="flex items-start gap-2 text-xs text-muted-foreground" role="status"><Info className="size-4 shrink-0" aria-hidden="true" /><span className="wrap-anywhere">{children}</span></div>;
 }
 
 export function TechnicalDetails({ children }: { children: ReactNode }) {
   return <details className="text-sm">
-    <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Technical details</summary>
-    <div className="mt-2 rounded-md border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
+    <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
+    <div className="mt-2 rounded-lg border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
   </details>;
 }
 
 export function ChartLegend({ first, second }: { first: string; second: string }) {
   return <div className="flex items-center justify-center gap-6 text-xs text-muted-foreground">
-    <span className="flex items-center gap-2"><i className="inline-block size-2 rounded-full bg-(--chart-primary)" />{first}</span>
-    <span className="flex items-center gap-2"><i className="inline-block size-2 rounded-full bg-(--chart-memory)" />{second}</span>
+    <span className="flex items-center gap-2"><i className="inline-block size-2 rounded-full bg-(--chart-primary)" aria-hidden="true" />{first}</span>
+    <span className="flex items-center gap-2"><i className="inline-block size-2 rounded-full bg-(--chart-memory)" aria-hidden="true" />{second}</span>
   </div>;
 }
 export const chartGrid = "stroke-border";
-export const chartText = "fill-muted-foreground text-[11px] max-[480px]:text-sm";
+export const chartText = "fill-muted-foreground text-xs max-[480px]:text-sm";
 
 // Home's tiles, each named by its job. Websites leads. The old static-site
 // screens are not here: they are under Advanced in the menu.
@@ -105,38 +108,38 @@ const hostingModules = [
 
 export function HostingWorkspace({ publicPreview, platform, onNavigate, onPreview }: { publicPreview: boolean; platform?: PlatformReport; onNavigate: (to: string) => void; onPreview: () => void }) {
   return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="hosting-heading" data-testid="hosting-workspace">
-    <div className="flex items-center justify-between gap-4 border-b border-border px-4 py-4 md:px-5">
+    <div className="flex items-center justify-between gap-4 border-b border-border p-4 md:px-6">
       <div className="min-w-0">
         <h2 id="hosting-heading">{publicPreview ? "Public panel preview" : "Work on this server"}</h2>
         <div className="mt-1 text-sm text-muted-foreground">{publicPreview ? "Host monitoring and a tour of the workspace." : "The jobs you do most often."}</div>
       </div>
       {publicPreview && <Badge variant="outline" className="text-muted-foreground">Preview</Badge>}
     </div>
-    {publicPreview ? <div className="flex flex-wrap items-center gap-4 px-4 py-5 md:px-5">
-      <Layers className="size-7 text-primary" aria-hidden="true" />
+    {publicPreview ? <div className="flex flex-wrap items-center gap-4 p-4 md:px-6">
+      <Layers className="size-6 text-primary" aria-hidden="true" />
       <div className="min-w-0 flex-1 basis-60">
         <h3>Explore the panel</h3>
         <div className="mt-1 max-w-2xl text-sm text-muted-foreground">The tour uses sample content. Private websites, accounts, backups, files and access controls stay in the local panel.</div>
       </div>
-      <Button variant="outline" className="h-9 pointer-coarse:h-11" onClick={onPreview} data-testid="open-panel-preview">Explore panel</Button>
+      <Button variant="outline" onClick={onPreview} data-testid="open-panel-preview">Explore panel</Button>
     </div> : <>
       <ul role="list" className="grid sm:grid-cols-2">{hostingModules.map(({ id, to, label, description, detail, icon: Icon }, index) => {
         const lead = id === "websites";
         return <li key={id} className={`min-w-0 border-b border-border ${lead ? "sm:col-span-2" : index % 2 === 1 ? "sm:border-e" : ""}`}>
           <button type="button" onClick={() => onNavigate(to)} aria-label={`Open ${label}`} data-testid={`workspace-${id}`}
-            className={`group/module flex h-full min-h-18 w-full min-w-0 items-center gap-3.5 px-4 py-4 text-start text-foreground hover:bg-muted focus-visible:relative focus-visible:z-10 focus-visible:-outline-offset-3! md:px-5 ${lead ? "bg-secondary" : ""}`}>
+            className={`group/module flex h-full min-h-18 w-full min-w-0 items-center gap-4 p-4 text-start text-foreground transition-colors focus-visible:relative focus-visible:z-10 focus-visible:-outline-offset-2 md:px-6 ${lead ? "bg-secondary hover:bg-secondary-hover" : "hover:bg-muted"}`}>
             <Icon className="size-5 text-primary" aria-hidden="true" />
             <span className="min-w-0 flex-1">
               <span className={`block font-medium ${lead ? "text-base" : "text-sm"}`}>{label}</span>
-              <span className="mt-0.5 block text-sm text-muted-foreground wrap-anywhere">{description}</span>
+              <span className="mt-1 block text-sm text-muted-foreground wrap-anywhere">{description}</span>
             </span>
             {lead && <span className="hidden text-xs text-muted-foreground md:inline">{detail}</span>}
             <ArrowUpRight className="size-4 text-muted-foreground group-hover/module:text-primary rtl:-scale-x-100" aria-hidden="true" />
           </button>
         </li>;
       })}</ul>
-      {platform && platform.os !== "linux" && <div className="flex items-start gap-2 px-4 py-2.5 text-xs text-muted-foreground md:px-5">
-        <Info className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+      {platform && platform.os !== "linux" && <div className="flex items-start gap-2 px-4 py-3 text-xs text-muted-foreground md:px-6">
+        <Info className="size-4 shrink-0" aria-hidden="true" />
         <span>Websites need a Linux server. On this computer the panel shows monitoring only.</span>
       </div>}
     </>}
@@ -190,7 +193,7 @@ export function ResourceChart({ report, range, setRange }: { report: ServerRepor
     </div>
     <div className="px-3 max-[480px]:px-2">
       {/* The chart's own coordinates are left-to-right; the page around it follows the reading direction. */}
-      <svg className="block h-47 w-full [direction:ltr] max-[480px]:h-43.5" viewBox={`0 0 ${width} 246`} role="img" aria-labelledby="activity-title activity-description">
+      <svg className="block h-48 w-full [direction:ltr] max-[480px]:h-44" viewBox={`0 0 ${width} 246`} role="img" aria-labelledby="activity-title activity-description">
         <title id="activity-title">CPU and memory utilization</title>
         <desc id="activity-description">{history.length} actual samples at {report.collector.interval_seconds}-second intervals. {history.length ? `From ${chartTime(history[0].sampled_at)} to ${chartTime(history.at(-1)!.sampled_at)}.` : "History is collecting."} Gaps represent unavailable readings.</desc>
         {[0, 25, 50, 75, 100].map((value) => <g key={value}>
@@ -219,8 +222,8 @@ export function ResourceChart({ report, range, setRange }: { report: ServerRepor
 
 // Label and value in a details list: the label starts the row, the value ends it.
 export function DetailRow({ label, icon, children }: { label: string; icon?: ReactNode; children: ReactNode }) {
-  return <div className="flex items-start justify-between gap-3 border-t border-border py-2.5 text-sm">
-    <dt className="flex items-center gap-2.5 text-muted-foreground [&_svg]:size-4 [&_svg]:text-foreground">{icon}{label}</dt>
+  return <div className="flex items-start justify-between gap-3 border-t border-border py-3 text-sm">
+    <dt className="flex items-center gap-2 text-muted-foreground [&_svg]:size-4 [&_svg]:text-foreground">{icon}{label}</dt>
     <dd className="max-w-[55%] text-end wrap-anywhere text-foreground">{children}</dd>
   </div>;
 }
@@ -231,7 +234,7 @@ export function Overview({ report, platform, range, setRange }: { report: Server
   const storage = report.storage.available ? report.storage.used_percent : null;
   const seconds = report.uptime.available ? report.uptime.seconds : null;
   const capacity = (used: number | null, total: number | null) => <>{bytes(used)} <small className="text-xs font-medium tracking-normal text-muted-foreground @max-sm:block">/ {bytes(total)}</small></>;
-  return <div data-testid="server-overview" data-sampled-at={report.sampled_at} className="@container flex min-w-0 flex-col gap-3.5">
+  return <div data-testid="server-overview" data-sampled-at={report.sampled_at} className="@container flex min-w-0 flex-col gap-4">
     <div className={metricRow}>
       <MetricTile label="CPU" icon={<Cpu aria-hidden="true" />}>
         <strong className={metricValue} data-testid="cpu-usage" data-metric-value={cpu ?? "null"}>{percent(cpu)}</strong>
@@ -239,11 +242,11 @@ export function Overview({ report, platform, range, setRange }: { report: Server
       </MetricTile>
       <MetricTile label="Memory" icon={<MemoryStick aria-hidden="true" />}>
         <strong className={metricValue} data-testid="memory-usage" data-metric-value={memory ?? "null"}>{memory === null ? "Unavailable" : capacity(report.memory.used_bytes, report.memory.total_bytes)}</strong>
-        {memory === null ? <div className={metricNote}>{report.memory.reason}</div> : <div className="mt-auto flex flex-col gap-1.5"><Progress value={memory} aria-label="Memory used" /><div className={metricNote}>{percent(memory)} used</div></div>}
+        {memory === null ? <div className={metricNote}>{report.memory.reason}</div> : <div className="mt-auto flex flex-col gap-2"><Progress value={memory} aria-label="Memory used" /><div className={metricNote}>{percent(memory)} used</div></div>}
       </MetricTile>
       <MetricTile label="Storage" icon={<Database aria-hidden="true" />}>
         <strong className={metricValue} data-testid="storage-usage" data-metric-value={storage ?? "null"}>{storage === null ? "Unavailable" : capacity(report.storage.used_bytes, report.storage.total_bytes)}</strong>
-        {storage === null ? <div className={metricNote}>{report.storage.reason}</div> : <div className="mt-auto flex flex-col gap-1.5"><Progress value={storage} aria-label="Storage used" /><div className={metricNote}>{percent(storage)} used · {report.storage.disks.length} {report.storage.disks.length === 1 ? "volume" : "volumes"}</div></div>}
+        {storage === null ? <div className={metricNote}>{report.storage.reason}</div> : <div className="mt-auto flex flex-col gap-2"><Progress value={storage} aria-label="Storage used" /><div className={metricNote}>{percent(storage)} used · {report.storage.disks.length} {report.storage.disks.length === 1 ? "volume" : "volumes"}</div></div>}
       </MetricTile>
       <MetricTile label="Uptime" icon={<Clock3 aria-hidden="true" />}>
         <strong className={metricValue} data-testid="server-uptime" data-metric-value={seconds ?? "null"}>{uptime(seconds)}</strong>
@@ -251,7 +254,7 @@ export function Overview({ report, platform, range, setRange }: { report: Server
       </MetricTile>
     </div>
     {report.collector.status !== "available" && <CollectorNotice>{report.collector.status === "partial" ? "Some measurements are unavailable." : "Server measurements are unavailable."} {report.collector.reasons.join(" ")}</CollectorNotice>}
-    <div className="grid gap-3.5 @4xl:grid-cols-[minmax(0,1.8fr)_minmax(17.5rem,1fr)]">
+    <div className="grid gap-4 @4xl:grid-cols-[minmax(0,1.8fr)_minmax(17.5rem,1fr)]">
       <ResourceChart report={report} range={range} setRange={setRange} />
       <section className={`${panel} min-w-0 px-4 pb-1`} aria-labelledby="server-details-heading">
         <h2 id="server-details-heading" className="py-4">Server details</h2>
@@ -261,8 +264,8 @@ export function Overview({ report, platform, range, setRange }: { report: Server
           <DetailRow label="Logical cores" icon={<Server aria-hidden="true" />}>{report.cpu.logical_cores ?? "Unavailable"}</DetailRow>
           <DetailRow label="Sampling interval" icon={<Clock3 aria-hidden="true" />}>{report.collector.interval_seconds}s</DetailRow>
         </dl>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border py-3 text-xs text-muted-foreground [&_svg]:size-3.5">
-          <span className="flex items-center gap-1.5"><Network aria-hidden="true" />Network</span>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border py-3 text-xs text-muted-foreground [&_svg]:size-4">
+          <span className="flex items-center gap-2"><Network aria-hidden="true" />Network</span>
           <span className="flex items-center gap-1"><ArrowDown aria-hidden="true" /><span className="sr-only">Receiving </span>{report.network.available && report.network.rx_bytes_per_second !== null ? `${bytes(report.network.rx_bytes_per_second)}/s` : "Unavailable"}</span>
           <span className="flex items-center gap-1"><ArrowUp aria-hidden="true" /><span className="sr-only">Sending </span>{report.network.available && report.network.tx_bytes_per_second !== null ? `${bytes(report.network.tx_bytes_per_second)}/s` : "Unavailable"}</span>
         </div>
@@ -271,7 +274,8 @@ export function Overview({ report, platform, range, setRange }: { report: Server
   </div>;
 }
 
-const stateDot: Record<ServiceItem["status"], string> = { running: "bg-primary", stopped: "bg-destructive", paused: "bg-[#a97a28]", pending: "bg-[#a97a28]", unknown: "bg-muted-foreground" };
+// The dot repeats the state's word in its status tone; the word carries the meaning.
+const stateDot: Record<ServiceItem["status"], string> = { running: "bg-success", stopped: "bg-destructive", paused: "bg-warning", pending: "bg-warning", unknown: "bg-muted-foreground" };
 function State({ state }: { state: ServiceItem["status"] }) {
   return <span className="inline-flex items-center gap-2 whitespace-nowrap" data-state={state}><i className={`inline-block size-2 shrink-0 rounded-full ${stateDot[state]}`} aria-hidden="true" />{state[0].toUpperCase() + state.slice(1)}</span>;
 }
@@ -296,16 +300,16 @@ export function ServiceInventory({ report, compact = false, query, setQuery, vie
       </div>
       <div className="flex w-full flex-wrap items-center gap-3 @2xl:w-auto">
         <div className="relative min-w-0 flex-1 basis-full @md:basis-auto @2xl:w-52 @2xl:flex-none">
-          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input type="search" name="service-search" autoComplete="off" spellCheck={false} aria-label="Search services" placeholder="Search services…" className="ps-8 pointer-coarse:h-11!" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
+          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input type="search" name="service-search" autoComplete="off" spellCheck={false} aria-label="Search services" placeholder="Search services…" className="ps-9" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
         </div>
         <Segments label="Service state" value={filter} onChange={(v) => { setFilter(v); setPage(0); }} options={[{ value: "all", label: "All" }, { value: "running", label: "Running" }, { value: "stopped", label: "Stopped" }]} />
       </div>
     </div>
-    {!report.available ? <div className="px-4 pb-4"><Alert role="status" className="text-start">
+    {!report.available ? <div className="px-4 pb-4"><Alert variant="warning" role="status">
       <Server aria-hidden="true" />
-      <AlertTitle className="text-sm">The service list is not available</AlertTitle>
-      <AlertDescription className="flex flex-col gap-2 text-start">
+      <AlertTitle>The service list is not available</AlertTitle>
+      <AlertDescription className="flex flex-col gap-2">
         <div className="text-foreground">The panel could not read the services from this server's {managerName(report.manager)}.</div>
         <div><span className="font-medium text-foreground">Next step:</span> Wait a moment. The panel asks again every 30 seconds, or use the refresh button at the top of the page.</div>
         {report.reason && <TechnicalDetails>{report.reason}</TechnicalDetails>}
@@ -316,9 +320,9 @@ export function ServiceInventory({ report, compact = false, query, setQuery, vie
         <table className="w-full text-sm">
           <TableHeader className="bg-muted">
             <TableRow className="border-border hover:bg-transparent">
-              <TableHead scope="col" className="text-start font-normal text-muted-foreground">Service</TableHead>
-              <TableHead scope="col" className="text-start font-normal text-muted-foreground">State</TableHead>
-              <TableHead scope="col" className="text-start font-normal text-muted-foreground @max-xl:hidden">Start mode</TableHead>
+              <TableHead scope="col">Service</TableHead>
+              <TableHead scope="col">State</TableHead>
+              <TableHead scope="col" className="@max-xl:hidden">Start mode</TableHead>
               <TableHead scope="col" className="text-end"><span className="sr-only">Details</span></TableHead>
             </TableRow>
           </TableHeader>
@@ -327,20 +331,20 @@ export function ServiceInventory({ report, compact = false, query, setQuery, vie
             const open = selected === service.id;
             return <Fragment key={service.id}>
               <TableRow className={`border-border ${open ? "border-b-0" : ""}`}>
-                <th scope="row" className="p-2 text-start align-middle font-normal text-foreground">
+                <th scope="row" className="px-3 py-2 text-start align-middle font-normal text-foreground">
                   <span className="flex items-center gap-3"><Server className="size-4 shrink-0 text-muted-foreground @max-xl:hidden" aria-hidden="true" /><span className="wrap-anywhere">{name}</span></span>
                 </th>
                 <TableCell><State state={service.status} /></TableCell>
                 <TableCell className="@max-xl:hidden">{service.start_type[0].toUpperCase() + service.start_type.slice(1)}</TableCell>
                 <TableCell className="text-end">
-                  <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={() => setSelected(open ? undefined : service.id)} aria-expanded={open} aria-controls={open ? "service-detail" : undefined}>Details<span className="sr-only"> for {name}</span></Button>
+                  <Button size="sm" variant="outline" onClick={() => setSelected(open ? undefined : service.id)} aria-expanded={open} aria-controls={open ? "service-detail" : undefined}>Details<span className="sr-only"> for {name}</span></Button>
                 </TableCell>
               </TableRow>
-              {open && <TableRow className="border-border hover:bg-transparent"><td colSpan={4} className="p-2 pt-0">
-                <div id="service-detail" className="flex flex-col gap-3.5 rounded-md bg-muted p-3.5 text-start" role="group" aria-label={`Service facts for ${name}`}>
-                  <div className="flex items-center justify-between gap-4"><h3 className="wrap-anywhere">{name}</h3><Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={() => setSelected(undefined)}>Close<span className="sr-only"> service details</span></Button></div>
+              {open && <TableRow className="border-border hover:bg-transparent"><td colSpan={4} className="px-2 pb-2">
+                <div id="service-detail" className="flex flex-col gap-4 rounded-lg bg-muted p-4 text-start" role="group" aria-label={`Service facts for ${name}`}>
+                  <div className="flex items-center justify-between gap-4"><h3 className="wrap-anywhere">{name}</h3><Button size="sm" variant="ghost" onClick={() => setSelected(undefined)}>Close<span className="sr-only"> service details</span></Button></div>
                   <dl className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @2xl:grid-cols-3">
-                    {([["Service name", service.name], ["State", service.status], ["Start mode", service.start_type], ["Source", report.manager], ["Last collected", dateLabel(report.sampled_at)]] as const).map(([label, value]) => <div key={label} className="flex min-w-0 flex-col gap-0.5">
+                    {([["Service name", service.name], ["State", service.status], ["Start mode", service.start_type], ["Source", report.manager], ["Last collected", dateLabel(report.sampled_at)]] as const).map(([label, value]) => <div key={label} className="flex min-w-0 flex-col gap-1">
                       <dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm wrap-anywhere text-foreground">{value}</dd>
                     </div>)}
                   </dl>
@@ -357,14 +361,14 @@ export function ServiceInventory({ report, compact = false, query, setQuery, vie
           <EmptyTitle><h3>{report.items.length ? "No matching services" : "No services returned"}</h3></EmptyTitle>
           <EmptyDescription>{report.items.length ? "Try another name or choose All states." : "The native service manager returned an empty inventory."}</EmptyDescription>
         </EmptyHeader>
-        {report.items.length > 0 && <EmptyContent><Button variant="outline" className="h-9 pointer-coarse:h-11" onClick={() => { setQuery(""); setFilter("all"); setPage(0); }}>Clear service filters</Button></EmptyContent>}
+        {report.items.length > 0 && <EmptyContent><Button variant="outline" onClick={() => { setQuery(""); setFilter("all"); setPage(0); }}>Clear service filters</Button></EmptyContent>}
       </Empty>}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted-foreground">
         <span>{filtered.length ? `${currentPage * pageSize + 1}–${Math.min((currentPage + 1) * pageSize, filtered.length)} of ${filtered.length}` : "0"} services · collected {time(report.sampled_at)}</span>
-        {compact && viewAll ? <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={viewAll}>View all services</Button> : pageCount > 1 && <nav className="flex items-center gap-2" aria-label="Service pages">
-          <Button size="sm" variant="ghost" className="pointer-coarse:h-11" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous<span className="sr-only"> services</span></Button>
+        {compact && viewAll ? <Button size="sm" variant="ghost" onClick={viewAll}>View all services</Button> : pageCount > 1 && <nav className="flex items-center gap-2" aria-label="Service pages">
+          <Button size="sm" variant="ghost" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous<span className="sr-only"> services</span></Button>
           <span>{currentPage + 1} / {pageCount}</span>
-          <Button size="sm" variant="ghost" className="pointer-coarse:h-11" disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}>Next<span className="sr-only"> services</span></Button>
+          <Button size="sm" variant="ghost" disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}>Next<span className="sr-only"> services</span></Button>
         </nav>}
       </div>
     </>}

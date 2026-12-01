@@ -59,6 +59,7 @@ func (j *run) serverSource(ctx context.Context, plan hostaccounts.MigrationPlan)
 	if failure := j.decidePHP(ctx, php); failure != nil {
 		return "", failure
 	}
+	want := php
 	php = mr.php
 	site := serverModel(plan, php, exact)
 	for _, item := range site.NotCarried {
@@ -83,8 +84,8 @@ func (j *run) serverSource(ctx context.Context, plan hostaccounts.MigrationPlan)
 	if len(plan.Converted) > 0 {
 		converted = fmt.Sprintf(" %d rule(s) become the web server's config: %s.", len(plan.Converted), folderPaths(plan.Converted))
 	}
-	return clip(fmt.Sprintf("Found %s on %s (%s): files in %s owned by %s, %s, %d scheduled job(s), PHP %s (%s), rules OpenLiteSpeed acts on.%s",
-		plan.Domain, plan.Site.Server, plan.Site.Where, plan.Site.DocRoot, plan.Site.Owner, database, len(plan.Cron), php, plan.PHPSource, converted)), nil
+	return clip(fmt.Sprintf("Found %s on %s (%s): files in %s owned by %s, %s, %d scheduled job(s), %s, rules OpenLiteSpeed acts on.%s",
+		plan.Domain, plan.Site.Server, plan.Site.Where, plan.Site.DocRoot, plan.Site.Owner, database, len(plan.Cron), phpOfMove(plan.PHPSource, want, exact, php), converted)), nil
 }
 
 // serverRefusal explains a website whose web server block has lines this

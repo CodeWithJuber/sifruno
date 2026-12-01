@@ -691,6 +691,7 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	if failure := j.decidePHP(ctx, php); failure != nil {
 		return "", failure
 	}
+	want := php
 	php = mr.php
 	// The plan as the website model: what it does not carry is a note.
 	site := cpanelSite(plan, siteSource(m.Via), php, exact)
@@ -715,7 +716,26 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	if len(plan.Converted) > 0 {
 		converted = fmt.Sprintf(" %d .htaccess rule(s) are converted into the web server's config: %s.", len(plan.Converted), folderPaths(plan.Converted))
 	}
-	return fmt.Sprintf("Found %s: %d database(s), %d scheduled job(s), PHP %s (%s), .htaccess rules OpenLiteSpeed acts on.%s", plan.Domain, len(plan.Databases), len(plan.Cron), php, plan.PHPSource, converted), nil
+	return fmt.Sprintf("Found %s: %d database(s), %d scheduled job(s), %s, .htaccess rules OpenLiteSpeed acts on.%s", plan.Domain, len(plan.Databases), len(plan.Cron), phpOfMove(plan.PHPSource, want, exact, php), converted), nil
+}
+
+// phpOfMove says which PHP the old site runs and which the copy runs, for
+// the source step: one version beside the old server's name for it when
+// they are the same, else both, so the copy's version (the nearest
+// installed one, or the list's for a version off it) never reads as the
+// old site's.
+func phpOfMove(source, want string, exact bool, use string) string {
+	if exact && use == want {
+		return "PHP " + use + " (" + source + ")"
+	}
+	old := "PHP " + want + " (" + source + ")"
+	switch {
+	case source == "":
+		old = "an unnamed PHP version"
+	case !exact:
+		old = source
+	}
+	return old + " on the old site and PHP " + use + " on the copy"
 }
 
 func probesOf(in []hostaccounts.MigrationProbe) []migrateverify.Probe {

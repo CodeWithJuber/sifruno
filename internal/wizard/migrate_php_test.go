@@ -136,6 +136,45 @@ func TestMigrationRunsTheNearestInstalledPHPWhenAskedAndWarns(t *testing.T) {
 	if s := stepOf(job, StepPHP); s.State != StepSkipped || !strings.Contains(s.Message, "8.1") {
 		t.Fatalf("php step: %+v", s)
 	}
+	// The source step names the old site's version beside its package, and
+	// the copy's apart: never "PHP 8.1 (ea-php80)", which reads as if the
+	// old site ran 8.1.
+	if s := stepOf(job, StepSource); !strings.Contains(s.Message, ", PHP 8.0 (ea-php80) on the old site and PHP 8.1 on the copy, ") || strings.Contains(s.Message, "8.1 (ea-php80)") {
+		t.Fatalf("source step: %q", s.Message)
+	}
+}
+
+// The source step says which PHP the old site runs and which the copy runs:
+// one version when they are the same, both when the copy runs another.
+func TestTheSourceStepNamesBothPHPVersions(t *testing.T) {
+	for _, c := range []struct {
+		source, want string
+		exact        bool
+		use, says    string
+	}{
+		{"ea-php81", "8.1", true, "8.1", "PHP 8.1 (ea-php81)"},
+		{"ea-php80", "8.0", true, "8.1", "PHP 8.0 (ea-php80) on the old site and PHP 8.1 on the copy"},
+		{"php8.2-fpm", "8.2", true, "8.3", "PHP 8.2 (php8.2-fpm) on the old site and PHP 8.3 on the copy"},
+		{"ea-php56", "7.4", false, "7.4", "ea-php56 on the old site and PHP 7.4 on the copy"},
+		{"ea-php56", "7.4", false, "8.3", "ea-php56 on the old site and PHP 8.3 on the copy"},
+		{"", "8.3", false, "8.3", "an unnamed PHP version on the old site and PHP 8.3 on the copy"},
+	} {
+		if got := phpOfMove(c.source, c.want, c.exact, c.use); got != c.says {
+			t.Errorf("%q %s %v %s: %q, want %q", c.source, c.want, c.exact, c.use, got, c.says)
+		}
+	}
+	// The same on a move from another Linux server.
+	f := newMigrationFixture(t)
+	f.broker.via, f.broker.plan, f.broker.phpInstalled = hostaccounts.ViaServer, serverPlan(), []string{"8.3"}
+	started, err := f.runner.StartMigration(context.Background(), MigrationInput{Source: sourceID, Username: "blog", Site: "blog.example.test", PHP: PHPNearest}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.runner.Wait()
+	job, _ := f.runner.Get(started.ID)
+	if s := stepOf(job, StepSource); !strings.Contains(s.Message, ", PHP 8.2 (php8.2-fpm) on the old site and PHP 8.3 on the copy, ") {
+		t.Fatalf("source step: %q %+v", s.Message, job.Error)
+	}
 }
 
 func TestMigrationWithNoPHPInstalledAtAllStopsBeforeAnything(t *testing.T) {

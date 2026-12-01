@@ -321,7 +321,7 @@ func (m *migrator) Files(ctx context.Context, rec migrationRecord, home string, 
 		}
 		// The plan refused a link the move cannot carry; the same read's
 		// model says so again here, before anything reaches the home.
-		carried, err := archiveLinks(a.Links, home)
+		carried, err := archiveLinks(a, home)
 		if err != nil {
 			return MigrateFilesResult{}, err
 		}

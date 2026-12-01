@@ -24,6 +24,9 @@ func fixtureArchive(t *testing.T, top string, extra map[string]string) []byte {
 	return fixtureArchiveLinks(t, top, extra, nil)
 }
 
+// noFile, as an extra file's content, leaves that file of the fixture out.
+const noFile = "\x00"
+
 // fixtureArchiveLinks is fixtureArchive with links (name to text) after
 // its files.
 func fixtureArchiveLinks(t *testing.T, top string, extra, links map[string]string) []byte {
@@ -41,6 +44,9 @@ func fixtureArchiveLinks(t *testing.T, top string, extra, links map[string]strin
 	}
 	for k, v := range extra {
 		files[k] = v
+		if v == noFile {
+			delete(files, k)
+		}
 	}
 	names := make([]string, 0, len(files))
 	for k := range files {
@@ -211,37 +217,62 @@ func TestArchiveMigrationKeepsTheWWWForm(t *testing.T) {
 	}
 }
 
-// The move's rule for a backup file's links: one that stays inside the
-// home moves as a link; anything else stops the move at its plan, naming
-// the link and saying what to do on the old server.
-func TestArchiveLinksRule(t *testing.T) {
-	ok := []cpmove.Link{
-		{Name: "public_html/images", Target: "assets/img", To: "public_html/assets/img", Folder: true},
-		{Name: "public_html/home.php", Target: "index.php", To: "public_html/index.php"},
-		{Name: "public_html/up.txt", Target: "../notes.txt", To: "notes.txt"},
-		{Name: "data/shared", Target: "../public_html/assets", To: "public_html/assets", Folder: true},
-		// A folder outside public_html may hold rules: the web does not
-		// reach it through this link.
-		{Name: "data/staff", Target: "../public_html/staff", To: "public_html/staff", Folder: true, Holds: true},
+// linksOf reads a backup file with these extra files and links as both
+// steps read it, and applies the move's link rule: the seam's interface.
+func linksOf(t *testing.T, extra, links map[string]string) (map[string]bool, error) {
+	t.Helper()
+	a, err := cpmove.Read(context.Background(), bytes.NewReader(fixtureArchiveLinks(t, "cpmove-fixtureacct", extra, links)), cpmove.DefaultLimits(), discardArchive{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	carried, err := archiveLinks(ok, "/home/shop")
-	if err != nil || len(carried) != 3 || !carried["images"] || !carried["home.php"] || !carried["up.txt"] {
-		t.Fatalf("carried %v, %v", carried, err)
+	return archiveLinks(a, "/home/fixtureacct")
+}
+
+// The move's one rule for a backup file's links, through the interface
+// the plan and the files step both call: a link that stays inside the home
+// moves as a link; anything else stops the move, naming the link, where it
+// leads and what to do on the old server.
+func TestArchiveLinksRule(t *testing.T) {
+	carried, err := linksOf(t, map[string]string{"homedir/public_html/assets/img/logo.png": "png", "homedir/notes.txt": "n", "homedir/public_html/staff/.htaccess": "Require all denied\n"}, map[string]string{
+		"homedir/public_html/images":   "assets/img",   // a folder, nothing behind it to convert
+		"homedir/public_html/home.php": "index.php",    // a file
+		"homedir/public_html/notes":    "../notes.txt", // a file outside public_html, in the home
+		"homedir/data":                 "public_html/assets",
+		"homedir/team":                 "public_html/staff", // rules behind it, but the web does not reach it here
+	})
+	if err != nil || len(carried) != 3 || !carried["images"] || !carried["home.php"] || !carried["notes"] {
+		t.Fatalf("safe links: carried %v, %v", carried, err)
 	}
 	for name, c := range map[string]struct {
-		link cpmove.Link
-		want []string
+		extra, links map[string]string
+		want         []string
 	}{
-		"a link to /etc":     {cpmove.Link{Name: "public_html/etc", Target: "/etc", Problem: cpmove.LinkOutside}, []string{"The link public_html/etc leads to /etc, outside the account's home", "replace the link with what it leads to or remove it, then make a new backup file"}},
-		"the old home":       {cpmove.Link{Name: "public_html/storage", Target: "/home/shop/app/storage", Problem: cpmove.LinkOutside}, []string{"public_html/storage", "write it relative to the link's own folder"}},
-		"a link to a parent": {cpmove.Link{Name: "public_html/up", Target: "../..", Problem: cpmove.LinkOutside}, []string{"public_html/up leads to ../.., outside the account's home"}},
-		"a loop":             {cpmove.Link{Name: "public_html/l1", Target: "l2", Problem: cpmove.LinkLoop}, []string{"public_html/l1", "loop of links"}},
-		"a dangling link":    {cpmove.Link{Name: "public_html/gone", Target: "missing.txt", Problem: cpmove.LinkMissing}, []string{"public_html/gone leads to missing.txt, which the backup file does not hold"}},
-		"public_html":        {cpmove.Link{Name: "public_html", Target: "laravel/public", To: "laravel/public", Folder: true}, []string{"public_html is itself a link (to laravel/public)", "real folder"}},
-		"rules behind it":    {cpmove.Link{Name: "public_html/team", Target: "staff", To: "public_html/staff", Folder: true, Holds: true}, []string{"public_html/team leads to the folder public_html/staff, which holds .htaccess files or links to folders"}},
-		"a hostile name":     {cpmove.Link{Name: "public_html/a\nb\x1b[31m", Target: "/etc", Problem: cpmove.LinkOutside}, []string{"public_html/a?b?[31m"}},
+		"a link to /etc": {nil, map[string]string{"homedir/public_html/etc": "/etc"},
+			[]string{"The link public_html/etc leads to /etc, outside the account's home", "On the old server, replace the link with what it leads to or remove it, then make a new backup file."}},
+		"a link chain": {nil, map[string]string{"homedir/public_html/a": "b", "homedir/public_html/b": "c", "homedir/public_html/c": "/etc"},
+			[]string{"The link public_html/a leads to b, outside the account's home", "Also: public_html/b, public_html/c."}},
+		"a link to a parent": {nil, map[string]string{"homedir/public_html/up": "../.."},
+			[]string{"The link public_html/up leads to ../.., outside the account's home"}},
+		// Its text stays in the home, but data/root leads to the home
+		// itself, so the last ".." leaves it.
+		"a parent through a link": {nil, map[string]string{"homedir/data/root": "..", "homedir/public_html/escape": "../data/root/.."},
+			[]string{"The link public_html/escape leads to ../data/root/.., outside the account's home"}},
+		"a dangling link": {nil, map[string]string{"homedir/public_html/gone": "missing.txt"},
+			[]string{"The link public_html/gone leads to missing.txt, which the backup file does not hold or this move leaves out"}},
+		"into mail": {nil, map[string]string{"homedir/public_html/inbox": "../mail/inbox"},
+			[]string{"public_html/inbox leads to ../mail/inbox, which the backup file does not hold or this move leaves out (mail"}},
+		"a loop": {nil, map[string]string{"homedir/public_html/l1": "l2", "homedir/public_html/l2": "l1"},
+			[]string{"The link public_html/l1 leads round a loop of links"}},
+		"rules behind it": {map[string]string{"homedir/public_html/staff/.htaccess": "Require all denied\n"}, map[string]string{"homedir/public_html/team": "staff"},
+			[]string{"The link public_html/team leads to the folder public_html/staff, which holds .htaccess files or links to folders"}},
+		"public_html": {map[string]string{"homedir/public_html/index.php": noFile, "homedir/site/index.php": "<?php echo 1;\n"}, map[string]string{"homedir/public_html": "site"},
+			[]string{"public_html is itself a link (to site)", "put the site's files in public_html itself"}},
+		"the old home's path": {nil, map[string]string{"homedir/public_html/storage": "/home/fixtureacct/app/storage"},
+			[]string{"public_html/storage", "write it relative to the link's own folder"}},
+		"a hostile name": {nil, map[string]string{"homedir/public_html/a\nb\x1b[31m": "/etc"},
+			[]string{"The link public_html/a?b?[31m leads to /etc"}},
 	} {
-		_, err := archiveLinks(append(slices.Clone(ok), c.link), "/home/shop")
+		_, err := linksOf(t, c.extra, c.links)
 		var failed *MigrationError
 		if !errors.As(err, &failed) || failed.Step != "source" {
 			t.Errorf("%s: %v", name, err)
@@ -256,14 +287,15 @@ func TestArchiveLinksRule(t *testing.T) {
 			t.Errorf("%s: %d bytes: %q", name, len(failed.Detail), failed.Detail)
 		}
 	}
-	// The first is explained; the others are named, as many as fit.
-	var many []cpmove.Link
+	// The first is explained; the others are named, as many as the panel
+	// shows.
+	many := map[string]string{}
 	for i := range 30 {
-		many = append(many, cpmove.Link{Name: "public_html/" + strings.Repeat("x", 70) + strconv.Itoa(100+i), Target: "/etc", Problem: cpmove.LinkOutside})
+		many["homedir/public_html/"+strings.Repeat("x", 70)+strconv.Itoa(100+i)] = "/etc"
 	}
-	_, err = archiveLinks(many, "/home/shop")
+	_, err = linksOf(t, nil, many)
 	var failed *MigrationError
-	if !errors.As(err, &failed) || !strings.Contains(failed.Detail, "x100 leads to /etc") || !strings.Contains(failed.Detail, "x101") || !strings.Contains(failed.Detail, "more.") || len(failed.Detail) > 512 {
+	if !errors.As(err, &failed) || !strings.Contains(failed.Detail, "x100 leads to /etc") || !strings.Contains(failed.Detail, "x101") || !strings.Contains(failed.Detail, " more.") || len(failed.Detail) > 512 {
 		t.Fatalf("many: %d %q", len(failed.Detail), failed.Detail)
 	}
 }

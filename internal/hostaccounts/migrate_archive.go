@@ -179,7 +179,7 @@ func (s *store) planArchive(ctx context.Context, m migrationRecord, in Migration
 	}
 	// A link the move cannot carry stops it here, before anything is made;
 	// the files step checks again.
-	if _, err := archiveLinks(a.Links, m.Archive.Home); err != nil {
+	if _, err := archiveLinks(a, m.Archive.Home); err != nil {
 		return MigrationPlan{}, err
 	}
 	site := a.Site
@@ -231,59 +231,42 @@ func (s *store) archiveCertificate(ctx context.Context, m migrationRecord) (cpso
 	return cpsource.VhostSSL{Certificate: string(a.CertificatePEM), Key: string(a.KeyPEM)}, nil
 }
 
-// archiveLinks applies the move's rule to the links of a backup file's
-// home, which cpmove followed among the file's own entries
-// (cpmove.Link): a link moves as a link when it stays inside the home and
-// leads to something the copy holds, as an SSH copy carries links. Inside
-// public_html, a link to a folder moves only when that folder holds no
-// .htaccess file and no link to a folder below it: the tier check converts
-// a folder's rules at the folder's own address, and through the link they
-// would not apply. public_html itself must be a folder. Anything else is
-// refused, the first link explained and the others named as far as the
-// panel shows (it keeps a detail's last 512 bytes); oldHome is the home's
-// path on the old server, for a link written with it. carried names the
-// links in public_html that move, relative to public_html, for the tier
-// check.
-func archiveLinks(links []cpmove.Link, oldHome string) (carried map[string]bool, err error) {
+// archiveLinks is the move's one rule for the links of a backup file's
+// home, and the seam the plan and the files step both call with their read
+// of the same file, so the two cannot judge a link differently.
+//
+// a is what cpmove.Read found: a.Links, each link followed among the
+// file's own entries as the kernel will follow it once the home is copied
+// (cpmove's links.go, this rule's internal seam). oldHome is the home's
+// path on the old server. archiveLinks returns the links in public_html
+// that move as links, relative to public_html, which the tier check sets
+// aside (htaccess SiteResult.WithoutLinks); or, when any link cannot move,
+// a *MigrationError (step "source") that explains the first, says what to
+// do on the old server, and names the others as far as the panel shows a
+// detail (its last 512 bytes, in ASCII). It reads and changes nothing
+// else. linkRefusal holds the rule itself.
+func archiveLinks(a *cpmove.Archive, oldHome string) (carried map[string]bool, err error) {
 	carried = map[string]bool{}
-	var refused []cpmove.Link
-	for _, l := range links {
-		rel, inPublic := strings.CutPrefix(l.Name, "public_html/")
-		switch {
-		case l.Problem != "" || l.Name == "public_html" || (inPublic && l.Folder && l.Holds):
-			refused = append(refused, l)
-		case inPublic:
+	var detail string
+	var refused []string
+	for _, l := range a.Links {
+		if why := linkRefusal(l, oldHome); why != "" {
+			if detail == "" {
+				detail = why
+			}
+			refused = append(refused, linkWords(l.Name))
+			continue
+		}
+		if rel, ok := strings.CutPrefix(l.Name, "public_html/"); ok {
 			carried[rel] = true
 		}
 	}
 	if len(refused) == 0 {
 		return carried, nil
 	}
-	l := refused[0]
-	name, target := linkWords(l.Name), linkWords(l.Target)
-	fix := " On the old server, replace the link with what it leads to or remove it, then make a new backup file."
-	var detail string
-	switch {
-	case l.Name == "public_html":
-		detail = "public_html is itself a link (to " + target + "); this version moves a website whose public_html is a real folder."
-		fix = " On the old server, put the site's files in public_html itself, then make a new backup file."
-	case l.Problem == cpmove.LinkOutside:
-		detail = "The link " + name + " leads to " + target + ", outside the account's home; a link moves only when it stays inside the home."
-		if l.Target == oldHome || strings.HasPrefix(l.Target, oldHome+"/") {
-			detail += " It names the home by its full path: write it relative to the link's own folder."
-		}
-	case l.Problem == cpmove.LinkLoop:
-		detail = "The link " + name + " leads round a loop of links, or through more than 40."
-	case l.Problem == cpmove.LinkMissing:
-		detail = "The link " + name + " leads to " + target + ", which the backup file does not hold or this move leaves out (mail, logs, tmp, ssl, .ssh and the like)."
-	default:
-		detail = "The link " + name + " leads to the folder " + linkWords(l.To) + ", which holds .htaccess files or links to folders; this server applies a folder's .htaccess rules at its own address, not through a link."
-	}
-	detail += fix
 	if rest := refused[1:]; len(rest) > 0 {
 		var names []string
-		for _, other := range rest {
-			word := linkWords(other.Name)
+		for _, word := range rest {
 			if len(detail)+len(" Also: ")+len(strings.Join(names, ", "))+len(", ")+len(word)+len(" and 99999 more.") > 512 {
 				break
 			}
@@ -299,6 +282,39 @@ func archiveLinks(links []cpmove.Link, oldHome string) (carried map[string]bool,
 		}
 	}
 	return nil, &MigrationError{Step: "source", Detail: detail}
+}
+
+// linkRefusal is the rule for one link: "" when it moves as a link, else
+// why it cannot and what to do on the old server. A link moves when it
+// stays inside the home and leads to something the copy holds, as an SSH
+// copy carries links. Inside public_html, a link to a folder moves only
+// when that folder holds no .htaccess file and no link to a folder below
+// it: the tier check converts a folder's rules at the folder's own
+// address, and through the link they would not apply. public_html itself
+// must be a folder.
+func linkRefusal(l cpmove.Link, oldHome string) string {
+	name, target := linkWords(l.Name), linkWords(l.Target)
+	const fix = " On the old server, replace the link with what it leads to or remove it, then make a new backup file."
+	switch {
+	case l.Name == "public_html":
+		return "public_html is itself a link (to " + target + "); this version moves a website whose public_html is a real folder. On the old server, put the site's files in public_html itself, then make a new backup file."
+	case l.Problem == cpmove.LinkOutside:
+		why := "The link " + name + " leads to " + target + ", outside the account's home; a link moves only when it stays inside the home."
+		if l.Target == oldHome || strings.HasPrefix(l.Target, oldHome+"/") {
+			why += " It names the home by its full path: write it relative to the link's own folder."
+		}
+		return why + fix
+	case l.Problem == cpmove.LinkLoop:
+		return "The link " + name + " leads round a loop of links, or through more than 40." + fix
+	case l.Problem == cpmove.LinkMissing:
+		return "The link " + name + " leads to " + target + ", which the backup file does not hold or this move leaves out (mail, logs, tmp, ssl, .ssh and the like)." + fix
+	case l.Problem != "":
+		// A reason this rule does not know refuses too.
+		return "The link " + name + " leads to " + target + ", which this move cannot follow." + fix
+	case strings.HasPrefix(l.Name, "public_html/") && l.Folder && l.Holds:
+		return "The link " + name + " leads to the folder " + linkWords(l.To) + ", which holds .htaccess files or links to folders; this server applies a folder's .htaccess rules at its own address, not through a link." + fix
+	}
+	return ""
 }
 
 // linkWords is a name or link text from a backup file as a refusal shows

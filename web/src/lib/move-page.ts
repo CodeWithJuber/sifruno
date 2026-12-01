@@ -67,6 +67,9 @@ export function comparisonResult(v: VerifySummary | null, gate: Gate): Compariso
   if (differ.length) return { tone: "warning", title: `${differ.join(" and ")} ${v.pages_fail + v.probes_fail === 1 ? "differs" : "differ"} from the old website.`, counts };
   if (v.pages_compared === 0) return { tone: "warning", title: "No page could be compared.", counts };
   if (!v.cutover_allowed) return { tone: "warning", title: v.pages_warn ? `${plural(v.pages_warn, "page")} to check by hand.` : "Some checks need a look before Cutover.", counts };
+  // The pages match, but the gate is shut by the move's own notes or a
+  // table whose rows differ: say so, never "matches" beside "locked".
+  if (gate === "closed") return { tone: "warning", title: "The pages match, but Cutover waits for the notes below.", counts };
   if (gate === "accepted" || v.pages_warn) return { tone: "success", title: "No check failed. The differences were accepted.", counts };
   return { tone: "success", title: "The copy matches the old website.", counts };
 }

@@ -132,6 +132,10 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   const [touched, setTouched] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus(); }, [stage, way]);
+  // After Stop the notice takes focus (it says what was removed) and the
+  // empty form shows no errors until it is used again.
+  const endedRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (ended) { setTouched(false); endedRef.current?.focus(); } }, [ended]);
   // The summary replaces the table and its Move button, so focus moves to
   // the summary's heading.
   const reviewRef = useRef<HTMLHeadingElement>(null);
@@ -182,7 +186,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
 
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="move-website" data-stage={stage} data-way={way}>
     <StaleKeys />
-    {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle>{ended}</AlertTitle></Alert>}
+    {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle ref={endedRef} tabIndex={-1} className="outline-none">{ended}</AlertTitle></Alert>}
 
     {stage === "connect" && way === "whm" && stage_({ title: "Connect to the old server's WHM", testId: "move-connect-whm", children: <>
       <form noValidate onSubmit={submitWHM} className="flex flex-col gap-6" autoComplete="off">
@@ -380,8 +384,9 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
         <span>Where the domain's DNS is managed, change these records:</span>
         <Table>
           <TableHeader><TableRow><TableHead scope="col">Name</TableHead><TableHead scope="col">Type</TableHead><TableHead scope="col">Points to</TableHead></TableRow></TableHeader>
-          <TableBody>{m.dns.map((r) => <TableRow key={r.name}><TableCell className="break-all whitespace-normal"><bdi translate="no">{r.name}</bdi></TableCell><TableCell>{r.type}</TableCell><TableCell><code translate="no">{r.value}</code></TableCell></TableRow>)}</TableBody>
+          <TableBody>{m.dns.map((r) => <TableRow key={r.name}><TableCell className="break-all whitespace-normal"><bdi translate="no">{r.name}</bdi></TableCell><TableCell>{r.type}</TableCell><TableCell className="break-all whitespace-normal"><code translate="no">{r.value}</code></TableCell></TableRow>)}</TableBody>
         </Table>
+        <CopyBlock id="move-dns-address" label="The address they point to" value={m.address} />
       </li>
       <li>Leave the MX and other email records as they are: email stays on the old server.</li>
       <li>Keep the old server running for 14 days, so you can switch back.</li>
@@ -403,9 +408,9 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
       {v && v.problems.length > 0 && <ul className="list-disc ps-6 text-sm" data-testid="move-verify-problems">{v.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
       {technical && <TechnicalDetails>{technical}</TechnicalDetails>}
     </div>
-    {m.notes.length > 0 && <div className="flex flex-col gap-2" data-testid="move-notes">
+    {(m.notes.length > 0 || m.tables.length > 0) && <div className="flex flex-col gap-2" data-testid="move-notes">
       <h4 className="text-sm font-medium">Check before Cutover</h4>
-      <ul className="list-disc ps-6 text-sm">{m.notes.map((note) => <li key={note}>{note}</li>)}</ul>
+      <ul className="list-disc ps-6 text-sm">{m.notes.map((note) => <li key={note}>{note}</li>)}{m.tables.map((t) => <li key={`${t.database}.${t.table}`}>Table <code translate="no">{t.database}.{t.table}</code> has {t.source} rows on the old server and {t.copy} in the copy.</li>)}</ul>
     </div>}
     {problem && <ProblemBox problem={problem} />}
     {m.gate !== "ready" && <div className="flex flex-wrap gap-2">

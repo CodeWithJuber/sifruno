@@ -70,6 +70,10 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus(); }, [stage]);
   useEffect(() => { setTouched(false); setShowSecret(false); }, [stage, way, picked]);
+  // After Stop the notice takes focus (it says what was removed) and the
+  // empty form shows no errors until it is used again.
+  const endedRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (ended) { setTouched(false); endedRef.current?.focus(); } }, [ended]);
 
   const hostProblem = checkSourceHost(host), portProblem = checkSourcePort(port);
   const secretProblem = way === "password" ? checkRootPassword(password) : way === "key" ? checkPrivateKey(privateKey) : undefined;
@@ -104,7 +108,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
     <MoveStage steps={steps} current={current} headingRef={headingRef} how={how} {...props} />;
 
   return <div className="flex flex-col gap-4" data-testid="move-server" data-stage={stage}>
-    {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle>{ended}</AlertTitle></Alert>}
+    {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle ref={endedRef} tabIndex={-1} className="outline-none">{ended}</AlertTitle></Alert>}
 
     {stage === "connect" && stage_({ title: "Connect to the old server over SSH", lead: "Apache or nginx with PHP-FPM, signed in as root.", testId: "move-server-connect", children:
       <form noValidate onSubmit={connect} className="flex flex-col gap-6">

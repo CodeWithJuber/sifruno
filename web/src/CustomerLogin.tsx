@@ -192,6 +192,7 @@ export function CustomerSetup() {
       <FieldGroup className="gap-5">
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">1. Add it to your authenticator app</h3>
+          <span className="text-sm text-muted-foreground">Such as Google Authenticator, Microsoft Authenticator or 1Password.</span>
           <AddToApp entry={secret} username={secret.username} qrTestId="customer-setup-qr" keyTestId="customer-setup-secret" />
         </div>
         <h3 className="text-sm font-medium">2. Choose a password and enter the code</h3>

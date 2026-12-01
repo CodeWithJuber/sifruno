@@ -278,7 +278,7 @@ export default function Access({ revision, onStatus }: { revision: number; onSta
         {fresh && inventory && others.length === 0 && <div className="text-sm text-muted-foreground" data-testid="access-only-this">Only this browser is signed in.</div>}
         {inventory && <details className="text-sm">
           <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">How sessions end</summary>
-          <div className="mt-2 text-muted-foreground">A session ends after {idle} unused, or {keptIdle} when kept signed in. The panel does not record devices or places, so a session is known by when it signed in.</div>
+          <div className="mt-2 text-muted-foreground">A session ends after {idle} unused ({keptIdle} when kept signed in), and at the latest at the time under Ends. The panel does not record devices or places, so a session is known by when it signed in.</div>
         </details>}
       </section>}
     {busy && session && <div className="sr-only" role="status">{busy}…</div>}

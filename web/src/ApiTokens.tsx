@@ -109,7 +109,7 @@ function NewTokenForm({ names, create, onCreated, onCancel }: { names: readonly 
     <Field data-invalid={nameError ? true : undefined}>
       <FieldLabel htmlFor="token-name">Name</FieldLabel>
       <FieldDescription id="api-name-hint" className="text-start">Where it is used, such as WHMCS.</FieldDescription>
-      <Input id="token-name" name="token-name" ref={nameField} value={name} required autoComplete="off" spellCheck={false} maxLength={64}
+      <Input id="token-name" name="token-name" ref={nameField} value={name} required autoComplete="off" spellCheck={false} maxLength={64} onFocus={(event) => event.currentTarget.select()}
         aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? "api-name-hint api-name-error" : "api-name-hint"}
         onBlur={() => { if (name) setNameError(check(name)); }}
         onChange={(event) => { setName(event.target.value); if (nameError) setNameError(check(event.target.value)); }} data-testid="token-name" />
@@ -191,7 +191,7 @@ function RevokeForm({ item, revoke, onRevoked, onCancel, cancelRef }: { item: Ap
   return <form method="post" onSubmit={(event) => void submit(event)} className="grid gap-4" data-testid="revoke-form">
     <DialogHeader>
       <DialogTitle className="leading-snug wrap-anywhere">Revoke <bdi translate="no">{item.name}</bdi>?</DialogTitle>
-      <DialogDescription className="text-start">Programs that use it stop working at once. To connect them again, make a new item.</DialogDescription>
+      <DialogDescription className="text-start">Programs that use it stop working at once. To connect them again, make a new token.</DialogDescription>
     </DialogHeader>
     <div className="text-sm text-muted-foreground">Starts with <code className="text-foreground" translate="no">{item.prefix}</code> · last used {item.last_used_at ? formatDateTime(item.last_used_at) : "never"}</div>
     {problem && <ProblemAlert problem={problem} testId="revoke-problem" />}

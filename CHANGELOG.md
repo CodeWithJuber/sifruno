@@ -326,6 +326,16 @@
   every cutover and new DNS zones pointed at 127.0.0.1. It now uses
   `--public-ip`, or the default route's address when that address is
   public, and says what to do behind NAT.
+- A move from a cPanel backup file now judges the file's links at its first
+  step, before anything is made: a link that stays inside the home moves as
+  a link, a link to a folder in public_html included (when that folder holds
+  no .htaccess rules), and a link that leads out of the home, round a loop
+  or to nothing the file holds stops the move with its name, where it leads
+  and what to do. Before, a link to a folder stopped the move only after the
+  account was made, and a link out of the home was left out. The file's
+  www. alias now comes back as the site's www form, and the summary says the
+  site also answers for it. A backup file the panel exports keeps its
+  entries' owner at 0/0, and the code says why.
 - A WordPress site with LiteSpeed Cache now moves: its
   `wp-content/plugins/litespeed-cache/data/.htaccess` no longer stops the
   move at line 5 (`RewriteEngine on`). Rewrite lines that can only refuse

@@ -13,9 +13,11 @@ function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
   )
 }
 
+// A shortcut reads left to right ("Ctrl" then "K") in a right-to-left page too.
 function KbdGroup({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <kbd
+      dir="ltr"
       data-slot="kbd-group"
       className={cn("inline-flex items-center gap-1", className)}
       {...props}

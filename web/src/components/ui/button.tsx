@@ -36,6 +36,15 @@ const buttonVariants = cva(
         "icon-lg": "size-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
       },
     },
+    // An icon-only outline button has no label to mark it as a control, so
+    // its border takes the input tone (3:1 or more) instead of the card line.
+    compoundVariants: [
+      {
+        variant: "outline",
+        size: ["icon", "icon-xs", "icon-sm", "icon-lg"],
+        className: "border-input",
+      },
+    ],
     defaultVariants: {
       variant: "default",
       size: "default",

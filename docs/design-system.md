@@ -105,7 +105,7 @@ Common rhythm: 8px between a label and its control, 24px between fields, 16px in
 | `destructive` (danger) | Actions that remove or stop something; in a confirmation dialog, next to an outline "Keep it" that has focus |
 | `link` | An action that reads as a link (underlined) inside text or a list |
 
-Sizes: `xs` 24px, `sm` 32px (rows, toolbars, cards), `default` 36px (forms; matches inputs), `lg` 40px (a page's call to action), and `icon-xs` `icon-sm` `icon` `icon-lg` for square icon buttons. An icon-only button needs `aria-label`. Mark a leading or trailing icon with `data-icon="inline-start"` or `"inline-end"` to tighten the padding on that side. For a link styled as a button use `buttonVariants({ variant, size })` on the `<a>` or `<Link>`.
+Sizes: `xs` 24px, `sm` 32px (rows, toolbars, cards), `default` 36px (forms; matches inputs), `lg` 40px (a page's call to action), and `icon-xs` `icon-sm` `icon` `icon-lg` for square icon buttons. An icon-only button needs `aria-label`; as `outline` it takes the input border tone, since no label marks it as a control. Mark a leading or trailing icon with `data-icon="inline-start"` or `"inline-end"` to tighten the padding on that side. For a link styled as a button use `buttonVariants({ variant, size })` on the `<a>` or `<Link>`.
 
 ### Badge (`ui/badge.tsx`)
 
@@ -164,7 +164,7 @@ Base UI's modal: it names itself from `DialogTitle` and `DialogDescription`, kee
 - Text 4.5:1, control borders and focus 3:1, in both themes (the table below).
 - Visible focus on everything a keyboard reaches; never `outline-none` on a control.
 - Colour plus a word, an icon or a shape for every state.
-- Logical properties for anything that should mirror in right-to-left languages: `ms-`/`me-`, `ps-`/`pe-`, `start-`/`end-`, `text-start`/`text-end`, `border-s`/`border-e`, `rounded-s-`/`rounded-e-`. Flip direction icons with `rtl:rotate-180` or `rtl:-scale-x-100`.
+- Logical properties for anything that should mirror in right-to-left languages: `ms-`/`me-`, `ps-`/`pe-`, `start-`/`end-`, `text-start`/`text-end`, `border-s`/`border-e`, `rounded-s-`/`rounded-e-`. Flip direction icons with `rtl:rotate-180` or `rtl:-scale-x-100`. Wrap domains, addresses and paths in `<bdi>` so their punctuation stays in place in a right-to-left sentence; keyboard shortcuts in `KbdGroup` stay left to right.
 - No sideways page scroll at 390px.
 
 ## Contrast, checked with `forge uicheck contrast`

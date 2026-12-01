@@ -160,7 +160,10 @@ refuse "deleted account cannot sign in" sftp_as prooftwo "$WORK/key_two" /dev/nu
 
 echo
 echo "## Root-only Go tests of the key file code"
-if "$BIN/hostaccounts.test" -test.run 'RootOnly' -test.v 2>&1 | sed 's/^/  /' | tee "$WORK/root-tests.log" | grep -q -- '--- PASS: TestRootOnlySSHKeyFileLifecycle'; then
+# grep reads all of the tests' output: grep -q stops at the match, tee's
+# next write then dies of SIGPIPE (exit 141), and pipefail failed the check
+# at random, as it did broker-web's (532f996).
+if "$BIN/hostaccounts.test" -test.run 'RootOnly' -test.v 2>&1 | sed 's/^/  /' | tee "$WORK/root-tests.log" | grep -- '--- PASS: TestRootOnlySSHKeyFileLifecycle' >/dev/null; then
   pass "TestRootOnlySSHKeyFileLifecycle passed as root"
 else
   fail "TestRootOnlySSHKeyFileLifecycle passed as root"

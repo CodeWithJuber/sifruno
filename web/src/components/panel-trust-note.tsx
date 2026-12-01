@@ -11,7 +11,8 @@ import type { TrustNote, TrustPlace } from "@/lib/get-started";
 // customer's setup link, "Open phpMyAdmin") while browsers do not trust
 // the panel's certificate there: what the person will see, why, and the
 // next step. It reads what Get started's first step reads; if that cannot
-// be read, it says nothing rather than guess.
+// be read, it says nothing rather than guess. It is a warning, not an
+// error: nothing failed, the next click needs care.
 export function PanelTrustNote({ place, admin, testId }: { place: TrustPlace; admin: boolean; testId: string }) {
   const [note, setNote] = useState<TrustNote>();
   useEffect(() => {
@@ -23,12 +24,12 @@ export function PanelTrustNote({ place, admin, testId }: { place: TrustPlace; ad
   }, [place, admin]);
   if (!note) return null;
   const control = buttonVariants({ variant: "outline", size: "sm" });
-  return <Alert className="text-start" data-testid={testId} data-state={note.state}>
+  return <Alert variant="warning" data-testid={testId} data-state={note.state}>
     <TriangleAlert aria-hidden="true" />
     <AlertTitle>{note.title}</AlertTitle>
-    <AlertDescription className="flex flex-col gap-2 text-start text-foreground">
+    <AlertDescription className="flex flex-col gap-2">
       <div>{note.what}</div>
-      <div className="text-muted-foreground"><span className="font-medium text-foreground">Next step:</span> {note.next}</div>
+      <div><span className="font-medium">Next step:</span> {note.next}</div>
       {admin && <div className="flex flex-wrap gap-2">
         {note.href && <a href={note.href} target="_blank" rel="noopener noreferrer" className={control}>
           Open {new URL(note.href).host}<ExternalLink className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>

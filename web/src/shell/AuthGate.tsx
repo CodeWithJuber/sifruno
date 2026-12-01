@@ -108,13 +108,13 @@ function Heading({ id, icon, title, children }: { id: string; icon: ReactNode; t
 }
 
 // A command or key to copy, with the result said aloud.
-function CopyText({ text, label, testId, children }: { text: string; label: string; testId?: string; children?: ReactNode }) {
+function CopyText({ text, label, testId, primary = false, children }: { text: string; label: string; testId?: string; primary?: boolean; children?: ReactNode }) {
   const [state, setState] = useState<"" | "copied" | "failed">("");
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); setState("copied"); } catch { setState("failed"); }
   };
   return <span className="inline-flex flex-wrap items-center gap-2">
-    <Button type="button" variant="outline" size="sm" onClick={() => void copy()} data-testid={testId}>{state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}{state === "copied" ? "Copied" : label}</Button>
+    <Button type="button" variant={primary ? "default" : "outline"} size="sm" onClick={() => void copy()} data-testid={testId}>{state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}{state === "copied" ? "Copied" : label}</Button>
     {children}
     <span aria-live="polite" className="text-xs text-muted-foreground">{state === "failed" ? "Copying did not work here. Select the text and copy it." : ""}</span>
   </span>;
@@ -159,7 +159,7 @@ function SetupOnServer() {
   return <section className={panel} aria-labelledby="setup-remote-title" data-testid="setup-on-server">
     <Heading id="setup-remote-title" icon={<ShieldCheck />} title="Set up the panel on the server">Setup needs the server's access key, so it opens through the server itself.</Heading>
     <ol className="flex list-decimal flex-col gap-3 ps-5 text-sm text-foreground marker:text-muted-foreground">
-      <li className="flex flex-col gap-2">On your computer, open a tunnel to the server:<Command text={tunnel} /><CopyText text={tunnel} label="Copy command" testId="copy-tunnel" /></li>
+      <li className="flex flex-col gap-2">On your computer, open a tunnel to the server:<Command text={tunnel} /><CopyText text={tunnel} label="Copy command" testId="copy-tunnel" primary /></li>
       <li>Open <a className="font-medium text-primary underline underline-offset-4" href="http://localhost:8080/" translate="no">http://localhost:8080</a> and follow the steps there.</li>
       <li>Then sign in here.</li>
     </ol>

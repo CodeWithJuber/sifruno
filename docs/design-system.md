@@ -123,13 +123,14 @@ Always a pill, so it never looks like a button. `success`, `warning` and `destru
 
 Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`), then `AlertTitle` and `AlertDescription`. Alert announces itself (`role="alert"`); pass `role="status"` for a result that can wait, or `role={undefined}` for a note that is on the page from the start. Links inside are not underlined for you: give an inline link `text-primary underline underline-offset-4`, or use `buttonVariants` for a button-link.
 
-### Forms (`ui/field.tsx`, `input`, `textarea`, `native-select`, `switch`, `radio-group`, `label`)
+### Forms (`ui/field.tsx`, `input`, `textarea`, `native-select`, `switch`, `checkbox`, `radio-group`, `label`)
 
 - Every control has a visible `FieldLabel htmlFor` (placeholders are not labels).
 - Hints go in `FieldDescription` with an `id`, errors in `FieldError` with an `id`; point the control's `aria-describedby` at whichever is shown, and set `aria-invalid` only while the error shows.
 - Show an error after the person has left the field or pressed submit, not while they type.
 - `FieldGroup` spaces fields 24px apart; `FieldSet` with `FieldLegend` groups radios or switches.
 - A `Switch` sits before its label in a horizontal `Field`; the label says what turns on.
+- A `Checkbox` is for a yes or no that is sent with a form or confirms something ("I saved the password somewhere safe"), and for picking several items from a list. It is a square (`rounded-none`), so it never reads as a radio button: unticked it has the input border on the card, ticked it fills with the primary colour and shows a tick. Wrap it in its `<label>` with the text after it (`flex items-start gap-3`, and `translate-y-0.5` on the box to line it up with the first line of text), so the whole line toggles it. Space toggles it from the keyboard; `aria-invalid` turns its border red and 2px wide. Never the browser's own checkbox with `accent-primary`.
 - `NativeSelect` (the browser's own select) is the select; size `sm` for toolbars.
 
 ### Table (`ui/table.tsx`)
@@ -211,6 +212,9 @@ Normal text is graded at AA 4.5:1; focus rings, control borders and other UI par
 | light | Progress bar on its track | `primary` on `track` | #087F6F on #EAEFED | 4.23 | 3:1 | pass |
 | light | Switch thumb, on | `background` on `primary` | #F4F8F7 on #087F6F | 4.59 | 3:1 | pass |
 | light | Switch thumb, off | `background` on `input` | #F4F8F7 on #738487 | 3.65 | 3:1 | pass |
+| light | Checkbox, unticked border on a hovered row | `input` on `muted` | #738487 on #EBF0EF | 3.39 | 3:1 | pass |
+| light | Checkbox, ticked fill on a hovered row | `primary` on `muted` | #087F6F on #EBF0EF | 4.27 | 3:1 | pass |
+| light | Checkbox tick on its fill | `primary-foreground` on `primary` | #FFFFFF on #087F6F | 4.91 | 3:1 | pass |
 | dark | Body text on the page | `foreground` on `background` | #F4F8F7 on #142F35 | 13.19 | 4.5:1 | pass |
 | dark | Body text on a card | `foreground` on `card` | #F4F8F7 on #1D3B41 | 11.18 | 4.5:1 | pass |
 | dark | Muted text on the page | `muted-foreground` on `background` | #BDD0CD on #142F35 | 8.78 | 4.5:1 | pass |
@@ -249,6 +253,9 @@ Normal text is graded at AA 4.5:1; focus rings, control borders and other UI par
 | dark | Progress bar on its track | `primary` on `track` | #B9E5D5 on #334E55 | 6.45 | 3:1 | pass |
 | dark | Switch thumb, on | `background` on `primary` | #142F35 on #B9E5D5 | 10.24 | 3:1 | pass |
 | dark | Switch thumb, off | `background` on `input` | #142F35 on #899EA0 | 5.02 | 3:1 | pass |
+| dark | Checkbox, unticked border on a hovered row | `input` on `muted` | #899EA0 on #19363C | 4.57 | 3:1 | pass |
+| dark | Checkbox, ticked fill on a hovered row | `primary` on `muted` | #B9E5D5 on #19363C | 9.32 | 3:1 | pass |
+| dark | Checkbox tick on its fill | `primary-foreground` on `primary` | #142F35 on #B9E5D5 | 10.24 | 3:1 | pass |
 
 `track` is the progress track, `border` at 50% over a card. Card borders (`border`, 1.37:1 light, 1.82:1 dark) are decorative: a card is not a control, and its content identifies it.
 

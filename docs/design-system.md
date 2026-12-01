@@ -132,6 +132,7 @@ Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`),
 - A `Switch` sits before its label in a horizontal `Field`; the label says what turns on.
 - A `Checkbox` is for a yes or no that is sent with a form or confirms something ("I saved the password somewhere safe"), and for picking several items from a list. It is a square (`rounded-none`), so it never reads as a radio button: unticked it has the input border on the card, ticked it fills with the primary colour and shows a tick. Wrap it in its `<label>` with the text after it (`flex items-start gap-3`, and `translate-y-0.5` on the box to line it up with the first line of text), so the whole line toggles it. Space toggles it from the keyboard; `aria-invalid` turns its border red and 2px wide. Never the browser's own checkbox with `accent-primary`.
 - `NativeSelect` (the browser's own select) is the select; size `sm` for toolbars.
+- `Input type="file"` draws the file variant: no field box, the browser's "Choose file" button in the outline Button's look at size `sm` (44px on touch), and the chosen file's name, or "No file chosen", beside it in muted text. Give it a `FieldLabel` like any field and say the allowed types and size in a `FieldDescription`. A screen never styles the file button itself; a hidden file input opened by a Button ("Upload files") is fine where the upload starts at once.
 
 ### Table (`ui/table.tsx`)
 

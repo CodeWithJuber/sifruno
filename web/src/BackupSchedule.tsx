@@ -19,7 +19,7 @@ type Props = {
   onUnauthorized: (failure: unknown) => void;
   onDirtyChange: (dirty: boolean) => void;
 };
-const intervalLabel = { hourly: "Hourly · every 1 hour", daily: "Daily · every 24 hours", weekly: "Weekly · every 168 hours" };
+const intervalLabel = { hourly: "Hourly", daily: "Daily", weekly: "Weekly" };
 const statusLabel = { never: "No scheduled run yet", completed: "Completed", failed: "Failed", interrupted: "Interrupted" };
 const runError = { "": "", archive_capacity: "The last run made no ZIP backup: the limit of 8 was reached. Remove an old one, then save the schedule again.", backup_failed: "The last run did not finish its ZIP backup. Refresh, then check the newest ZIP backup below.", interrupted: "The last run was interrupted. Refresh, then save the schedule again." };
 
@@ -172,7 +172,7 @@ export default function BackupSchedule({ site, session, active, fresh: siteFresh
       <details className="text-xs text-muted-foreground"><summary className="w-fit cursor-pointer hover:text-foreground">Limits</summary><div className="mt-2">One schedule per website, up to 100. Manual and scheduled ZIP backups share the limit of 8 and 128 MiB; old ones are not deleted for you. Only the site's saved files are backed up: no server, database, email or cPanel data.</div></details>
     </> : !loading && <div className="text-sm text-muted-foreground">{error ? "Schedule records are unavailable. Refresh to retry." : "Waiting for current website records."}</div>}
     <dialog ref={dialog} className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-auto overscroll-contain rounded-lg border border-border bg-popover p-6 text-popover-foreground shadow-lg backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/30" data-testid="backup-schedule-confirm" aria-labelledby="backup-schedule-title" aria-describedby="backup-schedule-description" onCancel={(event) => { if (saving) event.preventDefault(); else setConfirmation(undefined); }}>{confirmation && <div className="flex flex-col gap-3">
-      <h2 id="backup-schedule-title">{confirmation.enabled ? "Save and enable backup schedule?" : schedule ? "Pause backup schedule?" : "Save a paused backup schedule?"}</h2>
+      <h2 id="backup-schedule-title">{confirmation.enabled ? "Save and enable backup schedule?" : schedule?.enabled ? "Pause backup schedule?" : "Save the paused schedule?"}</h2>
       <div id="backup-schedule-description" className="text-sm text-foreground wrap-anywhere">{confirmation.enabled ? <>Save a <strong className="font-semibold">{confirmation.interval}</strong> schedule for <strong className="font-semibold">{site.name}</strong>. The server makes a ZIP backup of its saved files on this schedule.</> : <>Save a paused <strong className="font-semibold">{confirmation.interval}</strong> schedule for <strong className="font-semibold">{site.name}</strong>. Its ZIP backups are kept.</>}</div>
       {recovery && <div className="text-sm text-muted-foreground">The server checks what the interrupted run left before it saves; nothing is deleted.</div>}
       <div className="text-sm text-muted-foreground">Website revision {confirmation.expected_revision} · {confirmation.expected_schedule_revision ? `schedule revision ${confirmation.expected_schedule_revision}` : "new schedule"}.</div>

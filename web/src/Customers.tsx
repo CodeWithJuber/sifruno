@@ -355,7 +355,7 @@ function LoginTable({ list, domainOf, busy, onViewAs, onTurnOn, onChange }: {
             <td className="px-3 py-2 @max-xl:col-start-2 @max-xl:row-start-1 @max-xl:p-0">
               <span className="flex flex-wrap items-center gap-2">
                 <Badge variant={tones[state.tone]} data-testid="login-state">{state.label}</Badge>
-                {login.setup === "pending" && login.setup_expires_at && !login.disabled && <span className="text-xs text-muted-foreground tabular-nums @max-xl:hidden">until <time dateTime={login.setup_expires_at}>{formatDateTime(login.setup_expires_at)}</time></span>}
+                {login.setup === "pending" && login.setup_expires_at && !login.disabled && <span className="text-xs text-muted-foreground tabular-nums">until <time dateTime={login.setup_expires_at}>{formatDateTime(login.setup_expires_at)}</time></span>}
               </span>
             </td>
             <td className="px-3 py-2 @max-xl:col-span-2 @max-xl:row-start-3 @max-xl:p-0 @max-xl:pt-1">

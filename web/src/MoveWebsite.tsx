@@ -170,6 +170,10 @@ function MoveFromCPanel({ onBack }: { onBack: () => void }) {
   const [ended, setEnded] = useState("");
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus(); }, [stage, way]);
+  // The certificate check replaces the Connect button that had focus, so
+  // focus moves to its title: read first, then Tab reaches Trust.
+  const certificateRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (certificate) certificateRef.current?.focus(); }, [certificate]);
 
   const hostProblem = checkSourceHost(host), portProblem = checkSourcePort(port);
   const addressProblem = checkWHMAddress(login.address), secretProblem = checkWHMSecret(secret, secret === "token" ? login.token : login.password), sshPortProblem = checkOptionalSSHPort(login.ssh_port);
@@ -318,7 +322,7 @@ function MoveFromCPanel({ onBack }: { onBack: () => void }) {
         </FieldGroup>
         {certificate && <Alert variant="warning" data-testid="move-certificate">
           <ShieldAlert aria-hidden="true" />
-          <AlertTitle>Check WHM's certificate before you go on</AlertTitle>
+          <AlertTitle ref={certificateRef} tabIndex={-1} className="outline-none">Check WHM's certificate before you go on</AlertTitle>
           <AlertDescription className="flex flex-col gap-3">
             <div>This server does not trust WHM's certificate. cPanel's own self-signed certificate looks like this; so would another machine pretending to be the old server. Your login was not sent.</div>
             <div className="flex flex-col gap-1">

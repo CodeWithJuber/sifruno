@@ -13,9 +13,6 @@ import { formatWhen, kindLabel, whatLabel } from "@/lib/site-backups-api";
 // uses div or span, as on the other Websites screens.
 
 export const panel = "rounded-lg border border-border bg-card";
-// The website screens still import this; the Backup storage page no longer
-// uses it, because buttons and inputs size themselves on a touch screen now.
-export const control = "h-10 pointer-coarse:h-12";
 
 export interface Problem { what: string; why: string; next: string; technical: string; status: number }
 

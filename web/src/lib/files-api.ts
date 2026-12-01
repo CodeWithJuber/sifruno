@@ -1,3 +1,4 @@
+import { formatBytes } from "./format";
 import { validSession } from "./sites-api";
 
 // Client for a website's Files page: the hosting account's real home
@@ -103,13 +104,8 @@ export function pathTrail(path: string): { name: string; path: string }[] {
 
 // ---- What the page shows --------------------------------------------------------
 
-export function sizeLabel(bytes: number, locale?: string): string {
-  if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
-  const units = ["KB", "MB", "GB"];
-  let value = bytes / 1024, unit = 0;
-  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: value < 10 ? 1 : 0 }).format(value)} ${units[unit]}`;
-}
+// Kept for the screens that still call it; new code calls lib/format.
+export const sizeLabel = formatBytes;
 
 export function modifiedLabel(modified: string, locale?: string): string {
   const when = new Date(modified);

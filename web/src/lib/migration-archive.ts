@@ -1,6 +1,7 @@
 // A cPanel backup file for "Move a website here": the shape of what the
 // server read from an uploaded file, and the checks on a chosen file before
 // it is sent.
+import { formatBytes } from "./format";
 import { parseMovePhp } from "./migration-php";
 import type { MovePhp } from "./migration-php";
 
@@ -8,8 +9,9 @@ import type { MovePhp } from "./migration-php";
 // not move, each with its reason.
 export interface ArchiveItem { part: string; text: string; where: string }
 // php_source is the site's PHP package as the file's userdata names it,
-// such as ea-php74; empty when it names none.
-export interface MigrationArchive { user: string; domain: string; databases: string[]; bytes: number; home_bytes: number; php_source: string; not_carried: ArchiveItem[] }
+// such as ea-php74; empty when it names none. www says the site answers for
+// www.<domain> too; false from a server from before it was sent.
+export interface MigrationArchive { user: string; domain: string; databases: string[]; bytes: number; home_bytes: number; php_source: string; www: boolean; not_carried: ArchiveItem[] }
 // php_plan is the PHP version the copy runs, from the file's userdata, and
 // whether it is installed here; left out by a server from before PHP
 // versions.
@@ -26,7 +28,7 @@ export function parseArchiveSource(v: unknown): ArchiveSource | undefined {
   const s = object(v) ? v.source : undefined;
   if (!object(s) || !text(s.id) || !/^[a-f0-9]{32}$/.test(s.id) || s.via !== "archive" || !text(s.expires_at, 40)) return undefined;
   const a = s.archive;
-  if (!object(a) || !text(a.user, 32) || !/^[a-z][a-z0-9_]{2,31}$/.test(a.user) || !text(a.domain, 253) || !count(a.bytes) || !count(a.home_bytes) || !(a.php_source === undefined || text(a.php_source, 64))) return undefined;
+  if (!object(a) || !text(a.user, 32) || !/^[a-z][a-z0-9_]{2,31}$/.test(a.user) || !text(a.domain, 253) || !count(a.bytes) || !count(a.home_bytes) || !(a.php_source === undefined || text(a.php_source, 64)) || !(a.www === undefined || typeof a.www === "boolean")) return undefined;
   if (!Array.isArray(a.databases) || a.databases.length > 64 || !a.databases.every((d) => text(d, 64))) return undefined;
   if (!Array.isArray(a.not_carried) || a.not_carried.length > 200) return undefined;
   const items: ArchiveItem[] = [];
@@ -36,7 +38,7 @@ export function parseArchiveSource(v: unknown): ArchiveSource | undefined {
   }
   const php = s.php === undefined ? undefined : parseMovePhp(s.php);
   if (s.php !== undefined && !php) return undefined;
-  return { id: s.id, expires_at: s.expires_at, ...(php ? { php_plan: php } : {}), archive: { user: a.user, domain: a.domain, databases: a.databases as string[], bytes: a.bytes, home_bytes: a.home_bytes, php_source: (a.php_source as string | undefined) ?? "", not_carried: items } };
+  return { id: s.id, expires_at: s.expires_at, ...(php ? { php_plan: php } : {}), archive: { user: a.user, domain: a.domain, databases: a.databases as string[], bytes: a.bytes, home_bytes: a.home_bytes, php_source: (a.php_source as string | undefined) ?? "", www: a.www === true, not_carried: items } };
 }
 
 // checkArchiveFile says why a chosen file cannot be a cPanel backup file
@@ -49,9 +51,5 @@ export function checkArchiveFile(file: { name: string; size: number } | undefine
   return undefined;
 }
 
-// sizeText is a byte count in the units a person reads.
-export function sizeText(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-}
+// Kept for the screens that still call it; new code calls lib/format.
+export const sizeText = formatBytes;

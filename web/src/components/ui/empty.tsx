@@ -54,9 +54,13 @@ function EmptyMedia({
   )
 }
 
-function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
+// Sifruno: the title is a heading, so a screen reader's list of headings
+// finds the empty state. It is an h3 (inside a section with its h2); pass
+// level={2} when the empty state sits straight under the page's h1.
+function EmptyTitle({ className, level = 3, ...props }: React.ComponentProps<"h3"> & { level?: 2 | 3 | 4 }) {
+  const Heading = level === 2 ? "h2" : level === 4 ? "h4" : "h3"
   return (
-    <div
+    <Heading
       data-slot="empty-title"
       className={cn(
         "font-heading text-sm font-semibold text-foreground",

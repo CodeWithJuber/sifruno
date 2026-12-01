@@ -136,6 +136,9 @@ type MigrationArchive struct {
 	// PHPSource is the site's PHP package as userdata names it, such as
 	// "ea-php74"; "" when it names none.
 	PHPSource string `json:"php_source,omitempty"`
+	// WWW says the site answered for www.<Domain> too (userdata's
+	// serveralias, or a Sifruno site's www. alias), so the summary says so.
+	WWW bool `json:"www"`
 }
 
 // MigrationArchiveInput is an upload's framing line: the file's exact

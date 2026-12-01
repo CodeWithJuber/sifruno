@@ -1,3 +1,4 @@
+import { formatBytes } from "./format";
 import { validSession } from "./sites-api";
 import { parseWebsiteUsage, validAccountId } from "./websites-api";
 import type { WebsiteUsage } from "./websites-api";
@@ -118,16 +119,8 @@ export function scheduleLabel(schedule: string): string | undefined {
 
 // ---- Showing values ----------------------------------------------------------
 
-// Bytes in the panel's units: 1024 bytes to a KB, as limits are shown.
-export function bytesLabel(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "unknown";
-  const units = ["bytes", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
-  if (unit === 0) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
-  return `${value >= 100 || Number.isInteger(value) ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
-}
+// Kept for the screens that still call it; new code calls lib/format.
+export const bytesLabel = formatBytes;
 
 // The server's UTC offset from its clock, such as "UTC+04:00".
 export function serverZone(serverTime: string): string {

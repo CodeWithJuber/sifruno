@@ -6,7 +6,8 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.url), "utf8"));
-const api = await import(moduleURL(readFileSync(new URL("./site-backups-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL))));
+const formatURL = moduleURL(readFileSync(new URL("./format.ts", import.meta.url), "utf8"));
+const api = await import(moduleURL(readFileSync(new URL("./site-backups-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL))));
 
 const accountId = "0123456789abcdef0123456789abcdef";
 const snapshotId = "d".repeat(64);
@@ -79,16 +80,20 @@ test("a restore needs the domain typed exactly and sends the page's revision", (
 });
 
 test("numbers, times and lines read plainly", () => {
-  assert.equal(api.formatBytes(0), "0 bytes");
-  assert.equal(api.formatBytes(1), "1 byte");
-  assert.equal(api.formatBytes(1536), "1.5 KB");
-  assert.equal(api.formatBytes(52428800), "50 MB");
+  // formatBytes and formatWhen are lib/format's now (format.test.mjs covers them).
+  const point = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(1.5);
+  assert.equal(api.formatBytes(0), "0\u00a0B");
+  assert.equal(api.formatBytes(1), "1\u00a0B");
+  assert.equal(api.formatBytes(1536), `${point}\u00a0KiB`);
+  assert.equal(api.formatBytes(52428800), "50\u00a0MiB");
   assert.equal(api.formatBytes(-1), "Unknown size");
-  assert.equal(api.formatWhen("2026-11-23T22:31:04Z", "Asia/Dubai"), "24 Nov 2026, 02:31 (Asia/Dubai)");
+  // 22:31 UTC is 02:31 the next day in Dubai (UTC+4), in either clock.
+  assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Asia/Dubai"), /24.*\b0?2[:.]31\b.*\(Asia\/Dubai\)$/);
   assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Local"), /\(this browser's time\)$/);
   assert.equal(api.formatWhen("not a date", "UTC"), "Unknown time");
   assert.equal(api.scheduleLine("02:30", "Asia/Dubai"), "Every night at 02:30, Asia/Dubai. Kept: 7 daily and 4 weekly.");
-  assert.equal(api.drillLine(storage().last_drill, "Asia/Dubai"), "Passed, 24 Nov 2026, 03:10 (Asia/Dubai), example.test.");
+  assert.equal(api.drillLine(storage().last_drill, "Asia/Dubai"), `Passed, ${api.formatWhen(storage().last_drill.checked_at, "Asia/Dubai")}, example.test.`);
+  assert.match(api.drillLine(storage().last_drill, "Asia/Dubai"), /^Passed, .*24.*\b0?3[:.]10\b.*\(Asia\/Dubai\), example\.test\.$/);
   assert.match(api.drillLine(null, "UTC"), /^No restore test has run yet\. .*test one now on a website's Backups tab\.$/);
   assert.match(api.runningLine({ kind: "backup", started_at: "2026-11-23T22:30:00Z", actor: "scheduler" }, "UTC"), /^A backup is running\. Started by the nightly schedule/);
   // The panel's own sessions are recorded as local-operator, which names no person.
@@ -232,7 +237,7 @@ test("the cPanel backup file's state is read strictly", () => {
     siteExport({ state: "ready", name: "../etc/passwd", expires_at: "2026-12-02T10:00:00Z" }), siteExport({ state: "ready", name: "cpmove-examplecom.tar.gz" }),
     siteExport({ state: "failed" }), siteExport({ problem: { message: "x" } }), siteExport({ databases: ["a b"] }),
   ]) assert.equal(api.parseSiteExport(bad), undefined, JSON.stringify(bad));
-  assert.equal(api.exportProgressLine({ step: "files", bytes: 3 << 20 }), "Packing the files: 3 MB written so far.");
+  assert.equal(api.exportProgressLine({ step: "files", bytes: 3 << 20 }), "Packing the files: 3\u00a0MiB written so far.");
   assert.equal(api.exportProgressLine({ step: "starting", bytes: 0 }), "Starting.");
   assert.match(api.exportHolds({ has_certificate: true }, true)[3], /private key/);
   assert.match(api.exportHolds({ has_certificate: true }, false)[3], /No HTTPS certificate/);

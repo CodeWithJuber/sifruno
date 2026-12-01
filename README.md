@@ -8,7 +8,7 @@ Sifruno is an open source hosting control panel for Linux servers, written in Go
 
 **Status: Phase 1, not yet for paying customers.** Sifruno installs with one command on a new AlmaLinux 9 server and hosts WordPress and PHP sites on OpenLiteSpeed. It has the New website wizard with SSL, a page per website with tabs, databases with one-click phpMyAdmin, a file manager, cron jobs, logs and usage, per-account limits, off-server backups with a restore drill, customer logins, a WHMCS module, and moving a website from a cPanel server. The scripts that prove each one on an AlmaLinux 9 server are in `scripts/devvm/proofs/`, and saved runs are in [docs/proofs/](docs/proofs/README.md). Before a paying customer: a person reviews the root broker, sign-in and permissions code (commits marked "needs human review"), and migration is proven on HostLelo's own cPanel servers. There is no published release yet.
 
-![The panel's Home page in the new shell, running in the dev VM](docs/proofs/phase1-panel-shell/1440-light-home.jpg)
+![The panel's Home page on the design system: the sidebar, and Get started with 3 of 5 steps done, on a test server](docs/proofs/ui-followups/home-1440-light.webp)
 
 ## How it works
 

@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -466,7 +467,6 @@ function DeleteForm({ entry, onDelete, onCancel }: { entry: FileEntry; onDelete:
 // Read, write and run for the owner (the website's user), its group and
 // everyone else. Special bits are never set here.
 function ModeForm({ entry, onSave, onCancel }: { entry: FileEntry; onSave: (mode: string) => Promise<void>; onCancel: () => void }) {
-  const id = useId();
   const [perms, setPerms] = useState<Permissions>(() => permissionsOf(entry.mode));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
@@ -488,14 +488,11 @@ function ModeForm({ entry, onSave, onCancel }: { entry: FileEntry; onSave: (mode
       {who.map((w) => <fieldset key={w.key} className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">{w.label}</legend>
         <div className="flex flex-wrap gap-4">
-          {bits.map((b) => {
-            const box = `${id}-${w.key}-${b.key}`;
-            return <span key={b.key} className="flex items-center gap-2">
-              <input id={box} type="checkbox" className="size-4 accent-primary" checked={perms[w.key][b.key]} data-testid={`mode-${w.key}-${b.key}`}
-                onChange={(event) => { const checked = event.currentTarget.checked; setPerms((current) => ({ ...current, [w.key]: { ...current[w.key], [b.key]: checked } })); }} />
-              <label htmlFor={box} className="text-sm">{b.label}</label>
-            </span>;
-          })}
+          {bits.map((b) => <label key={b.key} className="flex items-center gap-2 text-sm text-foreground">
+            <Checkbox checked={perms[w.key][b.key]} data-testid={`mode-${w.key}-${b.key}`}
+              onCheckedChange={(checked) => setPerms((current) => ({ ...current, [w.key]: { ...current[w.key], [b.key]: checked } }))} />
+            {b.label}
+          </label>)}
         </div>
       </fieldset>)}
     </div>

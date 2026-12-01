@@ -73,6 +73,13 @@ test("every section is a tab, and a customer's login has no Settings tab", () =>
   assert.deepEqual(ids(view.websiteSections("partly_deleted", true)), ["overview", "settings"]);
 });
 
+test("an alias's certificate light says on, on its way, waiting for DNS or http only", () => {
+  assert.deepEqual(view.aliasFact("on"), { tone: "ok", text: "HTTPS" });
+  assert.equal(view.aliasFact("pending").text, "Certificate on its way");
+  assert.equal(view.aliasFact("waiting_for_dns").tone, "attention");
+  assert.equal(view.aliasFact("off").text, "http only");
+});
+
 test("only the checklist lines that need the person are kept", () => {
   const lines = [
     { id: "serving", label: "Serving visitors", state: "ok", detail: "" },

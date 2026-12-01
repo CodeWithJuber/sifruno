@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Menu } from "@base-ui/react/menu";
@@ -280,30 +280,28 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
   const s = useSiteActions({ site, onChanged, onDeleted, onReload, announcer });
   const ids = useId();
   const confirmRef = useRef<HTMLInputElement>(null);
+  const [suspending, setSuspending] = useState(false);
   const folderRef = useRef<HTMLDivElement>(null);
   // The button that was pressed is gone once the folder is used.
-  useEffect(() => { if (s.notice && !s.folder && s.busy === undefined) folderRef.current?.focus(); }, [s.notice, s.folder, s.busy]);
+  useEffect(() => { if (s.last === "folder" && !s.folder) folderRef.current?.focus(); }, [s.last, s.folder]);
   const busy = Boolean(s.busy);
-  // Which change the notice belongs to: the one pressed last.
-  const lastRun = useRef<SiteAction | undefined>(undefined);
-  const outcome = (name: SiteAction, testId = "site-action-outcome") => s.notice && s.failure === undefined && lastRun.current === name ? <Outcome text={s.notice} testId={testId} /> : null;
+  const outcome = (name: SiteAction) => <Outcome text={s.said(name)} testId="site-action-outcome" />;
   const failed = (name: SiteAction) => {
     const problem = s.failed(name);
     return problem ? <ProblemAlert problem={problem} testId="site-action-problem" retryLabel="Reload this website" onRetry={() => { s.reset(); onReload(); }} /> : null;
   };
-  const press = (name: SiteAction, act: () => void) => () => { lastRun.current = name; act(); };
   const sectionClass = `${panel} flex flex-col p-4 md:p-6`;
   const canChangeState = site.state === "active" || s.suspended;
 
   return <>
-    {s.can.folder && (s.folder || lastRun.current === "folder") && <section className={`${sectionClass} gap-3`} data-busy={s.busy ?? ""}>
+    {s.can.folder && (s.folder || s.last === "folder") && <section className={`${sectionClass} gap-3`} data-busy={s.busy ?? ""}>
       <div ref={folderRef} tabIndex={-1} className="flex flex-col gap-3 outline-none" data-testid="site-action-folder" data-kind={s.folder?.kind ?? "done"}>
         {s.folder && <Alert variant="warning" role="region" aria-labelledby={`${ids}-folder-title`} data-testid="site-folder-notice">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle id={`${ids}-folder-title`}>{s.folder.what}</AlertTitle>
           <AlertDescription className="flex flex-col gap-3">
             <div>{s.folder.why} <span className="font-medium">Next step:</span> {s.folder.next}</div>
-            <BusyButton variant="outline" className="w-fit" busy={s.busy === "folder"} busyLabel="Using the folder…" disabled={busy} onClick={press("folder", s.adoptFolder)} data-testid="use-current-folder">Use current public_html</BusyButton>
+            <BusyButton variant="outline" className="w-fit" busy={s.busy === "folder"} busyLabel="Using the folder…" disabled={busy} onClick={s.adoptFolder} data-testid="use-current-folder">Use current public_html</BusyButton>
           </AlertDescription>
         </Alert>}
         {outcome("folder")}
@@ -323,7 +321,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
               {s.php.versions.map((option) => <NativeSelectOption key={option} value={option}>PHP {option}</NativeSelectOption>)}
             </NativeSelect>
           </div>
-          <BusyButton variant="outline" busy={s.busy === "php"} busyLabel="Changing PHP…" disabled={busy} onClick={press("php", s.changePhp)} data-testid="change-php">Change PHP version</BusyButton>
+          <BusyButton variant="outline" busy={s.busy === "php"} busyLabel="Changing PHP…" disabled={busy} onClick={s.changePhp} data-testid="change-php">Change PHP version</BusyButton>
         </>}
       </SettingRow>
       {outcome("php")}
@@ -339,7 +337,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
                 {s.install.versions.map((option) => <NativeSelectOption key={option} value={option}>PHP {option}</NativeSelectOption>)}
               </NativeSelect>
             </div>
-            <BusyButton variant="outline" busy={s.busy === "install"} busyLabel="Installing PHP…" disabled={busy} onClick={press("install", s.installPhp)} data-testid="install-php">Install PHP {s.toInstall}</BusyButton>
+            <BusyButton variant="outline" busy={s.busy === "install"} busyLabel="Installing PHP…" disabled={busy} onClick={s.installPhp} data-testid="install-php">Install PHP {s.toInstall}</BusyButton>
           </div>
           {outcome("install")}
           {failed("install")}
@@ -353,10 +351,10 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
           : canChangeState ? "Visitors see an error page. Nothing is deleted."
           : s.partly ? "The hosting account is already deleted."
           : "The hosting account needs a check by whoever runs this server first."}>
-          {canChangeState && <BusyButton variant="outline" busy={s.busy === "state"} busyLabel={s.suspended ? "Resuming…" : "Suspending…"} disabled={busy} onClick={press("state", s.toggleState)} data-testid="change-state">
+          {canChangeState && <BusyButton variant="outline" busy={s.busy === "state"} busyLabel={s.suspended ? "Resuming…" : "Suspending…"} disabled={busy} onClick={s.suspended ? s.toggleState : () => setSuspending(true)} data-testid="change-state">
             {s.suspended ? "Resume website" : "Suspend website"}
           </BusyButton>}
-          {s.suspended && <BusyButton variant="ghost" busy={s.busy === "resuspend"} busyLabel="Applying…" disabled={busy} title="For a suspended website that still answers visitors" onClick={press("resuspend", s.reapplySuspension)} data-testid="reapply-suspension">Apply suspension again</BusyButton>}
+          {s.suspended && <BusyButton variant="ghost" busy={s.busy === "resuspend"} busyLabel="Applying…" disabled={busy} title="For a suspended website that still answers visitors" onClick={s.reapplySuspension} data-testid="reapply-suspension">Apply suspension again</BusyButton>}
         </SettingRow>
         <div className="flex flex-col gap-3 empty:hidden">{outcome("state")}{failed("state")}{outcome("resuspend")}{failed("resuspend")}</div>
       </div>}
@@ -365,6 +363,20 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
           <Button variant="destructive" disabled={busy} onClick={() => s.setDialog(true)} data-testid="delete-website">Delete website…</Button>
         </SettingRow>
       </div>}
+
+      {/* Suspending takes the website offline at once, so it asks first; Resume undoes it. */}
+      <Dialog open={suspending} onOpenChange={setSuspending}>
+        <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="suspend-website-dialog">
+          <DialogHeader>
+            <DialogTitle className="wrap-anywhere leading-snug">Suspend <bdi translate="no">{site.domain}</bdi>?</DialogTitle>
+            <DialogDescription className="text-start">Visitors see an error page and the hosting account cannot sign in. Nothing is deleted; Resume brings it back.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="outline" />} data-testid="cancel-suspend">Keep it live</DialogClose>
+            <Button type="button" variant="destructive" onClick={() => { setSuspending(false); s.toggleState(); }} data-testid="confirm-suspend">Suspend website</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={s.confirming} onOpenChange={s.setDialog}>
         <DialogContent className="sm:max-w-md" showCloseButton={false} initialFocus={confirmRef} data-testid="delete-website-dialog">

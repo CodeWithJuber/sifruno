@@ -4,6 +4,7 @@ import { formatWhen } from "./site-backups-api";
 import type { SiteBackups } from "./site-backups-api";
 import { certificateWarningDays, lastBackupAt, recentBackupHours, tabsFor } from "./site-page";
 import type { HealthLine, SiteTab, SiteTabId } from "./site-page";
+import type { AliasHttps } from "./site-domains-api";
 
 // What a website's page shows first: its state, certificate and last backup
 // as status lights (a dot in the state's tone, the state in words, and the
@@ -64,6 +65,17 @@ export function headerFacts(site: Pick<WebsiteDetail, "state" | "https">, backup
 // tab, unless it is the page being shown.
 export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId): SiteTab[] {
   return tabsFor("advanced", state, current, siteActions);
+}
+
+// An alias's certificate as a light. pending: the panel is asking for one,
+// so the page reads again by itself until it is on.
+export function aliasFact(https: AliasHttps): Pick<Fact, "tone" | "text"> {
+  switch (https) {
+    case "on": return { tone: "ok", text: "HTTPS" };
+    case "pending": return { tone: "neutral", text: "Certificate on its way" };
+    case "waiting_for_dns": return { tone: "attention", text: "Waiting for DNS" };
+    default: return { tone: "neutral", text: "http only" };
+  }
 }
 
 // The checklist's lines that need the person: the rest is already in the

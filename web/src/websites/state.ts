@@ -87,6 +87,8 @@ export function useChange<Name extends string>(announcer?: Announcer) {
   const [busy, setBusy] = useState<Name>();
   const [failure, setFailure] = useState<{ name: Name; problem: Problem }>();
   const [notice, setNotice] = useState("");
+  // The change the notice is about, so the screen shows it where it was made.
+  const [last, setLast] = useState<Name>();
   const mounted = useRef(true);
   const running = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -98,7 +100,7 @@ export function useChange<Name extends string>(announcer?: Announcer) {
       const value = await work();
       if (!mounted.current) return false;
       const message = done(value);
-      setNotice(message);
+      setNotice(message); setLast(name);
       if (message) announcer?.say("status", message);
       return true;
     } catch (error) {
@@ -109,7 +111,9 @@ export function useChange<Name extends string>(announcer?: Announcer) {
       if (mounted.current) setBusy(undefined);
     }
   }, [announcer]);
-  const reset = useCallback(() => { setFailure(undefined); setNotice(""); }, []);
+  const reset = useCallback(() => { setFailure(undefined); setNotice(""); setLast(undefined); }, []);
   const failed = (name: Name) => failure?.name === name ? failure.problem : undefined;
-  return { busy, failure, failed, notice, run, reset };
+  // The notice of a change, when it was the last one to work.
+  const said = (name: Name | ((last: Name) => boolean)) => last !== undefined && (typeof name === "function" ? name(last) : last === name) ? notice : "";
+  return { busy, failure, failed, notice, last, said, run, reset };
 }

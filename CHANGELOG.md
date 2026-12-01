@@ -4,6 +4,11 @@
 
 ### Changed
 
+- The panel uses one design system: 8px corners on every control and card,
+  three elevations, one type scale on Inter, a visible focus outline on
+  every control, tinted surfaces for success, warning and danger, larger
+  touch targets on phones, and dark-theme values that pass WCAG AA
+  (`docs/design-system.md`).
 - When firewalld runs, the installer opens `http` and `https` (TCP 80 and
   443) in its default zone, and with `--panel-host` the panel's port 8443,
   so websites, the panel and its Let's Encrypt certificate work from

@@ -223,22 +223,21 @@ function AddRedirectForm({ site, busy, announcer, onSubmit }: { site: Domains; b
           value={to} onChange={(event) => { toField.markEdited(); setTo(event.target.value); }} data-testid="add-redirect-to" />
         <FieldProblem id="add-redirect-to" message={toField.error} />
       </Field>
-      <FieldSet className="gap-2">
+      <FieldSet>
         <FieldLegend variant="label">Kind of redirect</FieldLegend>
-        <RadioGroup name="status" value={status} onValueChange={(value) => setStatus(value === "302" ? "302" : "301")} className="gap-2" data-testid="add-redirect-status">
-          <div className="flex items-start gap-2">
-            <RadioGroupItem value="301" id="add-redirect-301" className="translate-y-0.5" aria-describedby="add-redirect-301-hint" />
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="add-redirect-301">Moved for good (301)</Label>
-              <span id="add-redirect-301-hint" className="text-sm text-muted-foreground">Browsers and search engines remember the new address.</span>
-            </div>
+        {/* Each radio sits on its label's line; the hint is indented under the label. */}
+        <RadioGroup name="status" value={status} onValueChange={(value) => setStatus(value === "302" ? "302" : "301")} data-testid="add-redirect-status">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="add-redirect-301" className="font-normal">
+              <RadioGroupItem value="301" id="add-redirect-301" aria-describedby="add-redirect-301-hint" />Moved for good (301)
+            </Label>
+            <span id="add-redirect-301-hint" className="ps-6 text-sm text-muted-foreground">Browsers and search engines remember the new address.</span>
           </div>
-          <div className="flex items-start gap-2">
-            <RadioGroupItem value="302" id="add-redirect-302" className="translate-y-0.5" aria-describedby="add-redirect-302-hint" />
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="add-redirect-302">Moved for now (302)</Label>
-              <span id="add-redirect-302-hint" className="text-sm text-muted-foreground">Use it while you try something; nothing remembers it.</span>
-            </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="add-redirect-302" className="font-normal">
+              <RadioGroupItem value="302" id="add-redirect-302" aria-describedby="add-redirect-302-hint" />Moved for now (302)
+            </Label>
+            <span id="add-redirect-302-hint" className="ps-6 text-sm text-muted-foreground">Use it while you try something; nothing remembers it.</span>
           </div>
         </RadioGroup>
       </FieldSet>

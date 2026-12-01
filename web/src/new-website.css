@@ -1,12 +1,75 @@
 /* New website wizard: the overall progress bar and the running-step spinner.
    Both are native <progress> elements so assistive technology gets the
-   progressbar role for free. */
+   progressbar role for free. Also a website's disk gauge (site-meter). */
 
 /* Determinate bar: only accent-color and inline-size, which keep the
    browser's own bar (more styling would silently disable it). */
 .wizard-progress {
   inline-size: 100%;
   accent-color: var(--primary);
+}
+
+/* Disk against the quota: a native <meter>, so it keeps the meter role,
+   drawn like the Progress component (a full pill, the track at half the
+   border colour over the card, the fill in primary). Past the meter's
+   low mark the fill turns warning, past its high mark danger; the words
+   beside it say the same. Each browser's pseudo-element has a rule of its
+   own, since one unknown selector drops a whole rule. */
+meter.site-meter {
+  appearance: none;
+  inline-size: 8rem;
+  block-size: 0.5rem;
+  border: 0;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--border) 50%, var(--card));
+  --site-meter-fill: var(--primary);
+}
+meter.site-meter:-moz-meter-sub-optimum {
+  --site-meter-fill: var(--warning);
+}
+meter.site-meter:-moz-meter-sub-sub-optimum {
+  --site-meter-fill: var(--destructive);
+}
+meter.site-meter::-webkit-meter-inner-element {
+  display: block;
+}
+meter.site-meter::-webkit-meter-bar {
+  background: transparent;
+  border: 0;
+  block-size: 100%;
+}
+meter.site-meter::-webkit-meter-optimum-value {
+  background: var(--primary);
+  border-radius: 9999px;
+}
+meter.site-meter::-webkit-meter-suboptimum-value {
+  background: var(--warning);
+  border-radius: 9999px;
+}
+meter.site-meter::-webkit-meter-even-less-good-value {
+  background: var(--destructive);
+  border-radius: 9999px;
+}
+meter.site-meter::-moz-meter-bar {
+  background: var(--site-meter-fill);
+  border-radius: 9999px;
+}
+/* Forced colours keep the gauge visible with system colours. */
+@media (forced-colors: active) {
+  meter.site-meter {
+    forced-color-adjust: none;
+    background: Canvas;
+    outline: 1px solid CanvasText;
+  }
+  meter.site-meter::-webkit-meter-optimum-value,
+  meter.site-meter::-webkit-meter-suboptimum-value,
+  meter.site-meter::-webkit-meter-even-less-good-value {
+    background: Highlight;
+  }
+  meter.site-meter::-moz-meter-bar {
+    background: Highlight;
+  }
 }
 
 /* Spinner: an indeterminate <progress> drawn as a ring with a moving arc. */

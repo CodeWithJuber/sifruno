@@ -456,8 +456,8 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
 
 // Where a PHP site's files go and how to put them there. SFTP signs in with
 // a key only: the account's password is locked, and the panel has no screen
-// for SFTP keys yet, so the website's Files tab is the way in from here.
-function UploadFiles({ job, accountId }: { job: WebsiteJob; accountId?: string }) {
+// for SFTP keys yet, so the website's Files tab (Upload files) is the way in.
+function UploadFiles({ job }: { job: WebsiteJob }) {
   const placeholder = job.steps.find((step) => step.name === "placeholder");
   return <div className="flex flex-col gap-3" data-testid="upload-files">
     <h3>Upload your files</h3>
@@ -467,7 +467,6 @@ function UploadFiles({ job, accountId }: { job: WebsiteJob; accountId?: string }
       <dt className="text-muted-foreground">In the panel</dt><dd className="text-foreground">The website's Files tab uploads files up to 64 MB each, and makes folders and text files.</dd>
       <dt className="text-muted-foreground">With SFTP</dt><dd className="text-foreground">To this server, port 22, as <code data-testid="sftp-username">{job.username}</code>. SFTP signs in with an SSH key, not a password, and the panel cannot add keys yet, so use the Files tab for now.</dd>
     </dl>
-    {accountId && <Link to="/websites/sites/$accountId/files" params={{ accountId }} className={cn(linkButton("outline"), "w-fit")} data-testid="open-files">Open Files</Link>}
   </div>;
 }
 
@@ -603,7 +602,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         </div>
       </div>
       <JobFacts job={job} result={result} />
-      {php && <UploadFiles job={job} accountId={result.account_id} />}
+      {php && <UploadFiles job={job} />}
       <div className="flex flex-wrap gap-2">
         <a href={result.url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-site">
           Open site<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
@@ -611,6 +610,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         {!php && <a href={result.admin_url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-admin">
           Open WordPress admin<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>}
+        {php && result.account_id && <Link to="/websites/sites/$accountId/files" params={{ accountId: result.account_id }} className={linkButton("outline")} data-testid="open-files">Upload files</Link>}
         {php && result.database && result.account_id && <Link to="/websites/sites/$accountId/databases" params={{ accountId: result.account_id }} className={linkButton("outline")} data-testid="open-databases">Databases</Link>}
         <Button variant="outline" aria-expanded={dnsOpen} aria-controls="dns-help" onClick={() => setDnsOpen((value) => !value)} data-testid="set-up-dns">Set up DNS</Button>
       </div>

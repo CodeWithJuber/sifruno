@@ -16,6 +16,8 @@ import { bytesLabel, commandProblem, cronPresets, diskUse, getCron, getLog, getU
 import type { CronJob, LogKind, WebsiteCron, WebsiteLog } from "@/lib/site-tools-api";
 import type { Website, WebsiteUsage } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
+// The disk gauge's look (site-meter) lives with the wizard's progress styles.
+import "./new-website.css";
 
 // A website's Usage (on its Overview), Scheduled jobs and Logs (in its
 // Settings, or tabs of their own in Advanced view). Each section reads on
@@ -66,7 +68,7 @@ export function DiskMeter({ usage, labelledBy }: { usage: WebsiteUsage; labelled
   const disk = diskUse(usage);
   if (disk.percent === undefined) return <span>{disk.used} <span className="text-muted-foreground">(no quota set)</span></span>;
   return <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-    <meter className="h-2 w-32" min={0} max={usage.disk_limit_bytes} low={usage.disk_limit_bytes * 0.8} high={usage.disk_limit_bytes * 0.9} optimum={0} value={usage.disk_used_bytes} aria-labelledby={labelledBy} />
+    <meter className="site-meter" min={0} max={usage.disk_limit_bytes} low={usage.disk_limit_bytes * 0.8} high={usage.disk_limit_bytes * 0.9} optimum={0} value={usage.disk_used_bytes} aria-labelledby={labelledBy} />
     <span>{disk.used} of {disk.limit} <span className="text-muted-foreground">({disk.percent}%)</span>{disk.full && <span className="text-destructive"> Full: new files cannot be written.</span>}</span>
   </span>;
 }
@@ -311,7 +313,7 @@ function CronTable({ cron, headingId, busy, onRemove }: { cron: WebsiteCron; hea
           return <TableRow key={`${index}-${job.schedule}-${job.command}`} data-testid="cron-row" className={`${stacked} @max-[40rem]:rounded-lg @max-[40rem]:border @max-[40rem]:border-border @max-[40rem]:p-3 @max-[40rem]:hover:bg-transparent`}>
             <th scope="row" className={`px-3 py-2 text-start align-top font-normal ${stacked} @max-[40rem]:px-0 @max-[40rem]:pt-0 @max-[40rem]:pb-2`}>
               <span className="flex flex-col gap-1">
-                <code dir="ltr" className="w-fit text-foreground" data-testid="cron-row-schedule">{job.schedule}</code>
+                <code dir="ltr" className="w-fit whitespace-nowrap text-foreground" data-testid="cron-row-schedule">{job.schedule}</code>
                 {label && <span className="text-xs text-muted-foreground">{label}</span>}
               </span>
             </th>

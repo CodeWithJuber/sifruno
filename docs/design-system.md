@@ -122,7 +122,7 @@ Always a pill, so it never looks like a button. `success`, `warning` and `destru
 | `warning` | Something needs care, nothing failed (the trust note) |
 | `destructive` | Something failed; use `ProblemAlert` for errors from the API |
 
-Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`), then `AlertTitle` and `AlertDescription`. An Alert has no live role by default, so a note that is on the page from the start is not announced. Opt in when it appears after something the person did: `role="alert"` for a failure that needs them now (ProblemAlert sets it), `role="status"` for a result that can wait its turn. Links inside are not underlined for you: give an inline link `text-primary underline underline-offset-4`, or use `buttonVariants` for a button-link.
+Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`), then `AlertTitle` and `AlertDescription`. The default, info, success and warning variants have no live role, so a note that is on the page from the start is not announced; give one `role="status"` when it appears after something the person did. The destructive variant is a failure that needs them now, so it is `role="alert"` unless you pass another role. Links inside are not underlined for you: give an inline link `text-primary underline underline-offset-4`, or use `buttonVariants` for a button-link.
 
 ### Forms (`ui/field.tsx`, `input`, `textarea`, `native-select`, `switch`, `checkbox`, `radio-group`, `label`)
 

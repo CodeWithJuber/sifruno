@@ -30,19 +30,23 @@ const alertVariants = cva(
   }
 )
 
-// An Alert has no live role by default: a note that is on the page from the
-// start must not be announced. Opt in when it appears after something the
-// person did: role="alert" for a failure that needs them now (ProblemAlert
-// does this), role="status" for a result that can wait its turn.
+// A note that is on the page from the start must not be announced, so the
+// default, info, success and warning variants carry no live role: opt in
+// with role="status" for a result that appears after something the person
+// did. The destructive variant is a failure that needs them now, so it is
+// role="alert" unless the caller says otherwise; screens written before
+// this rule rely on that.
 function Alert({
   className,
   variant,
+  role,
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof alertVariants>) {
   return (
     <div
       data-slot="alert"
       data-variant={variant ?? "default"}
+      role={role ?? (variant === "destructive" ? "alert" : undefined)}
       className={cn(alertVariants({ variant }), className)}
       {...props}
     />

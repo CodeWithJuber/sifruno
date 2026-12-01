@@ -235,14 +235,11 @@ export function NewWebsite() {
   const [showDatabasePassword, setShowDatabasePassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const { errors, announcement, bind, markEdited } = useUserValidity(values);
   const wordpress = values.kind === "wordpress";
   const withDatabase = !wordpress && values.database === "create";
 
   useEffect(() => { retryDraft = undefined; }, []);
-  // The view changed (from the menu, or back from a failed setup): start at its heading.
-  useEffect(() => { headingRef.current?.focus(); }, []);
 
   // The Site title follows the Domain until the person types their own.
   const [ownTitle, setOwnTitle] = useState(() => Boolean(retryDraft?.title));
@@ -293,7 +290,7 @@ export function NewWebsite() {
       <AlertTitle>Your entries are back, except the passwords</AlertTitle>
     </Alert>}
     <section className={`${panel} @container pb-0 md:pb-0`}>
-      <h2 id="nw-form-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none">Website details</h2>
+      <h2 id="nw-form-heading" className="sr-only">Website details</h2>
       <form method="post" onSubmit={(event) => void submit(event)} noValidate data-testid="new-website-form">
         <FieldGroup className="gap-6">
           <div className={`grid gap-6 ${wordpress ? "@3xl:grid-cols-2 @3xl:gap-10" : ""}`}>

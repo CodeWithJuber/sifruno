@@ -106,6 +106,21 @@
 
 ### Added
 
+- PHP 7.4, 8.0, 8.1, 8.2 and 8.4 besides the installer's 8.3. A moved
+  website keeps its own version: before anything is made, the move's
+  summary says which version the old site runs and whether this server
+  has it, and when it does not, asks whether to install it first (the
+  default) or run the nearest installed version, with a warning that the
+  site may break and cutover locked until someone accepts it. The account
+  service installs one version at a time from that fixed list, with
+  LiteSpeed's packages, and journals each install; the move checks the
+  version again before the site goes live, so a missing version no
+  longer stops a move for recovery. A website's Settings page lists the
+  installed versions, and an admin can install another there. A site can
+  change to 7.4 or 8.0 once installed. cPanel's `ea-php74` and `ea-php80`
+  now move as 7.4 and 8.0, not 8.1. `proof.sh migrate-cpanel php` shows
+  it on a real server
+  (`docs/proofs/real-server-2026-11-25/migrate-php-versions.txt`).
 - Move a website here from another Linux server whose websites Apache or
   nginx serves with PHP-FPM (a plain server, DirectAdmin, or Plesk or
   HestiaCP running one web server): connect over SSH, confirm the

@@ -36,7 +36,7 @@ until a broker step copies them.
 
 `Site.Check` refuses a model that names something Sifruno cannot host
 (a domain or account name outside the rules the wizard uses, a database
-name another account owns, a PHP version outside 8.1 to 8.4). An adapter
+name another account owns, a PHP version outside 7.4 to 8.4). An adapter
 never drops something silently: what it cannot carry goes into
 `NotCarried`, and the panel shows that list before anything is created.
 
@@ -209,6 +209,77 @@ not run on the copy. The proof reads every carried setting back through
 PHP on the old server and the copy
 (`docs/proofs/real-server-2026-11-25/migrate-php-settings.txt`).
 
+## PHP versions
+
+Many of the sites to move run PHP 7.4, 8.0, 8.1, 8.2 or 8.4, and the
+installer ships LSPHP 8.3 only. Jev chose (0.57) to install a site's own
+version rather than move every site onto 8.3.
+
+**What happened before** (2026-11-27, a server the nightly script made,
+AlmaLinux 9.8, OpenLiteSpeed 1.9.5): a PHP 8.2 site moved here went
+through its account step, then stopped at the web step with the account
+in `recovery_required` (the apply "differs from what the broker
+recorded"), and every later change to that account was refused. It ran
+only after `lsphp82` was installed by hand and the broker restarted.
+
+**What LiteSpeed's repository offers** (read with `dnf` on the same
+server, 2026-11-27): `lsphp74` 7.4.33, `lsphp80` 8.0.30, `lsphp81`
+8.1.34, `lsphp82` 8.2.36, `lsphp83` 8.3.37 and `lsphp84` 8.4.28 (and
+8.5 and 8.6, which are not on the list yet). One version with the
+installer's extensions (common, mysqlnd, gd, mbstring, xml, opcache,
+intl, zip, process, bcmath, pdo) resolves to 12 or 13 packages of 35 to
+41 MB. PHP 8 has curl and json in `lsphpNN-common`; 7.4 has json in its
+own `lsphp74-json`, so 7.4's set adds it. `lsphpNN-pecl-imagick` pulls
+189 packages, about 600 MB (ImageMagick 6 from EPEL and 7 from Remi),
+and is left out. On AlmaLinux 9 `/usr/bin/dnf` is a link to
+`/usr/bin/dnf-3`, a root-owned Python script.
+
+**Support upstream** (php.net/eol.php, read 2026-12-01): 7.4 reached its
+end of life on 2022-11-28, 8.0 on 2023-11-26 and 8.1 on 2025-12-31; PHP
+fixes no security problem in them any more, and LiteSpeed's 7.4.33 and
+8.0.30 are their last releases. They are on the list so a moved site
+keeps working while its owner updates it, not as a choice for new
+websites: the New website wizard offers 8.1 to 8.4 as before.
+
+**The one way:** the broker installs a version (`POST /v1/php/install`,
+hostaccounts README, PHP versions): one of `olsweb.PHPVersions` (7.4 to
+8.4) at a time, with that version's fixed package set, through
+`/usr/bin/dnf-3 --assumeyes --quiet install` with no shell, a fixed
+environment, its own process group and at most 10 minutes. It journals
+an intent before dnf runs and the result after, in its own bucket; an
+intent with no result reads as interrupted when the broker starts again.
+Any other version is refused before anything is journaled or run.
+`SetWeb` refuses a version whose `lsphp` is not installed (409
+`php_missing`) before anything is journaled, so no path leaves an account
+in recovery for this.
+
+**On a move:**
+
+- The summary says, before anything is made, which version the old site
+  runs (cPanel's `php_get_vhost_versions` package, a backup file's
+  userdata `phpversion`, or the PHP-FPM a site's virtual host names on
+  another server), the version the copy keeps, and whether this server
+  has it. `ea-php74` and `ea-php80` are 7.4 and 8.0 exactly; an older one
+  runs on 7.4 and a newer one on 8.4, with a note.
+- When the version is not installed, the summary asks:
+  - **install it** (`php: "install"`, the default), so the site keeps its
+    version: the move's PHP step, before the account step, installs it
+    through the broker. A failed install makes nothing.
+  - **use the nearest installed version** (`php: "nearest"`): the oldest
+    installed version newer than the site's (code written for 8.0 more
+    often runs on 8.1 than on 7.4), else the newest older one. Nothing is
+    installed; a note says the site may not work the same and keeps the
+    cutover gate closed until someone accepts it.
+- The web step checks the version again before `SetWeb` and refuses one
+  that is gone, so a site never falls into recovery for this.
+
+**Website settings:** a site's Settings page lists the versions installed
+on the server and, for an admin, installs another from the same list
+(`POST /api/v1/websites/php-versions`); a site can then change to it.
+
+The proof is `proof.sh migrate-cpanel php`
+(`docs/proofs/real-server-2026-11-25/migrate-php-versions.txt`).
+
 ## Export: the way back
 
 `cpmove.Write` writes a Sifruno website as a cPanel-format backup:
@@ -265,6 +336,10 @@ output stays under Technical details.
 - PHP settings from the root `.htaccess` carried into the site's
   `phpIniOverride` on a move from a cPanel server or backup file, and the
   `.user.ini` firewall note.
+- PHP versions 7.4 to 8.4 (PHP versions, above): the broker's install
+  from a fixed list, the summary's choice on every source, the move's PHP
+  step and its check before the web step, and the install on a website's
+  Settings page.
 - The SSH adapter end to end (adapter 3, the third answer to "where is the
   website now?"): the broker reads the web server's own view of its
   configuration (`nginx -T`, `httpd -S` or `apache2ctl -S`, then each

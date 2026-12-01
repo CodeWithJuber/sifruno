@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Info, LogIn, RefreshCw } from "lucide-react";
+import { CircleHelp, LogIn, RefreshCw, TriangleAlert } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HostingWorkspace, Overview, panel, ServiceInventory } from "@/Dashboard";
 import { useResource, validBudget, validTrail } from "@/lib/api";
@@ -39,15 +40,14 @@ export function LoadingState({ label }: { label: string }) {
 
 export function DataState({ resource, retry, children }: { resource: Resource<unknown>; retry: () => void; children: ReactNode }) {
   if (resource.loading && !resource.data) return <LoadingState label="Loading server data" />;
-  if (resource.error && !resource.data) return <Alert variant="destructive">
-    <AlertTitle>Server data is unavailable</AlertTitle>
-    <AlertDescription><p>{resource.error}</p><p>Check that the Sifruno service is running, then try again.</p><Button variant="secondary" size="sm" className="mt-3" onClick={retry}><RefreshCw aria-hidden="true" />Try again</Button></AlertDescription>
-  </Alert>;
+  if (resource.error && !resource.data) return <ProblemAlert problem={{ what: "Server data is unavailable", why: resource.error, next: "Check that the Sifruno service is running, then try again.", technical: "", status: 0 }} onRetry={retry} testId="data-problem" />;
   return <>
-    {resource.error && <div className="mb-3 flex items-center gap-2 border border-input bg-card px-3 py-2 text-xs text-muted-foreground" role="alert">
-      <Info className="size-4" aria-hidden="true" /><span>{resource.error} Showing the last successful reading.</span>
-      <Button variant="ghost" size="sm" className="ms-auto" onClick={retry}>Try again</Button>
-    </div>}
+    {resource.error && <Alert variant="warning" role="status" className="mb-4">
+      <TriangleAlert aria-hidden="true" />
+      <AlertTitle>Showing the last successful reading</AlertTitle>
+      <AlertDescription className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><span>{resource.error}</span>
+        <Button variant="outline" size="sm" onClick={retry}><RefreshCw aria-hidden="true" />Try again</Button></AlertDescription>
+    </Alert>}
     {children}
   </>;
 }
@@ -68,16 +68,16 @@ export function HomeView() {
   const signedOut = !shell.publicPreview && !shell.viewer.session;
   return <div className="flex min-w-0 flex-col gap-6">
     {admin && <Suspense fallback={<LoadingState label="Loading Get started" />}><GetStarted revision={shell.revision} origin={window.location.origin} /></Suspense>}
-    {signedOut && <section className={`${panel} flex flex-wrap items-center gap-x-3.5 gap-y-3 px-4 py-4 md:px-5`} aria-labelledby="home-sign-in-heading" data-testid="home-sign-in">
+    {signedOut && <section className={`${panel} flex flex-wrap items-center gap-x-4 gap-y-3 p-4 md:px-6`} aria-labelledby="home-sign-in-heading" data-testid="home-sign-in">
       <LogIn className="size-5 shrink-0 text-primary" aria-hidden="true" />
       <div className="min-w-0 flex-1 basis-56">
         <h2 id="home-sign-in-heading">Sign in to see what is next</h2>
         <div className="mt-1 text-sm text-muted-foreground">You are not signed in. Once you are, Get started lists what this server still needs, and your websites and customers open.</div>
       </div>
-      <Button className="h-9 shrink-0 pointer-coarse:h-11" onClick={shell.askSignIn} data-testid="home-sign-in-action"><LogIn aria-hidden="true" />Sign in</Button>
+      <Button className="shrink-0" onClick={shell.askSignIn} data-testid="home-sign-in-action"><LogIn aria-hidden="true" />Sign in</Button>
     </section>}
     <HostingWorkspace publicPreview={shell.publicPreview} platform={shell.platform.data} onNavigate={(to) => navigate({ to })} onPreview={() => navigate({ to: "/tour" })} />
-    <section className="flex min-w-0 flex-col gap-3.5" aria-labelledby="monitoring-heading">
+    <section className="flex min-w-0 flex-col gap-4" aria-labelledby="monitoring-heading">
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0"><h2 id="monitoring-heading">Server monitoring</h2><div className="mt-1 text-sm text-muted-foreground">Measured resources and installed services.</div></div>
         <Badge variant="outline" className="text-muted-foreground">Read-only</Badge>
@@ -92,12 +92,12 @@ export function ServerTabs({ active }: { active: PageId }) {
   const { publicPreview } = useShell();
   // The public demo has no backup storage; it shows only its own tabs.
   const tabs = serverTabs.filter((id) => !publicPreview || pageById(id).audience !== "private");
-  return <nav aria-label="Server sections" className="mb-5 flex flex-wrap gap-1 border-b border-border">
+  return <nav aria-label="Server sections" className="mb-6 flex flex-wrap gap-1 border-b border-border">
     {tabs.map((id) => {
       const page = pageById(id);
       const current = id === active;
       return <Link key={id} to={page.path} activeOptions={{ exact: true }} data-testid={id === "server" ? "tab-services" : page.testId} aria-current={current ? "page" : undefined}
-        className={`-mb-px border-b-2 px-3 py-2 text-sm ${current ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+        className={`-mb-px border-b-2 px-2 py-2 sm:px-3 text-sm font-medium transition-colors ${current ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground"}`}>
         {id === "server" ? "Services" : page.label}
       </Link>;
     })}
@@ -208,8 +208,9 @@ export function ShellRendered() {
 }
 
 export function NotFoundView() {
-  return <Alert>
+  return <Alert variant="info" role={undefined}>
+    <CircleHelp aria-hidden="true" />
     <AlertTitle>This page does not exist</AlertTitle>
-    <AlertDescription><p>The address may be old or mistyped. Pages moved when the menu was rebuilt.</p><Link to="/" activeOptions={{ exact: true }} className="mt-2 inline-block text-primary underline">Go to Home</Link></AlertDescription>
+    <AlertDescription className="flex flex-col items-start gap-3"><span>The address may be old or mistyped. Pages moved when the menu was rebuilt.</span><Link to="/" activeOptions={{ exact: true }} className={buttonVariants({ variant: "outline", size: "sm" })}>Go to Home</Link></AlertDescription>
   </Alert>;
 }

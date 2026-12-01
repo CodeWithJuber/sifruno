@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Archive, ArrowRight, ChevronRight, Code2, File, Folder, Globe, Layers, LockKeyhole, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { panel, TechnicalDetails } from "@/Dashboard";
 import type { Site, SiteBackup, SiteFile } from "@/lib/sites-api";
 
@@ -38,7 +38,8 @@ const formatDate = (value: string) => new Intl.DateTimeFormat(undefined, { dateS
 // div or span, as on the other rebuilt screens.
 const muted = "text-xs text-muted-foreground";
 // Rows sit in a padded list, so the global focus outline has room to show.
-const row = "flex w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-3 text-start text-sm text-foreground hover:bg-muted aria-pressed:border-border aria-pressed:bg-secondary [&>svg]:shrink-0 [&>svg:first-child]:size-4.5 [&>svg:first-child]:text-muted-foreground aria-pressed:[&>svg:first-child]:text-primary";
+// The chosen row is marked with a teal start border, not by its fill alone.
+const row = "flex w-full items-center gap-2 rounded-lg border-s-2 border-transparent px-3 py-3 text-start text-sm text-foreground transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-secondary [&>svg]:shrink-0 [&>svg:first-child]:size-4 [&>svg:first-child]:text-muted-foreground aria-pressed:[&>svg:first-child]:text-primary";
 
 function Card({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cn(panel, "min-w-0 overflow-hidden", className)}>{children}</div>;
@@ -46,13 +47,13 @@ function Card({ className, children }: { className?: string; children: ReactNode
 
 function CardHeading({ title, note, children }: { title: ReactNode; note: string; children: ReactNode }) {
   return <div className="flex min-h-18 items-center justify-between gap-3 border-b border-border p-4">
-    <div className="min-w-0"><h3 className="flex items-center gap-2 text-sm! wrap-anywhere">{title}</h3><div className={cn("mt-1", muted)}>{note}</div></div>
+    <div className="min-w-0"><h3 className="flex items-center gap-2 wrap-anywhere">{title}</h3><div className={cn("mt-1", muted)}>{note}</div></div>
     {children}
   </div>;
 }
 
 function Count({ children }: { children: ReactNode }) {
-  return <span className="shrink-0 rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">{children}</span>;
+  return <Badge variant="secondary" className="shrink-0">{children}</Badge>;
 }
 
 function Facts({ testId, children }: { testId?: string; children: ReactNode }) {
@@ -60,11 +61,11 @@ function Facts({ testId, children }: { testId?: string; children: ReactNode }) {
 }
 
 function Fact({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
-  return <div className={cn("min-w-0", wide && "col-span-full")}><dt className={muted}>{label}</dt><dd className="mt-1.5 text-sm text-foreground wrap-anywhere">{children}</dd></div>;
+  return <div className={cn("min-w-0", wide && "col-span-full")}><dt className={muted}>{label}</dt><dd className="mt-1 text-sm text-foreground wrap-anywhere">{children}</dd></div>;
 }
 
 function ContextNote({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return <div className="flex items-start gap-2.5 border-t border-border bg-muted px-4 py-3.5 [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground">{icon}<div className="text-xs leading-relaxed text-muted-foreground">{children}</div></div>;
+  return <div className="flex items-start gap-2 border-t border-border bg-muted px-4 py-4 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground">{icon}<div className="text-xs text-muted-foreground">{children}</div></div>;
 }
 
 function Workspace({ children }: { children: ReactNode }) {
@@ -79,33 +80,33 @@ function FileGallery() {
   const folders = Array.from(new Set(files.filter((file) => file.path.startsWith(folder ? folder + "/" : "")).map((file) => file.path.slice(folder ? folder.length + 1 : 0).split("/")).filter((parts) => parts.length > 1).map((parts) => folder ? folder + "/" + parts[0] : parts[0])));
   const visible = files.filter((file) => search ? file.path.toLowerCase().includes(search) : file.path.split("/").slice(0, -1).join("/") === folder);
   function openFolder(path: string) { setFolder(path); setQuery(""); }
-  const crumb = "rounded-sm py-0.5 text-xs text-primary hover:underline";
+  const crumb = "rounded-lg py-1 text-xs text-primary underline-offset-4 hover:underline";
   return <Workspace>
     <Card>
       <CardHeading title="Files" note="Studio website · sample inventory"><Count>5 files</Count></CardHeading>
       <div className="relative mx-4 mt-4">
-        <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-        <Input type="search" name="sample-file-search" autoComplete="off" spellCheck={false} aria-label="Search sample files" placeholder="Search sample files…" value={query} onChange={(event) => setQuery(event.target.value)} data-testid="preview-file-search" className="ps-8 pointer-coarse:h-11!" />
+        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input type="search" name="sample-file-search" autoComplete="off" spellCheck={false} aria-label="Search sample files" placeholder="Search sample files…" value={query} onChange={(event) => setQuery(event.target.value)} data-testid="preview-file-search" className="ps-9" />
       </div>
-      <nav className="flex flex-wrap items-center gap-1 px-4 pt-3.5 pb-1.5" aria-label="Sample folder path">
+      <nav className="flex flex-wrap items-center gap-1 px-4 pt-4 pb-2" aria-label="Sample folder path">
         <button type="button" className={crumb} onClick={() => openFolder("")}>public_html</button>
         {folder.split("/").filter(Boolean).map((part, index, parts) => <span key={index} className="flex items-center gap-1"><ChevronRight className="size-3 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" /><button type="button" className={crumb} onClick={() => openFolder(parts.slice(0, index + 1).join("/"))}>{part}</button></span>)}
       </nav>
       <div className="grid gap-1 p-3" role="group" aria-label="Sample files">
         {!search && folders.map((path) => <button type="button" key={path} className={row} onClick={() => openFolder(path)} data-testid="preview-folder" data-path={path}>
-          <Folder aria-hidden="true" /><span className="min-w-0 flex-1 wrap-anywhere">{path.split("/").at(-1)}<small className={cn("mt-1 block", muted)}>Folder</small></span><ChevronRight className="size-3.5 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
+          <Folder aria-hidden="true" /><span className="min-w-0 flex-1 wrap-anywhere">{path.split("/").at(-1)}<small className={cn("mt-1 block", muted)}>Folder</small></span><ChevronRight className="size-4 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
         </button>)}
         {visible.map((file) => <button type="button" key={file.path} className={row} aria-pressed={selected.path === file.path} onClick={() => setSelected(file)} data-testid="preview-file-row" data-path={file.path}>
           <File aria-hidden="true" /><span className="min-w-0 flex-1 wrap-anywhere">{search ? file.path : file.path.split("/").at(-1)}<small className={cn("mt-1 block", muted)}>UTF-8 text</small></span><small className={muted}>{formatBytes(file.bytes)}</small>
         </button>)}
-        {!visible.length && (search || !folders.length) && <div className={cn("px-2.5 py-4", muted)} role="status">No sample files match this search.</div>}
+        {!visible.length && (search || !folders.length) && <div className={cn("px-3 py-4", muted)} role="status">No sample files match this search.</div>}
       </div>
       <div className={cn("px-4 pt-1 pb-4", muted)}>Browse folders or select a file to inspect its content.</div>
     </Card>
     <Card>
       <CardHeading title={<><Code2 className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{selected.path}</>} note="File content preview"><Badge variant="outline" className="text-muted-foreground"><LockKeyhole aria-hidden="true" />Read-only</Badge></CardHeading>
       {/* Code reads left to right in every language. */}
-      <pre dir="ltr" className="m-0 max-h-110 min-h-60 overflow-y-auto bg-muted px-4 py-5 text-start font-mono text-xs leading-[1.9] whitespace-pre-wrap text-foreground wrap-anywhere" data-testid="preview-file-content" data-path={selected.path}><code>{selected.content}</code></pre>
+      <pre dir="ltr" className="m-0 max-h-110 min-h-60 overflow-y-auto bg-muted px-4 py-6 text-start font-mono text-xs leading-loose whitespace-pre-wrap text-foreground wrap-anywhere" data-testid="preview-file-content" data-path={selected.path}><code>{selected.content}</code></pre>
       <div className="border-t border-border">
         <Facts><Fact label="Size">{formatBytes(selected.bytes)}</Fact><Fact label="Encoding">UTF-8</Fact></Facts>
         <div className="px-4 pb-4"><TechnicalDetails>SHA-256 of this sample text{"\n"}{selected.sha256}</TechnicalDetails></div>
@@ -168,23 +169,29 @@ export interface PanelPreviewProps { className?: string }
 /** Public-safe design tour: static samples and in-memory gallery interactions. */
 export default function PanelPreview({ className = "" }: PanelPreviewProps) {
   const [module, setModule] = useState<Module>("files");
-  const current = modules.find((item) => item.id === module)!;
-  return <section className={cn("@container flex min-w-0 flex-col gap-5 text-foreground", className)} data-testid="panel-preview" aria-label="Sample panel workspace">
-    <div className={cn(panel, "flex items-center gap-4 p-5 @max-md:items-start @max-md:gap-3 @max-md:p-4")}>
-      <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary text-primary @max-md:size-9"><Layers className="size-5.5" aria-hidden="true" /></div>
+  return <section className={cn("@container flex min-w-0 flex-col gap-6 text-foreground", className)} data-testid="panel-preview" aria-label="Sample panel workspace">
+    <div className={cn(panel, "flex items-center gap-4 p-4 @max-md:items-start @md:p-6")}>
+      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-primary"><Layers className="size-5" aria-hidden="true" /></div>
       <div className="min-w-0">
-        <div className="text-xs font-semibold text-primary">Sample workspace / read-only preview</div>
-        <h2 className="my-1.5 text-xl! @max-md:text-lg!">Your workspace, in focus.</h2>
-        <div className="text-sm text-muted-foreground">Explore the private module designs using sample files, snapshots and websites.</div>
+        <div className="text-xs font-semibold text-primary">Sample workspace, read-only</div>
+        <h2 className="my-1">Your workspace, in focus</h2>
+        <div className="text-sm text-muted-foreground">Explore Files, Backups and Websites with sample files, snapshots and websites.</div>
       </div>
       <Badge variant="outline" className="ms-auto hidden text-muted-foreground @3xl:inline-flex"><LockKeyhole aria-hidden="true" />Sample content</Badge>
     </div>
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Preview modules">{modules.map((item) => <Button key={item.id} variant={module === item.id ? "default" : "ghost"} className="h-9 @max-md:min-w-0 @max-md:flex-1 pointer-coarse:h-11" onClick={() => setModule(item.id)} aria-pressed={module === item.id} data-testid={`preview-module-${item.id}`}><item.icon aria-hidden="true" />{item.name}</Button>)}</div>
-    <div className="flex items-center justify-between gap-3">
-      <div className="min-w-0"><h2 className="text-base!">{current.name}</h2><div className={cn("mt-1", muted)}>{current.description}</div></div>
-      <span className={cn("hidden shrink-0 items-center gap-1.5 @md:flex", muted)}><ArrowRight className="size-3.5 rtl:-scale-x-100" aria-hidden="true" />Select items to explore</span>
-    </div>
-    {module === "files" ? <FileGallery /> : module === "backups" ? <BackupGallery /> : <WebsiteGallery />}
-    <div className={cn("flex items-start gap-2", muted)}><LockKeyhole className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /><span>This public tour uses sample content. Private workflows require local operator sign-in.</span></div>
+    {/* Each module is a tab: one tab stop, arrow keys move between them. */}
+    <Tabs value={module} onValueChange={(next) => setModule(next as Module)} className="gap-6">
+      <TabsList aria-label="Preview modules" className="w-full @md:w-fit">
+        {modules.map((item) => <TabsTrigger key={item.id} value={item.id} data-testid={`preview-module-${item.id}`}><item.icon aria-hidden="true" />{item.name}</TabsTrigger>)}
+      </TabsList>
+      {modules.map((item) => <TabsContent key={item.id} value={item.id} className="flex min-w-0 flex-col gap-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0"><h2 className="text-base">{item.name}</h2><div className={cn("mt-1", muted)}>{item.description}</div></div>
+          <span className={cn("hidden shrink-0 items-center gap-2 @md:flex", muted)}><ArrowRight className="size-4 rtl:-scale-x-100" aria-hidden="true" />Select items to explore</span>
+        </div>
+        {item.id === "files" ? <FileGallery /> : item.id === "backups" ? <BackupGallery /> : <WebsiteGallery />}
+      </TabsContent>)}
+    </Tabs>
+    <div className={cn("flex items-start gap-2", muted)}><LockKeyhole className="size-4 shrink-0" aria-hidden="true" /><span>This public tour uses sample content. Your own websites, files and backups open only in your panel, after you sign in.</span></div>
   </section>;
 }

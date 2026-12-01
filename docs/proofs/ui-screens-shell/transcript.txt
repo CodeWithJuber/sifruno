@@ -1,0 +1,272 @@
+UI screens, phase 2: the shell area, proof from a real server, 2026-12-01
+=========================================================================
+
+Area: the panel shell (sidebar, top bar, search, signed-out pages),
+first-run setup and sign-in, Home with Get started and the server
+readings, Server › Services, Storage and Network, Security (sessions),
+API tokens, Account (password, authenticator app, passkeys), Activity,
+Settings, the customer's view (setup link, Home, Account, an admin page)
+and the public panel tour.
+
+Every address below is written SERVER_IP; sslip.io names hold the address,
+so they are written panel.SERVER_IP.sslip.io. Keys, tokens, token
+prefixes and QR codes are painted black in the screenshots.
+
+The server
+----------
+A throwaway g6-standard-2 Linode, AlmaLinux 9.8, kernel
+5.14.0-687.60.1.el9_8.x86_64, SELinux Enforcing, /home on its own XFS disk,
+made by scripts/ci/nightly-fresh-install.sh with SIFRUNO_NIGHTLY_KEEP=1.
+Its fresh-install test passed 23 checks, 0 failed.
+
+- Before: release built from 339231a (the foundation), SHA-256
+  17d142f286bdbfe880d24a73e1bbcfd402bea8258e7dae75c6b980d25435ee5f,
+  installed again with
+    ./install.sh --panel-host panel.SERVER_IP.sslip.io --acme-email admin@panel.SERVER_IP.sslip.io
+  The panel answered https://panel.SERVER_IP.sslip.io:8443/ with HTTP 200
+  and a certificate curl trusted (ssl_verify_result 0).
+- The Cloud Firewall admitted 80 and 443 from anywhere and 8443 and 22
+  from this runner only.
+- After: release built from ea0a9d3 (this branch's last code commit),
+  SHA-256 2e4247734752f7d7dd1526efa2cddea1a8be9fcf2b00a23077a28def1144451b,
+  installed with the same command. /usr/local/lib/sifruno/ui/index.html on
+  the server had the same SHA-256 as the local build (162ef54a…). Every
+  after shot, gate and journey below ran on it, unless it names another
+  release.
+
+Data made on it, through the panel
+----------------------------------
+- The admin "owner", by first-run setup through an SSH tunnel to the
+  panel's loopback port (the panel only allows setup on the server
+  itself): access key, username and password, authenticator code.
+- A WordPress site blog.example.com and a PHP site shop.example.com,
+  through the New website wizard: both jobs succeeded.
+- A customer login client1 for blog.example.com, and a fresh setup link
+  for each customer run; each run finished the customer's setup.
+- API tokens (billing-…), and several admin sessions, so Security has
+  other sessions to sign out.
+- Not made: a backup. Backups need a backup storage server (another SFTP
+  server), and this proof had one server; Get started shows that step as
+  to do, which is what a new owner sees.
+
+Screenshots
+-----------
+before/ and after/ hold the same 114 shots, <screen>-<width>-<theme>.webp,
+at 1440 and 390 px, light and dark, lossless WebP. Full page, except the
+search dialog and the two confirmations in after/, which are the viewport
+with the dialog open (a full-page capture of a dialog over a scrolled page
+moves the fixed parts). The phone menu is menu-390-*.webp. At 1440 the
+dark sidebar ends at the viewport height: it is fixed, and a full-page
+capture does not extend it.
+
+setup-0-remote        over HTTPS before an admin exists
+setup-1-key           first-run setup, step 1 (on the server itself)
+setup-2-account       step 2
+setup-2-mismatch      step 2 with "The two passwords are different"
+setup-3-code          step 3, authenticator key and QR (painted)
+sign-in               over HTTPS, signed out
+sign-in-local         on the server itself, after Home's "Sign in"
+home-local-signed-out Home on the server itself, signed out
+home                  Home signed in: Get started, jobs, readings
+search                Ctrl+K search with "se" typed
+server-services       Server › Services
+server-storage        Server › Storage
+server-network        Server › Network
+security              Security, signed-in sessions
+security-confirm      "Sign out all other sessions?", opened by keyboard
+api-tokens            API tokens with a list
+api-tokens-new        a new token shown once (token painted)
+api-tokens-revoke     "Revoke the token …?", opened by keyboard
+account               Account (admin)
+activity              Activity (recovery trail, empty)
+settings              Settings (AI spending)
+not-found             a page that does not exist
+menu                  the phone menu open (390 only)
+view-as               an admin viewing the panel as client1
+customer-setup        the customer's setup link page (key and QR painted)
+customer-home         the customer's Home
+customer-account      the customer's Account
+customer-admin-page   a customer opening Security
+tour                  the public panel tour (the page as cmd/panelpreview
+                      serves it: the browser added its marker tag)
+
+The first-run setup shots in after/ were taken with
+/var/lib/sifpanel/state/operator/admins.json moved aside (panel stopped
+and started around the move), then put back the same way. The before set
+was taken before the admin existed.
+
+The screenshot run also compared the page's scrollWidth with the viewport
+for every after shot: 112 of 112 equal, no sideways scroll at 390 or
+1440. That per-page list is not in this folder: forge precommit reads its
+"api-tokens-…: scrollWidth …" lines as a credential and refuses them, so
+it stays out rather than past the gate.
+
+Design gate (static, over the area's files)
+-------------------------------------------
+$ forge uicheck fingerprint web/src/components/ui/*.tsx web/src/index.css --mint
+  minted fingerprint claim 64fea4d4af4b (the foundation's reference)
+
+$ forge uicheck design web/src/shell/*.tsx web/src/App.tsx web/src/router.tsx web/src/main.tsx \
+    web/src/Dashboard.tsx web/src/GetStarted.tsx web/src/HostResources.tsx web/src/Access.tsx \
+    web/src/ApiTokens.tsx web/src/CustomerLogin.tsx web/src/PanelPreview.tsx web/src/Tools.tsx \
+    web/src/tools.css --theme web/src/index.css
+before (339231a):
+  slop distance: 0.534   conformance: 0.384
+  ✓ spacing-scale: 93% of 15 spacing value(s) on the 2px base
+  ✗ radius-levels: 5 distinct radius level(s) (max 3)  [4, 6, 8, 10, 9999]
+  ✓ shadow-levels: 2   ✓ palette-size: 4
+  ✗ FAIL
+after (ea0a9d3):
+  slop distance: 0.492   conformance: 0.161
+  ✓ spacing-scale: 90% of 10 spacing value(s) on the 4px base
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 2   ✓ palette-size: 3
+  ✓ PASS
+
+One file at a time (conformance before -> after, verdict after):
+  shell/AppShell.tsx       0.522 -> 0.617  FAIL
+  shell/AuthGate.tsx       0.342 -> 0.517  FAIL
+  shell/CommandPalette.tsx 0.533 -> 0.55   FAIL
+  shell/views.tsx          0.725 -> 0.717  FAIL
+  Dashboard.tsx            0.409 -> 0.196  FAIL (spacing 88%: gap-px)
+  GetStarted.tsx           0.779 -> 0.7    FAIL
+  HostResources.tsx        0.754 -> 0.617  FAIL
+  Access.tsx               0.503 -> 0.617  FAIL
+  ApiTokens.tsx            0.35  -> 0.344  PASS
+  CustomerLogin.tsx        0.342 -> 0.344  PASS
+  PanelPreview.tsx         0.69  -> 0.55   FAIL
+  Tools.tsx                no signal -> 0.433 PASS
+  tools.css                0.7 -> no signal (it holds only a note now)
+Every one-file failure but two is the fingerprint's palette, type or
+elevation dimension at Δ0.667 or Δ1 with "output fonts []", "hues
+[none]" or "0 shadow levels": the file alone sets no colour, font or
+shadow class, because those come from the components it uses. A file that
+lost its own rounded-md or shadow-xl classes measures further from the
+reference for that reason (AppShell, AuthGate, Access). The two spacing
+findings are 1px hairlines, not spacing: Home's metric row draws its
+dividers with gap-px on the border colour, and the Server tabs overlap the
+nav's bottom border with -mb-px. PanelPreview's "system-ui" is text inside
+the sample CSS file the tour shows.
+
+Contrast of the colour pairs these screens add (forge uicheck contrast)
+----------------------------------------------------------------------
+light | view-as banner, search marker, tour row: primary border on secondary | #087F6F on #EAF7F2 | 4.46:1 (needs 3:1) pass
+dark  | the same                                                            | #B9E5D5 on #365659 | 5.79:1 pass
+light | view-as banner text: foreground on secondary                        | #142F35 on #EAF7F2 | 12.83:1 pass
+dark  | the same                                                            | #F4F8F7 on #365659 | 7.45:1 pass
+light | segments, chosen: foreground on card                                | #142F35 on #FFFFFF | 14.12:1 pass
+dark  | the same                                                            | #F4F8F7 on #1D3B41 | 11.18:1 pass
+light | segments, others: muted-foreground on muted                         | #52666B on #EBF0EF | 5.25:1 pass
+dark  | the same                                                            | #BDD0CD on #19363C | 8:1 pass
+light | service dot running, done tick: success on card                     | #0A7366 on #FFFFFF | 5.74:1 (needs 3:1) pass
+dark  | the same                                                            | #B9E5D5 on #1D3B41 | 8.68:1 pass
+light | service dot paused or pending: warning on card                      | #8A5A00 on #FFFFFF | 5.93:1 (needs 3:1) pass
+dark  | the same                                                            | #F2C46D on #1D3B41 | 7.35:1 pass
+light | Settings meter: primary on muted track                              | #087F6F on #EBF0EF | 4.27:1 (needs 3:1) pass
+dark  | the same                                                            | #B9E5D5 on #19363C | 9.32:1 pass
+
+Browser gates on the live panel (forge 2.5.0, Chrome 158 headless)
+------------------------------------------------------------------
+Forge's browser opens a fresh profile with no session, so these ran on
+13 URLs as a signed-out visitor sees them: Home, Server, Storage, Network
+and a missing page through the loopback tunnel (http://[::1]:8080, "the
+server itself", where those open without a session); Websites, New
+website, Move a website here, Customers and Backup storage there too
+(other workers' screens: the shell shows its sign-in in their place);
+and /, /setup and /security over HTTPS.
+
+forge uicheck scroll <url> [--remote] --widths 1440,390, all 13 URLs:
+  every animated element changed between checkpoints; no sideways
+  overflow; reduced motion respected   (exit 0, 13 of 13)
+
+forge uicheck interact <url> [--remote] --enforce, all 13 URLs:
+  before this branch's keyboard fix (release 7bb9799; the first 8 URLs):
+    ✗ keyboard-reachable: Tab did not reach an interactive control
+    ✗ focus-visible
+  the cause: React drew the page after the load event, and forge presses
+  Tab at the load event. Commit 2aefb6d renders the first frame before it.
+  after (ea0a9d3), every one of the 13 URLs:
+    ✓ keyboard-reachable (Tab reached <a> or <button>)
+    ✓ focus-visible   ✓ reduced-motion
+    ✗ console-clean: 1 console error: "Failed to load resource: the server
+      responded with a status of 401 (Unauthorized)"
+  That 401 is GET /api/v1/session answering a browser that is not signed
+  in, which is how the API says "no session"; the page handles it. Making
+  it 200 {"authenticated": false} is a Go change, outside this slice.
+  On the 7bb9799 run the sign-in page also reported "1 animation still
+  running under prefers-reduced-motion": the focus ring's outline-color
+  transition, 0.01 ms long under the reduced-motion rule, caught in the
+  same frame. It did not recur on 018d513 or ea0a9d3.
+
+Main journey: a signed-out admin signs in, Home shows Get started, they
+open a step, and they move through the menu by keyboard.
+
+1. forge uicheck journey http://[::1]:8080/ --remote --spec journey-keys.json
+   Journey pass — 25 of 25 steps (receipt and step shots: journey-keys/).
+   Keys only: forge's journey cannot type, so this half signs nothing in.
+   It walks the menu by Tab (skip link, logo, Home, Websites … Server),
+   opens Server with Enter, comes back up the menu with Shift+Tab to
+   Home, opens it, uses the skip link, and reaches Home's "Sign in" and
+   the sign-in form's Username field, focused.
+   A first run on 018d513 had to check step 4 differently: on Home the
+   breadcrumb's current page was also a role=link named "Home", so the
+   name was not unique. ea0a9d3 shows the current page as text marked
+   aria-current, and step 4 checks focus on the sidebar's Home link.
+
+2. node journey.mjs journey-sign-in.json https://panel.SERVER_IP.sslip.io:8443/
+   journey pass — 29 of 29 steps (journey-sign-in/run.txt, receipt and
+   step shots). The same spec shape, with typed text: it types the
+   username, password and current code (read from the proof's local
+   secrets, not the spec), signs in with Tab and Enter, sees Get started,
+   uses the skip link, Tabs to "Set up backup storage" and opens it, finds
+   focus on the new page's main region (named "Server"), goes back up the
+   menu with Shift+Tab to Security, opens it and API tokens, then uses
+   Ctrl+K to type "network" and open Server › Network.
+   It found one bug, fixed in 2aefb6d: following a link inside a page
+   left focus on nothing, because React keeps the old page in the
+   document, hidden, while the new one loads. Three tries that watched
+   for the link's removal or for the address change did not move focus;
+   the one that treats "removed or hidden" as gone did (focus on the main
+   region 7 ms after it was lost).
+
+Independent review
+------------------
+The frontend-verifier subagent reviewed the 7bb9799 after shots against
+DESIGN.md and docs/design-system.md. Its blockers and what happened:
+- Two solid primary buttons on api-tokens-new: fixed (Create token is
+  outline while a new token waits to be copied, 7c72fd6).
+- A lime usage bar on the customer's websites list: that list is
+  WebsitesPage.tsx, another worker's screen; reported, not changed here.
+- Chart labels about 9px: fixed in 018d513 (12px or more).
+- Names broken mid-word in tables: services and volumes fixed in 018d513;
+  the website domains are WebsitesPage.tsx, reported.
+- No focus ring visible on a dialog's safe action: the dialogs were opened
+  by mouse in that run; opened by keyboard in this run, the safe action
+  shows the ring (security-confirm-*, api-tokens-revoke-*).
+Smaller findings fixed in 018d513: "Read-only monitoring" read as a link,
+Server tabs wrapped at 390, the footer said "Waiting for server data" on
+pages that read nothing, Settings' notes were wider than its card.
+Left as they are, with the reason: disabled sign-in and setup buttons
+until the fields are filled (login code; the hints say what is needed);
+different content widths per page; Get started's done steps are quieter
+than open ones on purpose; the phone dialog footer puts the danger button
+on top and the phone menu has no close button (both components/ui).
+
+Other checks
+------------
+npm --prefix web run typecheck                                  ok
+node --test web/src/lib/*.test.mjs scripts/*.test.mjs lab/*/*.test.mjs   373 pass, 0 fail
+npm run brand:check                                             ok
+npm run panel:build                                             ok
+git diff --check                                                ok
+
+What this proof does not show
+-----------------------------
+- A backup (no second server for backup storage), a passkey being added
+  (needs a real authenticator), a session expiring, and right-to-left.
+- The panel-shell QA script (scripts/devvm/proof.sh panel-shell) was not
+  run: it needs ports 443 and 8082 free, so the installed panel and
+  OpenLiteSpeed would have to stop.
+- forge's interact and journey on signed-in pages: forge opens a fresh
+  profile with no session; the typed journey covers sign-in and the
+  signed-in pages instead.

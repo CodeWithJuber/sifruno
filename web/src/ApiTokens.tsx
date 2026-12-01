@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Check, CircleAlert, CircleCheck, Copy, KeyRound, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
+import type { Problem } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,34 +25,10 @@ import { useShell } from "@/shell/context";
 // div or span, as on the other new screens.
 
 const panel = "rounded-lg border border-border bg-card";
-const control = "h-10 pointer-coarse:h-12";
-const rowControl = "h-9 pointer-coarse:h-11";
-
-interface Problem { what: string; why: string; next: string; technical: string; status: number }
 
 function problemFrom(error: unknown, what: string): Problem {
   if (error instanceof TokensApiError) return { what: error.message, why: error.why, next: error.next, technical: error.technical, status: error.status };
   return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
-}
-
-// What happened (the title), why, what to do next, and the request under
-// Technical details.
-function ProblemAlert({ problem, onRetry, testId }: { problem: Problem; onRetry?: () => void; testId: string }) {
-  return <Alert variant="destructive" className="text-start" data-testid={testId}>
-    <CircleAlert aria-hidden="true" />
-    <AlertTitle>{problem.what}</AlertTitle>
-    <AlertDescription className="flex flex-col gap-3 text-start text-foreground">
-      <div className="flex flex-col gap-1.5 text-sm">
-        <div className="text-foreground">{problem.why}</div>
-        <div className="text-muted-foreground"><span className="font-medium text-foreground">Next step:</span> {problem.next}</div>
-      </div>
-      <details className="text-sm">
-        <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Technical details</summary>
-        <div className="mt-2 rounded-md border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{problem.technical}</div>
-      </details>
-      {onRetry && <Button variant="outline" size="sm" className="w-fit" onClick={onRetry}><RefreshCw aria-hidden="true" />Try again</Button>}
-    </AlertDescription>
-  </Alert>;
 }
 
 // ---- The token, shown once ------------------------------------------------------
@@ -92,7 +70,7 @@ function NewToken({ token, onDone }: { token: CreatedToken; onDone: () => void }
     }
   };
 
-  return <section className="flex flex-col gap-4 rounded-lg border-2 border-primary bg-card p-5 md:p-6" aria-labelledby="new-token-heading" data-testid="new-token">
+  return <section className="flex flex-col gap-4 rounded-lg border-2 border-primary bg-card p-4 md:p-6" aria-labelledby="new-token-heading" data-testid="new-token">
     <div className="flex flex-col gap-1">
       <h2 id="new-token-heading" ref={heading} tabIndex={-1} className="outline-none">Copy your new token now</h2>
       <div className="text-sm text-foreground">This is the only time the panel shows the token <strong className="wrap-anywhere">{token.name}</strong>. Put it in the program that will use it, such as the WHMCS module. If you lose it, revoke it and create a new one.</div>
@@ -100,9 +78,9 @@ function NewToken({ token, onDone }: { token: CreatedToken; onDone: () => void }
     <Field>
       <FieldLabel htmlFor="new-token-value">Token</FieldLabel>
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Input id="new-token-value" ref={field} readOnly value={token.token} className={`${control} min-w-0 flex-1 font-mono text-sm`} spellCheck={false} autoComplete="off" autoCapitalize="none" autoCorrect="off"
+        <Input id="new-token-value" ref={field} readOnly value={token.token} className="min-w-0 flex-1 font-mono" spellCheck={false} autoComplete="off" autoCapitalize="none" autoCorrect="off"
           aria-describedby="new-token-hint" onFocus={(event) => event.currentTarget.select()} data-testid="new-token-value" />
-        <Button type="button" variant="outline" className={`${control} min-w-24`} onClick={() => void copyToken()} data-testid="copy-token">
+        <Button type="button" variant="outline" className="min-w-24" onClick={() => void copyToken()} data-testid="copy-token">
           {copy === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}Copy token
         </Button>
       </div>
@@ -111,13 +89,15 @@ function NewToken({ token, onDone }: { token: CreatedToken; onDone: () => void }
         Send it in each request as <code className="wrap-anywhere text-foreground">Authorization: Bearer {token.prefix}…</code> It works until <time dateTime={token.expires_at}>{dateLabel(token.expires_at)}</time>.
       </FieldDescription>
     </Field>
-    <Button type="button" className={`${rowControl} w-fit`} onClick={onDone} data-testid="hide-token"><Check aria-hidden="true" />I have copied it</Button>
+    <Button type="button" className="w-fit" onClick={onDone} data-testid="hide-token"><Check aria-hidden="true" />I have copied it</Button>
   </section>;
 }
 
 // ---- Create -------------------------------------------------------------------
 
-function CreateTokenForm({ names, onCreated }: { names: readonly string[]; onCreated: (token: CreatedToken) => void }) {
+// primary is false while a new token waits to be copied: that card's
+// "I have copied it" is then the one main action on the page.
+function CreateTokenForm({ names, primary, onCreated }: { names: readonly string[]; primary: boolean; onCreated: (token: CreatedToken) => void }) {
   const [name, setName] = useState("");
   const [days, setDays] = useState(defaultExpiryDays);
   const [nameError, setNameError] = useState<string>();
@@ -151,24 +131,22 @@ function CreateTokenForm({ names, onCreated }: { names: readonly string[]; onCre
     <FieldGroup className="gap-4 md:flex-row md:items-start">
       <Field data-invalid={nameError ? true : undefined} className="md:flex-1">
         <FieldLabel htmlFor="token-name">Name</FieldLabel>
-        <Input id="token-name" ref={nameField} className={control} value={name} required autoComplete="off" spellCheck={false}
+        <Input id="token-name" ref={nameField} value={name} required autoComplete="off" spellCheck={false}
           aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? "token-name-hint token-name-error" : "token-name-hint"}
           onChange={(event) => { setName(event.target.value); if (nameError) setNameError(check(event.target.value)); }} data-testid="token-name" />
         <FieldDescription id="token-name-hint" className="text-start">Where the token is used, such as WHMCS.</FieldDescription>
-        {nameError && <div id="token-name-error" className="flex items-start gap-1.5 text-sm text-destructive" data-testid="token-name-error">
-          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span><span className="sr-only">Error: </span>{nameError}</span>
-        </div>}
+        {nameError && <FieldError id="token-name-error" data-testid="token-name-error"><span className="sr-only">Error: </span>{nameError}</FieldError>}
       </Field>
       <Field className="md:w-56">
         <FieldLabel htmlFor="token-expiry">Expires after</FieldLabel>
-        <NativeSelect id="token-expiry" className={`${control} w-full`} value={String(days)} onChange={(event) => setDays(Number(event.target.value))} aria-describedby="token-expiry-hint" data-testid="token-expiry">
+        <NativeSelect id="token-expiry" className="w-full" value={String(days)} onChange={(event) => setDays(Number(event.target.value))} aria-describedby="token-expiry-hint" data-testid="token-expiry">
           {expiryChoices.map((choice) => <NativeSelectOption key={choice} value={String(choice)}>{choice === 365 ? "1 year" : `${choice} days`}</NativeSelectOption>)}
         </NativeSelect>
         <FieldDescription id="token-expiry-hint" className="text-start">Until about {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(expiresOn(days))}. A token cannot last longer than a year.</FieldDescription>
       </Field>
     </FieldGroup>
     {problem && problem.status !== 422 && problem.status !== 409 && <ProblemAlert problem={problem} testId="create-problem" />}
-    <Button type="submit" className={`${rowControl} w-fit aria-disabled:opacity-70`} disabled={busy} focusableWhenDisabled data-testid="create-token-submit">
+    <Button type="submit" variant={primary ? "default" : "outline"} className="w-fit" disabled={busy} focusableWhenDisabled data-testid="create-token-submit">
       <Plus aria-hidden="true" />{busy ? "Creating…" : "Create token"}
     </Button>
   </form>;
@@ -202,8 +180,8 @@ function RevokeForm({ token, onBusy, onRevoked, onCancel, cancelRef }: { token: 
     <div className="text-sm text-muted-foreground">Token starting <code className="text-foreground">{token.prefix}</code>, last used {token.last_used_at ? dateLabel(token.last_used_at) : "never"}.</div>
     {problem && <ProblemAlert problem={problem} testId="revoke-problem" />}
     <DialogFooter>
-      <Button ref={cancelRef} type="button" variant="outline" className={rowControl} disabled={busy} onClick={onCancel} data-testid="cancel-revoke">Cancel</Button>
-      <Button type="submit" variant="destructive" className={`${rowControl} aria-disabled:opacity-70`} disabled={busy} focusableWhenDisabled data-testid="confirm-revoke">
+      <Button ref={cancelRef} type="button" variant="outline" disabled={busy} onClick={onCancel} data-testid="cancel-revoke">Cancel</Button>
+      <Button type="submit" variant="destructive" disabled={busy} focusableWhenDisabled data-testid="confirm-revoke">
         <Trash2 aria-hidden="true" />{busy ? "Revoking…" : "Revoke token"}
       </Button>
     </DialogFooter>
@@ -215,19 +193,19 @@ function RevokeForm({ token, onBusy, onRevoked, onCancel, cancelRef }: { token: 
 // One row per token: its name and Revoke on top, the details below, wrapping
 // to two columns on a phone so nothing hides off the side.
 function TokenRows({ list, onRevoke }: { list: TokenList; onRevoke: (token: ApiToken) => void }) {
-  const detail = (term: string, value: ReactNode) => <div className="flex min-w-0 flex-col gap-0.5">
+  const detail = (term: string, value: ReactNode) => <div className="flex min-w-0 flex-col gap-1">
     <dt className="text-muted-foreground">{term}</dt><dd className="text-foreground">{value}</dd>
   </div>;
   // role="list" keeps list semantics in Safari once list markers are removed.
   return <ul role="list" aria-labelledby="tokens-heading" className="flex flex-col gap-3" data-testid="tokens-list">
-    {list.items.map((token) => <li key={token.id} className="flex flex-col gap-3 rounded-md border border-border p-3" data-testid="token-row" data-name={token.name}>
+    {list.items.map((token) => <li key={token.id} className="flex flex-col gap-3 rounded-lg border border-border p-4" data-testid="token-row" data-name={token.name}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="font-medium wrap-anywhere text-foreground">{token.name}</span>
           {token.expired && <Badge variant="destructive">Expired</Badge>}
         </div>
-        <Button variant="destructive" className={rowControl} onClick={() => onRevoke(token)} data-testid="revoke-token">
+        <Button variant="destructive" size="sm" onClick={() => onRevoke(token)} data-testid="revoke-token">
           <Trash2 aria-hidden="true" />Revoke<span className="sr-only"> the token {token.name}</span>
         </Button>
       </div>
@@ -295,31 +273,31 @@ export function ApiTokens() {
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="api-tokens">
     {created && <NewToken key={created.id} token={created} onDone={() => { setCreated(undefined); listHeading.current?.focus(); }} />}
 
-    <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`}>
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`}>
       <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2"><KeyRound className="size-5 text-primary" aria-hidden="true" /><span className="text-sm font-medium text-foreground">What a token can do</span></div>
+        <div className="flex items-center gap-2"><KeyRound className="size-4 text-primary" aria-hidden="true" /><span className="text-sm font-medium text-foreground">What a token can do</span></div>
         <div className="text-sm text-foreground">A token lets a program, such as your billing system, use the panel's API with an admin's access: create, suspend and remove websites. It cannot sign in to the panel, see sessions or manage tokens. Send it only over HTTPS or on this server.</div>
       </div>
       {full
-        ? <Alert className="text-start" data-testid="tokens-full"><CircleAlert aria-hidden="true" /><AlertTitle>The panel has {list?.capacity} tokens, the most it keeps</AlertTitle><AlertDescription className="text-start text-foreground">Revoke a token you no longer use to make a new one.</AlertDescription></Alert>
-        : <CreateTokenForm key={formRound} names={list?.items.map((item) => item.name) ?? []}
+        ? <Alert variant="warning" role={undefined} data-testid="tokens-full"><CircleAlert aria-hidden="true" /><AlertTitle>The panel has {list?.capacity} tokens, the most it keeps</AlertTitle><AlertDescription>Revoke a token you no longer use to make a new one.</AlertDescription></Alert>
+        : <CreateTokenForm key={formRound} primary={!created} names={list?.items.map((item) => item.name) ?? []}
           onCreated={(token) => { setCreated(token); setNotice(""); setFormRound((value) => value + 1); reload(); }} />}
     </section>
 
-    <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="tokens-heading">
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="tokens-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="tokens-heading" ref={listHeading} tabIndex={-1} className="outline-none">Your tokens</h2>
         {list && <span className="text-sm text-muted-foreground" data-testid="tokens-count">{list.items.length} of {list.capacity}</span>}
       </div>
-      {notice && <Alert role="status" className="text-start" data-testid="tokens-notice">
-        <CircleCheck className="text-primary" aria-hidden="true" />
+      {notice && <Alert variant="success" role="status" data-testid="tokens-notice">
+        <CircleCheck aria-hidden="true" />
         <AlertTitle className="wrap-anywhere">{notice}</AlertTitle>
       </Alert>}
       {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={reload} testId="tokens-problem" />}
       {!list
         ? loading && <div className="flex flex-col gap-3" aria-busy="true" data-testid="tokens-loading"><span className="sr-only">Loading the tokens</span><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
         : list.items.length === 0
-          ? <Empty className="border border-dashed border-border py-8" data-testid="tokens-empty">
+          ? <Empty className="border border-dashed border-border" data-testid="tokens-empty">
             <EmptyHeader>
               <EmptyMedia variant="icon"><KeyRound aria-hidden="true" /></EmptyMedia>
               <EmptyTitle>No API tokens yet</EmptyTitle>

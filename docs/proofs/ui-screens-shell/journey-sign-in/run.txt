@@ -1,0 +1,30 @@
+PASS step 1:  -> textbox "Username" focused
+PASS step 2: Tab type $adminUser -> button "Show password" focused
+PASS step 3: Tab -> textbox "Password" focused
+PASS step 4: Tab type $adminPassword -> textbox "6-digit code" focused
+PASS step 5: Tab type $totp -> switch "Keep me signed in on this device" focused
+PASS step 6: Tab -> button "Sign in" focused
+PASS step 7: Enter -> heading "Get started" visible
+PASS step 8: Tab -> link "Skip to panel content" focused
+PASS step 9: Enter -> main "Home" focused
+PASS step 10: Tab -> link "Open Websites" focused
+PASS step 11: Tab -> link "Move a website" focused
+PASS step 12: Tab -> link "Set up backup storage" focused
+PASS step 13: Enter -> main "Server" focused
+PASS step 14: Shift+Tab -> button "Refresh server data" focused
+PASS step 15: Shift+Tab -> button "Search pages and actions" focused
+PASS step 16: Shift+Tab -> button "Switch to dark theme" focused
+PASS step 17: Shift+Tab -> button "Sign out" focused
+PASS step 18: Shift+Tab -> link "Hosting accounts" focused
+PASS step 19: Shift+Tab -> link "Activity" focused
+PASS step 20: Shift+Tab -> link "Static site backups (old)" focused
+PASS step 21: Shift+Tab -> link "Static sites (old)" focused
+PASS step 22: Shift+Tab -> link "Settings" focused
+PASS step 23: Shift+Tab -> link "API tokens" focused
+PASS step 24: Shift+Tab -> link "Security" focused
+PASS step 25: Enter -> heading "Signed-in sessions" visible
+PASS step 26: Tab -> link "API tokens" focused
+PASS step 27: Enter -> heading "Your tokens" visible
+PASS step 28: Control+k -> combobox "Search pages and actions" focused
+PASS step 29: Enter type network -> heading "Network activity" visible
+journey pass

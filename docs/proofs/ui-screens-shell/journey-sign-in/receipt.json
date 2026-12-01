@@ -1,0 +1,329 @@
+{
+  "status": "pass",
+  "start": "https://panel.SERVER_IP.sslip.io:8443/",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "steps": [
+    {
+      "step": 1,
+      "key": null,
+      "typed": null,
+      "role": "textbox",
+      "name": "Username",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-01.webp",
+      "sha256": "2c6fb039e243f3825fd75296aba05fd973fc7d32244c91bfd642092a23454c47"
+    },
+    {
+      "step": 2,
+      "key": "Tab",
+      "typed": "$adminUser",
+      "role": "button",
+      "name": "Show password",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-02.webp",
+      "sha256": "4416addfd3ef2b6ee109797069528f1d5b7e3a76d6ebb5b9d3049bce2a50f67a"
+    },
+    {
+      "step": 3,
+      "key": "Tab",
+      "typed": null,
+      "role": "textbox",
+      "name": "Password",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-03.webp",
+      "sha256": "a81e5c130331b55b1a586c1bf12d9c2b74ba135ec26fdb64e8829d4f4b93c401"
+    },
+    {
+      "step": 4,
+      "key": "Tab",
+      "typed": "$adminPassword",
+      "role": "textbox",
+      "name": "6-digit code",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-04.webp",
+      "sha256": "c7ba01f7bf5dd0f445036f9f43a9f5479e5cb4a1b881e514e8b4c8d59a5a2e8c"
+    },
+    {
+      "step": 5,
+      "key": "Tab",
+      "typed": "$totp",
+      "role": "switch",
+      "name": "Keep me signed in on this device",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-05.webp",
+      "sha256": "e964341418850af188dcf6f189ea1a300696a43909aedce2b531046735ff0532"
+    },
+    {
+      "step": 6,
+      "key": "Tab",
+      "typed": null,
+      "role": "button",
+      "name": "Sign in",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-06.webp",
+      "sha256": "42f0c38877e011ab3097dd953c4c8f833fd62c5c615dfc0c3a2020a2544f2ab9"
+    },
+    {
+      "step": 7,
+      "key": "Enter",
+      "typed": null,
+      "role": "heading",
+      "name": "Get started",
+      "expect": "visible",
+      "matched": true,
+      "screenshot": "step-07.webp",
+      "sha256": "1ff78c10fb7fc12a94fb3a7bc8419dfce7ee998c38c9dad9b2e42c6349f2825b"
+    },
+    {
+      "step": 8,
+      "key": "Tab",
+      "typed": null,
+      "role": "link",
+      "name": "Skip to panel content",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-08.webp",
+      "sha256": "16fbdb44470532d044c460c20b70d6c4c526d0320170c2d5a5d0624b0792852a"
+    },
+    {
+      "step": 9,
+      "key": "Enter",
+      "typed": null,
+      "role": "main",
+      "name": "Home",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-09.webp",
+      "sha256": "24a503bb5964accaafdb24d95e790e5a5ebdc7b18bbfc2c0f398ef4d0e919235"
+    },
+    {
+      "step": 10,
+      "key": "Tab",
+      "typed": null,
+      "role": "link",
+      "name": "Open Websites",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-10.webp",
+      "sha256": "3a84bf89e6873b84365575f1c46fcf28f869dcb35874ea818954be1d4ffa26ad"
+    },
+    {
+      "step": 11,
+      "key": "Tab",
+      "typed": null,
+      "role": "link",
+      "name": "Move a website",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-11.webp",
+      "sha256": "25e4ab3a5cd49bd059c8b3cd9fdca43888e5ebd2fa612de8e00c1c100c922a23"
+    },
+    {
+      "step": 12,
+      "key": "Tab",
+      "typed": null,
+      "role": "link",
+      "name": "Set up backup storage",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-12.webp",
+      "sha256": "c3bbe90b10bdbdd9edfb8718475c23f7cbab16cd9b8952b065ce3346121a5859"
+    },
+    {
+      "step": 13,
+      "key": "Enter",
+      "typed": null,
+      "role": "main",
+      "name": "Server",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-13.webp",
+      "sha256": "db696abc5f86e57c99f39665869efb9ab6ff260e41e3bc2032c49e8aa8dad40c"
+    },
+    {
+      "step": 14,
+      "key": "Shift+Tab",
+      "typed": null,
+      "role": "button",
+      "name": "Refresh server data",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-14.webp",
+      "sha256": "6b2b12dce248397f71e60d327d1ef23b4c36009410ab16125430ac3487b8af6a"
+    },
+    {
+      "step": 15,
+      "key": "Shift+Tab",
+      "typed": null,
+      "role": "button",
+      "name": "Search pages and actions",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-15.webp",
+      "sha256": "3ae7cb23097e906c28f423371d63c2330536b1f9b53ebade3baecd3f6e60e424"
+    },
+    {
+      "step": 16,
+      "key": "Shift+Tab",
+      "typed": null,
+      "role": "button",
+      "name": "Switch to dark theme",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-16.webp",
+      "sha256": "cb245bd44f0716fc1c9ad39180a5479e2982a7091384712a90cc9a3240fe5c7c"
+    },
+    {
+      "step": 17,
+      "key": "Shift+Tab",
+      "typed": null,
+      "role": "button",
+      "name": "Sign out",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-17.webp",
+      "sha256": "398d124b57b1483fa5025cf2ef3e64e7ed5f76cc9c969c3f7e39ce52604a7943"
+    },
+    {
+      "step": 18,
+      "key": "Shift+Tab",
+      "typed": null,
+      "role": "link",
+      "name": "Hosting accounts",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-18.webp",
+      "sha256": "b6f611ae756c921c07a57054b4496700213ca6688864d58c98c073685883443f"
+    },
+    {
+      "step": 19,
+      "key": "Shift+Tab",
+      "typed": null,
+      "role": "link",
+      "name": "Activity",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-19.webp",
+      "sha256": "17847a6e094df51b6616813f49662a5da5bd81051b8836cb7ce95d3ba3022aab"
+    },
+    {
+      "step": 20,
+      "key": "Shift+Tab",
+      "typed": null,
+      "role": "link",
+      "name": "Static site backups (old)",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-20.webp",
+      "sha256": "69c09e3650ac730bc2c043b86f05e225844bc52a46c0bf8a59bac272199e4d60"
+    },
+    {
+      "step": 21,
+      "key": "Shift+Tab",
+      "typed": null,
+      "role": "link",
+      "name": "Static sites (old)",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-21.webp",
+      "sha256": "4a9908d98323822b634b01b19ac0a4d2dd5ef5a7af9e4326a54f9b7e6d740d3f"
+    },
+    {
+      "step": 22,
+      "key": "Shift+Tab",
+      "typed": null,
+      "role": "link",
+      "name": "Settings",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-22.webp",
+      "sha256": "ba0558c7d1fd22c72539b0cd98f0d47bd92bb40ab9d139eb2d122418eedd800c"
+    },
+    {
+      "step": 23,
+      "key": "Shift+Tab",
+      "typed": null,
+      "role": "link",
+      "name": "API tokens",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-23.webp",
+      "sha256": "8434264806830516ce4310f46d25af6f3401cd0938ee409ef3789fe899d15b60"
+    },
+    {
+      "step": 24,
+      "key": "Shift+Tab",
+      "typed": null,
+      "role": "link",
+      "name": "Security",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-24.webp",
+      "sha256": "bf16513a1d0c23043f7b269cf05b6b96d6e419cdf4d9839f822f479271588f7a"
+    },
+    {
+      "step": 25,
+      "key": "Enter",
+      "typed": null,
+      "role": "heading",
+      "name": "Signed-in sessions",
+      "expect": "visible",
+      "matched": true,
+      "screenshot": "step-25.webp",
+      "sha256": "72f4ff51977b6d1a162fd7c1993242c5ba574ad1078c4a41235aaace2601507b"
+    },
+    {
+      "step": 26,
+      "key": "Tab",
+      "typed": null,
+      "role": "link",
+      "name": "API tokens",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-26.webp",
+      "sha256": "77925a090d73973eb2b5ba5b3ae29f3a246f35e0d46ba01c430acbdb0d277376"
+    },
+    {
+      "step": 27,
+      "key": "Enter",
+      "typed": null,
+      "role": "heading",
+      "name": "Your tokens",
+      "expect": "visible",
+      "matched": true,
+      "screenshot": "step-27.webp",
+      "sha256": "28eacbd41fe2efb682823159da5454cdae212fa76ea62602ec599f00a9963e03"
+    },
+    {
+      "step": 28,
+      "key": "Control+k",
+      "typed": null,
+      "role": "combobox",
+      "name": "Search pages and actions",
+      "expect": "focused",
+      "matched": true,
+      "screenshot": "step-28.webp",
+      "sha256": "4944ea32f0291d3e02be01a3cb7d804e8a9712c2441a6471b07f8754264ec3cb"
+    },
+    {
+      "step": 29,
+      "key": "Enter",
+      "typed": "network",
+      "role": "heading",
+      "name": "Network activity",
+      "expect": "visible",
+      "matched": true,
+      "screenshot": "step-29.webp",
+      "sha256": "11895260ff79dbb6e26adb2a197edc5d37a74fefaba328d17fbe7397e7ff8577"
+    }
+  ]
+}

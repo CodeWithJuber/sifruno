@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, Copy, ExternalLink, Eye, EyeOff, FingerprintPattern, Globe, KeyRound, LogOut, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import { Check, CircleAlert, Copy, ExternalLink, Eye, EyeOff, FingerprintPattern, Globe, KeyRound, LogOut, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AuthenticatorQr } from "@/components/qr-code";
@@ -29,8 +29,7 @@ import { useShell } from "@/shell/context";
 // Coloured text uses div or span: the base styles colour <p> outside
 // Tailwind's layers, as on the other new screens.
 
-const panel = "mx-auto flex w-full max-w-lg flex-col gap-5 rounded-lg border border-border bg-card p-5 md:p-6";
-const control = "h-10 pointer-coarse:h-12";
+const panel = "mx-auto flex w-full max-w-lg flex-col gap-6 rounded-lg border border-border bg-card p-4 md:p-6";
 
 function setupProblem(error: unknown): Problem {
   if (!(error instanceof AuthError)) return { what: "Setup stopped", why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
@@ -75,10 +74,10 @@ export function CustomerSetup() {
   }, [token, round]);
 
   if (!token) return <section className={panel} aria-labelledby="setup-missing" data-testid="customer-setup-missing">
-    <Alert variant="destructive" className="text-start">
-      <ShieldCheck aria-hidden="true" />
+    <Alert variant="destructive">
+      <CircleAlert aria-hidden="true" />
       <AlertTitle id="setup-missing">This page needs the whole setup link</AlertTitle>
-      <AlertDescription className="text-start text-foreground">
+      <AlertDescription className="flex flex-col gap-1">
         <span>The address has no setup code after the # sign. It may have been cut short when it was copied.</span>
         <span><span className="font-medium">Next step:</span> open the link again from the message you got, or ask whoever sent it for a new one.</span>
       </AlertDescription>
@@ -111,21 +110,21 @@ export function CustomerSetup() {
 
   return <section className={panel} aria-labelledby="customer-setup-heading" data-testid="customer-setup">
     <div className="flex gap-3">
-      <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+      <ShieldCheck className="mt-1 size-5 shrink-0 text-primary" aria-hidden="true" />
       <div className="flex flex-col gap-1">
         <h2 id="customer-setup-heading" ref={heading} tabIndex={-1} className="outline-none">{secret ? `Set up the login ${secret.username}` : "Opening your setup link…"}</h2>
         <div className="text-sm text-foreground">You will sign in with this username, a password you choose now, and a 6-digit code from an authenticator app on your phone.</div>
       </div>
     </div>
-    {shell.viewer.session && <Alert className="text-start" data-testid="setup-replaces-session">
+    {shell.viewer.session && <Alert variant="warning" role={undefined} data-testid="setup-replaces-session">
       <UserRound aria-hidden="true" />
       <AlertTitle>Someone is signed in to this browser</AlertTitle>
-      <AlertDescription className="text-start text-foreground">Finishing the setup signs this browser in as the new login and signs {shell.viewer.session.username ?? "the current session"} out.</AlertDescription>
+      <AlertDescription>Finishing the setup signs this browser in as the new login and signs {shell.viewer.session.username ?? "the current session"} out.</AlertDescription>
     </Alert>}
     {problem && <ProblemAlert problem={problem} onRetry={problem.status === 409 ? undefined : () => setRound((value) => value + 1)} testId="customer-setup-problem" />}
     {!secret && !problem && <div className="flex flex-col gap-3" aria-busy="true"><span className="sr-only">Checking the setup link</span><Skeleton className="h-24 w-full" /><Skeleton className="h-10 w-full" /></div>}
     {secret && <>
-      <div className="flex flex-col gap-2 rounded-md border border-border bg-muted p-3">
+      <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted p-4">
         <div className="text-sm font-medium text-foreground">1. Add this login to your authenticator app</div>
         <div className="text-xs text-muted-foreground">Google Authenticator, Microsoft Authenticator and 1Password all work. Scan the code with the app, or type the key.</div>
         <div className="flex flex-wrap items-start gap-4">
@@ -150,24 +149,24 @@ export function CustomerSetup() {
           <Field data-invalid={fieldError?.field === "password" ? true : undefined}>
             <FieldLabel htmlFor="customer-password">Password</FieldLabel>
             <div className="flex gap-2">
-              <Input id="customer-password" name="new-password" type={shown ? "text" : "password"} autoComplete="new-password" enterKeyHint="next" required minLength={12} className={`${control} min-w-0 flex-1`}
+              <Input id="customer-password" name="new-password" type={shown ? "text" : "password"} autoComplete="new-password" enterKeyHint="next" required minLength={12} className="min-w-0 flex-1"
                 value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={fieldError?.field === "password" ? true : undefined}
                 aria-describedby={fieldError?.field === "password" ? "customer-password-hint customer-password-error" : "customer-password-hint"} />
-              <Button type="button" variant="outline" className={control} onClick={() => setShown((value) => !value)} aria-pressed={shown}>
+              <Button type="button" variant="outline" onClick={() => setShown((value) => !value)} aria-pressed={shown}>
                 {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}{shown ? "Hide" : "Show"}<span className="sr-only"> password</span>
               </Button>
             </div>
             <FieldDescription id="customer-password-hint" className="text-start">At least 12 characters. A few unrelated words work well, or let your browser suggest one.</FieldDescription>
-            {fieldError?.field === "password" && <div id="customer-password-error" className="text-sm text-destructive">{fieldError.text}</div>}
+            {fieldError?.field === "password" && <FieldError id="customer-password-error">{fieldError.text}</FieldError>}
           </Field>
           <Field data-invalid={fieldError?.field === "code" ? true : undefined}>
             <FieldLabel htmlFor="customer-code">6-digit code from the app</FieldLabel>
-            <Input id="customer-code" name="one-time-code" inputMode="numeric" autoComplete="one-time-code" enterKeyHint="done" pattern="[0-9]{6}" maxLength={6} required className={control}
+            <Input id="customer-code" name="one-time-code" inputMode="numeric" autoComplete="one-time-code" enterKeyHint="done" pattern="[0-9]{6}" maxLength={6} required
               value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} aria-invalid={fieldError?.field === "code" ? true : undefined}
               aria-describedby={fieldError?.field === "code" ? "customer-code-error" : undefined} />
-            {fieldError?.field === "code" && <div id="customer-code-error" className="text-sm text-destructive">{fieldError.text}</div>}
+            {fieldError?.field === "code" && <FieldError id="customer-code-error">{fieldError.text}</FieldError>}
           </Field>
-          <Button type="submit" className={`${control} w-fit`} disabled={busy} data-testid="customer-setup-submit"><ShieldCheck aria-hidden="true" />{busy ? "Creating…" : "Create my login"}</Button>
+          <Button type="submit" className="w-fit" disabled={busy} data-testid="customer-setup-submit"><ShieldCheck aria-hidden="true" />{busy ? "Creating…" : "Create my login"}</Button>
         </FieldGroup>
       </form>
     </>}
@@ -213,7 +212,7 @@ export function CustomerAccount() {
       {customer && <div className="text-sm text-foreground">Lost your phone, or forgot your password? Ask whoever gave you this login for a new setup link. It replaces your password and your authenticator app, removes your passkeys, and signs out your other sessions.</div>}
       {session.view_as && <div className="text-sm text-foreground" data-testid="account-view-as-note">The password and authenticator app of {session.view_as} are its own, so they cannot be changed here. Go back to your admin view to change yours.</div>}
       {!session.username && <div className="text-sm text-foreground" data-testid="account-key-note">The access key has no password or authenticator app. Sign in with your admin username to change those.</div>}
-      {!session.view_as && <Button variant="outline" className={`${control} w-fit`} onClick={shell.signOut}><LogOut aria-hidden="true" />Sign out</Button>}
+      {!session.view_as && <Button variant="outline" className="w-fit" onClick={shell.signOut}><LogOut aria-hidden="true" />Sign out</Button>}
     </section>
     {own && session.username && <>
       <Passkeys username={session.username} csrf={session.csrf_token} />
@@ -237,7 +236,7 @@ export function CustomerAccount() {
   </div>;
 }
 
-const section = "flex flex-col gap-3 rounded-lg border border-border bg-card p-5 md:p-6";
+const section = "flex flex-col gap-4 rounded-lg border border-border bg-card p-4 md:p-6";
 
 // What went wrong with a change to the login, in the panel's three parts.
 function changeProblem(error: unknown, what: string): Problem {
@@ -258,10 +257,10 @@ function CodeField({ id, label, hint, value, onChange, error, testId }: { id: st
   return <Field data-invalid={error ? true : undefined}>
     <FieldLabel htmlFor={id}>{label}</FieldLabel>
     <FieldDescription id={`${id}-hint`} className="text-start">{hint}</FieldDescription>
-    <Input id={id} name="one-time-code" type="text" inputMode="numeric" autoComplete="one-time-code" enterKeyHint="done" pattern="[0-9]{6}" maxLength={6} required className={`${control} w-40 font-mono tracking-widest`}
+    <Input id={id} name="one-time-code" type="text" inputMode="numeric" autoComplete="one-time-code" enterKeyHint="done" pattern="[0-9]{6}" maxLength={6} required className="w-40 font-mono tracking-widest"
       value={value} onChange={(event) => onChange(event.target.value.replace(/\D/g, ""))} aria-invalid={error ? true : undefined}
       aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`} data-testid={testId} />
-    {error && <div id={`${id}-error`} className="text-sm text-destructive">{error}</div>}
+    {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
   </Field>;
 }
 
@@ -269,9 +268,9 @@ function CodeField({ id, label, hint, value, onChange, error, testId }: { id: st
 function CurrentField({ id, value, onChange, error, testId }: { id: string; value: string; onChange: (value: string) => void; error?: string; testId: string }) {
   return <Field data-invalid={error ? true : undefined}>
     <FieldLabel htmlFor={id}>Current password</FieldLabel>
-    <Input id={id} name="current-password" type="password" autoComplete="current-password" enterKeyHint="next" required className={control}
+    <Input id={id} name="current-password" type="password" autoComplete="current-password" enterKeyHint="next" required
       value={value} onChange={(event) => onChange(event.target.value)} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} data-testid={testId} />
-    {error && <div id={`${id}-error`} className="text-sm text-destructive">{error}</div>}
+    {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
   </Field>;
 }
 
@@ -367,16 +366,16 @@ function Passkeys({ username, csrf }: { username: string; csrf: string }) {
     </div>
     {loadProblem && <ProblemAlert problem={loadProblem} onRetry={() => setAttempt((value) => value + 1)} testId="passkeys-load-problem" />}
     {!list && !loadProblem && <Skeleton className="h-16 w-full" />}
-    {list && !list.available && list.detail && <div className="flex gap-2 rounded-md border border-border bg-muted p-3 text-sm text-foreground" data-testid="passkeys-unavailable">
-      <FingerprintPattern className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <div className="flex flex-col gap-1"><span>{list.detail}</span>
-        {list.address && list.address !== location.origin && <a className="font-medium text-primary underline-offset-4 hover:underline wrap-anywhere" href={list.address}>{list.address}</a>}</div>
-    </div>}
+    {list && !list.available && list.detail && <Alert variant="info" role={undefined} data-testid="passkeys-unavailable">
+      <FingerprintPattern aria-hidden="true" />
+      <AlertDescription className="flex flex-col gap-1 text-foreground"><span>{list.detail}</span>
+        {list.address && list.address !== location.origin && <a className="font-medium text-primary underline underline-offset-4 wrap-anywhere" href={list.address}>{list.address}</a>}</AlertDescription>
+    </Alert>}
     {list && list.available && support && !support.supported && <div className="text-sm text-foreground" data-testid="passkeys-browser-note">This browser cannot use passkeys. Try another browser, or your phone.</div>}
     {list && (list.items.length === 0
-      ? <div className="text-sm text-foreground" data-testid="passkeys-empty">No passkeys yet.</div>
+      ? <div className="text-sm text-foreground" data-testid="passkeys-empty">No passkeys yet. Add one below to sign in with your fingerprint, face or device PIN.</div>
       : <ul role="list" className="flex flex-col gap-2" data-testid="passkeys-list">
-        {list.items.map((passkey) => <li key={passkey.id} className="flex flex-wrap items-start justify-between gap-3 rounded-md border border-border p-3" data-testid="passkey-row" data-name={passkey.name}>
+        {list.items.map((passkey) => <li key={passkey.id} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border p-4" data-testid="passkey-row" data-name={passkey.name}>
           <div className="flex min-w-0 flex-col gap-1">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <FingerprintPattern className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -387,7 +386,7 @@ function Passkeys({ username, csrf }: { username: string; csrf: string }) {
             <div className="text-xs text-muted-foreground">Added <time dateTime={passkey.created_at}>{dateLabel(passkey.created_at)}</time> · {passkey.last_used_at ? <>last used <time dateTime={passkey.last_used_at}>{dateLabel(passkey.last_used_at)}</time></> : "not used yet"}</div>
             {passkey.blocked && <div className="text-xs text-destructive">It reported fewer uses than before, which can mean it was copied, so it no longer signs in. Remove it and add it again.</div>}
           </div>
-          <Button variant="outline" className={`${control} w-fit`} onClick={() => { setDone(""); setProblem(undefined); setTarget(passkey); }} data-testid="remove-passkey">
+          <Button variant="destructive" size="sm" className="w-fit" onClick={() => { setDone(""); setProblem(undefined); setTarget(passkey); }} data-testid="remove-passkey">
             <Trash2 aria-hidden="true" />Remove<span className="sr-only"> the passkey {passkey.name}</span>
           </Button>
         </li>)}
@@ -400,28 +399,28 @@ function Passkeys({ username, csrf }: { username: string; csrf: string }) {
         <Field data-invalid={fieldError?.field === "name" ? true : undefined}>
           <FieldLabel htmlFor="passkey-name">Name for the new passkey</FieldLabel>
           <FieldDescription id="passkey-name-hint" className="text-start">The device or password manager it is saved in, so you can tell your passkeys apart.</FieldDescription>
-          <Input id="passkey-name" name="passkey-name" autoComplete="off" enterKeyHint="next" maxLength={64} required className={control} placeholder="Work laptop"
+          <Input id="passkey-name" name="passkey-name" autoComplete="off" enterKeyHint="next" maxLength={64} required placeholder="Work laptop"
             value={name} onChange={(event) => setName(event.target.value)} aria-invalid={fieldError?.field === "name" ? true : undefined}
             aria-describedby={fieldError?.field === "name" ? "passkey-name-hint passkey-name-error" : "passkey-name-hint"} data-testid="passkey-name" />
-          {fieldError?.field === "name" && <div id="passkey-name-error" className="text-sm text-destructive">{fieldError.text}</div>}
+          {fieldError?.field === "name" && <FieldError id="passkey-name-error">{fieldError.text}</FieldError>}
         </Field>
         <CurrentField id="passkey-current" value={current} onChange={setCurrent} error={fieldError?.field === "current" ? fieldError.text : undefined} testId="passkey-password" />
         <CodeField id="passkey-code" label="6-digit code from your app" hint="Proves the change is yours. Each code works once." value={code} onChange={setCode}
           error={fieldError?.field === "code" ? fieldError.text : undefined} testId="passkey-code" />
-        <Button type="submit" className={`${control} w-fit`} disabled={busy} data-testid="add-passkey"><FingerprintPattern aria-hidden="true" />{busy ? "Waiting for your device…" : "Add a passkey"}</Button>
+        <Button type="submit" className="w-fit" disabled={busy} data-testid="add-passkey"><FingerprintPattern aria-hidden="true" />{busy ? "Waiting for your device…" : "Add a passkey"}</Button>
       </FieldGroup>
     </form>}
-    <div role="status" className="text-sm text-foreground empty:hidden" data-testid="passkey-changed">{done && <span className="inline-flex items-center gap-2"><Check className="size-4 text-primary" aria-hidden="true" />{done}</span>}</div>
+    <div role="status" className="text-sm text-foreground empty:hidden" data-testid="passkey-changed">{done && <span className="inline-flex items-center gap-2"><Check className="size-4 text-success" aria-hidden="true" />{done}</span>}</div>
     <Dialog open={Boolean(target)} onOpenChange={(open) => { if (!open && !removing) setTarget(undefined); }}>
-      <DialogContent showCloseButton={false} className="sm:max-w-md" data-testid="remove-passkey-dialog">
+      <DialogContent showCloseButton={false} data-testid="remove-passkey-dialog">
         {target && <>
           <DialogHeader>
             <DialogTitle className="leading-snug wrap-anywhere">Remove the passkey {target.name}?</DialogTitle>
             <DialogDescription className="text-start">It stops signing in at once. You can still sign in with your password and code, and add a passkey again later.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" className={control} disabled={removing} onClick={() => setTarget(undefined)} data-testid="cancel-remove-passkey">Cancel</Button>
-            <Button type="button" variant="destructive" className={control} disabled={removing} onClick={() => void remove()} data-testid="confirm-remove-passkey"><Trash2 aria-hidden="true" />{removing ? "Removing…" : "Remove passkey"}</Button>
+            <Button type="button" variant="outline" autoFocus disabled={removing} onClick={() => setTarget(undefined)} data-testid="cancel-remove-passkey">Keep it</Button>
+            <Button type="button" variant="destructive" disabled={removing} onClick={() => void remove()} data-testid="confirm-remove-passkey"><Trash2 aria-hidden="true" />{removing ? "Removing…" : "Remove passkey"}</Button>
           </DialogFooter>
         </>}
       </DialogContent>
@@ -473,21 +472,21 @@ function PasswordChange({ username, csrf }: { username: string; csrf: string }) 
         <Field data-invalid={fieldError?.field === "new" ? true : undefined}>
           <FieldLabel htmlFor="password-new">New password</FieldLabel>
           <div className="flex gap-2">
-            <Input id="password-new" name="new-password" type={shown ? "text" : "password"} autoComplete="new-password" enterKeyHint="next" required minLength={12} className={`${control} min-w-0 flex-1`}
+            <Input id="password-new" name="new-password" type={shown ? "text" : "password"} autoComplete="new-password" enterKeyHint="next" required minLength={12} className="min-w-0 flex-1"
               value={chosen} onChange={(event) => setChosen(event.target.value)} aria-invalid={fieldError?.field === "new" ? true : undefined}
               aria-describedby={fieldError?.field === "new" ? "password-new-hint password-new-error" : "password-new-hint"} data-testid="new-password" />
-            <Button type="button" variant="outline" className={control} onClick={() => setShown((value) => !value)} aria-pressed={shown}>
+            <Button type="button" variant="outline" onClick={() => setShown((value) => !value)} aria-pressed={shown}>
               {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}{shown ? "Hide" : "Show"}<span className="sr-only"> new password</span>
             </Button>
           </div>
           <FieldDescription id="password-new-hint" className="text-start">At least 12 characters, not your username. A few unrelated words work well, or let your browser suggest one.</FieldDescription>
-          {fieldError?.field === "new" && <div id="password-new-error" className="text-sm text-destructive">{fieldError.text}</div>}
+          {fieldError?.field === "new" && <FieldError id="password-new-error">{fieldError.text}</FieldError>}
         </Field>
         <CodeField id="password-code" label="6-digit code from your app" hint="The code your authenticator app shows now. Each code works once." value={code} onChange={setCode}
           error={fieldError?.field === "code" ? fieldError.text : undefined} testId="password-code" />
         {problem && <ProblemAlert problem={problem} testId="password-problem" />}
-        <Button type="submit" className={`${control} w-fit`} disabled={busy} data-testid="change-password-submit"><KeyRound aria-hidden="true" />{busy ? "Changing…" : "Change password"}</Button>
-        <div role="status" className="text-sm text-foreground empty:hidden" data-testid="password-changed">{done && <span className="inline-flex items-center gap-2"><Check className="size-4 text-primary" aria-hidden="true" />{done}</span>}</div>
+        <Button type="submit" variant="outline" className="w-fit" disabled={busy} data-testid="change-password-submit"><KeyRound aria-hidden="true" />{busy ? "Changing…" : "Change password"}</Button>
+        <div role="status" className="text-sm text-foreground empty:hidden" data-testid="password-changed">{done && <span className="inline-flex items-center gap-2"><Check className="size-4 text-success" aria-hidden="true" />{done}</span>}</div>
       </FieldGroup>
     </form>
   </section>;
@@ -557,11 +556,11 @@ function AuthenticatorChange({ username, csrf }: { username: string; csrf: strin
         <CurrentField id="authenticator-current" value={current} onChange={setCurrent} error={fieldError?.field === "current" ? fieldError.text : undefined} testId="authenticator-password" />
         <CodeField id="authenticator-code" label="6-digit code from the app you use now" hint="Proves the change is yours. Each code works once." value={code} onChange={setCode}
           error={fieldError?.field === "code" ? fieldError.text : undefined} testId="authenticator-code" />
-        <Button type="submit" variant="outline" className={`${control} w-fit`} disabled={busy} data-testid="authenticator-begin"><ShieldCheck aria-hidden="true" />{busy ? "Checking…" : "Set up a new app"}</Button>
+        <Button type="submit" variant="outline" className="w-fit" disabled={busy} data-testid="authenticator-begin"><ShieldCheck aria-hidden="true" />{busy ? "Checking…" : "Set up a new app"}</Button>
       </FieldGroup>
     </form>}
     {secret && <>
-      <div className="flex flex-col gap-2 rounded-md border border-border bg-muted p-3">
+      <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted p-4">
         <h3 ref={keyHeading} tabIndex={-1} className="m-0 text-sm font-medium text-foreground outline-none">1. Add this login to the new app</h3>
         <div className="text-xs text-muted-foreground">Google Authenticator, Microsoft Authenticator and 1Password all work. Scan the code with the new app, or type the key.</div>
         <div className="flex flex-wrap items-start gap-4">
@@ -584,12 +583,12 @@ function AuthenticatorChange({ username, csrf }: { username: string; csrf: strin
           <CodeField id="authenticator-new-code" label="6-digit code from the new app" hint="From the entry you just added, not the old one." value={newCode} onChange={setNewCode}
             error={fieldError?.field === "new" ? fieldError.text : undefined} testId="authenticator-new-code" />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" className={`${control} w-fit`} disabled={busy} data-testid="authenticator-finish"><ShieldCheck aria-hidden="true" />{busy ? "Saving…" : "Use the new app"}</Button>
-            <Button type="button" variant="ghost" className={control} disabled={busy} onClick={restart} data-testid="authenticator-cancel">Keep the app I use now</Button>
+            <Button type="submit" className="w-fit" disabled={busy} data-testid="authenticator-finish"><ShieldCheck aria-hidden="true" />{busy ? "Saving…" : "Use the new app"}</Button>
+            <Button type="button" variant="ghost" disabled={busy} onClick={restart} data-testid="authenticator-cancel">Keep the app I use now</Button>
           </div>
         </FieldGroup>
       </form>
     </>}
-    <div role="status" className="text-sm text-foreground empty:hidden" data-testid="authenticator-changed">{done && <span className="inline-flex items-center gap-2"><Check className="size-4 text-primary" aria-hidden="true" />{done}</span>}</div>
+    <div role="status" className="text-sm text-foreground empty:hidden" data-testid="authenticator-changed">{done && <span className="inline-flex items-center gap-2"><Check className="size-4 text-success" aria-hidden="true" />{done}</span>}</div>
   </section>;
 }

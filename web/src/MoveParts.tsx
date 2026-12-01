@@ -1,27 +1,65 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, Copy, RefreshCw, TriangleAlert } from "lucide-react";
+import { cn } from "cn";
+import { CircleCheck, Copy, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { ProblemAlert } from "@/components/problem-alert";
 import type { MovePhp, PhpChoice } from "@/lib/migration-php";
-import { Explanation, TechnicalDetails } from "@/NewWebsite";
 import type { Problem } from "@/NewWebsite";
 
-// Parts the "Move a website here" pages share: a problem with its next
-// step and Technical details, a command or line to copy, and the PHP
-// choice for a site whose version this server does not have yet.
+// Parts the "Move a website here" pages share: a card, the outline of the
+// move's steps, a problem with its next step and Technical details, a
+// command or line to copy, and the PHP choice for a site whose version this
+// server does not have yet.
 
+export const movePanel = "rounded-lg border border-border bg-card p-4 md:p-6";
+
+// The move's steps, each with what happens in it, so the person knows where
+// they are and what comes next. A done step carries a check and "(done)"
+// for a screen reader; the current one is aria-current="step".
+export function StepOutline({ steps, current }: { steps: readonly { title: string; what: string }[]; current: number }) {
+  return <ol aria-label="Steps of the move" className="flex flex-col gap-3" data-testid="move-steps">
+    {steps.map((step, i) => <li key={step.title} aria-current={i === current ? "step" : undefined} className="flex items-start gap-3">
+      <span aria-hidden="true" className={cn("flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium tabular-nums",
+        i < current ? "border-primary bg-primary text-primary-foreground" : i === current ? "border-primary text-primary" : "border-border text-muted-foreground")}>
+        {i < current ? <CircleCheck className="size-4" /> : i + 1}
+      </span>
+      <span className="flex min-w-0 flex-col gap-1">
+        <span className={cn("text-sm", i === current ? "font-medium text-foreground" : "text-muted-foreground")}>{step.title}{i < current && <span className="sr-only"> (done)</span>}</span>
+        <span className="text-xs text-muted-foreground"><span className="font-medium">What happens:</span> {step.what}</span>
+      </span>
+    </li>)}
+  </ol>;
+}
+
+// Stopping a move throws away what was set up for it, so it asks first and
+// names what goes. "Keep going" has focus, so Enter never stops by accident;
+// Base UI returns focus to the Stop button when the dialog closes.
+export function StopConfirm({ label, title, what, busy, onStop, testId }: { label: string; title: string; what: string; busy: boolean; onStop: () => void; testId: string }) {
+  const [open, setOpen] = useState(false);
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger disabled={busy} render={<Button type="button" variant="destructive" data-testid={testId} />}>{label}</DialogTrigger>
+    <DialogContent showCloseButton={false} data-testid={`${testId}-confirm`}>
+      <DialogHeader>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription className="text-start">{what}</DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button type="button" variant="outline" autoFocus onClick={() => setOpen(false)}>Keep going</Button>
+        <Button type="button" variant="destructive" onClick={() => { setOpen(false); onStop(); }} data-testid={`${testId}-yes`}>{label}</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
+}
+
+// Every failure on the move pages is the panel's problem alert: what
+// happened, why, the next step and Technical details closed, with Try again
+// when running the step once more can help.
 export function ProblemBox({ problem, onRetry }: { problem: Problem; onRetry?: () => void }) {
-  return <Alert className="text-start" data-testid="move-problem">
-    <CircleAlert aria-hidden="true" />
-    <AlertTitle>{problem.what}</AlertTitle>
-    <AlertDescription className="text-start text-foreground">
-      <Explanation problem={problem} />
-      <TechnicalDetails className="mt-3">{problem.technical}</TechnicalDetails>
-      {onRetry && <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}><RefreshCw aria-hidden="true" />Try again</Button>}
-    </AlertDescription>
-  </Alert>;
+  return <ProblemAlert problem={problem} onRetry={onRetry} testId="move-problem" />;
 }
 
 // A command or line to copy, with a button whose result is announced in a
@@ -44,10 +82,11 @@ export function CopyBlock({ id, label, value }: { id: string; label: string; val
       <span id={`${id}-label`} className="text-sm font-medium">{label}</span>
       <span className="flex items-center gap-2">
         <span role="status" className="text-xs text-muted-foreground">{message}</span>
-        <Button type="button" variant="outline" size="sm" onClick={() => void copy()} aria-describedby={`${id}-label`} data-testid={`${id}-copy`}><Copy aria-hidden="true" />Copy</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => void copy()} aria-describedby={`${id}-label`} data-testid={`${id}-copy`}><Copy aria-hidden="true" data-icon="inline-start" />Copy</Button>
       </span>
     </div>
-    <pre id={id} tabIndex={0} aria-labelledby={`${id}-label`} className="overflow-x-auto rounded-md border border-border bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">{value}</pre>
+    {/* A command reads left to right in any page direction. */}
+    <pre id={id} tabIndex={0} dir="ltr" aria-labelledby={`${id}-label`} className="overflow-x-auto rounded-lg border border-border bg-muted p-3 text-start font-mono text-xs whitespace-pre-wrap break-all text-foreground">{value}</pre>
   </div>;
 }
 
@@ -58,7 +97,7 @@ export function CopyBlock({ id, label, value }: { id: string; label: string; val
 export function PhpChoiceField({ id, plan, choice, onChoice, disabled }: { id: string; plan: MovePhp; choice: PhpChoice; onChoice: (choice: PhpChoice) => void; disabled?: boolean }) {
   const nearest = plan.php_nearest;
   const chosen = choice === "nearest" && nearest ? "nearest" : "install";
-  return <FieldSet className="gap-3 rounded-md border border-border p-4" data-testid="move-php-choice" data-php={plan.php}>
+  return <FieldSet className="gap-3 rounded-lg border border-border p-4" data-testid="move-php-choice" data-php={plan.php}>
     <FieldLegend id={`${id}-legend`} variant="label" className="mb-0">PHP {plan.php} is not installed on this server</FieldLegend>
     <FieldDescription className="text-start">Choose how the copy runs before the move starts. Nothing is installed or made until you press Move.</FieldDescription>
     <RadioGroup value={chosen} onValueChange={(value) => onChoice(value === "nearest" ? "nearest" : "install")} disabled={disabled} aria-labelledby={`${id}-legend`}>
@@ -82,10 +121,10 @@ export function PhpChoiceField({ id, plan, choice, onChoice, disabled }: { id: s
       </FieldLabel>}
     </RadioGroup>
     {!nearest && <FieldDescription className="text-start">No other PHP version is installed here, so the move installs PHP {plan.php}.</FieldDescription>}
-    {chosen === "nearest" && <Alert className="text-start" data-testid="move-php-warning">
+    {chosen === "nearest" && <Alert variant="warning" role="status" data-testid="move-php-warning">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>The site may break on PHP {nearest}</AlertTitle>
-      <AlertDescription className="text-start text-foreground">
+      <AlertDescription>
         The move says so in its notes, and cutover stays locked until you have checked every page in the preview and accepted it. You can install PHP {plan.php} later on the website's Settings page and change the site to it.
       </AlertDescription>
     </Alert>}

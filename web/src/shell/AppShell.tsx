@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, ChevronDown, Eye, Info, LogOut, Menu, Moon, RefreshCw, Search, ShieldAlert, Sun, UserRound, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, Eye, Info, LogOut, Menu, Moon, RefreshCw, Search, ShieldAlert, Sun, UserRound } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
@@ -424,7 +424,7 @@ function readMore(): boolean {
 }
 
 function PanelSidebar({ direction, page, publicPreview, role, theme, onToggleTheme, session, onSignOut }: { direction: "ltr" | "rtl"; page?: Page; publicPreview: boolean; role: MenuRole; theme: "light" | "dark"; onToggleTheme: () => void; session: AuthSession | null; onSignOut: () => void }) {
-  const { setOpenMobile, isMobile } = useSidebar();
+  const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => { setOpenMobile(false); }, [pathname, setOpenMobile]);
   // Tapping the page you are already on changes no URL, so close it here too.
@@ -448,9 +448,8 @@ function PanelSidebar({ direction, page, publicPreview, role, theme, onToggleThe
     </SidebarMenuItem>;
   };
   return <Sidebar side={direction === "rtl" ? "right" : "left"} dir={direction}>
-    <SidebarHeader className="flex-row items-center justify-between border-b border-sidebar-border px-4 py-4">
+    <SidebarHeader className="border-b border-sidebar-border px-4 py-4">
       <Link to="/" activeOptions={{ exact: true }} aria-label="Sifruno home" className="w-fit"><img src="/brand/logos/sifruno-logo-on-dark.svg" alt="Sifruno" width="148" height="42" className="block h-auto w-37" /></Link>
-      {isMobile && <Button variant="ghost" size="icon" className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" onClick={closeMobile} aria-label="Close menu" data-testid="close-menu"><X aria-hidden="true" /></Button>}
     </SidebarHeader>
     <SidebarContent className="overscroll-contain">
       <nav aria-label="Panel sections">

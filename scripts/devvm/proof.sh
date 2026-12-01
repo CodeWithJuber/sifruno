@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | customer-login | installer-sshd | create-recovery | htaccess-reload
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | customer-login | installer-sshd | create-recovery | htaccess-reload
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -50,6 +50,13 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 layout cPanel documents (a pkgacct stand-in, not cPanel),
                 each is uploaded through the panel and moved, and a file
                 that climbs out of its folder or is not a backup is refused.
+                With php, four more old sites run PHP 7.4, 8.0, 8.1 and 8.2
+                (Remi's PHP-FPM): the summary says none is installed here,
+                7.4 and 8.1 move with their version installed through the
+                broker first and phpinfo() saying the old site's version,
+                8.0 moves onto the nearest installed version with a note
+                that keeps cutover locked, an admin installs 8.4 on the
+                Settings route, and a version off the list is refused.
                 KEEP_STANDIN=1 keeps the stand-in for screenshots.
   broker-web    The broker's web operation: OpenLiteSpeed may read the home,
                 a quota is set, the vhost is rendered, tested and reloaded,
@@ -257,7 +264,7 @@ case "${1:-}" in
     ;;
   migrate-cpanel)
     mode="${2:-}"
-    case "$mode" in ''|whm|cert|archive) ;; *) usage >&2; exit 2 ;; esac
+    case "$mode" in ''|whm|cert|archive|php) ;; *) usage >&2; exit 2 ;; esac
     keep="${KEEP_STANDIN:-0}"
     case "$keep" in 0|1) ;; *) usage >&2; exit 2 ;; esac
     stage="$(mktemp -d)"

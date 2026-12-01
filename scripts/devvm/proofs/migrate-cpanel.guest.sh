@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Migration v1 proof, guest side (proof.sh migrate-cpanel copies it in).
-# Runs as root in the dev VM:  migrate-cpanel.guest.sh DIR PORT [whm|cert]
+# Runs as root in the dev VM:  migrate-cpanel.guest.sh DIR PORT [whm|cert|archive|php]
 # DIR holds the panel (sifruno, dist.tgz, state.tgz); the panel listens on
 # 127.0.0.1:PORT as sifpanel with the broker and the MariaDB option file.
 # With whm, the SSH path's sections are left out and the WHM login path
 # runs instead (whm_proof below). With cert, the old sites serve https with
 # certificates from a throwaway CA and the moves copy them (cert_proof
-# below). KEEP_STANDIN=1 keeps the stand-in
+# below). With php, four more old sites run PHP 7.4, 8.0, 8.1 and 8.2, and
+# the moves install their versions or run the nearest installed one
+# (php_proof below). KEEP_STANDIN=1 keeps the stand-in
 # container running afterwards, for screenshots; remove it with
 # podman rm -f NAME.
 #
@@ -57,8 +59,8 @@
 # Every check prints PASS or FAIL; the exit status is the number of FAILs.
 set -uo pipefail
 
-DIR="${1:?usage: migrate-cpanel.guest.sh DIR PORT [whm|cert]}"
-PORT="${2:?usage: migrate-cpanel.guest.sh DIR PORT [whm|cert]}"
+DIR="${1:?usage: migrate-cpanel.guest.sh DIR PORT [whm|cert|archive|php]}"
+PORT="${2:?usage: migrate-cpanel.guest.sh DIR PORT [whm|cert|archive|php]}"
 MODE="${3:-ssh}"
 BIN=/opt/sifruno-proof
 SOCKET=/run/sifruno-broker/control.sock
@@ -397,31 +399,68 @@ install -d -o $RACE -g apache -m 0750 /home/$RACE/public_html/assets
 echo '<?php echo \"Race\";' > /home/$RACE/public_html/index.php; echo 'a' > /home/$RACE/public_html/assets/a.css
 chown $RACE:apache /home/$RACE/public_html/index.php /home/$RACE/public_html/assets/a.css"
 
+# php mode: four more sites, each on its own PHP version as cPanel's
+# MultiPHP runs them (ea-php74, ea-php80, ea-php81, ea-php82), here with
+# Remi's PHP-FPM builds for EL9 side by side (Remi's safe repository: the
+# same 7.4.33, 8.0.30, 8.1.34 and 8.2.36 LiteSpeed builds lsphp from). Each
+# virtual host hands .php to its own version's PHP-FPM socket. The sites
+# print the same page on any version, and phpinfo.php says which runs.
+EXTRA_ACCOUNTS=""
+if [ "$MODE" = php ]; then
+  echo
+  echo "## 2b. Four more sites on the stand-in run PHP 7.4, 8.0, 8.1 and 8.2 (Remi's PHP-FPM)"
+  in_ctr "dnf -y -q install epel-release >/dev/null 2>&1; dnf -y -q install https://rpms.remirepo.net/enterprise/remi-release-9.rpm >/dev/null 2>&1; \
+    dnf -y -q install php74-php-fpm php80-php-fpm php81-php-fpm php82-php-fpm >/dev/null 2>&1"
+  echo "  $(in_ctr "rpm -q php74-php-fpm php80-php-fpm php81-php-fpm php82-php-fpm" 2>/dev/null | paste -sd ' ')"
+  : > "$WORK/standin-php.conf"
+  {
+    echo "set -e"
+    for v in 74 80 81 82; do
+      u="old$v$RUNID" d="old$v$RUNID.proof.test"
+      sock="$(in_ctr "sed -n 's/^listen = //p' /etc/opt/remi/php$v/php-fpm.d/www.conf" 2>/dev/null)"
+      echo "useradd -m -d /home/$u $u; chmod 0711 /home/$u; install -d -o $u -g apache -m 0750 /home/$u/public_html"
+      echo "echo '<?php echo \"Hello from $d\";' > /home/$u/public_html/index.php"
+      echo "echo '<?php phpinfo();' > /home/$u/public_html/phpinfo.php"
+      echo "chown $u:apache /home/$u/public_html/index.php /home/$u/public_html/phpinfo.php"
+      echo "mkdir -p $(dirname "${sock:-/run/none/x}"); /opt/remi/php$v/root/usr/sbin/php-fpm -D"
+      printf '<VirtualHost *:80>\n  ServerName %s\n  ServerAlias www.%s\n  DocumentRoot /home/%s/public_html\n  <Directory /home/%s/public_html>\n    AllowOverride All\n    Require all granted\n  </Directory>\n  <FilesMatch "\\.php$">\n    SetHandler "proxy:unix:%s|fcgi://php%s"\n  </FilesMatch>\n</VirtualHost>\n' \
+        "$d" "$d" "$u" "$u" "$sock" "$v" >> "$WORK/standin-php.conf"
+      EXTRA_ACCOUNTS="$EXTRA_ACCOUNTS$u $d $v"$'\n'
+    done
+    echo "cp /root/standin-php.conf /etc/httpd/conf.d/standin-php.conf; httpd -t; httpd -k graceful"
+  } > "$WORK/standin-php.sh"
+  podman cp "$WORK/standin-php.sh" "$CTR:/root/standin-php.sh"
+  podman cp "$WORK/standin-php.conf" "$CTR:/root/standin-php.conf"
+  check "the stand-in makes the four sites, each handing .php to its own version's PHP-FPM" in_ctr "bash /root/standin-php.sh"
+  in_ctr "rm -f /root/standin-php.sh /root/standin-php.conf"
+fi
+
 # The cPanel API stand-ins: the documented JSON shapes for these accounts.
 cat > "$WORK/whmapi1" <<'STUB'
 #!/bin/bash
 # STAND-IN for cPanel's whmapi1 in the migration proof: not cPanel. It
 # prints the JSON shapes cPanel's public API documentation gives, for the
-# accounts in /etc/standin-accounts (user domain per line).
+# accounts in /etc/standin-accounts (user domain per line, and the PHP
+# version as ea-php names it when the site runs its own).
 fn="$2"; arg="${3#domain=}"
 php=$(php -r 'echo PHP_MAJOR_VERSION.PHP_MINOR_VERSION;')
 case "$fn" in
 listaccts)
   sep=""; printf '{"data":{"acct":['
-  while read -r u d; do
+  while read -r u d _; do
     used=$(du -sm "/home/$u" | cut -f1)
     printf '%s{"user":"%s","domain":"%s","diskused":"%sM","disklimit":"unlimited","suspended":0,"partition":"home","plan":"default"}' "$sep" "$u" "$d" "$used"; sep=,
   done < /etc/standin-accounts
   printf ']},"metadata":{"command":"listaccts","reason":"OK","result":1,"version":1}}\n' ;;
 domainuserdata)
-  while read -r u d; do
+  while read -r u d _; do
     [ "$d" = "$arg" ] && printf '{"data":{"userdata":{"documentroot":"/home/%s/public_html","servername":"%s","serveralias":"www.%s","user":"%s","homedir":"/home/%s","ip":"10.0.0.1","port":80}},"metadata":{"command":"domainuserdata","result":1,"reason":"Obtained userdata.","version":1}}\n' "$u" "$d" "$d" "$u" "$u" && exit 0
   done < /etc/standin-accounts
   exit 1 ;;
 php_get_vhost_versions)
   sep=""; printf '{"data":{"versions":['
-  while read -r u d; do
-    printf '%s{"account":"%s","vhost":"%s","version":"ea-php%s","documentroot":"/home/%s/public_html","homedir":"/home/%s","main_domain":1,"php_fpm":1}' "$sep" "$u" "$d" "$php" "$u" "$u"; sep=,
+  while read -r u d v; do
+    printf '%s{"account":"%s","vhost":"%s","version":"ea-php%s","documentroot":"/home/%s/public_html","homedir":"/home/%s","main_domain":1,"php_fpm":1}' "$sep" "$u" "$d" "${v:-$php}" "$u" "$u"; sep=,
   done < /etc/standin-accounts
   printf ']},"metadata":{"command":"php_get_vhost_versions","reason":"OK","result":1,"version":1}}\n' ;;
 fetch_vhost_ssl_components)
@@ -468,14 +507,17 @@ case "$fn" in
 esac
 STUB
 printf '%s %s\n' "$SHOP" "$SHOP_DOMAIN" "$STAFF" "$STAFF_DOMAIN" "$TRIG" "$TRIG_DOMAIN" "$RACE" "$RACE_DOMAIN" "$HARD" "$HARD_DOMAIN" "$ODD" "$ODD_DOMAIN" > "$WORK/accounts"
+printf '%s' "$EXTRA_ACCOUNTS" >> "$WORK/accounts"
+COUNT="$(wc -l < "$WORK/accounts")"
+COUNT_WORD="$(case "$COUNT" in 6) echo six ;; 10) echo ten ;; *) echo "$COUNT" ;; esac)"
 in_ctr "install -d -m 0755 /usr/local/cpanel/bin"
 podman cp "$WORK/whmapi1" "$CTR:/usr/local/cpanel/bin/whmapi1"
 podman cp "$WORK/uapi" "$CTR:/usr/local/cpanel/bin/uapi"
 podman cp "$WORK/accounts" "$CTR:/etc/standin-accounts"
 in_ctr "chmod 0755 /usr/local/cpanel/bin/whmapi1 /usr/local/cpanel/bin/uapi"
-check "the stand-in whmapi1 prints listaccts JSON for the six accounts" bash -c "podman exec $CTR /usr/local/cpanel/bin/whmapi1 --output=json listaccts | python3 -c 'import json,sys; assert len(json.load(sys.stdin)[\"data\"][\"acct\"]) == 6'"
+check "the stand-in whmapi1 prints listaccts JSON for the $COUNT_WORD accounts" bash -c "podman exec $CTR /usr/local/cpanel/bin/whmapi1 --output=json listaccts | python3 -c 'import json,sys; assert len(json.load(sys.stdin)[\"data\"][\"acct\"]) == $COUNT'"
 # The old site is reached by its domain, as DNS would reach it.
-for d in "$SHOP_DOMAIN" "$STAFF_DOMAIN" "$TRIG_DOMAIN" "$RACE_DOMAIN" "$HARD_DOMAIN" "$ODD_DOMAIN"; do echo "$CIP $d www.$d # sifruno-migrate-proof-$RUNID" >> /etc/hosts; done
+for d in "$SHOP_DOMAIN" "$STAFF_DOMAIN" "$TRIG_DOMAIN" "$RACE_DOMAIN" "$HARD_DOMAIN" "$ODD_DOMAIN" $(awk '{print $2}' <<< "$EXTRA_ACCOUNTS"); do echo "$CIP $d www.$d # sifruno-migrate-proof-$RUNID" >> /etc/hosts; done
 check "the old WordPress site answers with its title" bash -c "curl -s http://$SHOP_DOMAIN/ | grep -q '$TITLE'"
 status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 check "the old staff site closes /private/ with 401" test "$(status "http://$STAFF_DOMAIN/private/")" = 401
@@ -1062,7 +1104,7 @@ install_key shop
 check "the admin's command adds one restricted key line to root's authorized_keys" in_ctr "grep -c ' sifruno-migration-$SRC\$' /root/.ssh/authorized_keys | grep -qx 1 && grep -q '^restrict ssh-ed25519 ' /root/.ssh/authorized_keys"
 call GET "/api/v1/websites/migrations/sources/$SRC/accounts"
 echo "  accounts listed: $(json "$WORK/answer.json" "' '.join(a['user'] for a in d['accounts'])")"
-check "discovery lists the six accounts with whmapi1 listaccts" test "$(json "$WORK/answer.json" "len(d['accounts'])")" = 6
+check "discovery lists the $COUNT_WORD accounts with whmapi1 listaccts" test "$(json "$WORK/answer.json" "len(d['accounts'])")" = "$COUNT"
 
 # ---- Certificates (cert mode) -------------------------------------------------
 # With "cert" as the third argument, after section 3 this runs instead of
@@ -1204,6 +1246,189 @@ cert_proof() {
 
 if [ "$MODE" = cert ]; then
   cert_proof
+  echo
+  if [ "$fails" -eq 0 ]; then echo "RESULT: every check passed"; else echo "RESULT: $fails check(s) failed"; fi
+  exit "$fails"
+fi
+
+# ---- PHP versions (php mode) ---------------------------------------------------
+# With "php" as the third argument, after section 3 this runs instead of the
+# SSH path's own moves (docs/migration-design.md, PHP versions). The
+# installer leaves LSPHP 8.3 only; the old sites run 7.4, 8.0, 8.1 and 8.2.
+# The summary says so before anything is made; old74 moves with php
+# install, old81 with no choice sent (the default installs), old80 with
+# php nearest, and old82 stays on the old server for the screenshots.
+broker_php() { runuser -u sifpanel -- curl -s --unix-socket "$SOCKET" "$@"; }
+php_move() { # php_move USER [install|nearest]: the move and its comparison; JOB and $WORK/job.json
+  local choice=""
+  [ -n "${2:-}" ] && choice=",\"php\":\"$2\""
+  call POST /api/v1/websites/migrations "$(body start "{\"source\":\"$SRC\",\"username\":\"$1\"$choice}")"
+  JOB="$(json "$WORK/answer.json" "d['job']['id']")"
+  [ "$code" = 202 ] || echo "  start answered $code: $(head -c 400 "$WORK/answer.json")"
+  for _ in $(seq 1 450); do
+    call GET "/api/v1/websites/jobs/$JOB"
+    cp "$WORK/answer.json" "$WORK/job.json"
+    state="$(json "$WORK/job.json" "d['job']['state']")"
+    [ "$state" != running ] && break
+    sleep 2
+  done
+  for _ in $(seq 1 150); do
+    [ "$(json "$WORK/job.json" "(d['job']['migration'].get('verify') or {}).get('running')")" = False ] && break
+    sleep 2; call GET "/api/v1/websites/jobs/$JOB"; cp "$WORK/answer.json" "$WORK/job.json"
+  done
+  echo "  job $JOB: $state"
+  python3 -c "import json,sys; [print('    %-8s %-8s %s' % (s['name'], s['state'], s['message'][:400].rstrip())) for s in json.load(open(sys.argv[1]))['job']['steps']]" "$WORK/job.json"
+}
+php_step() { json "$WORK/job.json" "[s for s in d['job']['steps'] if s['name']=='php'][0]['$1']"; }
+# phpinfo_version URL [HOST]: the version phpinfo() prints there.
+phpinfo_version() {
+  local host=()
+  [ -n "${2:-}" ] && host=(-H "Host: $2")
+  curl -s "${host[@]}" "$1" | grep -o 'PHP Version [0-9][0-9.]*' | head -1 | awk '{print $3}'
+}
+plan_of() { # plan_of USER: the summary's PHP plan for the account, from $WORK/accounts.json
+  json "$WORK/accounts.json" "[(a.get('php_source'), a['php'], a['php_exact'], a['php_installed'], a['php_nearest']) for a in d['accounts'] if a['user']=='$1'][0]"
+}
+journal() { # journal VERSION: the broker's PHP journal rows for VERSION, as (status, reason)
+  broker_php http://broker/v1/php > "$WORK/php-status.json"
+  json "$WORK/php-status.json" "[(r['status'], r['reason']) for r in d['recent'] if r['version']=='$1']"
+}
+lsphp_set() { # lsphp_set XY: the fixed package set the broker installs for that version
+  local set="lsphp$1" e
+  for e in common mysqlnd gd mbstring xml opcache intl zip process bcmath pdo; do set="$set lsphp$1-$e"; done
+  [ "$1" = 74 ] && set="$set lsphp74-json"
+  echo "$set"
+}
+# kept_version USER XY: a move that installed the site's own version; the
+# copy answers and phpinfo() says the old site's version.
+kept_version() {
+  local u="$1" xy="$2" d="$1.proof.test" v="${2:0:1}.${2:1}" old_v new_v tx
+  old_v="$(phpinfo_version "http://$d/phpinfo.php")"
+  echo "  the old site's phpinfo(): PHP $old_v"
+  check "the move succeeded" test "$state" = succeeded
+  echo "  php step: $(php_step state): $(php_step message)"
+  check "the php step installed PHP $v through the account service, before the account was made" bash -c "[ '$(php_step state)' = done ] && [ \"\$1\" = \"Installed PHP $v on this server through the account service (LiteSpeed's lsphp$xy packages), so the site keeps its version.\" ] && [ \"$(json "$WORK/job.json" "[s['name'] for s in d['job']['steps']][:3]")\" = \"['source', 'php', 'account']\" ]" _ "$(php_step message)"
+  # shellcheck disable=SC2046 # one package name per word
+  check "lsphp$xy and its fixed package set are installed" rpm -q $(lsphp_set "$xy")
+  tx="$(dnf history list "lsphp$xy" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ {print $1; exit}')"
+  dnf history info "$tx" 2>/dev/null | grep -E '^(Command Line|User|Return-Code)' | sed 's/^/  dnf history: /'
+  check "dnf ran with the broker's fixed arguments: --assumeyes --quiet install and that set" test "$(dnf history info "$tx" 2>/dev/null | sed -n 's/^Command Line *: //p')" = "--assumeyes --quiet install $(lsphp_set "$xy")"
+  echo "  the broker's journal for $v: $(journal "$v")"
+  check "the broker journaled it: an intent, then success, with the move's reason" test "$(journal "$v")" = "[('intended', 'Move $d, which runs PHP $v'), ('succeeded', 'Move $d, which runs PHP $v')]"
+  account="$(json "$WORK/job.json" "d['job']['result']['account_id']")"
+  vhconf="$LSWS/conf/vhosts/sifruno-u${account:0:31}/vhconf.conf"
+  check "the copy's vhost runs lsphp$xy" grep -q "lsphp$xy/bin/lsphp" "$vhconf"
+  new_v="$(phpinfo_version http://127.0.0.1/phpinfo.php "$d")"
+  echo "  the copy's phpinfo(): PHP $new_v"
+  check "the copy answers 200 for / and /phpinfo.php" test "$(status -H "Host: $d" http://127.0.0.1/)" = 200 -a "$(status -H "Host: $d" http://127.0.0.1/phpinfo.php)" = 200
+  check "phpinfo() on the copy says PHP $old_v, the old site's version" test -n "$old_v" -a "$new_v" = "$old_v" -a "${old_v%.*}" = "$v"
+  echo "  verify: $(jm "['verify']['verdict']")"
+  check "the comparison allows cutover (gate open)" test "$(jm "['gate']")" = open
+}
+
+php_proof() {
+  local u v
+  echo
+  echo "## 4. Before: this server has LSPHP 8.3 only, as the installer leaves it"
+  # A server an earlier run used starts again as a fresh install leaves it.
+  for v in 74 80 81 82 84; do
+    if rpm -q "lsphp$v" >/dev/null 2>&1; then echo "  removing lsphp$v, left by an earlier run"; dnf -y -q remove "lsphp$v" "lsphp$v-*" >/dev/null 2>&1; fi
+  done
+  broker_php http://broker/v1/php > "$WORK/php-status.json"
+  echo "  GET /v1/php: installed $(json "$WORK/php-status.json" "d['installed']"), the list $(json "$WORK/php-status.json" "d['installable']")"
+  check "the broker says PHP 8.3 is installed, from the list 7.4 to 8.4" test "$(json "$WORK/php-status.json" "(d['installed'], d['installable'])")" = "(['8.3'], ['7.4', '8.0', '8.1', '8.2', '8.3', '8.4'])"
+  for v in 74 80 81 82; do
+    echo "  old$v$RUNID.proof.test: phpinfo() on the old server says PHP $(phpinfo_version "http://old$v$RUNID.proof.test/phpinfo.php")"
+  done
+  check "each old site runs its own version (phpinfo: 7.4, 8.0, 8.1, 8.2)" test "$(for v in 74 80 81 82; do phpinfo_version "http://old$v$RUNID.proof.test/phpinfo.php" | cut -d. -f1,2; done | paste -sd ' ')" = "7.4 8.0 8.1 8.2"
+
+  echo
+  echo "## 5. The summary, before anything is made"
+  call GET "/api/v1/websites/migrations/sources/$SRC/accounts"
+  cp "$WORK/answer.json" "$WORK/accounts.json"
+  for v in 74 80 81 82; do echo "  old$v$RUNID: (php_source, php, exact, installed, nearest) = $(plan_of "old$v$RUNID")"; done
+  echo "  $SHOP: $(plan_of "$SHOP")"
+  for v in 74 80 81 82; do
+    check "old$v: ea-php$v is PHP ${v:0:1}.${v:1} exactly, not installed here; the summary offers to install it, or run 8.3, the nearest installed" \
+      test "$(plan_of "old$v$RUNID")" = "('ea-php$v', '${v:0:1}.${v:1}', True, False, '8.3')"
+  done
+  check "the stand-in's other sites (ea-php83) run an installed version" test "$(plan_of "$SHOP")" = "('ea-php83', '8.3', True, True, '8.3')"
+  check "listing installed nothing" bash -c "! rpm -q lsphp74 lsphp80 lsphp81 lsphp82"
+
+  echo
+  echo "## 6. old74$RUNID.proof.test: install PHP 7.4 first (php install), so the site keeps it"
+  php_move "old74$RUNID" install
+  kept_version "old74$RUNID" 74
+  OLD74_ACCOUNT="$account"
+
+  echo
+  echo "## 7. old81$RUNID.proof.test: no choice sent, and the default installs PHP 8.1"
+  php_move "old81$RUNID"
+  kept_version "old81$RUNID" 81
+
+  echo
+  echo "## 8. old80$RUNID.proof.test: run the nearest installed version (php nearest), with a warning"
+  u="old80$RUNID"
+  call GET "/api/v1/websites/migrations/sources/$SRC/accounts"
+  cp "$WORK/answer.json" "$WORK/accounts.json"
+  echo "  $u: $(plan_of "$u")"
+  check "the summary now names PHP 8.1 as the nearest installed version: the oldest installed one newer than 8.0" test "$(plan_of "$u")" = "('ea-php80', '8.0', True, False, '8.1')"
+  php_move "$u" nearest
+  check "the move succeeded" test "$state" = succeeded
+  echo "  php step: $(php_step state): $(php_step message)"
+  check "the php step installed nothing and says the copy runs PHP 8.1, as chosen" bash -c "[ '$(php_step state)' = skipped ] && [ \"\$1\" = 'Not installed: as chosen before the move, the copy runs PHP 8.1, the nearest installed version.' ]" _ "$(php_step message)"
+  check "lsphp80 is still not installed" bash -c "! rpm -q lsphp80"
+  echo "  notes:"
+  json "$WORK/job.json" "'\n'.join('    ' + n for n in d['job']['migration']['notes'])"
+  check "a note warns that the site may not work the same, and says how to keep PHP 8.0" test "$(json "$WORK/job.json" "sum(n.startswith('The old site runs PHP 8.0, which is not installed here. As chosen before the move, the copy runs PHP 8.1, the nearest installed version, so the site may not work the same:') and 'install PHP 8.0' in n for n in d['job']['migration']['notes'])")" = 1
+  account="$(json "$WORK/job.json" "d['job']['result']['account_id']")"
+  check "the copy's vhost runs lsphp81" grep -q "lsphp81/bin/lsphp" "$LSWS/conf/vhosts/sifruno-u${account:0:31}/vhconf.conf"
+  echo "  phpinfo(): the old site PHP $(phpinfo_version "http://$u.proof.test/phpinfo.php"), the copy PHP $(phpinfo_version http://127.0.0.1/phpinfo.php "$u.proof.test")"
+  check "the copy answers 200, on PHP 8.1 as warned" test "$(status -H "Host: $u.proof.test" http://127.0.0.1/)" = 200 -a "$(phpinfo_version http://127.0.0.1/phpinfo.php "$u.proof.test" | cut -d. -f1,2)" = 8.1
+  echo "  verify: $(jm "['verify']['verdict']")"
+  check "the note keeps cutover locked (gate closed) until someone accepts it" test "$(jm "['gate']")" = closed
+  call POST "/api/v1/websites/migrations/$JOB/accept" "$(body accept '{"reason":"Proof run: the site runs PHP 8.1 instead of 8.0, as chosen"}')"
+  cp "$WORK/answer.json" "$WORK/job.json"
+  check "accepting the note opens it (gate accepted)" test "$(jm "['gate']")" = accepted
+
+  echo
+  echo "## 9. A website's Settings: the installed versions, and an install from the same list"
+  call GET "/api/v1/websites/sites/$OLD74_ACCOUNT"
+  echo "  php_versions $(json "$WORK/answer.json" "d['php_versions']"), php_installable $(json "$WORK/answer.json" "d['php_installable']")"
+  check "the site's page lists 7.4, 8.1 and 8.3 as installed, and 8.0, 8.2 and 8.4 as installable" test "$(json "$WORK/answer.json" "(d['php_versions'], d['php_installable'])")" = "(['7.4', '8.1', '8.3'], ['8.0', '8.2', '8.4'])"
+  revision="$(json "$WORK/answer.json" "d['revision']")"
+  call POST "/api/v1/websites/sites/$OLD74_ACCOUNT/php" "$(body change "{\"php_version\":\"8.0\",\"expected_revision\":$revision}")"
+  echo "  change to 8.0: $code $(json "$WORK/answer.json" "d['detail']")"
+  check "the site cannot change to PHP 8.0, which is not installed: 409, and it keeps 7.4" bash -c "[ '$code' = 409 ] && grep -q 'PHP 8.0 is not installed on this server, so the site kept PHP 7.4' $WORK/answer.json && grep -q lsphp74/bin/lsphp $LSWS/conf/vhosts/sifruno-u${OLD74_ACCOUNT:0:31}/vhconf.conf"
+  call POST /api/v1/websites/php-versions "$(body install '{"version":"8.4"}')"
+  echo "  install 8.4: $code $(head -c 300 "$WORK/answer.json")"
+  check "an admin installs PHP 8.4 on the Settings route (200), which says what is installed now" test "$code" = 200 -a "$(json "$WORK/answer.json" "(d['version'], d['installed'], d['installable'])")" = "('8.4', ['7.4', '8.1', '8.3', '8.4'], ['8.0', '8.2'])"
+  check "the broker journaled it with the Settings page's reason" test "$(journal 8.4)" = "[('intended', \"PHP version installed on a website's Settings page\"), ('succeeded', \"PHP version installed on a website's Settings page\")]"
+  # shellcheck disable=SC2046 # one package name per word
+  check "lsphp84 and its fixed package set are installed" rpm -q $(lsphp_set 84)
+
+  echo
+  echo "## 10. A version off the list is refused, and nothing is installed or journaled"
+  rows="$(journal 8.5)$(journal 5.6)"
+  call POST /api/v1/websites/php-versions "$(body install '{"version":"8.5"}')"
+  echo "  8.5: $code $(json "$WORK/answer.json" "d['detail']")"
+  check "the panel refuses PHP 8.5, which LiteSpeed's repository has but the list does not (422)" test "$code" = 422
+  call POST /api/v1/websites/php-versions "$(body install '{"version":"5.6"}')"
+  check "and PHP 5.6 (422)" test "$code" = 422
+  call POST /api/v1/websites/php-versions "$(body install '{"version":"7.4"}')"
+  echo "  7.4 again: $code $(json "$WORK/answer.json" "d['detail']")"
+  check "PHP 7.4, installed already, is not installed again (409)" test "$code" = 409
+  printf '%s' '{"input":{"version":"8.5","reason":"proof: off the list"},"actor":"proof"}' > "$WORK/broker-85.json"
+  broker_code="$(runuser -u sifpanel -- curl -s -o /dev/null -w '%{http_code}' --unix-socket "$SOCKET" -X POST -H 'Content-Type: application/json' --data-binary @- http://broker/v1/php/install < "$WORK/broker-85.json")"
+  echo "  the broker itself, asked for 8.5: HTTP $broker_code"
+  check "the broker itself refuses 8.5 before anything runs" test "${broker_code:0:1}" = 4
+  check "no lsphp85 or lsphp56 is installed, and the journal holds no row for either" bash -c "! rpm -q lsphp85 && ! rpm -q lsphp56 && [ '$(journal 8.5)$(journal 5.6)' = '$rows' ] && [ '$rows' = '[][]' ]"
+  call POST /api/v1/websites/migrations "$(body start "{\"source\":\"$SRC\",\"username\":\"old82$RUNID\",\"php\":\"newest\"}")"
+  check "a move started with php other than install or nearest is refused (422) and makes nothing" test "$code" = 422 -a ! -e "/home/old82$RUNID"
+}
+
+if [ "$MODE" = php ]; then
+  php_proof
   echo
   if [ "$fails" -eq 0 ]; then echo "RESULT: every check passed"; else echo "RESULT: $fails check(s) failed"; fi
   exit "$fails"

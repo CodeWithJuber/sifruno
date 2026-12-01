@@ -106,6 +106,15 @@
 
 ### Added
 
+- Download as a cPanel backup: a website's Backups tab makes the whole
+  website into one `cpmove-USER.tar.gz` (its files, databases with their
+  users and rights, cron jobs, domain and other domains, PHP version, and
+  the certificate with its key only when ticked), shows how far it got,
+  and offers it once over the panel's HTTPS; the server removes it after
+  that download or after 24 hours. The page says what the file does not
+  hold: mail, the DNS zone, and this server's keys, backups and logs. The
+  website's own customer can make and download it too; an API token
+  cannot. Sifruno's own "Move a website here" takes the file back.
 - PHP 7.4, 8.0, 8.1, 8.2 and 8.4 besides the installer's 8.3. A moved
   website keeps its own version: before anything is made, the move's
   summary says which version the old site runs and whether this server
@@ -267,6 +276,10 @@
 
 ### Fixed
 
+- A WordPress site with LiteSpeed Cache now moves: its
+  `wp-content/plugins/litespeed-cache/data/.htaccess` no longer stops the
+  move at line 5 (`RewriteEngine on`). Rewrite lines that can only refuse
+  a request are kept beside a rule that closes the folder to everyone.
 - The hosts file line for previewing a moved website no longer says
   www.www. for a site whose domain starts with www..
 - phpMyAdmin no longer answers "Token mismatch": the panel's proxy now passes

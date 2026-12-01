@@ -1,0 +1,365 @@
+# The way back: a website leaves Sifruno as a cPanel backup file, and comes back in
+# 2026-12-01 10:04Z to 10:39Z (UTC), branch export-return at 7881003, on two throwaway Linodes.
+# SOURCE_IP is the server the websites leave, SERVER_IP the one they come back into; sslip.io
+# names hold the address, so they read blog.SOURCE_IP.sslip.io here. No password, code, token,
+# hash or key is in this file: the run's helpers read them from 0600 files or stdin.
+#
+# What runs where: the export (broker POST /v1/accounts/{id}/export through cpmove.Write) and its
+# download over the panel's HTTPS on the source; the file's move back through "Move a website
+# here" from a cPanel backup file (POST /api/v1/websites/migrations/archive) on the destination.
+# The comparison (bin/snap.sh of this run) reads each server as root. A restore into a real cPanel
+# server was not run: cPanel's licence does not allow one here.
+
+## 1. The two servers and what they run
+Two throwaway Linodes made with scripts/ci/nightly-fresh-install.sh (SIFRUNO_NIGHTLY_KEEP=1)
+on 2026-12-01 08:48Z: source sifruno-owner-test-exp2src (Linode 112342475, firewall
+233523095) and destination sifruno-owner-test-exp2dst (Linode 112342479, firewall 233523097).
+  src: AlmaLinux 9.8 (Olive Jaguar), LiteSpeed/1.9.5 Open (BUILD built: Sun Nov 29 23:56:46 UTC 2026) , 10.11.18-MariaDB
+  dst: AlmaLinux 9.8 (Olive Jaguar), LiteSpeed/1.9.5 Open (BUILD built: Sun Nov 29 23:56:46 UTC 2026) , 10.11.18-MariaDB
+The release built here from 7881003 (scripts/install/build-release.sh, -trimpath) against
+what each server has installed, program by program and the UI's 129 files:
+  built: e9ff263ff80bb6e629972c1cc95fe1bbe9c0a573a9ad1ba646e85fa122d5640c  hostbroker
+  built: d228a39b5e66bb14d859332d5a659e65977857b63af6c061e0fce212a67d06aa  hostsetup
+  built: 91966c42e052a4e17bc135f4daf8ce905e05a259b269c5f48567359dd5b310e4  panelctl
+  built: 41be8d58c2531279be6665fb0d1c17510a261142579321b1868afdb71060ae55  sifruno
+  built: 2b77d37428b078b588bdd317196cc7c8667ed369f3a1d1c474a5ab86f18d99f5  sifruno-files
+PASS src runs the programs built from 7881003 (same sha256 for all five)
+PASS src serves the UI built from 7881003 (same files)
+PASS dst runs the programs built from 7881003 (same sha256 for all five)
+PASS dst serves the UI built from 7881003 (same files)
+
+## 2. Why the destination's first move of the blog failed
+The destination's job records (state/wizard/jobs.json), oldest first:
+  2026-12-01T09:12:46Z blog failed: source tier compat; causes access_control; wp-content/plugins/litespeed-cache/data/.htaccess line 5 (RewriteEngine on): RewriteEngine is not one of the converted directives
+  2026-12-01T09:20:22Z blog succeeded: -
+  2026-12-01T09:21:35Z shop failed: files step tier
+  first blog move, why: The site's .htaccess files have access rules this server cannot convert yet: wp-content/plugins/litespeed-cache/data/.htaccess line 5 (RewriteEngine on). This server's web server, OpenLiteSpeed, ignores access rules in .htaccess, so the folder such a rule protects would open to everyone. Nothing was created here.
+PASS the first blog move (09:12:46Z) stopped at its first step on litespeed-cache/data/.htaccess line 5
+The file, as the source's WordPress site has it (LiteSpeed Cache Version: 7.9.3):
+  | Order Deny,Allow$
+  | Deny from All$
+  | $
+  | <IfModule LiteSpeed>$
+  | RewriteEngine on$
+  | RewriteRule .* - [F,L]$
+  | </IfModule>$
+Reproduced here: 7881003's test TestForbiddingRewriteInAClosedFolder, which holds this file
+byte for byte, run against the converter before the fix (59182b1) and at 7881003:
+  before: --- FAIL: TestForbiddingRewriteInAClosedFolder (0.00s)
+  before:     convert_test.go:261: litespeed cache data: {Native:false Rules:[] Refused:[{File:a/.htaccess Line:5 Directive:RewriteEngine on Cause:access_control Reason:RewriteEngine is not one of the converted directives}] Warnings:[] PHP:[] Redirects:[] ErrorPages:[]
+  before:     convert_test.go:261: require denied: {Native:false Rules:[] Refused:[{File:a/.htaccess Line:2 Directive:RewriteEngine On Cause:access_control Reason:RewriteEngine is not one of the converted directives}] Warnings:[] PHP:[] Redirects:[] ErrorPages:[] PHPSet
+  before:     convert_test.go:279: a WordPress site with LiteSpeed Cache: {Native:false Rules:[] Refused:[{File:wp-content/plugins/litespeed-cache/data/.htaccess Line:5 Directive:RewriteEngine on Cause:access_control Reason:RewriteEngine is not one of the converted dire
+  after:  ok  	sifruno/internal/htaccess	0.026s
+PASS before the fix the converter refuses the file with the job's own words
+PASS at 7881003 the test passes
+PASS after the release from 7881003 went in (09:20:07Z) the second blog move read the same folder as closed to everyone (403)
+The second blog move then finished with the comparison locking cutover (see section 8);
+the shop's move (09:21:35Z) stopped at its files step, which section 7 runs again.
+
+## 3. The destination starts empty again
+The blog the second move put there is deleted through the panel's API (loopback, the
+server's access key), so both sites come back into a server that has none of them.
+  delete: (200, ['the hosting account blog with its files and its site on the web server', 'the database user blog_wp', 'the database blog_wp'], [])
+PASS the panel deleted the moved blog (200)
+PASS the destination lists no website
+PASS the destination has no account home, no site database or database user, no crontab
+
+## 4. The two websites on the source
+  blog.SOURCE_IP.sslip.io wordpress PHP 8.3, https on until 2027-03-01T08:03:05Z
+  shop.SOURCE_IP.sslip.io php       PHP 8.2, https on until 2027-03-01T08:01:52Z
+blog: a WordPress site the New website wizard made (PHP 8.3, the www. alias, Let's Encrypt
+certificate, the wizard's wp-cron job), with 300 MB of uploads so the export takes a while.
+shop: a PHP 8.2 site with its own code, a database table of 504 rows (UTF-8, a BLOB, NULLs,
+a two-line note), a 2 MiB binary file, a name with a space, a 0640 file, a weekly cron job.
+The earlier run gave the shop a link to a folder (public_html/images -> assets/img). A move
+into Sifruno refuses a folder reached through a link from any source (section 7 shows it
+with the file exported then), so for this run the link points at a file instead:
+$ vm src set -e; cd /home/shop/public_html; rm images; runuser -u shop -- ln -s "assets/read me.txt" latest.txt; ls -l latest.txt | cut -d" " -f1,3,9-
+  lrwxrwxrwx. shop 10:10 latest.txt -> assets/read me.txt
+Snapshot A of each site on the source (bin/snap.sh: entries with mode, owner and sha256,
+rows and CHECKSUM TABLE EXTENDED, users, grants, config, cron, PHP, certificate, https):
+  blog: 4610 entries, 14 tables, 1 database users, cron 2 line(s), lsphp83/bin/lsphp, https 200 ssl_verify_result=0
+  shop: 12 entries, 1 tables, 1 database users, cron 2 line(s), lsphp82/bin/lsphp, https 200 ssl_verify_result=0
+  | MAILTO=""
+  | */15 * * * * cd ~/public_html && /usr/local/lsws/lsphp83/bin/php wp-cron.php >/dev/null 2>&1
+  | MAILTO=""
+  | 17 3 * * 1 /usr/local/lsws/lsphp82/bin/php ~/public_html/report.php >> ~/report.log 2>&1
+  | lsphp83/bin/lsphp
+  | lsphp82/bin/lsphp
+PASS the shop's index.php reads its 504 orders through its own database user (PHP 8.2)
+
+## 5. Over the panel's HTTPS: an admin signs in, and a file waiting since the earlier run goes once
+The admin login of the earlier run was lost with its scratch folder, so the source panel's
+admins.json was set aside (root, /root/admins.json.bak-20261201-1004) and the first-run setup
+made admin again on loopback with a new password and authenticator. Every call below goes to
+https://SOURCE_IP:8443 with the panel's self-signed key pinned (curl --pinnedpubkey).
+  login 200
+PASS the admin signs in over HTTPS with password and authenticator code
+  blog export: 200 {'state': 'ready', 'name': 'cpmove-blog.tar.gz', 'bytes': 351066761, 'certificate': True, 'started_at': '2026-12-01T09:11:12.415862381Z', 'expires_at': '2026-12-02T09:11:15.210780144Z'}
+PASS the earlier run's blog file is still ready, with its expiry 24 hours after it was made
+  download: 200, 351066761 bytes; headers: Cache-Control: no-store;Content-Disposition: attachment; filename=cpmove-blog.tar.gz;Content-Length: 351066761;Content-Type: application/gzip
+PASS it downloads whole over HTTPS as an attachment named cpmove-blog.tar.gz, no-store
+PASS the file is a whole gzip archive
+PASS after one complete download the panel says there is no file (state none)
+PASS and the broker's export folder no longer holds it
+  a second download: 404 There is no finished file to download. It is removed after one complete download, or 24 hours after it was made. Make it again.
+PASS a second download answers 404 with what to do
+
+## 6. Download as a cPanel backup: blog in the browser, shop through the API, both over HTTPS
+In Chrome (agent-browser, the panel's self-signed certificate accepted for the session), signed
+in as admin at https://SOURCE_IP:8443, on the blog's Backups tab (screenshots in
+docs/proofs/export-return/, the address replaced in the page before each one):
+  export-button-1440.png, export-button-390.png    the section before anything is made
+  (ticked: include the HTTPS certificate and its private key; pressed: Download as a cPanel backup)
+  export-ready-390.png, export-ready-1440.png      the file is ready (335 MB, blog_wp, certificate and key)
+  (pressed: Download cpmove-blog.tar.gz; the browser saved it)
+  export-downloaded-1440.png, export-downloaded-390.png   has been downloaded, the server's copy removed
+  export-progress-390.png, export-progress-1440.png  "Making the file" on two more exports, made
+  only for these two pictures (each took under 4 s, so the page's 3 s check found it ready next)
+  the browser's file: 351066789 bytes, sha256 2c9d6013a6c132c6...
+PASS the file the browser saved is a whole gzip archive
+PASS the third export's file (made for the 1440 picture) downloads once over HTTPS too (200)
+The broker's progress, read through the panel's API every 0.2 s while it makes the blog once more:
+  start: 202 ('running', 'starting')
+  running files 1985708
+  ready - 351067220
+  (8 reads)
+FAIL the progress went through databases, then files with its bytes growing, then ready
+PASS the bytes written grew while it ran
+The shop, through the same API: started with its key, then downloaded with curl over HTTPS:
+PASS the start answers 202 Accepted
+  shop export: {'state': 'ready', 'name': 'cpmove-shop.tar.gz', 'bytes': 2110835, 'databases': ['shop_wp'], 'certificate': True}
+PASS cpmove-shop.tar.gz downloads whole over HTTPS (2110835 bytes) and is a whole gzip archive
+PASS nothing is left on the source: no file in the broker's export folder, no temporary database user
+Snapshot B of each site on the source, after the exports:
+  blog: 4610 entries, 14 tables, 1 database users, cron 2 line(s), lsphp83/bin/lsphp, https 200 ssl_verify_result=0
+  shop: 12 entries, 1 tables, 1 database users, cron 2 line(s), lsphp82/bin/lsphp, https 200 ssl_verify_result=0
+FAIL blog: snapshot B is snapshot A (the exports changed nothing in the site)
+PASS shop: snapshot B is snapshot A (the exports changed nothing in the site)
+Notes on the two FAIL lines above (both are this run's own expectations, not the export):
+  - The databases step of the blog (one 0.9 MB database) ended between two reads 0.2 s apart,
+    so only the files step was seen; the bytes it reported grew from 2 MB to 351 MB.
+  - Between snapshot A (10:10Z) and snapshot B (10:16Z) the blog's own cron job, the wizard's
+    wp-cron.php every 15 minutes, ran at 10:15:01Z (/var/log/cron) and WordPress changed wp_options
+    (322 rows to 323; the newest row is _site_transient_update_plugins). The browser's file was made at 10:13Z, before
+    it, so the destination is compared with snapshot A below; files, the other 13 tables, the
+    users, grants, config, cron, PHP and certificate are the same in A and B.
+
+## 7. The two files against the layout cPanel documents and the stand-in's mkcpmove.sh makes
+References: the pkgacct stand-in mkcpmove.sh in scripts/devvm/proofs/migrate-cpanel.guest.sh
+(not cPanel), and cPanel's public page "Backup Tarball Contents"
+(https://docs.cpanel.net/knowledge-base/backup/backup-tarball-contents/, read 2026-12-01; the
+page says it was last modified 2026-07-24, that the contents can change at any time, and that
+cPanel does not recommend the file as an integration end point).
+
+### 7.1 cpmove-blog.tar.gz (351066789 bytes, 4636 entries)
+  top level: apache_tls cp cron homedir homedir_paths mysql mysql.sql userdata version
+PASS blog: every entry is under cpmove-blog/, none absolute or climbing out
+PASS blog: version is pkgacct version 10, archive version 4, as mkcpmove.sh writes it
+PASS blog: homedir_paths holds the account's home (/home/blog), as the page describes
+PASS blog: cp/blog names the domain (DNS=) and the user (USER=), as mkcpmove.sh's does
+PASS blog: userdata/main names the main domain; userdata/DOMAIN its document root, home, user and PHP (ea-php8x)
+  userdata/DOMAIN: homedir: /home/blog;phpversion: ea-php83;serveralias: www.blog.SOURCE_IP.sslip.io
+  userdata/main parked domains:   - www.blog.SOURCE_IP.sslip.io
+PASS blog: cron/blog is the site's crontab
+PASS blog: mysql/blog_wp.sql is the dump (named USER_database.sql, as the page says) and mysql/blog_wp.create its CREATE DATABASE, as mkcpmove.sh writes
+  mysql.sql: GRANT USAGE ON *.* TO 'blog_wp'@'localhost' IDENTIFIED BY PASSWORD '<hash>';
+  mysql.sql: GRANT ALL PRIVILEGES ON `blog\_wp`.* TO 'blog_wp'@'localhost';
+PASS blog: mysql.sql holds the user's grants with its mysql_native_password hash, as SHOW GRANTS prints them
+  apache_tls/DOMAIN: 5 PEM blocks (PRIVATE KEY/CERTIFICATE/CERTIFICATE/CERTIFICATE/CERTIFICATE)
+PASS blog: apache_tls/DOMAIN holds the key and the certificate the source serves (same SHA-256), as the page's "private keys and SSL certificates for each domain"
+PASS blog: homedir/ is the home with public_html, and no .ssh
+PASS blog: nothing Sifruno does not host is claimed: no dnszones/, mail, va/, vf/, shadow, quota or logs/
+  owner of the entries:    4636 0/0 (mkcpmove.sh's tar keeps the home's own owner)
+
+### 7.2 cpmove-shop.tar.gz (2110835 bytes, 30 entries)
+  top level: apache_tls cp cron homedir homedir_paths mysql mysql.sql userdata version
+PASS shop: every entry is under cpmove-shop/, none absolute or climbing out
+PASS shop: version is pkgacct version 10, archive version 4, as mkcpmove.sh writes it
+PASS shop: homedir_paths holds the account's home (/home/shop), as the page describes
+PASS shop: cp/shop names the domain (DNS=) and the user (USER=), as mkcpmove.sh's does
+PASS shop: userdata/main names the main domain; userdata/DOMAIN its document root, home, user and PHP (ea-php8x)
+  userdata/DOMAIN: homedir: /home/shop;phpversion: ea-php82;serveralias: www.shop.SOURCE_IP.sslip.io
+  userdata/main parked domains:
+PASS shop: cron/shop is the site's crontab
+PASS shop: mysql/shop_wp.sql is the dump (named USER_database.sql, as the page says) and mysql/shop_wp.create its CREATE DATABASE, as mkcpmove.sh writes
+  mysql.sql: GRANT USAGE ON *.* TO 'shop_wp'@'localhost' IDENTIFIED BY PASSWORD '<hash>';
+  mysql.sql: GRANT ALL PRIVILEGES ON `shop\_wp`.* TO 'shop_wp'@'localhost';
+PASS shop: mysql.sql holds the user's grants with its mysql_native_password hash, as SHOW GRANTS prints them
+  apache_tls/DOMAIN: 5 PEM blocks (PRIVATE KEY/CERTIFICATE/CERTIFICATE/CERTIFICATE/CERTIFICATE)
+PASS shop: apache_tls/DOMAIN holds the key and the certificate the source serves (same SHA-256), as the page's "private keys and SSL certificates for each domain"
+PASS shop: homedir/ is the home with public_html, and no .ssh
+PASS shop: nothing Sifruno does not host is claimed: no dnszones/, mail, va/, vf/, shadow, quota or logs/
+  owner of the entries:      30 0/0 (mkcpmove.sh's tar keeps the home's own owner)
+
+Differences from mkcpmove.sh and the page, as read here:
+  - Entries are written as 0/0 with no owner name; mkcpmove.sh's tar (cp -a, then tar as root)
+    keeps the account's uid and gid on homedir/. Sifruno's move gives every entry to the account.
+    The page says nothing about owners. A real cPanel restore was not run (licence).
+  - mysql.sql quotes users as 'user'@'localhost'; mkcpmove.sh's comes from MariaDB's SHOW GRANTS,
+    which writes `user`@`localhost`. Both are the same SQL.
+  - The certificate goes in apache_tls/DOMAIN (key and chain in one file). The page also lists
+    sslcerts/ and sslkeys/, whose contents it says live in homedir/ssl; the file has neither.
+  - No dnszones/: Sifruno hosts no DNS. mkcpmove.sh writes one, and the move does not carry it.
+
+## 8. Back into Sifruno: each file through "Move a website here" from a cPanel backup file
+On the destination, through the panel's API on loopback (the server's access key): the file is
+uploaded to POST /api/v1/websites/migrations/archive and the move started for its account, as
+the upload page does. The two files were copied to the destination with scp (same sha256).
+
+### 8.1 The shop as the earlier run exported it, with a link to a folder
+PASS the earlier run's file holds the link public_html/images -> assets/img
+  job: failed
+    source   done     Found shop.SOURCE_IP.sslip.io: 1 database(s), 1 scheduled job(s), PHP 8.2 (ea-php82), .htaccess rules OpenLiteSpeed acts on.
+    account  undone   Removed after a later step failed.
+    web      undone   Removed after a later step failed.
+    files    failed   The site's .htaccess rules need a web server this server does not run yet. The copied site's .htaccess files have rules OpenLiteSpeed does not act on, so the files were not put into the site. First: the site: a folder reached through a link, which the check does not follow
+    database skipped
+    cron     skipped
+    ssl      skipped
+    verify   skipped
+    key      done     Deleted the uploaded backup file from this server.
+  error: {"next": "Leave the website on the old server for now, then move the website again.", "step": "files", "technical": "step tier", "what": "The website's files could not be copied.", "why": "The site's .htaccess rules need a web server this server does not run yet. The copied site's .htaccess files have rules OpenLiteSpeed does not act on, so the files were not put into the site. First: the site: a folder reached through a link, which the check does not follow"}
+PASS the move stops at its files step, naming a folder reached through a link
+PASS the account and its site were removed again and nothing of the shop is left
+  (Its first step read the file and said the .htaccess rules are ones OpenLiteSpeed acts on: the
+  first step stages only folders and .htaccess files, so it does not see the link; the files
+  step stages everything and refuses. Reported; this run does not change the move.)
+
+### 8.2 blog
+  moved by 10:25:01Z
+  upload: 200; the file holds blog, blog.SOURCE_IP.sslip.io, databases ['blog_wp'], home 426932441 bytes; the job read PHP ea-php83
+  not carried: []
+  job: succeeded tier native gate closed
+    note: The site's other domains (www.blog.SOURCE_IP.sslip.io) were not added; this version moves the main domain. Add them on the website's Domains tab.
+    source   done     Found blog.SOURCE_IP.sslip.io: 1 database(s), 1 scheduled job(s), PHP 8.3 (ea-php83), .htaccess rules OpenLiteSpeed acts on. 3 .htaccess rule(s) are converted into the web server's config: /wp-content/litespeed/debug/ (closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone
+    account  done     Created the hosting account blog, the same name as on the old server.
+    web      done     The site is on this server with PHP 8.3 and 1072 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied the home folder with public_html. It is a WordPress site. The converted .htaccess rules went into the web server's config before the files did: /wp-content/litespeed/debug/ (closed to everyone (403)); /wp-content/plugins/akismet/ (closed to everyone (403); except 15 named files open to everyo
+    database done     Loaded 1 database(s) from the backup file with the same names and users (same passwords): 14 tables, 350 rows.
+    cron     done     Copied 1 scheduled job(s); they run as the site's user on this server's clock.
+    ssl      done     Copied the old server's certificate for blog.SOURCE_IP.sslip.io, issued by YE1, valid until 2027-03-01: the site answers https on this server already. Certificates are not set up on this server, so it is not renewed here.
+    verify   done     CUTOVER LOCKED: 2 failed check(s)
+    key      done     Deleted the uploaded backup file from this server.
+  verify: CUTOVER LOCKED: 2 failed check(s); pages 10 compared, 10 pass, 0 fail; probes 6 pass, 2 fail
+    FAIL (a closed-URL probe on the old site; the line is held back for the owner)
+    FAIL (a closed-URL probe on the old site; the line is held back for the owner)
+PASS blog: the move succeeded, every step done
+  destination: blog: 4610 entries, 14 tables, 1 database users, cron 2 line(s), lsphp83/bin/lsphp, https 200 ssl_verify_result=0
+PASS blog: every file, folder and link of the home is there with the same mode, owner name and sha256 (4610 entries)
+PASS blog: the file's dump holds every table of snapshot A with the same rows and CHECKSUM TABLE EXTENDED (14 tables, 350 rows)
+PASS blog: the move's database step loaded those 350 rows
+PASS blog: the moved database has every table but wp_options exactly as in the file
+  wp_options rows of the moved database that differ from the file, after the copy served the
+  comparison's requests:
+    only in the copy	_site_transient_timeout_wp_theme_files_patterns-4a0c811856dbce324f643faf199f442e
+    only in the file	_site_transient_timeout_wp_theme_files_patterns-4a0c811856dbce324f643faf199f442e
+    only in the copy	_transient_doing_cron
+PASS blog: those are only WordPress's transients and its cron list, which WordPress rewrites as it runs
+PASS blog: the database user has the same plugin and password hash, and the same grants
+PASS blog: wp-config.php is unchanged (same sha256)
+PASS blog: the crontab is the same (*/15 * * * * cd ~/public_html && /usr/local/lsws/lsphp83/bin...)
+PASS blog: the site runs the same PHP (lsphp83/bin/lsphp)
+PASS blog: https on the destination serves the same certificate (SHA-256 fingerprint, Let's Encrypt), verified (200, ssl_verify_result=0)
+PASS blog: http answers 301 to the same https address on both
+PASS blog: a fresh page over https is the same on both servers (71191 bytes)
+
+### 8.3 shop
+  moved by 10:25:38Z
+  upload: 200; the file holds shop, shop.SOURCE_IP.sslip.io, databases ['shop_wp'], home 2097712 bytes; the job read PHP ea-php82
+  not carried: []
+  job: succeeded tier native gate open
+    source   done     Found shop.SOURCE_IP.sslip.io: 1 database(s), 1 scheduled job(s), PHP 8.2 (ea-php82), .htaccess rules OpenLiteSpeed acts on.
+    account  done     Created the hosting account shop, the same name as on the old server.
+    web      done     The site is on this server with PHP 8.2 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied the home folder with public_html. Mail, logs and the old server's settings stayed there.
+    database done     Loaded 1 database(s) from the backup file with the same names and users (same passwords): 1 tables, 504 rows.
+    cron     done     Copied 1 scheduled job(s); they run as the site's user on this server's clock.
+    ssl      done     Copied the old server's certificate for shop.SOURCE_IP.sslip.io, issued by YE2, valid until 2027-03-01: the site answers https on this server already. Certificates are not set up on this server, so it is not renewed here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     Deleted the uploaded backup file from this server.
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site; pages 1 compared, 1 pass, 0 fail; probes 0 pass, 0 fail
+PASS shop: the move succeeded, every step done
+  destination: shop: 12 entries, 1 tables, 1 database users, cron 2 line(s), lsphp82/bin/lsphp, https 200 ssl_verify_result=0
+PASS shop: every file, folder and link of the home is there with the same mode, owner name and sha256 (12 entries)
+PASS shop: the file's dump holds every table of snapshot A with the same rows and CHECKSUM TABLE EXTENDED (1 tables, 504 rows)
+PASS shop: the move's database step loaded those 504 rows
+PASS shop: the moved database is exactly the file's dump
+PASS shop: the database user has the same plugin and password hash, and the same grants
+PASS shop: config.php is unchanged (same sha256)
+PASS shop: the crontab is the same (17 3 * * 1 /usr/local/lsws/lsphp82/bin/php ~/public_html/rep...)
+PASS shop: the site runs the same PHP (lsphp82/bin/lsphp)
+PASS shop: https on the destination serves the same certificate (SHA-256 fingerprint, Let's Encrypt), verified (200, ssl_verify_result=0)
+PASS shop: http answers 301 to the same https address on both
+PASS shop: a fresh page over https is the same on both servers (78 bytes)
+
+  the broker's migration folder before: b82f54d72dce76dfc6556b5f6f772cca (an upload of the earlier run that no move used, kept for its 24 hours); after: b82f54d72dce76dfc6556b5f6f772cca
+PASS the three files uploaded here were deleted with their migrations' folders
+
+## 9. Who may download it: the site's own customer yes, another site no, an API token no
+A customer login blogowner for the blog alone, made by the admin on loopback and set up from
+its link with a password and an authenticator code; then over HTTPS (port 8443):
+PASS the customer login is set up from its link (200)
+  login 200
+PASS the customer signs in over HTTPS
+  the shop's export as blogowner: 404 That website was not found. It may have been removed, or it was not made with New website.
+PASS the shop's export is refused to blogowner with the one answer any other website gets (404)
+PASS starting the shop's export as blogowner is refused (404)
+PASS blogowner starts its own blog's export (202)
+  blogowner's export: {'state': 'ready', 'name': 'cpmove-blog.tar.gz', 'bytes': 351052687, 'certificate': False}
+PASS blogowner downloads it over HTTPS, whole, without the certificate's key
+An admin API token, made in the admin's session and sent as a Bearer token (on stdin to curl):
+PASS the admin made a token (200)
+  GET /api/v1/websites/sites with the token: 200 :
+  GET /api/v1/websites/sites/994fba461639a514313fa11e6e6c22cf/backups/export with the token: 403 Forbidden: An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.
+  GET /api/v1/websites/sites/994fba461639a514313fa11e6e6c22cf/backups/export/download with the token: 403 Forbidden: An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.
+PASS the token reads the website list (200) but not the export or its download (403 token_not_allowed)
+PASS the token is revoked again (200)
+
+## 10. How this transcript was made, what it found, and what it did not run
+Runs of this run's own script:
+  - Section 8 ran first at 10:18Z. That pass had three bugs in the script (a helper not reachable
+    inside bash -c, a list printed as a tuple, a wait that returned before the comparison step
+    ended) and compared the blog's database with snapshot A after the copy had served pages, and
+    its page through LiteSpeed Cache's stored copy. The destination's two sites were deleted
+    through the API and section 8 ran again as shown, against the file's own dump and a fresh
+    page. The product's answers were the same in both passes: both moves succeeded, the shop's
+    comparison allowed cutover, and the blog's locked it on the same two probes.
+  - Section 9 ran three times. The first expected 403 for another website (the panel gives any
+    website ID that is not the customer's one answer, 404: internal/api/customer_routes.go) and
+    201 for a new token (it answers 200); the second signed the customer in with the code its
+    setup had just used, which the panel refuses (401). Each later run removed the login first.
+Seen in this run and not changed by it:
+  - The blog's comparison locks cutover on two probes where the old site does not answer 403
+    (one line held back for the owner)
+  - The www. alias does not come back: the file names it (userdata serveralias, parked domain),
+    and the move adds the main domain only and says so in a note (8.2).
+  - A file with a link to a folder passes the move's first step and stops at its files step,
+    after the account and its site were made, then removed (8.1).
+  - The file's entries carry no owner (0/0); mkcpmove.sh's keep the account's (7).
+Not run:
+  - A restore into a real cPanel server (licence). The layout is checked against cPanel's public
+    page and the stand-in only.
+  - The upload page in a browser on the destination: the files went in through the same API
+    route the page uses.
+  - The customer's view in a browser: the customer's rights were checked through the API (9).
+
+## 11. Both servers and their firewalls deleted
+SIFRUNO_NIGHTLY_KEEP=1 SIFRUNO_NIGHTLY_ID=exp2src (then exp2dst) scripts/ci/nightly-fresh-install.sh cleanup:
+  == 2026-12-01T10:37:11Z deleted: Linode 112342475 (sifruno-owner-test-exp2src)
+  == 2026-12-01T10:37:27Z deleted: firewall 233523095 (sifruno-owner-test-exp2src)
+  == 2026-12-01T10:37:28Z checked through the API: no Linode and no firewall named sifruno-owner-test-exp2src is left
+  == 2026-12-01T10:37:45Z deleted: Linode 112342479 (sifruno-owner-test-exp2dst)
+  == 2026-12-01T10:38:01Z deleted: firewall 233523097 (sifruno-owner-test-exp2dst)
+  == 2026-12-01T10:38:02Z checked through the API: no Linode and no firewall named sifruno-owner-test-exp2dst is left
+Then each ID read through the Linode API (GET, the token on curl's stdin):
+  GET /v4/linode/instances/112342475: 404 Not found
+PASS linode/instances/112342475 is gone (404)
+  GET /v4/linode/instances/112342479: 404 Not found
+PASS linode/instances/112342479 is gone (404)
+  GET /v4/networking/firewalls/233523095: 404 Not found
+PASS networking/firewalls/233523095 is gone (404)
+  GET /v4/networking/firewalls/233523097: 404 Not found
+PASS networking/firewalls/233523097 is gone (404)
+
+RESULT: 90 passed, 2 failed (both failures are this run's own expectations: see the notes after section 6)

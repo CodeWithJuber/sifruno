@@ -283,15 +283,30 @@ The proof is `proof.sh migrate-cpanel php`
 ## Export: the way back
 
 `cpmove.Write` writes a Sifruno website as a cPanel-format backup:
-`cpmove-USER/` with `version`, `cp/USER`, `userdata/main`,
-`userdata/DOMAIN`, `homedir/` (the account's home as the site's user reads
-it), `mysql/DB.sql` and `mysql.sql` (each database user's grant lines),
-`cron/USER`, and `sslcerts/` with the certificate when there is one (the
-key only when the person asks). The layout follows cPanel's public "Backup
-Tarball Contents" page and the `restorepkg` page's accepted names. cPanel
-says the layout can change and is not an integration endpoint, so a restore
-into a real cPanel server is not certified until it has been tried on one.
-`cpmove.Read` reads every archive `cpmove.Write` makes (the round-trip test).
+`cpmove-USER/` with `version`, `homedir_paths`, `cp/USER`, `userdata/main`,
+`userdata/DOMAIN`, `homedir/` (the account's home, links as links, only the
+account's own entries, no `.ssh`), `mysql/DB.sql` and `mysql/DB.create`,
+`mysql.sql` (each database user's grant lines with its hash), `cron/USER`,
+and, only when the person asks, `apache_tls/DOMAIN` with the certificate
+and its key. The layout follows cPanel's public "Backup Tarball Contents"
+page and the `restorepkg` page's accepted names. cPanel says the layout can
+change and is not an integration endpoint, so a restore into a real cPanel
+server is not certified until it has been tried on one. `cpmove.Read` reads
+every archive `cpmove.Write` makes (the round-trip test).
+
+The broker's export operation (`internal/hostaccounts/README.md`, Export)
+writes the file in a root-only folder, dumping each database as the site's
+user, within the free space margin, 32 GiB and two hours, and removes it
+after one complete download or 24 hours. "Download as a cPanel backup" on a
+website's Backups tab starts it, shows its progress and offers the file
+once over the panel's HTTPS, to an admin or the website's own customer, not
+to an API token. The return test
+(`docs/proofs/real-server-2026-11-25/export-return.txt`) exports a
+WordPress site and a PHP site on one server and moves each file back in
+through "cPanel backup file" on another: the files, rows, wp-config.php,
+database user and hash, PHP version, cron and certificate arrive the same.
+The www. alias in the file is not added back: the move takes the main
+domain only.
 
 ## UI
 
@@ -316,9 +331,9 @@ output stays under Technical details.
   go to the broker on standard input or in a request body, never in a
   process argument, a log, a job record or the state directory.
 - Nothing new runs as root outside a typed broker operation. The broker's
-  new operations are `POST /v1/migrations/archive` and the generic source's
-  read; files and databases reach the account through the existing copy
-  steps.
+  new operations are `POST /v1/migrations/archive`, the generic source's
+  read and the export (`POST /v1/accounts/{id}/export`); files and
+  databases reach the account through the existing copy steps.
 - Commits that touch the broker, migration or credentials say
   "needs human review".
 
@@ -332,7 +347,8 @@ output stays under Technical details.
   the SSH adapter: Apache virtual hosts (`ParseApache`) and wp-config.php
   (`ParseWPConfig`).
 - The export writer (`cpmove.Write`), with a round trip through
-  `cpmove.Read`.
+  `cpmove.Read`, the broker's export operation and "Download as a cPanel
+  backup" on a website's Backups tab.
 - PHP settings from the root `.htaccess` carried into the site's
   `phpIniOverride` on a move from a cPanel server or backup file, and the
   `.user.ini` firewall note.
@@ -395,10 +411,10 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites, and its OpenLiteSpeed
 configuration is not read), a database typed in for a site that is not
-WordPress, nginx in front of Apache, PHP settings on a move from another
+WordPress, nginx in front of Apache, and PHP settings on a move from another
 Linux server (`.user.ini` and nginx's `fastcgi_param PHP_VALUE`: the model
 reads them, `sitemodel.PHP`, but no copy applies them, and its own list is
-wider than the converter's), and an export button.
+wider than the converter's).
 
 ## Not in this design yet
 

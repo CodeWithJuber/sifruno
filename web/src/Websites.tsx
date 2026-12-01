@@ -7,6 +7,7 @@ import { bytes, panel, Segments, TechnicalDetails } from "@/Dashboard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { dateLabel } from "@/lib/api";
@@ -83,6 +84,9 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
   const [section, setSection] = useState("files");
   const [importOpen, setImportOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<Site>();
+  // A change that takes a site offline or drops unsaved work, waiting for
+  // the admin to confirm it; it names what goes.
+  const [confirmation, setConfirmation] = useState<{ title: string; what: string; action: string; run: () => void }>();
   const [removeDomain, setRemoveDomain] = useState("");
   const [removeNeedsRefresh, setRemoveNeedsRefresh] = useState(false);
   const removeDialog = useRef<HTMLDialogElement>(null);
@@ -532,7 +536,7 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
           <Link to="/websites/new" className={buttonVariants({ size: "sm" })} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>
         </div>
       </section>
-      <div className="flex items-start gap-2 text-xs text-muted-foreground"><Info className="size-4 translate-y-px shrink-0" aria-hidden="true" /><span className="wrap-anywhere">Static websites and native site ZIPs · local HTTP preview. DNS, TLS, PHP, mail and databases are unavailable.</span></div>
+      <div className="flex items-start gap-2 text-xs text-muted-foreground"><Info className="size-4 translate-y-px shrink-0" aria-hidden="true" /><span className="wrap-anywhere">Old static sites: files and ZIP backups only, with no DNS, HTTPS, PHP, email or databases.</span></div>
       {dirty && <div className="flex items-start gap-2 border-s-2 border-primary bg-secondary px-3 py-2 text-xs text-foreground" role="status"><Save className="size-4 translate-y-px shrink-0" aria-hidden="true" /><span className="wrap-anywhere">Unsaved file draft kept. You can switch between Files and ZIP backups; save or discard before changing websites or their state.</span></div>}
       {sites.length >= 100 && <div className="text-xs text-muted-foreground">This local inventory has reached its 100-website limit.</div>}
       <div className="grid min-w-0 grid-cols-1 items-start gap-3 @4xl:grid-cols-[minmax(14.5rem,17.5rem)_minmax(0,1fr)]">
@@ -568,14 +572,14 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
             <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
               <Button variant="outline" size="sm" disabled={Boolean(busy) || nameSettling || dirty || Boolean(conflict) || !editable || !active} onClick={() => { if (!active || !session.authenticated || namePending.current || !requireClean()) return; rememberDialogTrigger(); ++nameGeneration.current; setError(undefined); setNameTarget(selected); setNextName(selected.name); setNameNeedsRefresh(false); }}>Edit website name</Button>
               <Button variant="outline" size="sm" disabled={Boolean(busy) || dirty || Boolean(conflict) || !editable} onClick={() => { if (!requireClean()) return; rememberDialogTrigger(); setError(undefined); setDomainTarget(selected); setNextDomain(selected.domain); setDomainNeedsRefresh(false); }}><Globe aria-hidden="true" />Change domain</Button>
-              <Button variant={selected.state === "suspended" ? "outline" : "destructive"} size="sm" disabled={Boolean(busy) || dirty || !editable} onClick={() => { if (!session.authenticated || !requireClean()) return; void run("Changing website state", async () => { const site = await siteRequest(siteURL(selected.id, "/state"), validSite, { method: "POST", csrf: session.csrf_token, body: { state: selected.state === "suspended" ? "active" : "suspended", expected_revision: selected.revision } }); updateSite(site); await loadSite(site.id); setNotice(`Website is ${site.state}.`); }); }}>{selected.state === "suspended" ? "Resume website" : "Suspend website"}</Button>
+              <Button variant={selected.state === "suspended" ? "outline" : "destructive"} size="sm" disabled={Boolean(busy) || dirty || !editable} onClick={() => { if (!session.authenticated || !requireClean()) return; const change = () => void run("Changing website state", async () => { const site = await siteRequest(siteURL(selected.id, "/state"), validSite, { method: "POST", csrf: session.csrf_token, body: { state: selected.state === "suspended" ? "active" : "suspended", expected_revision: selected.revision } }); updateSite(site); await loadSite(site.id); setNotice(`Website is ${site.state}.`); }); if (selected.state === "suspended") change(); else setConfirmation({ title: `Suspend ${selected.name}?`, what: "Visitors find it offline until you resume it. Its files and ZIP backups stay.", action: "Suspend website", run: change }); }}>{selected.state === "suspended" ? "Resume website" : "Suspend website"}</Button>
               <Button variant="destructive" size="sm" data-testid="website-remove-open" disabled={Boolean(busy) || removePending.current || dirty || Boolean(conflict) || !editable} onClick={() => { if (!requireClean()) return; rememberDialogTrigger(); setError(undefined); setNotice(undefined); setRemoveTarget({ ...selected }); setRemoveDomain(""); setRemoveNeedsRefresh(uncertainRemovals.current.has(selected.id)); }}>Remove website</Button>
             </div>
             {dirty && <div className="px-4 pb-3 text-xs text-muted-foreground">Save or discard your editor draft before removing this website.</div>}
             <div className="px-4 pb-4"><TechnicalDetails>Revision {selected.revision}</TechnicalDetails></div>
             {selected.state === "recovery_required" && <div className="px-4 pb-4"><Alert variant="destructive"><CircleAlert aria-hidden="true" /><AlertTitle>This website needs recovery</AlertTitle><AlertDescription className="text-start">This website requires scoped recovery. Serving and managed changes are disabled until its recovery is resolved.</AlertDescription></Alert></div>}
           </section>
-          <div className="flex flex-wrap items-center justify-between gap-2"><Segments label="Website section" value={section} onChange={setSection} options={[{ value: "files", label: "Files" }, { value: "backups", label: "ZIP backups" }]} /><span className="ms-auto text-xs text-muted-foreground tabular-nums">{section === "files" ? `${files.length} ${files.length === 1 ? "file" : "files"}` : `${backups.length} ZIP backups`}</span></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><Segments label="Website section" value={section} onChange={setSection} options={[{ value: "files", label: "Files" }, { value: "backups", label: "ZIP backups" }]} /><span className="ms-auto text-xs text-muted-foreground tabular-nums">{section === "files" ? `${files.length} ${files.length === 1 ? "file" : "files"}` : `${backups.length} ${backups.length === 1 ? "ZIP backup" : "ZIP backups"}`}</span></div>
           <div className="min-w-0" hidden={section !== "files"}>
           <section className={cn(panel, "min-w-0")} aria-labelledby="website-files-heading">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><h2 id="website-files-heading" className="flex items-center gap-2"><Folder className="size-4" aria-hidden="true" />Files</h2><Button variant="ghost" size="sm" disabled={Boolean(busy) || dirty || !editable || files.length >= 64} onClick={() => { if (!requireClean()) return; clearAsset(); setEditor({ path: "", draft: "", savedContent: "", sha256: "", revision: selected.revision, isNew: true }); setConflict(undefined); setError(undefined); }}><FilePlus aria-hidden="true" />Add text file</Button></div>
@@ -590,7 +594,7 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
             {editor && <form className="flex flex-col gap-3 border-t border-border px-4 py-3" onSubmit={save} data-testid="website-editor">
               {editor.isNew ? <div className={field}><label htmlFor="new-file-path" className={fieldLabel}>Relative file path</label><Input id="new-file-path" value={editor.path} onChange={(e) => { setEditor({ ...editor, path: e.target.value }); setConflict(undefined); }} placeholder="assets/style.css" required disabled={Boolean(busy)} autoComplete="off" spellCheck={false} /><div className={muted}>New UTF-8 text file. Use a relative static-file path; PHP, private and source files are rejected.</div></div> : <label htmlFor="site-file-content" className="text-sm font-medium text-foreground wrap-anywhere">{editor.path}</label>}
               <Textarea id="site-file-content" aria-label="File content" dir="ltr" value={editor.draft} onChange={(e) => setEditor({ ...editor, draft: e.target.value })} spellCheck={false} disabled={Boolean(busy) || !editable} className="h-70 min-h-60 resize-y text-start font-mono text-xs leading-relaxed [tab-size:2]" />
-              <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{bytes(new TextEncoder().encode(editor.draft).length)} / 2 MiB · {dirty ? "Unsaved draft" : "Saved version"}</span><div className="ms-auto flex items-center gap-2"><Button variant="ghost" size="sm" disabled={Boolean(busy) || !dirty} onClick={() => { if (editor.isNew) { setEditor(undefined); setConflict(undefined); setError(undefined); } else void run("Reading saved version", async () => { const site = await siteRequest(siteURL(selected.id), validSite); updateSite(site); setEditor(fromFile(await readFile(site, editor.path))); setConflict(undefined); }); }}>Discard draft</Button><Button type="submit" size="sm" disabled={Boolean(busy) || !dirty || !editor.path || !editable || new TextEncoder().encode(editor.draft).length > 2 * 1024 * 1024}>{busy === "Saving file" ? spinner : <Save aria-hidden="true" />}Save file</Button></div></div>
+              <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{bytes(new TextEncoder().encode(editor.draft).length)} / 2 MiB · {dirty ? "Unsaved draft" : "Saved version"}</span><div className="ms-auto flex items-center gap-2"><Button variant="ghost" size="sm" disabled={Boolean(busy) || !dirty} onClick={() => { const discard = () => { if (editor.isNew) { setEditor(undefined); setConflict(undefined); setError(undefined); } else void run("Reading saved version", async () => { const site = await siteRequest(siteURL(selected.id), validSite); updateSite(site); setEditor(fromFile(await readFile(site, editor.path))); setConflict(undefined); }); }; setConfirmation({ title: "Discard the draft?", what: editor.path ? `Your unsaved changes to ${editor.path} are lost.` : "Your unsaved new file is lost.", action: "Discard draft", run: discard }); }}>Discard draft</Button><Button type="submit" size="sm" disabled={Boolean(busy) || !dirty || !editor.path || !editable || new TextEncoder().encode(editor.draft).length > 2 * 1024 * 1024}>{busy === "Saving file" ? spinner : <Save aria-hidden="true" />}Save file</Button></div></div>
               {!editor.isNew && <TechnicalDetails>Read revision {editor.revision}</TechnicalDetails>}
               {conflict && <div className="flex flex-col items-start gap-3 rounded-lg border border-input bg-muted p-4" role="status">
                 <h3>Draft kept: the website changed after this file was read</h3>
@@ -657,5 +661,19 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
       {dirty && <label className="flex items-start gap-2 text-sm text-foreground"><input type="checkbox" className="translate-y-0.5 size-4 shrink-0 accent-primary" checked={discardDraftForImport} onChange={(event) => setDiscardDraftForImport(event.target.checked)} disabled={Boolean(busy)} />Discard the unsaved editor draft after the import succeeds.</label>}
       <div className={dialogActions}><Button variant="ghost" disabled={Boolean(busy)} onClick={closeImport}>Cancel import</Button><Button type="submit" disabled={Boolean(busy) || importPending.current || !active || !importName.trim() || importNameBytes > 80 || !importDomain.trim() || importDomainLength > 253 || importDomainBytes > 253 || !importArchive || importArchive.size === 0 || importArchive.size > maxTransferArchive || (dirty && !discardDraftForImport)}>{busy === "Importing native ZIP" && spinner}Import website</Button></div>
     </form>{error && <DialogError message={error} />}</dialog>}
+    <Dialog open={Boolean(confirmation)} onOpenChange={(next) => { if (!next) setConfirmation(undefined); }}>
+      <DialogContent showCloseButton={false} data-testid="websites-confirm">
+        {confirmation && <>
+          <DialogHeader>
+            <DialogTitle className="leading-snug wrap-anywhere">{confirmation.title}</DialogTitle>
+            <DialogDescription className="text-start wrap-anywhere">{confirmation.what}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" autoFocus onClick={() => setConfirmation(undefined)}>Cancel</Button>
+            <Button type="button" variant="destructive" onClick={() => { const next = confirmation; setConfirmation(undefined); next.run(); }} data-testid="websites-confirm-action">{confirmation.action}</Button>
+          </DialogFooter>
+        </>}
+      </DialogContent>
+    </Dialog>
   </section>;
 }

@@ -6,9 +6,10 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.url), "utf8"));
+const formatURL = moduleURL(readFileSync(new URL("./format.ts", import.meta.url), "utf8"));
 const websitesURL = moduleURL(readFileSync(new URL("./websites-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL)));
 const api = await import(moduleURL(readFileSync(new URL("./site-tools-api.ts", import.meta.url), "utf8")
-  .replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./websites-api"', JSON.stringify(websitesURL)).replace('"./websites-api"', JSON.stringify(websitesURL))));
+  .replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./websites-api"', JSON.stringify(websitesURL)).replace('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./format"', JSON.stringify(formatURL))));
 const websites = await import(websitesURL);
 
 const accountId = "0123456789abcdef0123456789abcdef";
@@ -47,17 +48,19 @@ test("commands are one line without %", () => {
 });
 
 test("values read in plain words", () => {
-  assert.equal(api.bytesLabel(0), "0 bytes");
-  assert.equal(api.bytesLabel(1536), "1.5 KB");
-  assert.equal(api.bytesLabel(200 * 1024 * 1024), "200 MB");
-  assert.equal(api.bytesLabel(1.25 * 1024 ** 3), "1.3 GB");
+  // bytesLabel is lib/format's formatBytes now (format.test.mjs covers it).
+  const point = (n) => new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(n);
+  assert.equal(api.bytesLabel(0), "0\u00a0B");
+  assert.equal(api.bytesLabel(1536), `${point(1.5)}\u00a0KiB`);
+  assert.equal(api.bytesLabel(200 * 1024 * 1024), "200\u00a0MiB");
+  assert.equal(api.bytesLabel(1.25 * 1024 ** 3), `${point(1.3)}\u00a0GiB`);
   assert.equal(api.serverZone("2026-11-24T10:07:30+04:00"), "UTC+04:00");
   assert.equal(api.serverZone("2026-11-24T10:07:30Z"), "UTC");
   // The run time is shown on the server's clock, whatever the reader's zone.
   assert.equal(api.serverClock("2026-11-24T10:10:00+04:00", "en-GB"), "24 Nov 2026, 10:10");
   assert.match(api.serverClock(""), /^Never/);
-  assert.deepEqual(api.diskUse({ disk_used_bytes: 50 * 1024 * 1024, disk_limit_bytes: 200 * 1024 * 1024, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true }), { used: "50 MB", limit: "200 MB", percent: 25, full: false });
-  assert.deepEqual(api.diskUse({ disk_used_bytes: 10, disk_limit_bytes: 0, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true }), { used: "10 bytes", full: false });
+  assert.deepEqual(api.diskUse({ disk_used_bytes: 50 * 1024 * 1024, disk_limit_bytes: 200 * 1024 * 1024, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true }), { used: "50\u00a0MiB", limit: "200\u00a0MiB", percent: 25, full: false });
+  assert.deepEqual(api.diskUse({ disk_used_bytes: 10, disk_limit_bytes: 0, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true }), { used: "10\u00a0B", full: false });
   assert.equal(api.monthLabel("2026-11", "en-GB"), "November 2026");
 });
 

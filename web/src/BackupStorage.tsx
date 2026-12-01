@@ -4,6 +4,7 @@ import { CircleAlert, CircleCheck, HardDrive, KeyRound, LoaderCircle, ShieldChec
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -172,7 +173,7 @@ function PasswordDialog({ password, onConfirmed, onClosed, afterClose }: { passw
         <AlertDescription>Keep it in a password manager, away from this server. Anyone with it and the storage folder can read the backups.</AlertDescription>
       </Alert>
       <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" className="size-4 shrink-0 translate-y-0.5 accent-primary" checked={saved} onChange={(e) => setSaved(e.target.checked)} data-testid="password-saved" />
+        <Checkbox className="translate-y-0.5" checked={saved} onCheckedChange={(checked) => setSaved(checked)} data-testid="password-saved" />
         <span>I saved the password somewhere safe.</span>
       </label>
       {problem && <ProblemAlert problem={problem} testId="password-confirm-problem" />}

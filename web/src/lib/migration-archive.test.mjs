@@ -6,7 +6,8 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const phpURL = moduleURL(readFileSync(new URL("./migration-php.ts", import.meta.url), "utf8"));
-const archive = await import(moduleURL(readFileSync(new URL("./migration-archive.ts", import.meta.url), "utf8").replaceAll('"./migration-php"', JSON.stringify(phpURL))));
+const formatURL = moduleURL(readFileSync(new URL("./format.ts", import.meta.url), "utf8"));
+const archive = await import(moduleURL(readFileSync(new URL("./migration-archive.ts", import.meta.url), "utf8").replaceAll('"./migration-php"', JSON.stringify(phpURL)).replaceAll('"./format"', JSON.stringify(formatURL))));
 
 const answer = (change = {}) => ({
   source: {
@@ -37,6 +38,13 @@ test("the file's PHP version and whether it is installed here are read", () => {
   assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, php_source: 74 } } }), undefined);
 });
 
+test("whether the site answers for its www. form is read", () => {
+  const base = answer().source;
+  assert.equal(archive.parseArchiveSource(answer()).archive.www, false, "a server from before www sends none");
+  assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, www: true } } }).archive.www, true);
+  assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, www: "yes" } } }), undefined);
+});
+
 test("an answer that is not a backup file's source is refused", () => {
   assert.equal(archive.parseArchiveSource(answer({ via: "whm" })), undefined);
   assert.equal(archive.parseArchiveSource(answer({ id: "not an id" })), undefined);
@@ -57,7 +65,8 @@ test("a chosen file is checked before it is sent", () => {
 });
 
 test("sizes read as a person reads them", () => {
-  assert.equal(archive.sizeText(10), "1 KB");
-  assert.equal(archive.sizeText(5 * 1024 * 1024), "5.0 MB");
-  assert.equal(archive.sizeText(3 * 1024 ** 3), "3.0 GB");
+  // sizeText is lib/format's formatBytes now (format.test.mjs covers it).
+  assert.equal(archive.sizeText(10), "10\u00a0B");
+  assert.equal(archive.sizeText(5 * 1024 * 1024), "5\u00a0MiB");
+  assert.equal(archive.sizeText(3 * 1024 ** 3), "3\u00a0GiB");
 });

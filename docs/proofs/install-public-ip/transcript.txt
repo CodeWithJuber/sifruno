@@ -1,0 +1,50 @@
+# Installer: the panel's --dns-ip comes from the server's public address
+# 2026-12-01T19:08:13Z · branch head cbc3c54 · a fresh AlmaLinux 9 Linode (g6-standard-2), deleted afterwards
+# Addresses are written SERVER_IP.
+
+## scripts/ci/nightly-fresh-install.sh (KEEP=1), fresh install then a second run
+# source cbc3c54
+# If this run is killed, delete what it made with: SIFRUNO_NIGHTLY_KEEP=1 SIFRUNO_NIGHTLY_ID=dnsipfix scripts/ci/nightly-fresh-install.sh cleanup
+# price: 0.036 USD an hour
+# Fresh install test 2026-12-01T19:03:25Z
+# release sha256 5afa1e275b8c5ec9adaae6b8587d0937f661106cfe31ac06b0e33e078ea16443, source cbc3c54
+# existing host, as the ports file names it
+Public address: SERVER_IP (the default route's address). DNS records and a moved website's cutover use it.
+# Smoke test: AlmaLinux release 9.8 (Olive Jaguar), kernel 5.14.0-687.60.1.el9_8.x86_64, SELinux Enforcing
+PASS  sifruno-broker.service is active
+PASS  sifruno.service is active
+PASS  both units start at boot
+PASS  the panel answers on SERVER_IP:8080
+PASS  the panel runs as sifpanel
+PASS  the broker socket exists
+PASS  the socket is sifpanel's, mode 0600
+PASS  hostbroker --check-host passes
+PASS  SELinux is still enforcing
+PASS  the programs have the SELinux type bin_t
+PASS  the broker runs as unconfined_service_t, not systemd's init_t
+PASS  the installed broker creates an account
+PASS  its Linux user exists
+PASS  the installed broker deletes it again
+PASS  firewalld admits http in zone public
+PASS  and keeps it after a reload (--permanent)
+PASS  firewalld admits https in zone public
+PASS  and keeps it after a reload (--permanent)
+PASS  port 8443 stays shut without --panel-host
+  | Public address: SERVER_IP (the default route's address). DNS records and a moved website's cutover use it.
+PASS  the second run succeeds
+PASS  it reports that nothing changed
+PASS  it finds http and https open in firewalld and changes nothing there
+PASS  both units are still active
+# 0 check(s) failed
+PASS: the fresh-install test passed 23 checks on a new g6-standard-2 Linode (linode/almalinux9). Transcript: <scratch>
+
+## On the server, after the install
+unit has --dns-ip: yes
+unit address == server public address (ip -4 route get 1.1.1.1 src): yes
+running panel has the same --dns-ip: yes
+panel active: active
+panel answers on loopback: 200
+
+## Not run here
+- Marking a real moved website ready for cutover on an installed server: the migrate-cpanel proof passes --dns-ip itself, so this run checks the flag the cutover reads instead.
+- A server behind NAT (the installer then leaves --dns-ip unset and prints the rerun advice); covered by the address-check cases in the PR, not on a real NAT host.

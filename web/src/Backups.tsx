@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Archive, ArrowDownToLine, CircleCheck, Globe, Info, LoaderCircle, LockKeyhole, LogOut, RefreshCw, TriangleAlert, Upload } from "lucide-react";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -51,7 +52,7 @@ const failedAction: Record<string, string> = {
 const panel = "rounded-lg border border-border bg-card";
 const dialogClass = "fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] overflow-auto overscroll-contain rounded-lg border border-border bg-popover p-6 text-popover-foreground shadow-lg backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/30";
 const dialogTitle = "wrap-anywhere";
-const checkLabel = "flex items-start gap-3 text-sm text-foreground wrap-anywhere [&>input]:translate-y-0.5 [&>input]:size-4 [&>input]:shrink-0 [&>input]:accent-primary";
+const checkLabel = "flex items-start gap-3 text-sm text-foreground wrap-anywhere";
 const Busy = ({ when }: { when: boolean }) => when ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : null;
 const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
 const Fact = ({ term, children }: { term: string; children: React.ReactNode }) => <div className="flex min-w-0 flex-col gap-1"><dt className="text-xs text-muted-foreground">{term}</dt><dd className="text-sm wrap-anywhere text-foreground">{children}</dd></div>;
@@ -477,7 +478,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
       </dl>
       <div className="text-sm text-muted-foreground wrap-anywhere">Download the ZIP first if you need to keep it. Removal frees its saved archive storage and slot. Your unsaved Websites editor draft is kept. A schedule paused at capacity stays paused; review and re-enable it separately.</div>
       {removalError && <ProblemAlert problem={problemFor(removalError)} testId="backup-remove-error" />}
-      <label className={checkLabel}><input type="checkbox" data-testid="backup-remove-checkbox" checked={removalConfirmed} disabled={!canConfirmRemoval} onChange={event => setRemovalConfirmed(event.target.checked)} />I understand this selected saved ZIP will be permanently removed.</label>
+      <label className={checkLabel}><Checkbox className="translate-y-0.5" data-testid="backup-remove-checkbox" checked={removalConfirmed} disabled={!canConfirmRemoval} onCheckedChange={checked => setRemovalConfirmed(checked)} />I understand this selected saved ZIP will be permanently removed.</label>
       <div className="mt-2 flex flex-wrap justify-end gap-2"><Button variant="ghost" disabled={busy === "Removing ZIP backup"} onClick={closeRemoval}>Cancel ZIP removal</Button><Button variant="destructive" data-testid="backup-remove-submit" disabled={!removalConfirmed || !canConfirmRemoval} onClick={() => void confirmRemoval()}><Busy when={busy === "Removing ZIP backup"} />Confirm ZIP removal</Button></div>
     </div></dialog>}
     {uploadTarget && active && authenticated && <dialog ref={uploadDialog} className={dialogClass} data-testid="uploaded-restore-confirm" aria-labelledby="uploaded-restore-title" onCancel={event => { event.preventDefault(); closeUploadedRestore(); }}><div className="flex flex-col gap-3">
@@ -491,7 +492,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
       </section>}
       {uploadError && <ProblemAlert problem={{ ...problemFor(uploadError), next: "Close this dialog and use Preview uploaded ZIP to review a fresh comparison." }} testId="uploaded-restore-error" />}
       <div className="text-sm text-muted-foreground">Your unsaved Websites editor draft is kept. Compare it with the restored files before saving.</div>
-      <label className={checkLabel}><input data-testid="uploaded-restore-checkbox" type="checkbox" checked={uploadConfirmed} disabled={!uploadPreview || Boolean(busy) || !fresh || uploadTarget.revision >= Number.MAX_SAFE_INTEGER} onChange={event => setUploadConfirmed(event.target.checked)} />I reviewed the uploaded ZIP preview and understand that this website’s current saved files will be replaced.</label>
+      <label className={checkLabel}><Checkbox className="translate-y-0.5" data-testid="uploaded-restore-checkbox" checked={uploadConfirmed} disabled={!uploadPreview || Boolean(busy) || !fresh || uploadTarget.revision >= Number.MAX_SAFE_INTEGER} onCheckedChange={checked => setUploadConfirmed(checked)} />I reviewed the uploaded ZIP preview and understand that this website’s current saved files will be replaced.</label>
       <div className="mt-2 flex flex-wrap justify-end gap-2"><Button variant="ghost" disabled={busy === "Restoring uploaded ZIP"} onClick={closeUploadedRestore}>Cancel uploaded ZIP restore</Button><Button data-testid="uploaded-restore-submit" disabled={!uploadPreview || !uploadConfirmed || Boolean(busy) || !fresh || uploadTarget.revision >= Number.MAX_SAFE_INTEGER} onClick={() => void restoreUploadedZIP()}><Busy when={busy === "Restoring uploaded ZIP"} />Confirm uploaded ZIP restore</Button></div>
     </div></dialog>}
     {restore && active && authenticated && session.csrf_token === restoreSessionToken.current && <dialog ref={dialog} className={dialogClass} data-testid="backup-restore-confirm" data-site-id={restore.site.id} data-backup-id={restore.backup.id} data-backup-sha={restore.backup.sha256} aria-labelledby="backup-restore-title" aria-describedby="backup-restore-description" onCancel={event => { event.preventDefault(); closeRestore(); }}><div className="flex flex-col gap-3">
@@ -513,8 +514,8 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
       {previewVerified && restore.site.revision === Number.MAX_SAFE_INTEGER && <div className="text-sm text-foreground" role="status">The website revision limit was reached. This preview is readable, but a further restore cannot be confirmed.</div>}
       {!previewVerified && !busy && !previewError && <div className="text-sm text-foreground">A matching verified preview is required. Refresh records and review the restore again.</div>}
       <div className="text-sm text-muted-foreground">Your unsaved Websites editor draft will be kept. Compare it with the restored files before saving it.</div>
-      {!filePath && <label className={checkLabel}><input type="checkbox" data-testid="restore-confirm-checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} disabled={!canRestore} />I reviewed the verified preview and understand that the current saved files will be replaced.</label>}
-      {filePath && <label className={checkLabel}><input type="checkbox" data-testid="backup-file-restore-checkbox" checked={fileConfirmed} disabled={!canRestoreFile} onChange={event => setFileConfirmed(event.target.checked)} />I reviewed this preview and confirm restoring only {filePath}. All other saved files will be preserved.</label>}
+      {!filePath && <label className={checkLabel}><Checkbox className="translate-y-0.5" data-testid="restore-confirm-checkbox" checked={confirmed} onCheckedChange={checked => setConfirmed(checked)} disabled={!canRestore} />I reviewed the verified preview and understand that the current saved files will be replaced.</label>}
+      {filePath && <label className={checkLabel}><Checkbox className="translate-y-0.5" data-testid="backup-file-restore-checkbox" checked={fileConfirmed} disabled={!canRestoreFile} onCheckedChange={checked => setFileConfirmed(checked)} />I reviewed this preview and confirm restoring only {filePath}. All other saved files will be preserved.</label>}
       <div className="mt-2 flex flex-wrap justify-end gap-2"><Button variant="ghost" disabled={busy === "Restoring ZIP backup" || busy === "Restoring selected file"} onClick={closeRestore}>Cancel restore</Button>{(!fresh || previewError) && <Button variant="outline" disabled={Boolean(busy)} onClick={refreshRecords}>Refresh backup records</Button>}{filePath ? <Button data-testid="backup-file-restore-submit" disabled={!fileConfirmed || !canRestoreFile} onClick={() => void restoreSelectedFile()}><Busy when={busy === "Restoring selected file"} />Restore only selected file</Button> : <Button disabled={!confirmed || !canRestore} onClick={() => void confirmRestore()} data-testid="restore-confirm"><Busy when={busy === "Restoring ZIP backup"} />Confirm restore</Button>}</div>
       {error && !previewError && <ProblemAlert problem={problemFor(error)} testId="backup-restore-problem" />}
     </div></dialog>}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarClock, CircleCheck, LoaderCircle, RefreshCw } from "lucide-react";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
@@ -161,7 +162,7 @@ export default function BackupSchedule({ site, session, active, fresh: siteFresh
         <div className="flex min-w-0 flex-1 basis-56 flex-col gap-2"><label htmlFor="backup-schedule-interval" className="text-sm font-medium text-foreground">Interval</label><NativeSelect id="backup-schedule-interval" className="w-full" value={interval} disabled={parentBusy || saving || loading || !fresh} onChange={(event) => { edited.current = true; setInterval(event.target.value as BackupInterval); setConfirmation(undefined); setNotice(undefined); }}>
           {backupIntervals.map((value) => <NativeSelectOption key={value} value={value}>{intervalLabel[value]}</NativeSelectOption>)}
         </NativeSelect></div>
-        <label className="flex min-h-9 items-center gap-2 text-sm text-foreground pointer-coarse:min-h-11"><input type="checkbox" className="size-4 accent-primary" checked={enabled} disabled={parentBusy || saving || loading || !fresh || (!enabled && !records.runner_enabled)} onChange={(event) => { edited.current = true; setEnabled(event.target.checked); setConfirmation(undefined); setNotice(undefined); }} />Enable scheduled backups</label>
+        <label className="flex min-h-9 items-center gap-2 text-sm text-foreground pointer-coarse:min-h-11"><Checkbox checked={enabled} disabled={parentBusy || saving || loading || !fresh || (!enabled && !records.runner_enabled)} onCheckedChange={(checked) => { edited.current = true; setEnabled(checked); setConfirmation(undefined); setNotice(undefined); }} />Enable scheduled backups</label>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="outline" disabled={!canSave} data-testid="backup-schedule-review">{recovery ? "Review interrupted recovery" : !schedule ? "Review new schedule" : enabled ? "Review schedule change" : "Review schedule pause"}</Button>
           <Button type="button" variant="ghost" disabled={!draftDirty || parentBusy || saving || loading || !fresh} onClick={() => { edited.current = false; setInterval(schedule?.interval ?? "daily"); setEnabled(schedule?.enabled ?? false); setConfirmation(undefined); setError(undefined); setNotice(undefined); }}>Discard schedule draft</Button>

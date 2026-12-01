@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -291,8 +292,15 @@ func TestReadLeavesOutLinksAndSpecialFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A link outside the home is never made; the caller learns of it from
+	// Links, as every link, and decides (a move refuses it).
 	if len(sink.links) != 2 || sink.links["home/public_html/up"] != "../public_html" {
 		t.Fatalf("links = %v", sink.links)
+	}
+	for _, name := range []string{"public_html/passwd", "public_html/abs", "up"} {
+		if l, ok := linkNamed(a, name); !ok || l.Problem != LinkOutside {
+			t.Errorf("%s: %+v %v", name, l, ok)
+		}
 	}
 	var texts []string
 	for _, item := range a.Site.NotCarried {
@@ -301,10 +309,207 @@ func TestReadLeavesOutLinksAndSpecialFiles(t *testing.T) {
 		}
 	}
 	joined := strings.Join(texts, "\n")
-	for _, want := range []string{"public_html/passwd: ", "public_html/abs: ", "up: ", "public_html/hard: ", "fifo: ", "dev: "} {
+	for _, want := range []string{"public_html/hard: ", "fifo: ", "dev: "} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("not carried lacks %q:\n%s", want, joined)
 		}
+	}
+	if strings.Contains(joined, "passwd") || strings.Contains(joined, "abs") {
+		t.Errorf("a link outside the home reads as not carried, so the move would go on without it:\n%s", joined)
+	}
+}
+
+func linkNamed(a *Archive, name string) (Link, bool) {
+	for _, l := range a.Links {
+		if l.Name == name {
+			return l, true
+		}
+	}
+	return Link{}, false
+}
+
+// Every link in the home is followed among the archive's own entries, one
+// part at a time as the kernel follows a path once the home is copied:
+// through other links, with ".." taken from where a link really leads, so
+// a link the text alone shows inside the home can still lead out of it.
+func TestReadFollowsTheHomesLinks(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	chain := []syntheticEntry{}
+	for i := range 41 {
+		chain = append(chain, link(p+"public_html/long"+strconv.Itoa(i), "long"+strconv.Itoa(i+1)))
+	}
+	a, sink, err := readShop(t, shopArchive(t, append([]syntheticEntry{
+		dir(p + "public_html/assets/"),
+		dir(p + "public_html/assets/img/"),
+		file(p+"public_html/assets/img/logo.png", "png"),
+		link(p+"public_html/images", "assets/img"),
+		dir(p + "public_html/staff/"),
+		file(p+"public_html/staff/.htaccess", "Require all denied\n"),
+		link(p+"public_html/team", "staff"),
+		link(p+"public_html/etc", "/etc"),
+		link(p+"public_html/hop1", "hop2"),
+		link(p+"public_html/hop2", "hop3"),
+		link(p+"public_html/hop3", "/etc"),
+		link(p+"public_html/c1", "c2"),
+		link(p+"public_html/c2", "assets/img/"),
+		link(p+"public_html/home", ".."),
+		link(p+"public_html/parent", "home/.."),
+		link(p+"public_html/gone", "missing.txt"),
+		link(p+"public_html/mail", "../mail/inbox"),
+		link(p+"public_html/l1", "l2"),
+		link(p+"public_html/l2", "l1"),
+		link(p+"public_html/notdir", "index.php/x"),
+		// Its text climbs out, so it is never made, though through c2 it
+		// would lead back in: the copy will not hold it.
+		link(p+"public_html/unmade", "c2/../../.."),
+		dir(p + "data/"),
+		link(p+"data/shared", "../public_html/assets"),
+	}, chain...)...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]Link{
+		"public_html/images":   {Target: "assets/img", To: "public_html/assets/img", Folder: true},
+		"public_html/team":     {Target: "staff", To: "public_html/staff", Folder: true, Holds: true},
+		"public_html/etc":      {Target: "/etc", Problem: LinkOutside},
+		"public_html/hop1":     {Target: "hop2", Problem: LinkOutside},
+		"public_html/c1":       {Target: "c2", To: "public_html/assets/img", Folder: true},
+		"public_html/home":     {Target: "..", To: ".", Folder: true, Holds: true},
+		"public_html/parent":   {Target: "home/..", Problem: LinkOutside},
+		"public_html/gone":     {Target: "missing.txt", Problem: LinkMissing},
+		"public_html/mail":     {Target: "../mail/inbox", Problem: LinkMissing},
+		"public_html/l1":       {Target: "l2", Problem: LinkLoop},
+		"public_html/long0":    {Target: "long1", Problem: LinkLoop},
+		"public_html/notdir":   {Target: "index.php/x", Problem: LinkMissing},
+		"public_html/unmade":   {Target: "c2/../../..", Problem: LinkOutside},
+		"public_html/home.php": {Target: "index.php", To: "public_html/index.php"},
+		"data/shared":          {Target: "../public_html/assets", To: "public_html/assets", Folder: true},
+	}
+	for name, w := range want {
+		w.Name = name
+		if got, ok := linkNamed(a, name); !ok || got != w {
+			t.Errorf("%s:\n got %+v\nwant %+v", name, got, w)
+		}
+	}
+	// Every link of the home, carried or not (www is a part Read leaves
+	// out), in name order.
+	if got := len(a.Links); got != 18+41 {
+		t.Errorf("%d links", got)
+	}
+	for i := 1; i < len(a.Links); i++ {
+		if a.Links[i-1].Name >= a.Links[i].Name {
+			t.Fatalf("links out of order: %s, %s", a.Links[i-1].Name, a.Links[i].Name)
+		}
+	}
+	// Each link inside the home's text is still made, as before; the move
+	// decides from Links which it carries.
+	if sink.links["home/public_html/images"] != "assets/img" || sink.links["home/public_html/parent"] != "home/.." {
+		t.Fatalf("sink links %v", sink.links)
+	}
+	if _, ok := sink.links["home/public_html/etc"]; ok {
+		t.Fatal("a link to /etc was made")
+	}
+}
+
+// No filesystem's tar holds an entry below one of its own links, and
+// writing one would follow the link: Read stops at it, naming both, before
+// the sink sees the entry.
+func TestReadRefusesAnEntryBelowALink(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	for name, entries := range map[string][]syntheticEntry{
+		"file below":        {link(p+"public_html/inner", "../public_html"), file(p+"public_html/inner/through.txt", "x")},
+		"folder below":      {link(p+"public_html/inner", "assets"), dir(p + "public_html/inner/deep/")},
+		"below a link deep": {link(p+"public_html/inner", "assets"), file(p+"public_html/inner/a/b/c.txt", "x")},
+		"below one outside": {link(p+"public_html/inner", "/etc"), file(p+"public_html/inner/cron.d/x", "x")},
+		"link below a link": {link(p+"public_html/inner", "/tmp"), link(p+"public_html/inner/x", "/etc")},
+	} {
+		_, sink, err := readShop(t, shopArchive(t, entries...))
+		var below *LinkError
+		if !errors.As(err, &below) || !errors.Is(err, ErrArchive) || below.Link != "public_html/inner" || !strings.HasPrefix(below.Entry, "public_html/inner/") {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		for n := range sink.files {
+			if strings.HasPrefix(n, "home/public_html/inner/") {
+				t.Errorf("%s: the sink got %s", name, n)
+			}
+		}
+	}
+	// The other order: a folder the archive's entries need, then a link of
+	// the same name.
+	_, _, err := readShop(t, shopArchive(t, file(p+"public_html/later/x.txt", "x"), link(p+"public_html/later", "/etc")))
+	var below *LinkError
+	if !errors.As(err, &below) || below.Link != "public_html/later" {
+		t.Fatalf("a link where a folder was: %v", err)
+	}
+}
+
+// A Sifruno site's www. alias comes back in its backup file as a parked
+// domain (Write's userdata/main): it is the site's www form, as cPanel's
+// serveralias says it, not another domain to add.
+func TestReadTakesAParkedWWWAsTheSitesWWWForm(t *testing.T) {
+	p := "cpmove-shop/"
+	a, _, err := readShop(t, gzipOf(t, tarOf(t,
+		dir(p),
+		file(p+"cp/shop", "DNS=example.com\nUSER=shop\n"),
+		file(p+"userdata/main", "---\naddon_domains: {}\nmain_domain: example.com\nparked_domains:\n  - www.example.com\n  - example.net\nsub_domains: []\n"),
+		file(p+"userdata/example.com", "---\ndocumentroot: /home/shop/public_html\nhomedir: /home/shop\nservername: example.com\nuser: shop\n"),
+		dir(p+"homedir/"),
+		dir(p+"homedir/public_html/"),
+	)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Site.WWW || strings.Join(a.Site.Aliases, ",") != "example.net" {
+		t.Fatalf("www %v aliases %v", a.Site.WWW, a.Site.Aliases)
+	}
+	// The way back: a site with the alias reads back with its www form.
+	e := shopExport(t)
+	e.Aliases = []string{"www.example.com", "example.net"}
+	var out bytes.Buffer
+	if err := Write(context.Background(), &out, e); err != nil {
+		t.Fatal(err)
+	}
+	if a, _, err = readShop(t, out.Bytes()); err != nil || !a.Site.WWW || strings.Join(a.Site.Aliases, ",") != "example.net" {
+		t.Fatalf("round trip: %+v %v", a, err)
+	}
+}
+
+// A hostile file's links cost a bounded time and its folders a bounded
+// memory: a link whose text starts with another such link would otherwise
+// copy a growing list on each of its 40 hops, and deep names with folders
+// the file does not list would add a folder to the model per level.
+func TestReadBoundsLinkWork(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	text := "l" + strings.Repeat("/.", 2000)
+	bomb := []syntheticEntry{link(p+"l", text)}
+	for i := range 300 {
+		bomb = append(bomb, link(p+"b"+strconv.Itoa(i), text))
+	}
+	// A few such links are each a loop; the work of all of them together
+	// is bounded, so 300 stop the read.
+	a, _, err := readShop(t, shopArchive(t, bomb[:5]...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := linkNamed(a, "b3"); l.Problem != LinkLoop {
+		t.Fatalf("b3: %+v", l)
+	}
+	if _, _, err := readShop(t, shopArchive(t, bomb...)); !errors.Is(err, ErrLimit) {
+		t.Fatalf("300 such links: %v", err)
+	}
+
+	var deep []syntheticEntry
+	for i := range 30 {
+		deep = append(deep, file(p+"d"+strconv.Itoa(i)+strings.Repeat("/a", 100)+"/x.txt", "x"))
+	}
+	few := DefaultLimits()
+	few.MaxEntries = 1000
+	if _, err := Read(context.Background(), bytes.NewReader(shopArchive(t, deep...)), few, newMemSink(t)); !errors.Is(err, ErrLimit) {
+		t.Fatalf("3000 folders the file does not list, for 1000 entries: %v", err)
+	}
+	if _, err := Read(context.Background(), bytes.NewReader(shopArchive(t, deep[:5]...)), few, newMemSink(t)); err != nil {
+		t.Fatalf("500 such folders: %v", err)
 	}
 }
 
@@ -348,9 +553,26 @@ func TestRootSinkStaysInside(t *testing.T) {
 	}
 	defer root.Close()
 	sink := RootSink{Root: root}
+	// A file below the archive's own link is refused before it is written,
+	// so it never lands where the link leads.
 	_, err = Read(context.Background(), bytes.NewReader(shopArchive(t,
 		link("cpmove-shop/homedir/public_html/inner", "../public_html"),
 		file("cpmove-shop/homedir/public_html/inner/through.txt", "x"),
+	)), DefaultLimits(), sink)
+	var below *LinkError
+	if !errors.As(err, &below) {
+		t.Fatalf("an entry below a link: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(top, "stage", "home", "public_html", "through.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the entry was written through the link: %v", err)
+	}
+	for _, part := range []string{"home", "mysql"} {
+		if err := os.RemoveAll(filepath.Join(top, "stage", part)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = Read(context.Background(), bytes.NewReader(shopArchive(t,
+		link("cpmove-shop/homedir/public_html/inner", "../public_html"),
 	)), DefaultLimits(), sink)
 	if err != nil {
 		t.Fatal(err)

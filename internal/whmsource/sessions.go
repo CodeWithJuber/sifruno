@@ -115,8 +115,8 @@ type Finisher interface {
 }
 
 // Finish ends a migration's key on the old server (D-0005, step 5). The
-// broker removes the line over SSH and proves it with a sign-in that is
-// then refused, and deletes its private key either way. For a WHM
+// broker removes the line over SSH and proves it in the same sign-in, and
+// deletes its private key either way. For a WHM
 // migration, WHM's API then deletes the key's file; when SSH did not
 // remove the line, WHM's API removes it, and only a WHM that no longer
 // lists it authorized for root counts as gone; the broker's stale line is

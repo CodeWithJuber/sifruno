@@ -1749,12 +1749,17 @@ root step. The design, with the owner's choices recorded from Jev on
   site's live files, as an issued certificate's.
 - `POST /v1/migrations/{id}/finish` (`reason`) removes the key's line from
   the source (`sed` on whole lines `restrict ssh-ed25519 <blob>
-  sifruno-migration-<id>`), proves
-  it by a sign-in that is then refused with `Permission denied`, and
-  removes the local folder and record whatever the source answered. A
-  line not proved removed (the source unreachable, the removal refused, a
-  migration whose host key was never confirmed) is kept as a stale line
-  before the migration is forgotten: its server, SSH port and the exact
+  sifruno-migration-<id>`), proves it in the same sign-in (`grep -c -F`
+  then counts the lines of root's `authorized_keys` that still hold
+  `<blob>`, and only its count of 0 is a proof), and removes the local
+  folder and record whatever the source answered. It signs in once: a
+  second sign-in to prove it would be refused, and OpenSSH 9.8 and later
+  (`PerSourcePenalties`, on by default) hold each refused sign-in against
+  this server's address, so a source would refuse this panel for a while
+  after a few moves. A line not proved removed (the source unreachable,
+  the removal refused, a line the removal does not match that still holds
+  the key, a migration whose host key was never confirmed) is kept as a
+  stale line before the migration is forgotten: its server, SSH port and the exact
   line to remove. `GET /v1/migrations/stale` lists them; `POST
   /v1/migrations/{id}/stale-cleared` (`reason`) drops one once the admin
   removed it by hand. A finish of a migration already ended answers its

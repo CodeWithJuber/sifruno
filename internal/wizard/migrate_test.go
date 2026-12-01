@@ -580,6 +580,18 @@ func TestKeyStepNeverClaimsARemovalItDidNotSee(t *testing.T) {
 	}
 }
 
+// A removal the old server proved is reported as the broker saw it: the
+// key is gone from root's authorized_keys there.
+func TestKeyStepSaysWhatTheOldServerShowed(t *testing.T) {
+	f := newMigrationFixture(t)
+	f.broker.detail = "The old server removed the migration key: root's authorized_keys there no longer holds it."
+	job := f.migrate(t)
+	key := job.Steps[len(job.Steps)-1]
+	if key.State != StepDone || !job.Migration.KeyRemoved || key.Message != f.broker.detail+" This server deleted its own copy of the key." {
+		t.Fatalf("key step: %+v", key)
+	}
+}
+
 func TestMigrationQuota(t *testing.T) {
 	for _, c := range []struct {
 		used, limit int64

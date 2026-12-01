@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1191,11 +1192,12 @@ func (s *store) sourceDatabase(ctx context.Context, m migrationRecord, r record,
 }
 
 // finishMigration removes the key's line from the source's authorized_keys,
-// proves it with a sign-in that is then refused, and removes the local key
-// and the record whatever the source answered; a line not proved removed
-// is kept as a stale line. An expired migration is finished the same way
-// with the key the broker still holds. A migration already ended answers
-// what is known of its line: a stale line, never "removed".
+// proves in the same sign-in that no line holds the key any more, and
+// removes the local key and the record whatever the source answered; a
+// line not proved removed is kept as a stale line. An expired migration is
+// finished the same way with the key the broker still holds. A migration
+// already ended answers what is known of its line: a stale line, never
+// "removed".
 func (s *store) finishMigration(ctx context.Context, id string, in MigrationFinishInput, actor string) (MigrationFinishResult, error) {
 	if ctx == nil || !validText(in.Reason, 500) || !validText(actor, 120) {
 		return MigrationFinishResult{}, ErrInvalid
@@ -1245,20 +1247,47 @@ func (s *store) finishMigration(ctx context.Context, id string, in MigrationFini
 	return result, nil
 }
 
+// removeSourceKey removes the key's line from root's authorized_keys on
+// the source and proves it in the same sign-in, before it closes: grep
+// then counts the lines that still hold the key, and only its count of
+// none is a proof. A second sign-in to prove it would be refused, and
+// OpenSSH 9.8 and later (PerSourcePenalties, on by default) hold each
+// refused sign-in against this server's address, so after a few moves the
+// source would refuse this panel for a while.
 func (s *store) removeSourceKey(ctx context.Context, m migrationRecord) MigrationFinishResult {
 	manual := " " + manualRemoval(m)
-	command, err := cpsource.RemoveKeyCommand(m.ID)
-	if err != nil {
+	command, ok := removeKeyCommand(m)
+	if !ok {
 		return MigrationFinishResult{Detail: "The removal could not be built." + manual}
 	}
-	out, code, err := s.migrate.Remote(ctx, m, command, nil, nil, migrateRemoteTimeout)
-	if err != nil || code != 0 {
-		return MigrationFinishResult{Detail: "The old server did not remove the key: " + installDetail(out) + "." + manual}
+	stdout := &limitBuffer{max: 64}
+	out, code, err := s.migrate.Remote(ctx, m, command, nil, stdout, migrateRemoteTimeout)
+	count := string(stdout.b)
+	switch {
+	case err == nil && code == 1 && count == "0\n":
+		return MigrationFinishResult{RemovedFromSource: true, Detail: "The old server removed the migration key: root's authorized_keys there no longer holds it."}
+	case err == nil && code == 0 && keyLineCount.MatchString(count):
+		return MigrationFinishResult{Detail: "The old server ran the removal, but root's authorized_keys there still holds the migration key on " + strings.TrimSuffix(count, "\n") + " line(s) the removal does not match." + manual}
 	}
-	// The proof: the same key is now refused.
-	out, code, err = s.migrate.Remote(ctx, m, "true", nil, nil, migrateRemoteTimeout)
-	if err == nil && code == 255 && bytes.Contains(out, []byte("Permission denied")) {
-		return MigrationFinishResult{RemovedFromSource: true, Detail: "The old server now refuses the migration key."}
+	return MigrationFinishResult{Detail: "The old server did not remove the key: " + installDetail(out) + "." + manual}
+}
+
+// keyLineCount is grep -c's answer when lines still hold the key.
+var keyLineCount = regexp.MustCompile(`^[1-9][0-9]{0,5}\n$`)
+
+// sourceKeyBlob is the base64 text of the record's ed25519 key, which goes
+// into the finish's command between single quotes.
+var sourceKeyBlob = regexp.MustCompile(`^[A-Za-z0-9+/]{1,512}={0,2}$`)
+
+// removeKeyCommand is the finish's one command on the source: cpsource's
+// removal of the install's line, then grep counting the lines of root's
+// authorized_keys that still hold the key's base64 text as fixed text
+// (grep prints 0 and exits 1 when none does).
+func removeKeyCommand(m migrationRecord) (string, bool) {
+	remove, err := cpsource.RemoveKeyCommand(m.ID)
+	kind, blob, _ := strings.Cut(m.PublicKey, " ")
+	if err != nil || kind != "ssh-ed25519" || !sourceKeyBlob.MatchString(blob) {
+		return "", false
 	}
-	return MigrationFinishResult{Detail: "The old server ran the removal, but a sign-in with the key was not refused as expected: " + installDetail(out) + "." + manual}
+	return remove + " && /usr/bin/grep -c -F -e '" + blob + "' /root/.ssh/authorized_keys", true
 }

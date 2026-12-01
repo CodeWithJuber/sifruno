@@ -1176,13 +1176,13 @@ func (j *run) removeKey() {
 	case res.RemovedFromSource:
 		m.KeyRemoved = true
 		message = "The old server no longer accepts the migration key, and this server deleted it."
-		if m.Via == hostaccounts.ViaWHM && res.Detail != "" {
+		if res.Detail != "" {
 			// It says how the key went: proved over SSH, or through WHM.
 			message = clip(res.Detail + " This server deleted its own copy of the key.")
 		}
 		j.end(i, StepDone, message)
 	default:
-		message = "This server deleted the migration key, but the old server was not shown to refuse it. " + clip(res.Detail)
+		message = "This server deleted the migration key, but the old server did not show it gone. " + clip(res.Detail)
 		if !strings.Contains(res.Detail, "sifruno-migration-"+m.Source) {
 			message += " " + manual
 		}

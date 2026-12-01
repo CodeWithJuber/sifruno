@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
-import { CircleAlert, Download, FileArchive, LoaderCircle } from "lucide-react";
+import { CircleAlert, CircleCheck, Download, FileArchive, LoaderCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -22,7 +22,9 @@ export function SiteExport({ accountId, timezone }: { accountId: string; timezon
   const [attempt, setAttempt] = useState(0);
   const [includeKey, setIncludeKey] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [downloaded, setDownloaded] = useState(false);
+  // The file whose download this page started: while the server still has
+  // it, the page asks again; once it is gone, the page says it arrived.
+  const [downloaded, setDownloaded] = useState<string>();
   const [spoken, setSpoken] = useState("");
   const statusRef = useRef<HTMLDivElement>(null);
   const wasRunning = useRef(false);
@@ -40,8 +42,9 @@ export function SiteExport({ accountId, timezone }: { accountId: string; timezon
 
   // While the file is being made, ask again every 3 seconds; after a
   // download, ask again so the page shows the file is gone.
+  const waitingForDownload = Boolean(downloaded) && data?.state === "ready";
   useEffect(() => {
-    if (data?.state !== "running" && !downloaded) {
+    if (data?.state !== "running" && !waitingForDownload) {
       if (wasRunning.current && data) {
         setSpoken(data.state === "ready" ? `The file ${data.name} is ready to download.` : data.state === "failed" ? "The file could not be made. The reason is shown." : "");
         if (data.state === "ready" || data.state === "failed") window.requestAnimationFrame(() => statusRef.current?.focus());
@@ -50,9 +53,13 @@ export function SiteExport({ accountId, timezone }: { accountId: string; timezon
       return;
     }
     wasRunning.current = data?.state === "running";
-    const timer = window.setTimeout(() => { if (downloaded && data?.state !== "ready") setDownloaded(false); reload(); }, exportPollIntervalMs);
+    const timer = window.setTimeout(reload, exportPollIntervalMs);
     return () => window.clearTimeout(timer);
-  }, [data, downloaded]);
+  }, [data, waitingForDownload]);
+  const arrived = downloaded !== undefined && data?.state === "none";
+  useEffect(() => {
+    if (arrived) setSpoken(`${downloaded} has been downloaded, and the server removed its copy.`);
+  }, [arrived, downloaded]);
 
   if (!data) return <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="export-heading" data-testid="site-export">
     <h3 id="export-heading">Download as a cPanel backup</h3>
@@ -64,7 +71,7 @@ export function SiteExport({ accountId, timezone }: { accountId: string; timezon
     if (running || starting) return;
     setStarting(true);
     setActionProblem(undefined);
-    setDownloaded(false);
+    setDownloaded(undefined);
     try {
       setData(await startExport(accountId, includeKey && data.has_certificate));
       setSpoken("The file is being made.");
@@ -105,7 +112,12 @@ export function SiteExport({ accountId, timezone }: { accountId: string; timezon
     </div>}
     {actionProblem && <ProblemAlert problem={actionProblem} testId="export-action-problem" />}
     <div ref={statusRef} tabIndex={-1} className="outline-none" data-testid="export-status">
-      {running && <Alert role={undefined} className="text-start" data-testid="export-running" data-step={data.step}>
+      {arrived && <Alert role={undefined} className="text-start" data-testid="export-downloaded">
+        <CircleCheck aria-hidden="true" />
+        <AlertTitle>{downloaded} has been downloaded</AlertTitle>
+        <AlertDescription className="text-start text-muted-foreground">All of it reached your browser, and the server removed its copy. Keep the file private: it holds the website's database users and their password hashes. To download it again, make it again.</AlertDescription>
+      </Alert>}
+      {running &&<Alert role={undefined} className="text-start" data-testid="export-running" data-step={data.step}>
         <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
         <AlertTitle>Making the file</AlertTitle>
         <AlertDescription className="text-start text-muted-foreground">
@@ -117,7 +129,7 @@ export function SiteExport({ accountId, timezone }: { accountId: string; timezon
         <AlertTitle>The file is ready</AlertTitle>
         <AlertDescription className="flex flex-col gap-3 text-start text-foreground">
           <span>{data.name}, {formatBytes(data.bytes)}{data.databases.length > 0 ? `, with ${data.databases.length === 1 ? "the database" : "the databases"} ${data.databases.join(", ")}` : ", with no database"}{data.certificate ? ", the certificate and its key" : ""}. {exportExpiryLine(data.expires_at, timezone)}</span>
-          <a href={exportDownloadURL(accountId)} download={data.name} onClick={() => { setDownloaded(true); setSpoken("The download has started."); }} className={cn(buttonVariants({ variant: "default" }), `${control} w-fit text-primary-foreground!`)} data-testid="export-download">
+          <a href={exportDownloadURL(accountId)} download={data.name} onClick={() => { setDownloaded(data.name); setSpoken("The download has started."); }} className={cn(buttonVariants({ variant: "default" }), `${control} w-fit text-primary-foreground!`)} data-testid="export-download">
             <Download aria-hidden="true" />Download {data.name}
           </a>
           {downloaded && <span className="text-sm text-muted-foreground" data-testid="export-downloading">The download has started. Once all of it has arrived, the file is removed from the server; to download it again, make it again.</span>}

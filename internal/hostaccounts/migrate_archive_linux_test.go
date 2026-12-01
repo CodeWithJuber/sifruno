@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +66,43 @@ func TestArchiveFilesStageTheBackupsHome(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(staged, "mysql")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("a dump was staged with the home")
+	}
+}
+
+// A backup file's links that stay inside the home reach the site as links,
+// a link to a folder in public_html included, and the tier check does not
+// refuse them. One that leaves the home stops the files step before cp
+// runs, as the plan stops it first.
+func TestArchiveFilesCarryTheHomesLinks(t *testing.T) {
+	m, f, _ := testMigrator(t)
+	rec := archiveRecord(t, m, fixtureArchiveLinks(t, "cpmove-fixtureacct", map[string]string{
+		"homedir/public_html/assets/img/logo.png": "png",
+		"homedir/public_html/.htaccess":           "RewriteEngine On\nRewriteRule ^old$ /new [R=301,L]\n",
+		"homedir/notes.txt":                       "notes\n",
+	}, map[string]string{"homedir/public_html/images": "assets/img", "homedir/public_html/notes.txt": "../notes.txt", "homedir/data": "public_html/assets"}))
+	r := engineRecord(filepath.Dir(m.e.dir))
+	l := backupLeftover{Op: strings.Repeat("1", 32)}
+	if _, err := m.Files(context.Background(), rec, "/home/fixtureacct", r, 1, l, noProtection(t)); err != nil {
+		t.Fatalf("files: %v", err)
+	}
+	staged := filepath.Join(m.e.stage, l.Op, "files")
+	for name, want := range map[string]string{"public_html/images": "assets/img", "public_html/notes.txt": "../notes.txt", "data": "public_html/assets"} {
+		if target, err := os.Readlink(filepath.Join(staged, name)); err != nil || target != want {
+			t.Errorf("%s: %q %v", name, target, err)
+		}
+	}
+	if !slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath }) {
+		t.Fatal("cp did not run")
+	}
+
+	m, f, _ = testMigrator(t)
+	rec = archiveRecord(t, m, fixtureArchiveLinks(t, "cpmove-fixtureacct", nil, map[string]string{"homedir/public_html/etc": "/etc"}))
+	var failed *MigrationError
+	if _, err := m.Files(context.Background(), rec, "/home/fixtureacct", engineRecord(filepath.Dir(m.e.dir)), 1, l, noProtection(t)); !errors.As(err, &failed) || failed.Step != "source" || !strings.Contains(failed.Detail, "public_html/etc") {
+		t.Fatalf("a link to /etc: %v", err)
+	}
+	if slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath }) {
+		t.Fatal("cp ran for a file with a link out of the home")
 	}
 }
 

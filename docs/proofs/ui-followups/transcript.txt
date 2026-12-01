@@ -1,0 +1,370 @@
+UI follow-ups: the design system's missing primitives, proof, 2026-12-01
+=========================================================================
+
+What changed (web/src/components/ui, components/problem-alert.tsx,
+web/src/lib, index.css; the screens are left to the UX work, except the
+checkbox swap in the first commit):
+
+- Checkbox (new): a square box, the input border unticked, the primary
+  fill and a tick when ticked, a dash when indeterminate; disabled and
+  invalid states. It replaced every browser checkbox tinted with
+  accent-primary (old static-site backups, file permissions, the import
+  dialog, the cPanel-backup export's key option, the customer login's
+  website picker, the backup password dialog, the backup schedule).
+- Input type="file": the browser's file button drawn as an outline button
+  (sm), the file's name beside it in muted text, no field box.
+- ProblemAlert: retryLabel, extra actions as children, a pending retry
+  (spinner, disabled, keeps focus), no empty "Next step:", role="alert",
+  translate="no" on Technical details.
+- RadioGroup variant="segmented": joined segments like the Tabs
+  segmented control; still a radio group (one tab stop, arrow keys).
+- DialogFooter: on a phone the actions stack in reading order, so a
+  danger action is never on top.
+- The phone menu (Sheet) has a visible close button, is named "Menu", and
+  opens with focus on "Close menu".
+- BreadcrumbPage is text with aria-current="page", not a disabled link;
+  BreadcrumbEllipsis' "More" is no longer inside aria-hidden.
+- Alert has no live role by default (callers opt in); Table cells wrap by
+  default; EmptyTitle is a heading; Progress fills with scaleX; the
+  sidebar animates transforms and opacity only (no transition-all, no
+  width, left or padding animation); the collapsed sidebar's tooltip
+  opens on the inline end.
+- index.css: tools.css and the dead .surface, .section-heading, .budget-*
+  and .trail-principles rules are gone; the skip link sits above the
+  sticky top bar; h1 to h3 balance their lines; html has
+  scroll-padding-top; every control has touch-action: manipulation.
+- lib/format.ts (bytes, numbers, percentages, dates, relative times,
+  durations through Intl), lib/leave-guard.ts (useLeaveGuard) and
+  components/ui/status-light.tsx (StatusLight). The old byte and date
+  formatters are now the same functions under their old names.
+
+Every address below is written SERVER_IP; sslip.io names hold the
+address, so they are written panel.SERVER_IP.sslip.io. The backup password
+is painted black in the screenshots.
+
+The server
+----------
+A throwaway g6-standard-2 Linode, AlmaLinux 9.8, SELinux Enforcing, /home
+on its own XFS disk with quota, made by scripts/ci/nightly-fresh-install.sh
+with SIFRUNO_NIGHTLY_KEEP=1 and the owner's admin key added. Its
+fresh-install test passed 23 checks, 0 failed. It was deleted at the end
+(see the end of this file).
+
+- Before: release built from 5a2619c (the branch this slice started from),
+  SHA-256 dae5b5c472b28824622b8decfb7ad2de06e36316ffda9049ab6febf190f9924d,
+  installed again with
+    ./install.sh --panel-host panel.SERVER_IP.sslip.io --acme-email admin@panel.SERVER_IP.sslip.io
+  The panel answered https://panel.SERVER_IP.sslip.io:8443/ with HTTP 200
+  and a certificate curl trusted (ssl_verify_result 0).
+- The Cloud Firewall admitted 80 and 443 from anywhere, and 22, 8443 and
+  8444 from this runner only.
+- After: release built from 0a24c9e (this branch's last code commit),
+  SHA-256 ffaad8a749de437a81aba3d8e74ee8c63781d2dfb5ebbc90efff3d42939f0eab,
+  installed with the same command over the running one. The panel's
+  /usr/local/lib/sifruno/ui/index.html had the same SHA-256 as the one in
+  the release (ea6a455c…). The after shots, the typed keyboard walk and
+  the gates on the server ran on it.
+
+Data made on it, through the panel's API on the server itself
+---------------------------------------------------------------
+- The admin "owner", by first-run setup on loopback with the access key.
+- A WordPress site blog.example.com and a PHP site shop.example.com with a
+  database (the New website endpoints; both jobs succeeded), and a PHP
+  site at site.SERVER_IP.sslip.io, whose Let's Encrypt certificate lets the
+  cPanel-backup export offer to include the key.
+- A customer login shopowner for shop.example.com.
+- Backup storage on an SFTP user of the same server, its password not yet
+  marked as saved (so "Show the password" opens the dialog), and one
+  backup of blog.example.com.
+- An old static site, Brochure, with one native ZIP backup.
+
+Screenshots (lossless WebP, <place>-<width>-<theme>.webp)
+----------------------------------------------------------
+before/ (release 5a2619c) and after/ (release 0a24c9e) hold the same 46
+shots each, at 1440 and 390 px, light and dark. Pages are full-page
+shots; dialogs and the phone menu are the viewport with them open.
+
+home                    Home (context; Get started)
+site-files-permissions  a website's Files, Permissions of index.php: nine checkboxes
+site-delete-confirm     Settings, Delete website: the footer order on a phone
+site-export             Backups tab of the sslip.io site: the export's key checkbox
+customers               Customers: the website picker's checkboxes
+backup-password         Server › Backup storage, Show the password: the "saved" checkbox (password painted)
+static-import           Static sites (old) with an unsaved draft, Import native ZIP: file picker and checkbox
+static-backups          Static site backups (old): the schedule checkbox and the ZIP file picker
+static-restore          Restore backup …: the verified preview and its checkbox
+static-remove           Remove ZIP backup …: its checkbox
+move-backup             Move a website here, cPanel backup file: the file picker
+menu                    the phone menu, 390 px only: the close button
+
+sheet/ holds a sheet of the new primitives in their states (a local Vite
+build of this branch's components; it is not part of the panel):
+sheet-<width>-<theme>, sheet-dialog-<width>-<theme> (the delete
+confirmation open) and sheet-menu-390-<theme>.
+
+home-1440-light.webp is the README's picture of Home (the first 900 px of
+after/home-1440-light).
+
+Gates
+-----
+1. The design gate (forge uicheck design), with the fingerprint minted in
+   this checkout from the foundation's components (claim 64fea4d4af4b, the
+   foundation's reference). No new radius or shadow level.
+
+   Screens, shell and components, before (5a2619c):
+$ forge uicheck design web/src/*.tsx web/src/shell/*.tsx web/src/components/ui/*.tsx --theme web/src/index.css
+    slop distance: 0.571  (need ≥ 0.25 — farther from generic is better)
+    conformance:   0.225  (need ≤ 0.5 — closer to the project system is better)
+    ✓ spacing-scale: 92% of 13 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 3 distinct shadow level(s) (max 3)
+    ✓ palette-size: 3 distinct color(s) (max 8)
+    ✓ PASS
+   After (0a24c9e):
+    slop distance: 0.571  (need ≥ 0.25 — farther from generic is better)
+    conformance:   0.225  (need ≤ 0.5 — closer to the project system is better)
+    ✓ spacing-scale: 92% of 13 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 3 distinct shadow level(s) (max 3)
+    ✓ palette-size: 3 distinct color(s) (max 8)
+    ✓ PASS
+
+   The components alone (web/src/components/ui and web/src/components),
+   before, from files taken out of Git into a scratch folder (no
+   fingerprint claim there, so no conformance figure):
+    slop distance: 0.354  (need ≥ 0.25 — farther from generic is better)
+    conformance:   (no project fingerprint claim — slop-only; mint one: `forge uicheck fingerprint <ui files> --mint`)
+    ✓ spacing-scale: 100% of 7 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 2 distinct shadow level(s) (max 3)
+    ✓ palette-size: 4 distinct color(s) (max 8)
+    ✓ PASS
+   After, in this checkout:
+$ forge uicheck design web/src/components/ui/*.tsx web/src/components/*.tsx --theme web/src/index.css
+    slop distance: 0.354  (need ≥ 0.25 — farther from generic is better)
+    conformance:   0.117  (need ≤ 0.5 — closer to the project system is better)
+    ✓ spacing-scale: 100% of 7 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 2 distinct shadow level(s) (max 3)
+    ✓ palette-size: 4 distinct color(s) (max 8)
+    ✓ PASS
+
+2. Contrast of every colour pair the new parts add (also in the table in
+   docs/design-system.md). UI parts are graded at 3:1, text at 4.5:1.
+  $ forge uicheck contrast "#738487" "#EBF0EF" --large   # light: checkbox unticked border on a hovered row (input on muted)
+    contrast #738487 on #EBF0EF: 3.39:1  →  AA (passes AA for large text / UI)
+  $ forge uicheck contrast "#087F6F" "#EBF0EF" --large   # light: checkbox ticked fill on a hovered row (primary on muted)
+    contrast #087F6F on #EBF0EF: 4.27:1  →  AA (passes AA for large text / UI)
+  $ forge uicheck contrast "#FFFFFF" "#087F6F" --large   # light: checkbox tick or dash on its fill (primary-foreground on primary)
+    contrast #FFFFFF on #087F6F: 4.91:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#52666B" "#EBF0EF"    # light: segmented radio, a choice not picked (muted-foreground on muted)
+    contrast #52666B on #EBF0EF: 5.25:1  →  AA (passes AA for normal text)
+  $ forge uicheck contrast "#142F35" "#FFFFFF"    # light: segmented radio, the picked choice (foreground on card)
+    contrast #142F35 on #FFFFFF: 14.12:1  →  AAA (passes AA for normal text)
+  $ forge uicheck contrast "#F4F8F7" "#142F35" --large   # light: phone menu close button (sidebar-foreground on sidebar)
+    contrast #F4F8F7 on #142F35: 13.19:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#899EA0" "#19363C" --large   # dark: checkbox unticked border on a hovered row (input on muted)
+    contrast #899EA0 on #19363C: 4.57:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#B9E5D5" "#19363C" --large   # dark: checkbox ticked fill on a hovered row (primary on muted)
+    contrast #B9E5D5 on #19363C: 9.32:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#142F35" "#B9E5D5" --large   # dark: checkbox tick or dash on its fill (primary-foreground on primary)
+    contrast #142F35 on #B9E5D5: 10.24:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#BDD0CD" "#19363C"    # dark: segmented radio, a choice not picked (muted-foreground on muted)
+    contrast #BDD0CD on #19363C: 8:1  →  AAA (passes AA for normal text)
+  $ forge uicheck contrast "#F4F8F7" "#1D3B41"    # dark: segmented radio, the picked choice (foreground on card)
+    contrast #F4F8F7 on #1D3B41: 11.18:1  →  AAA (passes AA for normal text)
+  $ forge uicheck contrast "#F4F8F7" "#0E2125" --large   # dark: phone menu close button (sidebar-foreground on sidebar)
+    contrast #F4F8F7 on #0E2125: 15.53:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#0A7366" "#FFFFFF" --large   # light: success dot on card
+    contrast #0A7366 on #FFFFFF: 5.74:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#8A5A00" "#FFFFFF" --large   # light: warning dot on card
+    contrast #8A5A00 on #FFFFFF: 5.93:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#B33838" "#FFFFFF" --large   # light: danger dot on card
+    contrast #B33838 on #FFFFFF: 5.93:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#142F35" "#FFFFFF" --large   # light: info dot on card
+    contrast #142F35 on #FFFFFF: 14.12:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#52666B" "#FFFFFF" --large   # light: neutral dot on card
+    contrast #52666B on #FFFFFF: 6.05:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#B9E5D5" "#1D3B41" --large   # dark: success dot on card
+    contrast #B9E5D5 on #1D3B41: 8.68:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#F2C46D" "#1D3B41" --large   # dark: warning dot on card
+    contrast #F2C46D on #1D3B41: 7.35:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#FFACA9" "#1D3B41" --large   # dark: danger dot on card
+    contrast #FFACA9 on #1D3B41: 6.68:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#F4F8F7" "#1D3B41" --large   # dark: info dot on card
+    contrast #F4F8F7 on #1D3B41: 11.18:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#BDD0CD" "#1D3B41" --large   # dark: neutral dot on card
+    contrast #BDD0CD on #1D3B41: 7.45:1  →  AAA (passes AA for large text / UI)
+
+3. forge uicheck journey on the sheet of new primitives (a local Vite
+   build, 390 px, light), spec journey-keys.json: Tab to the menu button,
+   Enter opens the menu with focus on "Close menu", Enter closes it and
+   focus returns; the segmented control takes one tab stop and the arrow
+   keys move the choice; Tab reaches each checkbox and Space ticks it.
+$ forge uicheck journey http://127.0.0.1:5198/uif-sheet.html --spec docs/proofs/ui-followups/journey-keys.json
+  Journey pass (20 checkpoints)
+
+4. A scripted walk of the same sheet (Playwright), at 390 and 1440:
+  PASS  phone menu opens named "Menu"; focus on button "Close menu"
+  PASS  close button visible at the top end (x 244, y 16, 36x36)
+  PASS  Enter on Close menu closes the menu; focus back on button "Open navigation"
+  PASS  Escape closes the menu too
+  PASS  breadcrumb "Files" is no link (links named Files: 0; role|aria-current|aria-disabled = null|page|null)
+  PASS  segmented group is a radiogroup named "Chart time range"
+  PASS  ArrowRight picks "10 minutes" (Range 600 s · simple view; focus radio "10 minutes")
+  PASS  ArrowLeft twice picks "1 minute" (Range 60 s · simple view)
+  PASS  Tab leaves the group in one stop, to radio "Simple"
+  PASS  ArrowRight in the view switch picks Advanced (Range 60 s · advanced view)
+  PASS  Tab target "Write" is a checkbox, unticked (aria-checked false)
+  PASS  Space ticks it (aria-checked true); focus outline solid 2px
+  PASS  Space again unticks it (aria-checked false)
+  PASS  a click on the label text toggles "Read" (aria-checked false)
+  PASS  disabled checkbox is aria-disabled (true)
+  PASS  invalid checkbox has aria-invalid and a 2px border (true, 2px)
+  PASS  file input is labelled "Backup file" and keyboard-focusable
+  PASS  dialog footer on a phone: "Keep the website" (y 451) above "Delete website" (y 495); focus on button "Keep the website"
+  PASS  dialog footer at 1440: one row, "Delete website" at the end (x 786 > 629)
+  PASS  problem alert with actions: "Try again" and "Go to the home folder"; no empty "Next step:" (0)
+  PASS  problem alert retry label "Reload this website"
+  PASS  retry pending: while the promise runs the button is disabled with a spinner and keeps focus (true|1|true); afterwards enabled (false|false)
+  PASS  problem alert role is alert, a plain Alert has none (alert)
+  PASS  5 status lights; the first reads "Running · checked 5:26 PM"; dots aria-hidden: 5
+  PASS  no draft: the link goes without asking
+  PASS  draft: the link asks (confirm: Leave this page? The draft is not saved.); Cancel stays on the page
+  PASS  draft: OK goes on
+  PASS  draft: a reload asks with the browser's own question (beforeunload)
+  PASS  technical details are not translated (no)
+  0 failed
+
+5. A typed keyboard walk on the panel on the server (release 0a24c9e):
+   the phone menu, the delete confirmation's order on a phone, the
+   customer picker's checkboxes by Space, the permissions dialog,
+   breadcrumbs and the file picker.
+  PASS  Tab reaches the top bar's menu button: button "Open navigation"
+  PASS  Enter opens the phone menu, a dialog named "Menu"; focus on button "Close menu"
+  PASS  its close button is visible at the top end (x 244, y 16, 36x36)
+  PASS  Enter on it closes the menu; focus back on button "Open navigation"
+  PASS  at 390 the footer stacks "Keep the website" (y 514) above "Delete website" (y 558); focus on input ""
+  PASS  Escape closes it; focus back on button "Delete website…"
+  PASS  Tab moves from the picker's first checkbox checkbox "site.SERVER_IP.sslip.io" to checkbox "shop.example.com", unticked (false)
+  PASS  Space ticks it (aria-checked true); focus outline solid 2px
+  PASS  Space again unticks it (aria-checked false)
+  PASS  the permissions dialog has 9 checkboxes
+  PASS  Space ticks "Its group: Write"; the new mode reads New permissions: 0664 (rw-rw-r--)
+  PASS  Home at 1440: one link named "Home" (the sidebar's), found 1; the top bar's current page is Home|null|page
+  PASS  Files: the folder trail's "Home folder" is text while it is the current folder (links in the trail: 0)
+  PASS  Tab reaches the file input "Backup file" (type file, data-variant file)
+  0 failed
+
+6. forge uicheck scroll (1440 and 390, light and dark) and interact
+   (light) on the eight addresses whose screens show the changed parts,
+   signed in as the test admin, on release 0a24c9e: 16 scroll runs,
+   none with sideways overflow; 8 interact runs. The warnings and the
+   two advisory reduced-motion failures are the website tab bar's
+   scroll-driven edge fade (web/src/website-tabs.css, a screen file this
+   slice does not touch); they were there before.
+  $ UIF_THEME=light forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/ --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/ --remote
+    ✓ PASS  (advisory)
+  exit 0
+  $ UIF_THEME=light forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/customers --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/customers --remote
+    ✓ PASS  (advisory)
+  exit 0
+  $ UIF_THEME=light forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/server/backups --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/server/backups --remote
+    ✓ PASS  (advisory)
+  exit 0
+  $ UIF_THEME=light forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/static --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/static --remote
+    ✓ PASS  (advisory)
+  exit 0
+  $ UIF_THEME=light forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/backups --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/backups --remote
+    ✓ PASS  (advisory)
+  exit 0
+  $ UIF_THEME=light forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/move --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/move --remote
+    ✓ PASS  (advisory)
+  exit 0
+  $ UIF_THEME=light forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/sites/BLOG_ID/files --remote --widths 1440,390
+    ! 390px static-animation: 1 animated element(s) look the same at every checkpoint: ul[151]
+    ! 1440px static-animation: 1 animated element(s) look the same at every checkpoint: ul[281]
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/sites/BLOG_ID/files --remote
+    ✗ reduced-motion: 2 animation(s) still running under prefers-reduced-motion
+    ✗ FAIL  (advisory)
+  exit 0
+  $ UIF_THEME=light forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/sites/CERT_SITE_ID/backups --remote --widths 1440,390
+    ! 390px static-animation: 1 animated element(s) look the same at every checkpoint: ul[141]
+    ! 1440px static-animation: 1 animated element(s) look the same at every checkpoint: ul[271]
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/sites/CERT_SITE_ID/backups --remote
+    ✗ reduced-motion: 2 animation(s) still running under prefers-reduced-motion
+    ✗ FAIL  (advisory)
+  exit 0
+  $ UIF_THEME=dark forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/ --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ UIF_THEME=dark forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/customers --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ UIF_THEME=dark forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/server/backups --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ UIF_THEME=dark forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/static --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ UIF_THEME=dark forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/backups --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ UIF_THEME=dark forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/move --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  exit 0
+  $ UIF_THEME=dark forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/sites/BLOG_ID/files --remote --widths 1440,390
+    ! 390px static-animation: 1 animated element(s) look the same at every checkpoint: ul[151]
+    ! 1440px static-animation: 1 animated element(s) look the same at every checkpoint: ul[289]
+  exit 0
+  $ UIF_THEME=dark forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/sites/CERT_SITE_ID/backups --remote --widths 1440,390
+    ! 390px static-animation: 1 animated element(s) look the same at every checkpoint: ul[141]
+    ! 1440px static-animation: 1 animated element(s) look the same at every checkpoint: ul[279]
+  exit 0
+
+7. An independent visual review (the frontend-verifier agent) of the after
+   shots and the sheet against DESIGN.md and docs/design-system.md: no
+   blockers. It measured the unticked checkbox border at 3.9:1 (light) and
+   4.25:1 (dark) on a card, and confirmed the safe action above the danger
+   action in phone dialogs and a visible close button on the phone menu.
+   Advisory, for a person to weigh: the dark segmented control's picked
+   segment differs from its track mostly by its border (the Tabs
+   segmented look, unchanged); the dark danger alert's tint reads grey-teal
+   (the foundation's tone); the 1px unticked border looks light (it passes
+   3:1).
+
+Not run
+-------
+- Before shots of the sheet: the primitives did not exist before.
+- Right to left: the new parts use logical properties and Base UI's
+  inline-end side, but no right-to-left screenshot was taken.
+- The screens' adoption of the segmented control, the file picker in the
+  old file manager, the shared ProblemAlert in the two website screens,
+  useLeaveGuard and StatusLight: left to the UX work by root's scope
+  change, so no screen uses them yet.
+
+The server is gone
+------------------
+After the proof, the Linode and its Cloud Firewall were deleted with
+scripts/ci/nightly-fresh-install.sh cleanup, and a GET of each through the
+Linode API answered "Not found" (2026-12-01 19:31 UTC).

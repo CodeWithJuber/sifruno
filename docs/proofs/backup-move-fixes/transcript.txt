@@ -1,0 +1,213 @@
+# A cPanel backup file's links, www. alias and owners, on a real server
+# 2026-12-01, one new server the nightly script made and kept for this run
+# (scripts/ci/nightly-fresh-install.sh with SIFRUNO_NIGHTLY_KEEP=1, label
+# sifruno-owner-test-bmf1: Linode 112370748, firewall 233530348), AlmaLinux
+# 9.8, OpenLiteSpeed 1.9.5, MariaDB 10.11.18, release built from 1cf14a9
+# (sifruno-linux-amd64.tar.gz sha256 e0f09968a55ae18933f988dc5ed7ab0e55ef0c2dafcbb94c66b5934f7dff5f78).
+# The script's fresh-install test passed its 23 checks on it first.
+# The server's address is written SERVER_IP; times are the server's, UTC.
+#
+# What this shows:
+#   - a Sifruno site with the www. alias, a safe link to a folder in
+#     public_html (images -> assets/img) and a link to /etc leaves through
+#     "Download as a cPanel backup" with both links, its www. alias as a
+#     parked domain, and every entry owned 0/0 (tar -tvzf);
+#   - that file, moved back in through the panel's "cPanel backup file" path,
+#     is refused at its first step, naming the link, and nothing is made;
+#   - the same site's file without the link to /etc moves: the folder link
+#     arrives as a link and serves, and the site answers for www. too.
+# The server-side steps ran as root through the panel's API on loopback
+# (signed in with the server's access key from its 0600 file, bodies read
+# from files); the moves ran in a browser (agent-browser, Chrome headless)
+# through an SSH tunnel to the panel, signed in with that same kind of
+# session. The helper scripts are not committed: each section shows what
+# they ran and read.
+
+## 1. A PHP site on this server, with the www. alias, a safe linked folder and a link to /etc
+PASS  the panel signs in with the server's access key
+New website wizard, POST /api/v1/websites/php {"domain":"linkshop.example.com","php_version":"8.3","database":"none"}:
+  job 8cd1396bc1c8956e07d239c129843e4b: succeeded
+    account  done     Created the hosting account linkshop.
+    web      done     The site is live with PHP 8.3.
+    ssl      skipped  Certificates are not set up on this server.
+    database skipped  No database was asked for.
+    placeholder done     Added a placeholder page, public_html/index.php. Replace it with your website's files.
+PASS  the New website wizard made linkshop.example.com (account linkshop)
+  domain-add www.linkshop.example.com: HTTP 200; aliases ['www.linkshop.example.com']
+PASS  the site has the alias www.linkshop.example.com
+As the site's user (runuser -u linkshop, umask 022): mkdir -p public_html/assets/img, a
+logo.txt there, ln -s assets/img public_html/images, ln -s /etc public_html/etc.
+$ ls -l public_html (as linkshop)
+  total 4
+  drwxr-xr-x. 3 linkshop linkshop  17 Dec  1 18:11 assets
+  lrwxrwxrwx. 1 linkshop linkshop   4 Dec  1 18:11 etc -> /etc
+  lrwxrwxrwx. 1 linkshop linkshop  10 Dec  1 18:11 images -> assets/img
+  -rw-r--r--. 1 linkshop linkshop 635 Dec  1 18:11 index.php
+PASS  public_html/images is a link to assets/img
+PASS  public_html/etc is a link to /etc
+
+## 2. Download as a cPanel backup, with both links
+POST /api/v1/websites/sites/{id}/backups/export {"include_key":false}, polled, then GET .../download:
+  export start: HTTP 202
+  export: {'state': 'ready', 'name': 'cpmove-linkshop.tar.gz', 'bytes': 1193, 'certificate': False}
+  download: HTTP 200, 1193 bytes, sha256 ef567287e28f7da2
+$ tar -tvzf cpmove-linkshop-with-etc.tar.gz (the home's entries, the links, the metadata)
+  drwx------ 0/0               0 2026-12-01 18:11 cpmove-linkshop/
+  drwx------ 0/0               0 2026-12-01 18:11 cpmove-linkshop/cp/
+  drwx------ 0/0               0 2026-12-01 18:11 cpmove-linkshop/userdata/
+  drwx------ 0/0               0 2026-12-01 18:11 cpmove-linkshop/cron/
+  drwx------ 0/0               0 2026-12-01 18:11 cpmove-linkshop/mysql/
+  drwx------ 0/0               0 2026-12-01 18:11 cpmove-linkshop/homedir/
+  -rw------- 0/0              39 2026-12-01 18:11 cpmove-linkshop/version
+  -rw------- 0/0              15 2026-12-01 18:11 cpmove-linkshop/homedir_paths
+  -rw------- 0/0              73 2026-12-01 18:11 cpmove-linkshop/cp/linkshop
+  -rw------- 0/0             117 2026-12-01 18:11 cpmove-linkshop/userdata/main
+  -rw------- 0/0             192 2026-12-01 18:11 cpmove-linkshop/userdata/linkshop.example.com
+  -rw------- 0/0               0 2026-12-01 18:11 cpmove-linkshop/cron/linkshop
+  -rw------- 0/0               0 2026-12-01 18:11 cpmove-linkshop/mysql.sql
+  drwxr-x--- 0/0               0 2026-12-01 18:11 cpmove-linkshop/homedir/public_html/
+  drwxr-xr-x 0/0               0 2026-12-01 18:11 cpmove-linkshop/homedir/public_html/assets/
+  drwxr-xr-x 0/0               0 2026-12-01 18:11 cpmove-linkshop/homedir/public_html/assets/img/
+  -rw-r--r-- 0/0              29 2026-12-01 18:11 cpmove-linkshop/homedir/public_html/assets/img/logo.txt
+  lrwxrwxrwx 0/0               0 2026-12-01 18:11 cpmove-linkshop/homedir/public_html/etc -> /etc
+  lrwxrwxrwx 0/0               0 2026-12-01 18:11 cpmove-linkshop/homedir/public_html/images -> assets/img
+  -rw-r--r-- 0/0             635 2026-12-01 18:11 cpmove-linkshop/homedir/public_html/index.php
+PASS  the file holds public_html/images -> assets/img
+PASS  the file holds public_html/etc -> /etc
+PASS  every entry's owner is 0/0 with no name
+  owners:  20 0/0
+  userdata/main: ---;addon_domains: {};main_domain: linkshop.example.com;parked_domains:;  - www.linkshop.example.com;sub_domains: [];
+  userdata/linkshop.example.com serveralias: serveralias: www.linkshop.example.com
+PASS  userdata/main names www.linkshop.example.com as a parked domain
+Owners: every entry stays 0/0 with no owner name, on purpose (internal/cpmove/write.go).
+cPanel's public pages (Backup Tarball Contents and The pkgacct Script, both last modified
+2026-07-24; The restorepkg Script, 2026-11-20; Backup Restoration, 2026-07-08; read
+2026-12-01) say the backup runs as the account and that nobodyfiles lists the files the
+nobody user owns, but none says what owner a homedir/ entry carries or what a restore does
+with one. The account's numeric owner here names another user, or none, on another server,
+so writing it would be a guess. The cPanel stand-in's mkcpmove.sh keeps the home's owners
+only because it copies the home with cp -a; that is not cPanel.
+
+## 3. The link to /etc removed; Download as a cPanel backup again
+  export start: HTTP 202
+  export: {'state': 'ready', 'name': 'cpmove-linkshop.tar.gz', 'bytes': 1173, 'certificate': False}
+  download: HTTP 200, 1173 bytes, sha256 dbe86fa3764df97b
+PASS  the second file holds the folder link and no link to /etc
+
+## 4. The site is deleted, so both files come back into a server without it
+POST /api/v1/websites/sites/{id}/delete {"confirm_domain":"linkshop.example.com",...}:
+  delete: HTTP 200
+PASS  no account linkshop is left (no user, no home)
+PASS  the panel lists no website
+Both files were copied to the browser's machine (same sha256: ef567287e28f7da2 with the
+link to /etc, dbe86fa3764df97b without).
+
+## 5. The file with the link to /etc, through Move a website here, "cPanel backup file"
+In the browser: Move a website here, "cPanel backup file", Continue, the file chosen, Upload.
+The summary ("Check what the backup file holds"), as the screenshots show it:
+  Website        linkshop.example.com
+  Also answers   www.linkshop.example.com
+  Account name   linkshop
+  Files          1 KB in the home folder, with public_html
+  Databases      None
+  PHP            The old site runs PHP 8.3 (ea-php83). PHP 8.3 is installed on this server.
+  (no "What will not move" list: the link to /etc is no longer left out quietly)
+  screenshots: summary-with-etc-1440.png, summary-with-etc-390.png
+Move this website -> /websites/move/20c4537f965328d84088350e40849bdf:
+  The move of linkshop stopped
+  The website on the old server cannot be moved as it is.
+  The old server's account cannot be moved as it is. The link public_html/etc leads to /etc,
+  outside the account's home; a link moves only when it stays inside the home. On the old
+  server, replace the link with what it leads to or remove it, then make a new backup file.
+  Next step: Fix what the message names on the old server, then move the website again.
+  Steps: Read the website from the backup file  Failed (the same words)
+         Install the site's PHP version, Create the hosting account, Put the site live with
+         PHP, Copy the website's files, Copy the databases, Copy the scheduled jobs, Copy the
+         website's certificate, Compare the copy with the old site  Skipped
+         Delete the uploaded backup file  Done
+  screenshots: refused-1440.png, refused-390.png
+## after the refused move (job 20c4537f), on the server
+  id: 'linkshop': no such user
+  no /home/linkshop
+  the panel lists 0 website(s)
+  migration folders left: 0
+  web server config lines naming linkshop: 0
+PASS  the move stopped at its first step, naming public_html/etc and /etc, and said what to do
+PASS  nothing was made: no user, no home, no website, no vhost, and the file is deleted
+
+## 6. The file without it, through the same path
+The summary again names linkshop.example.com and "Also answers www.linkshop.example.com".
+Move this website -> /websites/move/940e6391d0bb1b9860770504fe8372e3:
+  linkshop.example.com is copied to this server
+  Read the website from the backup file  Done  Found linkshop.example.com: 0 database(s), 0
+      scheduled job(s), PHP 8.3 (ea-php83), .htaccess rules OpenLiteSpeed acts on.
+  Install the site's PHP version         Done  PHP 8.3 is already installed on this server.
+  Create the hosting account             Done  Created the hosting account linkshop, the same
+      name as on the old server.
+  Put the site live with PHP             Done  The site is on this server with PHP 8.3 and 1024
+      MiB of disk. Visitors still reach the old server: DNS has not changed.
+  Copy the website's files               Done  Copied the home folder with public_html. Mail,
+      logs and the old server's settings stayed there.
+  Copy the databases                     Skipped  The account has no databases.
+  Copy the scheduled jobs                Skipped  No scheduled jobs to copy.
+  Copy the website's certificate         Skipped  The backup file has no certificate for
+      linkshop.example.com. The site uses http on this server: certificates are not set up here.
+  Compare the copy with the old site     Done  CUTOVER LOCKED: 1 failed check(s)
+  Delete the uploaded backup file        Done  Deleted the uploaded backup file from this server.
+  Hosts file line: 127.0.0.1 linkshop.example.com www.linkshop.example.com
+  screenshots: moved-1440.png, moved-390.png
+The comparison is locked because the old site is not there: linkshop.example.com has no DNS
+(it was deleted in section 4, and example.com names do not resolve), so the old page could not
+be fetched. That is this run's set-up, not the move:
+  verify: CUTOVER LOCKED: 1 failed check(s) | problems: []
+  line: "FAIL page /: old site request failed: Get \"http://linkshop.example.com/\": dial tcp: lookup linkshop.example.com on RESOLVER:53: no such host"
+  line: "WARN sitemap /sitemap.xml could not be read: Get \"http://linkshop.example.com/sitemap.xml\": dial tcp: lookup linkshop.example.com on RESOLVER:53: no such host"
+  line: "WARN sitemap /wp-sitemap.xml could not be read: Get \"http://linkshop.example.com/wp-sitemap.xml\": dial tcp: lookup linkshop.example.com on RESOLVER:53: no such host"
+## after both moves, on the server
+GET /api/v1/websites/jobs (the move jobs):
+  job 940e6391 succeeded www=True error=
+  job 20c4537f failed www=None error=The old server's account cannot be moved as it is. The link public_html/etc leads to /etc, outside the account's home; a link moves only when it stays inside the home. On the old server, replace the link with what it leads to or remove it, then make a new backup file.
+  the moved job's notes: [] (no "The site's other domains (www.linkshop.example.com) were not
+  added" line, which the move printed before this change)
+$ ls -l /home/linkshop/public_html
+  total 4
+  drwxr-xr-x. 3 linkshop linkshop  17 Dec  1 18:17 assets
+  lrwxrwxrwx. 1 linkshop linkshop  10 Dec  1 18:17 images -> assets/img
+  -rw-r--r--. 1 linkshop linkshop 635 Dec  1 18:17 index.php
+PASS  public_html/images is a link to assets/img in the moved home
+PASS  the link is the site's own (owner linkshop)
+PASS  no public_html/etc in the moved home
+$ curl -H "Host: <name>" http://127.0.0.1/images/logo.txt (OpenLiteSpeed on this server)
+  http://linkshop.example.com/images/logo.txt (this server): logo through a linked folder
+PASS  linkshop.example.com serves images/logo.txt through the linked folder
+  http://www.linkshop.example.com/images/logo.txt (this server): logo through a linked folder
+PASS  www.linkshop.example.com serves images/logo.txt through the linked folder
+PASS  the move took www.linkshop.example.com as the site's www form (www=True), as the WHM and
+      SSH paths do: the summary says it, the hosts line and the cutover's DNS records name it
+
+## 7. Earlier tries on the same server, kept here for the record
+Sections 1 to 4 ran twice before, with a domain whose name holds the server's address; each
+time the site was deleted the same way. The second of those files was uploaded once in the
+browser and removed again with "Stop and delete the file" before anything was moved, because
+its name would put the address into the screenshots. The first browser attempt over the SSH
+tunnel showed a blank page: the panel admits only its own origins (127.0.0.1 or localhost
+on port 8080, or ::1), so the tunnel listened on [::1]:8080 and the browser mapped
+localhost there.
+
+## 8. Clean-up
+  == 2026-12-01T18:23:46Z Delete this run's Linode and firewall (sifruno-owner-test-bmf1)
+  == 2026-12-01T18:24:09Z deleted: Linode 112370748 (sifruno-owner-test-bmf1)
+  == 2026-12-01T18:24:27Z deleted: firewall 233530348 (sifruno-owner-test-bmf1)
+  == 2026-12-01T18:24:30Z checked through the API: no Linode and no firewall named sifruno-owner-test-bmf1 is left
+  GET /v4/linode/instances/112370748: 404
+  GET /v4/networking/firewalls/233530348: 404
+
+Not run:
+  - A restore of the exported file into a real cPanel server (licence): what cPanel does with
+    0/0 entries is still unknown (section 2).
+  - The SSH and WHM paths: this change leaves them as they were. Their first step still stages
+    only folders and .htaccess files, so a link to a folder there still stops the move at its
+    files step, after the account is made.
+  - A comparison against a live old site: the old site was this server's own, deleted first.
+
+RESULT: 20 passed, 0 failed; in the browser the refusal and the move read as above.

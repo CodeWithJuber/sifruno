@@ -246,32 +246,35 @@ func homeHtaccess(name string, dir bool) (string, bool) {
 }
 
 // extractArchive reads the migration's backup file into dir (a fresh
-// root-only staging folder) through keep, within the free space margin.
-func (m *migrator) extractArchive(ctx context.Context, rec migrationRecord, dir string, most uint64, mark int, keep func(string, bool) (string, bool)) error {
+// root-only staging folder) through keep, within the free space margin,
+// and returns what the read found in it.
+func (m *migrator) extractArchive(ctx context.Context, rec migrationRecord, dir string, most uint64, mark int, keep func(string, bool) (string, bool)) (*cpmove.Archive, error) {
 	avail, total, _, err := m.e.space(m.e.stage)
 	if err != nil {
-		return ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	defer root.Close()
 	sink := &stageSink{root: cpmove.RootSink{Root: root}, keep: keep, budget: min(most, roomLeft(avail, total)), mark: mark}
-	_, err = m.readArchive(ctx, rec.ID, sink)
+	a, err := m.readArchive(ctx, rec.ID, sink)
 	if sink.full {
-		return &MigrationError{Step: "space", Detail: "The copy from the backup file reached the free space this server keeps (or, for a database dump, the 32 GiB one may take), so it was stopped."}
+		return nil, &MigrationError{Step: "space", Detail: "The copy from the backup file reached the free space this server keeps (or, for a database dump, the 32 GiB one may take), so it was stopped."}
 	}
-	return err
+	return a, err
 }
 
 // archivePreflight stages the backup file's .htaccess files and scans
-// them, as Preflight does with the old server's.
+// them, as Preflight does with the old server's. The file's links are the
+// plan's own check (archiveLinks), from the same read's model.
 func (m *migrator) archivePreflight(ctx context.Context, rec migrationRecord, stage *os.File, stagePath string) error {
 	if unix.Mkdirat(int(stage.Fd()), "htaccess", 0700) != nil {
 		return ErrUnavailable
 	}
-	return m.extractArchive(ctx, rec, filepath.Join(stagePath, "htaccess"), maxDumpBytes, 0, homeHtaccess)
+	_, err := m.extractArchive(ctx, rec, filepath.Join(stagePath, "htaccess"), maxDumpBytes, 0, homeHtaccess)
+	return err
 }
 
 // archiveDatabase loads one database's dump from the backup file into the
@@ -330,7 +333,7 @@ func (m *migrator) archiveDatabase(ctx context.Context, rec migrationRecord, db 
 // <stage>/db/<db>.sql, as the SSH path's dump lands there.
 func (m *migrator) archiveDump(ctx context.Context, rec migrationRecord, stagePath, db string) error {
 	want := "mysql/" + db + ".sql"
-	err := m.extractArchive(ctx, rec, filepath.Join(stagePath, "db"), maxDumpBytes, 0, func(name string, dir bool) (string, bool) {
+	_, err := m.extractArchive(ctx, rec, filepath.Join(stagePath, "db"), maxDumpBytes, 0, func(name string, dir bool) (string, bool) {
 		return db + ".sql", !dir && name == want
 	})
 	if err != nil {

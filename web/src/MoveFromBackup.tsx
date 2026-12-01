@@ -116,6 +116,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
         <dt className="text-muted-foreground">Website</dt><dd className="font-medium break-all" data-testid="move-backup-domain"><bdi>{a.domain}</bdi></dd>
+        {a.www && <><dt className="text-muted-foreground">Also answers</dt><dd className="break-words" data-testid="move-backup-www"><bdi>www.{a.domain}</bdi></dd></>}
         <dt className="text-muted-foreground">Account name here</dt><dd><code>{a.user}</code></dd>
         <dt className="text-muted-foreground">Files</dt><dd>{sizeText(a.home_bytes)} in the home folder, with public_html</dd>
         <dt className="text-muted-foreground">Databases</dt><dd className="break-all">{a.databases.length ? a.databases.join(", ") : "None"}</dd>

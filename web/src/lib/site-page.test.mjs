@@ -8,9 +8,10 @@ import test from "node:test";
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const sitesURL = moduleURL(read("./sites-api.ts"));
+const formatURL = moduleURL(read("./format.ts"));
 const websitesURL = moduleURL(read("./websites-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)));
-const toolsURL = moduleURL(read("./site-tools-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./websites-api"', JSON.stringify(websitesURL)));
-const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)));
+const toolsURL = moduleURL(read("./site-tools-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
+const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
 const page = await import(moduleURL(read("./site-page.ts")
   .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL))));
 
@@ -91,7 +92,7 @@ test("a healthy site passes every line, in a fixed order", () => {
   assert.match(line(lines, "serving").detail, /set to serve/, "worded from the state, not a fetch");
   assert.match(line(lines, "https").detail, /^Valid until /);
   assert.equal(line(lines, "php").detail, "PHP 8.3, installed on this server.");
-  assert.equal(line(lines, "disk").detail, "2 GB of 10 GB (20%).");
+  assert.equal(line(lines, "disk").detail, "2\u00a0GiB of 10\u00a0GiB (20%).");
 });
 
 test("reads still running say Checking, and failed reads say unknown", () => {
@@ -136,7 +137,7 @@ test("PHP: a version not installed on the server is a problem; unreported is unk
 
 test("disk: no quota is fine, 90% needs attention, full is a problem with a way to Files", () => {
   const disk = (u) => line(page.healthChecklist(site(), { data: u, failed: false }, ok, now), "disk");
-  assert.deepEqual([disk(usage(5 * gib, 0)).state, disk(usage(5 * gib, 0)).detail], ["ok", "5 GB used. No quota is set."]);
+  assert.deepEqual([disk(usage(5 * gib, 0)).state, disk(usage(5 * gib, 0)).detail], ["ok", "5\u00a0GiB used. No quota is set."]);
   assert.deepEqual([disk(usage(9.2 * gib, 10 * gib)).state, disk(usage(9.2 * gib, 10 * gib)).fix], ["attention", "files"]);
   assert.deepEqual([disk(usage(10 * gib, 10 * gib)).state, disk(usage(10 * gib, 10 * gib)).fix], ["problem", "files"]);
 });

@@ -293,3 +293,38 @@ func TestScanRejectsBadRoots(t *testing.T) {
 		t.Fatalf("limits: %v", err)
 	}
 }
+
+// A caller that has checked a link itself (a backup file's home, every
+// entry of which it read) sets it aside: the site is judged again on what
+// is left, and a link it did not check still counts.
+func TestWithoutLinks(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{".htaccess": wordpressBlock, "assets/img/logo.png": "png"})
+	symlink(t, "assets/img", filepath.Join(root, "images"))
+	symlink(t, "missing", filepath.Join(root, "gone"))
+	site := scan(t, root, LayoutSingle, DefaultLimits()).Sites[0]
+	if site.Verdict != VerdictCompat || !reflect.DeepEqual(site.SymlinkedDirs, []string{"gone", "images"}) {
+		t.Fatalf("scanned %+v", site)
+	}
+	one := site.WithoutLinks(func(rel string) bool { return rel == "images" })
+	if one.Verdict != VerdictCompat || !reflect.DeepEqual(one.Causes, []string{CauseSymlinkNotFollowed}) || !reflect.DeepEqual(one.SymlinkedDirs, []string{"gone"}) {
+		t.Fatalf("one set aside %+v", one)
+	}
+	both := site.WithoutLinks(func(string) bool { return true })
+	if both.Verdict != VerdictNative || both.Causes != nil || both.SymlinkedDirs != nil || len(both.Files) != 1 {
+		t.Fatalf("both set aside %+v", both)
+	}
+	if conv := ConvertSite(both); !conv.Native {
+		t.Fatalf("converted %+v", conv)
+	}
+	// The scan's own result is unchanged.
+	if !reflect.DeepEqual(site.SymlinkedDirs, []string{"gone", "images"}) || site.Verdict != VerdictCompat {
+		t.Fatalf("the scan's result changed: %+v", site)
+	}
+	// A file's own cause stays.
+	writeTree(t, root, map[string]string{"private/.htaccess": "Deny from all\n"})
+	site = scan(t, root, LayoutSingle, DefaultLimits()).Sites[0]
+	if got := site.WithoutLinks(func(string) bool { return true }); got.Verdict != VerdictCompat || !reflect.DeepEqual(got.Causes, []string{CauseAccessControl}) {
+		t.Fatalf("with a file's cause %+v", got)
+	}
+}

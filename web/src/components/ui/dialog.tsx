@@ -96,6 +96,10 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+// The actions in reading order: the safe one ("Cancel", "Keep it") first,
+// the main or danger action last. A row at the end on a wide screen, the
+// main action at the far end; on a phone a column in the same order, so a
+// danger action is never on top, where the eye lands first.
 function DialogFooter({
   className,
   showCloseButton = false,
@@ -108,7 +112,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-6 -mb-6 flex flex-col-reverse gap-2 rounded-b-lg border-t border-border bg-muted px-6 py-4 sm:flex-row sm:justify-end",
+        "-mx-6 -mb-6 flex flex-col gap-2 rounded-b-lg border-t border-border bg-muted px-6 py-4 sm:flex-row sm:justify-end",
         className
       )}
       {...props}

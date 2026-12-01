@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
-import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowLeft, Download, File, FileText, Folder, FolderOpen, FolderPlus, Link2, LockKeyhole, Pencil, RefreshCw, Save, Trash2, Upload, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -19,6 +20,8 @@ import { actionsFor, checkName, checkText, deleteEntry, downloadURL, FilesApiErr
 import type { FileEntry, Folder as FolderList, Permissions, Triple } from "@/lib/files-api";
 import { getWebsite, listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
+import { formatNumber } from "@/lib/format";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { useShell } from "@/shell/context";
 import { problemFrom } from "@/websites/state";
 import type { Problem } from "@/websites/state";
@@ -172,7 +175,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const trail = pathTrail(path);
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
     <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="files-heading">Files</h2>
-    {site.state !== "active" && <Alert variant="info" role={undefined} data-testid="files-read-only">
+    {site.state !== "active" && <Alert variant="info" data-testid="files-read-only">
       <LockKeyhole aria-hidden="true" />
       <AlertTitle>{site.state === "suspended" ? "Suspended: files are read-only" : "Files are read-only for now"}</AlertTitle>
       <AlertDescription>{site.state === "suspended" ? "Resume the website in Settings to change them." : "The hosting account needs a check first."}</AlertDescription>
@@ -233,7 +236,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
               <EmptyDescription>{writable ? "Upload files, or make a new folder or file here." : "There is nothing in this folder."}</EmptyDescription>
             </EmptyHeader>
           </Empty>
-          : <FileTable entries={entries} path={path} writable={writable} accountId={accountId} busy={loading}
+          : <FileTable key={path} entries={entries} path={path} writable={writable} accountId={accountId} busy={loading}
             onEdit={(entry) => void openEditor(entry)} onDialog={open} />}
       {folder?.path === path && (folder.skipped > 0 || folder.truncated) && <div className="text-sm text-muted-foreground" data-testid="files-hidden-note">
         {folder.truncated && <div>This folder holds more than 5000 names; the first 5000 are shown. Use SFTP to work with the rest.</div>}
@@ -269,8 +272,14 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 
 // ---- The folder's table ---------------------------------------------------------------
 
-function FileTable({ entries, path, writable, accountId, busy, onEdit, onDialog }: { entries: FileEntry[]; path: string; writable: boolean; accountId: string; busy: boolean; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
+// A folder can hold 5000 names: the first rowsAtOnce draw at once, so the
+// page answers at once, and the rest come with Show all.
+const rowsAtOnce = 500;
+
+function FileTable({ entries: all, path, writable, accountId, busy, onEdit, onDialog }: { entries: FileEntry[]; path: string; writable: boolean; accountId: string; busy: boolean; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
   const caption = useId();
+  const [showAll, setShowAll] = useState(false);
+  const entries = showAll ? all : all.slice(0, rowsAtOnce);
   // The wrapper scrolls on its own and is a container, so the table adapts
   // to its own width. Keyboard users reach it with Tab to scroll it.
   return <div role="region" aria-labelledby={caption} tabIndex={0} aria-busy={busy} className="@container rounded-lg border border-border" data-testid="files-table">
@@ -333,6 +342,10 @@ function FileTable({ entries, path, writable, accountId, busy, onEdit, onDialog 
         })}
       </TableBody>
     </Table>
+    {all.length > entries.length && <div className="flex flex-wrap items-center gap-3 border-t border-border p-3 text-sm text-muted-foreground" data-testid="files-show-all">
+      <span className="tabular-nums">Showing {formatNumber(entries.length)} of {formatNumber(all.length)}</span>
+      <Button variant="outline" size="sm" onClick={() => setShowAll(true)}>Show all</Button>
+    </div>}
   </div>;
 }
 
@@ -455,9 +468,9 @@ function ModeForm({ entry, onSave, onCancel }: { entry: FileEntry; onSave: (mode
         <div className="flex flex-wrap gap-4">
           {bits.map((b) => {
             const box = `${id}-${w.key}-${b.key}`;
-            return <label key={b.key} htmlFor={box} className="flex min-h-9 items-center gap-2 text-sm pointer-coarse:min-h-11">
-              <input id={box} type="checkbox" className="size-4 accent-primary" checked={perms[w.key][b.key]} data-testid={`mode-${w.key}-${b.key}`}
-                onChange={(event) => { const checked = event.currentTarget.checked; setPerms((current) => ({ ...current, [w.key]: { ...current[w.key], [b.key]: checked } })); }} />
+            return <label key={b.key} htmlFor={box} className="flex min-h-9 items-center gap-2 text-sm text-foreground pointer-coarse:min-h-11">
+              <Checkbox id={box} checked={perms[w.key][b.key]} data-testid={`mode-${w.key}-${b.key}`}
+                onCheckedChange={(checked) => setPerms((current) => ({ ...current, [w.key]: { ...current[w.key], [b.key]: checked } }))} />
               {b.label}
             </label>;
           })}
@@ -492,7 +505,7 @@ function Editor({ accountId, editing, onChange, onClose }: { accountId: string; 
   useEffect(() => { area.current?.focus(); }, []);
   // Leaving with unsaved changes asks first: links in the panel, Back and
   // closing the tab.
-  useBlocker({ shouldBlockFn: () => dirty && !window.confirm(`Leave without saving ${name}? Your changes are lost.`), enableBeforeUnload: () => dirty });
+  useLeaveGuard(dirty, `Leave without saving ${name}? Your changes are lost.`);
 
   const save = async () => {
     const wrong = checkText(editing.draft);

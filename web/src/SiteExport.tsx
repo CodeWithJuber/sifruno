@@ -2,8 +2,10 @@ import { useState } from "react";
 import { CircleAlert, Download, FileArchive, LoaderCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { exportDownloadURL, exportExpiryLine, exportHolds, exportLeaves, exportProgressLine, formatBytes } from "@/lib/site-backups-api";
+import { formatBytes } from "@/lib/format";
+import { exportDownloadURL, exportExpiryLine, exportHolds, exportLeaves, exportProgressLine } from "@/lib/site-backups-api";
 import { TechnicalDetails } from "@/BackupParts";
 import type { useSiteExport } from "@/websites/use-site-backups";
 import { BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
@@ -34,7 +36,7 @@ export function ExportDialog({ exp, open, onOpenChange }: { exp: Export; open: b
         </div>
       </details>}
       {data?.has_certificate && <label className="flex min-h-9 items-start gap-2 text-sm pointer-coarse:min-h-11">
-        <input type="checkbox" className="size-4 shrink-0 translate-y-0.5 accent-primary" checked={includeKey} disabled={busy} onChange={(event) => setIncludeKey(event.target.checked)} data-testid="export-include-key" />
+        <Checkbox className="translate-y-0.5" checked={includeKey} disabled={busy} onCheckedChange={(checked) => setIncludeKey(checked)} data-testid="export-include-key" />
         <span>Include the certificate and its private key. Anyone with the file can then use the key.</span>
       </label>}
       {exp.failed("start") && <ProblemAlert problem={exp.failed("start")!} testId="export-action-problem" />}

@@ -104,7 +104,8 @@ func (s *store) openArchiveMigration(ctx context.Context, in MigrationArchiveInp
 	if !validArchiveHome(home, a.Site.Account) {
 		home = "/home/" + a.Site.Account
 	}
-	archive := &MigrationArchive{User: a.Site.Account, Domain: a.Site.Domain, Databases: []string{}, Bytes: in.Size, HomeBytes: a.HomeBytes, Home: home, NotCarried: slices.Clone(a.Site.NotCarried)}
+	archive := &MigrationArchive{User: a.Site.Account, Domain: a.Site.Domain, Databases: []string{}, Bytes: in.Size, HomeBytes: a.HomeBytes, Home: home, NotCarried: slices.Clone(a.Site.NotCarried),
+		WWW: a.Site.WWW}
 	// The site's PHP package as userdata names it (ea-php74), for the
 	// summary; one that is not plain text is left out.
 	if validText(a.Site.PHP.Source, 64) {

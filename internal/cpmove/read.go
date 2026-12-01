@@ -422,7 +422,13 @@ func (rd *reader) archive() (*Archive, error) {
 	}
 	for _, alias := range main.list("parked_domains") {
 		alias = strings.ToLower(alias)
-		if cpsource.ValidDomain(alias) && alias != s.Domain && len(s.Aliases) < sitemodel.MaxAliases {
+		switch {
+		case alias == "www."+s.Domain:
+			// A Sifruno site's www. alias (Write's parked domains) is the
+			// site's www form, as serveralias names it on cPanel and as the
+			// WHM and SSH sources read it: not another domain.
+			s.WWW = true
+		case cpsource.ValidDomain(alias) && alias != s.Domain && len(s.Aliases) < sitemodel.MaxAliases:
 			s.Aliases = append(s.Aliases, alias)
 		}
 	}

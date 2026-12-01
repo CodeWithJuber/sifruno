@@ -86,7 +86,7 @@ func TestArchiveMigrationMovesTheBackupsAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Via != ViaArchive || m.Archive == nil || m.Archive.User != "fixtureacct" || m.Archive.Domain != "fixture.test" || !slices.Equal(m.Archive.Databases, []string{"fixtureacct_wp"}) || m.Host != "" || m.InstallCommand != "" {
+	if m.Via != ViaArchive || m.Archive == nil || m.Archive.User != "fixtureacct" || m.Archive.Domain != "fixture.test" || !slices.Equal(m.Archive.Databases, []string{"fixtureacct_wp"}) || m.Host != "" || m.InstallCommand != "" || !m.Archive.WWW {
 		t.Fatalf("migration = %+v", m)
 	}
 	if !strings.Contains(notCarried(m), "mail: Email accounts") {
@@ -189,6 +189,25 @@ func TestArchiveUploadRoute(t *testing.T) {
 	handler(s).ServeHTTP(rec, req)
 	if rec.Code == 200 {
 		t.Fatalf("a short body was accepted: %s", rec.Body.String())
+	}
+}
+
+// A Sifruno site's backup file names its www. alias as a parked domain: the
+// move takes it as the site's www form, as from WHM or SSH, so the summary
+// says the site answers for it and the move names its DNS record, instead
+// of listing it as another domain that does not move.
+func TestArchiveMigrationKeepsTheWWWForm(t *testing.T) {
+	s, _, _ := migrateStore(t)
+	m, err := openArchive(t, s, fixtureArchive(t, "cpmove-fixtureacct", map[string]string{
+		"userdata/main":         "---\nmain_domain: fixture.test\nparked_domains:\n  - www.fixture.test\nsub_domains: []\n",
+		"userdata/fixture.test": "---\ndocumentroot: /home/fixtureacct/public_html\nhomedir: /home/fixtureacct\nphpversion: ea-php82\nservername: fixture.test\n",
+	}))
+	if err != nil || !m.Archive.WWW {
+		t.Fatalf("upload: %+v %v", m.Archive, err)
+	}
+	plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "fixtureacct", Reason: "x"}, "test operator")
+	if err != nil || !plan.WWW || len(plan.Aliases) != 0 {
+		t.Fatalf("plan: www %v aliases %v, %v", plan.WWW, plan.Aliases, err)
 	}
 }
 

@@ -444,6 +444,37 @@ func TestReadRefusesAnEntryBelowALink(t *testing.T) {
 	}
 }
 
+// A Sifruno site's www. alias comes back in its backup file as a parked
+// domain (Write's userdata/main): it is the site's www form, as cPanel's
+// serveralias says it, not another domain to add.
+func TestReadTakesAParkedWWWAsTheSitesWWWForm(t *testing.T) {
+	p := "cpmove-shop/"
+	a, _, err := readShop(t, gzipOf(t, tarOf(t,
+		dir(p),
+		file(p+"cp/shop", "DNS=example.com\nUSER=shop\n"),
+		file(p+"userdata/main", "---\naddon_domains: {}\nmain_domain: example.com\nparked_domains:\n  - www.example.com\n  - example.net\nsub_domains: []\n"),
+		file(p+"userdata/example.com", "---\ndocumentroot: /home/shop/public_html\nhomedir: /home/shop\nservername: example.com\nuser: shop\n"),
+		dir(p+"homedir/"),
+		dir(p+"homedir/public_html/"),
+	)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Site.WWW || strings.Join(a.Site.Aliases, ",") != "example.net" {
+		t.Fatalf("www %v aliases %v", a.Site.WWW, a.Site.Aliases)
+	}
+	// The way back: a site with the alias reads back with its www form.
+	e := shopExport(t)
+	e.Aliases = []string{"www.example.com", "example.net"}
+	var out bytes.Buffer
+	if err := Write(context.Background(), &out, e); err != nil {
+		t.Fatal(err)
+	}
+	if a, _, err = readShop(t, out.Bytes()); err != nil || !a.Site.WWW || strings.Join(a.Site.Aliases, ",") != "example.net" {
+		t.Fatalf("round trip: %+v %v", a, err)
+	}
+}
+
 func TestReadBounds(t *testing.T) {
 	small := DefaultLimits()
 	small.MaxFileBytes = 1 << 10

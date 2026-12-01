@@ -187,7 +187,11 @@
 //     that inherit its access control and load that subfolder's .htaccess
 //     rewrite rules (src/http/httpvhost.cpp bestMatch); a regex context takes
 //     the whole subtree instead, with rewriting off. Hence ConvertSite's
-//     refusal of any .htaccess below a converted folder.
+//     refusal of any .htaccess below a converted folder, and of rewrite
+//     lines beside a folder's own rule, except lines that can only refuse
+//     a request (RewriteCond, and RewriteRule with "-" and [F]) in a folder
+//     closed to everyone, where the context answers 403 to every request
+//     anyway: LiteSpeed Cache's data/.htaccess is such a file.
 //   - <Files> names map to a negative lookahead in the folder's regex, so
 //     only the exact names, below folders whose names have no dot, fall
 //     through to the normal handling. A name is opened only with a static

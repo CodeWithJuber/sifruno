@@ -198,8 +198,12 @@ func convert(f *File, urlPath string, skip, kept map[int]bool) *Conversion {
 			return c
 		}
 		// A folder's context turns rewriting off below it, so the lines
-		// OpenLiteSpeed would apply from this file refuse such a rule.
-		if rule.Folder() && e.keptLine > 0 {
+		// OpenLiteSpeed would apply from this file refuse such a rule,
+		// unless they only refuse requests in a folder the rule closes to
+		// everyone: then the closed folder answers 403 to all of them
+		// anyway (LiteSpeed Cache's data/.htaccess, which WordPress sites
+		// made here carry).
+		if rule.Folder() && e.keptLine > 0 && !(closedToEveryone(rule) && e.onlyForbids()) {
 			return refuse(e.keptLine, e.keptName+" is not one of the converted directives")
 		}
 		if first == nil {
@@ -281,6 +285,8 @@ type evaluator struct {
 	kept     map[int]bool
 	keptLine int
 	keptName string
+	// keptNodes are every kept line the file holds.
+	keptNodes []*Node
 }
 
 // keep notes a line OpenLiteSpeed applies, for rule to refuse beside a
@@ -289,6 +295,47 @@ func (e *evaluator) keep(n *Node) {
 	if e.keptLine == 0 {
 		e.keptLine, e.keptName = n.Line, n.Name
 	}
+	e.keptNodes = append(e.keptNodes, n)
+}
+
+// closedToEveryone reports a rule that answers 403 to every request for
+// the folder: no client, password or file name is let in.
+func closedToEveryone(r *FolderRule) bool {
+	return r.Hosts.Kind == HostsNone && r.Realm == nil && len(r.Allow) == 0 && r.Deny == nil
+}
+
+// onlyForbids reports kept lines that can only refuse a request:
+// RewriteEngine, RewriteCond (which only narrows the rule after it), and
+// RewriteRule with no substitution ("-") and the F flag. None of them
+// serves, rewrites or redirects anything.
+func (e *evaluator) onlyForbids() bool {
+	for _, n := range e.keptNodes {
+		switch strings.ToLower(n.Name) {
+		case "rewriteengine", "rewritecond":
+		case "rewriterule":
+			if len(n.Args) != 3 || n.Args[1] != "-" || !forbidFlag(n.Args[2]) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// forbidFlag reports a RewriteRule flag list, such as [F,L], that holds F
+// (forbidden).
+func forbidFlag(flags string) bool {
+	inner, ok := strings.CutPrefix(flags, "[")
+	if inner, ok = strings.CutSuffix(inner, "]"); !ok {
+		return false
+	}
+	for _, f := range strings.Split(inner, ",") {
+		if f = strings.ToLower(strings.TrimSpace(f)); f == "f" || f == "forbidden" {
+			return true
+		}
+	}
+	return false
 }
 
 // keepable reports an <IfModule> section that holds no access directive,

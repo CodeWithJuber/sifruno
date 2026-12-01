@@ -28,6 +28,19 @@ import (
 // (apache_tls/DOMAIN). cPanel says the layout can change; a restore into a
 // real cPanel server is not certified here. Read reads everything Write
 // makes.
+//
+// Every entry is written with owner 0/0 and no owner name, on purpose.
+// cPanel's public pages (Backup Tarball Contents and The pkgacct Script,
+// both last modified 2026-07-24; The restorepkg Script, 2026-11-20; Backup
+// Restoration, 2026-07-08; read 2026-12-01) say the backup runs as the
+// account and lists the files the nobody user owns in nobodyfiles, but none
+// says what owner a homedir/ entry carries or what a restore does with one.
+// The account's numeric owner here names another user, or none, on the
+// other server, so writing it would be a guess; the test stand-in's
+// mkcpmove.sh keeps the home's owners only because it copies the home with
+// cp -a, which settles nothing about cPanel. A restore on a real cPanel
+// server would settle it. Read passes no entry's owner on, and a move here
+// gives every file to the account, whatever the file says.
 
 // Export is one website to write.
 type Export struct {

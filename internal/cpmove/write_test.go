@@ -1,9 +1,12 @@
 package cpmove
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -84,6 +87,37 @@ func TestExportReadsBackAsTheSameWebsite(t *testing.T) {
 	}
 	if len(s.NotCarried) != 0 {
 		t.Fatalf("an export reads back with things that do not move: %+v", s.NotCarried)
+	}
+}
+
+// Every entry carries owner 0/0 and no owner name: cPanel's pages do not
+// say what owner a restore expects (Write's comment), so none is guessed.
+func TestExportWritesNoOwner(t *testing.T) {
+	var out bytes.Buffer
+	if err := Write(context.Background(), &out, shopExport(t)); err != nil {
+		t.Fatal(err)
+	}
+	z, err := gzip.NewReader(&out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(z)
+	n := 0
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Uid != 0 || h.Gid != 0 || h.Uname != "" || h.Gname != "" {
+			t.Fatalf("%s: %d/%d %q/%q", h.Name, h.Uid, h.Gid, h.Uname, h.Gname)
+		}
+		n++
+	}
+	if n < 10 {
+		t.Fatalf("%d entries", n)
 	}
 }
 

@@ -131,6 +131,7 @@ Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`),
 - `FieldGroup` spaces fields 24px apart; `FieldSet` with `FieldLegend` groups radios or switches.
 - A `Switch` sits before its label in a horizontal `Field`; the label says what turns on.
 - A `Checkbox` is for a yes or no that is sent with a form or confirms something ("I saved the password somewhere safe"), and for picking several items from a list. It is a square (`rounded-none`), so it never reads as a radio button: unticked it has the input border on the card, ticked it fills with the primary colour and shows a tick. Wrap it in its `<label>` with the text after it (`flex items-start gap-3`, and `translate-y-0.5` on the box to line it up with the first line of text), so the whole line toggles it. Space toggles it from the keyboard; `aria-invalid` turns its border red and 2px wide. Never the browser's own checkbox with `accent-primary`.
+- `RadioGroup` is a column of round radio buttons, each with a `Label` beside it. `variant="segmented"` draws one of two to five short choices as joined segments, the look of the Tabs segmented control (a muted track, the chosen segment a raised card with a border): a chart's time range, a list filter, a page's Simple or Advanced view. The segment's text goes inside `RadioGroupItem`; name the group with `aria-label` or `aria-labelledby`. It stays a radio group: one tab stop, the arrow keys move the choice and pick it at once, so use it only where a choice applies straight away. Tabs switch panels of content; a segmented radio group sets a value.
 - `NativeSelect` (the browser's own select) is the select; size `sm` for toolbars.
 - `Input type="file"` draws the file variant: no field box, the browser's "Choose file" button in the outline Button's look at size `sm` (44px on touch), and the chosen file's name, or "No file chosen", beside it in muted text. Give it a `FieldLabel` like any field and say the allowed types and size in a `FieldDescription`. A screen never styles the file button itself; a hidden file input opened by a Button ("Upload files") is fine where the upload starts at once.
 
@@ -216,6 +217,8 @@ Normal text is graded at AA 4.5:1; focus rings, control borders and other UI par
 | light | Checkbox, unticked border on a hovered row | `input` on `muted` | #738487 on #EBF0EF | 3.39 | 3:1 | pass |
 | light | Checkbox, ticked fill on a hovered row | `primary` on `muted` | #087F6F on #EBF0EF | 4.27 | 3:1 | pass |
 | light | Checkbox tick on its fill | `primary-foreground` on `primary` | #FFFFFF on #087F6F | 4.91 | 3:1 | pass |
+| light | Segmented radio, a choice not picked | `muted-foreground` on `muted` | #52666B on #EBF0EF | 5.25 | 4.5:1 | pass |
+| light | Segmented radio, the picked choice | `foreground` on `card` | #142F35 on #FFFFFF | 14.12 | 4.5:1 | pass |
 | dark | Body text on the page | `foreground` on `background` | #F4F8F7 on #142F35 | 13.19 | 4.5:1 | pass |
 | dark | Body text on a card | `foreground` on `card` | #F4F8F7 on #1D3B41 | 11.18 | 4.5:1 | pass |
 | dark | Muted text on the page | `muted-foreground` on `background` | #BDD0CD on #142F35 | 8.78 | 4.5:1 | pass |
@@ -257,6 +260,8 @@ Normal text is graded at AA 4.5:1; focus rings, control borders and other UI par
 | dark | Checkbox, unticked border on a hovered row | `input` on `muted` | #899EA0 on #19363C | 4.57 | 3:1 | pass |
 | dark | Checkbox, ticked fill on a hovered row | `primary` on `muted` | #B9E5D5 on #19363C | 9.32 | 3:1 | pass |
 | dark | Checkbox tick on its fill | `primary-foreground` on `primary` | #142F35 on #B9E5D5 | 10.24 | 3:1 | pass |
+| dark | Segmented radio, a choice not picked | `muted-foreground` on `muted` | #BDD0CD on #19363C | 8 | 4.5:1 | pass |
+| dark | Segmented radio, the picked choice | `foreground` on `card` | #F4F8F7 on #1D3B41 | 11.18 | 4.5:1 | pass |
 
 `track` is the progress track, `border` at 50% over a card. Card borders (`border`, 1.37:1 light, 1.82:1 dark) are decorative: a card is not a control, and its content identifies it.
 

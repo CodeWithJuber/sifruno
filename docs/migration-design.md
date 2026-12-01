@@ -60,8 +60,17 @@ fixed, typed operations; adapters that run in the panel only read.
      checked, total, per-member and expanded sizes bounded, entry count and
      path length bounded, a context deadline;
    - every name must stay inside the archive (no `..`, no absolute path,
-     no duplicate), and symbolic links must point inside the home; hard
-     links, devices and FIFOs are refused;
+     no duplicate), and no entry may lie below one of the archive's own
+     links; hard links, devices and FIFOs are refused;
+   - every link of the home is followed among the archive's own entries,
+     as the kernel will follow it once the home is copied (through other
+     links, `..` from where the path really is, at most 40 links). The
+     plan refuses, naming the link, one that leads out of the home, round a
+     loop or to nothing the copy holds, a `public_html` that is itself a
+     link, and a link in `public_html` to a folder that holds `.htaccess`
+     files or links to folders (the tier check converts a folder's rules at
+     its own address, not through a link). Every other link moves as a
+     link, and the files step checks the same again before `cp`;
    - metadata files (`cp/USER`, `userdata/main`, `userdata/DOMAIN`,
      `cron/USER`, `mysql.sql`, `sslcerts/`, `sslkeys/`, `apache_tls/`,
      `version`) are read into memory with a 1 MiB bound each;

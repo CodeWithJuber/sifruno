@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
-import { useBlocker } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Check, Copy, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -29,40 +28,6 @@ export function focusFirst(...ids: (string | false | undefined)[]) {
   const id = ids.find(Boolean);
   if (id) requestAnimationFrame(() => document.getElementById(id)?.focus());
 }
-
-// ---- Stand-ins for the shared modules root is adding ------------------------
-// ux-common "Reuse first" fixes one formatter, one leave guard and one
-// status light for the whole panel: lib/format.ts (formatBytes,
-// formatDateTime), lib/leave-guard.ts (useLeaveGuard) and
-// components/ui/status-light.tsx (StatusLight). They have not landed yet, so
-// these keep the same names and contract; when they land, import them
-// instead and delete this block.
-const byteUnits = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
-export function formatBytes(bytes: number): string {
-  let n = Math.max(0, bytes), unit = 0;
-  while (n >= 1024 && unit < byteUnits.length - 1) { n /= 1024; unit++; }
-  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: unit === 0 || n >= 100 ? 0 : 1 }).format(n)} ${byteUnits[unit]}`;
-}
-export function formatDateTime(value: string | Date, style: "date" | "time" | "datetime" = "datetime"): string {
-  const date = typeof value === "string" ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return "";
-  const options: Intl.DateTimeFormatOptions = style === "date" ? { dateStyle: "medium" } : style === "time" ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" };
-  return new Intl.DateTimeFormat(undefined, options).format(date);
-}
-export function useLeaveGuard(when: boolean, message: string): void {
-  useBlocker({ shouldBlockFn: () => when && !window.confirm(message), enableBeforeUnload: () => when });
-}
-export type StatusTone = "success" | "warning" | "danger" | "info" | "neutral";
-const toneDot: Record<StatusTone, string> = { success: "bg-success", warning: "bg-warning", danger: "bg-destructive", info: "bg-primary", neutral: "bg-muted-foreground" };
-export function StatusLight({ tone, label, at, className }: { tone: StatusTone; label: string; at?: string | Date; className?: string }) {
-  const time = at ? formatDateTime(at, "time") : "";
-  return <span className={cn("inline-flex min-w-0 items-center gap-2 text-sm", className)} data-tone={tone}>
-    <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", toneDot[tone])} />
-    <span className="min-w-0 font-medium text-foreground">{label}</span>
-    {time && <span className="font-mono text-xs text-muted-foreground tabular-nums">· checked {time}</span>}
-  </span>;
-}
-// ---- End of the stand-ins ---------------------------------------------------
 
 // Where the person is: on a phone the current step with "Step 2 of 5", from
 // the sm width up every step's short title. A done step carries a check and

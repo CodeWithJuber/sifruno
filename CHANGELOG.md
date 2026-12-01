@@ -33,6 +33,14 @@
   what goes and focus the safe choice; and when a link inside a page
   opens another page, keyboard focus moves to the new page instead of
   being lost.
+- Tick boxes look the same in every browser and theme: a square box with
+  the panel's teal fill and a tick (a dash when only some are ticked),
+  instead of the browser's own checkbox. File pickers show their "Choose
+  file" button as a panel button with the file's name beside it. On a
+  phone, a confirmation's safe button ("Keep the website") sits above the
+  danger button, and the menu has a visible close button. Sizes read in
+  binary units (KiB, MiB, GiB) and backup times in your browser's own
+  date format.
 - When firewalld runs, the installer opens `http` and `https` (TCP 80 and
   443) in its default zone, and with `--panel-host` the panel's port 8443,
   so websites, the panel and its Let's Encrypt certificate work from
@@ -321,6 +329,21 @@
 
 ### Fixed
 
+- Installed servers can mark a moved website ready for cutover. The installer
+  never told the panel the server's public address, so the panel refused
+  every cutover and new DNS zones pointed at 127.0.0.1. It now uses
+  `--public-ip`, or the default route's address when that address is
+  public, and says what to do behind NAT.
+- A move from a cPanel backup file now judges the file's links at its first
+  step, before anything is made: a link that stays inside the home moves as
+  a link, a link to a folder in public_html included (when that folder holds
+  no .htaccess rules), and a link that leads out of the home, round a loop
+  or to nothing the file holds stops the move with its name, where it leads
+  and what to do. Before, a link to a folder stopped the move only after the
+  account was made, and a link out of the home was left out. The file's
+  www. alias now comes back as the site's www form, and the summary says the
+  site also answers for it. A backup file the panel exports keeps its
+  entries' owner at 0/0, and the code says why.
 - A WordPress site with LiteSpeed Cache now moves: its
   `wp-content/plugins/litespeed-cache/data/.htaccess` no longer stops the
   move at line 5 (`RewriteEngine on`). Rewrite lines that can only refuse

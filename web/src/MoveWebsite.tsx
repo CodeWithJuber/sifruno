@@ -23,8 +23,10 @@ import type { RoutePoint } from "@/lib/move-page";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
 import type { JobStep, WebsiteJob } from "@/lib/wordpress-api";
 import { MoveFromBackup } from "@/MoveFromBackup";
-import { CopyBlock, FingerprintChoice, MoveStage, PhpChoiceField, ProblemBox, StatusLight, StopConfirm, focusFirst, formatBytes, movePanel } from "@/MoveParts";
-import type { StatusTone } from "@/MoveParts";
+import { CopyBlock, FingerprintChoice, MoveStage, PhpChoiceField, ProblemBox, StopConfirm, focusFirst, movePanel } from "@/MoveParts";
+import { StatusLight } from "@/components/ui/status-light";
+import type { StatusTone } from "@/components/ui/status-light";
+import { formatBytes } from "@/lib/format";
 import { MoveFromServer } from "@/MoveFromServer";
 import { acts, cutoverActs, useCPanelMove, useCutover, useMoveAddress, useMoveJob, useStaleKeys } from "@/move-state";
 import type { MoveFrom } from "@/move-state";
@@ -42,7 +44,7 @@ import { Explanation, TechnicalDetails } from "@/NewWebsite";
 function StaleKeys() {
   const { keys, problem, busy, cleared } = useStaleKeys();
   if (!keys.length && !problem) return null;
-  return <Alert variant="warning" role={undefined} data-testid="move-stale-keys">
+  return <Alert variant="warning" data-testid="move-stale-keys">
     <KeyRound aria-hidden="true" />
     <AlertTitle>Remove {keys.length === 1 ? "a move's key" : `${keys.length} move keys`} from old servers</AlertTitle>
     <AlertDescription className="flex flex-col gap-3">

@@ -58,12 +58,14 @@ function BreadcrumbLink({
   })
 }
 
+// Sifruno: the current page is text marked aria-current="page", not a
+// disabled link: as a link it repeated, in a screen reader's list of links,
+// the name of a real link elsewhere (the sidebar's "Home", a website's
+// "Overview" tab) that goes nowhere.
 function BreadcrumbPage({ className, ...props }: React.ComponentProps<"span">) {
   return (
     <span
       data-slot="breadcrumb-page"
-      role="link"
-      aria-disabled="true"
       aria-current="page"
       className={cn("font-normal text-foreground", className)}
       {...props}
@@ -98,16 +100,13 @@ function BreadcrumbEllipsis({
   return (
     <span
       data-slot="breadcrumb-ellipsis"
-      role="presentation"
-      aria-hidden="true"
       className={cn(
         "flex size-5 items-center justify-center [&>svg]:size-4",
         className
       )}
       {...props}
     >
-      <MoreHorizontalIcon
-      />
+      <MoreHorizontalIcon aria-hidden="true" />
       <span className="sr-only">More</span>
     </span>
   )

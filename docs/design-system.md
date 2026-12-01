@@ -84,13 +84,14 @@ Common rhythm: 8px between a label and its control, 24px between fields, 16px in
 
 ### States
 
-- **Focus**: one 2px solid outline in the ring colour, 2px from the element, on `:focus-visible`, set once in `index.css` for every element. Components never hide it. Programmatic focus targets (headings with `tabIndex={-1}`, `<main>`) may use `outline-none`. Inside the sidebar the ring is mint (`--ring` is scoped there).
+- **Focus**: one 2px solid outline in the ring colour, 2px from the element, on `:focus-visible`, set once in `index.css` for every element. Components never hide it. Programmatic focus targets (headings with `tabIndex={-1}`, `<main>`) may use `outline-none`, because the ring is for controls a person operates; nothing a person operates ever gets `outline-none`. Inside the sidebar the ring is mint (`--ring` is scoped there).
 - **Disabled**: 50% opacity and no pointer events (`disabled:` or `aria-disabled:`). Say why a control is disabled in text next to it.
 - **Invalid**: `aria-invalid="true"` turns a control's border red and 2px wide, and a `FieldError` (icon and text) sits below it, linked with `aria-describedby`.
 - **Hover**: a fill moves a step towards the text colour (`bg-primary-hover`, `bg-secondary-hover`) or to `bg-muted`.
 - **Danger**: tinted red until pointed at, then solid red. Never the page's main action.
 - **Touch**: on a coarse pointer, buttons (except `xs`), inputs and selects grow to a 44px target on their own.
-- **Motion**: functional only (fades, a pressed button moving 1px). Skeletons pulse only with `motion-safe`; `prefers-reduced-motion` shortens every animation.
+- **Motion**: functional only (fades, a pressed button moving 1px). Animate `transform` and `opacity` only, and name them (`transition-transform`, `transition-opacity`, `transition-colors`), never `transition-all` or a layout property such as width, height, margin or left: the progress bar fills with `scaleX`, the sidebar slides with a translate. Skeletons pulse only with `motion-safe`; `prefers-reduced-motion` shortens every animation.
+- **Touch**: every control has `touch-action: manipulation` (set once in `index.css`), so a tap acts at once.
 
 ## Components
 
@@ -121,20 +122,23 @@ Always a pill, so it never looks like a button. `success`, `warning` and `destru
 | `warning` | Something needs care, nothing failed (the trust note) |
 | `destructive` | Something failed; use `ProblemAlert` for errors from the API |
 
-Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`), then `AlertTitle` and `AlertDescription`. Alert announces itself (`role="alert"`); pass `role="status"` for a result that can wait, or `role={undefined}` for a note that is on the page from the start. Links inside are not underlined for you: give an inline link `text-primary underline underline-offset-4`, or use `buttonVariants` for a button-link.
+Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`), then `AlertTitle` and `AlertDescription`. The default, info, success and warning variants have no live role, so a note that is on the page from the start is not announced; give one `role="status"` when it appears after something the person did. The destructive variant is a failure that needs them now, so it is `role="alert"` unless you pass another role. Links inside are not underlined for you: give an inline link `text-primary underline underline-offset-4`, or use `buttonVariants` for a button-link.
 
-### Forms (`ui/field.tsx`, `input`, `textarea`, `native-select`, `switch`, `radio-group`, `label`)
+### Forms (`ui/field.tsx`, `input`, `textarea`, `native-select`, `switch`, `checkbox`, `radio-group`, `label`)
 
 - Every control has a visible `FieldLabel htmlFor` (placeholders are not labels).
 - Hints go in `FieldDescription` with an `id`, errors in `FieldError` with an `id`; point the control's `aria-describedby` at whichever is shown, and set `aria-invalid` only while the error shows.
 - Show an error after the person has left the field or pressed submit, not while they type.
 - `FieldGroup` spaces fields 24px apart; `FieldSet` with `FieldLegend` groups radios or switches.
 - A `Switch` sits before its label in a horizontal `Field`; the label says what turns on.
+- A `Checkbox` is for a yes or no that is sent with a form or confirms something ("I saved the password somewhere safe"), and for picking several items from a list. It is a square (`rounded-none`), so it never reads as a radio button: unticked it has the input border on the card, ticked it fills with the primary colour and shows a tick; `indeterminate` (some of a group ticked) shows a dash on the same fill. Wrap it in its `<label>` with the text after it (`flex items-start gap-3`, and `translate-y-0.5` on the box to line it up with the first line of text), so the whole line toggles it. Space toggles it from the keyboard; `aria-invalid` turns its border red and 2px wide. Never the browser's own checkbox with `accent-primary`.
+- `RadioGroup` is a column of round radio buttons, each with a `Label` beside it. `variant="segmented"` draws one of two to five short choices as joined segments, the look of the Tabs segmented control (a muted track, the chosen segment a raised card with a border): a chart's time range, a list filter, a page's Simple or Advanced view. The segment's text goes inside `RadioGroupItem`; name the group with `aria-label` or `aria-labelledby`. It stays a radio group: one tab stop, the arrow keys move the choice and pick it at once, so use it only where a choice applies straight away. Tabs switch panels of content; a segmented radio group sets a value.
 - `NativeSelect` (the browser's own select) is the select; size `sm` for toolbars.
+- `Input type="file"` draws the file variant: no field box, the browser's "Choose file" button in the outline Button's look at size `sm` (44px on touch), and the chosen file's name, or "No file chosen", beside it in muted text. Give it a `FieldLabel` like any field and say the allowed types and size in a `FieldDescription`. A screen never styles the file button itself; a hidden file input opened by a Button ("Upload files") is fine where the upload starts at once.
 
 ### Table (`ui/table.tsx`)
 
-Flat rows with a bottom border, 12px cell padding, 12px muted headers. Give column headers `scope="col"`. The container scrolls sideways on a phone instead of the page. Put row actions in the last cell, `text-end`, as `sm` outline or ghost buttons. A selected row uses `data-state="selected"`.
+Flat rows with a bottom border, 12px cell padding, 12px muted headers. Give column headers `scope="col"`. The container scrolls sideways on a phone instead of the page. Put row actions in the last cell, `text-end`, as `sm` outline or ghost buttons. A selected row uses `data-state="selected"`. Cells wrap by default, so a long domain does not widen the table; add `whitespace-nowrap` to a cell that must stay on one line (a date, a size, a row of buttons).
 
 ### Tabs (`ui/tabs.tsx`)
 
@@ -142,22 +146,44 @@ Flat rows with a bottom border, 12px cell padding, 12px muted headers. Give colu
 
 ### Dialog and Sheet (`ui/dialog.tsx`, `ui/sheet.tsx`)
 
-Base UI's modal: it names itself from `DialogTitle` and `DialogDescription`, keeps focus inside, closes on Escape and returns focus to the opener. It is a `shadow-lg` overlay with a border and scrolls inside itself on a short screen. Put the safe action in `DialogFooter` with `autoFocus` when the other action is destructive. A sheet is for a side panel (the phone menu); it is square to its edge.
+Base UI's modal: it names itself from `DialogTitle` and `DialogDescription`, keeps focus inside, closes on Escape and returns focus to the opener. It is a `shadow-lg` overlay with a border and scrolls inside itself on a short screen. Put the safe action in `DialogFooter` with `autoFocus` when the other action is destructive.
+
+`DialogFooter` order: write the actions in reading order, the safe one ("Cancel", "Keep it") first and the main or danger action last. On a wide screen they sit in a row at the end, the main action at the far end; on a phone they stack in the same order, so a danger action is never on top, where the eye lands first.
+
+A sheet is for a side panel (the phone menu); it is square to its edge and has a visible close button at its top end. The phone menu's sheet is named "Menu", for its job, and opens with focus on its close button ("Close menu"); Escape and a tap outside close it too. `overscroll-contain` goes on the part that scrolls (`SidebarContent`), not on the sheet.
 
 ### Empty, Skeleton, Progress, and the rest
 
-- `Empty`: what is missing, why it can be empty, and the next action as a button in `EmptyContent`.
+- `Empty`: what is missing, why it can be empty, and the next action as a button in `EmptyContent`. `EmptyTitle` is a heading, an `h3` inside a section; pass `level={2}` when the empty state sits straight under the page's `h1`.
 - `Skeleton`: a placeholder in the shape of what is loading; mark the region `aria-busy="true"`.
-- `Progress`: with a `ProgressLabel` that says what is happening and a `ProgressValue`.
+- `Progress`: with a `ProgressLabel` that says what is happening and a `ProgressValue`. The bar fills with a transform from the inline start, so it mirrors in right-to-left.
 - `Tooltip`: supplementary only; never the only place a control's name or a state is written.
 - `Kbd` (monospace, grouped left to right in `KbdGroup`), `Breadcrumb`, `Separator`, `Sidebar`: shell pieces; the sidebar already uses the scale.
+- `BreadcrumbPage` (the current page, last in the trail) is text marked `aria-current="page"`, not a link: a disabled link would repeat a real link's name in a screen reader's list of links.
 
 ### Shared components (`web/src/components/`)
 
-- `ProblemAlert`: every API error. Title = what happened, then why, then "Next step:", then "Technical details" closed, and "Try again" when it can help.
+- `ProblemAlert`: every API error. Title = what happened, then why, then "Next step:", then "Technical details" closed, and "Try again" when it can help. `onRetry` adds the outline "Try again" button; `retryLabel` names it when the way back is something else ("Reload this website"). Further actions go in as children ("Go to the home folder", "Dismiss"), as `sm` outline buttons in the same row after it. While a retry runs (`onRetry` returned a promise that has not settled, or `retrying` is true) the button shows a spinner and is disabled but keeps focus. Technical details carry `translate="no"`. It sets `role="alert"`. A screen never keeps its own copy of the alert.
 - `PanelTrustNote`: a `warning` alert beside a link that opens at the panel's name while browsers do not trust its certificate yet.
 - `AuthenticatorQr`: black on white with a quiet zone in both themes, in an 8px bordered frame; the key stays beside it as text.
 - `DnsHelp`: the record to add, on the `muted` surface like an `info` alert.
+
+### Status light (`ui/status-light.tsx`)
+
+`StatusLight({ tone, label, at? })` is the panel's signature for a live state (a service, a Website, a certificate): a small dot in the tone (`success`, `warning`, `danger`, `info`, `neutral`), the state in words, and " · checked 16:26" in the mono stack when `at` is given. The words carry the state; the dot repeats it and is hidden from assistive technology. Use it only for states that change on their own; a fixed property is a `Badge`.
+
+## Shared modules (`web/src/lib/`)
+
+- **Figures: `lib/format.ts`.** Every figure goes through it, never a local formatter: `formatBytes` (binary units, "1.5 KiB", "64 MiB"), `formatNumber`, `formatPercent(fraction, digits?)`, `formatDateTime(value, style?)` ("date", "time" or "datetime" in the browser's zone and locale, its own 12- or 24-hour clock), `formatRelative` ("5 minutes ago") and `formatDuration` ("1 h 5 min"). A non-breaking space joins a number and its unit. A value that is not a number or a date reads "Unknown…" rather than NaN. `formatDateTime`'s optional third argument shows a time in a named zone and names it ("(Asia/Dubai)"), for the backup schedule. The old names (`formatBytes` and `formatWhen` in `site-backups-api`, `sizeLabel`, `bytesLabel`, `sizeText`) are the same functions under their old names.
+- **Leaving with unsaved work: `lib/leave-guard.ts`.** `useLeaveGuard(when, message)`: while `when` is true, a panel link, Back or Forward asks with `message` and stays on Cancel, and closing or reloading the tab shows the browser's own question. Use it for an unsaved draft, an upload in progress and a one-time token on screen, never a local `beforeunload`.
+
+## Writing and behaviour rules (root's rulings)
+
+- **Sentence case** for titles, menus, buttons and headings ("New website", "Backup storage"). It is a project decision, so a Title Case rule does not apply.
+- **Submit buttons stay enabled.** Validate on submit and when a field is left, show the error at the field (`aria-invalid` and `aria-describedby` to its `FieldError`), move focus to the first error, and disable the button only while it is busy, with a spinner.
+- **Loading text and placeholders end with "…"**, one character, not three dots ("Loading the folder…", "Search…").
+- **`translate="no"`** on domains, usernames, keys, codes, commands and file paths, so a browser's page translation leaves them alone.
+- **No first person in buttons**: say what happens ("Continue", "Done"), not "I saved it". A checkbox label may say "I saved the password somewhere safe": it is the person's statement, not an action.
 
 ## Accessibility rules every screen keeps
 
@@ -166,6 +192,7 @@ Base UI's modal: it names itself from `DialogTitle` and `DialogDescription`, kee
 - Colour plus a word, an icon or a shape for every state.
 - Logical properties for anything that should mirror in right-to-left languages: `ms-`/`me-`, `ps-`/`pe-`, `start-`/`end-`, `text-start`/`text-end`, `border-s`/`border-e`, `rounded-s-`/`rounded-e-`. Flip direction icons with `rtl:rotate-180` or `rtl:-scale-x-100`. Wrap domains, addresses and paths in `<bdi>` so their punctuation stays in place in a right-to-left sentence; keyboard shortcuts in `KbdGroup` stay left to right.
 - No sideways page scroll at 390px.
+- Headings `h1` to `h3` balance their lines (`text-wrap: balance`), and `html` has `scroll-padding-top` so a control reached with Tab never hides under the sticky top bar. The skip link sits above that bar.
 
 ## Contrast, checked with `forge uicheck contrast`
 
@@ -211,6 +238,12 @@ Normal text is graded at AA 4.5:1; focus rings, control borders and other UI par
 | light | Progress bar on its track | `primary` on `track` | #087F6F on #EAEFED | 4.23 | 3:1 | pass |
 | light | Switch thumb, on | `background` on `primary` | #F4F8F7 on #087F6F | 4.59 | 3:1 | pass |
 | light | Switch thumb, off | `background` on `input` | #F4F8F7 on #738487 | 3.65 | 3:1 | pass |
+| light | Checkbox, unticked border on a hovered row | `input` on `muted` | #738487 on #EBF0EF | 3.39 | 3:1 | pass |
+| light | Checkbox, ticked fill on a hovered row | `primary` on `muted` | #087F6F on #EBF0EF | 4.27 | 3:1 | pass |
+| light | Checkbox tick on its fill | `primary-foreground` on `primary` | #FFFFFF on #087F6F | 4.91 | 3:1 | pass |
+| light | Segmented radio, a choice not picked | `muted-foreground` on `muted` | #52666B on #EBF0EF | 5.25 | 4.5:1 | pass |
+| light | Segmented radio, the picked choice | `foreground` on `card` | #142F35 on #FFFFFF | 14.12 | 4.5:1 | pass |
+| light | Phone menu close button | `sidebar-foreground` on `sidebar` | #F4F8F7 on #142F35 | 13.19 | 3:1 | pass |
 | dark | Body text on the page | `foreground` on `background` | #F4F8F7 on #142F35 | 13.19 | 4.5:1 | pass |
 | dark | Body text on a card | `foreground` on `card` | #F4F8F7 on #1D3B41 | 11.18 | 4.5:1 | pass |
 | dark | Muted text on the page | `muted-foreground` on `background` | #BDD0CD on #142F35 | 8.78 | 4.5:1 | pass |
@@ -249,6 +282,14 @@ Normal text is graded at AA 4.5:1; focus rings, control borders and other UI par
 | dark | Progress bar on its track | `primary` on `track` | #B9E5D5 on #334E55 | 6.45 | 3:1 | pass |
 | dark | Switch thumb, on | `background` on `primary` | #142F35 on #B9E5D5 | 10.24 | 3:1 | pass |
 | dark | Switch thumb, off | `background` on `input` | #142F35 on #899EA0 | 5.02 | 3:1 | pass |
+| dark | Checkbox, unticked border on a hovered row | `input` on `muted` | #899EA0 on #19363C | 4.57 | 3:1 | pass |
+| dark | Checkbox, ticked fill on a hovered row | `primary` on `muted` | #B9E5D5 on #19363C | 9.32 | 3:1 | pass |
+| dark | Checkbox tick on its fill | `primary-foreground` on `primary` | #142F35 on #B9E5D5 | 10.24 | 3:1 | pass |
+| dark | Segmented radio, a choice not picked | `muted-foreground` on `muted` | #BDD0CD on #19363C | 8 | 4.5:1 | pass |
+| dark | Segmented radio, the picked choice | `foreground` on `card` | #F4F8F7 on #1D3B41 | 11.18 | 4.5:1 | pass |
+| dark | Phone menu close button | `sidebar-foreground` on `sidebar` | #F4F8F7 on #0E2125 | 15.53 | 3:1 | pass |
+| light | Status light dots on a card: success, warning, danger, info, neutral | `success`, `warning`, `destructive`, `foreground`, `muted-foreground` on `card` | #0A7366, #8A5A00, #B33838, #142F35, #52666B on #FFFFFF | 5.74, 5.93, 5.93, 14.12, 6.05 | 3:1 | pass |
+| dark | Status light dots on a card: success, warning, danger, info, neutral | `success`, `warning`, `destructive`, `foreground`, `muted-foreground` on `card` | #B9E5D5, #F2C46D, #FFACA9, #F4F8F7, #BDD0CD on #1D3B41 | 8.68, 7.35, 6.68, 11.18, 7.45 | 3:1 | pass |
 
 `track` is the progress track, `border` at 50% over a card. Card borders (`border`, 1.37:1 light, 1.82:1 dark) are decorative: a card is not a control, and its content identifies it.
 

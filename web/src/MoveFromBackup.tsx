@@ -7,9 +7,11 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { dateLabel } from "@/lib/api";
-import { checkArchiveFile, sizeText } from "@/lib/migration-archive";
+import { formatBytes } from "@/lib/format";
+import { useLeaveGuard } from "@/lib/leave-guard";
+import { checkArchiveFile } from "@/lib/migration-archive";
 import { moveSteps } from "@/lib/move-page";
-import { MoveStage, PhpChoiceField, ProblemBox, StopConfirm, focusFirst, useLeaveGuard } from "@/MoveParts";
+import { MoveStage, PhpChoiceField, ProblemBox, StopConfirm, focusFirst } from "@/MoveParts";
 import { acts, useBackupMove } from "@/move-state";
 
 // "Move a website here" from a cPanel backup file: the person uploads the
@@ -60,7 +62,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
             <ProgressLabel>Uploading the backup file</ProgressLabel>
             <ProgressValue />
           </Progress>
-          <p className="text-sm tabular-nums">{sizeText(progress.sent)} of {sizeText(progress.total)} sent. Then the server reads the file.</p>
+          <p className="text-sm tabular-nums">{formatBytes(progress.sent)} of {formatBytes(progress.total)} sent. Then the server reads the file.</p>
         </div>}
         {problem && <ProblemBox problem={problem} />}
         <div className="flex flex-wrap gap-2">
@@ -75,7 +77,8 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
       title="Check what the backup file holds" lead="Nothing is made here until you press Move this website.">
       <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
         <dt className="text-muted-foreground">Website</dt><dd className="font-medium break-all text-foreground" data-testid="move-backup-domain"><bdi translate="no">{a.domain}</bdi></dd>
-        <dt className="text-muted-foreground">Hosting account</dt><dd><code translate="no">{a.user}</code>, {sizeText(a.home_bytes)} of files</dd>
+        {a.www && <><dt className="text-muted-foreground">Also answers</dt><dd className="break-words" data-testid="move-backup-www"><bdi translate="no">www.{a.domain}</bdi></dd></>}
+        <dt className="text-muted-foreground">Hosting account</dt><dd><code translate="no">{a.user}</code>, {formatBytes(a.home_bytes)} of files</dd>
         <dt className="text-muted-foreground">Databases</dt><dd className="break-all">{a.databases.length ? a.databases.join(", ") : "None"}</dd>
         {source.php_plan && <><dt className="text-muted-foreground">PHP</dt><dd data-testid="move-backup-php">PHP {source.php_plan.php}{a.php_source && ` (${a.php_source} in the file)`}{!source.php_plan.php_installed && ", not on this server yet"}</dd></>}
         <dt className="text-muted-foreground">File kept until</dt><dd>{dateLabel(source.expires_at)}</dd>

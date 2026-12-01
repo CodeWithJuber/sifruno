@@ -250,7 +250,7 @@ function PasskeyNote({ status, support }: { status?: PasskeyStatus; support?: Pa
   const detail = !status.available ? status.detail : !support.supported ? "This browser cannot use passkeys. Sign in with your password and code, or use another browser." : "";
   if (!detail) return null;
   const elsewhere = status.address && status.address !== location.origin ? status.address : "";
-  return <Alert variant="info" role={undefined} className="mt-4" data-testid="passkey-note">
+  return <Alert variant="info" className="mt-4" data-testid="passkey-note">
     <FingerprintPattern aria-hidden="true" />
     <AlertDescription className="flex flex-col gap-1 text-foreground">
       <span>{detail}</span>

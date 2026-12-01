@@ -204,11 +204,11 @@ function Gone({ tab }: { tab: SiteTabId }) {
 
 // A section's content. After a move between sections it puts focus on its
 // first heading, as the other sections' screens do once they have read.
-function TabBody({ testId, children, wide = false }: { testId: string; children: ReactNode; wide?: boolean }) {
+function TabBody({ testId, children }: { testId: string; children: ReactNode }) {
   const { navigated } = useWebsiteContext();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (navigated) ref.current?.querySelector<HTMLElement>("h2[tabindex]")?.focus(); }, [navigated]);
-  return <div ref={ref} className={`flex w-full ${wide ? "" : "max-w-3xl"} flex-col gap-4`} data-testid={testId}>{children}</div>;
+  return <div ref={ref} className="flex w-full flex-col gap-4" data-testid={testId}>{children}</div>;
 }
 
 // ---- Overview -----------------------------------------------------------------
@@ -220,7 +220,7 @@ export function WebsiteOverviewTab() {
   const ids = useId();
   const partly = site.state === "partly_deleted";
   const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }));
-  return <TabBody testId="website-overview" wide>
+  return <TabBody testId="website-overview">
     <h2 id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">Overview</h2>
     {attention.length > 0 && <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-attention`} data-testid="site-health">
       <h3 id={`${ids}-attention`}>{attention.length === 1 ? "1 thing needs a look" : `${attention.length} things need a look`}</h3>
@@ -310,5 +310,5 @@ export function WebsiteCronTab() {
 
 export function WebsiteLogsTab() {
   const { site } = useWebsiteContext();
-  return <TabBody testId="site-logs-tab" wide><SiteLogsSection site={site} /></TabBody>;
+  return <TabBody testId="site-logs-tab"><SiteLogsSection site={site} /></TabBody>;
 }

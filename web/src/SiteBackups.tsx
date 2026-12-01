@@ -125,7 +125,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
     document.title = `Backups · ${domain} · Sifruno`;
   }, [domain]);
 
-  if (!data) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-backups">
+  if (!data) return <div className="flex w-full flex-col gap-4" data-testid="site-backups">
     {b.problem
       ? <ProblemAlert problem={b.problem} onRetry={b.problem.status === 404 ? undefined : b.reload} testId="backups-problem" />
       : b.loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the backups…</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-40 w-full" /></div>}
@@ -134,7 +134,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   const focusStatus = (ok: boolean) => { if (ok) window.requestAnimationFrame(() => statusRef.current?.focus()); };
   const drill = data.last_drill && data.last_drill.account_id === accountId ? data.last_drill : null;
 
-  return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-backups" data-account-id={accountId}>
+  return <div className="flex w-full flex-col gap-4" data-testid="site-backups" data-account-id={accountId}>
     <h2 id="backups-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none">Backups</h2>
     {b.problem && <ProblemAlert problem={{ ...b.problem, next: `${b.problem.next} What is shown is from the last successful read.` }} onRetry={b.reload} testId="backups-problem" />}
     {!data.configured
@@ -164,7 +164,8 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           <AlertDescription>restic is missing or not the expected version. {can.backUp ? "Run the installer again, then reload." : "Ask whoever runs this server to fix it."}</AlertDescription>
         </Alert>}
         {b.failure && <ProblemAlert problem={b.failure.problem} testId="backup-action-problem" />}
-        <section ref={statusRef} tabIndex={-1} className={`${panel} flex flex-col gap-3 p-4 outline-none md:p-5`} aria-label="Backup status" data-testid="backup-status">
+        <section ref={statusRef} tabIndex={-1} className={`${panel} flex flex-col gap-3 p-4 outline-none md:p-5`} aria-labelledby="backup-status-heading" data-testid="backup-status">
+          <h3 id="backup-status-heading">Last jobs</h3>
           {data.running
             ? <div className="flex items-center gap-2 text-sm text-foreground" data-testid="backup-running" data-kind={data.running.kind}>
               <LoaderCircle className="size-4 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />{runningLine(data.running, data.timezone)}

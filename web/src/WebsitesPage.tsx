@@ -78,10 +78,9 @@ const dots: Record<Tone, string> = { ok: "bg-success", attention: "bg-warning", 
 // time in mono when it matters. Only for live states (a website, its
 // certificate, its backups), never as decoration.
 export function StatusLight({ fact, testId, className = "" }: { fact: Pick<Fact, "tone" | "text" | "when">; testId?: string; className?: string }) {
-  return <span className={cn("inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-foreground", className)} data-testid={testId} data-tone={fact.tone}>
-    <span className={cn("size-2 shrink-0 rounded-full", dots[fact.tone])} aria-hidden="true" />
-    <span>{fact.text}</span>
-    {fact.when && <span className="font-mono text-xs text-muted-foreground tabular-nums">{fact.when}</span>}
+  return <span className={cn("inline-flex min-w-0 items-start gap-2 text-sm text-foreground", className)} data-testid={testId} data-tone={fact.tone}>
+    <span className="flex h-5 shrink-0 items-center" aria-hidden="true"><span className={cn("size-2 rounded-full", dots[fact.tone])} /></span>
+    <span className="min-w-0">{fact.text}{fact.when && <> <span className="font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums">{fact.when}</span></>}</span>
   </span>;
 }
 
@@ -220,7 +219,7 @@ function SiteTable({ sites }: { sites: Website[] }) {
           {sites.map((site) => <TableRow key={site.account_id} data-testid="website-row" data-domain={site.domain} data-account-id={site.account_id}
             className={`${stacked} @max-[62rem]:relative @max-[62rem]:rounded-lg @max-[62rem]:border @max-[62rem]:border-border @max-[62rem]:p-3 @max-[62rem]:hover:bg-transparent`}>
             <th scope="row" className={`px-3 py-2 text-start align-middle font-medium text-foreground ${stacked} @max-[62rem]:px-0 @max-[62rem]:pt-0 @max-[62rem]:pe-10 @max-[62rem]:pb-2`}>
-              <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="wrap-anywhere underline-offset-4 hover:text-primary hover:underline" data-testid="website-name-link">{site.domain}</Link>
+              <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="wrap-anywhere text-primary underline-offset-4 hover:underline" translate="no" data-testid="website-name-link">{site.domain}</Link>
               <OtherDomains site={site} />
             </th>
             <TableCell data-label="Status" className={stackedCell}><StatusBadge state={site.state} /></TableCell>

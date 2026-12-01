@@ -273,7 +273,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
     document.title = `Databases · ${domain} · Sifruno`;
   }, [domain]);
 
-  if (!d.data) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-databases">
+  if (!d.data) return <div className="flex w-full flex-col gap-4" data-testid="site-databases">
     {d.problem
       ? <ProblemAlert problem={d.problem} onRetry={d.problem.status === 404 ? undefined : d.reload} testId="databases-problem" />
       : d.loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true" data-testid="databases-loading"><span className="sr-only">Loading the databases…</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-28 w-full" /></div>}
@@ -291,7 +291,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
   };
   const open = (next: "database" | "user") => { d.reset(); setDialog(next); };
 
-  return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-databases" data-account-id={site.account_id}>
+  return <div className="flex w-full flex-col gap-4" data-testid="site-databases" data-account-id={site.account_id}>
     <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="databases-heading">Databases</h2>
     {d.problem && <ProblemAlert problem={{ ...d.problem, next: `${d.problem.next} The lists are from the last successful read.` }} onRetry={d.reload} testId="databases-problem" />}
     <div className="flex flex-wrap items-center gap-2" data-testid="phpmyadmin">

@@ -268,7 +268,7 @@ function LogView({ site, kind, active }: { site: Website; kind: LogKind; active:
     {!data && loading && <div aria-busy="true"><span className="sr-only">Loading the {name.toLowerCase()}</span><Skeleton className="h-40 w-full" /></div>}
     {data && data.lines.length > 0 && <div className="max-h-[32rem] overflow-auto rounded-lg border border-border bg-muted" role="region" aria-label={`${name}, last ${data.lines.length} lines`} tabIndex={0} data-testid="log-lines">
       {/* Text only: React escapes it, and nothing in a line is a link or markup. */}
-      <pre dir="ltr" className="m-0 p-3 text-start font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground">{data.lines.join("\n")}</pre>
+      <pre dir="ltr" translate="no" className="m-0 w-max min-w-full p-3 text-start font-mono text-xs leading-relaxed whitespace-pre text-foreground">{data.lines.join("\n")}</pre>
     </div>}
   </div>;
 }

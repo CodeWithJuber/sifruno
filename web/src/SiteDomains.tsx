@@ -214,7 +214,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
 
   const region = <div aria-live="polite" className="sr-only" data-testid="domains-announcer">{d.announcement}</div>;
 
-  if (!site) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-domains">
+  if (!site) return <div className="flex w-full flex-col gap-4" data-testid="site-domains">
     {d.problem
       ? <ProblemAlert problem={d.problem} onRetry={d.problem.status === 404 ? undefined : d.reload} testId="domains-problem" />
       : d.loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the domains…</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-28 w-full" /></div>}
@@ -227,7 +227,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   const finish = (list: HTMLElement | null) => (ok: boolean) => { if (ok) { after.current = list; setAdding(undefined); setRemoving(undefined); setRemovingRoute(undefined); window.requestAnimationFrame(() => list?.focus()); } };
   const open = (kind: "domain" | "redirect") => { d.reset(); setAdding(kind); };
 
-  return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-domains" data-account-id={site.account_id}>
+  return <div className="flex w-full flex-col gap-4" data-testid="site-domains" data-account-id={site.account_id}>
     <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="domains-heading">Domains and SSL</h2>
     {d.problem && <ProblemAlert problem={{ ...d.problem, next: `${d.problem.next} The lists are from the last successful read.` }} onRetry={d.reload} testId="domains-problem" />}
     {!live && <Alert variant="info" role={undefined} data-testid="domains-not-live">

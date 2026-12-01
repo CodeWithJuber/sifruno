@@ -13,9 +13,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { dateLabel } from "@/lib/api";
 import { cancelSource, checkSourceHost, checkSourcePort, confirmFingerprint, installKey, listSites, openSource, startMigration } from "@/lib/migration-api";
 import type { MigrationSource, RootLogin } from "@/lib/migration-api";
+import { phpChoiceFor, phpLine } from "@/lib/migration-php";
+import type { PhpChoice } from "@/lib/migration-php";
 import { checkAccountName, checkPrivateKey, checkRootPassword, serverName } from "@/lib/migration-server";
 import type { ServerSite, SiteItem } from "@/lib/migration-server";
-import { CopyBlock, ProblemBox } from "@/MoveParts";
+import { CopyBlock, PhpChoiceField, ProblemBox } from "@/MoveParts";
 import { problemFrom, TechnicalDetails } from "@/NewWebsite";
 import type { Problem } from "@/NewWebsite";
 
@@ -96,6 +98,7 @@ export function MoveFromServer({ onBack }: { onBack: () => void }) {
   const [sites, setSites] = useState<ServerSite[]>();
   const [picked, setPicked] = useState("");
   const [account, setAccount] = useState("");
+  const [php, setPhp] = useState<PhpChoice>("install");
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState<Problem>();
   const [retry, setRetry] = useState<() => void>();
@@ -113,7 +116,7 @@ export function MoveFromServer({ onBack }: { onBack: () => void }) {
   };
   const forgetSecret = () => { setPassword(""); setPrivateKey(""); setPassphrase(""); setShowSecret(false); };
   const pick = (domain: string, list = sites) => {
-    setPicked(domain); setTouched(false);
+    setPicked(domain); setTouched(false); setPhp("install");
     setAccount(list?.find((s) => s.domain === domain)?.account ?? "");
   };
   const readSites = async (id: string) => {
@@ -164,7 +167,7 @@ export function MoveFromServer({ onBack }: { onBack: () => void }) {
     setTouched(true);
     if (!source || !site || !site.movable || accountProblem) return;
     void run("The move was not started.", async () => {
-      const job = await startMigration(source.id, account, { site: site.domain });
+      const job = await startMigration(source.id, account, { site: site.domain, php: phpChoiceFor(site.php_plan, php) });
       void navigate({ to: "/websites/move/$jobId", params: { jobId: job.id } });
     });
   };
@@ -323,7 +326,7 @@ export function MoveFromServer({ onBack }: { onBack: () => void }) {
             <dt className="text-muted-foreground">Web server</dt><dd>{serverName(site)}</dd>
             {site.doc_root && <><dt className="text-muted-foreground">Files</dt><dd className="break-words"><code>{site.doc_root}</code>{site.owner && <> owned by <code>{site.owner}</code>; they go into the account's <code>public_html</code></>}</dd></>}
             {site.www && <><dt className="text-muted-foreground">Also answers</dt><dd className="break-words">www.{site.domain}</dd></>}
-            <dt className="text-muted-foreground">PHP</dt><dd>{site.php}{site.php_source ? ` (the old server runs ${site.php_source})` : " (the old server does not name its version)"}</dd>
+            <dt className="text-muted-foreground">PHP</dt><dd data-testid="move-site-php">{site.php_plan ? phpLine(site.php_plan, site.php_source) : <>{site.php}{site.php_source ? ` (the old server runs ${site.php_source})` : " (the old server does not name its version)"}</>}</dd>
             <dt className="text-muted-foreground">Database</dt><dd className="break-words">{site.database ? <><code>{site.database}</code>, named in wp-config.php: it moves with its user and password, under the account's name</> : "None found"}</dd>
             <dt className="text-muted-foreground">Certificate</dt><dd>{site.certificate ? "Copied when a trusted authority issued it and it is valid for 7 days more" : "None named; the site uses http here until its domain points here"}</dd>
           </dl>
@@ -340,6 +343,7 @@ export function MoveFromServer({ onBack }: { onBack: () => void }) {
             <h3 className="text-sm font-medium">What will not move, or moves differently</h3>
             <ItemList items={site.not_carried} icon={<FileWarning className="size-4" />} testid="move-site-not-carried-list" />
           </div>}
+          {site.movable && site.php_plan && !site.php_plan.php_installed && <PhpChoiceField id="move-site-php" plan={site.php_plan} choice={php} onChoice={setPhp} disabled={Boolean(busy)} />}
           {site.movable && <Field data-invalid={touched && Boolean(accountProblem)} className="max-w-sm">
             <FieldLabel htmlFor="move-account">Account name here</FieldLabel>
             <FieldDescription id="move-account-help">The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.</FieldDescription>

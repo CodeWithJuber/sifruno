@@ -1,12 +1,19 @@
 // A cPanel backup file for "Move a website here": the shape of what the
 // server read from an uploaded file, and the checks on a chosen file before
-// it is sent. No imports, so the tests load it alone.
+// it is sent.
+import { parseMovePhp } from "./migration-php";
+import type { MovePhp } from "./migration-php";
 
 // What an uploaded backup file holds, as the server read it, and what will
 // not move, each with its reason.
 export interface ArchiveItem { part: string; text: string; where: string }
-export interface MigrationArchive { user: string; domain: string; databases: string[]; bytes: number; home_bytes: number; not_carried: ArchiveItem[] }
-export interface ArchiveSource { id: string; archive: MigrationArchive; expires_at: string }
+// php_source is the site's PHP package as the file's userdata names it,
+// such as ea-php74; empty when it names none.
+export interface MigrationArchive { user: string; domain: string; databases: string[]; bytes: number; home_bytes: number; php_source: string; not_carried: ArchiveItem[] }
+// php_plan is the PHP version the copy runs, from the file's userdata, and
+// whether it is installed here; left out by a server from before PHP
+// versions.
+export interface ArchiveSource { id: string; archive: MigrationArchive; expires_at: string; php_plan?: MovePhp }
 
 export const maxArchiveBytes = 32 * 1024 ** 3;
 
@@ -19,7 +26,7 @@ export function parseArchiveSource(v: unknown): ArchiveSource | undefined {
   const s = object(v) ? v.source : undefined;
   if (!object(s) || !text(s.id) || !/^[a-f0-9]{32}$/.test(s.id) || s.via !== "archive" || !text(s.expires_at, 40)) return undefined;
   const a = s.archive;
-  if (!object(a) || !text(a.user, 32) || !/^[a-z][a-z0-9_]{2,31}$/.test(a.user) || !text(a.domain, 253) || !count(a.bytes) || !count(a.home_bytes)) return undefined;
+  if (!object(a) || !text(a.user, 32) || !/^[a-z][a-z0-9_]{2,31}$/.test(a.user) || !text(a.domain, 253) || !count(a.bytes) || !count(a.home_bytes) || !(a.php_source === undefined || text(a.php_source, 64))) return undefined;
   if (!Array.isArray(a.databases) || a.databases.length > 64 || !a.databases.every((d) => text(d, 64))) return undefined;
   if (!Array.isArray(a.not_carried) || a.not_carried.length > 200) return undefined;
   const items: ArchiveItem[] = [];
@@ -27,7 +34,9 @@ export function parseArchiveSource(v: unknown): ArchiveSource | undefined {
     if (!object(i) || !text(i.part, 32) || !text(i.text, 1100) || !(i.where === undefined || text(i.where, 1100))) return undefined;
     items.push({ part: i.part, text: i.text, where: (i.where as string | undefined) ?? "" });
   }
-  return { id: s.id, expires_at: s.expires_at, archive: { user: a.user, domain: a.domain, databases: a.databases as string[], bytes: a.bytes, home_bytes: a.home_bytes, not_carried: items } };
+  const php = s.php === undefined ? undefined : parseMovePhp(s.php);
+  if (s.php !== undefined && !php) return undefined;
+  return { id: s.id, expires_at: s.expires_at, ...(php ? { php_plan: php } : {}), archive: { user: a.user, domain: a.domain, databases: a.databases as string[], bytes: a.bytes, home_bytes: a.home_bytes, php_source: (a.php_source as string | undefined) ?? "", not_carried: items } };
 }
 
 // checkArchiveFile says why a chosen file cannot be a cPanel backup file

@@ -5,7 +5,8 @@ import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
-const server = await import(moduleURL(readFileSync(new URL("./migration-server.ts", import.meta.url), "utf8")));
+const phpURL = moduleURL(readFileSync(new URL("./migration-php.ts", import.meta.url), "utf8"));
+const server = await import(moduleURL(readFileSync(new URL("./migration-server.ts", import.meta.url), "utf8").replaceAll('"./migration-php"', JSON.stringify(phpURL))));
 
 const site = (change = {}) => ({
   domain: "blog.example.com", aliases: [], www: true, server: "nginx", where: "/etc/nginx/conf.d/blog.conf line 1", doc_root: "/var/www/blog", owner: "nginx", account: "blog",
@@ -22,6 +23,13 @@ test("the server's websites are read", () => {
   assert.equal(sites[1].refused[0].where, "/etc/nginx/conf.d/app.conf line 4");
   assert.equal(server.serverName(sites[0]), "nginx");
   assert.equal(server.serverName(site({ server: "apache" })), "Apache");
+  // A server from before PHP versions sends no plan.
+  assert.equal(sites[0].php_plan, undefined);
+});
+
+test("a website's PHP plan says whether its version is installed here", () => {
+  const [s] = server.parseSites({ sites: [site({ php_source: "php7.4-fpm", php: "7.4", php_exact: true, php_installed: false, php_nearest: "8.3" })] });
+  assert.deepEqual(s.php_plan, { php: "7.4", php_exact: true, php_installed: false, php_nearest: "8.3" });
 });
 
 test("an answer that is not the server's websites is refused", () => {

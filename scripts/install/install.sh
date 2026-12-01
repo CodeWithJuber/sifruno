@@ -2,12 +2,14 @@
 # Sifruno's installer for a fresh AlmaLinux 9 server (x86_64). Run it as root
 # from the extracted release, where it sits next to bin/, ui/ and SHA256SUMS:
 #
-#   ./install.sh [--panel-host NAME] [--acme-email ADDR] [--no-start] [--dry-run]
+#   ./install.sh [--panel-host NAME] [--acme-email ADDR] [--no-start] [--no-firewall] [--dry-run]
 #
 # It checks the server first and changes nothing when a check fails. Running
 # it again is safe: a second run changes nothing. It never changes the
-# SELinux mode or the firewall. The dev VM's provisioning
-# (scripts/devvm/provision.sh) runs this same file.
+# SELinux mode. When firewalld runs, it opens the web ports in it
+# (--no-firewall leaves firewalld alone); it never installs or starts a
+# firewall. The dev VM's provisioning (scripts/devvm/provision.sh) runs this
+# same file.
 set -euo pipefail
 umask 022
 
@@ -103,6 +105,9 @@ readonly PMA_LOG_DIR="$LSWS/logs/$PMA_VHOST"
 # systemd makes it for the panel (RuntimeDirectory); phpMyAdmin's sign-in
 # script redeems its codes on the socket inside.
 readonly PANEL_RUN=/run/sifruno-panel
+# firewalld's own client, run by this path with fixed arguments, and only
+# while firewalld runs.
+readonly FIREWALL_CMD=/usr/bin/firewall-cmd
 STAMP="$(date +%Y%m%d-%H%M)"
 readonly STAMP
 
@@ -123,10 +128,16 @@ OLS_BACKUP=""
 OLS_ADMIN_BACKUP=""
 MARIADB_BACKUP=""
 MARIADB_CHANGE=unchanged
+FIREWALL=yes
+# firewalld as the installer found it: on (it runs), off (it does not) or
+# skipped (--no-firewall); and the zone it opened the ports in.
+FIREWALL_STATE=""
+FIREWALL_ZONE=""
+FIREWALL_CHANGE=unchanged
 
 usage() {
   cat <<'USAGE'
-usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--no-start] [--dry-run]
+usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--no-start] [--no-firewall] [--dry-run]
   --panel-host NAME   also serve the panel over HTTPS on 0.0.0.0:8443 for this
                       host name or IP (several: comma-separated), and
                       phpMyAdmin on 0.0.0.0:8444. Without it the panel
@@ -136,6 +147,10 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--no-start] [--dry-ru
                       terms of service.
   --no-start          install everything, but do not enable or start the two
                       Sifruno units.
+  --no-firewall       leave firewalld as it is. Without it, when firewalld
+                      runs, the installer opens http and https (TCP 80 and
+                      443) in its default zone, and with --panel-host the
+                      panel's port 8443, for good, then reloads firewalld.
   --dry-run           check the server and print the plan; change nothing.
 USAGE
 }
@@ -183,6 +198,7 @@ parse_args() {
         shift 2
         ;;
       --no-start) START=no; shift ;;
+      --no-firewall) FIREWALL=no; shift ;;
       --dry-run) DRY_RUN=yes; shift ;;
       -h | --help) usage; exit 0 ;;
       *) usage >&2; exit 2 ;;
@@ -576,7 +592,39 @@ preflight() {
     selinux="$(getenforce 2>/dev/null || true)"
     echo "SELinux is ${selinux:-unknown}; the installer leaves the SELinux mode as it is"
   fi
+  preflight_firewall
   preflight_panel_host
+}
+
+# What the installer opens in firewalld, one "KIND NAME" per line, as
+# firewall-cmd's --add-KIND=NAME takes it: http and https for websites and
+# Let's Encrypt's checks on port 80, and with --panel-host the panel's HTTPS
+# port. phpMyAdmin's port is left to the admin.
+firewall_wanted() {
+  printf 'service http\nservice https\n'
+  [ -z "$PANEL_HOST" ] || printf 'port %s/tcp\n' "${PANEL_HTTPS_LISTEN##*:}"
+}
+
+# Joins the lines on stdin as words: "a", "a and b", "a, b and c".
+join_words() {
+  awk '{ n[NR] = $0 } END { for (i = 1; i <= NR; i++) printf "%s%s", n[i], (i == NR ? "" : (i == NR - 1 ? " and " : ", ")) }'
+}
+
+# firewall_wanted in words: "http and https", "http, https and 8443/tcp".
+firewall_words() { firewall_wanted | cut -d' ' -f2 | join_words; }
+
+# Says what the firewall step will do; changes nothing.
+preflight_firewall() {
+  if [ "$FIREWALL" = no ]; then
+    FIREWALL_STATE=skipped
+    echo "firewalld: left as it is (--no-firewall)"
+  elif systemctl is-active --quiet firewalld; then
+    FIREWALL_STATE=on
+    echo "firewalld runs; the installer opens $(firewall_words) in its default zone"
+  else
+    FIREWALL_STATE=off
+    echo "firewalld does not run; the installer opens no ports and does not start it"
+  fi
 }
 
 # preflight_panel_host warns when a --panel-host name is already a
@@ -2055,6 +2103,64 @@ step_start() {
   echo "the panel answers on http://$PANEL_LISTEN/"
 }
 
+# Opens firewall_wanted in firewalld's default zone, the one a fresh
+# AlmaLinux 9 puts its network interface in: each one missing from the
+# saved (--permanent) rules is added there, then firewalld reloads so the
+# saved rules apply. It reloads only when something is missing, because a
+# reload drops rules added without --permanent. A firewalld that does not
+# run is left as it is: the installer never installs, enables or starts it.
+step_firewall() {
+  local kind name zone services ports reload=no
+  local -a added=()
+  if ! systemctl is-active --quiet firewalld; then
+    FIREWALL_STATE=off
+    echo "firewalld does not run here: no port was opened, and firewalld was not started"
+    return 0
+  fi
+  FIREWALL_STATE=on
+  [ -x "$FIREWALL_CMD" ] || die "firewalld runs, but its client $FIREWALL_CMD is missing." \
+    "The installer opens the web ports through that program only." \
+    "Run dnf reinstall firewalld, then run this again; or run it with --no-firewall and open TCP 80 and 443 yourself."
+  if ! zone="$("$FIREWALL_CMD" --get-default-zone)" || ! [[ "$zone" =~ ^[A-Za-z0-9_-]+$ ]]; then
+    die "firewalld did not name its default zone (it answered: ${zone:-nothing})." \
+      "The installer opens the web ports in that zone, the one firewalld puts a network interface in when no other is set." \
+      "Check firewall-cmd --state and firewall-cmd --get-default-zone, then run this again; or run it with --no-firewall and open TCP 80 and 443 yourself."
+  fi
+  FIREWALL_ZONE="$zone"
+  while read -r kind name; do
+    if ! "$FIREWALL_CMD" --permanent --zone="$zone" "--query-$kind=$name" >/dev/null; then
+      "$FIREWALL_CMD" --permanent --zone="$zone" "--add-$kind=$name" >/dev/null ||
+        die "firewalld did not save $name in zone $zone." \
+          "The installer adds it with firewall-cmd --permanent --zone=$zone --add-$kind=$name, which failed (its message is above)." \
+          "Put right what firewall-cmd reports, then run this again; or run it with --no-firewall and open the ports yourself."
+      added+=("$name")
+    fi
+    "$FIREWALL_CMD" --zone="$zone" "--query-$kind=$name" >/dev/null || reload=yes
+  done < <(firewall_wanted)
+  [ "${#added[@]}" -eq 0 ] || reload=yes
+  if [ "$reload" = yes ]; then
+    "$FIREWALL_CMD" --reload >/dev/null || die "firewalld did not reload." \
+      "The ports are saved in zone $zone, but they apply only after a reload, which failed (its message is above)." \
+      "Run firewall-cmd --check-config and firewall-cmd --reload, put right what they report, then run this again."
+    while read -r kind name; do
+      "$FIREWALL_CMD" --zone="$zone" "--query-$kind=$name" >/dev/null || die "firewalld does not admit $name in zone $zone after its reload." \
+        "The installer saved it there with --permanent and reloaded firewalld, yet the running rules leave it out." \
+        "Check firewall-cmd --zone=$zone --list-all and firewall-cmd --get-active-zones, then run this again."
+    done < <(firewall_wanted)
+    FIREWALL_CHANGE=opened
+    if [ "${#added[@]}" -gt 0 ]; then
+      changed "firewalld: $(printf '%s\n' "${added[@]}" | join_words) opened in zone $zone (--permanent), then reloaded"
+    else
+      changed "firewalld reloaded: its saved $(firewall_words) in zone $zone apply now"
+    fi
+  else
+    echo "firewalld already admits $(firewall_words) in zone $zone; nothing changed"
+  fi
+  services="$("$FIREWALL_CMD" --zone="$zone" --list-services)" || services="(not listed)"
+  ports="$("$FIREWALL_CMD" --zone="$zone" --list-ports)" || ports="(not listed)"
+  echo "firewalld zone $zone admits: services ${services:-none}; ports ${ports:-none}"
+}
+
 # ------------------------------------------------------------------ summary
 
 print_units() {
@@ -2067,6 +2173,24 @@ print_units() {
   broker_unit "${uid:-<user ID of $PANEL_USER>}" "$web_user"
   printf '\n%s\n' "--- $UNIT_DIR/$PANEL_UNIT"
   panel_unit "${pma_uid:-<user ID of $PMA_USER>}"
+}
+
+# What the firewall step did to the ports PORTS, for the first-run steps.
+print_firewall_note() { # print_firewall_note PORTS
+  case "$FIREWALL_STATE" in
+    on)
+      echo "     firewalld on this server admits $1${FIREWALL_ZONE:+ (zone $FIREWALL_ZONE)}. A firewall in"
+      echo "     front of the server, such as your provider's, must admit them too."
+      ;;
+    off)
+      echo "     firewalld does not run here, so the installer opened no port. Open"
+      echo "     $1 in the firewall that guards the server, such as your provider's."
+      ;;
+    *)
+      echo "     With --no-firewall the installer left firewalld as it is. Open $1"
+      echo "     there yourself, and in any firewall in front of the server."
+      ;;
+  esac
 }
 
 print_first_run() {
@@ -2106,17 +2230,24 @@ TEXT
   fi
   if [ -n "$PANEL_HOST" ]; then
     cat <<TEXT
-     Open TCP ${PANEL_HTTPS_LISTEN##*:} for the panel, ${PMA_HTTPS_LISTEN##*:} for phpMyAdmin (its own
-     address, https://${PANEL_HOST%%,*}:${PMA_HTTPS_LISTEN##*:}/, which each website's
-     Databases page opens) and 80 and 443 for websites and Let's Encrypt in
-     your firewall. The installer does not change firewall rules.
+     The panel needs TCP ${PANEL_HTTPS_LISTEN##*:} open, phpMyAdmin ${PMA_HTTPS_LISTEN##*:} (its own address,
+     https://${PANEL_HOST%%,*}:${PMA_HTTPS_LISTEN##*:}/, which each website's Databases page opens),
+     and websites and Let's Encrypt 80 and 443.
 TEXT
+    print_firewall_note "80, 443 and ${PANEL_HTTPS_LISTEN##*:}"
+    if [ "$FIREWALL_STATE" = on ]; then
+      cat <<TEXT
+     phpMyAdmin's ${PMA_HTTPS_LISTEN##*:} stays closed there until you open it:
+       firewall-cmd --permanent${FIREWALL_ZONE:+ --zone=$FIREWALL_ZONE} --add-port=${PMA_HTTPS_LISTEN##*:}/tcp && firewall-cmd --reload
+TEXT
+    fi
   else
+    echo "  3. Websites need TCP 80 and 443 open."
+    print_firewall_note "80 and 443"
     cat <<TEXT
-  3. Websites need TCP 80 and 443 open in your firewall. The installer does
-     not change firewall rules. To sign in to the panel from other machines
-     without an SSH forward, and to use phpMyAdmin (it opens on the panel's
-     HTTPS address, on port ${PMA_HTTPS_LISTEN##*:}), run this again with --panel-host NAME.
+     To sign in to the panel from other machines without an SSH forward,
+     and to use phpMyAdmin (it opens on the panel's HTTPS address, on port
+     ${PMA_HTTPS_LISTEN##*:}), run this again with --panel-host NAME.
 TEXT
   fi
   if [ "$START" = no ]; then
@@ -2127,6 +2258,27 @@ them with:
   systemctl enable --now $BROKER_UNIT $PANEL_UNIT
 TEXT
   fi
+}
+
+print_firewall_rollback() {
+  local kind name remove=""
+  case "$FIREWALL_STATE" in
+    on)
+      while read -r kind name; do
+        remove+=" --remove-$kind=$name"
+      done < <(firewall_wanted)
+      echo "  9. firewalld: $(firewall_words) in zone ${FIREWALL_ZONE:-<its default zone>} ($FIREWALL_CHANGE in this run)"
+      echo "       firewall-cmd --permanent${FIREWALL_ZONE:+ --zone=$FIREWALL_ZONE}$remove"
+      echo "       firewall-cmd --reload"
+      echo "     Leave out any of them you had open before Sifruno."
+      ;;
+    off)
+      echo "  9. firewalld: not changed, as it does not run here."
+      ;;
+    *)
+      echo "  9. firewalld: not changed (--no-firewall)."
+      ;;
+  esac
 }
 
 print_rollback() {
@@ -2193,6 +2345,7 @@ TEXT
   else
     echo "       No backup found: the installer has not changed this file."
   fi
+  print_firewall_rollback
   cat <<TEXT
   Packages, the $PANEL_USER and $PMA_USER users, websites and databases
   stay. Remove them by hand if you want them gone.
@@ -2236,6 +2389,13 @@ main() {
   step "Check the host policy with hostbroker --check-host" step_check_host
   step "Prepare the broker's and the panel's folders with hostsetup --apply" step_layout
   step "Write $BROKER_UNIT and $PANEL_UNIT in $UNIT_DIR" step_units
+  # Before the units start: the panel asks Let's Encrypt for its
+  # certificate over port 80 soon after it starts.
+  if [ "$FIREWALL" = yes ]; then
+    step "When firewalld runs, open $(firewall_words) in its default zone (--permanent, then a reload); otherwise change nothing" step_firewall
+  elif [ "$DRY_RUN" = yes ]; then
+    echo "   -- --no-firewall: firewalld is left as it is"
+  fi
   if [ "$START" = yes ]; then
     step "Run the broker's startup check, enable and start both units, wait for the panel to answer" step_start
   elif [ "$DRY_RUN" = yes ]; then

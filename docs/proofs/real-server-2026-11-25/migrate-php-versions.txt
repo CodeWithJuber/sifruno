@@ -168,7 +168,7 @@ PASS  the comparison allows cutover (gate open)
     cron     skipped  No scheduled jobs to copy.
     ssl      skipped  The old server has no certificate for old8119353.proof.test. The site uses http on this server: certificates are not set up here.
     verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
-    key      running  
+    key      running
   the old site's phpinfo(): PHP 8.1.34
 PASS  the move succeeded
   php step: done: Installed PHP 8.1 on this server through the account service (LiteSpeed's lsphp81 packages), so the site keeps its version.

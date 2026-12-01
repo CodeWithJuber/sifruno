@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { useBlocker } from "@tanstack/react-router";
 import { CircleCheck, FileArchive, Upload } from "lucide-react";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { dateLabel } from "@/lib/api";
 import { checkArchiveFile, sizeText } from "@/lib/migration-archive";
 import { moveSteps } from "@/lib/move-page";
-import { MoveStage, PhpChoiceField, ProblemBox, StopConfirm, focusFirst } from "@/MoveParts";
+import { MoveStage, PhpChoiceField, ProblemBox, StopConfirm, focusFirst, useLeaveGuard } from "@/MoveParts";
 import { acts, useBackupMove } from "@/move-state";
 
 // "Move a website here" from a cPanel backup file: the person uploads the
@@ -31,9 +29,8 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
   useEffect(() => { headingRef.current?.focus(); }, [source]);
 
   // Leaving the page stops an upload of up to 32 GiB, so it asks first:
-  // inside the panel with a dialog, and on reload or close with the
-  // browser's own question.
-  const leave = useBlocker({ shouldBlockFn: () => move.uploading, enableBeforeUnload: () => move.uploading, withResolver: true });
+  // inside the panel and on reload or close.
+  useLeaveGuard(move.uploading, "The backup file is still uploading. Leaving stops the upload, and you would upload the file again.");
 
   const fileProblem = checkArchiveFile(file);
   const upload = (event: FormEvent) => {
@@ -46,18 +43,6 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
   const a = source?.archive;
   return <div className="flex flex-col gap-4" data-testid="move-backup" data-stage={source ? "check" : "upload"}>
     {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle>{ended}</AlertTitle></Alert>}
-    <Dialog open={leave.status === "blocked"} onOpenChange={(open) => { if (!open) leave.reset?.(); }}>
-      <DialogContent showCloseButton={false} data-testid="move-backup-leave">
-        <DialogHeader>
-          <DialogTitle>Leave and stop the upload?</DialogTitle>
-          <DialogDescription className="text-start">The backup file is still uploading. Leaving stops it; to move this website later, upload the file again.</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button type="button" variant="outline" autoFocus onClick={() => leave.reset?.()}>Keep uploading</Button>
-          <Button type="button" variant="destructive" onClick={() => leave.proceed?.()}>Leave and stop</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
 
     {!source && <MoveStage steps={steps} current={0} headingRef={headingRef} testId="move-backup-upload" how={how}
       title="Upload the cPanel backup file" lead="The full backup of one hosting account, up to 32 GiB.">

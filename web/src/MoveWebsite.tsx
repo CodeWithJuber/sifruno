@@ -18,13 +18,13 @@ import type { SourceAccount, WHMLogin } from "@/lib/migration-api";
 import type { MovePhp } from "@/lib/migration-php";
 import { certificateNote, hostsLine } from "@/lib/migration-record";
 import type { MigrationRecord } from "@/lib/migration-record";
-import { comparisonResult, gateBadge, moveRoute, moveStatus, moveSteps, plainSteps, timeLabel } from "@/lib/move-page";
+import { comparisonResult, gateBadge, moveRoute, moveStatus, moveSteps, plainSteps } from "@/lib/move-page";
 import type { RoutePoint } from "@/lib/move-page";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
 import type { JobStep, WebsiteJob } from "@/lib/wordpress-api";
 import { MoveFromBackup } from "@/MoveFromBackup";
-import { CopyBlock, FingerprintChoice, MoveStage, PhpChoiceField, ProblemBox, StatusLight, StopConfirm, focusFirst, mib, movePanel } from "@/MoveParts";
-import type { LightTone } from "@/MoveParts";
+import { CopyBlock, FingerprintChoice, MoveStage, PhpChoiceField, ProblemBox, StatusLight, StopConfirm, focusFirst, formatBytes, movePanel } from "@/MoveParts";
+import type { StatusTone } from "@/MoveParts";
 import { MoveFromServer } from "@/MoveFromServer";
 import { acts, cutoverActs, useCPanelMove, useCutover, useMoveAddress, useMoveJob, useStaleKeys } from "@/move-state";
 import type { MoveFrom } from "@/move-state";
@@ -315,7 +315,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
           button in reach; from the sm width up it is a table. */}
       {accounts && accounts.length > 0 && !review && <ul role="list" aria-label="Hosting accounts on the old server" className="flex flex-col gap-2 sm:hidden" data-testid="move-accounts-stacked">
         {accounts.map((a) => <li key={a.user} className="flex flex-col gap-2 rounded-lg border border-border p-3" data-user={a.user}>
-          <div className="flex flex-wrap items-baseline justify-between gap-2"><span className="text-sm font-medium break-all text-foreground"><bdi translate="no">{a.domain}</bdi></span><span className="text-sm text-muted-foreground tabular-nums">{mib(a.disk_used_mib)}</span></div>
+          <div className="flex flex-wrap items-baseline justify-between gap-2"><span className="text-sm font-medium break-all text-foreground"><bdi translate="no">{a.domain}</bdi></span><span className="text-sm text-muted-foreground tabular-nums">{formatBytes(a.disk_used_mib * 1024 * 1024)}</span></div>
           <div className="flex flex-wrap items-center gap-2 text-sm"><code translate="no">{a.user}</code><PhpCell plan={a.php_plan} source={a.php_source} /></div>
           {a.problem ? <div className="text-xs text-muted-foreground">{a.problem}</div>
             : <Button variant="outline" className="w-full" onClick={() => move.choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`}>Move</Button>}
@@ -327,14 +327,14 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
           <TableCell className="break-all whitespace-normal"><bdi className="font-medium text-foreground" translate="no">{a.domain}</bdi>{a.problem && <div className="mt-1 text-xs break-words text-muted-foreground">{a.problem}</div>}</TableCell>
           <TableCell><code translate="no">{a.user}</code></TableCell>
           <TableCell data-testid={`move-php-${a.user}`}><PhpCell plan={a.php_plan} source={a.php_source} /></TableCell>
-          <TableCell className="text-end tabular-nums">{mib(a.disk_used_mib)}</TableCell>
+          <TableCell className="text-end tabular-nums">{formatBytes(a.disk_used_mib * 1024 * 1024)}</TableCell>
           <TableCell className="text-end">{!a.problem && <Button size="sm" variant="outline" onClick={() => move.choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`} data-testid={`move-start-${a.user}`}>Move</Button>}</TableCell>
         </TableRow>)}</TableBody>
       </Table></div>}
       {review?.php_plan && <div className="flex flex-col gap-4" data-testid="move-account-summary">
         <h3 ref={reviewRef} tabIndex={-1} className="text-base break-all outline-none"><bdi translate="no">{review.domain}</bdi></h3>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
-          <dt className="text-muted-foreground">Hosting account</dt><dd><code translate="no">{review.user}</code>, {mib(review.disk_used_mib)}</dd>
+          <dt className="text-muted-foreground">Hosting account</dt><dd><code translate="no">{review.user}</code>, {formatBytes(review.disk_used_mib * 1024 * 1024)}</dd>
           <dt className="text-muted-foreground">PHP</dt><dd data-testid="move-account-php">PHP {review.php_plan.php}{review.php_source && ` (${review.php_source} on the old server)`}</dd>
         </dl>
         <PhpChoiceField id="move-account-php" plan={review.php_plan} choice={php} onChoice={move.setPhp} disabled={Boolean(busy)} />
@@ -395,7 +395,7 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
       <h3 id="move-compare">Comparison with the old website</h3>
       <div className="flex flex-col gap-1">
         <div role={v?.running ? "status" : undefined} data-testid={v?.running ? "move-verify-running" : "move-verdict"}>
-          <StatusLight tone={v?.running ? "primary" : result.tone} label={result.title} at={v && !v.running && v.finished_at ? timeLabel(v.finished_at) : undefined} />
+          <StatusLight tone={v?.running ? "info" : result.tone === "muted" ? "neutral" : result.tone} label={result.title} at={v && !v.running && v.finished_at ? v.finished_at : undefined} />
         </div>
         {result.counts && <div className="ps-4 text-sm text-muted-foreground">{result.counts}</div>}
       </div>
@@ -511,9 +511,9 @@ export function MoveJob({ jobId }: { jobId: string }) {
   const name = job.domain || m.source_user;
   const stepsDone = `${done} of ${total} steps done`;
   const gate = gateBadge[m.gate];
-  const light: { tone: LightTone; label: string; at: string } = job.state === "running" ? { tone: "primary", label: "Copying", at: `started ${timeLabel(job.created_at)}` }
-    : job.state === "failed" ? { tone: "destructive", label: "Stopped", at: timeLabel(job.updated_at) }
-    : { tone: gate.tone === "default" ? "primary" : gate.tone, label: gate.label, at: timeLabel(job.updated_at) };
+  const light: { tone: StatusTone; label: string } = job.state === "running" ? { tone: "info", label: "Copying" }
+    : job.state === "failed" ? { tone: "danger", label: "Stopped" }
+    : { tone: gate.tone === "default" ? "info" : gate.tone, label: gate.label };
   const title = job.state === "running" ? <>Moving <bdi translate="no">{name}</bdi></> : job.state === "succeeded" ? <><bdi translate="no">{name}</bdi> is copied</> : <>The move of <bdi translate="no">{name}</bdi> stopped</>;
   const site = job.state === "succeeded" && job.result?.account_id
     ? <Link to="/websites/sites/$accountId" params={{ accountId: job.result.account_id }} className={buttonVariants({ variant: m.gate === "ready" ? "default" : "outline" })}>Open the website's page<ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" /></Link> : null;
@@ -524,7 +524,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
           {job.state === "succeeded" ? <CircleCheck className="size-6 shrink-0 text-success" aria-hidden="true" /> : job.state === "failed" ? <CircleX className="size-6 shrink-0 text-destructive" aria-hidden="true" /> : <LoaderCircle className="size-6 shrink-0 text-primary motion-safe:animate-spin" aria-hidden="true" />}
           <h2 id="move-job-heading" ref={headingRef} tabIndex={-1} className="min-w-0 break-words outline-none">{title}</h2>
         </div>
-        <StatusLight tone={light.tone} label={light.label} at={light.at} testId="move-gate" />
+        <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={job.updated_at} /></span>
         <p className="text-foreground" data-testid="move-status">{moveStatus(job, m.gate)}</p>
       </div>
       <MoveRoute points={moveRoute(job, m)} />

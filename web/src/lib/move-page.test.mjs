@@ -89,13 +89,6 @@ test("the Move's route lights the point the move is at and carries the compariso
   assert.deepEqual(route({ state: "succeeded", steps: steps([["verify", "failed"]]) }, { verify: verify({ ran: false }) })[2], "compare:locked:Did not run");
 });
 
-test("a status light's time has hours and minutes, and the date only when it is not today", () => {
-  // Local times, so the test means the same in every time zone.
-  const now = new Date(2026, 11, 1, 18, 0);
-  assert.equal(page.timeLabel(new Date(2026, 11, 1, 17, 5, 42).toISOString(), now, "en-GB"), "17:05");
-  assert.equal(page.timeLabel(new Date(2026, 10, 29, 7, 5).toISOString(), now, "en-GB"), "29 Nov, 07:05");
-  assert.equal(page.timeLabel("not a date", now), "");
-});
 
 test("stopping a move says where its key went", () => {
   assert.equal(page.stoppedMessage({ removed_from_source: true, detail: "" }), "Stopped. The old server no longer accepts the move's key. This server deleted its copy of the key.");

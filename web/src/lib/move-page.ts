@@ -135,14 +135,6 @@ export function moveRoute(job: Pick<WebsiteJob, "state" | "steps">, m: { source_
   return [{ key: "source", label: "Old server", detail: m.source_host, state: "done" }, copy, compare, cutover];
 }
 
-// A time for a status light: hours and minutes on a 24-hour clock, with
-// the date in front when it is not today. No seconds.
-export function timeLabel(value: string, now = new Date(), locale?: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date);
-  return date.toDateString() === now.toDateString() ? time : `${new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(date)}, ${time}`;
-}
 
 // What stopping a move did with its key: removed from the old server and
 // here, or here only, with the server's own words on why.

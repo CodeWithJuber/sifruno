@@ -1,0 +1,1366 @@
+# The installer opens the web ports in firewalld, on a real server, 2026-12-01
+# Server: a new Linode g6-standard-2 (de-fra-2), ID 112348131, with Cloud Firewall 233524774, that
+# scripts/ci/nightly-fresh-install.sh made and kept (SIFRUNO_NIGHTLY_KEEP=1, with the owner's admin key added):
+# AlmaLinux 9.8, kernel 5.14.0-687.60.1.el9_8, SELinux Enforcing, firewalld-1.3.4-20.el9_8 running with only cockpit,
+# dhcpv6-client and ssh in zone public, openlitespeed-1.9.5-2.el9, openssh-server-9.9p1-17.el9_9. The release was
+# built from 99284c1 on branch hosting-ports. The Cloud Firewall admitted SSH from the machine that ran the proof
+# only; before Part 2 its rules were changed through the API to admit TCP 80 and 443 from anywhere and 8443 from that
+# machine, so firewalld is the only filter left on those ports. The panel's name is panel.SERVER_IP.sslip.io, where
+# SERVER_IP is the server's address with dashes for dots. The transcript writes the address SERVER_IP throughout,
+# the proof machine's folders OUT and KEEP_DIR and the checkout REPO, and it drops trailing spaces; beyond that and
+# the cuts named below, nothing is changed. Part 6's 5-run lines are copied from the terminal. Commit names are
+# the branch's, before root ports it.
+#
+# Part 1: the nightly run: a fresh install without --panel-host and its test, 23 checks (6 of them about firewalld),
+#         and a second install run that changes nothing. 4751 "Relabeled" lines for phpMyAdmin's files are cut, and
+#         one line that gitleaks takes for a key (each cut is marked where it is).
+# Part 2: from outside, port 80 answers; with http taken out of the running firewalld it is refused, and a reload
+#         brings the saved rule back.
+# Part 3: the installer with --panel-host and --acme-email opens 8443/tcp; Let's Encrypt issues the panel's
+#         certificate 12 s after the panel starts; from outside, port 80 answers and the panel answers at
+#         https://panel.SERVER_IP.sslip.io:8443/ with ssl_verify_result 0; with 8443/tcp taken out of the running
+#         firewalld it is refused, and it is back after a reload.
+# Part 4: the installer again with the same options: "Changed in this run: nothing"; --no-firewall in a dry run.
+# Part 5: proof.sh broker-sftp. Run 1 (99284c1) failed one check to sshd's per-source penalty, run 2 (c9bd9a7)
+#         on the account run 1 left (of those two, only their first FAIL lines and results are kept); runs 3, 4
+#         and 5 at 8f0202b passed 44 checks each, 0 failed, in full.
+# Part 6: broker-sftp's root-only test check as it was (grep -q) and as it is, 25 times each.
+# Part 7: firewalld at the end.
+# Part 8: the Linode and its firewall deleted, and the API's answer for each.
+
+# Part 1. scripts/ci/nightly-fresh-install.sh (SIFRUNO_NIGHTLY_KEEP=1, SIFRUNO_NIGHTLY_ID=hp1201a): its log
+
+== 2026-12-01T10:29:15Z Nightly fresh-install test: a g6-standard-2 Linode in de-fra-2 from linode/almalinux9, named sifruno-owner-test-hp1201a
+# source 99284c1
+# If this run is killed, delete what it made with: SIFRUNO_NIGHTLY_KEEP=1 SIFRUNO_NIGHTLY_ID=hp1201a scripts/ci/nightly-fresh-install.sh cleanup
+# price: 0.036 USD an hour
+== 2026-12-01T10:29:15Z Build the release
+Building the programs (linux/amd64, CGO off, -trimpath)
+Building the panel UI
+Approved Sifruno assets synced into web/public/brand
+vite v8.3.2 building client environment for production...
+transforming...
+✓ 2421 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                 1.38 kB │ gzip:  0.57 kB
+dist/assets/WebsiteLayout-J7SubNHf.css          1.76 kB │ gzip:  0.56 kB
+dist/assets/new-website-S1LQggru.css            2.33 kB │ gzip:  0.75 kB
+dist/assets/index-UFaJRV5K.css                129.98 kB │ gzip: 20.46 kB
+dist/assets/circle-CQVAZori.js                  0.17 kB │ gzip:  0.16 kB
+dist/assets/arrow-right-BXmFL6M9.js             0.20 kB │ gzip:  0.18 kB
+dist/assets/loader-circle-B8ZFaBcd.js           0.20 kB │ gzip:  0.19 kB
+dist/assets/circle-check-D8PORHmL.js            0.25 kB │ gzip:  0.21 kB
+dist/assets/circle-x-QSOAcveF.js                0.26 kB │ gzip:  0.21 kB
+dist/assets/upload-S_YJBxNj.js                  0.27 kB │ gzip:  0.21 kB
+dist/assets/link-2-CT_CxjBC.js                  0.28 kB │ gzip:  0.23 kB
+dist/assets/file-B7xugfob.js                    0.31 kB │ gzip:  0.23 kB
+dist/assets/circle-alert-DWa1I3kb.js            0.31 kB │ gzip:  0.22 kB
+dist/assets/circle-question-mark-BB3V--S_.js    0.32 kB │ gzip:  0.25 kB
+dist/assets/triangle-alert-Bo1K-7Nf.js          0.33 kB │ gzip:  0.25 kB
+dist/assets/save-DTvh5aLf.js                    0.36 kB │ gzip:  0.25 kB
+dist/assets/trash-3z5Dwlj7.js                   0.38 kB │ gzip:  0.25 kB
+dist/assets/file-plus-DNt7xnlt.js               0.38 kB │ gzip:  0.27 kB
+dist/assets/lock-AgYBWpkY.js                    0.44 kB │ gzip:  0.26 kB
+dist/assets/eye-off-DU3-75PI.js                 0.47 kB │ gzip:  0.30 kB
+dist/assets/pencil-CKs5aOlM.js                  0.52 kB │ gzip:  0.33 kB
+dist/assets/rolldown-runtime-CbXtAM7H.js        0.58 kB │ gzip:  0.36 kB
+dist/assets/textarea-BK37l8kk.js                0.80 kB │ gzip:  0.44 kB
+dist/assets/dns-help-Bya_ciDD.js                1.21 kB │ gzip:  0.51 kB
+dist/assets/problem-alert-B0J24yHV.js           1.34 kB │ gzip:  0.59 kB
+dist/assets/radio-group-tqt3i3sQ.js             1.50 kB │ gzip:  0.81 kB
+dist/assets/panel-trust-note-BCKzeTe6.js        1.56 kB │ gzip:  0.78 kB
+dist/assets/native-select-Dgsukg_7.js           1.58 kB │ gzip:  0.78 kB
+dist/assets/dialog-DPe-2bqk.js                  2.44 kB │ gzip:  0.95 kB
+dist/assets/backupCopy-BWPZU_9D.js              2.78 kB │ gzip:  1.24 kB
+dist/assets/Tools-CkWQW_cC.js                   4.91 kB │ gzip:  1.68 kB
+dist/assets/BackupParts-BYwDq_cy.js             5.09 kB │ gzip:  1.78 kB
+dist/assets/GetStarted-D8tUIm-o.js              5.36 kB │ gzip:  2.17 kB
+dist/assets/customers-api-DIu4WXbN.js           6.71 kB │ gzip:  2.80 kB
+dist/assets/composite-DpqZDruf.js               8.57 kB │ gzip:  3.44 kB
+dist/assets/get-started-DFgF6ehl.js             9.89 kB │ gzip:  3.46 kB
+dist/assets/websites-api-Dd-nd-1d.js           13.43 kB │ gzip:  4.84 kB
+dist/assets/sites-api-DYv8_4di.js              13.64 kB │ gzip:  4.20 kB
+dist/assets/SiteBackups-NOBRLeFa.js            14.09 kB │ gzip:  4.63 kB
+dist/assets/PanelPreview-C-6mLuiR.js           14.18 kB │ gzip:  4.52 kB
+dist/assets/HostResources-FlBhKz1d.js          14.54 kB │ gzip:  4.49 kB
+dist/assets/input-CxbDcehs.js                  14.87 kB │ gzip:  5.73 kB
+dist/assets/site-backups-api-BvYWyzHV.js       15.14 kB │ gzip:  5.71 kB
+dist/assets/Access-BuloGiH5.js                 15.39 kB │ gzip:  4.75 kB
+dist/assets/BackupStorage-DrQBy1RC.js          16.45 kB │ gzip:  5.21 kB
+dist/assets/Customers-COvUiGy1.js              16.56 kB │ gzip:  5.54 kB
+dist/assets/wordpress-api-DMAZqG5b.js          16.95 kB │ gzip:  6.03 kB
+dist/assets/ApiTokens-D_ryui7v.js              21.29 kB │ gzip:  7.31 kB
+dist/assets/WebsiteLayout-DX2fSwO6.js          24.42 kB │ gzip:  7.59 kB
+dist/assets/NewWebsite-Ckz68x4L.js             29.28 kB │ gzip:  8.28 kB
+dist/assets/CustomerLogin-DYt0Z3NQ.js          33.37 kB │ gzip:  8.09 kB
+dist/assets/useRenderElement-BCq9lB4C.js       35.53 kB │ gzip: 14.63 kB
+dist/assets/Accounts-BL5DmM4N.js               38.72 kB │ gzip: 10.90 kB
+dist/assets/SiteDatabases-CmFp2qxJ.js          38.78 kB │ gzip: 11.19 kB
+dist/assets/SiteDomains-CQDM0lY4.js            38.96 kB │ gzip: 11.81 kB
+dist/assets/SiteFiles-w2csRCy0.js              44.93 kB │ gzip: 13.98 kB
+dist/assets/Websites-C9BhEH5B.js               53.46 kB │ gzip: 13.38 kB
+dist/assets/WebsitesPage-BlAYXRoq.js           57.86 kB │ gzip: 17.02 kB
+dist/assets/FileManager-9g-JiLmz.js            59.04 kB │ gzip: 15.61 kB
+dist/assets/Backups-Bntqykfp.js                70.53 kB │ gzip: 17.92 kB
+dist/assets/router-vendor-BGPt7nFB.js          74.25 kB │ gzip: 26.26 kB
+dist/assets/MoveWebsite-BbnvS_k3.js            74.83 kB │ gzip: 18.23 kB
+dist/assets/react-vendor-DjX0U0Iu.js          218.84 kB │ gzip: 68.25 kB
+dist/assets/index-DTmFPpgu.js                 291.76 kB │ gzip: 92.26 kB
+
+✓ built in 3.48s
+Built from 99284c1
+Release: REPO/artifacts/release/sifruno-linux-amd64.tar.gz
+SHA-256: af1e9a3f2072318c86a5ca126122185f9377d553f57cf302ac53dc074c3548f6  (also in sifruno-linux-amd64.tar.gz.sha256)
+== 2026-12-01T10:29:45Z Sweep nothing: a run that keeps its server deletes only what it made
+== 2026-12-01T10:29:45Z Create the Linode, switched off, with no disks and no firewall yet
+== 2026-12-01T10:29:46Z Linode 112348131 created
+== 2026-12-01T10:29:57Z Create the Cloud Firewall: SSH from this machine's own address, from its route to the Linode; everything else in is dropped
+== 2026-12-01T10:29:57Z Firewall 233524774 is on Linode 112348131
+== 2026-12-01T10:29:57Z Create the root disk: linode/almalinux9, 30720 MB, root signs in with this run's key
+   Linode 112348131 is still busy with an earlier job; asking again every 10 s
+== 2026-12-01T10:30:42Z Create the disk for /home: 10240 MB, raw (formatted XFS on the server, as the installation guide says)
+== 2026-12-01T10:31:05Z Boot Linode 112348131: root disk in slot sda, home disk in slot sdb, GRUB 2
+== 2026-12-01T10:31:29Z Wait for SSH; the firewall admits this machine's own address, from its route to the Linode
+== 2026-12-01T10:33:20Z Put /home on the second disk: XFS, mounted with user and group quota (docs/installation.md, Set up /home)
+  disk sda   30G disk
+  disk sdb   10G disk
+home disk: /dev/sdb
+/home: xfs    rw,relatime,seclabel,attr2,inode64,logbufs=8,logbsize=32k,usrquota,grpquota
+SELinux context of /home: system_u:object_r:unlabeled_t:s0
+  user quota Accounting: ON
+  user quota Enforcement: ON
+== 2026-12-01T10:33:21Z Run scripts/devvm/fresh-install-test.sh --existing-host (at most 60m)
+# Fresh install test 2026-12-01T10:33:21Z
+# release sha256 af1e9a3f2072318c86a5ca126122185f9377d553f57cf302ac53dc074c3548f6, source 99284c1
+# existing host, as the ports file names it
+== 2026-12-01T10:33:23Z Sifruno installer
+
+Installed:
+  tar-2:1.34-13.el9_8.x86_64
+
+== 2026-12-01T10:33:32Z Preflight: nothing is changed until every check passes
+ok: running as root
+ok: AlmaLinux 9.8 (Olive Jaguar)
+ok: x86_64
+ok: /home is XFS with user quota enforced
+ok: /home is empty and root's
+ok: root can still sign in over SSH with a key once the policy is in place
+SELinux is Enforcing; the installer leaves the SELinux mode as it is
+firewalld runs; the installer opens http and https in its default zone
+== 2026-12-01T10:33:32Z Checking the release in /root/sifruno-release/sifruno-linux-amd64 against its SHA256SUMS
+ok: every file in the release matches SHA256SUMS
+== 2026-12-01T10:33:32Z Add the LiteSpeed, EPEL, CRB and Remi repositories
+
+Installed:
+  epel-release-9-9.el9.noarch
+
+
+Installed:
+  remi-release-9.8-1.el9.remi.noarch
+
+== 2026-12-01T10:33:52Z Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, cronie and Apache (for the Compat tier; left off)
+Importing GPG key 0x3228467C:
+ Userid     : "Fedora (epel9) <epel@fedoraproject.org>"
+ Fingerprint: FF8A D134 4597 106E CE81 3B91 8A38 72BF 3228 467C
+ From       : /etc/pki/rpm-gpg/RPM-GPG-KEY-EPEL-9
+Importing GPG key 0x83084D0E:
+ Userid     : "LiteSpeed Tech Inc. (LiteSpeed GnuPG Key) <info@litespeedtech.com>"
+ Fingerprint: 4225 9994 257E 19EB 6A91 CA85 3F6F 6270 8308 4D0E
+ From       : /etc/pki/rpm-gpg/RPM-GPG-KEY-litespeed
+Importing GPG key 0x478F8947:
+ Userid     : "Remi's RPM repository (https://rpms.remirepo.net/) <remi@remirepo.net>"
+ Fingerprint: B1AB F71E 14C9 D748 97E1 98A8 B195 27F1 478F 8947
+ From       : /etc/pki/rpm-gpg/RPM-GPG-KEY-remi.el9
+
+Upgraded:
+  glibc-2.34-290.el9_9.x86_64
+  glibc-common-2.34-290.el9_9.x86_64
+  glibc-gconv-extra-2.34-290.el9_9.x86_64
+  glibc-langpack-en-2.34-290.el9_9.x86_64
+  glibc-minimal-langpack-2.34-290.el9_9.x86_64
+  openssh-9.9p1-17.el9_9.alma.1.x86_64
+  openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
+  openssh-server-9.9p1-17.el9_9.alma.1.x86_64
+  policycoreutils-3.6-9.el9.x86_64
+  python3-policycoreutils-3.6-9.el9.noarch
+  selinux-policy-38.1.86-1.el9.noarch
+  selinux-policy-targeted-38.1.86-1.el9.noarch
+  xfsprogs-6.4.0-10.el9_9.x86_64
+Installed:
+  aardvark-dns-3:1.17.1-1.el9.x86_64
+  almalinux-logos-httpd-90.7-1.el9.noarch
+  apr-1.7.0-12.el9_3.x86_64
+  apr-util-1.6.1-23.el9_8.1.x86_64
+  apr-util-bdb-1.6.1-23.el9_8.1.x86_64
+  apr-util-openssl-1.6.1-23.el9_8.1.x86_64
+  bzip2-1.0.8-11.el9.x86_64
+  conmon-3:2.2.1-2.el9_8.x86_64
+  container-selinux-4:2.250.0-1.el9.noarch
+  containers-common-5:5.8-2.el9.x86_64
+  criu-3.19-6.el9.x86_64
+  criu-libs-3.19-6.el9.x86_64
+  crun-1.29.1-1.el9.x86_64
+  fontconfig-2.14.0-2.el9_1.x86_64
+  freetype-2.10.4-10.el9_5.x86_64
+  fribidi-1.0.10-6.el9.2.x86_64
+  fuse-common-3.10.2-9.el9.x86_64
+  fuse-overlayfs-1.17-1.el9.x86_64
+  fuse3-3.10.2-9.el9.x86_64
+  fuse3-libs-3.10.2-9.el9.x86_64
+  gd3php-2.3.3-11.el9.remi.x86_64
+  gdk-pixbuf2-2.42.6-6.el9_8.1.x86_64
+  graphite2-1.3.14-9.el9.x86_64
+  harfbuzz-2.7.4-10.el9.x86_64
+  highway-1.3.0-1.el9.x86_64
+  httpd-2.4.62-13.el9_8.9.x86_64
+  httpd-core-2.4.62-13.el9_8.9.x86_64
+  httpd-filesystem-2.4.62-13.el9_8.9.noarch
+  httpd-tools-2.4.62-13.el9_8.9.x86_64
+  icu-tzdata-2026f-1.el9.remi.noarch
+  jbigkit-libs-2.1-23.el9.x86_64
+  jxl-pixbuf-loader-0.7.2-2.el9.x86_64
+  libX11-1.8.12-1.el9_9.1.x86_64
+  libX11-common-1.8.12-1.el9_9.1.noarch
+  libXau-1.0.9-8.el9.x86_64
+  libXpm-3.5.13-10.el9.x86_64
+  libaio-0.3.112-1.el9.x86_64
+  libaom-3.15.3-1.el9.x86_64
+  libargon2-20171227-7.el9.x86_64
+  libavif-1.1.1-3.el9.x86_64
+  libc-client-2007f-33.el9.remi.x86_64
+  libdav1d-1.5.4-1.el9.x86_64
+  libicu78-78.3-2.el9.remi.x86_64
+  libimagequant-2.17.0-1.el9.x86_64
+  libjpeg-turbo-2.0.90-7.el9.x86_64
+  libjxl-0.7.2-2.el9.x86_64
+  libnet-1.2-7.el9.x86_64
+  libnsl-2.34-290.el9_9.x86_64
+  libpng-2:1.6.37-17.el9.x86_64
+  libraqm-0.8.0-1.el9.x86_64
+  libslirp-4.4.0-8.el9.x86_64
+  libtiff-4.4.0-18.el9_8.1.x86_64
+  libvmaf-2.3.0-2.el9.x86_64
+  libwebp-1.2.0-8.el9_3.x86_64
+  libxcb-1.13.1-9.el9.x86_64
+  libxslt-1.1.34-16.el9.x86_64
+  libyuv-0-0.45.20201024git19d71f6.el9.x86_64
+  libzip-1.7.3-8.el9.x86_64
+  lsphp83-8.3.37-2.el9.x86_64
+  lsphp83-bcmath-8.3.37-2.el9.x86_64
+  lsphp83-common-8.3.37-2.el9.x86_64
+  lsphp83-gd-8.3.37-2.el9.x86_64
+  lsphp83-imap-8.3.37-2.el9.x86_64
+  lsphp83-intl-8.3.37-2.el9.x86_64
+  lsphp83-mbstring-8.3.37-2.el9.x86_64
+  lsphp83-mysqlnd-8.3.37-2.el9.x86_64
+  lsphp83-opcache-8.3.37-2.el9.x86_64
+  lsphp83-pdo-8.3.37-2.el9.x86_64
+  lsphp83-process-8.3.37-2.el9.x86_64
+  lsphp83-xml-8.3.37-2.el9.x86_64
+  lsphp83-zip-8.3.37-2.el9.x86_64
+  mailcap-2.1.49-5.el9.noarch
+  mariadb-3:10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+  mariadb-backup-3:10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+  mariadb-common-3:10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+  mariadb-connector-c-3.2.6-2.el9_8.x86_64
+  mariadb-connector-c-config-3.2.6-2.el9_8.noarch
+  mariadb-errmsg-3:10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+  mariadb-gssapi-server-3:10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+  mariadb-server-3:10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+  mariadb-server-utils-3:10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+  mod_http2-2.0.26-7.el9_9.1.x86_64
+  mod_lua-2.4.62-13.el9_8.9.x86_64
+  mysql-selinux-1.0.18-1.el9.noarch
+  netavark-3:1.17.2-3.el9.x86_64
+  oniguruma5php-6.9.10-1.el9.remi.x86_64
+  openlitespeed-1.9.5-2.el9.x86_64
+  passt-0^20260728.gf8df3f1-1.el9.x86_64
+  passt-selinux-0^20260728.gf8df3f1-1.el9.noarch
+  perl-DBD-MariaDB-1.21-17.el9.x86_64
+  perl-DBI-1.643-12.el9_9.3.x86_64
+  perl-DynaLoader-1.47-484.el9_8.x86_64
+  perl-File-Copy-2.34-484.el9_8.noarch
+  perl-Math-BigInt-1:1.9998.18-460.el9.noarch
+  perl-Math-Complex-1.59-484.el9_8.noarch
+  perl-Module-Load-1:0.36-4.el9.noarch
+  perl-Sys-Hostname-1.23-484.el9_8.x86_64
+  podman-6:5.8.5-5.el9_9.x86_64
+  policycoreutils-python-utils-3.6-9.el9.noarch
+  protobuf-c-1.3.3-13.el9.x86_64
+  quota-1:4.09-4.el9.x86_64
+  quota-nls-1:4.09-4.el9.noarch
+  rav1e-libs-0.8.1-2.el9.x86_64
+  rsync-3.2.7-4.el9_9.x86_64
+  shadow-utils-subid-2:4.9-17.el9.x86_64
+  shared-mime-info-2.1-5.el9.x86_64
+  slirp4netns-1.3.4-1.el9.x86_64
+  svt-av1-libs-2.3.0-3.el9.x86_64
+  unzip-6.0-60.el9.x86_64
+  xml-common-0.6.3-58.el9.noarch
+
+installed: openlitespeed-1.9.5-2.el9.x86_64
+installed: lsphp83-8.3.37-2.el9.x86_64
+installed: mariadb-server-10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+installed: podman-5.8.5-5.el9_9.x86_64
+installed: httpd-2.4.62-13.el9_8.9.x86_64
+== 2026-12-01T10:36:00Z Label /home, create the system user sifpanel and Sifruno's folders in /etc and /var/lib
+== 2026-12-01T10:36:00Z Set passwd, group and shadow in /etc/nsswitch.conf to files (backup, check, automatic rollback)
+== 2026-12-01T10:36:01Z Write the sshd policy /etc/ssh/sshd_config.d/40-sifruno.conf (backup, sshd -t, automatic rollback, reload)
+ok: root can sign in over SSH with a key under the new policy
+== 2026-12-01T10:36:01Z Add Sifruno's include, namespace isolation and the cache module to OpenLiteSpeed's config (backup)
+== 2026-12-01T10:36:01Z Let each site's PHP run in its account's user slice: cgroups 1 in OpenLiteSpeed's CGIRLimit (backup, config test)
+== 2026-12-01T10:36:04Z Bound each hosting account to 4096 processes, the largest plan, in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+== 2026-12-01T10:36:04Z Install WP-CLI 2.12.0 in /usr/local/lib/sifruno, checked against its pinned sha512
+== 2026-12-01T10:36:04Z Install restic 0.20.0 in /usr/local/lib/sifruno for backups, checked against its pinned sha256
+== 2026-12-01T10:36:06Z Install phpMyAdmin 5.2.3 in /usr/local/lib/sifruno/phpmyadmin (pinned sha256), its user sifpma, and its OpenLiteSpeed vhost on 127.0.0.1:8090 (backup, config test)
+[4751 lines "Relabeled /usr/local/lib/sifruno/phpmyadmin/... from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:lib_t:s0" cut]
+== 2026-12-01T10:36:12Z Put OpenLiteSpeed's WebAdmin console on 127.0.0.1 and remove the package's sample site on 8088 (backups, config test; a stop and start when a listener moves)
+== 2026-12-01T10:36:21Z Keep MariaDB on loopback: bind-address 127.0.0.1 in /etc/my.cnf.d/sifruno.cnf (backup; a running MariaDB that listens beyond loopback restarts once)
+== 2026-12-01T10:36:21Z Enable and start MariaDB, OpenLiteSpeed and crond
+Created symlink /etc/systemd/system/mysql.service → /usr/lib/systemd/system/mariadb.service.
+Created symlink /etc/systemd/system/mysqld.service → /usr/lib/systemd/system/mariadb.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/mariadb.service → /usr/lib/systemd/system/mariadb.service.
+service: active
+service: active
+service: active
+== 2026-12-01T10:36:23Z Create the panel's MariaDB admin user and its 0600 option file /var/lib/sifpanel/db-admin.cnf
+panel database option file: sifpanel 600 /var/lib/sifpanel/db-admin.cnf
+== 2026-12-01T10:36:23Z Create the ACME challenge folder /var/lib/sifruno-acme
+ACME challenge folder: sifpanel 755 /var/lib/sifruno-acme
+== 2026-12-01T10:36:23Z Create the LSCache stores folder /var/lib/sifruno-lscache and remove unused stores earlier releases left in /usr/local/lsws/cachedata (as OpenLiteSpeed's user)
+LSCache stores folder: root 711 /var/lib/sifruno-lscache
+== 2026-12-01T10:36:23Z Install the programs in /usr/local/lib/sifruno/bin and the panel UI in /usr/local/lib/sifruno/ui
+Relabeled /usr/local/lib/sifruno/bin from unconfined_u:object_r:lib_t:s0 to unconfined_u:object_r:bin_t:s0
+Relabeled /usr/local/lib/sifruno/bin/hostbroker from system_u:object_r:lib_t:s0 to system_u:object_r:bin_t:s0
+Relabeled /usr/local/lib/sifruno/bin/hostsetup from system_u:object_r:lib_t:s0 to system_u:object_r:bin_t:s0
+Relabeled /usr/local/lib/sifruno/bin/panelctl from system_u:object_r:lib_t:s0 to system_u:object_r:bin_t:s0
+Relabeled /usr/local/lib/sifruno/bin/sifruno from system_u:object_r:lib_t:s0 to system_u:object_r:bin_t:s0
+Relabeled /usr/local/lib/sifruno/bin/sifruno-files from system_u:object_r:lib_t:s0 to system_u:object_r:bin_t:s0
+== 2026-12-01T10:36:27Z Check the host policy with hostbroker --check-host
+host policy: supported
+== 2026-12-01T10:36:27Z Prepare the broker's and the panel's folders with hostsetup --apply
+hostsetup: layout ready
+== 2026-12-01T10:36:27Z Write sifruno-broker.service and sifruno.service in /etc/systemd/system
+== 2026-12-01T10:36:27Z When firewalld runs, open http and https in its default zone (--permanent, then a reload); otherwise change nothing
+firewalld zone public admits: services cockpit dhcpv6-client http https ssh; ports none
+== 2026-12-01T10:36:31Z Run the broker's startup check, enable and start both units, wait for the panel to answer
+broker startup check: supported
+Created symlink /etc/systemd/system/multi-user.target.wants/sifruno-broker.service → /etc/systemd/system/sifruno-broker.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/sifruno.service → /etc/systemd/system/sifruno.service.
+the panel answers on http://127.0.0.1:8080/
+== 2026-12-01T10:36:34Z Sifruno is installed
+Changed in this run:
+  - LiteSpeed repository added
+  - EPEL repository added
+  - CRB repository enabled
+  - Remi repository added
+  - packages installed: openlitespeed lsphp83 lsphp83-common lsphp83-mysqlnd lsphp83-gd lsphp83-mbstring lsphp83-xml lsphp83-opcache lsphp83-intl lsphp83-zip lsphp83-process lsphp83-bcmath lsphp83-pdo mariadb-server podman rsync unzip bzip2 policycoreutils-python-utils quota httpd httpd-tools
+  - system user sifpanel created
+  - folder /var/lib/sifpanel set to root:root 0711
+  - folder /etc/sifruno set to root:root 0755
+  - folder /etc/sifruno/ssh set to root:root 0755
+  - folder /etc/sifruno/ssh/authorized_keys set to root:root 0711
+  - /etc/nsswitch.conf: passwd, group and shadow set to files (backup: /etc/nsswitch.conf.bak-20261201-1033)
+  - sshd policy /etc/ssh/sshd_config.d/40-sifruno.conf created and sshd reloaded
+  - OpenLiteSpeed: Sifruno's include and namespace isolation added (backup: /usr/local/lsws/conf/httpd_config.conf.bak-20261201-1033)
+  - OpenLiteSpeed: cgroups 1 in CGIRLimit, so each site's PHP runs in its account's user slice (backup: /usr/local/lsws/conf/httpd_config.conf.bak-20261201-1033)
+  - process limit for hosting accounts written to /etc/security/limits.d/90-sifruno-accounts.conf (new sessions get it)
+  - folder /usr/local/lib/sifruno set to root:root 0755
+  - WP-CLI 2.12.0 installed at /usr/local/lib/sifruno/wp-cli.phar
+  - restic 0.20.0 installed at /usr/local/lib/sifruno/restic
+  - system user sifpma created for phpMyAdmin's PHP
+  - SELinux labels restored on: -R /usr/local/lib/sifruno/phpmyadmin
+  - phpMyAdmin 5.2.3 installed in /usr/local/lib/sifruno/phpmyadmin (root's, read-only)
+  - folder /etc/sifruno/phpmyadmin set to root:sifpma 0750
+  - phpMyAdmin's blowfish secret made in /etc/sifruno/phpmyadmin/secret.inc.php
+  - folder /var/lib/sifruno-phpmyadmin set to root:root 0755
+  - folder /var/lib/sifruno-phpmyadmin/sessions set to sifpma:sifpma 0700
+  - folder /var/lib/sifruno-phpmyadmin/tmp set to sifpma:sifpma 0700
+  - folder /var/lib/sifruno-phpmyadmin/logs set to sifpma:sifpma 0700
+  - folder /usr/local/lsws/conf/vhosts/sifruno_phpmyadmin set to lsadm:nobody 0750
+  - folder /usr/local/lsws/logs/sifruno_phpmyadmin set to root:nobody 0750
+  - OpenLiteSpeed: phpMyAdmin's vhost and its listener on 127.0.0.1:8090 (/usr/local/lsws/conf/sifruno-phpmyadmin.conf, included from /usr/local/lsws/conf/httpd_config.conf; backup: /usr/local/lsws/conf/httpd_config.conf.bak-20261201-1033)
+  - OpenLiteSpeed: the WebAdmin console on 127.0.0.1 only, and the package's sample site (virtualHost Example and its listener Default on *:8088) removed (backups: /usr/local/lsws/conf/httpd_config.conf.bak-20261201-1033 /usr/local/lsws/admin/conf/admin_config.conf.bak-20261201-1033)
+  - OpenLiteSpeed stopped and started to drop its old listeners on 0.0.0.0:7080 0.0.0.0:8088
+  - MariaDB: bind-address 127.0.0.1 in /etc/my.cnf.d/sifruno.cnf (created), read when MariaDB starts
+  - mariadb enabled and started
+  - MariaDB admin user for the panel created, with its option file /var/lib/sifpanel/db-admin.cnf
+  - folder /var/lib/sifruno-acme set to sifpanel:sifpanel 0755
+  - folder /var/lib/sifruno-lscache set to root:root 0711
+  - folder /usr/local/lib/sifruno/bin set to root:root 0755
+  - program /usr/local/lib/sifruno/bin/sifruno installed
+  - program /usr/local/lib/sifruno/bin/hostbroker installed
+  - program /usr/local/lib/sifruno/bin/hostsetup installed
+  - program /usr/local/lib/sifruno/bin/panelctl installed
+  - program /usr/local/lib/sifruno/bin/sifruno-files installed
+  - panel UI installed in /usr/local/lib/sifruno/ui
+  - SELinux file type bin_t recorded for /usr/local/lib/sifruno/bin
+  - SELinux labels restored on: -R /usr/local/lib/sifruno
+  - hostsetup created the broker's and the panel's folders
+  - /etc/systemd/system/sifruno-broker.service written
+  - /etc/systemd/system/sifruno.service written
+  - firewalld: http and https opened in zone public (--permanent), then reloaded
+  - sifruno-broker.service enabled
+  - sifruno-broker.service started
+  - sifruno.service enabled
+  - sifruno.service started
+
+First run
+  1. The panel answers on this server only, at http://127.0.0.1:8080/
+     To reach it from your own computer, forward the port over SSH and open
+     that same address there:
+       ssh -L 8080:127.0.0.1:8080 root@THIS_SERVER
+  2. Open Websites. The panel asks for the operator access key, then for a
+     username, a password and an authenticator app. The key is in this file,
+     which only root and sifpanel can read. Open it on the server; do not
+     paste it into chat, tickets or screenshots:
+       /var/lib/sifpanel/state/operator/access.key
+  3. Websites need TCP 80 and 443 open.
+     firewalld on this server admits 80 and 443 (zone public). A firewall in
+     front of the server, such as your provider's, must admit them too.
+     To sign in to the panel from other machines without an SSH forward,
+     and to use phpMyAdmin (it opens on the panel's HTTPS address, on port
+     8444), run this again with --panel-host NAME.
+
+Rollback
+  Before you close this SSH session, open a second one and check that you
+  can still sign in.
+  1. Sifruno's units, first: the broker does not run without the nsswitch
+     change.
+       systemctl disable --now sifruno.service sifruno-broker.service
+       rm /etc/systemd/system/sifruno.service /etc/systemd/system/sifruno-broker.service
+       systemctl daemon-reload
+  2. sshd policy: /etc/ssh/sshd_config.d/40-sifruno.conf (created in this run)
+       rm /etc/ssh/sshd_config.d/40-sifruno.conf
+       sshd -t && systemctl reload sshd
+  3. nsswitch: /etc/nsswitch.conf
+       cp -a /etc/nsswitch.conf.bak-20261201-1033 /etc/nsswitch.conf
+  4. OpenLiteSpeed: /usr/local/lsws/conf/httpd_config.conf
+       cp -a /usr/local/lsws/conf/httpd_config.conf.bak-20261201-1033 /usr/local/lsws/conf/httpd_config.conf && systemctl restart lsws
+  5. Process limit for hosting accounts in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+       rm /etc/security/limits.d/90-sifruno-accounts.conf
+     The broker's per-account slice limits are in
+     /etc/systemd/system/user-<uid>.slice.d/50-sifruno-limits.conf; with the broker
+     stopped, remove those files and run systemctl daemon-reload.
+  6. phpMyAdmin: take the line "include /usr/local/lsws/conf/sifruno-phpmyadmin.conf" out of /usr/local/lsws/conf/httpd_config.conf
+     (step 4's backup is from before it), then
+       rm -f /usr/local/lsws/conf/sifruno-phpmyadmin.conf && rm -rf /usr/local/lsws/conf/vhosts/sifruno_phpmyadmin /usr/local/lib/sifruno/phpmyadmin /etc/sifruno/phpmyadmin
+       systemctl reload lsws
+     The panel drops its temporary database users (SifrunoPMA_...) within
+     the hour while it runs.
+  7. MariaDB on loopback only: /etc/my.cnf.d/sifruno.cnf (created in this run)
+       rm /etc/my.cnf.d/sifruno.cnf
+       systemctl restart mariadb
+  8. OpenLiteSpeed's WebAdmin console on loopback only: /usr/local/lsws/admin/conf/admin_config.conf
+       cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-20261201-1033 /usr/local/lsws/admin/conf/admin_config.conf
+     then stop and start OpenLiteSpeed (a restart keeps the console where it is):
+       systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
+  9. firewalld: http and https in zone public (opened in this run)
+       firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https
+       firewall-cmd --reload
+     Leave out any of them you had open before Sifruno.
+  Packages, the sifpanel and sifpma users, websites and databases
+  stay. Remove them by hand if you want them gone.
+== 2026-12-01T10:36:34Z Apache on loopback for the Compat tier proof
+AH00558: httpd: Could not reliably determine the server's fully qualified domain name, using ::1. Set the 'ServerName' directive globally to suppress this message
+Syntax OK
+== 2026-12-01T10:36:34Z proof folder
+== 2026-12-01T10:36:34Z Pebble test CA for the HTTPS proof (proof only, off at boot)
+
+Installed:
+  bind-libs-32:9.16.50-12.el9_9.1.x86_64
+  bind-license-32:9.16.50-12.el9_9.1.noarch
+  bind-utils-32:9.16.50-12.el9_9.1.x86_64
+  fstrm-0.6.1-3.el9.x86_64
+
+-----
+-----
+/etc/pebble/api-cert.pem: OK
+installed: Pebble version: v2.10.1 (b1e1ca4f3c30abb64111adaca4544bc5374cc306)
+at boot: static
+at boot: static
+== 2026-12-01T10:36:39Z done
+
+# Smoke test: AlmaLinux release 9.8 (Olive Jaguar), kernel 5.14.0-687.60.1.el9_8.x86_64, SELinux Enforcing
+## The two units
+PASS  sifruno-broker.service is active
+PASS  sifruno.service is active
+PASS  both units start at boot
+## The panel and the broker
+PASS  the panel answers on 127.0.0.1:8080
+PASS  the panel runs as sifpanel
+PASS  the broker socket exists
+PASS  the socket is sifpanel's, mode 0600
+PASS  hostbroker --check-host passes
+PASS  SELinux is still enforcing
+  SELinux labels of the two processes and their programs, for the record:
+    system_u:system_r:unconfined_service_t:s0 root hostbroker
+    system_u:system_r:unconfined_service_t:s0 sifpanel sifruno
+    system_u:object_r:bin_t:s0 hostbroker
+    system_u:object_r:bin_t:s0 hostsetup
+    system_u:object_r:bin_t:s0 panelctl
+    system_u:object_r:bin_t:s0 sifruno
+    system_u:object_r:bin_t:s0 sifruno-files
+PASS  the programs have the SELinux type bin_t
+PASS  the broker runs as unconfined_service_t, not systemd's init_t
+## An account made through the installed panel and broker
+  | {
+  |   "$schema": "http://127.0.0.1:8080/Account.json",
+  |   "id": "4dd61f34f401ada11a4080dad4d0c677",
+  |   "username": "smokeacct",
+  |   "domain": "smoke-install.test",
+  |   "plan": "default",
+  |   "home": "/home/smokeacct",
+  |   "public_html": "/home/smokeacct/public_html",
+  |   "state": "active",
+  |   "uid": 20000,
+  |   "gid": 20000,
+  |   "revision": 1,
+  |   "created_at": "2026-12-01T10:36:40.14837305Z",
+  |   "updated_at": "2026-12-01T10:36:40.219272825Z",
+  |   "limits": {
+  |     "processes": 100,
+  |     "memory_mib": 1024,
+  |     "cpu_percent": 100
+  |   }
+  | }
+PASS  the installed broker creates an account
+PASS  its Linux user exists
+  | {
+  |   "$schema": "http://127.0.0.1:8080/Account.json",
+  |   "id": "4dd61f34f401ada11a4080dad4d0c677",
+  |   "username": "smokeacct",
+  |   "domain": "smoke-install.test",
+  |   "plan": "default",
+  |   "home": "/home/smokeacct",
+  |   "public_html": "/home/smokeacct/public_html",
+  |   "state": "active",
+  |   "uid": 20000,
+  |   "gid": 20000,
+  |   "revision": 1,
+  |   "created_at": "2026-12-01T10:36:40.14837305Z",
+  |   "updated_at": "2026-12-01T10:36:40.219272825Z",
+  |   "limits": {
+  |     "processes": 100,
+  |     "memory_mib": 1024,
+  |     "cpu_percent": 100
+  |   }
+  | }
+PASS  the installed broker deletes it again
+## The firewall
+    public (active)
+      target: default
+      icmp-block-inversion: no
+      interfaces: eth0
+      sources:
+      services: cockpit dhcpv6-client http https ssh
+      ports:
+      protocols:
+      forward: yes
+      masquerade: no
+      forward-ports:
+      source-ports:
+      icmp-blocks:
+      rich rules:
+PASS  firewalld admits http in zone public
+PASS  and keeps it after a reload (--permanent)
+PASS  firewalld admits https in zone public
+PASS  and keeps it after a reload (--permanent)
+PASS  port 8443 stays shut without --panel-host
+## A second run of the installer changes nothing
+  | == 2026-12-01T10:36:42Z Preflight: nothing is changed until every check passes
+  | ok: running as root
+  | ok: AlmaLinux 9.8 (Olive Jaguar)
+  | ok: x86_64
+  | ok: /home is XFS with user quota enforced
+  | SELinux is Enforcing; the installer leaves the SELinux mode as it is
+  | firewalld runs; the installer opens http and https in its default zone
+  | == 2026-12-01T10:36:42Z Checking the release in /root/sifruno-release/sifruno-linux-amd64 against its SHA256SUMS
+  | ok: every file in the release matches SHA256SUMS
+  | == 2026-12-01T10:36:42Z Add the LiteSpeed, EPEL, CRB and Remi repositories
+  | == 2026-12-01T10:36:43Z Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, cronie and Apache (for the Compat tier; left off)
+  | installed: openlitespeed-1.9.5-2.el9.x86_64
+  | installed: lsphp83-8.3.37-2.el9.x86_64
+  | installed: mariadb-server-10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+  | installed: podman-5.8.5-5.el9_9.x86_64
+  | installed: httpd-2.4.62-13.el9_8.9.x86_64
+  | == 2026-12-01T10:36:43Z Label /home, create the system user sifpanel and Sifruno's folders in /etc and /var/lib
+  | == 2026-12-01T10:36:43Z Set passwd, group and shadow in /etc/nsswitch.conf to files (backup, check, automatic rollback)
+  | == 2026-12-01T10:36:43Z Write the sshd policy /etc/ssh/sshd_config.d/40-sifruno.conf (backup, sshd -t, automatic rollback, reload)
+  | == 2026-12-01T10:36:43Z Add Sifruno's include, namespace isolation and the cache module to OpenLiteSpeed's config (backup)
+  | == 2026-12-01T10:36:43Z Let each site's PHP run in its account's user slice: cgroups 1 in OpenLiteSpeed's CGIRLimit (backup, config test)
+  | == 2026-12-01T10:36:43Z Bound each hosting account to 4096 processes, the largest plan, in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+  | == 2026-12-01T10:36:43Z Install WP-CLI 2.12.0 in /usr/local/lib/sifruno, checked against its pinned sha512
+  | == 2026-12-01T10:36:43Z Install restic 0.20.0 in /usr/local/lib/sifruno for backups, checked against its pinned sha256
+  | == 2026-12-01T10:36:43Z Install phpMyAdmin 5.2.3 in /usr/local/lib/sifruno/phpmyadmin (pinned sha256), its user sifpma, and its OpenLiteSpeed vhost on 127.0.0.1:8090 (backup, config test)
+  | == 2026-12-01T10:36:43Z Put OpenLiteSpeed's WebAdmin console on 127.0.0.1 and remove the package's sample site on 8088 (backups, config test; a stop and start when a listener moves)
+  | == 2026-12-01T10:36:43Z Keep MariaDB on loopback: bind-address 127.0.0.1 in /etc/my.cnf.d/sifruno.cnf (backup; a running MariaDB that listens beyond loopback restarts once)
+  | == 2026-12-01T10:36:43Z Enable and start MariaDB, OpenLiteSpeed and crond
+  | service: active
+  | service: active
+  | service: active
+  | == 2026-12-01T10:36:43Z Create the panel's MariaDB admin user and its 0600 option file /var/lib/sifpanel/db-admin.cnf
+  | panel database option file: sifpanel 600 /var/lib/sifpanel/db-admin.cnf
+  | == 2026-12-01T10:36:43Z Create the ACME challenge folder /var/lib/sifruno-acme
+  | ACME challenge folder: sifpanel 755 /var/lib/sifruno-acme
+  | == 2026-12-01T10:36:43Z Create the LSCache stores folder /var/lib/sifruno-lscache and remove unused stores earlier releases left in /usr/local/lsws/cachedata (as OpenLiteSpeed's user)
+  | LSCache stores folder: root 711 /var/lib/sifruno-lscache
+  | == 2026-12-01T10:36:43Z Install the programs in /usr/local/lib/sifruno/bin and the panel UI in /usr/local/lib/sifruno/ui
+  | == 2026-12-01T10:36:46Z Check the host policy with hostbroker --check-host
+  | host policy: supported
+  | == 2026-12-01T10:36:46Z Prepare the broker's and the panel's folders with hostsetup --apply
+  | The broker or the panel already has state; hostsetup prepares a fresh layout only, so the folders are left as they are.
+  | == 2026-12-01T10:36:46Z Write sifruno-broker.service and sifruno.service in /etc/systemd/system
+  | == 2026-12-01T10:36:46Z When firewalld runs, open http and https in its default zone (--permanent, then a reload); otherwise change nothing
+  | firewalld already admits http and https in zone public; nothing changed
+  | firewalld zone public admits: services cockpit dhcpv6-client http https ssh; ports none
+  | == 2026-12-01T10:36:48Z Run the broker's startup check, enable and start both units, wait for the panel to answer
+  | broker startup check: not run (it admits a fresh setup only; this broker is running or has state)
+  | the panel answers on http://127.0.0.1:8080/
+  | == 2026-12-01T10:36:48Z Sifruno is installed
+  | Changed in this run: nothing
+  |
+  | First run
+  |   1. The panel answers on this server only, at http://127.0.0.1:8080/
+  |      To reach it from your own computer, forward the port over SSH and open
+  |      that same address there:
+  |        ssh -L 8080:127.0.0.1:8080 root@THIS_SERVER
+  |   2. Open Websites. The panel asks for the operator access key, then for a
+  |      username, a password and an authenticator app. The key is in this file,
+  |      which only root and sifpanel can read. Open it on the server; do not
+  |      paste it into chat, tickets or screenshots:
+  |        /var/lib/sifpanel/state/operator/access.key
+  |   3. Websites need TCP 80 and 443 open.
+  |      firewalld on this server admits 80 and 443 (zone public). A firewall in
+  |      front of the server, such as your provider's, must admit them too.
+  |      To sign in to the panel from other machines without an SSH forward,
+  |      and to use phpMyAdmin (it opens on the panel's HTTPS address, on port
+  |      8444), run this again with --panel-host NAME.
+  |
+  | Rollback
+  |   Before you close this SSH session, open a second one and check that you
+  |   can still sign in.
+  |   1. Sifruno's units, first: the broker does not run without the nsswitch
+  |      change.
+  |        systemctl disable --now sifruno.service sifruno-broker.service
+  |        rm /etc/systemd/system/sifruno.service /etc/systemd/system/sifruno-broker.service
+  |        systemctl daemon-reload
+  |   2. sshd policy: /etc/ssh/sshd_config.d/40-sifruno.conf (unchanged in this run)
+  |        rm /etc/ssh/sshd_config.d/40-sifruno.conf
+  |        sshd -t && systemctl reload sshd
+  |   3. nsswitch: /etc/nsswitch.conf
+  |        cp -a /etc/nsswitch.conf.bak-20261201-1033 /etc/nsswitch.conf
+  |   4. OpenLiteSpeed: /usr/local/lsws/conf/httpd_config.conf
+  |        cp -a /usr/local/lsws/conf/httpd_config.conf.bak-20261201-1033 /usr/local/lsws/conf/httpd_config.conf && systemctl restart lsws
+  |   5. Process limit for hosting accounts in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+  |        rm /etc/security/limits.d/90-sifruno-accounts.conf
+  |      The broker's per-account slice limits are in
+  |      /etc/systemd/system/user-<uid>.slice.d/50-sifruno-limits.conf; with the broker
+  |      stopped, remove those files and run systemctl daemon-reload.
+  |   6. phpMyAdmin: take the line "include /usr/local/lsws/conf/sifruno-phpmyadmin.conf" out of /usr/local/lsws/conf/httpd_config.conf
+  |      (step 4's backup is from before it), then
+  |        rm -f /usr/local/lsws/conf/sifruno-phpmyadmin.conf && rm -rf /usr/local/lsws/conf/vhosts/sifruno_phpmyadmin /usr/local/lib/sifruno/phpmyadmin /etc/sifruno/phpmyadmin
+  |        systemctl reload lsws
+  |      The panel drops its temporary database users (SifrunoPMA_...) within
+  |      the hour while it runs.
+  |   7. MariaDB on loopback only: /etc/my.cnf.d/sifruno.cnf (unchanged in this run)
+  |        rm /etc/my.cnf.d/sifruno.cnf
+  |        systemctl restart mariadb
+  |   8. OpenLiteSpeed's WebAdmin console on loopback only: /usr/local/lsws/admin/conf/admin_config.conf
+  |        cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-20261201-1033 /usr/local/lsws/admin/conf/admin_config.conf
+  |      then stop and start OpenLiteSpeed (a restart keeps the console where it is):
+  |        systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
+  |   9. firewalld: http and https in zone public (unchanged in this run)
+  |        firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https
+  |        firewall-cmd --reload
+  |      Leave out any of them you had open before Sifruno.
+  |   Packages, the sifpanel and sifpma users, websites and databases
+  |   stay. Remove them by hand if you want them gone.
+PASS  the second run succeeds
+PASS  it reports that nothing changed
+PASS  it finds http and https open in firewalld and changes nothing there
+PASS  both units are still active
+
+# 0 check(s) failed
+Transcript: OUT/fresh-install-20261201T103321Z.txt
+The VM is left with both units running. Before a proof: scripts/devvm/vm.sh ssh 'systemctl disable --now sifruno sifruno-broker'
+== 2026-12-01T10:36:48Z Keep this run's Linode and firewall (sifruno-owner-test-hp1201a), as SIFRUNO_NIGHTLY_KEEP=1 asks
+
+PASS: the fresh-install test passed 23 checks on a new g6-standard-2 Linode (linode/almalinux9). Transcript: OUT/fresh-install-20261201T103321Z.txt
+KEPT: Linode 112348131 (sifruno-owner-test-hp1201a, SERVER_IP) and firewall 233524774 stay on the account and are billed until they are deleted.
+Sign in: SIFRUNO_DEVVM_DIR=KEEP_DIR scripts/devvm/vm.sh ssh
+[the line that says how to delete the server is cut: gitleaks takes it for a key, though it names none; Part 8 runs its command]
+Linode bills each started hour: 0.036 USD an hour, about 0.86 USD a day while it is kept.
+Log: OUT/nightly-hp1201a.txt
+
+# Part 2. After the nightly run: the server as the fresh install left it (no --panel-host)
+
+$ firewall-cmd --list-all
+public (active)
+  target: default
+  icmp-block-inversion: no
+  interfaces: eth0
+  sources:
+  services: cockpit dhcpv6-client http https ssh
+  ports:
+  protocols:
+  forward: yes
+  masquerade: no
+  forward-ports:
+  source-ports:
+  icmp-blocks:
+  rich rules:
+(exit 0)
+
+$ ss -Hltn | awk '{print $4}' | sort -u
+0.0.0.0:22
+0.0.0.0:80
+127.0.0.1:3306
+127.0.0.1:7080
+127.0.0.1:8080
+127.0.0.1:8090
+[::]:22
+(exit 0)
+
+$ cat /etc/almalinux-release; rpm -q firewalld openlitespeed; getenforce
+AlmaLinux release 9.8 (Olive Jaguar)
+firewalld-1.3.4-20.el9_8.noarch
+openlitespeed-1.9.5-2.el9.x86_64
+Enforcing
+(exit 0)
+
+## From outside (this machine), with the Linode Cloud Firewall now admitting TCP 80 and 443 from anywhere and 8443 from this machine
+
+$ curl -sS -o /dev/null -m 10 -w 'port 80: HTTP %{http_code}\n' http://SERVER_IP/
+port 80: HTTP 404
+(exit 0)
+
+## The same port with http taken out of the running firewalld only (as before this change), then a reload
+
+$ firewall-cmd --zone=public --remove-service=http
+success
+(exit 0)
+
+$ curl -sS -o /dev/null -m 10 -w 'port 80: HTTP %{http_code}\n' http://SERVER_IP/
+curl: (7) Failed to connect to SERVER_IP port 80 after 4 ms: Couldn't connect to server
+port 80: HTTP 000
+(exit 7)
+
+$ firewall-cmd --reload && firewall-cmd --zone=public --query-service=http
+success
+yes
+(exit 0)
+
+$ curl -sS -o /dev/null -m 10 -w 'port 80: HTTP %{http_code}\n' http://SERVER_IP/
+port 80: HTTP 404
+(exit 0)
+
+# Part 3. The installer again, with the panel's HTTPS address and Let's Encrypt (an upgrade run)
+
+$ date -u +%FT%TZ; install.sh --panel-host panel.SERVER_IP.sslip.io --acme-email admin@panel.SERVER_IP.sslip.io
+2026-12-01T10:37:47Z
+== 2026-12-01T10:37:47Z Preflight: nothing is changed until every check passes
+ok: running as root
+ok: AlmaLinux 9.8 (Olive Jaguar)
+ok: x86_64
+ok: /home is XFS with user quota enforced
+SELinux is Enforcing; the installer leaves the SELinux mode as it is
+firewalld runs; the installer opens http, https and 8443/tcp in its default zone
+== 2026-12-01T10:37:47Z Checking the release in /root/sifruno-release/sifruno-linux-amd64 against its SHA256SUMS
+ok: every file in the release matches SHA256SUMS
+== 2026-12-01T10:37:47Z Add the LiteSpeed, EPEL, CRB and Remi repositories
+== 2026-12-01T10:37:47Z Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, cronie and Apache (for the Compat tier; left off)
+installed: openlitespeed-1.9.5-2.el9.x86_64
+installed: lsphp83-8.3.37-2.el9.x86_64
+installed: mariadb-server-10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+installed: podman-5.8.5-5.el9_9.x86_64
+installed: httpd-2.4.62-13.el9_8.9.x86_64
+== 2026-12-01T10:37:47Z Label /home, create the system user sifpanel and Sifruno's folders in /etc and /var/lib
+== 2026-12-01T10:37:47Z Set passwd, group and shadow in /etc/nsswitch.conf to files (backup, check, automatic rollback)
+== 2026-12-01T10:37:47Z Write the sshd policy /etc/ssh/sshd_config.d/40-sifruno.conf (backup, sshd -t, automatic rollback, reload)
+== 2026-12-01T10:37:47Z Add Sifruno's include, namespace isolation and the cache module to OpenLiteSpeed's config (backup)
+== 2026-12-01T10:37:47Z Let each site's PHP run in its account's user slice: cgroups 1 in OpenLiteSpeed's CGIRLimit (backup, config test)
+== 2026-12-01T10:37:47Z Bound each hosting account to 4096 processes, the largest plan, in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+== 2026-12-01T10:37:47Z Install WP-CLI 2.12.0 in /usr/local/lib/sifruno, checked against its pinned sha512
+== 2026-12-01T10:37:47Z Install restic 0.20.0 in /usr/local/lib/sifruno for backups, checked against its pinned sha256
+== 2026-12-01T10:37:47Z Install phpMyAdmin 5.2.3 in /usr/local/lib/sifruno/phpmyadmin (pinned sha256), its user sifpma, and its OpenLiteSpeed vhost on 127.0.0.1:8090 (backup, config test)
+== 2026-12-01T10:37:48Z Put OpenLiteSpeed's WebAdmin console on 127.0.0.1 and remove the package's sample site on 8088 (backups, config test; a stop and start when a listener moves)
+== 2026-12-01T10:37:48Z Keep MariaDB on loopback: bind-address 127.0.0.1 in /etc/my.cnf.d/sifruno.cnf (backup; a running MariaDB that listens beyond loopback restarts once)
+== 2026-12-01T10:37:48Z Enable and start MariaDB, OpenLiteSpeed and crond
+service: active
+service: active
+service: active
+== 2026-12-01T10:37:48Z Create the panel's MariaDB admin user and its 0600 option file /var/lib/sifpanel/db-admin.cnf
+panel database option file: sifpanel 600 /var/lib/sifpanel/db-admin.cnf
+== 2026-12-01T10:37:48Z Create the ACME challenge folder /var/lib/sifruno-acme
+ACME challenge folder: sifpanel 755 /var/lib/sifruno-acme
+== 2026-12-01T10:37:48Z Create the LSCache stores folder /var/lib/sifruno-lscache and remove unused stores earlier releases left in /usr/local/lsws/cachedata (as OpenLiteSpeed's user)
+LSCache stores folder: root 711 /var/lib/sifruno-lscache
+== 2026-12-01T10:37:48Z Install the programs in /usr/local/lib/sifruno/bin and the panel UI in /usr/local/lib/sifruno/ui
+== 2026-12-01T10:37:50Z Check the host policy with hostbroker --check-host
+host policy: supported
+== 2026-12-01T10:37:50Z Prepare the broker's and the panel's folders with hostsetup --apply
+The broker or the panel already has state; hostsetup prepares a fresh layout only, so the folders are left as they are.
+== 2026-12-01T10:37:50Z Write sifruno-broker.service and sifruno.service in /etc/systemd/system
+== 2026-12-01T10:37:50Z When firewalld runs, open http, https and 8443/tcp in its default zone (--permanent, then a reload); otherwise change nothing
+firewalld zone public admits: services cockpit dhcpv6-client http https ssh; ports 8443/tcp
+== 2026-12-01T10:37:54Z Run the broker's startup check, enable and start both units, wait for the panel to answer
+broker startup check: not run (it admits a fresh setup only; this broker is running or has state)
+the panel answers on http://127.0.0.1:8080/
+== 2026-12-01T10:38:01Z Sifruno is installed
+Changed in this run:
+  - /etc/systemd/system/sifruno-broker.service written
+  - /etc/systemd/system/sifruno.service written
+  - firewalld: 8443/tcp opened in zone public (--permanent), then reloaded
+  - sifruno-broker.service restarted with the new files
+  - sifruno.service restarted with the new files
+
+First run
+  1. The panel answers on this server only, at http://127.0.0.1:8080/
+     To reach it from your own computer, forward the port over SSH and open
+     that same address there:
+       ssh -L 8080:127.0.0.1:8080 root@THIS_SERVER
+  2. Open Websites. The panel asks for the operator access key, then for a
+     username, a password and an authenticator app. The key is in this file,
+     which only root and sifpanel can read. Open it on the server; do not
+     paste it into chat, tickets or screenshots:
+       /var/lib/sifpanel/state/operator/access.key
+  3. After that, sign in from anywhere at https://panel.SERVER_IP.sslip.io:8443/
+     Once it runs, the panel asks Let's Encrypt for a certificate for
+     panel.SERVER_IP.sslip.io over port 80 and renews it by itself. Until it has one, and
+     for an IP address, the certificate is self-signed. How it went:
+       journalctl -u sifruno.service | grep 'Panel certificate:'
+     With a self-signed certificate, compare the fingerprint your browser
+     shows with the one the panel logged:
+       journalctl -u sifruno.service | grep SHA-256
+     The panel needs TCP 8443 open, phpMyAdmin 8444 (its own address,
+     https://panel.SERVER_IP.sslip.io:8444/, which each website's Databases page opens),
+     and websites and Let's Encrypt 80 and 443.
+     firewalld on this server admits 80, 443 and 8443 (zone public). A firewall in
+     front of the server, such as your provider's, must admit them too.
+     phpMyAdmin's 8444 stays closed there until you open it:
+       firewall-cmd --permanent --zone=public --add-port=8444/tcp && firewall-cmd --reload
+
+Rollback
+  Before you close this SSH session, open a second one and check that you
+  can still sign in.
+  1. Sifruno's units, first: the broker does not run without the nsswitch
+     change.
+       systemctl disable --now sifruno.service sifruno-broker.service
+       rm /etc/systemd/system/sifruno.service /etc/systemd/system/sifruno-broker.service
+       systemctl daemon-reload
+  2. sshd policy: /etc/ssh/sshd_config.d/40-sifruno.conf (unchanged in this run)
+       rm /etc/ssh/sshd_config.d/40-sifruno.conf
+       sshd -t && systemctl reload sshd
+  3. nsswitch: /etc/nsswitch.conf
+       cp -a /etc/nsswitch.conf.bak-20261201-1033 /etc/nsswitch.conf
+  4. OpenLiteSpeed: /usr/local/lsws/conf/httpd_config.conf
+       cp -a /usr/local/lsws/conf/httpd_config.conf.bak-20261201-1033 /usr/local/lsws/conf/httpd_config.conf && systemctl restart lsws
+  5. Process limit for hosting accounts in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+       rm /etc/security/limits.d/90-sifruno-accounts.conf
+     The broker's per-account slice limits are in
+     /etc/systemd/system/user-<uid>.slice.d/50-sifruno-limits.conf; with the broker
+     stopped, remove those files and run systemctl daemon-reload.
+  6. phpMyAdmin: take the line "include /usr/local/lsws/conf/sifruno-phpmyadmin.conf" out of /usr/local/lsws/conf/httpd_config.conf
+     (step 4's backup is from before it), then
+       rm -f /usr/local/lsws/conf/sifruno-phpmyadmin.conf && rm -rf /usr/local/lsws/conf/vhosts/sifruno_phpmyadmin /usr/local/lib/sifruno/phpmyadmin /etc/sifruno/phpmyadmin
+       systemctl reload lsws
+     The panel drops its temporary database users (SifrunoPMA_...) within
+     the hour while it runs.
+  7. MariaDB on loopback only: /etc/my.cnf.d/sifruno.cnf (unchanged in this run)
+       rm /etc/my.cnf.d/sifruno.cnf
+       systemctl restart mariadb
+  8. OpenLiteSpeed's WebAdmin console on loopback only: /usr/local/lsws/admin/conf/admin_config.conf
+       cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-20261201-1033 /usr/local/lsws/admin/conf/admin_config.conf
+     then stop and start OpenLiteSpeed (a restart keeps the console where it is):
+       systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
+  9. firewalld: http, https and 8443/tcp in zone public (opened in this run)
+       firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https --remove-port=8443/tcp
+       firewall-cmd --reload
+     Leave out any of them you had open before Sifruno.
+  Packages, the sifpanel and sifpma users, websites and databases
+  stay. Remove them by hand if you want them gone.
+(exit 0)
+
+## The panel's own certificate, as it logged it
+
+$ journalctl -u sifruno --since '2026-12-01 10:37:50' | grep -E 'Panel certificate:|SHA-256' | cut -d' ' -f3,6-
+10:37:59 TLS certificate (self-signed, for an IP address, and for panel.SERVER_IP.sslip.io until Let's Encrypt's is in place: see the line that starts "Panel certificate:"), valid until 2028-01-02, SHA-256 31:B5:10:6E:CE:A9:74:42:52:F6:C4:01:14:8C:52:2E:DF:A8:EE:C3:B6:3A:75:7F:FA:B3:14:00:FE:60:5A:E9
+10:38:11 Panel certificate: from Let's Encrypt for panel.SERVER_IP.sslip.io, valid until 2027-03-01. The renewal check, 2 minutes after start and then every 12 hours, renews it 30 days before then.
+(exit 0)
+
+## From outside (this machine): port 80, and the panel on 8443 over HTTPS with the system trust store
+
+$ curl -sS -o /dev/null -m 10 -w 'port 80: HTTP %{http_code}\n' http://SERVER_IP/
+port 80: HTTP 404
+(exit 0)
+
+$ curl -sS -o /dev/null -m 10 -w 'port 80, the panel name: HTTP %{http_code}\n' http://panel.SERVER_IP.sslip.io/
+port 80, the panel name: HTTP 403
+(exit 0)
+
+$ curl -sS -o /dev/null -m 15 -w 'https://panel.SERVER_IP.sslip.io:8443/: HTTP %{http_code}, ssl_verify_result %{ssl_verify_result}\n' https://panel.SERVER_IP.sslip.io:8443/
+https://panel.SERVER_IP.sslip.io:8443/: HTTP 200, ssl_verify_result 0
+(exit 0)
+
+$ openssl s_client -connect panel.SERVER_IP.sslip.io:8443 -servername panel.SERVER_IP.sslip.io -verify_return_error </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -enddate
+subject=CN = panel.SERVER_IP.sslip.io
+issuer=C = US, O = Let's Encrypt, CN = YE2
+notAfter=Mar  1 09:39:35 2027 GMT
+(exit 0)
+
+## The panel's port with 8443/tcp taken out of the running firewalld only, then a reload
+
+$ firewall-cmd --zone=public --remove-port=8443/tcp
+success
+(exit 0)
+
+$ curl -sS -o /dev/null -m 15 -w 'https://panel.SERVER_IP.sslip.io:8443/: HTTP %{http_code}\n' https://panel.SERVER_IP.sslip.io:8443/
+curl: (7) Failed to connect to panel.SERVER_IP.sslip.io port 8443 after 59 ms: Couldn't connect to server
+https://panel.SERVER_IP.sslip.io:8443/: HTTP 000
+(exit 7)
+
+$ firewall-cmd --reload && firewall-cmd --zone=public --query-port=8443/tcp
+success
+yes
+(exit 0)
+
+$ curl -sS -o /dev/null -m 15 -w 'https://panel.SERVER_IP.sslip.io:8443/: HTTP %{http_code}, ssl_verify_result %{ssl_verify_result}\n' https://panel.SERVER_IP.sslip.io:8443/
+https://panel.SERVER_IP.sslip.io:8443/: HTTP 200, ssl_verify_result 0
+(exit 0)
+
+# Part 4. The installer once more with the same options: nothing changes
+
+$ date -u +%FT%TZ; install.sh --panel-host panel.SERVER_IP.sslip.io --acme-email admin@panel.SERVER_IP.sslip.io
+2026-12-01T10:38:40Z
+== 2026-12-01T10:38:40Z Preflight: nothing is changed until every check passes
+ok: running as root
+ok: AlmaLinux 9.8 (Olive Jaguar)
+ok: x86_64
+ok: /home is XFS with user quota enforced
+SELinux is Enforcing; the installer leaves the SELinux mode as it is
+firewalld runs; the installer opens http, https and 8443/tcp in its default zone
+== 2026-12-01T10:38:40Z Checking the release in /root/sifruno-release/sifruno-linux-amd64 against its SHA256SUMS
+ok: every file in the release matches SHA256SUMS
+== 2026-12-01T10:38:40Z Add the LiteSpeed, EPEL, CRB and Remi repositories
+== 2026-12-01T10:38:40Z Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, cronie and Apache (for the Compat tier; left off)
+installed: openlitespeed-1.9.5-2.el9.x86_64
+installed: lsphp83-8.3.37-2.el9.x86_64
+installed: mariadb-server-10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+installed: podman-5.8.5-5.el9_9.x86_64
+installed: httpd-2.4.62-13.el9_8.9.x86_64
+== 2026-12-01T10:38:40Z Label /home, create the system user sifpanel and Sifruno's folders in /etc and /var/lib
+== 2026-12-01T10:38:40Z Set passwd, group and shadow in /etc/nsswitch.conf to files (backup, check, automatic rollback)
+== 2026-12-01T10:38:40Z Write the sshd policy /etc/ssh/sshd_config.d/40-sifruno.conf (backup, sshd -t, automatic rollback, reload)
+== 2026-12-01T10:38:40Z Add Sifruno's include, namespace isolation and the cache module to OpenLiteSpeed's config (backup)
+== 2026-12-01T10:38:40Z Let each site's PHP run in its account's user slice: cgroups 1 in OpenLiteSpeed's CGIRLimit (backup, config test)
+== 2026-12-01T10:38:40Z Bound each hosting account to 4096 processes, the largest plan, in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+== 2026-12-01T10:38:40Z Install WP-CLI 2.12.0 in /usr/local/lib/sifruno, checked against its pinned sha512
+== 2026-12-01T10:38:40Z Install restic 0.20.0 in /usr/local/lib/sifruno for backups, checked against its pinned sha256
+== 2026-12-01T10:38:40Z Install phpMyAdmin 5.2.3 in /usr/local/lib/sifruno/phpmyadmin (pinned sha256), its user sifpma, and its OpenLiteSpeed vhost on 127.0.0.1:8090 (backup, config test)
+== 2026-12-01T10:38:41Z Put OpenLiteSpeed's WebAdmin console on 127.0.0.1 and remove the package's sample site on 8088 (backups, config test; a stop and start when a listener moves)
+== 2026-12-01T10:38:41Z Keep MariaDB on loopback: bind-address 127.0.0.1 in /etc/my.cnf.d/sifruno.cnf (backup; a running MariaDB that listens beyond loopback restarts once)
+== 2026-12-01T10:38:41Z Enable and start MariaDB, OpenLiteSpeed and crond
+service: active
+service: active
+service: active
+== 2026-12-01T10:38:41Z Create the panel's MariaDB admin user and its 0600 option file /var/lib/sifpanel/db-admin.cnf
+panel database option file: sifpanel 600 /var/lib/sifpanel/db-admin.cnf
+== 2026-12-01T10:38:41Z Create the ACME challenge folder /var/lib/sifruno-acme
+ACME challenge folder: sifpanel 755 /var/lib/sifruno-acme
+== 2026-12-01T10:38:41Z Create the LSCache stores folder /var/lib/sifruno-lscache and remove unused stores earlier releases left in /usr/local/lsws/cachedata (as OpenLiteSpeed's user)
+LSCache stores folder: root 711 /var/lib/sifruno-lscache
+== 2026-12-01T10:38:41Z Install the programs in /usr/local/lib/sifruno/bin and the panel UI in /usr/local/lib/sifruno/ui
+== 2026-12-01T10:38:43Z Check the host policy with hostbroker --check-host
+host policy: supported
+== 2026-12-01T10:38:43Z Prepare the broker's and the panel's folders with hostsetup --apply
+The broker or the panel already has state; hostsetup prepares a fresh layout only, so the folders are left as they are.
+== 2026-12-01T10:38:43Z Write sifruno-broker.service and sifruno.service in /etc/systemd/system
+== 2026-12-01T10:38:43Z When firewalld runs, open http, https and 8443/tcp in its default zone (--permanent, then a reload); otherwise change nothing
+firewalld already admits http, https and 8443/tcp in zone public; nothing changed
+firewalld zone public admits: services cockpit dhcpv6-client http https ssh; ports 8443/tcp
+== 2026-12-01T10:38:46Z Run the broker's startup check, enable and start both units, wait for the panel to answer
+broker startup check: not run (it admits a fresh setup only; this broker is running or has state)
+the panel answers on http://127.0.0.1:8080/
+== 2026-12-01T10:38:46Z Sifruno is installed
+Changed in this run: nothing
+
+First run
+  1. The panel answers on this server only, at http://127.0.0.1:8080/
+     To reach it from your own computer, forward the port over SSH and open
+     that same address there:
+       ssh -L 8080:127.0.0.1:8080 root@THIS_SERVER
+  2. Open Websites. The panel asks for the operator access key, then for a
+     username, a password and an authenticator app. The key is in this file,
+     which only root and sifpanel can read. Open it on the server; do not
+     paste it into chat, tickets or screenshots:
+       /var/lib/sifpanel/state/operator/access.key
+  3. After that, sign in from anywhere at https://panel.SERVER_IP.sslip.io:8443/
+     Once it runs, the panel asks Let's Encrypt for a certificate for
+     panel.SERVER_IP.sslip.io over port 80 and renews it by itself. Until it has one, and
+     for an IP address, the certificate is self-signed. How it went:
+       journalctl -u sifruno.service | grep 'Panel certificate:'
+     With a self-signed certificate, compare the fingerprint your browser
+     shows with the one the panel logged:
+       journalctl -u sifruno.service | grep SHA-256
+     The panel needs TCP 8443 open, phpMyAdmin 8444 (its own address,
+     https://panel.SERVER_IP.sslip.io:8444/, which each website's Databases page opens),
+     and websites and Let's Encrypt 80 and 443.
+     firewalld on this server admits 80, 443 and 8443 (zone public). A firewall in
+     front of the server, such as your provider's, must admit them too.
+     phpMyAdmin's 8444 stays closed there until you open it:
+       firewall-cmd --permanent --zone=public --add-port=8444/tcp && firewall-cmd --reload
+
+Rollback
+  Before you close this SSH session, open a second one and check that you
+  can still sign in.
+  1. Sifruno's units, first: the broker does not run without the nsswitch
+     change.
+       systemctl disable --now sifruno.service sifruno-broker.service
+       rm /etc/systemd/system/sifruno.service /etc/systemd/system/sifruno-broker.service
+       systemctl daemon-reload
+  2. sshd policy: /etc/ssh/sshd_config.d/40-sifruno.conf (unchanged in this run)
+       rm /etc/ssh/sshd_config.d/40-sifruno.conf
+       sshd -t && systemctl reload sshd
+  3. nsswitch: /etc/nsswitch.conf
+       cp -a /etc/nsswitch.conf.bak-20261201-1033 /etc/nsswitch.conf
+  4. OpenLiteSpeed: /usr/local/lsws/conf/httpd_config.conf
+       cp -a /usr/local/lsws/conf/httpd_config.conf.bak-20261201-1033 /usr/local/lsws/conf/httpd_config.conf && systemctl restart lsws
+  5. Process limit for hosting accounts in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+       rm /etc/security/limits.d/90-sifruno-accounts.conf
+     The broker's per-account slice limits are in
+     /etc/systemd/system/user-<uid>.slice.d/50-sifruno-limits.conf; with the broker
+     stopped, remove those files and run systemctl daemon-reload.
+  6. phpMyAdmin: take the line "include /usr/local/lsws/conf/sifruno-phpmyadmin.conf" out of /usr/local/lsws/conf/httpd_config.conf
+     (step 4's backup is from before it), then
+       rm -f /usr/local/lsws/conf/sifruno-phpmyadmin.conf && rm -rf /usr/local/lsws/conf/vhosts/sifruno_phpmyadmin /usr/local/lib/sifruno/phpmyadmin /etc/sifruno/phpmyadmin
+       systemctl reload lsws
+     The panel drops its temporary database users (SifrunoPMA_...) within
+     the hour while it runs.
+  7. MariaDB on loopback only: /etc/my.cnf.d/sifruno.cnf (unchanged in this run)
+       rm /etc/my.cnf.d/sifruno.cnf
+       systemctl restart mariadb
+  8. OpenLiteSpeed's WebAdmin console on loopback only: /usr/local/lsws/admin/conf/admin_config.conf
+       cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-20261201-1033 /usr/local/lsws/admin/conf/admin_config.conf
+     then stop and start OpenLiteSpeed (a restart keeps the console where it is):
+       systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
+  9. firewalld: http, https and 8443/tcp in zone public (unchanged in this run)
+       firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https --remove-port=8443/tcp
+       firewall-cmd --reload
+     Leave out any of them you had open before Sifruno.
+  Packages, the sifpanel and sifpma users, websites and databases
+  stay. Remove them by hand if you want them gone.
+(exit 0)
+
+## --no-firewall in a dry run (its firewall lines only)
+
+$ install.sh --panel-host panel.SERVER_IP.sslip.io --acme-email admin@panel.SERVER_IP.sslip.io --no-firewall --dry-run | grep -i -E 'firewall|^Dry run'
+firewalld: left as it is (--no-firewall)
+   -- --no-firewall: firewalld is left as it is
+     With --no-firewall the installer left firewalld as it is. Open 80, 443 and 8443
+     there yourself, and in any firewall in front of the server.
+  9. firewalld: not changed (--no-firewall).
+Dry run: nothing was changed. The checks pass, so a real run would go ahead.
+(exit 0)
+
+# Part 5. proof.sh broker-sftp, run several times on this server
+
+## The installed units are turned off first: the proof starts its own broker on the same socket
+
+$ systemctl disable --now sifruno sifruno-broker; systemctl is-active sifruno sifruno-broker
+Removed "/etc/systemd/system/multi-user.target.wants/sifruno-broker.service".
+Removed "/etc/systemd/system/multi-user.target.wants/sifruno.service".
+inactive
+inactive
+(exit 3)
+
+## Run 1, with the grep race fixed (99284c1): 1 failed
+FAIL  resumed account signs in again
+# Result: 1 failed
+
+sshd log at that moment (journalctl -u sshd), its penalty settings and version:
+10:39:49 sshd-session[21014]: pam_unix(sshd:account): account proofone has expired (account expired)
+10:39:49 sshd-session[21014]: fatal: Access denied for user proofone by PAM account configuration [preauth]
+10:39:49 sshd[15118]: srclimit_penalise: 127.0.0.1/32: activating ipv4 penalty of 17 seconds for penalty: failed authentication
+10:39:49 sshd[15118]: drop connection #0 from [127.0.0.1]:58374 on [127.0.0.1]:22 penalty: failed authentication
+10:39:49 sshd[15118]: drop connection #0 from [127.0.0.1]:58386 on [127.0.0.1]:22 penalty: failed authentication
+10:39:49 sshd[15118]: drop connection #0 from [127.0.0.1]:58390 on [127.0.0.1]:22 penalty: failed authentication
+persourcepenalties crash:90 authfail:5 noauth:1 grace-exceeded:10 refuseconnection:10 max:600 min:15 max-sources4:65536 max-sources6:65536 overflow:permissive overflow6:permissive
+openssh-server-9.9p1-17.el9_9.alma.1.x86_64
+
+## Run 2, with loopback exempt from the penalties (c9bd9a7): proofone, left by run 1, could not be made again
+PASS  sshd accepts loopback's exemption and reloads
+PASS  sshd exempts loopback from per-source penalties
+broker refused: native account identity or revision conflict
+FAIL  create proofone
+# Result: 12 failed
+
+## The leftover proofone (revision 5) deleted by hand through a broker started as the proof starts it; then 8f0202b makes the proof delete it itself
+
+proofone: id 1e249de621e53de1cda1986ba81d2fbc, revision 5
+deleted through the broker
+proofone has no passwd entry
+
+## Run 3, at 8f0202b (proof.sh broker-sftp)
+# Proof 2: broker creates a real Linux user that can sign in over SFTP
+# 2026-12-01T10:44:32Z  AlmaLinux release 9.8 (Olive Jaguar)  kernel 5.14.0-687.60.1.el9_8.x86_64  SELinux Enforcing
+# openssh-server-9.9p1-17.el9_9.alma.1.x86_64 shadow-utils-4.9-16.el9.x86_64
+
+## sshd's per-source penalties
+PASS  sshd accepts loopback's exemption and reloads
+PASS  sshd exempts loopback from per-source penalties
+
+## Host policy and broker start
+PASS  broker host policy report says supported
+PASS  broker is running and its socket exists
+PASS  socket is owned by the controller with mode 0600
+PASS  root itself is not admitted on the socket
+PASS  controller sees an available broker
+
+## Create a real user
+account id cad5dbd5cae060ed0c3eaa348b08f10d, uid 20000
+PASS  passwd entry exists with the nologin shell
+PASS  UID is a regular user ID in 20000-60000
+PASS  private primary group exists and has no members
+PASS  password is locked
+PASS  subordinate UID range was allocated
+PASS  subordinate GID range was allocated
+PASS  home is owned by the account with mode 0750
+PASS  public_html is owned by the account with mode 0750
+  /etc/subuid:proofone:100000:65536
+  /etc/subgid:proofone:100000:65536
+
+## SFTP key through the broker
+PASS  no key yet: SFTP sign-in is refused
+PASS  broker reports one key and revision 2
+PASS  key file is root-owned, group = account, mode 0640
+PASS  every key line carries the SFTP-only options
+PASS  fingerprint reported by the broker matches ssh-keygen
+PASS  SFTP sign-in with the key works and can upload into public_html
+PASS  uploaded file is owned by the account
+PASS  a different key is refused
+
+## What the account must not be able to do
+PASS  no shell: a remote command does not run
+PASS  no port forwarding to the local database port
+PASS  the account did write its own ~/.ssh/authorized_keys
+PASS  a key the account added itself does not grant sign-in
+
+## A second account is separate
+PASS  second account signs in with its own key
+PASS  second account cannot list the first account's home
+PASS  second account cannot read the first account's file
+PASS  second account cannot read the first account's key file
+PASS  first account's key does not open the second account
+
+## Suspend, resume, remove keys
+PASS  suspended account cannot sign in
+PASS  resumed account signs in again
+PASS  key file is gone after removing all keys
+PASS  sign-in is refused after removing all keys
+
+## Delete
+PASS  deleted account has no passwd entry
+PASS  deleted account's home is gone
+PASS  deleted account's key file is gone
+PASS  deleted account's mail spool is gone
+PASS  deleted account's subordinate ranges are gone
+PASS  deleted account cannot sign in
+PASS  the first account is deleted too, so the proof can run again
+
+## Root-only Go tests of the key file code
+PASS  TestRootOnlySSHKeyFileLifecycle passed as root
+
+## SELinux
+AVC denials in the last 10 minutes: 0
+
+# Result: 0 failed
+
+## Run 4, at 8f0202b (proof.sh broker-sftp)
+# Proof 2: broker creates a real Linux user that can sign in over SFTP
+# 2026-12-01T10:45:17Z  AlmaLinux release 9.8 (Olive Jaguar)  kernel 5.14.0-687.60.1.el9_8.x86_64  SELinux Enforcing
+# openssh-server-9.9p1-17.el9_9.alma.1.x86_64 shadow-utils-4.9-16.el9.x86_64
+
+## sshd's per-source penalties
+PASS  sshd accepts loopback's exemption and reloads
+PASS  sshd exempts loopback from per-source penalties
+
+## Host policy and broker start
+PASS  broker host policy report says supported
+PASS  broker is running and its socket exists
+PASS  socket is owned by the controller with mode 0600
+PASS  root itself is not admitted on the socket
+PASS  controller sees an available broker
+
+## Create a real user
+account id 661c9d89bc5283df6331eb9f6507cd42, uid 20000
+PASS  passwd entry exists with the nologin shell
+PASS  UID is a regular user ID in 20000-60000
+PASS  private primary group exists and has no members
+PASS  password is locked
+PASS  subordinate UID range was allocated
+PASS  subordinate GID range was allocated
+PASS  home is owned by the account with mode 0750
+PASS  public_html is owned by the account with mode 0750
+  /etc/subuid:proofone:100000:65536
+  /etc/subgid:proofone:100000:65536
+
+## SFTP key through the broker
+PASS  no key yet: SFTP sign-in is refused
+PASS  broker reports one key and revision 2
+PASS  key file is root-owned, group = account, mode 0640
+PASS  every key line carries the SFTP-only options
+PASS  fingerprint reported by the broker matches ssh-keygen
+PASS  SFTP sign-in with the key works and can upload into public_html
+PASS  uploaded file is owned by the account
+PASS  a different key is refused
+
+## What the account must not be able to do
+PASS  no shell: a remote command does not run
+PASS  no port forwarding to the local database port
+PASS  the account did write its own ~/.ssh/authorized_keys
+PASS  a key the account added itself does not grant sign-in
+
+## A second account is separate
+PASS  second account signs in with its own key
+PASS  second account cannot list the first account's home
+PASS  second account cannot read the first account's file
+PASS  second account cannot read the first account's key file
+PASS  first account's key does not open the second account
+
+## Suspend, resume, remove keys
+PASS  suspended account cannot sign in
+PASS  resumed account signs in again
+PASS  key file is gone after removing all keys
+PASS  sign-in is refused after removing all keys
+
+## Delete
+PASS  deleted account has no passwd entry
+PASS  deleted account's home is gone
+PASS  deleted account's key file is gone
+PASS  deleted account's mail spool is gone
+PASS  deleted account's subordinate ranges are gone
+PASS  deleted account cannot sign in
+PASS  the first account is deleted too, so the proof can run again
+
+## Root-only Go tests of the key file code
+PASS  TestRootOnlySSHKeyFileLifecycle passed as root
+
+## SELinux
+AVC denials in the last 10 minutes: 0
+
+# Result: 0 failed
+
+## Run 5, at 8f0202b (proof.sh broker-sftp)
+# Proof 2: broker creates a real Linux user that can sign in over SFTP
+# 2026-12-01T10:45:45Z  AlmaLinux release 9.8 (Olive Jaguar)  kernel 5.14.0-687.60.1.el9_8.x86_64  SELinux Enforcing
+# openssh-server-9.9p1-17.el9_9.alma.1.x86_64 shadow-utils-4.9-16.el9.x86_64
+
+## sshd's per-source penalties
+PASS  sshd accepts loopback's exemption and reloads
+PASS  sshd exempts loopback from per-source penalties
+
+## Host policy and broker start
+PASS  broker host policy report says supported
+PASS  broker is running and its socket exists
+PASS  socket is owned by the controller with mode 0600
+PASS  root itself is not admitted on the socket
+PASS  controller sees an available broker
+
+## Create a real user
+account id 882e5b9f38364f854eb835a3bbe9a896, uid 20000
+PASS  passwd entry exists with the nologin shell
+PASS  UID is a regular user ID in 20000-60000
+PASS  private primary group exists and has no members
+PASS  password is locked
+PASS  subordinate UID range was allocated
+PASS  subordinate GID range was allocated
+PASS  home is owned by the account with mode 0750
+PASS  public_html is owned by the account with mode 0750
+  /etc/subuid:proofone:100000:65536
+  /etc/subgid:proofone:100000:65536
+
+## SFTP key through the broker
+PASS  no key yet: SFTP sign-in is refused
+PASS  broker reports one key and revision 2
+PASS  key file is root-owned, group = account, mode 0640
+PASS  every key line carries the SFTP-only options
+PASS  fingerprint reported by the broker matches ssh-keygen
+PASS  SFTP sign-in with the key works and can upload into public_html
+PASS  uploaded file is owned by the account
+PASS  a different key is refused
+
+## What the account must not be able to do
+PASS  no shell: a remote command does not run
+PASS  no port forwarding to the local database port
+PASS  the account did write its own ~/.ssh/authorized_keys
+PASS  a key the account added itself does not grant sign-in
+
+## A second account is separate
+PASS  second account signs in with its own key
+PASS  second account cannot list the first account's home
+PASS  second account cannot read the first account's file
+PASS  second account cannot read the first account's key file
+PASS  first account's key does not open the second account
+
+## Suspend, resume, remove keys
+PASS  suspended account cannot sign in
+PASS  resumed account signs in again
+PASS  key file is gone after removing all keys
+PASS  sign-in is refused after removing all keys
+
+## Delete
+PASS  deleted account has no passwd entry
+PASS  deleted account's home is gone
+PASS  deleted account's key file is gone
+PASS  deleted account's mail spool is gone
+PASS  deleted account's subordinate ranges are gone
+PASS  deleted account cannot sign in
+PASS  the first account is deleted too, so the proof can run again
+
+## Root-only Go tests of the key file code
+PASS  TestRootOnlySSHKeyFileLifecycle passed as root
+
+## SELinux
+AVC denials in the last 10 minutes: 0
+
+# Result: 0 failed
+
+# Part 6. broker-sftp's root-only test check as it was and as it is, under set -o pipefail on this server
+# (each line runs the root-only Go tests piped through sed and tee into grep, as the guest script does)
+
+## 5 runs of each
+runs of each pipeline: 5, in 87 s
+old (grep -q):              5 failed; PIPESTATUS (test sed tee grep) of the first ones: [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0]
+new (grep reads it all):    0 failed
+
+## 20 runs of each (the PIPESTATUS list is cut at 200 characters)
+runs of each pipeline: 20, in 351 s
+old (grep -q):              20 failed; PIPESTATUS (test sed tee grep) of the first ones: [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 141 0] [0 0 14
+new (grep reads it all):    0 failed
+
+# Part 7. firewalld at the end, running and saved
+
+$ firewall-cmd --zone=public --list-services; firewall-cmd --zone=public --list-ports
+cockpit dhcpv6-client http https ssh
+8443/tcp
+$ firewall-cmd --permanent --zone=public --list-services; firewall-cmd --permanent --zone=public --list-ports
+cockpit dhcpv6-client http https ssh
+8443/tcp
+
+# Part 8. The Linode and its firewall deleted (nightly-fresh-install.sh cleanup), then checked through the API
+
+$ SIFRUNO_NIGHTLY_KEEP=1 SIFRUNO_NIGHTLY_ID=hp1201a scripts/ci/nightly-fresh-install.sh cleanup
+== 2026-12-01T10:53:58Z Delete this run's Linode and firewall (sifruno-owner-test-hp1201a)
+== 2026-12-01T10:54:20Z deleted: Linode 112348131 (sifruno-owner-test-hp1201a)
+== 2026-12-01T10:54:40Z deleted: firewall 233524774 (sifruno-owner-test-hp1201a)
+== 2026-12-01T10:54:41Z checked through the API: no Linode and no firewall named sifruno-owner-test-hp1201a is left
+
+Log: OUT/cleanup/nightly-hp1201a.txt
+
+2026-12-01T10:55:50Z
+GET /linode/instances/112348131: {"errors": [{"reason": "Not found"}]} HTTP 404
+GET /networking/firewalls/233524774: {"errors": [{"reason": "Not found"}]} HTTP 404
+/linode/instances labelled sifruno-owner-test-hp1201a: 0
+/networking/firewalls labelled sifruno-owner-test-hp1201a: 0

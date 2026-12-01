@@ -156,7 +156,7 @@ Base UI's modal: it names itself from `DialogTitle` and `DialogDescription`, kee
 
 ### Shared components (`web/src/components/`)
 
-- `ProblemAlert`: every API error. Title = what happened, then why, then "Next step:", then "Technical details" closed, and "Try again" when it can help.
+- `ProblemAlert`: every API error. Title = what happened, then why, then "Next step:", then "Technical details" closed, and "Try again" when it can help. `onRetry` adds the outline "Try again" button; `retryLabel` names it when the way back is something else ("Reload this website"). Further actions go in as children ("Go to the home folder", "Dismiss"), as `sm` outline buttons in the same row after it. A screen never keeps its own copy of the alert.
 - `PanelTrustNote`: a `warning` alert beside a link that opens at the panel's name while browsers do not trust its certificate yet.
 - `AuthenticatorQr`: black on white with a quiet zone in both themes, in an 8px bordered frame; the key stays beside it as text.
 - `DnsHelp`: the record to add, on the `muted` surface like an `info` alert.

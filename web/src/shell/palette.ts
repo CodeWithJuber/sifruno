@@ -32,6 +32,14 @@ export interface PaletteInput {
 
 export const siteLimit = 8;
 
+// Whether a command matches what is typed: every typed word appears in its
+// search words, a plural also as its singular ("logins" finds "login"), in
+// any order ("disk usage" finds "disk space usage").
+export function paletteMatch(search: string, query: string): boolean {
+  const text = search.toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word) || (word.length > 3 && word.endsWith("s") && text.includes(word.slice(0, -1))));
+}
+
 export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   const can = (page: string) => input.pages.some((p) => p.id === page);
   const actions: PaletteCommand[] = [

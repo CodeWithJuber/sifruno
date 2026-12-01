@@ -26,7 +26,7 @@ function AttentionList({ items, primary }: { items: Attention[]; primary: boolea
           <h3 className="text-sm font-medium wrap-anywhere text-foreground"><span className="sr-only">{item.tone === "danger" ? "Problem: " : "Warning: "}</span>{item.title}</h3>
           {item.detail && <div className="text-sm text-muted-foreground wrap-anywhere">{item.detail}</div>}
         </div>
-        <Link to={item.action.to} className={buttonVariants({ variant: primary && index === 0 ? "default" : "outline", size: "sm" })}>{item.action.label}</Link>
+        <Link to={item.action.to} className={buttonVariants({ variant: primary && index === 0 ? "default" : "secondary", size: "sm" })}>{item.action.label}</Link>
       </li>)}
     </ul>
   </section>;

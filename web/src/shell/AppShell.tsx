@@ -24,6 +24,7 @@ import type { Shell, SiteHandoff } from "@/shell/context";
 import { customerPage, menuEntry, pageById, pages, sidebarMenu, visiblePages } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups } from "@/shell/palette";
+import { splitServices } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
 import { LoadingState } from "@/shell/views";
 
@@ -269,12 +270,12 @@ export function AppShell() {
       pages: visiblePages(publicPreview, menuRole),
       parentLabel: (p) => p.parent ? pageById(p.parent).label : undefined,
       admin: menuRole === "admin" && signedIn, signedIn, theme,
-      websites: paletteSites, services: limited ? [] : services.data?.items ?? [], query: paletteQuery,
+      websites: paletteSites, services: limited ? [] : splitServices(services.data?.items ?? []).hosting.map((h) => ({ id: h.item.id, name: h.item.name, display_name: `${h.title} (${h.software})` })), query: paletteQuery,
     });
     const runs: Record<string, () => void> = { theme: toggleTheme, refresh, "sign-out": signOutNow };
     return groups.map((group) => ({ value: group.value, items: group.items.map((c): Command => ({
       id: c.id, label: c.label, hint: c.hint, search: c.search,
-      run: c.run ? runs[c.run] : c.hint === "Service" ? () => navigate({ to: "/server", search: { q: c.search.split(" ")[0] } }) : () => navigate({ to: c.to ?? "/" }),
+      run: c.run ? runs[c.run] : () => navigate({ to: c.to ?? "/" }),
     })) }));
   }, [publicPreview, menuRole, signedIn, theme, paletteSites, paletteQuery, limited, services.data, toggleTheme, refresh, signOutNow, navigate]);
 

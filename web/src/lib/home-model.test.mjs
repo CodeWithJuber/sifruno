@@ -67,6 +67,8 @@ test("a failed job, a full disk and an expired certificate lead, worst first", (
   assert.deepEqual(m.attention.map((a) => [a.tone, a.title]), [
     ["danger", "Creating site3.example.com failed"], ["danger", "site2.example.com: certificate expired"], ["warning", "Disk 2 is 88% full"]]);
   assert.equal(m.attention[0].detail, "WordPress was not downloaded");
+  const why = home.homeModel({ ...ready, jobs: ok([job(3, { state: "failed", error: { step: "wordpress", what: "WordPress was not installed", why: "wordpress.org did not answer.", next: "", technical: "" } })]) });
+  assert.equal(why.attention[0].detail, "wordpress.org did not answer.");
   assert.deepEqual(m.attention[0].action, { label: "See what happened", to: `/websites/jobs/${id(103)}` });
   assert.deepEqual(m.primary, { label: "See what happened", to: `/websites/jobs/${id(103)}`, source: "attention" });
   assert.deepEqual(m.strip.map((f) => f.tone), ["success", "danger", "success", "warning"]);
@@ -84,26 +86,24 @@ test("a failure that a later try fixed is not news", () => {
   assert.equal(m.attention[0].action.to, `/websites/move/${move.id}`);
 });
 
-test("while Get started shows, its steps are not repeated as attention", () => {
+test("every problem is in Needs attention, also when Get started covers it", () => {
   const fresh = { ...ready, backups: ok(storage({ configured: false, last_drill: null })), websites: ok([site(1, { https: { on: false, not_after: "" } })]) };
   const m = home.homeModel(fresh);
   assert.equal(m.setup.shown, true);
-  assert.equal(m.attention.length, 0);
+  assert.deepEqual(m.attention.map((a) => [a.id, a.tone]), [["backups-off", "danger"], ["no-certificate", "warning"]]);
   assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]).slice(1, 3), [["certificates", "0/1", "warning"], ["backups", "Off", "danger"]]);
-  assert.deepEqual(m.primary, { label: "Set up backup storage", to: "/server/backups", source: "setup" });
+  assert.deepEqual(m.primary, { label: "Set up backups", to: "/server/backups", source: "attention" });
+  // With nothing wrong, the next setup step is the primary action.
+  const setup = home.homeModel({ ...ready, customers: ok({ items: [], capacity: 50 }) });
+  assert.deepEqual(setup.attention, []);
+  assert.equal(setup.primary.source, "setup");
   // Hidden by the admin: only once complete, so here it still shows.
   assert.equal(home.homeModel({ ...fresh, setupHidden: true }).setup.shown, true);
-  const done = home.homeModel({ ...ready, setupHidden: true });
-  assert.equal(done.setup.shown, false);
-  // With Get started away, a website without a certificate is attention.
-  const later = home.homeModel({ ...ready, setupHidden: true, websites: ok([site(1), site(2, { https: { on: false, not_after: "" } })]) });
-  assert.equal(later.setup.shown, false);
-  assert.deepEqual(later.attention.map((a) => [a.id, a.action.to]), [["no-certificate", `/websites/sites/${id(2)}/domains`]]);
-  // A failed restore test undoes a step, so Get started comes back and says it.
+  assert.equal(home.homeModel({ ...ready, setupHidden: true }).setup.shown, false);
+  // A failed restore test undoes a step, so Get started comes back, and the failure is attention.
   const failedDrill = home.homeModel({ ...ready, setupHidden: true, backups: ok(storage({ last_drill: { ...storage().last_drill, passed: false } })) });
   assert.equal(failedDrill.setup.shown, true);
-  assert.deepEqual(failedDrill.attention, []);
-  assert.equal(failedDrill.primary.label, "Open its backups");
+  assert.deepEqual(failedDrill.attention.map((a) => a.id), ["drill-failed"]);
 });
 
 test("unread sources show as such, not as healthy", () => {
@@ -154,6 +154,13 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
   assert.equal(sites.filter((c) => !c.id.includes("-files") && !c.id.includes("-backups")).length, palette.siteLimit);
   const customer = palette.paletteGroups({ pages: pages.visiblePages(false, "customer"), parentLabel: () => undefined, admin: false, signedIn: true, theme: "dark", websites: [], services: [] });
   assert.deepEqual(customer[0].items.map((c) => c.id), ["theme", "refresh", "sign-out"]);
+  // What the palette shows first for what people type, words in any order, plurals too.
+  const first = (query) => groupsFor(query).flatMap((g) => g.items).find((c) => palette.paletteMatch(c.search, query))?.to;
+  assert.equal(first("disk usage"), "/server/storage");
+  assert.equal(first("customer logins"), "/customers");
+  assert.equal(first("logins customer"), "/customers");
+  assert.equal(first("blog files"), `/websites/sites/${id(1)}/files`);
+  assert.equal(palette.paletteMatch("Server › Storage disk space", "zzz"), false);
 });
 
 test("the sidebar: eight jobs, the older screens under More, Account at the foot", () => {

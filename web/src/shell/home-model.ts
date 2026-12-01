@@ -188,14 +188,14 @@ export function homeModel(input: HomeInput): HomeModel {
     ? { id: "disk", label: "Disk in use", value: `${Math.round(used)}%`, detail: `${diskName(top.disk, top.index)} · ${gib(top.disk.free_bytes)}`, tone: used >= diskBadPercent ? "danger" : used >= diskWarnPercent ? "warning" : "success", to: "/server/storage" }
     : { id: "disk", label: "Disk in use", value: "–", detail: input.server ? "Not measured" : "Reading", tone: "neutral", to: "/server/storage" };
 
-  // What needs attention. Setup steps say their own part while Get started
-  // shows, so the list does not repeat them.
+  // What needs attention: every problem in one list, worst first, also when
+  // a Get started step covers it, so the count is the whole story.
   const attention: Attention[] = [];
   for (const job of failedJobs(jobs)) {
     const move = job.kind === "migration";
     const name = job.domain || "a website";
     attention.push({ id: `job-${job.id}`, tone: "danger", title: move ? `The move of ${name} stopped` : `Creating ${name} failed`,
-      detail: job.error?.what || day(job.updated_at), action: { label: "See what happened", to: move ? `/websites/move/${job.id}` : `/websites/jobs/${job.id}` } });
+      detail: job.error?.why || job.error?.what || day(job.updated_at), action: { label: "See what happened", to: move ? `/websites/move/${job.id}` : `/websites/jobs/${job.id}` } });
   }
   for (const site of sites.filter((s) => siteState(s.state).tone === "danger")) {
     attention.push({ id: `site-${site.account_id}`, tone: "danger", title: `${site.domain} ${siteState(site.state).word.toLowerCase()}`, detail: "Its page says what to do.", action: { label: "Open it", to: sitePage(site) } });
@@ -208,13 +208,11 @@ export function homeModel(input: HomeInput): HomeModel {
     attention.push({ id: `disk-${d.id}`, tone: d.used_percent >= diskBadPercent ? "danger" : "warning", title: `${diskName(d, index)} is ${Math.round(d.used_percent)}% full`,
       detail: gib(d.free_bytes), action: { label: "Open Storage", to: "/server/storage" } });
   });
-  if (!setupShown) {
-    if (storage && !storage.configured && sites.length) attention.push({ id: "backups-off", tone: "danger", title: "No website is backed up", detail: "Backup storage is not set up.", action: { label: "Set up backups", to: "/server/backups" } });
-    if (drill && !drill.passed) attention.push({ id: "drill-failed", tone: "danger", title: `Restore test failed on ${drill.domain || "a website"}`, detail: day(drill.checked_at), action: { label: "Open Backups", to: "/server/backups" } });
-    const none = certs.filter((c) => c.state === "none").map((c) => c.site);
-    if (none.length) attention.push({ id: "no-certificate", tone: "warning", title: none.length === 1 ? `${none[0].domain} has no certificate` : `${none.length} websites have no certificate`,
-      detail: "It comes once the domain points here.", action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : { label: "Open Websites", to: "/websites" } });
-  }
+  if (storage && !storage.configured && sites.length) attention.push({ id: "backups-off", tone: "danger", title: "No website is backed up", detail: "Backup storage is not set up.", action: { label: "Set up backups", to: "/server/backups" } });
+  if (drill && !drill.passed) attention.push({ id: "drill-failed", tone: "danger", title: `Restore test failed on ${drill.domain || "a website"}`, detail: day(drill.checked_at), action: { label: "Open Backups", to: "/server/backups" } });
+  const none = certs.filter((c) => c.state === "none").map((c) => c.site);
+  if (none.length) attention.push({ id: "no-certificate", tone: "warning", title: none.length === 1 ? `${none[0].domain} has no certificate` : `${none.length} websites have no certificate`,
+    detail: "It comes once the domain points here.", action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : { label: "Open Websites", to: "/websites" } });
   attention.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
 
   // The websites, the ones with a problem first.

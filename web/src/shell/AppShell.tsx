@@ -309,7 +309,9 @@ export function AppShell() {
             <Breadcrumb className="hidden md:block">
               <BreadcrumbList>
                 {parent && <><BreadcrumbItem><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
-                <BreadcrumbItem><BreadcrumbPage>{page ? (page.parent === "server" ? `Server › ${page.label}` : page.label) : "Page not found"}</BreadcrumbPage></BreadcrumbItem>
+                {/* The current page is text marked aria-current, not a disabled link: as a link it
+                    repeated the name of the sidebar's or a website tab's real link ("Home", "Overview"). */}
+                <BreadcrumbItem><BreadcrumbPage role={undefined} aria-disabled={undefined}>{page ? (page.parent === "server" ? `Server › ${page.label}` : page.label) : "Page not found"}</BreadcrumbPage></BreadcrumbItem>
               </BreadcrumbList>
             </Breadcrumb>
             <div className="ms-auto flex items-center gap-2">

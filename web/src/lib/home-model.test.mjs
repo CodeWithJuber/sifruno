@@ -1,0 +1,173 @@
+// The shell's behaviour behind its screens: Home's strip, attention list and
+// primary action (shell/home-model.ts), the Server pages' words for their
+// readings (shell/server-model.ts), Ctrl+K's lists (shell/palette.ts) and the
+// sidebar (shell/pages.ts). Synthetic data only.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
+const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+const getStartedURL = moduleURL(read("./get-started.ts"));
+const foundationURL = moduleURL(read("../shell/foundation.ts"));
+const home = await import(moduleURL(read("../shell/home-model.ts").replace('"../lib/get-started"', JSON.stringify(getStartedURL)).replace('"./foundation"', JSON.stringify(foundationURL))));
+const server = await import(moduleURL(read("../shell/server-model.ts")));
+const palette = await import(moduleURL(read("../shell/palette.ts")));
+// pages.ts takes its icons from lucide-react, which a data: module cannot load.
+const pages = await import(moduleURL(read("../shell/pages.ts").replace(/^import \{([^}]+)\} from "lucide-react";$/m, (_, names) => `const {${names}} = new Proxy({}, { get: () => () => null });`)));
+
+const id = (n) => n.toString(16).padStart(32, "0");
+const now = new Date("2026-12-01T12:00:00Z");
+const site = (n, change = {}) => ({
+  account_id: id(n), username: `site${n}`, domain: `site${n}.example.com`, kind: "wordpress", state: "active",
+  https: { on: true, not_after: "2027-02-01T00:00:00Z" }, always_https: true, php_version: "8.3", wordpress_version: "6.9",
+  url: "", admin_url: "", created_at: "2026-11-27T00:00:00Z", revision: 1, site_folder_changed: false, aliases: [], redirect_count: 0, ...change,
+});
+const storage = (change = {}) => ({ ready: true, public_key: "", configured: true, target: null, password_saved: true, nightly_at: "02:30", timezone: "UTC",
+  last_drill: { account_id: id(1), domain: "site1.example.com", passed: true, checked_at: "2026-11-30T02:40:00Z", files: 10, message: "" }, last_prune: null, ...change });
+const job = (n, change = {}) => ({ id: id(100 + n), kind: "wordpress", domain: `site${n}.example.com`, username: "", php_version: "", state: "succeeded", steps: [],
+  error: null, result: null, actor: "", created_at: `2026-11-2${n}T00:00:00Z`, updated_at: `2026-11-2${n}T00:10:00Z`, migration: null, ...change });
+const disk = (n, used) => ({ available: true, reason: "", id: `disk-${n}`, label: "", total_bytes: 100 * 2 ** 30, used_bytes: used * 2 ** 30, free_bytes: (100 - used) * 2 ** 30, used_percent: used });
+const report = (...disks) => ({ storage: { available: true, reason: "", total_bytes: 0, used_bytes: 0, free_bytes: 0, used_percent: 0, disks } });
+const ok = (data) => ({ data });
+const ready = {
+  address: ok({ available: true, address: "https://panel.example.com:8443" }),
+  websites: ok([site(1), site(2)]),
+  jobs: ok([job(1), job(2)]),
+  backups: ok(storage()),
+  customers: ok({ items: [{ username: "bakery", websites: [id(1)], disabled: false, setup: "done", setup_expires_at: null, created_at: "" }], capacity: 50 }),
+  origin: "https://panel.example.com:8443",
+  server: report(disk(1, 40)),
+  now,
+};
+
+test("a healthy server: a quiet strip, nothing to attend to, New website first", () => {
+  const m = home.homeModel(ready);
+  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]), [["websites", "2/2", "success"], ["certificates", "2/2", "success"], ["backups", "02:30", "success"], ["disk", "40%", "success"]]);
+  assert.match(m.strip[1].detail, /^Next ends/);
+  assert.match(m.strip[2].detail, /^Restore test passed/);
+  assert.deepEqual(m.attention, []);
+  assert.equal(m.setup.complete, true);
+  assert.deepEqual(m.primary, { label: "New website", to: "/websites/new", source: "default" });
+  assert.equal(m.sites.rows.length, 2);
+  assert.deepEqual(m.sites.rows[0].state, { tone: "success", word: "Running" });
+});
+
+test("a failed job, a full disk and an expired certificate lead, worst first", () => {
+  const m = home.homeModel({ ...ready,
+    websites: ok([site(1), site(2, { https: { on: true, not_after: "2026-11-20T00:00:00Z" } })]),
+    jobs: ok([job(3, { state: "failed", error: { step: "wordpress", what: "WordPress was not downloaded", why: "", next: "", technical: "" } })]),
+    server: report(disk(1, 40), disk(2, 88)) });
+  assert.deepEqual(m.attention.map((a) => [a.tone, a.title]), [
+    ["danger", "Creating site3.example.com failed"], ["danger", "site2.example.com: certificate expired"], ["warning", "Disk 2 is 88% full"]]);
+  assert.equal(m.attention[0].detail, "WordPress was not downloaded");
+  assert.deepEqual(m.attention[0].action, { label: "See what happened", to: `/websites/jobs/${id(103)}` });
+  assert.deepEqual(m.primary, { label: "See what happened", to: `/websites/jobs/${id(103)}`, source: "attention" });
+  assert.deepEqual(m.strip.map((f) => f.tone), ["success", "danger", "success", "warning"]);
+  assert.equal(m.strip[3].value, "88%");
+  // The site with the expired certificate is listed first.
+  assert.equal(m.sites.rows[0].domain, "site2.example.com");
+});
+
+test("a failure that a later try fixed is not news", () => {
+  const jobs = [job(1, { state: "failed", created_at: "2026-11-21T00:00:00Z" }), job(1, { id: id(200), state: "succeeded", created_at: "2026-11-22T00:00:00Z" })];
+  assert.deepEqual(home.failedJobs(jobs), []);
+  const move = job(4, { kind: "migration", state: "failed" });
+  const m = home.homeModel({ ...ready, jobs: ok([move]) });
+  assert.equal(m.attention[0].title, "The move of site4.example.com stopped");
+  assert.equal(m.attention[0].action.to, `/websites/move/${move.id}`);
+});
+
+test("while Get started shows, its steps are not repeated as attention", () => {
+  const fresh = { ...ready, backups: ok(storage({ configured: false, last_drill: null })), websites: ok([site(1, { https: { on: false, not_after: "" } })]) };
+  const m = home.homeModel(fresh);
+  assert.equal(m.setup.shown, true);
+  assert.equal(m.attention.length, 0);
+  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]).slice(1, 3), [["certificates", "0/1", "warning"], ["backups", "Off", "danger"]]);
+  assert.deepEqual(m.primary, { label: "Set up backup storage", to: "/server/backups", source: "setup" });
+  // Hidden by the admin: only once complete, so here it still shows.
+  assert.equal(home.homeModel({ ...fresh, setupHidden: true }).setup.shown, true);
+  const done = home.homeModel({ ...ready, setupHidden: true });
+  assert.equal(done.setup.shown, false);
+  // With Get started away, a website without a certificate is attention.
+  const later = home.homeModel({ ...ready, setupHidden: true, websites: ok([site(1), site(2, { https: { on: false, not_after: "" } })]) });
+  assert.equal(later.setup.shown, false);
+  assert.deepEqual(later.attention.map((a) => [a.id, a.action.to]), [["no-certificate", `/websites/sites/${id(2)}/domains`]]);
+  // A failed restore test undoes a step, so Get started comes back and says it.
+  const failedDrill = home.homeModel({ ...ready, setupHidden: true, backups: ok(storage({ last_drill: { ...storage().last_drill, passed: false } })) });
+  assert.equal(failedDrill.setup.shown, true);
+  assert.deepEqual(failedDrill.attention, []);
+  assert.equal(failedDrill.primary.label, "Open its backups");
+});
+
+test("unread sources show as such, not as healthy", () => {
+  const m = home.homeModel({ ...ready, websites: { loading: true }, backups: { error: "timed out" }, server: undefined });
+  assert.deepEqual(m.strip.map((f) => [f.value, f.detail, f.tone]), [["–", "Reading", "neutral"], ["–", "None yet", "neutral"], ["–", "Could not read", "neutral"], ["–", "Reading", "neutral"]]);
+  assert.equal(m.sites.loading, true);
+});
+
+test("certificates: renewal missed, expired, none", () => {
+  assert.equal(home.certificateOf(site(1), now).state, "valid");
+  assert.equal(home.certificateOf(site(1, { https: { on: true, not_after: "2026-12-10T00:00:00Z" } }), now).state, "ending");
+  assert.equal(home.certificateOf(site(1, { https: { on: true, not_after: "2026-11-30T00:00:00Z" } }), now).state, "expired");
+  assert.equal(home.certificateOf(site(1, { https: { on: false, not_after: "" } }), now).state, "none");
+  assert.deepEqual(home.siteState("recovery_required"), { tone: "danger", word: "Needs repair" });
+});
+
+test("server readings get a word and a tone", () => {
+  assert.deepEqual(server.meter("disk", 89), { tone: "warning", word: "Getting full" });
+  assert.deepEqual(server.meter("disk", 97), { tone: "danger", word: "Almost full" });
+  assert.deepEqual(server.meter("cpu", 3), { tone: "success", word: "Normal" });
+  assert.deepEqual(server.meter("memory", null), { tone: "neutral", word: "Not measured" });
+  assert.equal(server.uptimeReading(60).word, "Restarted recently");
+  const unit = (name, status = "running") => ({ id: name, name, display_name: name, status, start_type: "automatic" });
+  const { hosting, other } = server.splitServices([unit("apt-daily.service", "stopped"), unit("sshd.service"), unit("mariadb.service"), unit("lshttpd.service"), unit("sifruno.service")]);
+  assert.deepEqual(hosting.map((h) => h.title), ["Web server", "Databases", "Panel", "SSH"]);
+  assert.deepEqual(other.map((o) => o.name), ["apt-daily.service"]);
+  assert.equal(server.serviceReading("stopped", true).tone, "danger");
+  assert.equal(server.serviceReading("stopped", false).tone, "neutral");
+});
+
+test("Ctrl+K: actions, websites by domain and alias, pages with their search words", () => {
+  const shown = pages.visiblePages(false, "admin");
+  const groups = palette.paletteGroups({ pages: shown, parentLabel: (p) => p.parent && p.parent !== "server" ? pages.pageById(p.parent).label : p.parent === "server" ? "Server" : undefined,
+    admin: true, signedIn: true, theme: "light", websites: [{ account_id: id(1), domain: "blog.example.com", aliases: [{ name: "www.blog.example.com", https: "on" }] }], services: [{ id: "a", name: "apt-daily.service", display_name: "apt-daily.service" }] });
+  assert.deepEqual(groups.map((g) => g.value), ["Actions", "Websites", "Pages", "Services"]);
+  const find = (query) => groups.flatMap((g) => g.items).find((c) => c.search.toLowerCase().includes(query));
+  for (const [query, to] of [["new website", "/websites/new"], ["move a website", "/websites/move"], ["backup", "/server/backups"], ["blog", `/websites/sites/${id(1)}`],
+    ["www.blog", `/websites/sites/${id(1)}`], ["customer login", "/customers"], ["api token", "/security/api-tokens"], ["disk", "/server/storage"], ["settings", "/settings"]]) {
+    assert.equal(find(query)?.to, to, query);
+  }
+  assert.equal(find("sign out").run, "sign-out");
+  const customer = palette.paletteGroups({ pages: pages.visiblePages(false, "customer"), parentLabel: () => undefined, admin: false, signedIn: true, theme: "dark", websites: [], services: [] });
+  assert.deepEqual(customer[0].items.map((c) => c.id), ["theme", "refresh", "sign-out"]);
+});
+
+test("the sidebar: eight jobs, the older screens under More, Account at the foot", () => {
+  const admin = pages.sidebarMenu(false, "admin");
+  assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Files", "Customers", "Backups", "Server", "Security", "Settings"]);
+  assert.deepEqual(admin.more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
+  assert.equal(admin.account?.label, "Account");
+  const customer = pages.sidebarMenu(false, "customer");
+  assert.deepEqual(customer.main.map((p) => p.label), ["Home", "Websites", "Files"]);
+  assert.deepEqual(customer.more, []);
+  assert.deepEqual(pages.sidebarMenu(true).main.map((p) => p.label), ["Home", "Panel tour", "Server"]);
+  // A page lights its own entry or the nearest one above it.
+  assert.equal(pages.menuEntry(pages.pageById("storage")), "server");
+  assert.equal(pages.menuEntry(pages.pageById("site-domains")), "websites");
+  assert.equal(pages.menuEntry(pages.pageById("api-tokens")), "security");
+  assert.equal(pages.menuEntry(pages.pageById("static-files")), "static-sites");
+});
+
+test("figures: the smallest and largest sizes, percent and durations", async () => {
+  const format = await import(foundationURL);
+  const nbsp = " ";
+  assert.equal(format.formatBytes(0), `0${nbsp}B`);
+  assert.equal(format.formatBytes(512), `512${nbsp}B`);
+  assert.equal(format.formatBytes(1.5 * 2 ** 40), `1.5${nbsp}TiB`);
+  assert.equal(format.formatPercent(0.884, 1), "88.4%");
+  assert.match(format.formatDuration(45), /^45\s?sec/);
+  assert.match(format.formatDuration(3 * 86400 + 4 * 3600), /^3\s?days?\s4\s?hr/);
+  assert.equal(format.formatDateTime("not a date"), "an unknown time");
+});

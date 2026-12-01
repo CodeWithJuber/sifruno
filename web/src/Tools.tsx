@@ -1,117 +1,90 @@
-import { GitBranch, LockKeyhole, TriangleAlert } from "lucide-react";
+import { History, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { dateLabel, usd } from "@/lib/api";
 import type { BudgetReport, TrailReport } from "@/lib/api";
+import { panel, TechnicalDetails } from "@/Dashboard";
 
-// Activity (the scoped file-recovery trail) and Settings (the AI spending
-// limit). Coloured text uses div or span: the base styles make <p> muted.
+// Activity (changes to website files that can be undone) and Settings (the
+// AI spending limit). Coloured text uses div or span: the base styles make
+// <p> muted.
 
-const panel = "flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-card p-4 md:p-6";
-
-const principles = [
-  { title: "Explain the change", text: "Each checkpoint carries its actor, reason and parent." },
-  { title: "Keep the evidence", text: "Before-images stay encrypted; events have a signed hash chain." },
-  { title: "Respect new edits", text: "Rollback checks current files and rejects content conflicts." },
-] as const;
+const card = `${panel} flex min-w-0 flex-col gap-4 p-4 md:p-6`;
 
 export function Trail({ report }: { report: TrailReport }) {
-  return <div className="flex min-w-0 flex-col gap-6">
-    <Alert variant="info" role={undefined}>
-      <GitBranch aria-hidden="true" />
-      <AlertTitle>Experimental scoped file recovery</AlertTitle>
-      <AlertDescription>
-        Encrypted before-images and signed change events cover explicitly
-        selected local files. These records do not certify a server backup,
-        database restore or cPanel migration.
-      </AlertDescription>
-    </Alert>
-    <section className={panel} aria-labelledby="trail-heading">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id="trail-heading">Recorded changes</h2>
-          <p className="mt-1">Read from the local encrypted trail store.</p>
-        </div>
-        <Badge variant="outline">{report.items.length} {report.items.length === 1 ? "change" : "changes"}</Badge>
+  return <div className="flex w-full max-w-4xl min-w-0 flex-col gap-4">
+    <section className={card} aria-labelledby="trail-heading">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="trail-heading">Recorded changes</h2>
+        <Badge variant="outline" className="tabular-nums">{report.items.length.toLocaleString()}</Badge>
       </div>
       {report.items.length ? <ul role="list" className="flex flex-col">
-        {report.items.map((item) => <li key={item.id} className="flex flex-col gap-2 border-t border-border py-4 first:border-t-0 first:pt-0 last:pb-0">
+        {report.items.map((item) => <li key={item.id} className="flex flex-col gap-1 border-t border-border py-3 first:border-t-0 first:pt-0 last:pb-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="wrap-anywhere">{item.reason}</h3>
+            <h3 className="text-sm font-medium wrap-anywhere">{item.reason}</h3>
             <Badge variant="outline">{item.state}</Badge>
           </div>
-          <div className="text-xs text-muted-foreground">{item.actor} · {dateLabel(item.created)} · {item.files} {item.files === 1 ? "file" : "files"}</div>
-          <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
-            <dt className="text-muted-foreground">Change</dt><dd className="font-mono wrap-anywhere text-foreground">{item.id}</dd>
-            <dt className="text-muted-foreground">Parent</dt><dd className="font-mono wrap-anywhere text-foreground">{item.parent || "First checkpoint"}</dd>
-          </dl>
+          <div className="text-xs text-muted-foreground"><span translate="no">{item.actor}</span> · {dateLabel(item.created)} · {item.files.toLocaleString()} {item.files === 1 ? "file" : "files"}</div>
+          <TechnicalDetails>{`Change ${item.id}\nParent ${item.parent || "none (first checkpoint)"}`}</TechnicalDetails>
         </li>)}
-      </ul> : <Empty>
+      </ul> : <Empty className="py-6">
         <EmptyHeader>
-          <EmptyMedia variant="icon"><GitBranch aria-hidden="true" /></EmptyMedia>
-          <EmptyTitle>No changes recorded</EmptyTitle>
-          <EmptyDescription>
-            Create and apply a scoped checkpoint through the local CLI, then
-            refresh this view. A zero count is an empty history.
-          </EmptyDescription>
+          <EmptyMedia variant="icon"><History aria-hidden="true" /></EmptyMedia>
+          <EmptyTitle><h3>No changes recorded yet</h3></EmptyTitle>
+          <EmptyDescription>Changes made with a checkpoint on the server show here.</EmptyDescription>
         </EmptyHeader>
       </Empty>}
     </section>
-    <section aria-labelledby="trail-principles-heading" className="flex flex-col gap-4">
-      <h2 id="trail-principles-heading">How recovery keeps your files safe</h2>
-      <ul role="list" className="grid gap-6 md:grid-cols-3">
-        {principles.map((p) => <li key={p.title} className="flex flex-col gap-1">
-          <h3>{p.title}</h3>
-          <p>{p.text}</p>
-        </li>)}
+    <details className="text-sm">
+      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">How undoing a change works</summary>
+      <ul role="list" className="mt-2 flex max-w-2xl list-disc flex-col gap-1 ps-6 text-foreground marker:text-muted-foreground">
+        <li>A checkpoint keeps an encrypted copy of each file before it changes, with who changed it and why.</li>
+        <li>Undo checks the files as they are now and stops if they changed since.</li>
+        <li>It covers the files chosen for the checkpoint only. It is not a backup.</li>
       </ul>
-    </section>
+    </details>
   </div>;
+}
+
+// "2026-12" as "December 2026" in the reader's language.
+function monthName(month: string): string {
+  const [year, number] = month.split("-").map(Number);
+  if (!year || !number) return month;
+  return new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, number - 1, 1)));
 }
 
 export function Budget({ report }: { report: BudgetReport }) {
   const allocated = report.spent_usd_micros + report.reserved_usd_micros;
   const ratio = report.cap_usd_micros > 0 ? Math.min(100, (allocated / report.cap_usd_micros) * 100) : 0;
-  return <div className="flex w-full max-w-4xl min-w-0 flex-col gap-6">
+  return <div className="flex w-full max-w-4xl min-w-0 flex-col gap-4">
     {(report.over_cap || report.reconciliation_required) && <Alert variant="destructive">
       <TriangleAlert aria-hidden="true" />
-      <AlertTitle>Spending needs attention</AlertTitle>
-      <AlertDescription>{report.over_cap ? "The ledger reports spending or reservations above the monthly limit. Paid AI work stays stopped until next month." : "The ledger needs its costs checked before more paid work can run."}</AlertDescription>
+      <AlertTitle>Paid AI work is stopped</AlertTitle>
+      <AlertDescription>{report.over_cap ? "This month's spending reached its limit. It starts again next month." : "The spending record needs its costs checked before more paid work runs."}</AlertDescription>
     </Alert>}
-    <section className={panel} aria-labelledby="allowance-heading">
+    <section className={card} aria-labelledby="allowance-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id="allowance-heading">Monthly allowance</h2>
-          <p className="mt-1">{report.month}, in US dollars</p>
-        </div>
+        <h2 id="allowance-heading">{monthName(report.month)}</h2>
         <Badge variant="outline">{report.approval_required ? "An admin approves each paid task" : "Paid tasks run without approval"}</Badge>
       </div>
       <div className="flex flex-col gap-1">
-        <span className="text-xs text-muted-foreground">Available</span>
-        <strong className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">{usd(report.remaining_usd_micros)}</strong>
-        <span className="text-xs text-muted-foreground">of {usd(report.cap_usd_micros)} monthly limit</span>
+        <span className="text-xs text-muted-foreground">Left this month</span>
+        <strong className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground">{usd(report.remaining_usd_micros)}</strong>
+        <span className="text-xs text-muted-foreground">of a {usd(report.cap_usd_micros)} limit</span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Spent and reserved allowance"
+      <div className="h-2 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Spent and reserved"
         aria-valuemin={0} aria-valuemax={report.cap_usd_micros} aria-valuenow={Math.min(allocated, report.cap_usd_micros)}
         aria-valuetext={`${usd(allocated)} spent or reserved of ${usd(report.cap_usd_micros)}`}>
         <span className="block h-full bg-primary" style={{ inlineSize: `${ratio}%` }} />
       </div>
-      <dl className="grid grid-cols-3 gap-4">
-        {([["Spent", report.spent_usd_micros], ["Reserved", report.reserved_usd_micros], ["Remaining", report.remaining_usd_micros]] as const).map(([label, value]) => <div key={label} className="flex min-w-0 flex-col gap-1">
+      <dl className="grid grid-cols-2 gap-4">
+        {([["Spent", report.spent_usd_micros], ["Reserved", report.reserved_usd_micros]] as const).map(([label, value]) => <div key={label} className="flex min-w-0 flex-col gap-1">
           <dt className="text-xs text-muted-foreground">{label}</dt>
-          <dd className="text-lg font-semibold tabular-nums wrap-anywhere text-foreground">{usd(value)}</dd>
+          <dd className="font-mono text-lg font-semibold tabular-nums wrap-anywhere text-foreground">{usd(value)}</dd>
         </div>)}
       </dl>
+      <div className="text-xs text-muted-foreground">Read-only: nothing on this page calls an AI model.</div>
     </section>
-    <Alert variant="info" role={undefined}>
-      <LockKeyhole aria-hidden="true" />
-      <AlertTitle>Read-only spending view</AlertTitle>
-      <AlertDescription>
-        This page reads the panel's spending record. Checking it against the AI
-        provider's bill, and running paid AI work, need a separately verified
-        connection. Nothing on this page sends a request to an AI model.
-      </AlertDescription>
-    </Alert>
   </div>;
 }

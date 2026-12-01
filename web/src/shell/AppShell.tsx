@@ -1,26 +1,30 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, Eye, Info, LogOut, Menu, Moon, RefreshCw, Search, ShieldAlert, Sun, UserRound } from "lucide-react";
+import { ArrowLeft, ChevronDown, Eye, Info, LogOut, Menu, Moon, RefreshCw, Search, ShieldAlert, Sun, UserRound, X } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
-import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useResource, validPlatform, validServer, validServices } from "@/lib/api";
-import type { Resource, ServerReport } from "@/lib/api";
+import type { Resource } from "@/lib/api";
 import type { BackupCopySelection, ZIPImportRequest } from "@/lib/backupCopy";
 import type { RestoreHandoff } from "@/lib/restoreHandoff";
 import { allows, currentSession, endViewAs as endViewAsRequest, onThisServer, restricted, setupStatus, signOut, viewAsCustomer } from "@/lib/auth-api";
 import type { AuthSession } from "@/lib/auth-api";
+import { listWebsites } from "@/lib/websites-api";
+import type { Website } from "@/lib/websites-api";
 import { AuthGate } from "@/shell/AuthGate";
 import { CommandPalette } from "@/shell/CommandPalette";
-import type { CommandGroup } from "@/shell/CommandPalette";
+import type { Command, CommandGroup } from "@/shell/CommandPalette";
 import { ShellContext } from "@/shell/context";
-import type { ScreenTarget, Shell, SiteHandoff } from "@/shell/context";
-import { customerPage, pageById, pages, visiblePages } from "@/shell/pages";
+import type { Shell, SiteHandoff } from "@/shell/context";
+import { customerPage, menuEntry, pageById, pages, sidebarMenu, visiblePages } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
+import { paletteGroups } from "@/shell/palette";
+import { StatusLight } from "@/shell/status-light";
 import { LoadingState } from "@/shell/views";
 
 const Websites = lazy(() => import("@/Websites"));
@@ -35,8 +39,6 @@ const FileManager = lazy(() => import("@/FileManager"));
 // own home folder now (SiteFiles).
 const keptAlive = ["static-sites", "static-files", "backups", "hosting-accounts"] as const;
 type KeptAlive = (typeof keptAlive)[number];
-
-const screenPages: Record<ScreenTarget, PageId> = { websites: "websites", accounts: "hosting-accounts", backups: "backups", files: "files", access: "security" };
 
 export function isPublicPreview(): boolean {
   return Boolean(document.querySelector('meta[name="sifruno-public-preview"]'));
@@ -70,25 +72,22 @@ function initialTheme(): "light" | "dark" {
   return "light";
 }
 
-function serverState(server: Resource<ServerReport>) {
-  if (server.error) return { live: false, label: "Connection lost", detail: "Retrying automatically" };
-  if (!server.data) return { live: false, label: "Connecting…", detail: "Waiting for server data" };
-  const { status, interval_seconds } = server.data.collector;
-  if (status === "unavailable") return { live: false, label: "Measurements unavailable", detail: "The collector is not reporting" };
-  return { live: true, label: status === "partial" ? "Partial monitoring" : "Live monitoring", detail: `Sampling every ${interval_seconds}s` };
-}
+// The charts' time range lives in the address (?range=300); one minute is
+// the default and is left out.
+const ranges = ["60", "300", "600"];
 
 export function AppShell() {
   const publicPreview = isPublicPreview();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const rangeParam = useRouterState({ select: (s) => String((s.location.search as Record<string, unknown>).range ?? "") });
   const page = pageForPath(pathname);
   const direction = useSyncExternalStore(subscribeDirection, documentDirection);
   const [theme, setTheme] = useState(initialTheme);
   const [revision, setRevision] = useState(0);
-  const [range, setRange] = useState("60");
-  const [serviceQuery, setServiceQuery] = useState("");
+  const range = ranges.includes(rangeParam) ? rangeParam : "60";
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteSites, setPaletteSites] = useState<Website[]>([]);
   const [visited, setVisited] = useState<ReadonlySet<PageId>>(() => new Set());
   const [filesHandoff, setFilesHandoff] = useState<SiteHandoff>();
   const [backupsHandoff, setBackupsHandoff] = useState<SiteHandoff>();
@@ -114,12 +113,14 @@ export function AppShell() {
   const server = useResource(readingsAllowed ? `/api/v1/server?range_seconds=${range}` : null, validServer, revision, 5000);
   const services = useResource(readingsAllowed ? "/api/v1/services" : null, validServices, revision, 30000);
   const refresh = useCallback(() => setRevision((v) => v + 1), []);
+  const setRange = useCallback((value: string) => {
+    void navigate({ to: pathname, search: (prev: Record<string, unknown>) => ({ ...prev, range: value === "60" ? undefined : Number(value) }), replace: true });
+  }, [navigate, pathname]);
   const setPageResource = useCallback((id: PageId, value: Resource<unknown>) => setPageResources((current) => current[id] === value ? current : { ...current, [id]: value }), []);
   const reporters = useMemo(() => Object.fromEntries(keptAlive.map((id) => [id, (value: Resource<unknown>) => setPageResource(id, value)])) as Record<KeptAlive, (value: Resource<unknown>) => void>, [setPageResource]);
   const consumeImportRequest = useCallback((requestId: number) => setImportRequest((current) => current?.requestId === requestId ? undefined : current), []);
   const consumeFilesHandoff = useCallback((requestId: number) => setFilesHandoff((current) => current?.requestId === requestId ? undefined : current), []);
   const consumeBackupsHandoff = useCallback((requestId: number) => setBackupsHandoff((current) => current?.requestId === requestId ? undefined : current), []);
-  const open = useCallback((target: ScreenTarget) => { navigate({ to: pageById(screenPages[target]).path }); }, [navigate]);
   const openSiteTool = useCallback((destination: "files" | "backups", siteId: string, siteName: string, restore?: RestoreHandoff) => {
     const request = { requestId: ++handoffSequence.current, siteId, siteName, ...(destination === "backups" && restore ? { restore } : {}) };
     if (destination === "files") setFilesHandoff(request); else setBackupsHandoff(request);
@@ -161,6 +162,7 @@ export function AppShell() {
     try { if (csrf) await signOut(csrf); } catch { /* Already ended on the server; clear it here either way. */ }
     setAuth((current) => ({ ...current, session: null }));
     setVisited(new Set());
+    setPaletteSites([]);
     setAuthEpoch((value) => value + 1);
   }, [auth.session]);
   // Viewing as a customer changes what the session may see, so the screens
@@ -168,6 +170,7 @@ export function AppShell() {
   const switchView = useCallback((session: AuthSession, to: string) => {
     setAuth((current) => ({ ...current, session }));
     setVisited(new Set());
+    setPaletteSites([]);
     setAuthEpoch((value) => value + 1);
     refresh();
     navigate({ to });
@@ -199,6 +202,9 @@ export function AppShell() {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
     try { localStorage.setItem("sifruno-theme", theme); } catch { /* Optional, see initialTheme. */ }
+    // The browser's own bar takes the top bar's colour in each theme.
+    const color = getComputedStyle(document.documentElement).getPropertyValue("--card").trim();
+    if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
   }, [theme]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -210,9 +216,13 @@ export function AppShell() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  // The websites in search, read again each time it opens.
   useEffect(() => {
-    document.title = page ? `${page.label} · Sifruno` : "Page not found · Sifruno";
-  }, [page]);
+    if (!paletteOpen || publicPreview || !signedIn) return;
+    const controller = new AbortController();
+    listWebsites({ signal: controller.signal }).then(setPaletteSites).catch(() => { /* Search still lists pages and actions; the websites come back on the next open. */ });
+    return () => controller.abort();
+  }, [paletteOpen, publicPreview, signedIn]);
   // When the focused control goes away (a Get started link that opened a
   // new page, a row that was removed or hidden), focus would fall to nothing and the
   // next Tab would start again at the top of the page. The page's main
@@ -246,35 +256,34 @@ export function AppShell() {
     : pageResources[page.id];
   const toggleTheme = useCallback(() => setTheme((value) => value === "light" ? "dark" : "light"), []);
   const signOutNow = useCallback(() => { void endSession(); }, [endSession]);
-  const shell: Shell = { publicPreview, revision, refresh, server, services, platform, range, setRange, serviceQuery, setServiceQuery, setPageResource, open,
+  const shell: Shell = { publicPreview, revision, refresh, server, services, platform, range, setRange, setPageResource,
     viewer: { session: signedIn ? auth.session : null, restricted: limited, can: (route: string) => allows(auth.session, route) }, viewAs, endViewAs, signOut: signOutNow, setSession: (session: AuthSession) => onSession(session, false),
     askSignIn: () => setSignInAsked(true) };
 
   const commandGroups = useMemo<CommandGroup[]>(() => {
-    const pageCommands = visiblePages(publicPreview, menuRole).map((p) => {
-      const parent = p.parent ? pageById(p.parent) : undefined;
-      const label = parent ? `${parent.label} › ${p.label === "Server" ? "Services" : p.label}` : p.label;
-      return { id: `page-${p.id}`, label, hint: "Page", search: label, run: () => navigate({ to: p.path }) };
+    const groups = paletteGroups({
+      pages: visiblePages(publicPreview, menuRole),
+      parentLabel: (p) => p.parent ? pageById(p.parent).label : undefined,
+      admin: menuRole === "admin" && signedIn, signedIn, theme,
+      websites: paletteSites, services: limited ? [] : services.data?.items ?? [],
     });
-    const actions = [
-      { id: "theme", label: theme === "light" ? "Switch to dark theme" : "Switch to light theme", hint: "Action", search: "theme dark light appearance", run: toggleTheme },
-      { id: "refresh", label: "Refresh data", hint: "Action", search: "refresh reload update data", run: refresh },
-    ];
-    const serviceCommands = (limited ? [] : services.data?.items ?? []).map((s) => ({
-      id: `service-${s.id}`, label: s.display_name || s.name, hint: "Service", search: `${s.name} ${s.display_name} service`,
-      run: () => { setServiceQuery(s.name); navigate({ to: "/server" }); },
-    }));
-    return [{ value: "Pages", items: pageCommands }, { value: "Actions", items: actions }, ...(serviceCommands.length ? [{ value: "Services", items: serviceCommands }] : [])];
-  }, [publicPreview, menuRole, limited, theme, services.data, navigate, toggleTheme, refresh]);
+    const runs: Record<string, () => void> = { theme: toggleTheme, refresh, "sign-out": signOutNow };
+    return groups.map((group) => ({ value: group.value, items: group.items.map((c): Command => ({
+      id: c.id, label: c.label, hint: c.hint, search: c.search,
+      run: c.run ? runs[c.run] : c.hint === "Service" ? () => navigate({ to: "/server", search: { q: c.search.split(" ")[0] } }) : () => navigate({ to: c.to ?? "/" }),
+    })) }));
+  }, [publicPreview, menuRole, signedIn, theme, paletteSites, limited, services.data, toggleTheme, refresh, signOutNow, navigate]);
 
-  const status = serverState(server);
   const heading = page ? page.title : "Page not found";
   const subtitle = page ? page.subtitle : "";
-  const parent = page?.parent && page.parent !== "server" ? pageById(page.parent) : undefined;
+  const parent = page?.parent ? pageById(page.parent) : undefined;
 
   // Before sign-in a visitor has one job: sign in, or finish a setup link. So the
   // page shows that form alone, without the menu, page names, search or readings.
   const signedOut = !publicPreview && !signedIn && (gated || pageId === "setup");
+  useEffect(() => {
+    document.title = signedOut ? `${pageId === "setup" ? "Set up your login" : auth.adminRequired ? "Set up the panel" : "Sign in"} · Sifruno` : page ? `${page.label} · Sifruno` : "Page not found · Sifruno";
+  }, [page, pageId, signedOut, auth.adminRequired]);
   if (signedOut) return <ShellContext.Provider value={shell}>
     <TooltipProvider>
       <main id="panel-main" className="flex min-h-dvh flex-col items-center gap-6 bg-background px-4 py-12 sm:justify-center" data-testid="signed-out">
@@ -301,32 +310,33 @@ export function AppShell() {
     <TooltipProvider>
       <SidebarProvider>
         <a href="#panel-main" className="skip-link">Skip to panel content</a>
-        <PanelSidebar direction={direction} page={page} publicPreview={publicPreview} role={menuRole} status={status} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} />
+        <PanelSidebar direction={direction} page={page} publicPreview={publicPreview} role={menuRole} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} />
         <div className="flex min-w-0 flex-1 flex-col bg-background">
           <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:px-6">
             <MobileMenuButton />
             <img className="h-7 w-auto md:hidden" src={`/brand/logos/sifruno-logo-${theme === "dark" ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="100" height="28" />
-            <Breadcrumb className="hidden md:block">
+            <Breadcrumb className="hidden min-w-0 md:block">
               <BreadcrumbList>
                 {parent && <><BreadcrumbItem><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
                 {/* The current page is text marked aria-current, not a disabled link: as a link it
                     repeated the name of the sidebar's or a website tab's real link ("Home", "Overview"). */}
-                <BreadcrumbItem><BreadcrumbPage role={undefined} aria-disabled={undefined}>{page ? (page.parent === "server" ? `Server › ${page.label}` : page.label) : "Page not found"}</BreadcrumbPage></BreadcrumbItem>
+                <BreadcrumbItem><BreadcrumbPage role={undefined} aria-disabled={undefined}>{page ? page.label : "Page not found"}</BreadcrumbPage></BreadcrumbItem>
               </BreadcrumbList>
             </Breadcrumb>
             <div className="ms-auto flex items-center gap-2">
-              <Button variant="outline" className="px-3 text-muted-foreground sm:w-56 sm:justify-start" onClick={() => setPaletteOpen(true)} aria-label="Search pages and actions" data-testid="open-search">
+              <Freshness resource={active} tour={page?.id === "tour"} />
+              <Button variant="outline" className="px-3 text-muted-foreground sm:w-56 sm:justify-start" onClick={() => setPaletteOpen(true)} aria-label="Search pages, websites and actions" data-testid="open-search">
                 <Search aria-hidden="true" /><span className="hidden sm:inline">Search…</span><Kbd className="ms-auto hidden sm:inline-flex">{shortcutLabel}</Kbd>
               </Button>
-              <Button variant="outline" size="icon" onClick={refresh} disabled={active?.loading} focusableWhenDisabled aria-label="Refresh server data" title="Refresh server data">
-                <RefreshCw aria-hidden="true" />
+              <Button variant="outline" size="icon" onClick={refresh} disabled={active?.loading} focusableWhenDisabled aria-label={active?.loading ? "Refreshing…" : "Refresh"} title="Refresh">
+                <RefreshCw className={active?.loading ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />
               </Button>
             </div>
           </header>
           {signedIn && auth.session?.view_as && <ViewAsBanner customer={auth.session.view_as} admin={auth.session.username} onBack={endViewAs} />}
           <main id="panel-main" tabIndex={-1} aria-labelledby={heading ? "page-title" : undefined} className="mx-auto w-full max-w-400 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
-            {heading && <div className="mb-6"><h1 id="page-title">{heading}</h1>{subtitle && <p className="mt-1">{subtitle}</p>}</div>}
-            {publicPreview && page && page.id !== "home" && <div className="mb-4 flex items-center gap-2 text-xs text-muted-foreground" role="status"><Info className="size-4" aria-hidden="true" /><span>{page.id === "tour" ? "Public panel tour with sample content. Changes stay in the local panel." : "Public preview of real server monitoring. Websites, files and backups stay in the local panel."}</span></div>}
+            {heading && <div className="mb-6"><h1 id="page-title" className="text-balance">{heading}</h1>{subtitle && <div className="mt-1 text-sm text-muted-foreground">{subtitle}</div>}</div>}
+            {publicPreview && page && page.id !== "home" && <div className="mb-4 flex items-center gap-2 text-xs text-muted-foreground" role="status"><Info className="size-4" aria-hidden="true" /><span>{page.id === "tour" ? "Sample content. Changes stay in the local panel." : "Public preview of this server's readings."}</span></div>}
               <Suspense fallback={<LoadingState label="Loading page" />}>
                 {gated && (auth.checked
                   ? <>{auth.error && <SignInCheckProblem error={auth.error} />}<AuthGate adminRequired={auth.adminRequired} keySession={auth.session} onSession={onSession} /></>
@@ -340,17 +350,23 @@ export function AppShell() {
                 {!publicPreview && visited.has("static-files") && <div hidden={pageId !== "static-files"}><FileManager revision={revision} active={pageId === "static-files"} onStatus={reporters["static-files"]} siteHandoff={filesHandoff} onHandoffConsumed={consumeFilesHandoff} /></div>}
                 </div>
               </Suspense>
-            <footer className="flex justify-between gap-4 pt-6 text-xs text-muted-foreground">
-              {/* A page that reads nothing for the footer (Account, Customers) says nothing here, not "Waiting". */}
-              <span>{page?.id === "tour" ? "Sample content, read-only" : active?.loadedAt ? `Last checked ${active.loadedAt.toLocaleTimeString()}` : active ? "Waiting for server data" : ""}</span>
-              <span>Sifruno</span>
-            </footer>
           </main>
         </div>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} groups={commandGroups} />
       </SidebarProvider>
     </TooltipProvider>
   </ShellContext.Provider>;
+}
+
+// When the page's readings were last read: the status light in the top bar.
+// A page that reads nothing for it (Account, Customers) shows nothing.
+function Freshness({ resource, tour }: { resource?: Resource<unknown>; tour: boolean }) {
+  if (tour) return <span className="hidden md:inline-flex"><StatusLight tone="neutral" label="Sample content" /></span>;
+  if (!resource) return null;
+  const light = resource.error ? { tone: "danger" as const, label: "Not updating", at: resource.loadedAt }
+    : resource.loadedAt ? { tone: "success" as const, label: "Live", at: resource.loadedAt }
+    : { tone: "neutral" as const, label: "Checking…" };
+  return <span className="hidden md:inline-flex" data-testid="freshness" title={resource.error}><StatusLight tone={light.tone} label={light.label} at={light.at} /></span>;
 }
 
 // The panel could not ask the server who is signed in, so it cannot tell
@@ -360,8 +376,8 @@ function SignInCheckProblem({ error }: { error: string }) {
 }
 
 // While an admin views the panel as a customer: whose account this is, that
-// changes are recorded as the admin's, and the way back. It sits above the
-// page so it shows on every screen.
+// changes are recorded as the admin's, and the way back. It sits at the top
+// of the page and scrolls with it, so it never stacks with the top bar.
 function ViewAsBanner({ customer, admin, onBack }: { customer: string; admin?: string; onBack: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -371,11 +387,11 @@ function ViewAsBanner({ customer, admin, onBack }: { customer: string; admin?: s
     catch (e) { setError(e instanceof Error ? e.message : "The panel could not go back to your admin view."); }
     finally { setBusy(false); }
   };
-  return <section aria-label="Viewing as a customer" className="sticky top-14 z-10 border-b border-s-2 border-b-border border-s-primary bg-secondary px-4 py-3 md:px-6" data-testid="view-as-banner">
+  return <section aria-label="Viewing as a customer" className="border-b border-s-2 border-b-border border-s-primary bg-secondary px-4 py-3 md:px-6" data-testid="view-as-banner">
     <div className="mx-auto flex w-full max-w-400 flex-wrap items-center gap-x-4 gap-y-2">
       <Eye className="size-4 shrink-0 text-primary" aria-hidden="true" />
       <div className="min-w-64 flex-1 text-sm text-foreground">
-        You are viewing the panel as <strong className="font-semibold wrap-anywhere">{customer}</strong>. You see and can change only this customer's websites. Changes are recorded as yours{admin ? <> ({admin})</> : null}.
+        Viewing as <strong className="font-semibold wrap-anywhere" translate="no">{customer}</strong>: only this customer's websites. Changes are recorded as yours{admin ? <> (<span translate="no">{admin}</span>)</> : null}.
       </div>
       <Button variant="outline" onClick={() => void back()} disabled={busy} data-testid="end-view-as"><ArrowLeft aria-hidden="true" className="rtl:rotate-180" />{busy ? "Going back…" : "Back to admin view"}</Button>
       {error && <div className="basis-full"><ProblemAlert problem={{ what: "You are still viewing as this customer", why: error, next: "Reload the page, then choose Back to admin view again.", technical: "", status: 0 }} testId="end-view-as-problem" /></div>}
@@ -387,75 +403,80 @@ function AdminPageNotice() {
   return <Alert variant="info" role={undefined} data-testid="admin-page-notice">
     <ShieldAlert aria-hidden="true" />
     <AlertTitle>This page is for the server's admin</AlertTitle>
-    <AlertDescription className="flex flex-col items-start gap-3"><span>Your login manages your own websites, so this page has nothing for it.</span><Link to="/websites" className={buttonVariants({ variant: "outline", size: "sm" })}>Go to your websites</Link></AlertDescription>
+    <AlertDescription className="flex flex-col items-start gap-3"><span>Your login manages your own websites only.</span><Link to="/websites" className={buttonVariants({ variant: "outline", size: "sm" })}>Go to your websites</Link></AlertDescription>
   </Alert>;
 }
 
 function MobileMenuButton() {
   const { openMobile, toggleSidebar } = useSidebar();
-  return <Button variant="ghost" size="icon" className="md:hidden" onClick={toggleSidebar} aria-label={openMobile ? "Close navigation" : "Open navigation"} aria-expanded={openMobile}>
+  return <Button variant="ghost" size="icon" className="md:hidden" onClick={toggleSidebar} aria-label={openMobile ? "Close menu" : "Open menu"} aria-expanded={openMobile}>
     <Menu aria-hidden="true" />
   </Button>;
 }
 
-function PanelSidebar({ direction, page, publicPreview, role, status, theme, onToggleTheme, session, onSignOut }: { direction: "ltr" | "rtl"; page?: Page; publicPreview: boolean; role: MenuRole; status: ReturnType<typeof serverState>; theme: "light" | "dark"; onToggleTheme: () => void; session: AuthSession | null; onSignOut: () => void }) {
-  const { setOpenMobile } = useSidebar();
+// More, folded or open; this browser remembers it. It opens by itself on
+// one of its pages.
+const moreKey = "sifruno-menu-more";
+function readMore(): boolean {
+  try { return localStorage.getItem(moreKey) === "1"; } catch { return false; }
+}
+
+function PanelSidebar({ direction, page, publicPreview, role, theme, onToggleTheme, session, onSignOut }: { direction: "ltr" | "rtl"; page?: Page; publicPreview: boolean; role: MenuRole; theme: "light" | "dark"; onToggleTheme: () => void; session: AuthSession | null; onSignOut: () => void }) {
+  const { setOpenMobile, isMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => { setOpenMobile(false); }, [pathname, setOpenMobile]);
   // Tapping the page you are already on changes no URL, so close it here too.
   const closeMobile = () => setOpenMobile(false);
-  const shown = visiblePages(publicPreview, role);
-  const top = (group: Page["group"]) => shown.filter((p) => p.group === group && !p.parent);
-  const children = (id: PageId) => shown.filter((p) => p.parent === id && id !== "server");
-  const isActive = (p: Page) => page?.id === p.id || (p.id === "server" && page?.parent === "server");
+  const menu = sidebarMenu(publicPreview, role);
+  const lit = menuEntry(page);
+  const moreId = useId();
+  const inMore = menu.more.some((p) => p.id === lit);
+  const [moreOpen, setMoreOpen] = useState(readMore);
+  const showMore = moreOpen || inMore;
+  const toggleMore = () => setMoreOpen((open) => {
+    try { localStorage.setItem(moreKey, open ? "0" : "1"); } catch { /* Optional: the choice lasts until reload. */ }
+    return !open;
+  });
   const item = (p: Page) => {
     const Icon = p.icon;
-    const subs = children(p.id);
     return <SidebarMenuItem key={p.id}>
-      <SidebarMenuButton isActive={isActive(p)} render={<Link to={p.path} activeOptions={{ exact: true }} />} onClick={closeMobile} data-testid={p.testId} className="h-9 text-sidebar-foreground/90 data-active:text-sidebar-accent-foreground [&_svg]:text-sidebar-muted-foreground data-active:[&_svg]:text-sidebar-primary">
+      <SidebarMenuButton isActive={lit === p.id} render={<Link to={p.path} activeOptions={{ exact: true }} />} onClick={closeMobile} data-testid={p.testId} className="h-9 text-sidebar-foreground/90 data-active:text-sidebar-accent-foreground [&_svg]:text-sidebar-muted-foreground data-active:[&_svg]:text-sidebar-primary">
         <Icon aria-hidden="true" /><span>{p.label}</span>
       </SidebarMenuButton>
-      {subs.length > 0 && <SidebarMenuSub>
-        {subs.map((s) => <SidebarMenuSubItem key={s.id}>
-          <SidebarMenuSubButton isActive={page?.id === s.id} render={<Link to={s.path} activeOptions={{ exact: true }} />} onClick={closeMobile} data-testid={s.testId} className="text-sidebar-foreground/85">
-            <span>{s.label}</span>
-          </SidebarMenuSubButton>
-        </SidebarMenuSubItem>)}
-      </SidebarMenuSub>}
     </SidebarMenuItem>;
   };
   return <Sidebar side={direction === "rtl" ? "right" : "left"} dir={direction}>
-    <SidebarHeader className="border-b border-sidebar-border px-4 py-4">
+    <SidebarHeader className="flex-row items-center justify-between border-b border-sidebar-border px-4 py-4">
       <Link to="/" activeOptions={{ exact: true }} aria-label="Sifruno home" className="w-fit"><img src="/brand/logos/sifruno-logo-on-dark.svg" alt="Sifruno" width="148" height="42" className="block h-auto w-37" /></Link>
+      {isMobile && <Button variant="ghost" size="icon" className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" onClick={closeMobile} aria-label="Close menu" data-testid="close-menu"><X aria-hidden="true" /></Button>}
     </SidebarHeader>
-    <SidebarContent>
+    <SidebarContent className="overscroll-contain">
       <nav aria-label="Panel sections">
       <SidebarGroup>
-        <SidebarGroupContent><SidebarMenu className="gap-1">{top("main").map(item)}</SidebarMenu></SidebarGroupContent>
+        <SidebarGroupContent><SidebarMenu className="gap-1">{menu.main.map(item)}</SidebarMenu></SidebarGroupContent>
       </SidebarGroup>
-      {top("admin").length > 0 && <SidebarGroup>
-        <SidebarGroupLabel className="text-sidebar-muted-foreground">Administration</SidebarGroupLabel>
-        <SidebarGroupContent><SidebarMenu className="gap-1">{top("admin").map(item)}</SidebarMenu></SidebarGroupContent>
-      </SidebarGroup>}
-      {top("advanced").length > 0 && <SidebarGroup>
-        <SidebarGroupLabel className="text-sidebar-muted-foreground">Advanced</SidebarGroupLabel>
-        <SidebarGroupContent><SidebarMenu className="gap-1">{top("advanced").map(item)}</SidebarMenu></SidebarGroupContent>
+      {menu.more.length > 0 && <SidebarGroup>
+        <button type="button" onClick={toggleMore} aria-expanded={showMore} aria-controls={moreId} disabled={inMore} data-testid="menu-more"
+          className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground disabled:cursor-default disabled:hover:bg-transparent">
+          More<ChevronDown className={`size-4 transition-transform ${showMore ? "rotate-180" : ""}`} aria-hidden="true" />
+        </button>
+        <SidebarGroupContent id={moreId} hidden={!showMore}><SidebarMenu className="gap-1">{menu.more.map(item)}</SidebarMenu></SidebarGroupContent>
       </SidebarGroup>}
       </nav>
     </SidebarContent>
-    <SidebarFooter className="border-t border-sidebar-border px-3 py-3">
-      {session && <div className="flex items-center gap-2 border-b border-sidebar-border px-1 pb-3 text-xs" data-testid="signed-in-as">
+    <SidebarFooter className="gap-1 border-t border-sidebar-border px-3 py-3">
+      {session && menu.account && <Link to={menu.account.path} onClick={closeMobile} data-testid={menu.account.testId} aria-current={page?.id === "account" ? "page" : undefined}
+        className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-xs text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent">
         <UserRound className="size-4 shrink-0 text-sidebar-muted-foreground" aria-hidden="true" />
-        <span className="min-w-0 flex-1 wrap-anywhere">{session.view_as ? <>Viewing as <strong className="font-medium">{session.view_as}</strong></> : session.username ? <>Signed in as <strong className="font-medium">{session.username}</strong></> : "Signed in with the access key"}</span>
-        <Button variant="ghost" size="sm" className="px-2 text-xs text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" onClick={onSignOut}><LogOut aria-hidden="true" />Sign out</Button>
-      </div>}
-      {role === "admin" && <div className="flex items-center gap-3 px-1 text-xs" role="status">
-        <span className={`size-2 shrink-0 rounded-full ${status.live ? "bg-sidebar-primary" : "bg-sidebar-muted-foreground"}`} aria-hidden="true" />
-        <div><div>{status.label}</div><div className="text-sidebar-muted-foreground">{status.detail}</div></div>
-      </div>}
-      <Button variant="ghost" className="justify-start gap-2 px-2 text-xs text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" onClick={onToggleTheme} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}>
-        {theme === "light" ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}{theme === "light" ? "Dark theme" : "Light theme"}
-      </Button>
+        <span className="min-w-0 flex-1 wrap-anywhere" data-testid="signed-in-as">{session.view_as ? <>Viewing as <strong className="font-medium" translate="no">{session.view_as}</strong></> : session.username ? <>Signed in as <strong className="font-medium" translate="no">{session.username}</strong></> : "Signed in with the access key"}</span>
+        <span className="text-sidebar-muted-foreground">Account</span>
+      </Link>}
+      <div className="flex items-center justify-between gap-2">
+        <Button variant="ghost" className="justify-start gap-2 px-2 text-xs text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" onClick={onToggleTheme} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}>
+          {theme === "light" ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}{theme === "light" ? "Dark theme" : "Light theme"}
+        </Button>
+        {session && <Button variant="ghost" size="sm" className="px-2 text-xs text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" onClick={onSignOut}><LogOut className="rtl:-scale-x-100" aria-hidden="true" />Sign out</Button>}
+      </div>
     </SidebarFooter>
   </Sidebar>;
 }

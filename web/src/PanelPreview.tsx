@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Archive, ArrowRight, ChevronRight, Code2, File, Folder, Globe, Layers, LockKeyhole, Search } from "lucide-react";
@@ -7,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { panel, TechnicalDetails } from "@/Dashboard";
 import type { Site, SiteBackup, SiteFile } from "@/lib/sites-api";
+import { formatBytes, formatDateTime } from "@/shell/foundation";
 
 type Module = "files" | "backups" | "websites";
 type PreviewFile = SiteFile & { content: string };
@@ -31,8 +33,7 @@ const modules = [
   { id: "backups", name: "Backups", icon: Archive, description: "Native static-site snapshots, with details at a glance." },
   { id: "websites", name: "Websites", icon: Globe, description: "Website state and configuration in one place." },
 ] as const;
-const formatBytes = (value: number) => value < 1024 ? `${value} B` : `${(value / 1024).toFixed(1)} KiB`;
-const formatDate = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value));
+const formatDate = (value: string) => formatDateTime(value, "date");
 
 // The base styles colour <p> outside Tailwind's layers, so coloured text uses
 // div or span, as on the other rebuilt screens.
@@ -168,14 +169,18 @@ export interface PanelPreviewProps { className?: string }
 
 /** Public-safe design tour: static samples and in-memory gallery interactions. */
 export default function PanelPreview({ className = "" }: PanelPreviewProps) {
-  const [module, setModule] = useState<Module>("files");
+  // The open module is in the address (?module=backups), so a shared link opens it.
+  const navigate = useNavigate();
+  const asked = useRouterState({ select: (s) => String((s.location.search as Record<string, unknown>).module ?? "") });
+  const module: Module = modules.some((m) => m.id === asked) ? asked as Module : "files";
+  const setModule = (next: Module) => { void navigate({ to: "/tour", search: next === "files" ? {} : { module: next }, replace: true }); };
   return <section className={cn("@container flex min-w-0 flex-col gap-6 text-foreground", className)} data-testid="panel-preview" aria-label="Sample panel workspace">
     <div className={cn(panel, "flex items-center gap-4 p-4 @max-md:items-start @md:p-6")}>
       <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-primary"><Layers className="size-5" aria-hidden="true" /></div>
       <div className="min-w-0">
         <div className="text-xs font-semibold text-primary">Sample workspace, read-only</div>
         <h2 className="my-1">Your workspace, in focus</h2>
-        <div className="text-sm text-muted-foreground">Explore Files, Backups and Websites with sample files, snapshots and websites.</div>
+        <div className="text-sm text-muted-foreground">Files, Backups and Websites with sample content.</div>
       </div>
       <Badge variant="outline" className="ms-auto hidden text-muted-foreground @3xl:inline-flex"><LockKeyhole aria-hidden="true" />Sample content</Badge>
     </div>
@@ -192,6 +197,6 @@ export default function PanelPreview({ className = "" }: PanelPreviewProps) {
         {item.id === "files" ? <FileGallery /> : item.id === "backups" ? <BackupGallery /> : <WebsiteGallery />}
       </TabsContent>)}
     </Tabs>
-    <div className={cn("flex items-start gap-2", muted)}><LockKeyhole className="size-4 shrink-0" aria-hidden="true" /><span>This public tour uses sample content. Your own websites, files and backups open only in your panel, after you sign in.</span></div>
+    <div className={cn("flex items-start gap-2", muted)}><LockKeyhole className="size-4 shrink-0" aria-hidden="true" /><span>Your own websites, files and backups open only in your panel, after you sign in.</span></div>
   </section>;
 }

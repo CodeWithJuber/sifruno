@@ -4,6 +4,15 @@
 
 ### Changed
 
+- The menu names eight jobs (Home, Websites, Files, Customers, Backups,
+  Server, Security, Settings), with the older screens folded under More
+  and your Account at its foot. Home opens on "This server" (websites up,
+  certificates, backups and disk, each with a status light), then what
+  needs attention with one button each (a failed website job, a disk
+  getting full, a certificate that ended), a one-line Get started and your
+  websites. Ctrl+K finds websites by domain and actions such as New
+  website. Server leads with its hosting services and folds the rest of the
+  system's services away; Storage and Network say what each reading means.
 - The panel uses one design system: 8px corners on every control and card,
   three elevations, one type scale on Inter, a visible focus outline on
   every control, tinted surfaces for success, warning and danger, larger

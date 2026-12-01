@@ -4,7 +4,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Search } from "lucide-react";
 import { Kbd } from "@/components/ui/kbd";
 
-// Ctrl+K opens any page or action (plan, UX rule 8). Built from Base UI's
+// Ctrl+K opens any page, website or action (plan, UX rule 8). Built from Base UI's
 // Autocomplete and Dialog: shadcn's Command needs cmdk, which is not on the
 // plan's approved dependency list.
 
@@ -39,7 +39,7 @@ export function CommandPalette({ open, onOpenChange, groups }: { open: boolean; 
             </Autocomplete.InputGroup>
             <Dialog.Close className="sr-only">Close search</Dialog.Close>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-              <Autocomplete.Empty><p className="px-4 py-8">Nothing matches. Try a page name such as "Websites" or "Backups".</p></Autocomplete.Empty>
+              <Autocomplete.Empty><p className="px-4 py-8">Nothing matches. Try a website’s domain, or a page such as “Backups”.</p></Autocomplete.Empty>
               <Autocomplete.List className="py-1">
                 {(group: CommandGroup) => <Autocomplete.Group key={group.value} items={group.items} className="not-last:mb-1">
                   <Autocomplete.GroupLabel className="px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground">{group.value}</Autocomplete.GroupLabel>

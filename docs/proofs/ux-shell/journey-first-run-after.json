@@ -1,0 +1,10 @@
+{
+  "viewport": { "width": 1280, "height": 800 },
+  "timeoutMs": 10000,
+  "note": "Key task 1, keys only: a new admin opens the panel at its name over HTTPS before an admin exists. The page shows the tunnel command to copy and the address to open on the server's side.",
+  "steps": [
+    { "role": "heading", "name": "Set up the panel on the server", "expect": "visible" },
+    { "key": "Tab", "role": "button", "name": "Copy command", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "http://localhost:8080", "expect": "focused" }
+  ]
+}

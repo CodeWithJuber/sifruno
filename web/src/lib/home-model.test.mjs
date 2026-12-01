@@ -44,9 +44,14 @@ const ready = {
 
 test("a healthy server: a quiet strip, nothing to attend to, New website first", () => {
   const m = home.homeModel(ready);
-  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]), [["websites", "2/2", "success"], ["certificates", "2/2", "success"], ["backups", "02:30", "success"], ["disk", "40%", "success"]]);
+  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]), [["websites", "2/2", "success"], ["certificates", "2/2", "success"], ["backups", "Nightly", "success"], ["disk", "40%", "success"]]);
   assert.match(m.strip[1].detail, /^Next ends/);
-  assert.match(m.strip[2].detail, /^Restore test passed/);
+  assert.match(m.strip[2].detail, /^At .+ · restore test passed/);
+  // The server's "02:30" shows on the reader's clock, wherever the server is.
+  const clock = (iso) => new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(iso));
+  assert.equal(home.nightlyTime("02:30", "UTC", now), clock("2026-12-01T02:30:00Z"));
+  assert.equal(home.nightlyTime("02:30", "Asia/Dubai", now), clock("2026-11-30T22:30:00Z"));
+  assert.equal(home.nightlyTime("bad", "UTC", now), "bad");
   assert.deepEqual(m.attention, []);
   assert.equal(m.setup.complete, true);
   assert.deepEqual(m.primary, { label: "New website", to: "/websites/new", source: "default" });

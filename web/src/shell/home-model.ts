@@ -126,6 +126,25 @@ function fullest(server?: ServerReport): { disk: Disk; index: number } | undefin
 }
 const gib = (bytes: number | null) => bytes === null ? "" : `${formatBytes(bytes)} free`;
 
+// The nightly backup time is the server's wall clock ("02:30" in its time
+// zone); the reader sees it on their own clock. Today's date in that zone
+// fixes which offset applies (summer time).
+export function nightlyTime(hhmm: string, timeZone: string, now: Date): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!match) return hhmm;
+  let zone: Intl.DateTimeFormat;
+  try { zone = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }); }
+  catch { return hhmm; }
+  const wall = (at: Date) => {
+    const p = Object.fromEntries(zone.formatToParts(at).map((x) => [x.type, Number(x.value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute);
+  };
+  const today = Object.fromEntries(zone.formatToParts(now).map((x) => [x.type, Number(x.value)]));
+  const guess = Date.UTC(today.year, today.month - 1, today.day, Number(match[1]), Number(match[2]));
+  const offset = wall(new Date(guess)) - guess;
+  return formatDateTime(new Date(guess - offset), "time");
+}
+
 export function homeModel(input: HomeInput): HomeModel {
   const now = input.now ?? new Date();
   const steps = getStartedSteps(input);
@@ -160,7 +179,7 @@ export function homeModel(input: HomeInput): HomeModel {
     ? { id: "backups", label: "Backups", value: "–", detail: failed(input.backups) ? "Could not read" : "Reading", tone: "neutral", to: "/server/backups" }
     : !storage.configured
       ? { id: "backups", label: "Backups", value: "Off", detail: "No backup storage", tone: sites.length ? "danger" : "neutral", to: "/server/backups" }
-      : { id: "backups", label: "Backups", value: storage.nightly_at || "02:30", detail: drill ? `Restore test ${drill.passed ? "passed" : "failed"} ${day(drill.checked_at)}` : "No restore test yet",
+      : { id: "backups", label: "Backups", value: "Nightly", detail: `At ${nightlyTime(storage.nightly_at || "02:30", storage.timezone || "UTC", now)} · ${drill ? `restore test ${drill.passed ? "passed" : "failed"} ${day(drill.checked_at)}` : "no restore test yet"}`,
         tone: drill ? (drill.passed ? "success" : "danger") : "warning", to: "/server/backups" };
   const top = fullest(input.server);
   const used = top?.disk.used_percent ?? null;

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleCheck, Globe, LogIn, Plus, TriangleAlert } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FigureRow, panel, PreviewTour, ResourceChart, serverFigures } from "@/Dashboard";
@@ -31,14 +32,14 @@ function AttentionList({ items, primary }: { items: Attention[]; primary: boolea
   </section>;
 }
 
-function Websites({ sites, primary }: { sites: HomeModel["sites"]; primary: boolean }) {
+function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primary: boolean; retry: () => void }) {
   return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="home-websites-heading" data-testid="home-websites">
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 pb-3 md:px-6">
       <h2 id="home-websites-heading">Websites {sites.total > 0 && <span className="font-normal text-muted-foreground tabular-nums">{sites.total}</span>}</h2>
       <Link to="/websites/new" className={buttonVariants({ variant: primary ? "default" : "outline", size: "sm" })} data-testid="home-new-website"><Plus aria-hidden="true" />New website</Link>
     </div>
     {sites.loading ? <div className="flex flex-col gap-2 border-t border-border p-4" role="status" aria-label="Loading websites…"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-2/3" /></div>
-      : sites.error ? <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground md:px-6">The websites could not be read. <Link to="/websites" className="text-primary underline underline-offset-4">Open Websites</Link> for the reason.</div>
+      : sites.error ? <div className="border-t border-border p-4"><ProblemAlert problem={{ what: "Your websites did not load", why: sites.error, next: "Try again. If it keeps failing, check the Panel and Panel helper services on the Server page.", technical: "", status: 0 }} onRetry={retry} testId="home-websites-problem" /></div>
       : sites.rows.length === 0 ? <div className="flex items-center gap-3 border-t border-border px-4 py-4 text-sm text-muted-foreground md:px-6"><Globe className="size-5 shrink-0" aria-hidden="true" />No websites yet.</div>
       : <ul role="list" className="border-t border-border">
         {sites.rows.map((site) => <li key={site.id} className="border-t border-border first:border-t-0">
@@ -75,7 +76,7 @@ function AdminHome() {
     {!quiet && <AttentionList items={home.attention} primary={home.primary.source === "attention"} />}
     <div className={`grid min-w-0 gap-6 ${home.setup.shown ? "@container xl:grid-cols-2" : ""}`}>
       <GetStarted setup={home.setup} primaryFromSetup={home.primary.source === "setup"} onHide={home.hideSetup} />
-      <Websites sites={home.sites} primary={home.primary.source === "default"} />
+      <Websites sites={home.sites} primary={home.primary.source === "default"} retry={shell.refresh} />
     </div>
   </div>;
 }

@@ -1,0 +1,9 @@
+{
+  "viewport": { "width": 1280, "height": 800 },
+  "timeoutMs": 10000,
+  "note": "Key task 1, keys only: a new admin opens the panel at its name over HTTPS before an admin exists. The page must offer a way forward. Before: no control to reach, so the second step fails.",
+  "steps": [
+    { "role": "heading", "name": "Create the admin account on the server first", "expect": "visible" },
+    { "key": "Tab", "role": "button", "name": "Copy command", "expect": "focused" }
+  ]
+}

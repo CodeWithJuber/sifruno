@@ -1,0 +1,19 @@
+{
+  "viewport": { "width": 1280, "height": 800 },
+  "timeoutMs": 10000,
+  "note": "Key task 2, keys only, on the server itself without a session (Home and Server open there): Tab from the top of Home to the Server entry in the menu and open it. Before: 10 Tab presses.",
+  "steps": [
+    { "role": "heading", "name": "Sign in to see what is next", "expect": "visible" },
+    { "key": "Tab", "role": "link", "name": "Skip to panel content", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Sifruno home", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Home", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Websites", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "New website", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Move a website here", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Files", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Account", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Customers", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Server", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Server", "expect": "visible" }
+  ]
+}

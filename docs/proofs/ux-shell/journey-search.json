@@ -1,0 +1,11 @@
+{
+  "viewport": { "width": 1280, "height": 800 },
+  "timeoutMs": 10000,
+  "note": "Key task 4, keys only, on the server itself: Ctrl+K opens search with the actions first, and Enter runs the first one (New website). Without a session that page asks for sign-in first.",
+  "steps": [
+    { "role": "heading", "name": "Sign in to see your websites", "expect": "visible" },
+    { "key": "Control+k", "role": "combobox", "name": "Search pages and actions", "expect": "focused" },
+    { "role": "option", "name": "New website Action", "expect": "visible" },
+    { "key": "Enter", "role": "heading", "name": "Sign in", "expect": "visible" }
+  ]
+}

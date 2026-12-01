@@ -1,0 +1,21 @@
+{
+  "viewport": { "width": 1280, "height": 800 },
+  "timeoutMs": 10000,
+  "note": "Key task 2, keys only, on the server itself without a session (Home and Server open there): Tab from the top of Home to the Server entry in the menu and open it, then open More. After: 8 Tab presses to Server.",
+  "steps": [
+    { "role": "heading", "name": "Sign in to see your websites", "expect": "visible" },
+    { "key": "Tab", "role": "link", "name": "Skip to panel content", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Sifruno home", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Home", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Websites", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Files", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Customers", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Backups", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Server", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Server", "expect": "visible" },
+    { "key": "Tab", "role": "link", "name": "Security", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Settings", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "More", "expect": "focused" },
+    { "key": "Enter", "role": "link", "name": "Hosting accounts", "expect": "visible" }
+  ]
+}

@@ -97,9 +97,12 @@ export function AppShell() {
   const [auth, setAuth] = useState<{ checked: boolean; session: AuthSession | null; adminRequired: boolean; error: string }>({ checked: false, session: null, adminRequired: false, error: "" });
   // Bumped on sign-out so the kept-alive screens drop what they had loaded.
   const [authEpoch, setAuthEpoch] = useState(0);
-  // Home's "Sign in" on the server itself: the sign-in form until the
-  // person signs in or goes back.
-  const [signInAsked, setSignInAsked] = useState(false);
+  // Home's "Sign in" on the server itself: the sign-in form, at ?sign-in=1,
+  // until the person signs in or goes back (the browser's Back too).
+  const signInAsked = useRouterState({ select: (s) => String((s.location.search as Record<string, unknown>)["sign-in"] ?? "") === "1" });
+  const setSignInAsked = useCallback((on: boolean) => {
+    void navigate({ to: pathname, search: (prev: Record<string, unknown>) => ({ ...prev, "sign-in": on ? 1 : undefined }), replace: !on });
+  }, [navigate, pathname]);
   const handoffSequence = useRef(0);
   // Over the network every reading needs a session, so nothing is fetched
   // until an admin is signed in there. A customer's session never reads the
@@ -156,7 +159,7 @@ export function AppShell() {
     setSignInAsked(false);
     // Screens that were open before the session ended pick up the new one.
     refresh();
-  }, [refresh]);
+  }, [refresh, setSignInAsked]);
   const endSession = useCallback(async () => {
     const csrf = auth.session?.csrf_token;
     try { if (csrf) await signOut(csrf); } catch { /* Already ended on the server; clear it here either way. */ }

@@ -39,7 +39,10 @@ import (
 // strict end) and refuses a name that is absolute, holds "..", repeats, or
 // lies outside the archive's one top folder. A link that points outside
 // the home, a hard link, a device or a FIFO is not handed to the Sink;
-// setuid, setgid and sticky bits never reach it.
+// setuid, setgid and sticky bits never reach it. An entry below one of the
+// archive's own links stops the read (LinkError), so no link redirects a
+// later write. Every link of the home is followed among the archive's own
+// entries and listed in Archive.Links (links.go), for the caller to judge.
 
 // ErrNotCPMove means the archive is not a cPanel account backup: it has no
 // cp/USER file for the user its top folder names.
@@ -62,6 +65,9 @@ type Archive struct {
 	KeyPEM         []byte
 	// HomeBytes is what the home's files hold, for the room check.
 	HomeBytes int64
+	// Links are the home's links in name order, made or not, each with
+	// where it leads among the archive's own entries.
+	Links []Link
 }
 
 // Sink takes what Read extracts. Names are clean relative paths: "home"
@@ -118,7 +124,8 @@ func Read(ctx context.Context, r io.Reader, limits Limits, sink Sink) (*Archive,
 	expanded := &boundedReader{ctx: ctx, r: decoded, max: limits.MaxExpandedBytes}
 	guard := &tarGuard{r: expanded, limits: limits}
 	tr := tar.NewReader(guard)
-	rd := &reader{ctx: ctx, sink: sink, meta: map[string][]byte{}, present: map[string]bool{}, seen: map[string]bool{}, dumps: map[string]bool{}}
+	rd := &reader{ctx: ctx, sink: sink, meta: map[string][]byte{}, present: map[string]bool{}, seen: map[string]bool{}, dumps: map[string]bool{},
+		model: map[string]uint8{".": kindDir}, linkText: map[string]string{}}
 	entries := 0
 	for {
 		if ctx.Err() != nil {
@@ -177,6 +184,10 @@ type reader struct {
 	homeBytes int64
 	homeMade  bool
 	site      sitemodel.Site
+	// model is the home the sink gets, by home-relative name ("." is the
+	// home), and linkText each link's text (links.go).
+	model    map[string]uint8
+	linkText map[string]string
 }
 
 // topUser is the account a top folder names: cpmove-USER, USER, or
@@ -276,11 +287,17 @@ func (rd *reader) home(rel string, h *tar.Header, body io.Reader) error {
 	mode := fs.FileMode(h.Mode).Perm()
 	switch h.Typeflag {
 	case tar.TypeDir:
+		if err := rd.place(rel, kindDir); err != nil {
+			return err
+		}
 		if rd.sink.Dir(target, mode) != nil {
 			return ErrIO
 		}
 		return rd.group(target, h.Gname)
 	case tar.TypeReg, tar.TypeRegA:
+		if err := rd.place(rel, kindFile); err != nil {
+			return err
+		}
 		rd.homeBytes += h.Size
 		if rel == "public_html/.htaccess" && h.Size <= htaccess.MaxFileBytes {
 			data, err := io.ReadAll(io.LimitReader(body, h.Size))
@@ -295,8 +312,13 @@ func (rd *reader) home(rel string, h *tar.Header, body io.Reader) error {
 		}
 		return rd.group(target, h.Gname)
 	case tar.TypeSymlink:
+		if err := rd.place(rel, kindLink); err != nil {
+			return err
+		}
+		rd.linkText[rel] = h.Linkname
 		if _, inside := linkTarget(rel, h.Linkname, false); !inside {
-			rd.skip("file", "A link to a place outside the website's home was not copied.", rel)
+			// Never made; Links names it, and the caller decides.
+			rd.model[rel] |= markUnmade
 			return nil
 		}
 		if rd.sink.Symlink(target, h.Linkname) != nil {
@@ -384,7 +406,11 @@ func (rd *reader) archive() (*Archive, error) {
 	*s = sitemodel.Site{Source: sitemodel.SourceArchive, Account: rd.user, DocRoot: "public_html", Aliases: []string{}, Databases: []sitemodel.Database{}, Users: []sitemodel.User{},
 		Cron: []cpsource.CronLine{}, PHP: sitemodel.PHP{Settings: []sitemodel.Setting{}},
 		Rules: sitemodel.Rules{Redirects: []sitemodel.Redirect{}, Folders: []string{}, Rewrites: []string{}}, NotCarried: notes}
-	a := &Archive{Users: []cpsource.DatabaseUser{}, HomeBytes: rd.homeBytes}
+	links, err := rd.links()
+	if err != nil {
+		return nil, err
+	}
+	a := &Archive{Users: []cpsource.DatabaseUser{}, HomeBytes: rd.homeBytes, Links: links}
 	fields := keyValues(cp)
 	main := yamlFile(rd.meta["userdata/main"])
 	s.Domain = strings.ToLower(main.value("main_domain"))

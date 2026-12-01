@@ -383,7 +383,7 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
   const dns = m.gate === "ready" && <section className="flex flex-col gap-4 rounded-lg border border-border bg-muted p-4" aria-labelledby="move-dns-heading" data-testid="move-dns">
     <h3 id="move-dns-heading">Point <bdi translate="no">{job.domain}</bdi> at this server</h3>
     <ol className="flex list-decimal flex-col gap-4 ps-6 text-sm text-foreground">
-      <li className="flex flex-col gap-2">
+      <li><div className="flex flex-col gap-2">
         <span>Where the domain's DNS is managed, change these records:</span>
         <ul role="list" className="flex flex-col gap-2 sm:hidden" data-testid="move-dns-records">
           {m.dns.map((r) => <li key={r.name} className="flex flex-col gap-1 rounded-lg border border-border bg-card p-3">
@@ -398,7 +398,7 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
           </Table>
         </div>
         <CopyBlock id="move-dns-address" label="The address they point to" value={m.address} />
-      </li>
+      </div></li>
       <li>Leave the MX and other email records as they are: email stays on the old server.</li>
       <li>Keep the old server running for 14 days, so you can switch back.</li>
     </ol>

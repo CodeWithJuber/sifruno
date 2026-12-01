@@ -4,6 +4,7 @@ import { CircleAlert, CircleCheck, HardDrive, KeyRound, LoaderCircle, Pencil, Sh
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -11,7 +12,9 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { dateLabel } from "@/lib/api";
+import { StatusLight } from "@/components/ui/status-light";
+import { formatDateTime, formatNumber } from "@/lib/format";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { nightlyInstant } from "@/lib/people";
 import { canClosePassword, confirmBackupPasswordSaved, formFromTarget, getBackupStorage, getSiteBackups, passwordFrom, pollIntervalMs, retention, saveBackupStorage, showBackupPassword, startDrill, targetChecks } from "@/lib/site-backups-api";
 import type { BackupStorage as Storage, DrillRecord, TargetField, TargetForm } from "@/lib/site-backups-api";
@@ -125,19 +128,16 @@ function useRestoreTest(onFinished: () => void, preferred: string | undefined) {
 // The last restore test as a receipt: the result first, then when, which
 // website and how many files were compared; the server's words and ids
 // under Technical details. It is the page's one rich element.
-function RestoreReceipt({ drill }: { drill: DrillRecord | null }) {
-  if (!drill) return <div className="flex items-start gap-3" data-testid="last-drill">
-    <span className="mt-2 size-2 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
-    <div className="flex flex-col gap-1"><div className="font-medium text-foreground">No restore test yet</div><div className="text-sm text-muted-foreground">Test one website now, or wait for the weekly test.</div></div>
+function RestoreReceipt({ drill, configured }: { drill: DrillRecord | null; configured: boolean }) {
+  if (!drill) return <div className="flex flex-col gap-1" data-testid="last-drill">
+    <StatusLight tone="neutral" label="No restore test yet" className="font-medium" />
+    <div className="text-sm text-muted-foreground">{configured ? "Test one website now, or wait for the weekly test." : "Set up backup storage first."}</div>
   </div>;
   const technical = resultTechnical(drill);
   return <div className="flex flex-col gap-3" data-testid="last-drill" data-passed={String(drill.passed)}>
-    <div className="flex items-start gap-3">
-      <span className={`mt-2 size-2 shrink-0 rounded-full ${drill.passed ? "bg-success" : "bg-destructive"}`} aria-hidden="true" />
-      <div className="flex min-w-0 flex-col gap-1">
-        <div className="font-medium text-foreground">{drill.passed ? "Passed" : "Failed"}<span className="font-normal text-muted-foreground"> · <time dateTime={drill.checked_at} className="font-mono tabular-nums">{dateLabel(drill.checked_at)}</time></span></div>
-        <div className="text-sm text-muted-foreground"><bdi translate="no" className="wrap-anywhere">{drill.domain || "A website"}</bdi> · {new Intl.NumberFormat().format(drill.files)} files compared</div>
-      </div>
+    <div className="flex min-w-0 flex-col gap-1">
+      <StatusLight tone={drill.passed ? "success" : "danger"} label={drill.passed ? "Passed" : "Failed"} at={drill.checked_at} className="font-medium" />
+      <div className="text-sm text-muted-foreground"><bdi translate="no" className="wrap-anywhere">{drill.domain || "A website"}</bdi> · {formatNumber(drill.files)} files compared · <time dateTime={drill.checked_at}>{formatDateTime(drill.checked_at, "date")}</time></div>
     </div>
     {!drill.passed && <div className="text-sm text-foreground">{drill.message}</div>}
     {technical && <TechnicalDetails>{drill.passed ? `${drill.message}\n` : ""}{technical}</TechnicalDetails>}
@@ -155,7 +155,7 @@ const order: TargetField[] = ["host", "port", "user", "path", "known_hosts"];
 // the storage server before the check can sign in), then where to sign in.
 // Checks run when a field is left and on save; focus goes to the first
 // problem. The form keeps its values while the dialog is open.
-function StorageForm({ storage, onSaved, onCancel }: { storage: Storage; onSaved: (saved: { initialized: boolean; path: string; password?: string; storage: Storage }) => void; onCancel: () => void }) {
+function StorageForm({ storage, onSaved, onCancel, onDirty }: { storage: Storage; onSaved: (saved: { initialized: boolean; path: string; password?: string; storage: Storage }) => void; onCancel: () => void; onDirty: () => void }) {
   const [values, setValues] = useState<TargetForm>(() => formFromTarget(storage.target));
   const [errors, setErrors] = useState<Partial<Record<TargetField, string>>>({});
   const touched = useRef(new Set<TargetField>());
@@ -166,6 +166,7 @@ function StorageForm({ storage, onSaved, onCancel }: { storage: Storage; onSaved
   const check = (field: TargetField, value: string) => targetChecks[field](field === "known_hosts" ? value : value.trim());
   const set = (field: TargetField, value: string) => {
     touched.current.add(field);
+    onDirty();
     setValues((current) => ({ ...current, [field]: value }));
     if (errors[field]) setErrors((current) => ({ ...current, [field]: check(field, value) }));
   };
@@ -290,12 +291,12 @@ function PasswordDialog({ password, onConfirmed, onClosed }: { password: string;
         <Input id="backup-password-value" readOnly value={password} dir="ltr" translate="no" className="bg-muted font-mono" onFocus={(e) => e.currentTarget.select()} data-testid="backup-password" autoComplete="off" spellCheck={false} />
         <span><CopyButton text={password} label="Copy password" testId="copy-password" /></span>
       </div>
-      <Alert variant="warning" role={undefined}>
+      <Alert variant="warning">
         <TriangleAlert aria-hidden="true" />
         <AlertDescription>Keep it in a password manager, away from this server. With it and the folder, anyone can read the backups.</AlertDescription>
       </Alert>
       <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" className="size-4 shrink-0 translate-y-0.5 accent-primary" checked={saved} onChange={(e) => setSaved(e.target.checked)} data-testid="password-saved" />
+        <Checkbox className="translate-y-0.5" checked={saved} onCheckedChange={(checked) => setSaved(checked)} data-testid="password-saved" />
         <span>The password is saved somewhere safe</span>
       </label>
       {problem && <ProblemAlert problem={problem} testId="password-confirm-problem" />}
@@ -316,9 +317,11 @@ export function BackupStorage() {
   const { storage, problem, loading, notice, password } = model;
   const test = useRestoreTest(model.reload, storage?.last_drill?.account_id);
   const [formOpen, setFormOpen] = useState(false);
+  const [formDirty, setFormDirty] = useState(false);
   const [formRound, setFormRound] = useState(0);
+  useLeaveGuard(formOpen && formDirty, "Leave this page? The backup storage you typed is not saved.");
   const noticeRef = useRef<HTMLDivElement>(null);
-  const openForm = () => { setFormRound((value) => value + 1); setFormOpen(true); };
+  const openForm = () => { setFormDirty(false); setFormRound((value) => value + 1); setFormOpen(true); };
 
   if (!storage) return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="backup-storage">
     {problem
@@ -328,7 +331,7 @@ export function BackupStorage() {
 
   const target = storage.target;
   const nightly = nightlyInstant(storage.nightly_at, storage.timezone);
-  const nightlyText = nightly ? `Every night at ${new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(nightly)}, your time` : `Every night at ${storage.nightly_at}, ${storage.timezone || "server time"}`;
+  const nightlyText = nightly ? `Every night at ${formatDateTime(new Date(nightly), "time")}, your time` : `Every night at ${storage.nightly_at}, ${storage.timezone || "server time"}`;
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="backup-storage" data-configured={String(storage.configured)}>
     {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The settings below are from the last successful read.` }} onRetry={model.reload} testId="backup-storage-problem" />}
     {!storage.ready && <Alert variant="destructive" data-testid="restic-not-ready">
@@ -354,10 +357,10 @@ export function BackupStorage() {
         <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="backup-facts">
           <dt className="text-muted-foreground">Goes to</dt>
           <dd className="wrap-anywhere text-foreground" data-testid="backup-target">{target ? <code translate="no">{target.user}@{target.host}:{target.port}{target.path}</code> : <span className="text-muted-foreground">Not set up yet</span>}</dd>
-          <dt className="text-muted-foreground">Schedule</dt>
-          <dd className="text-foreground" data-testid="backup-schedule">{nightlyText}</dd>
-          <dt className="text-muted-foreground">Kept</dt>
-          <dd className="text-foreground">{retention}</dd>
+          {storage.configured && <><dt className="text-muted-foreground">Schedule</dt>
+            <dd className="text-foreground" data-testid="backup-schedule">{nightlyText}</dd>
+            <dt className="text-muted-foreground">Kept</dt>
+            <dd className="text-foreground">{retention}</dd></>}
           {storage.configured && <><dt className="text-muted-foreground">Password</dt>
             <dd className="text-foreground">{storage.password_saved ? <Badge variant="success"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Saved</Badge> : <Badge variant="warning">Not saved yet</Badge>}</dd></>}
         </dl>
@@ -368,12 +371,12 @@ export function BackupStorage() {
           </Button>
         </div>}
         {model.revealProblem && <ProblemAlert problem={model.revealProblem} onRetry={() => void model.reveal()} testId="show-password-problem" />}
-        <PruneSummary prune={storage.last_prune} timezone={storage.timezone} />
+        {storage.configured && <PruneSummary prune={storage.last_prune} timezone={storage.timezone} />}
       </section>
 
       <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="restore-test-heading" data-testid="restore-test">
         <h2 id="restore-test-heading">Last restore test</h2>
-        <RestoreReceipt drill={storage.last_drill} />
+        <RestoreReceipt drill={storage.last_drill} configured={storage.configured} />
         {storage.configured && <div className="flex flex-col gap-2 border-t border-border pt-4">
           <Label htmlFor="restore-test-site">Test a restore of</Label>
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -402,8 +405,8 @@ export function BackupStorage() {
 
     <Dialog open={formOpen} disablePointerDismissal onOpenChange={(next) => { if (!next) setFormOpen(false); }}>
       <DialogContent showCloseButton={false} className="sm:max-w-xl" data-testid="backup-storage-dialog">
-        <StorageForm key={formRound} storage={storage} onCancel={() => setFormOpen(false)} onSaved={(result) => {
-          setFormOpen(false);
+        <StorageForm key={formRound} storage={storage} onCancel={() => setFormOpen(false)} onDirty={() => setFormDirty(true)} onSaved={(result) => {
+          setFormOpen(false); setFormDirty(false);
           model.saved(result);
           if (!result.password) window.requestAnimationFrame(() => noticeRef.current?.focus());
         }} />

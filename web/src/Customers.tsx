@@ -6,6 +6,7 @@ import { Check, CircleCheck, Copy, Ellipsis, Eye, Globe, Link2, LoaderCircle, Pl
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
@@ -14,7 +15,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PanelTrustNote } from "@/components/panel-trust-note";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
-import { dateLabel } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { checkUsername, checkWebsites, createCustomer, CustomersApiError, listCustomers, loginState, newSetupLink, removeCustomer, setCustomerDisabled, setCustomerWebsites, setupLinkURL } from "@/lib/customers-api";
 import type { CustomerList, CustomerLogin, CustomerSetupLink } from "@/lib/customers-api";
 import { customerFieldFor, websitesLine } from "@/lib/people";
@@ -124,9 +126,7 @@ function useCustomers() {
 
 // ---- Pieces -----------------------------------------------------------------
 
-// The websites a login may reach, as checkboxes. The design system has no
-// checkbox primitive yet, so these are the browser's own, in the primary
-// colour.
+// The websites a login may reach, as checkboxes.
 function WebsitePicker({ sites, selected, onChange, error }: { sites: readonly Website[]; selected: readonly string[]; onChange: (next: string[]) => void; error?: string }) {
   const id = useId();
   if (sites.length === 0) return <div className="flex flex-col items-start gap-2 text-sm text-foreground">
@@ -137,8 +137,8 @@ function WebsitePicker({ sites, selected, onChange, error }: { sites: readonly W
     <FieldLegend variant="label">Websites</FieldLegend>
     <div className="grid max-h-64 gap-1 overflow-y-auto rounded-lg border border-border p-2 sm:grid-cols-2">
       {sites.map((site) => <label key={site.account_id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-sm text-foreground hover:bg-muted pointer-coarse:min-h-11">
-        <input type="checkbox" name="websites" value={site.account_id} className="size-4 shrink-0 accent-primary" checked={selected.includes(site.account_id)} data-testid="pick-website" data-domain={site.domain}
-          onChange={(event) => onChange(event.target.checked ? [...selected, site.account_id] : selected.filter((value) => value !== site.account_id))} />
+        <Checkbox name="websites" value={site.account_id} checked={selected.includes(site.account_id)} data-testid="pick-website" data-domain={site.domain}
+          onCheckedChange={(checked) => onChange(checked ? [...selected, site.account_id] : selected.filter((value) => value !== site.account_id))} />
         <bdi className="wrap-anywhere" translate="no">{site.domain}</bdi>
       </label>)}
     </div>
@@ -168,7 +168,7 @@ function SetupLinkView({ link, onDone }: { link: CustomerSetupLink; onDone: () =
   return <div className="grid gap-4" data-testid="setup-link-panel">
     <DialogHeader>
       <DialogTitle className="leading-snug wrap-anywhere">Send this link to <bdi translate="no">{link.username}</bdi></DialogTitle>
-      <DialogDescription className="text-start">It works once, until {link.setup_expires_at ? dateLabel(link.setup_expires_at) : "tomorrow"}. Send it privately.</DialogDescription>
+      <DialogDescription className="text-start">It works once, until {link.setup_expires_at ? formatDateTime(link.setup_expires_at) : "tomorrow"}. Send it privately.</DialogDescription>
     </DialogHeader>
     <Field>
       <FieldLabel htmlFor="setup-link-value">Setup link</FieldLabel>
@@ -201,7 +201,8 @@ function NewLoginForm({ sites, taken, create, onCreated, onCancel }: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
   const nameField = useRef<HTMLInputElement>(null);
-  const checkName = (value: string) => checkUsername(value) ?? (taken.includes(value) ? "Another login has this username. Choose another." : undefined);
+  // The rule is in the hint above the field; an error says only what is wrong.
+  const checkName = (value: string) => !value ? "Enter a username." : checkUsername(value) ? "This username does not fit the rule above." : taken.includes(value) ? "Another login has this username. Choose another." : undefined;
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
@@ -354,7 +355,7 @@ function LoginTable({ list, domainOf, busy, onViewAs, onTurnOn, onChange }: {
             <td className="px-3 py-2 @max-xl:col-start-2 @max-xl:row-start-1 @max-xl:p-0">
               <span className="flex flex-wrap items-center gap-2">
                 <Badge variant={tones[state.tone]} data-testid="login-state">{state.label}</Badge>
-                {login.setup === "pending" && login.setup_expires_at && !login.disabled && <span className="text-xs text-muted-foreground tabular-nums @max-xl:hidden">until <time dateTime={login.setup_expires_at}>{dateLabel(login.setup_expires_at)}</time></span>}
+                {login.setup === "pending" && login.setup_expires_at && !login.disabled && <span className="text-xs text-muted-foreground tabular-nums @max-xl:hidden">until <time dateTime={login.setup_expires_at}>{formatDateTime(login.setup_expires_at)}</time></span>}
               </span>
             </td>
             <td className="px-3 py-2 @max-xl:col-span-2 @max-xl:row-start-3 @max-xl:p-0 @max-xl:pt-1">
@@ -388,7 +389,9 @@ export function Customers() {
   const showLink = (link: CustomerSetupLink) => { setDialog({ view: "link", link }); setRound((value) => value + 1); };
 
   const newButton = <Button onClick={() => open({ view: "new" })} disabled={full} data-testid="new-login"><Plus aria-hidden="true" data-icon="inline-start" />New customer login</Button>;
-  return <div className="flex w-full max-w-6xl flex-col gap-4" data-testid="customers">
+  // The setup link shows once; leaving while it is on screen loses it.
+  useLeaveGuard(dialogOpen && dialog?.view === "link", "Leave this page? The setup link is shown only once.");
+  return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="customers">
     <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="logins-heading">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-baseline gap-3">
@@ -397,7 +400,7 @@ export function Customers() {
         </div>
         {newButton}
       </div>
-      {full && <Alert variant="info" role={undefined}><Users aria-hidden="true" /><AlertTitle>This panel keeps at most {list?.capacity} logins. Remove an unused one to add another.</AlertTitle></Alert>}
+      {full && <Alert variant="info"><Users aria-hidden="true" /><AlertTitle>This panel keeps at most {list?.capacity} logins. Remove an unused one to add another.</AlertTitle></Alert>}
       {notice && <Alert variant="success" role="status" data-testid="customers-notice"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
       {sitesProblem && <ProblemAlert problem={sitesProblem} onRetry={model.reload} testId="customer-sites-problem" />}
       {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={model.reload} testId="customers-problem" />}

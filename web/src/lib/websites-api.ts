@@ -481,7 +481,7 @@ export async function changePhpVersion(site: Website, version: string, options: 
 
 // Installs one PHP version on the server, from the list it can install,
 // through the account service (admins only). It takes minutes; the server
-// answers within 11.
+// answers within 11 minutes.
 export async function installPhpVersion(version: string, options: { signal?: AbortSignal } = {}): Promise<PhpInstalled> {
   const url = "/api/v1/websites/php-versions";
   if (!/^\d\.\d$/.test(version)) throw new WebsitesApiError(422, whatFailed.install, "Choose a PHP version from the list.", "Reload the page, then choose a version again.", "version is not X.Y; nothing was sent");

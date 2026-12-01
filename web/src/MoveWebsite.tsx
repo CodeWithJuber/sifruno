@@ -177,6 +177,10 @@ function MoveFromCPanel({ onBack }: { onBack: () => void }) {
   // choice before its move starts.
   const [review, setReview] = useState<SourceAccount>();
   const [php, setPhp] = useState<PhpChoice>("install");
+  // The summary replaces the table and its Move button, so focus moves to
+  // the summary's heading.
+  const reviewRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (review) reviewRef.current?.focus(); }, [review]);
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState<Problem>();
   // retry runs the step that failed again: every failure's next step ends
@@ -452,7 +456,7 @@ function MoveFromCPanel({ onBack }: { onBack: () => void }) {
         </TableRow>)}</TableBody>
       </Table>}
       {review?.php_plan && <div className="flex flex-col gap-4 border-t border-border pt-4" data-testid="move-account-summary">
-        <h3 className="text-base font-medium break-all">{review.domain}</h3>
+        <h3 ref={reviewRef} tabIndex={-1} className="text-base font-medium break-all outline-none">{review.domain}</h3>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
           <dt className="text-muted-foreground">Account name here</dt><dd><code>{review.user}</code></dd>
           <dt className="text-muted-foreground">Disk</dt><dd>{review.disk_used_mib} MiB</dd>

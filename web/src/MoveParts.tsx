@@ -59,9 +59,9 @@ export function PhpChoiceField({ id, plan, choice, onChoice, disabled }: { id: s
   const nearest = plan.php_nearest;
   const chosen = choice === "nearest" && nearest ? "nearest" : "install";
   return <FieldSet className="gap-3 rounded-md border border-border p-4" data-testid="move-php-choice" data-php={plan.php}>
-    <FieldLegend variant="label" className="mb-0">PHP {plan.php} is not installed on this server</FieldLegend>
+    <FieldLegend id={`${id}-legend`} variant="label" className="mb-0">PHP {plan.php} is not installed on this server</FieldLegend>
     <FieldDescription className="text-start">Choose how the copy runs before the move starts. Nothing is installed or made until you press Move.</FieldDescription>
-    <RadioGroup value={chosen} onValueChange={(value) => onChoice(value === "nearest" ? "nearest" : "install")} disabled={disabled}>
+    <RadioGroup value={chosen} onValueChange={(value) => onChoice(value === "nearest" ? "nearest" : "install")} disabled={disabled} aria-labelledby={`${id}-legend`}>
       <FieldLabel htmlFor={`${id}-install`}>
         <Field orientation="horizontal">
           <RadioGroupItem value="install" id={`${id}-install`} data-testid="move-php-install" />

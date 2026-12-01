@@ -46,6 +46,25 @@ install -d -o sifpanel -g sifpanel -m 0700 /var/lib/sifpanel/keys
 install -o sifpanel -g sifpanel -m 0600 "$WORK"/key_one.pub "$WORK"/key_two.pub /var/lib/sifpanel/keys/
 
 echo
+echo "## sshd's per-source penalties"
+# OpenSSH 9.8 and later drop a source address's new connections for a while
+# after failed sign-ins (PerSourcePenalties). Every sign-in here comes from
+# 127.0.0.1, so a dropped connection would fail the next sign-in that must
+# work and pass a refusal for the wrong reason. For this proof only,
+# loopback is exempt; the file goes again when the proof ends.
+PENALTY_DROPIN=/etc/ssh/sshd_config.d/01-sifruno-proof-penalties.conf
+if sshd -T -C user=root,host=localhost,addr=127.0.0.1 2>/dev/null | grep '^persourcepenalties ' >/dev/null; then
+  trap 'rm -f -- "$PENALTY_DROPIN"; systemctl reload sshd' EXIT
+  printf 'PerSourcePenaltyExemptList 127.0.0.1/32,::1/128\n' >"$PENALTY_DROPIN"
+  chmod 0600 "$PENALTY_DROPIN"
+  restorecon "$PENALTY_DROPIN"
+  check "sshd accepts loopback's exemption and reloads" bash -c 'sshd -t && systemctl reload sshd'
+  check "sshd exempts loopback from per-source penalties" bash -c "sshd -T -C user=root,host=localhost,addr=127.0.0.1 | grep -qx 'persourcepenaltyexemptlist 127.0.0.1/32,::1/128'"
+else
+  echo "this sshd has no per-source penalties"
+fi
+
+echo
 echo "## Host policy and broker start"
 check "broker host policy report says supported" "$BIN/hostbroker" --check-host
 controller_uid="$(id -u sifpanel)"

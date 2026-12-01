@@ -6,7 +6,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { exportDownloadURL, exportExpiryLine, exportHolds, exportLeaves, exportPollIntervalMs, exportProgressLine, formatBytes, getSiteExport, startExport } from "@/lib/site-backups-api";
 import type { SiteExport as Export } from "@/lib/site-backups-api";
-import { control, panel, ProblemAlert, problemFrom, TechnicalDetails } from "@/BackupParts";
+import { panel, problemFrom, TechnicalDetails } from "@/BackupParts";
+import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/BackupParts";
 
 // "Download as a cPanel backup": the website as cpmove-USER.tar.gz, the file
@@ -61,7 +62,7 @@ export function SiteExport({ accountId, timezone }: { accountId: string; timezon
     if (arrived) setSpoken(`${downloaded} has been downloaded, and the server removed its copy.`);
   }, [arrived, downloaded]);
 
-  if (!data) return <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="export-heading" data-testid="site-export">
+  if (!data) return <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="export-heading" data-testid="site-export">
     <h3 id="export-heading">Download as a cPanel backup</h3>
     {problem ? <ProblemAlert problem={problem} onRetry={reload} testId="export-problem" /> : <div aria-busy="true"><span className="sr-only">Loading</span><Skeleton className="h-16 w-full" /></div>}
   </section>;
@@ -84,61 +85,61 @@ export function SiteExport({ accountId, timezone }: { accountId: string; timezon
   };
   const holds = exportHolds(data, data.state === "ready" ? data.certificate : includeKey);
 
-  return <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="export-heading" aria-busy={running || undefined} data-testid="site-export" data-state={data.state}>
+  return <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="export-heading" aria-busy={running || undefined} data-testid="site-export" data-state={data.state}>
     <div className="flex flex-col gap-1">
       <h3 id="export-heading">Download as a cPanel backup</h3>
       <p className="text-sm">One file with the whole website, in the form cPanel restores and Sifruno's "Move a website here" takes. Use it to move the website to another host.</p>
     </div>
     <div className="grid gap-4 md:grid-cols-2">
-      <div className="flex flex-col gap-1.5">
-        <h4 className="text-sm font-medium">The file holds</h4>
+      <div className="flex flex-col gap-2">
+        <h4 className="text-sm font-semibold text-foreground">The file holds</h4>
         <ul className="list-disc ps-5 text-sm" data-testid="export-holds">{holds.map((line) => <li key={line}>{line}</li>)}</ul>
       </div>
-      <div className="flex flex-col gap-1.5">
-        <h4 className="text-sm font-medium">It does not hold</h4>
+      <div className="flex flex-col gap-2">
+        <h4 className="text-sm font-semibold text-foreground">It does not hold</h4>
         <ul className="list-disc ps-5 text-sm text-muted-foreground" data-testid="export-leaves">{exportLeaves.map((line) => <li key={line}>{line}</li>)}</ul>
       </div>
     </div>
     {data.state !== "ready" && !running && <div className="flex flex-col gap-3">
       {data.has_certificate && <label className="flex min-h-9 items-start gap-2 text-sm pointer-coarse:min-h-11">
-        <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={includeKey} disabled={starting} onChange={(event) => setIncludeKey(event.target.checked)} data-testid="export-include-key" />
+        <input type="checkbox" className="size-4 shrink-0 translate-y-0.5 accent-primary" checked={includeKey} disabled={starting} onChange={(event) => setIncludeKey(event.target.checked)} data-testid="export-include-key" />
         <span>Include the HTTPS certificate and its private key, so the new host can serve HTTPS at once. Anyone with the file can then use the key: keep the file private.</span>
       </label>}
       <div>
-        <Button className={`${control} aria-disabled:opacity-60`} disabled={starting} focusableWhenDisabled onClick={() => void start()} data-testid="export-start">
+        <Button variant="secondary" disabled={starting} focusableWhenDisabled onClick={() => void start()} data-testid="export-start">
           {starting ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <FileArchive aria-hidden="true" />}Download as a cPanel backup
         </Button>
       </div>
     </div>}
     {actionProblem && <ProblemAlert problem={actionProblem} testId="export-action-problem" />}
     <div ref={statusRef} tabIndex={-1} className="outline-none" data-testid="export-status">
-      {arrived && <Alert role={undefined} className="text-start" data-testid="export-downloaded">
+      {arrived && <Alert variant="success" role={undefined} data-testid="export-downloaded">
         <CircleCheck aria-hidden="true" />
         <AlertTitle>{downloaded} has been downloaded</AlertTitle>
-        <AlertDescription className="text-start text-muted-foreground">All of it reached your browser, and the server removed its copy. Keep the file private: it holds the website's database users and their password hashes. To download it again, make it again.</AlertDescription>
+        <AlertDescription>All of it reached your browser, and the server removed its copy. Keep the file private: it holds the website's database users and their password hashes. To download it again, make it again.</AlertDescription>
       </Alert>}
-      {running &&<Alert role={undefined} className="text-start" data-testid="export-running" data-step={data.step}>
+      {running && <Alert variant="info" role={undefined} data-testid="export-running" data-step={data.step}>
         <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
         <AlertTitle>Making the file</AlertTitle>
-        <AlertDescription className="text-start text-muted-foreground">
+        <AlertDescription>
           <span data-testid="export-progress">{exportProgressLine(data)}</span> This page checks again every 3 seconds. You can leave it; the file is made on the server.
         </AlertDescription>
       </Alert>}
-      {data.state === "ready" && <Alert role={undefined} className="text-start" data-testid="export-ready">
+      {data.state === "ready" && <Alert variant="success" role={undefined} data-testid="export-ready">
         <FileArchive aria-hidden="true" />
         <AlertTitle>The file is ready</AlertTitle>
-        <AlertDescription className="flex flex-col gap-3 text-start text-foreground">
+        <AlertDescription className="flex flex-col gap-3">
           <span>{data.name}, {formatBytes(data.bytes)}{data.databases.length > 0 ? `, with ${data.databases.length === 1 ? "the database" : "the databases"} ${data.databases.join(", ")}` : ", with no database"}{data.certificate ? ", the certificate and its key" : ""}. {exportExpiryLine(data.expires_at, timezone)}</span>
-          <a href={exportDownloadURL(accountId)} download={data.name} onClick={() => { setDownloaded(data.name); setSpoken("The download has started."); }} className={cn(buttonVariants({ variant: "default" }), `${control} w-fit text-primary-foreground!`)} data-testid="export-download">
+          <a href={exportDownloadURL(accountId)} download={data.name} onClick={() => { setDownloaded(data.name); setSpoken("The download has started."); }} className={cn(buttonVariants({ variant: "outline" }), "w-fit")} data-testid="export-download">
             <Download aria-hidden="true" />Download {data.name}
           </a>
           {downloaded && <span className="text-sm text-muted-foreground" data-testid="export-downloading">The download has started. Once all of it has arrived, the file is removed from the server; to download it again, make it again.</span>}
         </AlertDescription>
       </Alert>}
-      {data.state === "failed" && data.problem && <Alert variant="destructive" className="text-start" data-testid="export-failed">
+      {data.state === "failed" && data.problem && <Alert variant="destructive" data-testid="export-failed">
         <CircleAlert aria-hidden="true" />
         <AlertTitle>The file could not be made</AlertTitle>
-        <AlertDescription className="flex flex-col gap-3 text-start text-foreground">
+        <AlertDescription className="flex flex-col gap-3">
           <span>{data.problem.message}</span>
           {(data.problem.step || data.problem.detail) && <TechnicalDetails>{[data.problem.step ? `step: ${data.problem.step}` : "", data.problem.detail ?? ""].filter(Boolean).join("\n")}</TechnicalDetails>}
         </AlertDescription>

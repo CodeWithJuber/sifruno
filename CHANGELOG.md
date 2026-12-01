@@ -25,6 +25,14 @@
   goes; after a remove, and when Files opens from the tab bar, focus goes
   to the right heading. A finished PHP site points to Upload files instead
   of asking for an SFTP key the panel cannot add yet.
+- The panel shell, sign-in and first-run setup, Home with Get started,
+  the Server pages, Security, API tokens, Account, Activity, Settings,
+  the customer's view and the public tour use that design system. Errors
+  there say what happened, why and what to do next, with technical
+  details folded away; destructive buttons and their confirmations name
+  what goes and focus the safe choice; and when a link inside a page
+  opens another page, keyboard focus moves to the new page instead of
+  being lost.
 - When firewalld runs, the installer opens `http` and `https` (TCP 80 and
   443) in its default zone, and with `--panel-host` the panel's port 8443,
   so websites, the panel and its Let's Encrypt certificate work from

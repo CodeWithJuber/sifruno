@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { exportPollIntervalMs, getSiteBackups, getSiteExport, pollIntervalMs, shouldPoll, startBackup, startDrill, startExport, startRestore } from "@/lib/site-backups-api";
 import type { RestoreWhat, SiteBackups, SiteExport, Snapshot } from "@/lib/site-backups-api";
-import { useShell } from "@/shell/context";
 import { useAnnouncer, useChange, useRead } from "./state";
 
 // A website's Backups: back up now, test a restore, restore from one backup
@@ -11,7 +10,6 @@ import { useAnnouncer, useChange, useRead } from "./state";
 export type BackupChange = "backup" | "drill" | "restore";
 
 export function useSiteBackups(accountId: string) {
-  const { viewer } = useShell();
   const read = useRead<SiteBackups>("site-backups", (signal) => getSiteBackups(accountId, { signal }), "The backups could not be loaded.");
   const { text: announcement, announcer } = useAnnouncer();
   const change = useChange<BackupChange>(announcer);
@@ -34,14 +32,6 @@ export function useSiteBackups(accountId: string) {
 
   return {
     data, problem: read.problem, loading: read.loading, reload: read.retry, announcement, announcer, ...change,
-    // A customer's login sees its backups but takes, restores and tests none.
-    can: {
-      backUp: viewer.can("POST /api/v1/websites/sites/{account_id}/backups"),
-      drill: viewer.can("POST /api/v1/websites/sites/{account_id}/backups/drill"),
-      restore: viewer.can("POST /api/v1/websites/sites/{account_id}/backups/restore"),
-      setUpStorage: viewer.can("POST /api/v1/websites/backup-storage"),
-      export: viewer.can("POST /api/v1/websites/sites/{account_id}/backups/export"),
-    },
     running: Boolean(data?.running) || Boolean(change.busy),
     backUpNow: () => begin("backup"),
     testRestore: () => begin("drill"),

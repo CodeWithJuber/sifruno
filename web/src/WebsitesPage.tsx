@@ -278,6 +278,16 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
   site: WebsiteDetail; onChanged: (site: WebsiteDetail) => void; onDeleted: (done: WebsiteDeleted) => void; onReload: () => void; announcer: Announcer;
 }) {
   const s = useSiteActions({ site, onChanged, onDeleted, onReload, announcer });
+  const { viewer } = useShell();
+  // Each part shows only when the viewer may use its route.
+  const can = {
+    folder: viewer.can("POST /api/v1/websites/sites/{account_id}/folder"),
+    php: viewer.can("POST /api/v1/websites/sites/{account_id}/php"),
+    // Installing a PHP version changes the server: admins only.
+    install: viewer.can("POST /api/v1/websites/php-versions"),
+    state: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
+    delete: viewer.can("POST /api/v1/websites/sites/{account_id}/delete"),
+  };
   const ids = useId();
   const confirmRef = useRef<HTMLInputElement>(null);
   const [suspending, setSuspending] = useState(false);
@@ -294,7 +304,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
   const canChangeState = site.state === "active" || s.suspended;
 
   return <>
-    {s.can.folder && (s.folder || s.last === "folder") && <section className={`${sectionClass} gap-3`} data-busy={s.busy ?? ""}>
+    {can.folder && (s.folder || s.last === "folder") && <section className={`${sectionClass} gap-3`} data-busy={s.busy ?? ""}>
       <div ref={folderRef} tabIndex={-1} className="flex flex-col gap-3 outline-none" data-testid="site-action-folder" data-kind={s.folder?.kind ?? "done"}>
         {s.folder && <Alert variant="warning" role="region" aria-labelledby={`${ids}-folder-title`} data-testid="site-folder-notice">
           <TriangleAlert aria-hidden="true" />
@@ -309,7 +319,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
       </div>
     </section>}
 
-    {s.can.php && <section className={sectionClass} aria-labelledby={`${ids}-php-heading`} data-testid="site-actions" data-busy={s.busy ?? ""}>
+    {can.php && <section className={sectionClass} aria-labelledby={`${ids}-php-heading`} data-testid="site-actions" data-busy={s.busy ?? ""}>
       <h2 id={`${ids}-php-heading`} tabIndex={-1} className="sr-only outline-none">PHP version</h2>
       <SettingRow title="PHP version" testId="site-action-php" state={<span data-testid="php-installed">
         {site.php_version ? `PHP ${site.php_version}` : "Not reported"}{s.php.kind === "ready" ? "" : `. ${s.php.why}`}
@@ -326,7 +336,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
       </SettingRow>
       {outcome("php")}
       {failed("php")}
-      {s.can.install && s.install.kind === "ready" && <details className="mt-3 text-sm" data-testid="site-action-install-php">
+      {can.install && s.install.kind === "ready" && <details className="mt-3 text-sm" data-testid="site-action-install-php">
         <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Install another PHP version on this server</summary>
         <div className="mt-3 flex flex-col gap-3">
           <div className="text-muted-foreground">Takes a few minutes. This website keeps its version until you change it.</div>
@@ -345,8 +355,8 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
       </details>}
     </section>}
 
-    {(s.can.state || s.can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={s.can.state && s.can.delete ? "Suspend or delete" : s.can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
-      {s.can.state && <div data-testid="site-action-state">
+    {(can.state || can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
+      {can.state && <div data-testid="site-action-state">
         <SettingRow title={s.suspended ? "Resume website" : "Suspend website"} state={s.suspended ? "Suspended: visitors see an error page."
           : canChangeState ? "Visitors see an error page. Nothing is deleted."
           : s.partly ? "The hosting account is already deleted."
@@ -358,7 +368,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
         </SettingRow>
         <div className="flex flex-col gap-3 empty:hidden">{outcome("state")}{failed("state")}{outcome("resuspend")}{failed("resuspend")}</div>
       </div>}
-      {s.can.delete && <div data-testid="site-action-delete">
+      {can.delete && <div data-testid="site-action-delete">
         <SettingRow title="Delete website" state={<span data-testid="delete-website-hint">{s.partly ? "Its database is still on this server. Delete again to remove it." : "Removes its files, databases and hosting account. Cannot be undone."}</span>}>
           <Button variant="destructive" disabled={busy} onClick={() => s.setDialog(true)} data-testid="delete-website">Delete website…</Button>
         </SettingRow>

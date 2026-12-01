@@ -16,6 +16,7 @@ import { checkConfirmDomain, formatBytes, formatWhen, restoreEffect, runningLine
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
 import { TechnicalDetails } from "@/BackupParts";
 import type { Problem } from "@/websites/state";
+import { useShell } from "@/shell/context";
 import { useSiteBackups, useSiteExport } from "@/websites/use-site-backups";
 import { ExportDialog, ExportStatus } from "@/SiteExport";
 import { BusyButton, linkButton, Outcome, ProblemAlert, StatusLight } from "./WebsitesPage";
@@ -101,6 +102,15 @@ function JobLight({ label, result, timezone, testId }: { label: string; result: 
 
 export function SiteBackups({ accountId }: { accountId: string }) {
   const b = useSiteBackups(accountId);
+  const { viewer } = useShell();
+  // A customer's login sees its backups but takes, restores and tests none.
+  const can = {
+    backUp: viewer.can("POST /api/v1/websites/sites/{account_id}/backups"),
+    drill: viewer.can("POST /api/v1/websites/sites/{account_id}/backups/drill"),
+    restore: viewer.can("POST /api/v1/websites/sites/{account_id}/backups/restore"),
+    setUpStorage: viewer.can("POST /api/v1/websites/backup-storage"),
+    export: viewer.can("POST /api/v1/websites/sites/{account_id}/backups/export"),
+  };
   const exp = useSiteExport(accountId);
   const [restoreFrom, setRestoreFrom] = useState<Snapshot>();
   const [exporting, setExporting] = useState(false);
@@ -132,26 +142,26 @@ export function SiteBackups({ accountId }: { accountId: string }) {
         <EmptyHeader>
           <EmptyMedia variant="icon"><HardDrive aria-hidden="true" /></EmptyMedia>
           <EmptyTitle>Backup storage is not set up</EmptyTitle>
-          <EmptyDescription>{b.can.setUpStorage ? "Choose where backups are kept; then every website is backed up each night." : "Ask whoever runs this server to set it up."}</EmptyDescription>
+          <EmptyDescription>{can.setUpStorage ? "Choose where backups are kept; then every website is backed up each night." : "Ask whoever runs this server to set it up."}</EmptyDescription>
         </EmptyHeader>
-        {b.can.setUpStorage && <Link to="/server/backups" className={linkButton("default")} data-testid="go-backup-storage">Set up backup storage</Link>}
+        {can.setUpStorage && <Link to="/server/backups" className={linkButton("default")} data-testid="go-backup-storage">Set up backup storage</Link>}
       </Empty>
       : <>
-        {(b.can.backUp || b.can.drill || b.can.export) && <div className="flex flex-wrap gap-2">
-          {b.can.backUp && <Button disabled={b.running} focusableWhenDisabled onClick={() => void b.backUpNow().then(focusStatus)} data-testid="back-up-now">
+        {(can.backUp || can.drill || can.export) && <div className="flex flex-wrap gap-2">
+          {can.backUp && <Button disabled={b.running} focusableWhenDisabled onClick={() => void b.backUpNow().then(focusStatus)} data-testid="back-up-now">
             {b.busy === "backup" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <DatabaseBackup aria-hidden="true" />}Back up now
           </Button>}
-          {b.can.drill && <Button variant="outline" disabled={b.running || data.snapshots.length === 0} focusableWhenDisabled title={data.snapshots.length === 0 ? "Make a backup first" : undefined} onClick={() => void b.testRestore().then(focusStatus)} data-testid="drill-now">
+          {can.drill && <Button variant="outline" disabled={b.running || data.snapshots.length === 0} focusableWhenDisabled title={data.snapshots.length === 0 ? "Make a backup first" : undefined} onClick={() => void b.testRestore().then(focusStatus)} data-testid="drill-now">
             {b.busy === "drill" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}Test a restore
           </Button>}
-          {b.can.export && exp.data && exp.data.state !== "running" && <Button variant="outline" onClick={() => { exp.reset(); setExporting(true); }} data-testid="export-open">
+          {can.export && exp.data && exp.data.state !== "running" && <Button variant="outline" onClick={() => { exp.reset(); setExporting(true); }} data-testid="export-open">
             <FileArchive aria-hidden="true" />Download as a cPanel backup
           </Button>}
         </div>}
         {!data.ready && <Alert variant="destructive" role={undefined}>
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>Backups cannot run on this server</AlertTitle>
-          <AlertDescription>restic is missing or not the expected version. {b.can.backUp ? "Run the installer again, then reload." : "Ask whoever runs this server to fix it."}</AlertDescription>
+          <AlertDescription>restic is missing or not the expected version. {can.backUp ? "Run the installer again, then reload." : "Ask whoever runs this server to fix it."}</AlertDescription>
         </Alert>}
         {b.failure && <ProblemAlert problem={b.failure.problem} testId="backup-action-problem" />}
         <section ref={statusRef} tabIndex={-1} className={`${panel} flex flex-col gap-3 p-4 outline-none md:p-5`} aria-label="Backup status" data-testid="backup-status">
@@ -165,7 +175,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           {drill
             ? <div data-testid="last-drill"><StatusLight fact={{ tone: drill.passed ? "ok" : "problem", text: drill.passed ? "Restore test passed" : "Restore test failed", when: formatWhen(drill.checked_at, data.timezone) }} /></div>
             : <div className="text-sm text-muted-foreground" data-testid="last-drill">No restore test of this website yet</div>}
-          {b.can.export && <ExportStatus exp={exp} accountId={accountId} timezone={data.timezone} />}
+          {can.export && <ExportStatus exp={exp} accountId={accountId} timezone={data.timezone} />}
         </section>
 
         <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="backups-list-heading">
@@ -176,14 +186,14 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           {data.snapshots_error
             ? <ProblemAlert problem={{ what: "The backups could not be listed", why: data.snapshots_error, next: "Check that the backup storage answers, then try again.", technical: "", status: 0 }} onRetry={b.reload} testId="snapshots-error" />
             : data.snapshots.length === 0
-              ? <div className="text-sm text-muted-foreground" data-testid="snapshots-empty">No backups yet. The first runs tonight{b.can.backUp ? ", or choose Back up now" : ""}.</div>
+              ? <div className="text-sm text-muted-foreground" data-testid="snapshots-empty">No backups yet. The first runs tonight{can.backUp ? ", or choose Back up now" : ""}.</div>
               : <Table aria-labelledby="backups-list-heading" data-testid="snapshots-table">
                 <TableHeader>
                   <TableRow>
                     <TableHead scope="col">When</TableHead>
                     <TableHead scope="col" className="hidden text-end sm:table-cell">Size</TableHead>
                     <TableHead scope="col" className="hidden md:table-cell">Databases</TableHead>
-                    {b.can.restore && <TableHead scope="col"><span className="sr-only">Restore</span></TableHead>}
+                    {can.restore && <TableHead scope="col"><span className="sr-only">Restore</span></TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -197,7 +207,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
                       </TableCell>
                       <TableCell className="hidden text-end tabular-nums sm:table-cell">{formatBytes(snapshot.bytes)}</TableCell>
                       <TableCell className="hidden whitespace-normal md:table-cell">{databases}</TableCell>
-                      {b.can.restore && <TableCell className="text-end">
+                      {can.restore && <TableCell className="text-end">
                         <Button variant="outline" size="sm" disabled={b.running} focusableWhenDisabled onClick={() => { b.reset(); setRestoreFrom(snapshot); }} data-testid="restore-snapshot">
                           <ArchiveRestore aria-hidden="true" />Restore<span className="sr-only"> from the backup of {when}</span>
                         </Button>
@@ -211,7 +221,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
 
     <RestoreDialog data={data} snapshot={restoreFrom} onClose={() => setRestoreFrom(undefined)} busy={b.busy === "restore"} problem={b.failed("restore")}
       onRestore={(snapshot, what, typed) => void b.restore(snapshot, what, typed).then((ok) => { if (ok) { setRestoreFrom(undefined); focusStatus(true); } })} />
-    {b.can.export && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
+    {can.export && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
     <div aria-live="polite" className="sr-only" data-testid="backups-announcer">{b.announcement}</div>
     <div aria-live="polite" className="sr-only" data-testid="export-announcer">{exp.announcement}</div>
   </div>;

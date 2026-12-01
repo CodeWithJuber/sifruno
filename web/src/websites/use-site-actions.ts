@@ -2,7 +2,6 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { adoptCurrentFolder, changePhpVersion, deleteWebsite, folderNotice, installPhpVersion, phpChange, phpInstall, setWebsiteState } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail } from "@/lib/websites-api";
-import { useShell } from "@/shell/context";
 import { useChange } from "./state";
 import type { Announcer } from "./state";
 
@@ -15,16 +14,6 @@ export type SiteAction = "folder" | "php" | "install" | "state" | "resuspend" | 
 export function useSiteActions({ site, onChanged, onDeleted, onReload, announcer }: {
   site: WebsiteDetail; onChanged: (site: WebsiteDetail) => void; onDeleted: (done: WebsiteDeleted) => void; onReload: () => void; announcer: Announcer;
 }) {
-  const { viewer } = useShell();
-  // Each part shows only when the viewer may use its route.
-  const can = {
-    folder: viewer.can("POST /api/v1/websites/sites/{account_id}/folder"),
-    php: viewer.can("POST /api/v1/websites/sites/{account_id}/php"),
-    // Installing a PHP version changes the server: admins only.
-    install: viewer.can("POST /api/v1/websites/php-versions"),
-    state: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
-    delete: viewer.can("POST /api/v1/websites/sites/{account_id}/delete"),
-  };
   const change = useChange<SiteAction>(announcer);
   const [version, setVersion] = useState("");
   const [installVersion, setInstallVersion] = useState("");
@@ -68,7 +57,7 @@ export function useSiteActions({ site, onChanged, onDeleted, onReload, announcer
   };
 
   return {
-    can, ...change, php, install, folder, chosen, setVersion, toInstall, setInstallVersion, suspended, partly,
+    ...change, php, install, folder, chosen, setVersion, toInstall, setInstallVersion, suspended, partly,
     changePhp, installPhp, toggleState, reapplySuspension, adoptFolder,
     confirming, setDialog, typed, setTyped, matches, removeSite,
   };

@@ -236,7 +236,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       <AlertDescription>{site.state === "suspended" ? "Resume the website in Settings to change them." : "The hosting account needs a check by whoever runs this server."}</AlertDescription>
     </Alert>}
 
-    {canHttps && <HttpsSection site={site} admin={!viewer.restricted} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}
+    {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}
       status={d.busy === undefined ? d.said("always-https") : ""} failure={d.failed("always-https")} onChange={(on) => void d.setHttps(on)} />}
 
     <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="domains-list-heading" data-testid="domains-section">
@@ -342,7 +342,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
 // The Main domain's certificate as a light, then the switch. The switch
 // changes only while the website is live with a valid certificate;
 // otherwise it cannot be pressed, and one line says why and what next.
-function HttpsSection({ site, admin, locked, saving, status, failure, onChange }: { site: Domains; admin: boolean; locked: boolean; saving?: boolean; status: string; failure?: Problem; onChange: (on: boolean) => void }) {
+function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onChange }: { site: Domains; admin: boolean; locked: boolean; saving?: boolean; status: string; failure?: Problem; onChange: (on: boolean) => void }) {
   const state = alwaysHttps(site, new Date(), admin);
   const blocked = state.kind !== "ready";
   const checked = saving ?? site.always_https;

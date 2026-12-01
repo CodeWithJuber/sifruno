@@ -15,7 +15,7 @@ import { needsAttention } from "@/lib/website-view";
 import type { Fact } from "@/lib/website-view";
 import { useShell } from "@/shell/context";
 import { LoadingState } from "@/shell/views";
-import { siteActionsFor, tabPages, useWebsite } from "@/websites/use-website";
+import { tabPages, useWebsite } from "@/websites/use-website";
 import type { Announcer } from "@/websites/state";
 import { DiskMeter, SiteCronSection, SiteLogsSection, trafficText } from "./SiteTools";
 import { linkButton, panel, ProblemAlert, SiteActions, SiteLink, StatusLight } from "./WebsitesPage";
@@ -52,10 +52,16 @@ function useWebsiteContext(): Website {
   return website;
 }
 
+// Whether the viewer may change the website's PHP, folder or state, or
+// delete it: the Settings tab's own actions. A customer's login may not.
+const siteActionsFor = (can: (route: string) => boolean) => can("POST /api/v1/websites/sites/{account_id}/php") || can("POST /api/v1/websites/sites/{account_id}/folder")
+  || can("POST /api/v1/websites/sites/{account_id}/state") || can("POST /api/v1/websites/sites/{account_id}/delete");
+
 export function WebsiteLayout({ accountId }: { accountId: string }) {
+  const { viewer } = useShell();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const tab = tabFromPath(pathname) ?? "overview";
-  const w = useWebsite(accountId, tab);
+  const w = useWebsite(accountId, tab, siteActionsFor(viewer.can));
   const headingRef = useRef<HTMLHeadingElement>(null);
   const deletedRef = useRef<HTMLHeadingElement>(null);
   const domain = w.site?.domain;

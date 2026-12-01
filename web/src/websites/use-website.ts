@@ -6,7 +6,6 @@ import { getUsage } from "@/lib/site-tools-api";
 import { deletedSummary, getWebsite } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
 import { headerFacts, websiteSections } from "@/lib/website-view";
-import { useShell } from "@/shell/context";
 import type { PageId } from "@/shell/pages";
 import { useAnnouncer, useRead } from "./state";
 
@@ -20,13 +19,8 @@ export const tabPages: Record<SiteTabId, PageId> = { overview: "website", domain
 
 const ownTabs: readonly SiteTabId[] = ["overview", "settings", "cron", "logs"];
 
-// Whether the viewer may change the website's PHP, folder or state, or
-// delete it: the Settings tab's own actions. A customer's login may not.
-export const siteActionsFor = (can: (route: string) => boolean) => can("POST /api/v1/websites/sites/{account_id}/php") || can("POST /api/v1/websites/sites/{account_id}/folder")
-  || can("POST /api/v1/websites/sites/{account_id}/state") || can("POST /api/v1/websites/sites/{account_id}/delete");
-
-export function useWebsite(accountId: string, tab: SiteTabId) {
-  const { viewer } = useShell();
+// siteActions: whether the viewer may use the Settings tab's own actions.
+export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boolean) {
   const site = useRead<WebsiteDetail>(ownTabs.includes(tab) ? tabPages[tab] : undefined, (signal) => getWebsite(accountId, { signal }), "This website could not be loaded.");
   const live = Boolean(site.data) && site.data?.state !== "partly_deleted";
   const usage = useRead<WebsiteUsage>(undefined, (signal) => getUsage(accountId, { signal }), "The usage could not be loaded.", live);
@@ -50,8 +44,7 @@ export function useWebsite(accountId: string, tab: SiteTabId) {
     usage: usage.data, usageFailed: Boolean(usage.problem) && !usage.data, retryUsage: usage.retry,
     backups: backups.data, backupsFailed: Boolean(backups.problem) && !backups.data, backupsReading: backups.loading && !backups.data,
     facts: data ? headerFacts(data, backups.data, Boolean(backups.problem) && !backups.data) : [],
-    sections: data ? websiteSections(data.state, siteActionsFor(viewer.can), tab) : [],
-    siteActions: siteActionsFor(viewer.can),
+    sections: data ? websiteSections(data.state, siteActions, tab) : [],
     deleted, onDeleted, navigated, announcement, announcer,
   };
 }

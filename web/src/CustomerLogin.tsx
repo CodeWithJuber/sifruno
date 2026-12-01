@@ -177,9 +177,8 @@ export function CustomerSetup() {
   };
 
   return <section className={card} aria-labelledby="customer-setup-heading" data-testid="customer-setup">
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col">
       <h2 id="customer-setup-heading" ref={heading} tabIndex={-1} className="outline-none">{secret ? <>Set up <bdi translate="no">{secret.username}</bdi></> : "Opening your setup link…"}</h2>
-      <div className="text-sm text-muted-foreground">You sign in with a password and your phone's 6-digit code.</div>
     </div>
     {shell.viewer.session && <Alert variant="warning" data-testid="setup-replaces-session">
       <UserRound aria-hidden="true" />

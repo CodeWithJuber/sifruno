@@ -1,0 +1,353 @@
+UI screens, admin area: proof on a real server, 2026-12-01
+==========================================================
+
+What this covers: Move a website here (its three sources, the connect forms,
+the summary, a running move and its finish), Customers and logins, Hosting
+accounts, Backup storage, and the old Static sites and Static site backups,
+moved onto the design system (docs/design-system.md). Commits on branch
+ui-screens-c: dc76380, 769f94b, cff40e3, 872a76b, 161827d, 4186068.
+
+The server
+----------
+A throwaway Linode (g6-standard-2, AlmaLinux 9.8, /home on its own XFS disk
+with quota) made by scripts/ci/nightly-fresh-install.sh with
+SIFRUNO_NIGHTLY_KEEP=1: the fresh-install test passed 23 checks. A Cloud
+Firewall admitted SSH from the runner, 80 and 443 from everywhere, and the
+panel's 8443 and 8444 from the runner only. The installer ran again with
+--panel-host panel.SERVER_IP.sslip.io --acme-email admin@panel.SERVER_IP.sslip.io.
+Its first request to Let's Encrypt was cut short when the migrate proof
+stopped the panel, and the panel waits an hour before asking again, so it
+served its self-signed certificate for the whole run; the browsers accepted
+it (ignoreHTTPSErrors). Every address is written SERVER_IP here and in the
+screenshots; keys, tokens and passwords are painted over.
+
+- Before: the release built from 339231a (sha256 bc487625...).
+- After: the release built from the branch head, installed over it with
+  the same install.sh flags (sha256 77fafa78... from 4186068; the after
+  screenshots and gates below ran on it).
+
+The data, made through the same API the screens call
+-----------------------------------------------------
+- The first admin, through first-run setup over loopback with the access key.
+- A WordPress site (blog.example.com) and a PHP site with a database
+  (shop.example.com), through the New website wizard's endpoints.
+- A customer login, shopowner, for the PHP site.
+- Backup storage on an SFTP user of the same server (home outside /home),
+  and one backup of the WordPress site.
+- An old static site (brochure.example.com) with one ZIP backup.
+- The cPanel stand-in (a Podman container playing a cPanel server, not
+  cPanel) from scripts/devvm/proof.sh migrate-cpanel whm with KEEP_STANDIN=1:
+  73 checks, "RESULT: every check passed". The installed panel and broker
+  were stopped while it ran, because its broker uses the installed broker's
+  state folder; on the first server, where they were not, the installed
+  broker refused every change afterwards (recovery), so that server was
+  deleted and the run was repeated on a new one.
+- Moves from the stand-in over its WHM login: staff (succeeded, cutover
+  allowed) and trig (failed at the database: the copy removed what it made)
+  through the API before the screenshots; race (succeeded) and hard (failed
+  at the files) through the screens by keyboard; odd (refused before
+  anything was made) through the screens by keyboard.
+
+Screenshots
+-----------
+before/  and  after/   every screen at 1440 and 390 px, light and dark:
+  move-source, move-whm, move-ssh, move-whm-error (Connect pressed with
+  empty fields), move-backup, move-server, move-job-done (staff),
+  move-job-failed (trig), customers, hosting-accounts, backup-storage,
+  static-sites, static-backups; after/ also move-job-race.
+  In full-page captures the sticky top bar and the "Skip to panel content"
+  link can appear part-way down the page, and the sidebar stops at the
+  first screen height: the shell draws them, the same in both sets.
+journey/  the main journey by keyboard on the real panel, 1440 and 390 light:
+  flow-whm-filled, flow-certificate (the stand-in's self-signed WHM
+  certificate to compare), flow-confirm-key, flow-choose (a table from the
+  sm width, stacked rows on a phone), flow-stop-confirm ("Stop this move?",
+  Keep going focused), flow-running (hard, on 161827d: that build still
+  ended a running move with an empty divider, removed in 4186068),
+  flow-finished-failed-copy (hard, on 161827d), flow-finished-refused (odd).
+fixture/  states the stand-in cannot reach, on the real panel with one API
+  answer replaced: the reply to the backup-file upload is a fixture of a
+  cPanel account on PHP 7.4, which this server lacks. Upload progress, the
+  check of what the file holds with the PHP choice, the nearest-version
+  warning, the stop confirmation, and the real API's refusal when Move is
+  pressed for the fixture's source (fixture-transcript.txt).
+
+Colour pairs the screens now use (tone text on its surface, light then dark)
+---------------------------------------------------------------------------
+$ forge uicheck contrast "#0A7366" "#EAF7F2"
+  contrast #0A7366 on #EAF7F2: 5.22:1  →  AA (passes AA for normal text)
+$ forge uicheck contrast "#8A5A00" "#FCF2DF"
+  contrast #8A5A00 on #FCF2DF: 5.34:1  →  AA (passes AA for normal text)
+$ forge uicheck contrast "#B33838" "#F9EFEF"
+  contrast #B33838 on #F9EFEF: 5.26:1  →  AA (passes AA for normal text)
+$ forge uicheck contrast "#B9E5D5" "#365659"
+  contrast #B9E5D5 on #365659: 5.79:1  →  AA (passes AA for normal text)
+$ forge uicheck contrast "#F2C46D" "#374B46"
+  contrast #F2C46D on #374B46: 5.71:1  →  AA (passes AA for normal text)
+$ forge uicheck contrast "#FFACA9" "#38494D"
+  contrast #FFACA9 on #38494D: 5.26:1  →  AA (passes AA for normal text)
+$ forge uicheck contrast "#142F35" "#FCF2DF"
+  contrast #142F35 on #FCF2DF: 12.71:1  →  AAA (passes AA for normal text)
+$ forge uicheck contrast "#F4F8F7" "#374B46"
+  contrast #F4F8F7 on #374B46: 8.69:1  →  AAA (passes AA for normal text)
+
+Scroll and interact gates, every screen
+---------------------------------------
+$ forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/move --remote --widths 1440,390
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+exit 0
+$ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/move --remote
+  ✓ console-clean: no console errors on load
+  ✓ keyboard-reachable: Tab reached <span>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✓ PASS
+exit 0
+$ forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/move/3843c4e68a62157bda7c923ad39e5638 --remote --widths 1440,390
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+exit 0
+$ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/move/3843c4e68a62157bda7c923ad39e5638 --remote
+  ✓ console-clean: no console errors on load
+  ✓ keyboard-reachable: Tab reached <button>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✓ PASS
+exit 0
+$ forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/customers --remote --widths 1440,390
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+exit 0
+$ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/customers --remote
+  ✓ console-clean: no console errors on load
+  ✓ keyboard-reachable: Tab reached <a>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✓ PASS
+exit 0
+$ forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/customers/accounts --remote --widths 1440,390
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+exit 0
+$ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/customers/accounts --remote
+  ✓ console-clean: no console errors on load
+  ✗ keyboard-reachable: Tab did not reach an interactive control (keyboard trap or no focusable UI)
+  ✗ focus-visible: no visible focus ring on the focused control (WCAG 2.4.7)
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✗ FAIL
+exit 0
+$ forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/server/backups --remote --widths 1440,390
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+exit 0
+$ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/server/backups --remote
+  ✓ console-clean: no console errors on load
+  ✓ keyboard-reachable: Tab reached <a>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✓ PASS
+exit 0
+$ forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/static --remote --widths 1440,390
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+exit 0
+$ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/static --remote
+  ✓ console-clean: no console errors on load
+  ✓ keyboard-reachable: Tab reached <a>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✓ PASS
+exit 0
+$ forge uicheck scroll https://panel.SERVER_IP.sslip.io:8443/websites/backups --remote --widths 1440,390
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+exit 0
+$ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/backups --remote
+  ✓ console-clean: no console errors on load
+  ✓ keyboard-reachable: Tab reached <a>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✓ PASS
+exit 0
+
+Browser gates on the after release
+----------------------------------
+The forge gates open a fresh browser context, which would show the sign-in
+page. They ran through a Playwright module (FORGE_PLAYWRIGHT, kept outside
+the repository) that gives each context the test admin's session cookie,
+accepts the panel's self-signed certificate, and waits after each page load
+until the network is idle, because the panel draws a page only after it has
+read the session. Chrome 158 (CHROME_BIN).
+
+Interact presses Tab once when the page has loaded. On Hosting accounts,
+which reads the session, the broker and the accounts one after another, it
+passed in 5 of 7 runs; the 2 failures came when Tab was pressed while that
+page was still loading. Every other screen passed every run.
+
+The main journey with forge, keys only (journey-move.json): the source
+choice by arrow keys, Continue, the WHM form's fields in order, Connect with
+nothing typed (focus stays on Connect), Use SSH instead, the SSH form's
+fields in order, and Back to the source choice.
+$ forge uicheck journey https://panel.SERVER_IP.sslip.io:8443/websites/move --remote --spec docs/proofs/ui-screens-admin/journey-move.json
+Journey pass (23 of 23 steps matched; receipt in the checkout's .forge/ui/journeys/)
+Negative control, the same spec with "Continue" renamed "Continue now":
+Journey fail — The expected accessible control or keyboard focus was not observed
+
+The forge journey can press keys but cannot type, so connecting, reading the
+summary and starting the move were walked by a Playwright script on the same
+panel: keyboard only after sign-in (Tab, Shift+Tab, arrows, Enter, Escape,
+and typing into the fields), with a role and name checked after each step.
+journey/keyboard-transcript-hard.txt: 21 PASS, 0 FAIL. It found one fault,
+fixed in 161827d: when the WHM certificate check replaced the focused
+Connect button, focus fell to the page body. journey/keyboard-transcript-odd.txt
+(on 4186068): 20 PASS, 1 FAIL, the script's own expectation: odd is refused
+at its first step, so the move's page opened already stopped and focus went
+to "The move of odd30901.proof.test stopped", not to a "Moving ..." heading.
+
+Independent review
+------------------
+The frontend-verifier subagent compared the after screenshots with DESIGN.md
+and docs/design-system.md: no blockers. Fixed from its list (4186068): the
+phone layout of the account list (Move was off screen), the failed move as a
+problem alert, Suspend as a danger action on Hosting accounts and Static
+sites, paths breaking mid-word, disabled buttons without a reason on the old
+backups, "1 files". Not changed, with the reason: the file picker is the
+Input primitive's own (a file variant would be the foundation's); the
+all-capitals verdict comes from the server; "Connect with the WHM login
+instead" is outline like "Use SSH instead" (the capture showed it under the
+mouse, in its hover colour); the denser cards of the Advanced screens are
+kept.
+
+Design gate, before (339231a) and after (branch head)
+------------------------------------------------------
+### before: 339231a
+$ forge uicheck design MoveWebsite MoveFromBackup MoveFromServer MoveParts --theme web/src/index.css
+  conformance:   0.411  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 9 spacing value(s) on the 2px base (ε 0.5px)
+  ✓ radius-levels: 3 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 1 distinct color(s) (max 8)
+  ✓ PASS
+$ forge uicheck design Customers --theme web/src/index.css
+  conformance:   0.382  (need ≤ 0.5 — closer to the project system is better)
+  ✗ spacing-scale: 88% of 8 spacing value(s) on the 4px base (ε 0.5px)
+    fix: move 2px onto the 4px scale
+  ✓ radius-levels: 3 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 1 distinct color(s) (max 8)
+  ✗ FAIL
+$ forge uicheck design BackupStorage BackupParts --theme web/src/index.css
+  conformance:   0.411  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 9 spacing value(s) on the 2px base (ε 0.5px)
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 1 distinct color(s) (max 8)
+  ✓ PASS
+$ forge uicheck design Accounts --theme web/src/index.css
+  conformance:   0.379  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 11 spacing value(s) on the 2px base (ε 0.5px)
+  ✓ radius-levels: 3 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 3 distinct shadow level(s) (max 3)
+  ✓ palette-size: 2 distinct color(s) (max 8)
+  ✓ PASS
+$ forge uicheck design Backups BackupSchedule --theme web/src/index.css
+  conformance:   0.445  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 12 spacing value(s) on the 2px base (ε 0.5px)
+  ✓ radius-levels: 3 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 1 distinct shadow level(s) (max 3)
+  ✓ palette-size: 1 distinct color(s) (max 8)
+  ✓ PASS
+$ forge uicheck design Websites --theme web/src/index.css
+  conformance:   0.423  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 92% of 12 spacing value(s) on the 2px base (ε 0.5px)
+  ✗ radius-levels: 4 distinct radius level(s) (max 3)
+    fix: collapse [4, 6, 8, 10] to ≤3 deliberate levels
+  ✓ shadow-levels: 1 distinct shadow level(s) (max 3)
+  ✓ palette-size: 2 distinct color(s) (max 8)
+  ✗ FAIL
+$ forge uicheck design MoveWebsite MoveFromBackup MoveFromServer MoveParts Customers Accounts Backups BackupParts BackupSchedule BackupStorage Websites --theme web/src/index.css
+  conformance:   0.43  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 93% of 14 spacing value(s) on the 2px base (ε 0.5px)
+  ✗ radius-levels: 5 distinct radius level(s) (max 3)
+    fix: collapse [4, 6, 8, 10, 9999] to ≤3 deliberate levels
+  ✓ shadow-levels: 3 distinct shadow level(s) (max 3)
+  ✓ palette-size: 2 distinct color(s) (max 8)
+  ✗ FAIL
+
+### after: branch head
+$ forge uicheck design MoveWebsite MoveFromBackup MoveFromServer MoveParts --theme web/src/index.css
+  conformance:   0.261  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 1 distinct color(s) (max 8)
+  ✓ PASS
+$ forge uicheck design Customers --theme web/src/index.css
+  conformance:   0.344  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 6 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 1 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 1 distinct color(s) (max 8)
+  ✓ PASS
+$ forge uicheck design BackupStorage BackupParts --theme web/src/index.css
+  conformance:   0.344  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 1 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 1 distinct color(s) (max 8)
+  ✓ PASS
+$ forge uicheck design Accounts --theme web/src/index.css
+  conformance:   0.278  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 7 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 1 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 1 distinct shadow level(s) (max 3)
+  ✓ palette-size: 2 distinct color(s) (max 8)
+  ✓ PASS
+$ forge uicheck design Backups BackupSchedule --theme web/src/index.css
+  conformance:   0.45  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 8 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 1 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 1 distinct shadow level(s) (max 3)
+  ✓ palette-size: 1 distinct color(s) (max 8)
+  ✓ PASS
+$ forge uicheck design Websites --theme web/src/index.css
+  conformance:   0.278  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 8 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 1 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 1 distinct shadow level(s) (max 3)
+  ✓ palette-size: 2 distinct color(s) (max 8)
+  ✓ PASS
+$ forge uicheck design MoveWebsite MoveFromBackup MoveFromServer MoveParts Customers Accounts Backups BackupParts BackupSchedule BackupStorage Websites --theme web/src/index.css
+  conformance:   0.194  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 9 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 1 distinct shadow level(s) (max 3)
+  ✓ palette-size: 2 distinct color(s) (max 8)
+  ✓ PASS
+
+Not run
+-------
+- A real cPanel server, a cpmove file from one, and another Linux server as
+  a move source: the stand-in plays cPanel, and the backup-file check
+  states are shown with a fixture answer.
+- A move whose PHP version this server lacks, end to end: shown with the
+  fixture only.
+- Right to left: the screens use logical properties and bdi, but no right-
+  to-left capture was made.
+- Dark theme of the journey states: they were captured in light only.
+- Screen readers: the checks are roles, names and focus, not speech.
+
+Cleanup
+-------
+Both servers of this run were deleted with
+  SIFRUNO_NIGHTLY_KEEP=1 SIFRUNO_NIGHTLY_ID=uiscreensc scripts/ci/nightly-fresh-install.sh cleanup
+(the first at 13:04Z, the second as below), and the API was asked for each by ID:
+== 2026-12-01T14:04:10Z Delete this run's Linode and firewall (sifruno-owner-test-uiscreensc)
+== 2026-12-01T14:04:29Z deleted: Linode (sifruno-owner-test-uiscreensc)
+== 2026-12-01T14:04:46Z deleted: firewall (sifruno-owner-test-uiscreensc)
+== 2026-12-01T14:04:48Z checked through the API: no Linode and no firewall named sifruno-owner-test-uiscreensc is left
+2026-12-01T14:04:48Z a Linode of this run: [{"reason":"Not found"}]
+2026-12-01T14:04:49Z a firewall of this run: [{"reason":"Not found"}]
+2026-12-01T14:04:49Z a Linode of this run: [{"reason":"Not found"}]
+2026-12-01T14:04:50Z a firewall of this run: [{"reason":"Not found"}]

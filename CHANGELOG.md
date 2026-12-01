@@ -9,6 +9,14 @@
   every control, tinted surfaces for success, warning and danger, larger
   touch targets on phones, and dark-theme values that pass WCAG AA
   (`docs/design-system.md`).
+- Move a website here, Customers, Backup storage, Hosting accounts and the
+  old static-site screens use that design system. Stopping a move asks
+  first and names what goes; after a failed connect the one button reads
+  Try again; a failed move shows what happened, why and the next step; on
+  a phone the old server's accounts are rows with their own Move button;
+  removing a customer login focuses "Keep the login"; suspending is a
+  danger action; and keyboard focus moves to the WHM certificate check
+  when it appears.
 - When firewalld runs, the installer opens `http` and `https` (TCP 80 and
   443) in its default zone, and with `--panel-host` the panel's port 8443,
   so websites, the panel and its Let's Encrypt certificate work from

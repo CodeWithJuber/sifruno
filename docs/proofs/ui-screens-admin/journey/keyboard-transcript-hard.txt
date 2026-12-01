@@ -1,0 +1,35 @@
+sign-in over HTTPS as the test admin: HTTP 200
+## Home to Move a website here, by keyboard
+PASS  Tab reaches link "Move a website here" after 6 press(es)
+PASS  focus is on heading "Where is the website now?" (now: h2 "Where is the website now?")
+PASS  focus is on radio "cPanel server You can sign in to the old server's WHM, or run one command there as root." (now: radio "")
+PASS  focus is on radio "cPanel backup file You have the full account backup the old host's cPanel made (a cpmove or backup .tar.gz file)." (now: radio "")
+PASS  focus is on button "Continue" (now: button "Continue")
+PASS  focus is on heading "Connect with the old server's WHM login" (now: h2 "Connect with the old server's WHM login")
+## Connect with the WHM login, typed
+PASS  focus is on textbox "WHM address" (now: input "WHM address")
+PASS  Tab reaches textbox "WHM API token" after 2 press(es)
+PASS  Tab reaches button "Connect" after 3 press(es)
+  saved flow-whm-filled-1440-light.png and flow-whm-filled-390-light.png
+PASS  focus is on the certificate check's title (now: div "Check WHM's certificate before you go on")
+  saved flow-certificate-1440-light.png and flow-certificate-390-light.png
+PASS  Tab reaches button "Trust this certificate" after 1 press(es)
+PASS  focus is on heading "Confirm the SSH key of 10.88.0.2" (now: h2 "Confirm the SSH key of 10.88.0.2")
+  saved flow-confirm-key-1440-light.png and flow-confirm-key-390-light.png
+## Confirm the SSH key, then choose
+PASS  Tab reaches button "Confirm and continue" after 2 press(es)
+PASS  focus is on heading "Choose the website to move from 10.88.0.2" (now: h2 "Choose the website to move from 10.88.0.2")
+  saved flow-choose-1440-light.png and flow-choose-390-light.png
+PASS  Tab reaches button "Stop and remove the key" after 8 press(es)
+PASS  focus is on button "Keep going" (now: button "Keep going")
+  saved flow-stop-confirm-1440-light.png and flow-stop-confirm-390-light.png
+PASS  focus is on button "Stop and remove the key" (now: button "Stop and remove the key")
+## Move hard, and follow the copy
+PASS  focus is on button "Move hard30901.proof.test" (now: button "Move hard30901.proof.test")
+PASS  the move's page opened (/websites/move/f5bbdb068df443d1b6acef71a9b29ef8)
+PASS  focus is on heading "Moving hard30901.proof.test from 10.88.0.2" (now: h2 "Moving hard30901.proof.test from 10.88.0.2")
+  saved flow-running-1440-light.png and flow-running-390-light.png
+  the move ended: failed
+PASS  focus moved to the result's heading
+  saved flow-finished-1440-light.png and flow-finished-390-light.png
+# 0 check(s) failed

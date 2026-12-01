@@ -6,6 +6,7 @@ import (
 	"io"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -175,6 +176,11 @@ func (s *store) planArchive(ctx context.Context, m migrationRecord, in Migration
 	if a.Site.Account != m.Archive.User || a.Site.Domain != m.Archive.Domain {
 		return MigrationPlan{}, &MigrationError{Step: "archive", Detail: "The backup file no longer holds what it held when it was uploaded."}
 	}
+	// A link the move cannot carry stops it here, before anything is made;
+	// the files step checks again.
+	if _, err := archiveLinks(a.Links, m.Archive.Home); err != nil {
+		return MigrationPlan{}, err
+	}
 	site := a.Site
 	plan := MigrationPlan{Username: site.Account, Domain: site.Domain, Aliases: slices.Clone(site.Aliases), WWW: site.WWW, PHPSource: site.PHP.Source,
 		DiskUsedMiB: site.DiskUsedMiB, DiskLimitMiB: site.DiskLimitMiB, Databases: []cpsource.Database{}, Users: slices.Clone(a.Users),
@@ -224,9 +230,99 @@ func (s *store) archiveCertificate(ctx context.Context, m migrationRecord) (cpso
 	return cpsource.VhostSSL{Certificate: string(a.CertificatePEM), Key: string(a.KeyPEM)}, nil
 }
 
+// archiveLinks applies the move's rule to the links of a backup file's
+// home, which cpmove followed among the file's own entries
+// (cpmove.Link): a link moves as a link when it stays inside the home and
+// leads to something the copy holds, as an SSH copy carries links. Inside
+// public_html, a link to a folder moves only when that folder holds no
+// .htaccess file and no link to a folder below it: the tier check converts
+// a folder's rules at the folder's own address, and through the link they
+// would not apply. public_html itself must be a folder. Anything else is
+// refused, the first link explained and the others named as far as the
+// panel shows (it keeps a detail's last 512 bytes); oldHome is the home's
+// path on the old server, for a link written with it. carried names the
+// links in public_html that move, relative to public_html, for the tier
+// check.
+func archiveLinks(links []cpmove.Link, oldHome string) (carried map[string]bool, err error) {
+	carried = map[string]bool{}
+	var refused []cpmove.Link
+	for _, l := range links {
+		rel, inPublic := strings.CutPrefix(l.Name, "public_html/")
+		switch {
+		case l.Problem != "" || l.Name == "public_html" || (inPublic && l.Folder && l.Holds):
+			refused = append(refused, l)
+		case inPublic:
+			carried[rel] = true
+		}
+	}
+	if len(refused) == 0 {
+		return carried, nil
+	}
+	l := refused[0]
+	name, target := linkWords(l.Name), linkWords(l.Target)
+	fix := " On the old server, replace the link with what it leads to or remove it, then make a new backup file."
+	var detail string
+	switch {
+	case l.Name == "public_html":
+		detail = "public_html is itself a link (to " + target + "); this version moves a website whose public_html is a real folder."
+		fix = " On the old server, put the site's files in public_html itself, then make a new backup file."
+	case l.Problem == cpmove.LinkOutside:
+		detail = "The link " + name + " leads to " + target + ", outside the account's home; a link moves only when it stays inside the home."
+		if l.Target == oldHome || strings.HasPrefix(l.Target, oldHome+"/") {
+			detail += " It names the home by its full path: write it relative to the link's own folder."
+		}
+	case l.Problem == cpmove.LinkLoop:
+		detail = "The link " + name + " leads round a loop of links, or through more than 40."
+	case l.Problem == cpmove.LinkMissing:
+		detail = "The link " + name + " leads to " + target + ", which the backup file does not hold or this move leaves out (mail, logs, tmp, ssl, .ssh and the like)."
+	default:
+		detail = "The link " + name + " leads to the folder " + linkWords(l.To) + ", which holds .htaccess files or links to folders; this server applies a folder's .htaccess rules at its own address, not through a link."
+	}
+	detail += fix
+	if rest := refused[1:]; len(rest) > 0 {
+		var names []string
+		for _, other := range rest {
+			word := linkWords(other.Name)
+			if len(detail)+len(" Also: ")+len(strings.Join(names, ", "))+len(", ")+len(word)+len(" and 99999 more.") > 512 {
+				break
+			}
+			names = append(names, word)
+		}
+		switch more := len(rest) - len(names); {
+		case len(names) == 0:
+			detail += " The backup file has " + strconv.Itoa(more) + " more links like it."
+		case more > 0:
+			detail += " Also: " + strings.Join(names, ", ") + " and " + strconv.Itoa(more) + " more."
+		default:
+			detail += " Also: " + strings.Join(names, ", ") + "."
+		}
+	}
+	return nil, &MigrationError{Step: "source", Detail: detail}
+}
+
+// linkWords is a name or link text from a backup file as a refusal shows
+// it: printable ASCII (the panel keeps no other byte), at most 100 bytes.
+func linkWords(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c < 0x20 || c > 0x7e {
+			b[i] = '?'
+		}
+	}
+	if len(b) > 100 {
+		return string(b[:97]) + "..."
+	}
+	return string(b)
+}
+
 // archiveFailure says in plain words why a backup file cannot be used.
 func archiveFailure(err error) error {
+	var below *cpmove.LinkError
 	switch {
+	case errors.As(err, &below) && below.Entry == "":
+		return &MigrationError{Step: "archive", Detail: "The backup file makes " + linkWords(below.Link) + " a link and also holds entries inside it. A backup of real folders never holds both, and writing them would follow the link, so the file was not used. Make a new backup file on the old server and upload that."}
+	case errors.As(err, &below):
+		return &MigrationError{Step: "archive", Detail: "The backup file holds " + linkWords(below.Entry) + " inside " + linkWords(below.Link) + ", which the same file makes a link. A backup of real folders never holds both, and writing it would follow the link, so the file was not used. Make a new backup file on the old server and upload that."}
 	case errors.Is(err, cpmove.ErrNotCPMove):
 		return &MigrationError{Step: "archive", Detail: "The file is not a cPanel account backup: it has no cp/USER file for the account its top folder names, or its main domain cannot be read."}
 	case errors.Is(err, cpmove.ErrLimit):

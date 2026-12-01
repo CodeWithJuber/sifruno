@@ -315,10 +315,17 @@ func (m *migrator) Files(ctx context.Context, rec migrationRecord, home string, 
 	if rec.Via == ViaArchive {
 		// The backup file's home, staged as rsync stages the old server's:
 		// root's, in the root-only staging folder, within the margin.
-		if err := m.extractArchive(ctx, rec, stagePath+"/files", math.MaxUint64, r.Account.GID, func(name string, _ bool) (string, bool) { return inHome(name) }); err != nil {
+		a, err := m.extractArchive(ctx, rec, stagePath+"/files", math.MaxUint64, r.Account.GID, func(name string, _ bool) (string, bool) { return inHome(name) })
+		if err != nil {
 			return MigrateFilesResult{}, err
 		}
-		return m.placeFiles(ctx, stage, stagePath, home, r, protect)
+		// The plan refused a link the move cannot carry; the same read's
+		// model says so again here, before anything reaches the home.
+		carried, err := archiveLinks(a.Links, home)
+		if err != nil {
+			return MigrateFilesResult{}, err
+		}
+		return m.placeFiles(ctx, stage, stagePath, home, r, protect, carried)
 	}
 	// The old server's figure may be wrong, so the disk is watched while
 	// rsync writes, and rsync is stopped before the margin is crossed.
@@ -360,14 +367,17 @@ func (m *migrator) Files(ctx context.Context, rec migrationRecord, home string, 
 	if code != 0 && code != 24 {
 		return MigrateFilesResult{}, sshFailure("fetch", out)
 	}
-	return m.placeFiles(ctx, stage, stagePath, home, r, protect)
+	return m.placeFiles(ctx, stage, stagePath, home, r, protect, nil)
 }
 
 // placeFiles takes a staged copy of the old home (stage/files) into the
 // account's home: the web server's group reads kept, groups and modes as a
 // restore's, the .htaccess check and conversion again on what was staged,
-// protected folders live first, then cp as the site's user.
-func (m *migrator) placeFiles(ctx context.Context, stage *os.File, stagePath, home string, r record, protect func(SiteProtection) error) (MigrateFilesResult, error) {
+// protected folders live first, then cp as the site's user. carried names
+// links in public_html (relative to it) that the caller checked itself
+// (archiveLinks); the tier check sets those aside, and refuses every other
+// link it cannot see behind.
+func (m *migrator) placeFiles(ctx context.Context, stage *os.File, stagePath, home string, r record, protect func(SiteProtection) error, carried map[string]bool) (MigrateFilesResult, error) {
 	files, err := openDirectoryAt(int(stage.Fd()), "files")
 	if err != nil {
 		return MigrateFilesResult{}, ErrUnavailable
@@ -415,6 +425,7 @@ func (m *migrator) placeFiles(ctx context.Context, stage *os.File, stagePath, ho
 	if err != nil {
 		return MigrateFilesResult{}, err
 	}
+	site = site.WithoutLinks(func(rel string) bool { return carried[rel] })
 	var st unix.Stat_t
 	homeFile := unix.Fstatat(int(files.Fd()), ".htaccess", &st, unix.AT_SYMLINK_NOFOLLOW) == nil
 	conv := htaccess.ConvertSite(site)

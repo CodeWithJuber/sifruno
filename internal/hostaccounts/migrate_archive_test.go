@@ -9,14 +9,24 @@ import (
 	"errors"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"sifruno/internal/cpmove"
 )
 
 // fixtureArchive is a synthetic cpmove-fixtureacct.tar.gz, in the layout
 // cPanel's "Backup Tarball Contents" page describes, for the store's
 // fixture account and domain.
 func fixtureArchive(t *testing.T, top string, extra map[string]string) []byte {
+	t.Helper()
+	return fixtureArchiveLinks(t, top, extra, nil)
+}
+
+// fixtureArchiveLinks is fixtureArchive with links (name to text) after
+// its files.
+func fixtureArchiveLinks(t *testing.T, top string, extra, links map[string]string) []byte {
 	t.Helper()
 	hash := "*" + strings.Repeat("AB", 20)
 	files := map[string]string{
@@ -45,6 +55,16 @@ func fixtureArchive(t *testing.T, top string, extra map[string]string) []byte {
 			t.Fatal(err)
 		}
 		if _, err := tw.Write([]byte(files[name])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names = names[:0]
+	for k := range links {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if err := tw.WriteHeader(&tar.Header{Name: top + "/" + name, Mode: 0777, Typeflag: tar.TypeSymlink, Linkname: links[name]}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -169,5 +189,102 @@ func TestArchiveUploadRoute(t *testing.T) {
 	handler(s).ServeHTTP(rec, req)
 	if rec.Code == 200 {
 		t.Fatalf("a short body was accepted: %s", rec.Body.String())
+	}
+}
+
+// The move's rule for a backup file's links: one that stays inside the
+// home moves as a link; anything else stops the move at its plan, naming
+// the link and saying what to do on the old server.
+func TestArchiveLinksRule(t *testing.T) {
+	ok := []cpmove.Link{
+		{Name: "public_html/images", Target: "assets/img", To: "public_html/assets/img", Folder: true},
+		{Name: "public_html/home.php", Target: "index.php", To: "public_html/index.php"},
+		{Name: "public_html/up.txt", Target: "../notes.txt", To: "notes.txt"},
+		{Name: "data/shared", Target: "../public_html/assets", To: "public_html/assets", Folder: true},
+		// A folder outside public_html may hold rules: the web does not
+		// reach it through this link.
+		{Name: "data/staff", Target: "../public_html/staff", To: "public_html/staff", Folder: true, Holds: true},
+	}
+	carried, err := archiveLinks(ok, "/home/shop")
+	if err != nil || len(carried) != 3 || !carried["images"] || !carried["home.php"] || !carried["up.txt"] {
+		t.Fatalf("carried %v, %v", carried, err)
+	}
+	for name, c := range map[string]struct {
+		link cpmove.Link
+		want []string
+	}{
+		"a link to /etc":     {cpmove.Link{Name: "public_html/etc", Target: "/etc", Problem: cpmove.LinkOutside}, []string{"The link public_html/etc leads to /etc, outside the account's home", "replace the link with what it leads to or remove it, then make a new backup file"}},
+		"the old home":       {cpmove.Link{Name: "public_html/storage", Target: "/home/shop/app/storage", Problem: cpmove.LinkOutside}, []string{"public_html/storage", "write it relative to the link's own folder"}},
+		"a link to a parent": {cpmove.Link{Name: "public_html/up", Target: "../..", Problem: cpmove.LinkOutside}, []string{"public_html/up leads to ../.., outside the account's home"}},
+		"a loop":             {cpmove.Link{Name: "public_html/l1", Target: "l2", Problem: cpmove.LinkLoop}, []string{"public_html/l1", "loop of links"}},
+		"a dangling link":    {cpmove.Link{Name: "public_html/gone", Target: "missing.txt", Problem: cpmove.LinkMissing}, []string{"public_html/gone leads to missing.txt, which the backup file does not hold"}},
+		"public_html":        {cpmove.Link{Name: "public_html", Target: "laravel/public", To: "laravel/public", Folder: true}, []string{"public_html is itself a link (to laravel/public)", "real folder"}},
+		"rules behind it":    {cpmove.Link{Name: "public_html/team", Target: "staff", To: "public_html/staff", Folder: true, Holds: true}, []string{"public_html/team leads to the folder public_html/staff, which holds .htaccess files or links to folders"}},
+		"a hostile name":     {cpmove.Link{Name: "public_html/a\nb\x1b[31m", Target: "/etc", Problem: cpmove.LinkOutside}, []string{"public_html/a?b?[31m"}},
+	} {
+		_, err := archiveLinks(append(slices.Clone(ok), c.link), "/home/shop")
+		var failed *MigrationError
+		if !errors.As(err, &failed) || failed.Step != "source" {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(failed.Detail, w) {
+				t.Errorf("%s: %q lacks %q", name, failed.Detail, w)
+			}
+		}
+		if len(failed.Detail) > 512 || strings.ContainsAny(failed.Detail, "\n\x1b") {
+			t.Errorf("%s: %d bytes: %q", name, len(failed.Detail), failed.Detail)
+		}
+	}
+	// The first is explained; the others are named, as many as fit.
+	var many []cpmove.Link
+	for i := range 30 {
+		many = append(many, cpmove.Link{Name: "public_html/" + strings.Repeat("x", 70) + strconv.Itoa(100+i), Target: "/etc", Problem: cpmove.LinkOutside})
+	}
+	_, err = archiveLinks(many, "/home/shop")
+	var failed *MigrationError
+	if !errors.As(err, &failed) || !strings.Contains(failed.Detail, "x100 leads to /etc") || !strings.Contains(failed.Detail, "x101") || !strings.Contains(failed.Detail, "more.") || len(failed.Detail) > 512 {
+		t.Fatalf("many: %d %q", len(failed.Detail), failed.Detail)
+	}
+}
+
+// A backup file's link that leaves the home stops the move at its plan,
+// naming it, before any account, site or file is made; a link inside the
+// home does not.
+func TestArchivePlanRefusesALinkOutTheHome(t *testing.T) {
+	s, f, _ := migrateStore(t)
+	ctx := context.Background()
+	m, err := openArchive(t, s, fixtureArchiveLinks(t, "cpmove-fixtureacct", map[string]string{"homedir/public_html/assets/img/logo.png": "png"},
+		map[string]string{"homedir/public_html/images": "assets/img", "homedir/public_html/etc": "/etc"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The summary does not say the link stays behind: the move refuses it.
+	if strings.Contains(notCarried(m), "link") {
+		t.Fatalf("not carried = %s", notCarried(m))
+	}
+	var failed *MigrationError
+	if _, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", Reason: "x"}, "test operator"); !errors.As(err, &failed) || failed.Step != "source" || !strings.Contains(failed.Detail, "public_html/etc leads to /etc") || strings.Contains(failed.Detail, "images") {
+		t.Fatalf("plan: %v %+v", err, failed)
+	}
+	if len(f.files) != 0 || len(f.commands) != 0 {
+		t.Fatalf("something ran: files %v commands %v", f.files, f.commands)
+	}
+	// Without it, the folder link moves.
+	m, err = openArchive(t, s, fixtureArchiveLinks(t, "cpmove-fixtureacct", map[string]string{"homedir/public_html/assets/img/logo.png": "png"},
+		map[string]string{"homedir/public_html/images": "assets/img"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", Reason: "x"}, "test operator"); err != nil || plan.Tier != "native" {
+		t.Fatalf("plan: %+v %v", plan, err)
+	}
+	// A file that makes a name both a folder of entries and a link is
+	// refused when it is read, naming the link.
+	_, err = openArchive(t, s, fixtureArchiveLinks(t, "cpmove-fixtureacct", map[string]string{"homedir/public_html/x/through": "y"},
+		map[string]string{"homedir/public_html/x": "/etc"}))
+	if !errors.As(err, &failed) || failed.Step != "archive" || !strings.Contains(failed.Detail, "public_html/x") {
+		t.Fatalf("an entry below a link: %v %+v", err, failed)
 	}
 }

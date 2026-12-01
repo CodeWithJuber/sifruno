@@ -1,0 +1,285 @@
+# PHP versions: a moved site keeps its own PHP version, installed through
+# the broker before the account is made, or runs the nearest installed one
+# with a warning that keeps cutover locked; an admin installs a version on
+# a website's Settings; a version off the list is refused
+#
+# Run 2026-12-01 on a new server the nightly script made and kept
+# (scripts/ci/nightly-fresh-install.sh with SIFRUNO_NIGHTLY_KEEP=1: a
+# g6-standard-2 Linode, AlmaLinux 9.8, SELinux enforcing, OpenLiteSpeed
+# 1.9.5, LSPHP 8.3.37), deleted afterwards (the API answers Not found for
+# the server and its firewall). The runner restarted while the first
+# install ran on it, after /home was set up and before the installer had
+# installed any package; scripts/devvm/fresh-install-test.sh
+# --existing-host then installed the release built from db7eae9 (sha256
+# bafb059645bcb1d9dc7b523af5a2ba3d1c31b603f33d1ff427ff5ec7a47a2dd4) from
+# the start, and its 17 checks passed. With the installed units stopped,
+# `KEEP_STANDIN=1 scripts/devvm/proof.sh migrate-cpanel php`, from db7eae9,
+# built and ran that commit's panel, broker and panelctl. SERVER_IP stands
+# for the server's public address; nothing else is changed. The old server
+# is the cPanel stand-in (a Podman container, not cPanel), as in
+# migrate-cpanel.txt; in php mode it also runs four sites on Remi's PHP-FPM
+# 7.4, 8.0, 8.1 and 8.2, each virtual host handing .php to its own
+# version's socket, and its whmapi1 names them ea-php74 to ea-php82.
+#
+# Where each check is:
+#   - the summary offers to install each version, before anything is made:
+#     section 5 (the API), and the screenshots at the end (the page);
+#   - the install runs through the broker: sections 6 and 7 (dnf's own
+#     history shows the broker's fixed arguments and package set; the
+#     broker's journal has an intent, then success);
+#   - each moved site answers 200, with phpinfo() saying the old site's
+#     version: sections 6 (7.4.33) and 7 (8.1.34);
+#   - "nearest installed" works and warns: section 8, and the screenshots;
+#   - a version off the list is refused: section 10 (the panel, 422; the
+#     broker itself, 400 invalid; a move's php choice, 422).
+#
+# Two earlier runs on other servers, since deleted, failed checks of the
+# proof script's own (25, then 3, by the earlier agent's notes), fixed in
+# 99a020e and db7eae9; their transcripts were lost when the runner moved.
+
+# Migration v1: one website account from a cPanel stand-in over root SSH
+# 2026-12-01T10:02:33Z  openlitespeed-1.9.5-2.el9.x86_64 mariadb-server-10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64 podman-5.8.5-5.el9_9.x86_64 rsync-3.2.7-4.el9_9.x86_64 openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
+# accounts shop19353, staff19353, odd19353, trig19353, race19353, hard19353; container sifruno-cpanel-standin-19353 from docker.io/library/almalinux@sha256:1d06c00a6025b4faf042d3827d9ea8dc6b7a75278cacc1c1399dcc7a89c07a01
+
+## 1. The broker and the panel
+PASS  the broker runs with the web operation on
+PASS  the panel answers on 127.0.0.1:52479 as sifpanel, its DNS address SERVER_IP
+PASS  /usr/bin/rsync is a root-owned program the broker admits
+PASS  /usr/bin/ssh is a root-owned program the broker admits
+PASS  /usr/bin/ssh-keyscan is a root-owned program the broker admits
+PASS  /usr/bin/cp is a root-owned program the broker admits
+PASS  /usr/bin/mariadb is a root-owned program the broker admits
+
+## 2. The cPanel stand-in (Podman, not cPanel)
+PASS  the stand-in's base image is the pinned digest
+  stand-in address: 10.88.0.2
+  stand-in PHP: 83 (reported to Sifruno as ea-php83)
+PASS  the stand-in has sshd, MariaDB, Apache, PHP-FPM, rsync and crontab
+PASS  this server has LSPHP 83 for the copy
+PASS  the stand-in's MariaDB, sshd and Apache run
+PASS  the stand-in's four accounts, sites and databases are made
+PASS  the stand-in WordPress keeps the stock Akismet .htaccess (deny all, <FilesMatch>, both branches)
+  Akismet , .htaccess sha256 63553e7f320285fe2417cdb00664a136958d70baa07d7325e86f0847f11dd17c (the converter's test pins WordPress 7.1.5's: 63553e7f...)
+
+## 2b. Four more sites on the stand-in run PHP 7.4, 8.0, 8.1 and 8.2 (Remi's PHP-FPM)
+  php74-php-fpm-7.4.33-32.el9.remi.x86_64 php80-php-fpm-8.0.30-22.el9.remi.x86_64 php81-php-fpm-8.1.34-7.el9.remi.x86_64 php82-php-fpm-8.2.36-1.el9.remi.x86_64
+PASS  the stand-in makes the four sites, each handing .php to its own version's PHP-FPM
+PASS  the stand-in whmapi1 prints listaccts JSON for the ten accounts
+PASS  the old WordPress site answers with its title
+PASS  the old staff site closes /private/ with 401
+PASS  the old staff site opens /private/ with the password (200)
+PASS  the old staff site denies /backups/backup.sql and /backups/notes.txt with 403
+PASS  the old staff site answers 401 for /pub/index.html, rewritten into /private/
+PASS  the old staff site answers 403 for /old-backups/backup.sql, rewritten into /backups/
+PASS  the old staff site closes /office/ to this server (403) and opens /lobby/ (200)
+PASS  the old WordPress denies Akismet's folder with 403
+PASS  the old WordPress serves Akismet's allow-listed akismet.css with 200
+PASS  the old WordPress answers 403 for /wp-config.php (<Files> rules)
+PASS  the old WordPress answers 403 for /xmlrpc.php (<Files> rules)
+PASS  the old WordPress answers 403 for /xmlrpc.php/x (<Files> rules)
+PASS  the old WordPress answers 403 for /readme.html (<Files> rules)
+PASS  the old WordPress answers 403 for /.user.ini (<Files> rules)
+PASS  the old WordPress answers 403 for /.htaccess (<Files> rules)
+PASS  the old WordPress serves the post at its pretty address (200)
+PASS  the old WordPress answers its 403 with the ErrorDocument page
+  old: /old-page/sub?x=1 -> 301 http://shop19353.proof.test/moved-with-sifruno/sub?x=1; /archive/2026/ -> 302 http://shop19353.proof.test/?m=2026
+PASS  the old WordPress redirects /old-page (Redirect 301) and /archive/2026/ (RedirectMatch 302)
+  old: fonts/proof.woff2 sends 'Access-Control-Allow-Origin: *'
+PASS  the old WordPress sends the CORS header on a font (WP Rocket)
+PASS  the old WordPress serves the backup index.php.bak with its PHP source (200): the leak the copy closes
+  old: sifruno-ini.php says {"sapi":"fpm-fcgi","waf":true,"display_errors":"off","max_execution_time":"300","max_input_time":"600","max_input_vars":"3000","memory_limit":"512M","post_max_size":"128M","session.gc_maxlifetime":"7200","upload_max_filesize":"128M","zlib.output_compression":"off"}
+PASS  the old WordPress's PHP (PHP-FPM) has the site's settings (memory_limit 512M, upload_max_filesize 128M ...) and ran Wordfence's file before the script
+
+## 3. Sign in, connect, confirm the host key
+PASS  the panel signs in with the server's access key
+  migration dc1b0cfc5ef5552064ad6df0a6bd2c25; key line ends sifruno-migration-dc1b0cfc5ef5552064ad6df0a6bd2c25
+PASS  connecting makes a key for this migration only
+PASS  its private key is root's, mode 0600, in a 0700 folder
+PASS  the old server is not read before its host key is confirmed (422)
+PASS  a fingerprint the server did not offer is refused (422)
+PASS  the fingerprint ssh-keygen shows on the old server is confirmed
+PASS  known_hosts holds only that key, under the migration alias
+PASS  without the key line on the old server, the sign-in is refused (422)
+PASS  the admin's command adds one restricted key line to root's authorized_keys
+  accounts listed: shop19353 staff19353 trig19353 race19353 hard19353 odd19353 old7419353 old8019353 old8119353 old8219353
+PASS  discovery lists the ten accounts with whmapi1 listaccts
+
+## 4. Before: this server has LSPHP 8.3 only, as the installer leaves it
+  GET /v1/php: installed ['8.3'], the list ['7.4', '8.0', '8.1', '8.2', '8.3', '8.4']
+  the broker's PHP journal ends at row 0; this run's rows come after it
+PASS  the broker says PHP 8.3 is installed, from the list 7.4 to 8.4
+  old7419353.proof.test: phpinfo() on the old server says PHP 7.4.33
+  old8019353.proof.test: phpinfo() on the old server says PHP 8.0.30
+  old8119353.proof.test: phpinfo() on the old server says PHP 8.1.34
+  old8219353.proof.test: phpinfo() on the old server says PHP 8.2.36
+PASS  each old site runs its own version (phpinfo: 7.4, 8.0, 8.1, 8.2)
+
+## 5. The summary, before anything is made
+  old7419353: (php_source, php, exact, installed, nearest) = ('ea-php74', '7.4', True, False, '8.3')
+  old8019353: (php_source, php, exact, installed, nearest) = ('ea-php80', '8.0', True, False, '8.3')
+  old8119353: (php_source, php, exact, installed, nearest) = ('ea-php81', '8.1', True, False, '8.3')
+  old8219353: (php_source, php, exact, installed, nearest) = ('ea-php82', '8.2', True, False, '8.3')
+  shop19353: ('ea-php83', '8.3', True, True, '8.3')
+PASS  old74: ea-php74 is PHP 7.4 exactly, not installed here; the summary offers to install it, or run 8.3, the nearest installed
+PASS  old80: ea-php80 is PHP 8.0 exactly, not installed here; the summary offers to install it, or run 8.3, the nearest installed
+PASS  old81: ea-php81 is PHP 8.1 exactly, not installed here; the summary offers to install it, or run 8.3, the nearest installed
+PASS  old82: ea-php82 is PHP 8.2 exactly, not installed here; the summary offers to install it, or run 8.3, the nearest installed
+PASS  the stand-in's other sites (ea-php83) run an installed version
+PASS  listing installed nothing
+
+## 6. old7419353.proof.test: install PHP 7.4 first (php install), so the site keeps it
+  job 156a5b9cd36852cf4d5a867a010e11f4: succeeded
+    source   done     Found old7419353.proof.test: 0 database(s), 0 scheduled job(s), PHP 7.4 (ea-php74), .htaccess rules OpenLiteSpeed acts on.
+    php      done     Installed PHP 7.4 on this server through the account service (LiteSpeed's lsphp74 packages), so the site keeps its version.
+    account  done     Created the hosting account old7419353, the same name as on the old server.
+    web      done     The site is on this server with PHP 7.4 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied the home folder with public_html. Mail, logs and the old server's settings stayed there.
+    database skipped  The account has no databases.
+    cron     skipped  No scheduled jobs to copy.
+    ssl      skipped  The old server has no certificate for old7419353.proof.test. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+  the old site's phpinfo(): PHP 7.4.33
+PASS  the move succeeded
+  php step: done: Installed PHP 7.4 on this server through the account service (LiteSpeed's lsphp74 packages), so the site keeps its version.
+PASS  the php step installed PHP 7.4 through the account service, before the account was made
+PASS  lsphp74 and its fixed package set are installed
+  dnf history: User           : System <unset>
+  dnf history: Return-Code    : Success
+  dnf history: Command Line   : --assumeyes --quiet install lsphp74 lsphp74-common lsphp74-mysqlnd lsphp74-gd lsphp74-mbstring lsphp74-xml lsphp74-opcache lsphp74-intl lsphp74-zip lsphp74-process lsphp74-bcmath lsphp74-pdo lsphp74-json
+PASS  dnf ran with the broker's fixed arguments: --assumeyes --quiet install and that set
+  the broker's journal for 7.4: [('intended', 'Move old7419353.proof.test, which runs PHP 7.4'), ('succeeded', 'Move old7419353.proof.test, which runs PHP 7.4')]
+PASS  the broker journaled it: an intent, then success, with the move's reason
+PASS  the copy's vhost runs lsphp74
+  the copy's phpinfo(): PHP 7.4.33
+PASS  the copy answers 200 for / and /phpinfo.php
+PASS  phpinfo() on the copy says PHP 7.4.33, the old site's version
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site
+PASS  the comparison allows cutover (gate open)
+
+## 7. old8119353.proof.test: no choice sent, and the default installs PHP 8.1
+  job d2cea281b0536a33dda985a06c290782: succeeded
+    source   done     Found old8119353.proof.test: 0 database(s), 0 scheduled job(s), PHP 8.1 (ea-php81), .htaccess rules OpenLiteSpeed acts on.
+    php      done     Installed PHP 8.1 on this server through the account service (LiteSpeed's lsphp81 packages), so the site keeps its version.
+    account  done     Created the hosting account old8119353, the same name as on the old server.
+    web      done     The site is on this server with PHP 8.1 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied the home folder with public_html. Mail, logs and the old server's settings stayed there.
+    database skipped  The account has no databases.
+    cron     skipped  No scheduled jobs to copy.
+    ssl      skipped  The old server has no certificate for old8119353.proof.test. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      running  
+  the old site's phpinfo(): PHP 8.1.34
+PASS  the move succeeded
+  php step: done: Installed PHP 8.1 on this server through the account service (LiteSpeed's lsphp81 packages), so the site keeps its version.
+PASS  the php step installed PHP 8.1 through the account service, before the account was made
+PASS  lsphp81 and its fixed package set are installed
+  dnf history: User           : System <unset>
+  dnf history: Return-Code    : Success
+  dnf history: Command Line   : --assumeyes --quiet install lsphp81 lsphp81-common lsphp81-mysqlnd lsphp81-gd lsphp81-mbstring lsphp81-xml lsphp81-opcache lsphp81-intl lsphp81-zip lsphp81-process lsphp81-bcmath lsphp81-pdo
+PASS  dnf ran with the broker's fixed arguments: --assumeyes --quiet install and that set
+  the broker's journal for 8.1: [('intended', 'Move old8119353.proof.test, which runs PHP 8.1'), ('succeeded', 'Move old8119353.proof.test, which runs PHP 8.1')]
+PASS  the broker journaled it: an intent, then success, with the move's reason
+PASS  the copy's vhost runs lsphp81
+  the copy's phpinfo(): PHP 8.1.34
+PASS  the copy answers 200 for / and /phpinfo.php
+PASS  phpinfo() on the copy says PHP 8.1.34, the old site's version
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site
+PASS  the comparison allows cutover (gate open)
+
+## 8. old8019353.proof.test: run the nearest installed version (php nearest), with a warning
+  old8019353: ('ea-php80', '8.0', True, False, '8.1')
+PASS  the summary now names PHP 8.1 as the nearest installed version: the oldest installed one newer than 8.0
+  job d62f0779853f993e9c782bbc4076883f: succeeded
+    source   done     Found old8019353.proof.test: 0 database(s), 0 scheduled job(s), PHP 8.1 (ea-php80), .htaccess rules OpenLiteSpeed acts on.
+    php      skipped  Not installed: as chosen before the move, the copy runs PHP 8.1, the nearest installed version.
+    account  done     Created the hosting account old8019353, the same name as on the old server.
+    web      done     The site is on this server with PHP 8.1 and 1024 MiB of disk. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied the home folder with public_html. Mail, logs and the old server's settings stayed there.
+    database skipped  The account has no databases.
+    cron     skipped  No scheduled jobs to copy.
+    ssl      skipped  The old server has no certificate for old8019353.proof.test. The site uses http on this server: certificates are not set up here.
+    verify   done     CUTOVER ALLOWED: every compared page and closed URL matches the old site
+    key      done     The old server no longer accepts the migration key, and this server deleted it.
+PASS  the move succeeded
+  php step: skipped: Not installed: as chosen before the move, the copy runs PHP 8.1, the nearest installed version.
+PASS  the php step installed nothing and says the copy runs PHP 8.1, as chosen
+PASS  lsphp80 is still not installed
+  notes:
+    The old site runs PHP 8.0, which is not installed here. As chosen before the move, the copy runs PHP 8.1, the nearest installed version, so the site may not work the same: check every page in the preview before cutover, or install PHP 8.0 on the website's Settings page and change the site to it.
+PASS  a note warns that the site may not work the same, and says how to keep PHP 8.0
+PASS  the copy's vhost runs lsphp81
+  phpinfo(): the old site PHP 8.0.30, the copy PHP 8.1.34
+PASS  the copy answers 200, on PHP 8.1 as warned
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site
+PASS  the note keeps cutover locked (gate closed) until someone accepts it
+PASS  accepting the note opens it (gate accepted)
+
+## 9. A website's Settings: the installed versions, and an install from the same list
+  php_versions ['7.4', '8.1', '8.3'], php_installable ['8.0', '8.2', '8.4']
+PASS  the site's page lists 7.4, 8.1 and 8.3 as installed, and 8.0, 8.2 and 8.4 as installable
+  change to 8.0: 409 PHP 8.0 is not installed on this server, so the site kept PHP 7.4. Install it under Install another PHP version, then change the site to it.
+PASS  the site cannot change to PHP 8.0, which is not installed: 409, and it keeps 7.4
+  install 8.4: 200 {"$schema":"http://127.0.0.1:52479/PHPInstalled.json","version":"8.4","installed":["7.4","8.1","8.3","8.4"],"installable":["8.0","8.2"]}
+PASS  an admin installs PHP 8.4 on the Settings route (200), which says what is installed now
+PASS  the broker journaled it with the Settings page's reason
+PASS  lsphp84 and its fixed package set are installed
+
+## 10. A version off the list is refused, and nothing is installed or journaled
+  8.5: 422 version must be one of 7.4, 8.0, 8.1, 8.2, 8.3, 8.4: the PHP versions this server can install.
+PASS  the panel refuses PHP 8.5, which LiteSpeed's repository has but the list does not (422)
+PASS  and PHP 5.6 (422)
+  7.4 again: 409 PHP 7.4 is already installed on this server, so nothing was installed. Change a website to it under PHP version.
+PASS  PHP 7.4, installed already, is not installed again (409)
+  the broker itself, asked for 8.5: {"error":"invalid"} HTTP 400
+PASS  the broker itself refuses 8.5 as invalid before anything runs
+PASS  no lsphp85 or lsphp56 is installed, and the journal holds no row for either
+PASS  a move started with php other than install or nearest is refused (422) and makes nothing
+
+RESULT: every check passed
+
+## Screenshots: the page's summary and a website's Settings (Chrome)
+# After the run, with the stand-in and the panel kept, a Playwright script
+# (in the run's scratch folder, not committed) drove Chrome through an SSH
+# port forward to the panel: Move a website here, cPanel server, Use SSH
+# instead, the stand-in's address, the command the page shows run as root
+# in the stand-in, the ed25519 fingerprint that ssh-keygen prints there,
+# then the accounts, Move on old8219353 (PHP 8.2, not installed here), the
+# summary, "nearest" chosen, Back, Stop and remove the key; then old74's
+# Settings tab. A first browser run did the panel's first-run admin setup
+# (a throwaway password, the script as the authenticator app) and took the
+# same pictures, but at 390 px the sticky header hid the summary's domain;
+# this second run signed in with the access key and took them again.
+# Pictures: docs/proofs/php-versions/.
+PASS  the panel signs in with the server's access key
+  the access key's session opens the page (the admin was set up by an earlier run)
+PASS  the page shows the command that lets Sifruno in
+PASS  the command ran as root on the stand-in
+PASS  the stand-in's ed25519 fingerprint is read there
+  old8219353 in the list: 8.2Not installed
+PASS  the list shows old8219353's PHP as not installed
+PASS  move-accounts at 1440 px has no horizontal scroll
+  saved docs/proofs/php-versions/move-accounts-1440.png
+PASS  move-accounts at 390 px has no horizontal scroll
+  saved docs/proofs/php-versions/move-accounts-390.png
+  summary: old8219353.proof.test Account name here old8219353 Disk 1 MiB PHP The old site runs PHP 8.2 (ea-php82). PHP 8.2 is not installed on this server yet. PHP 8.2 is not installed on this server Choose how the copy runs before the move starts. Nothing is installed or made until you press Move. Install PHP 8.2 first (recommended) The site keeps its version. Before the account is made, the move installs LiteSpeed's PHP 8.2 on this server, which takes a few minutes. Other websites here can use it too. Use PHP 8.3, the nearest installed version Nothing is installed. Code written for PHP 8.2 may not work
+PASS  the summary asks how to run PHP, install first being chosen
+PASS  move-summary at 1440 px has no horizontal scroll
+  saved docs/proofs/php-versions/move-summary-1440.png
+PASS  move-summary at 390 px has no horizontal scroll
+  saved docs/proofs/php-versions/move-summary-390.png
+  warning: The site may break on PHP 8.3 The move says so in its notes, and cutover stays locked until you have checked every page in the preview and accepted it. You can install PHP 8.2 later on the website's Settings page and change the site to it.
+PASS  choosing the nearest version shows the warning
+PASS  move-summary-nearest at 1440 px has no horizontal scroll
+  saved docs/proofs/php-versions/move-summary-nearest-1440.png
+PASS  move-summary-nearest at 390 px has no horizontal scroll
+  saved docs/proofs/php-versions/move-summary-nearest-390.png
+PASS  the website old7419353.proof.test is listed
+  installed: Installed on this server: PHP 7.4, PHP 8.1, PHP 8.3, PHP 8.4.
+  install: Install another PHP version Installs LiteSpeed's packages for that version on this server through the account service. It takes a few minutes, and every website here can then change to it. Nothing changes for this website until you change its version. Version PHP 8.0 PHP 8.2 Install PHP 8.0
+PASS  settings-php at 1440 px has no horizontal scroll
+  saved docs/proofs/php-versions/settings-php-1440.png
+PASS  settings-php at 390 px has no horizontal scroll
+  saved docs/proofs/php-versions/settings-php-390.png
+PASS  no page error
+# 0 check(s) failed

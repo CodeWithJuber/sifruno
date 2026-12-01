@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { useNavigate } from "@tanstack/react-router";
 import { CircleCheck, Eye, EyeOff, FileWarning, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -9,66 +8,58 @@ import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLab
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import { dateLabel } from "@/lib/api";
-import { cancelSource, checkSourceHost, checkSourcePort, confirmFingerprint, installKey, listSites, openSource, startMigration } from "@/lib/migration-api";
-import type { MigrationSource, RootLogin } from "@/lib/migration-api";
-import { phpChoiceFor, phpLine } from "@/lib/migration-php";
-import type { PhpChoice } from "@/lib/migration-php";
+import { checkSourceHost, checkSourcePort } from "@/lib/migration-api";
+import type { RootLogin } from "@/lib/migration-api";
 import { checkAccountName, checkPrivateKey, checkRootPassword, serverName } from "@/lib/migration-server";
-import type { ServerSite, SiteItem } from "@/lib/migration-server";
-import { CopyBlock, movePanel, PhpChoiceField, ProblemBox, StepOutline, StopConfirm } from "@/MoveParts";
-import { problemFrom, TechnicalDetails } from "@/NewWebsite";
-import type { Problem } from "@/NewWebsite";
+import type { SiteItem } from "@/lib/migration-server";
+import { moveSteps } from "@/lib/move-page";
+import { CopyBlock, FingerprintChoice, MoveStage, PhpChoiceField, ProblemBox, StopConfirm, focusFirst } from "@/MoveParts";
+import { acts, useServerMove } from "@/move-state";
+import { TechnicalDetails } from "@/NewWebsite";
 
 // "Move a website here" from another Linux server: one whose websites
 // Apache or nginx serves with PHP-FPM. The admin connects over SSH and
-// confirms the server's fingerprint; then Sifruno's key for this move gets
-// onto the server, by a command the admin runs there as root, or with
-// root's password or a private key, which this form keeps until it is sent
-// and then clears (the panel uses it once and keeps nothing). Sifruno then
-// reads the websites the web server serves and shows, for the one picked,
-// what moves and what will not, before anything is made here.
+// confirms the server's fingerprint; then the panel's key for this move
+// gets onto the server, by a line the admin runs there as root, or with
+// root's password or a private key (useServerMove keeps it until it is
+// sent, then clears it). The panel then reads the websites the web server
+// serves and shows, for the one picked, what moves and what will not,
+// before anything is made here.
 
-type Stage = "connect" | "confirm" | "letin" | "choose";
+const steps = moveSteps.server;
 type Way = "command" | "password" | "key";
-
-const serverSteps = [
-  { title: "Connect over SSH", what: "Sifruno reads the old server's SSH key. Nothing is sent to it yet." },
-  { title: "Confirm the SSH key", what: "You compare the old server's fingerprint and confirm it once; every later step checks it." },
-  { title: "Let Sifruno in", what: "A key for this move goes into root's SSH keys there: you run one command, or Sifruno adds it with root's password or a key, used once and not kept." },
-  { title: "Choose the website", what: "Sifruno reads what Apache or nginx serves and shows what moves and what will not. Nothing is made here yet." },
-  { title: "Copy and compare", what: "Files, database and jobs are copied into a new account, then compared with the old site." },
-  { title: "Remove the key", what: "The key is removed from the old server and deleted here." },
-];
-
 const ways: { value: Way; title: string; what: string }[] = [
-  { value: "command", title: "I run a command as root there", what: "Copy one line to the old server's root shell. Nothing secret leaves your hands." },
-  { value: "password", title: "Root's password", what: "Sifruno signs in once as root to add the key, then forgets the password." },
-  { value: "key", title: "A private key root accepts", what: "Sifruno signs in once with it to add the key, then forgets it." },
+  { value: "command", title: "Run one line as root there", what: "Nothing secret leaves your hands." },
+  { value: "password", title: "Root's password", what: "Used once to add the key, then forgotten." },
+  { value: "key", title: "A private key root accepts", what: "Used once to add the key, then forgotten." },
 ];
+const how = <p>Email, DNS and FTP accounts stay on the old server. The old websites keep running until you change DNS.</p>;
 
 // One thing that does not move, or stops the move: plain words, and the
 // file and line it came from under Technical details.
-function ItemList({ items, icon, testid }: { items: SiteItem[]; icon: ReactNode; testid: string }) {
+function ItemList({ items, testid }: { items: SiteItem[]; testid: string }) {
   return <ul role="list" className="flex flex-col gap-2 text-sm" data-testid={testid}>
     {items.map((item, i) => <li key={i} className="flex gap-2">
-      <span aria-hidden="true" className="shrink-0 translate-y-0.5 text-muted-foreground">{icon}</span>
+      <FileWarning aria-hidden="true" className="size-4 shrink-0 translate-y-0.5 text-muted-foreground" />
       <span className="flex min-w-0 flex-col gap-1">
-        <span>{item.text}</span>
+        <span className="text-foreground">{item.text}</span>
         {item.where && <TechnicalDetails className="text-xs">{item.where}</TechnicalDetails>}
       </span>
     </li>)}
   </ul>;
 }
 
-export function MoveFromServer({ onBack }: { onBack: () => void }) {
-  const navigate = useNavigate();
-  const [stage, setStage] = useState<Stage>("connect");
+export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => void; resumeId: string | undefined; onSource: (id: string | undefined) => void }) {
+  const move = useServerMove(resumeId);
+  const { stage, source, fingerprint, sites, picked, site, account, php, ended, busy, problem, retry } = move;
+  // The open Source goes into the address; a stopped or lost one leaves it.
+  useEffect(() => {
+    if (source) onSource(source.id);
+    else if (!busy && (ended || problem)) onSource(undefined);
+  }, [source, busy, ended, problem, onSource]);
   const [host, setHost] = useState("");
   const [port, setPort] = useState("22");
   const [touched, setTouched] = useState(false);
-  const [source, setSource] = useState<MigrationSource>();
-  const [fingerprint, setFingerprint] = useState("");
   const [way, setWay] = useState<Way>("command");
   // Root's password or key lives only in this state until it is sent; it
   // is cleared once it was used, and never stored.
@@ -76,162 +67,81 @@ export function MoveFromServer({ onBack }: { onBack: () => void }) {
   const [privateKey, setPrivateKey] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [showSecret, setShowSecret] = useState(false);
-  const [sites, setSites] = useState<ServerSite[]>();
-  const [picked, setPicked] = useState("");
-  const [account, setAccount] = useState("");
-  const [php, setPhp] = useState<PhpChoice>("install");
-  const [busy, setBusy] = useState("");
-  const [problem, setProblem] = useState<Problem>();
-  const [retry, setRetry] = useState<() => void>();
-  const [ended, setEnded] = useState("");
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus(); }, [stage]);
+  useEffect(() => { setTouched(false); setShowSecret(false); }, [stage, way, picked]);
 
   const hostProblem = checkSourceHost(host), portProblem = checkSourcePort(port);
   const secretProblem = way === "password" ? checkRootPassword(password) : way === "key" ? checkPrivateKey(privateKey) : undefined;
-  const site = sites?.find((s) => s.domain === picked);
-  const accountProblem = checkAccountName(account);
-  const run = async (what: string, work: () => Promise<void>) => {
-    setBusy(what); setProblem(undefined); setRetry(undefined);
-    try { await work(); } catch (error) { setProblem(problemFrom(error, what)); setRetry(() => () => void run(what, work)); } finally { setBusy(""); }
-  };
   const forgetSecret = () => { setPassword(""); setPrivateKey(""); setPassphrase(""); setShowSecret(false); };
-  const pick = (domain: string, list = sites) => {
-    setPicked(domain); setTouched(false); setPhp("install");
-    setAccount(list?.find((s) => s.domain === domain)?.account ?? "");
-  };
-  const readSites = async (id: string) => {
-    const list = await listSites(id);
-    setSites(list);
-    pick(list.find((s) => s.movable)?.domain ?? list[0]?.domain ?? "", list);
-    setStage("choose");
-  };
-
+  const accountProblem = checkAccountName(account);
   const connect = (event: FormEvent) => {
     event.preventDefault();
     setTouched(true);
-    if (hostProblem || portProblem) return;
-    void run("Sifruno could not connect to the old server.", async () => {
-      const opened = await openSource(host, Number(port), { via: "server" });
-      setSource(opened); setFingerprint(""); setTouched(false); setStage("confirm");
-    });
+    if (hostProblem || portProblem) { focusFirst(Boolean(hostProblem) && "move-server-host", Boolean(portProblem) && "move-server-port"); return; }
+    move.connect(host, Number(port));
   };
-  const confirm = (event: FormEvent) => {
-    event.preventDefault();
-    if (!source || !fingerprint) return;
-    void run("The fingerprint was not confirmed.", async () => {
-      setSource(await confirmFingerprint(source.id, fingerprint));
-      setStage("letin");
-    });
-  };
+  const confirm = (event: FormEvent) => { event.preventDefault(); move.confirm(); };
   const letIn = (event: FormEvent) => {
     event.preventDefault();
     setTouched(true);
-    if (!source || secretProblem) return;
-    if (way === "command") {
-      void run("The old server's websites could not be listed.", () => readSites(source.id));
-      return;
-    }
+    if (secretProblem) { focusFirst(secretId); return; }
     const login: RootLogin = way === "password" ? { password } : { private_key: privateKey.trim(), passphrase };
-    void run("Sifruno could not add its key on the old server.", async () => {
-      try {
-        await installKey(source.id, login);
-      } finally {
-        // Used once, right or wrong: the form asks again rather than keep it.
-        forgetSecret();
-      }
-      await readSites(source.id);
-    });
+    move.letIn(way === "command" ? undefined : login, forgetSecret);
   };
-  const move = (event: FormEvent) => {
+  const start = (event: FormEvent) => {
     event.preventDefault();
     setTouched(true);
-    if (!source || !site || !site.movable || accountProblem) return;
-    void run("The move was not started.", async () => {
-      const job = await startMigration(source.id, account, { site: site.domain, php: phpChoiceFor(site.php_plan, php) });
-      void navigate({ to: "/websites/move/$jobId", params: { jobId: job.id } });
-    });
-  };
-  const cancel = () => {
-    if (!source) return;
-    void run("The migration key was not removed.", async () => {
-      const result = await cancelSource(source.id);
-      setEnded(result.removed_from_source ? `Stopped. ${result.detail || "The old server no longer accepts the migration key."} This server deleted its own copy of the key.` : `Stopped. This server deleted the migration key. ${result.detail}`);
-      setSource(undefined); setSites(undefined); forgetSecret(); setStage("connect");
-    });
+    if (accountProblem) { focusFirst("move-account"); return; }
+    move.start();
   };
 
-  const heading = (children: ReactNode) => <h2 ref={headingRef} tabIndex={-1} className="outline-none">{children}</h2>;
   const current = { connect: 0, confirm: 1, letin: 2, choose: 3 }[stage];
-  const stop = <StopConfirm label="Stop and remove the key" title="Stop this move?" busy={Boolean(busy)} onStop={cancel} testId="move-stop"
-    what={`Sifruno deletes the key it made for this move, here and on ${source?.host ?? "the old server"} if it got there. Nothing is copied. To move a website from that server later, start again.`} />;
+  const stop = <StopConfirm label="Stop and remove the key" title="Stop this move?" busy={Boolean(busy)} onStop={() => move.cancel(forgetSecret)} testId="move-stop"
+    what={`The panel deletes the key it made for this move, here and on ${source?.host ?? "the old server"} if it got there. Nothing is copied. To move a website from that server later, start again.`} />;
   const secretId = way === "password" ? "move-root-password" : "move-root-key";
+  const stage_ = (props: { title: ReactNode; lead?: ReactNode; testId: string; children: ReactNode }) =>
+    <MoveStage steps={steps} current={current} headingRef={headingRef} how={how} {...props} />;
 
   return <div className="flex flex-col gap-4" data-testid="move-server" data-stage={stage}>
     {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle>{ended}</AlertTitle></Alert>}
-    <div className={movePanel}><StepOutline steps={serverSteps} current={current} /></div>
 
-    {stage === "connect" && <section className={`${movePanel} flex flex-col gap-6`} data-testid="move-server-connect">
-      <div className="flex flex-col gap-1">
-        {heading("Connect to the old server over SSH")}
-        <p>Sifruno reads the websites Apache or nginx serves there. Their email and DNS stay where they are, and the old sites keep running until you change DNS.</p>
-      </div>
+    {stage === "connect" && stage_({ title: "Connect to the old server over SSH", lead: "Apache or nginx with PHP-FPM, signed in as root.", testId: "move-server-connect", children:
       <form noValidate onSubmit={connect} className="flex flex-col gap-6">
-        <FieldGroup>
-          <Field data-invalid={touched && Boolean(hostProblem)}>
+        <FieldGroup className="sm:flex-row">
+          <Field data-invalid={touched && Boolean(hostProblem)} className="sm:flex-1">
             <FieldLabel htmlFor="move-server-host">Old server</FieldLabel>
-            <FieldDescription id="move-server-host-help">Its host name or IPv4 address, such as server1.example.com.</FieldDescription>
+            <FieldDescription id="move-server-host-help">Host name or IPv4 address</FieldDescription>
             <Input id="move-server-host" name="host" value={host} onChange={(e) => setHost(e.target.value.trim())} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url" enterKeyHint="next"
               aria-invalid={touched && Boolean(hostProblem)} aria-describedby={touched && hostProblem ? "move-server-host-help move-server-host-error" : "move-server-host-help"} data-testid="move-host" />
             {touched && hostProblem && <FieldError id="move-server-host-error">{hostProblem}</FieldError>}
           </Field>
-          <Field data-invalid={touched && Boolean(portProblem)} className="max-w-40">
+          <Field data-invalid={touched && Boolean(portProblem)} className="sm:max-w-32">
             <FieldLabel htmlFor="move-server-port">SSH port</FieldLabel>
+            <FieldDescription id="move-server-port-help">Usually 22</FieldDescription>
             <Input id="move-server-port" name="port" value={port} onChange={(e) => setPort(e.target.value.trim())} inputMode="numeric" autoComplete="off" enterKeyHint="go"
-              aria-invalid={touched && Boolean(portProblem)} aria-describedby={touched && portProblem ? "move-server-port-error" : undefined} data-testid="move-port" />
+              aria-invalid={touched && Boolean(portProblem)} aria-describedby={touched && portProblem ? "move-server-port-help move-server-port-error" : "move-server-port-help"} data-testid="move-port" />
             {touched && portProblem && <FieldError id="move-server-port-error">{portProblem}</FieldError>}
           </Field>
         </FieldGroup>
         {problem && <ProblemBox problem={problem} onRetry={retry} />}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={Boolean(busy)} data-testid="move-connect">{busy ? "Connecting…" : "Connect"}</Button>
-          <Button type="button" variant="outline" onClick={onBack} data-testid="move-back">Back</Button>
+          <Button type="button" variant="ghost" onClick={onBack} data-testid="move-back">Back</Button>
         </div>
-      </form>
-    </section>}
+      </form> })}
 
-    {stage === "confirm" && source && <section className={`${movePanel} flex flex-col gap-6`} data-testid="move-confirm">
-      <div className="flex flex-col gap-1">
-        {heading(<>Confirm the SSH key of {source.host}</>)}
-        <p>Sifruno made a key for this move only, which expires {dateLabel(source.expires_at)}. Before it signs in, or sends a password, confirm that this is the right server.</p>
-      </div>
+    {stage === "confirm" && source && stage_({ title: <>Confirm the SSH key of <bdi translate="no">{source.host}</bdi></>, lead: "Nothing is sent to the old server before you confirm.", testId: "move-confirm", children:
       <form onSubmit={confirm} className="flex flex-col gap-6">
-        <RadioGroup value={fingerprint} onValueChange={(value) => setFingerprint(String(value))} aria-labelledby="move-fp-legend" aria-describedby="move-fp-help">
-          <div id="move-fp-legend" className="text-sm font-medium">The old server's fingerprint</div>
-          <p id="move-fp-help" className="text-sm text-muted-foreground">On the old server, run <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> (or the file of the same type below). Choose the line whose fingerprint is exactly the same. If none matches, stop: something else answered at this address.</p>
-          {source.host_keys.map((key) => <FieldLabel key={key.fingerprint} htmlFor={`fp-${key.type}`}>
-            <Field orientation="horizontal">
-              <RadioGroupItem value={key.fingerprint} id={`fp-${key.type}`} data-testid={`move-fp-${key.type}`} />
-              <FieldContent>
-                <FieldTitle>{key.type}</FieldTitle>
-                <FieldDescription className="font-mono text-xs break-all text-start">{key.fingerprint}</FieldDescription>
-              </FieldContent>
-            </Field>
-          </FieldLabel>)}
-        </RadioGroup>
+        <FingerprintChoice keys={source.host_keys} value={fingerprint} onChange={move.setFingerprint} label="The old server's SSH key" />
         {problem && <ProblemBox problem={problem} onRetry={retry} />}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={!fingerprint || Boolean(busy)} data-testid="move-confirm-fp"><ShieldCheck aria-hidden="true" data-icon="inline-start" />{busy ? "Checking…" : "The fingerprint matches"}</Button>
           {stop}
         </div>
-      </form>
-    </section>}
+      </form> })}
 
-    {stage === "letin" && source && <section className={`${movePanel} flex flex-col gap-6`} data-testid="move-letin">
-      <div className="flex flex-col gap-1">
-        {heading(<>Let Sifruno in to {source.host}</>)}
-        <p>Sifruno signs in as root with a key made for this move, to read and copy the website. The key is removed from both servers when the move ends.</p>
-      </div>
+    {stage === "letin" && source && stage_({ title: <>Add the key on <bdi translate="no">{source.host}</bdi></>, lead: "The key is removed from both servers when the move ends.", testId: "move-letin", children:
       <form noValidate onSubmit={letIn} className="flex flex-col gap-6" autoComplete="off">
         <FieldSet>
           <FieldLegend variant="label">How the key gets there</FieldLegend>
@@ -247,13 +157,13 @@ export function MoveFromServer({ onBack }: { onBack: () => void }) {
             </FieldLabel>)}
           </RadioGroup>
         </FieldSet>
-        {way === "command" && <CopyBlock id="move-install" label="Run this as root on the old server, then press I ran it" value={source.install_command} />}
+        {way === "command" && <CopyBlock id="move-install" label="Run this as root on the old server, then press Continue" value={source.install_command} />}
         {way === "password" && <Field data-invalid={touched && Boolean(secretProblem)}>
           <FieldLabel htmlFor={secretId}>Root's password on the old server</FieldLabel>
-          <FieldDescription id="move-secret-help">Sent once to {source.host}, which showed the fingerprint you confirmed, to add the key. Never stored, logged or shown again.</FieldDescription>
+          <FieldDescription id="move-secret-help">Sent once to the server you confirmed. Never stored or shown again.</FieldDescription>
           <div className="flex gap-2">
             {/* autocomplete off: this is another server's login, not one for this panel to save. */}
-            <Input id={secretId} name="root-password" type={showSecret ? "text" : "password"} className={`min-w-0 flex-1`} value={password} onChange={(e) => setPassword(e.target.value)}
+            <Input id={secretId} name="root-password" type={showSecret ? "text" : "password"} className="min-w-0 flex-1" value={password} onChange={(e) => setPassword(e.target.value)}
               autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go"
               aria-invalid={touched && Boolean(secretProblem)} aria-describedby={touched && secretProblem ? "move-secret-help move-secret-error" : "move-secret-help"} data-testid="move-root-password" />
             <Button type="button" variant="outline" className="shrink-0" aria-pressed={showSecret} aria-controls={secretId} onClick={() => setShowSecret((v) => !v)}>
@@ -278,70 +188,65 @@ export function MoveFromServer({ onBack }: { onBack: () => void }) {
         </>}
         {problem && <ProblemBox problem={problem} onRetry={way === "command" ? retry : undefined} />}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={Boolean(busy)} data-testid="move-letin-go">{busy ? "Working…" : way === "command" ? "I ran it" : "Add the key"}</Button>
+          <Button type="submit" disabled={Boolean(busy)} data-testid="move-letin-go">{busy ? (way === "command" ? "Reading the websites…" : "Adding the key…") : way === "command" ? "Continue" : "Add the key"}</Button>
           {stop}
         </div>
-      </form>
-    </section>}
+      </form> })}
 
-    {stage === "choose" && source && sites && <section className={`${movePanel} flex flex-col gap-6`} data-testid="move-choose">
-      <div className="flex flex-col gap-1">
-        {heading(<>Choose the website on {source.host}</>)}
-        <p>These are the websites the old server's web server names. Nothing is created here until you press Move this website.</p>
-      </div>
-      <form noValidate onSubmit={move} className="flex flex-col gap-6">
-        <RadioGroup value={picked} onValueChange={(value) => pick(String(value))} aria-label="Websites on the old server">
-          {sites.map((s) => <FieldLabel key={s.domain} htmlFor={`move-site-${s.domain}`}>
-            <Field orientation="horizontal">
-              <RadioGroupItem value={s.domain} id={`move-site-${s.domain}`} data-testid={`move-site-${s.domain}`} />
-              <FieldContent>
-                <FieldTitle className="flex-wrap break-all"><bdi>{s.domain}</bdi>{!s.movable && <Badge variant="warning">Cannot move as it is</Badge>}</FieldTitle>
-                <FieldDescription className="break-words">{serverName(s)}{s.doc_root ? `, files in ${s.doc_root}` : ""}{s.wordpress ? ", WordPress" : ""}</FieldDescription>
-              </FieldContent>
-            </Field>
-          </FieldLabel>)}
-        </RadioGroup>
+    {stage === "choose" && source && sites && stage_({ title: <>Choose the website on <bdi translate="no">{source.host}</bdi></>, lead: "Nothing is made here until you press Move this website.", testId: "move-choose", children:
+      <form noValidate onSubmit={start} className="flex flex-col gap-6">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <RadioGroup value={picked} onValueChange={(value) => move.pick(String(value))} aria-label="Websites on the old server">
+            {sites.map((s) => <FieldLabel key={s.domain} htmlFor={`move-site-${s.domain}`}>
+              <Field orientation="horizontal">
+                <RadioGroupItem value={s.domain} id={`move-site-${s.domain}`} data-testid={`move-site-${s.domain}`} />
+                <FieldContent>
+                  <FieldTitle className="flex-wrap break-all"><bdi translate="no">{s.domain}</bdi>{!s.movable && <Badge variant="warning">Cannot move as it is</Badge>}</FieldTitle>
+                  <FieldDescription className="break-words">{serverName(s)}{s.wordpress ? ", WordPress" : ""}</FieldDescription>
+                </FieldContent>
+              </Field>
+            </FieldLabel>)}
+          </RadioGroup>
 
-        {site && <div className="flex flex-col gap-4 border-t border-border pt-6" data-testid="move-site-summary">
-          <h3 className="text-base break-all"><bdi>{site.domain}</bdi></h3>
-          <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
-            <dt className="text-muted-foreground">Web server</dt><dd>{serverName(site)}</dd>
-            {site.doc_root && <><dt className="text-muted-foreground">Files</dt><dd className="break-words"><code>{site.doc_root}</code>{site.owner && <> owned by <code>{site.owner}</code>; they go into the account's <code>public_html</code></>}</dd></>}
-            {site.www && <><dt className="text-muted-foreground">Also answers</dt><dd className="break-words"><bdi>www.{site.domain}</bdi></dd></>}
-            <dt className="text-muted-foreground">PHP</dt><dd data-testid="move-site-php">{site.php_plan ? phpLine(site.php_plan, site.php_source) : <>{site.php}{site.php_source ? ` (the old server runs ${site.php_source})` : " (the old server does not name its version)"}</>}</dd>
-            <dt className="text-muted-foreground">Database</dt><dd className="break-words">{site.database ? <><code>{site.database}</code>, named in wp-config.php: it moves with its user and password, under the account's name</> : "None found"}</dd>
-            <dt className="text-muted-foreground">Certificate</dt><dd>{site.certificate ? "Copied when a trusted authority issued it and it is valid for 7 days more" : "None named; the site uses http here until its domain points here"}</dd>
-          </dl>
-          {site.refused.length > 0 && <Alert variant="warning" data-testid="move-site-refused">
-            <FileWarning aria-hidden="true" />
-            <AlertTitle>This website cannot move as it is</AlertTitle>
-            <AlertDescription className="flex flex-col gap-3">
-              <div>Its web server configuration has lines this server does not convert, so the copy would behave differently. Nothing is made for it here.</div>
-              <ItemList items={site.refused} icon={<FileWarning className="size-4" />} testid="move-site-refused-list" />
-              <div><span className="font-medium">Next step:</span> Leave this website on the old server for now, or change those lines there (Technical details names the file and line), then press Stop and connect again.</div>
-            </AlertDescription>
-          </Alert>}
-          {site.not_carried.length > 0 && <div className="flex flex-col gap-2" data-testid="move-site-not-carried">
-            <h3>What will not move, or moves differently</h3>
-            <ItemList items={site.not_carried} icon={<FileWarning className="size-4" />} testid="move-site-not-carried-list" />
+          {site && <div className="flex min-w-0 flex-col gap-4" data-testid="move-site-summary">
+            <h3 className="text-base break-all"><bdi translate="no">{site.domain}</bdi></h3>
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+              <dt className="text-muted-foreground">Web server</dt><dd>{serverName(site)}{site.www && <>, also answers <bdi translate="no">www.{site.domain}</bdi></>}</dd>
+              {site.doc_root && <><dt className="text-muted-foreground">Files</dt><dd className="break-words"><code translate="no">{site.doc_root}</code>{site.owner && <> (owner <code translate="no">{site.owner}</code>)</>}</dd></>}
+              <dt className="text-muted-foreground">PHP</dt><dd data-testid="move-site-php">PHP {site.php_plan?.php ?? site.php}{site.php_source && ` (${site.php_source} on the old server)`}{site.php_plan && !site.php_plan.php_installed && ", not on this server yet"}</dd>
+              <dt className="text-muted-foreground">Database</dt><dd className="break-words">{site.database ? <><code translate="no">{site.database}</code>, with its user and password</> : "None found"}</dd>
+              <dt className="text-muted-foreground">Certificate</dt><dd>{site.certificate ? "Copied if it is valid for 7 more days" : "None; http until the domain points here"}</dd>
+            </dl>
+            {site.refused.length > 0 && <Alert variant="warning" data-testid="move-site-refused">
+              <FileWarning aria-hidden="true" />
+              <AlertTitle>This website cannot move as it is</AlertTitle>
+              <AlertDescription className="flex flex-col gap-3">
+                <div>Its web server has settings this server does not convert, so the copy would behave differently.</div>
+                <ItemList items={site.refused} testid="move-site-refused-list" />
+                <div><span className="font-medium">Next step:</span> Leave it on the old server for now, or change those lines there (Technical details names each file and line), then press Read the websites again.</div>
+              </AlertDescription>
+            </Alert>}
+            {site.not_carried.length > 0 && <details className="text-sm" data-testid="move-site-not-carried">
+              <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">What will not move, or moves differently ({site.not_carried.length})</summary>
+              <div className="mt-3"><ItemList items={site.not_carried} testid="move-site-not-carried-list" /></div>
+            </details>}
+            {site.movable && site.php_plan && !site.php_plan.php_installed && <PhpChoiceField id="move-site-php" plan={site.php_plan} choice={php} onChoice={move.setPhp} disabled={Boolean(busy)} />}
+            {site.movable && <Field data-invalid={touched && Boolean(accountProblem)} className="max-w-sm">
+              <FieldLabel htmlFor="move-account">Hosting account name here</FieldLabel>
+              <FieldDescription id="move-account-help">3 to 32 lowercase letters, digits or _</FieldDescription>
+              <Input id="move-account" name="account" value={account} onChange={(e) => move.setAccount(e.target.value.trim())} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go"
+                aria-invalid={touched && Boolean(accountProblem)} aria-describedby={touched && accountProblem ? "move-account-help move-account-error" : "move-account-help"} data-testid="move-account" />
+              {touched && accountProblem && <FieldError id="move-account-error">{accountProblem}</FieldError>}
+            </Field>}
           </div>}
-          {site.movable && site.php_plan && !site.php_plan.php_installed && <PhpChoiceField id="move-site-php" plan={site.php_plan} choice={php} onChoice={setPhp} disabled={Boolean(busy)} />}
-          {site.movable && <Field data-invalid={touched && Boolean(accountProblem)} className="max-w-sm">
-            <FieldLabel htmlFor="move-account">Account name here</FieldLabel>
-            <FieldDescription id="move-account-help">The hosting account the website gets on this server: 3 to 32 lowercase letters, digits or _. Its database names start with it.</FieldDescription>
-            <Input id="move-account" name="account" value={account} onChange={(e) => setAccount(e.target.value.trim())} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go"
-              aria-invalid={touched && Boolean(accountProblem)} aria-describedby={touched && accountProblem ? "move-account-help move-account-error" : "move-account-help"} data-testid="move-account" />
-            {touched && accountProblem && <FieldError id="move-account-error">{accountProblem}</FieldError>}
-          </Field>}
-        </div>}
+        </div>
         {problem && <ProblemBox problem={problem} onRetry={retry} />}
         <div className="flex flex-wrap gap-2">
-          {site?.movable && <Button type="submit" disabled={Boolean(busy)} data-testid="move-site-start">{busy === "The move was not started." ? "Starting…" : "Move this website"}</Button>}
-          <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => void run("The old server's websites could not be listed.", () => readSites(source.id))}>Read the websites again</Button>
+          {site?.movable && <Button type="submit" disabled={Boolean(busy)} data-testid="move-site-start">{busy === acts.start.doing ? "Starting…" : "Move this website"}</Button>}
+          <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={move.reread}>Read the websites again</Button>
           {stop}
         </div>
-      </form>
-    </section>}
+      </form> })}
     <div role="status" className="sr-only">{busy}</div>
   </div>;
 }

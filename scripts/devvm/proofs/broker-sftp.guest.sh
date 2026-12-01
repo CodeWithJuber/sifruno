@@ -176,6 +176,9 @@ check "deleted account's key file is gone" test ! -e /etc/sifruno/ssh/authorized
 check "deleted account's mail spool is gone" test ! -e /var/spool/mail/prooftwo
 refuse "deleted account's subordinate ranges are gone" grep -q '^prooftwo:' /etc/subuid /etc/subgid
 refuse "deleted account cannot sign in" sftp_as prooftwo "$WORK/key_two" /dev/null
+# The first account goes too: a second run on this server makes it again.
+drive delete --id "$id1" --revision 5 --reason 'Proof 2 delete' >/dev/null || fail "delete proofone"
+refuse "the first account is deleted too, so the proof can run again" getent passwd proofone
 
 echo
 echo "## Root-only Go tests of the key file code"

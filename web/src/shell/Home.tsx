@@ -7,7 +7,7 @@ import { FigureRow, panel, PreviewTour, ResourceChart, serverFigures } from "@/D
 import { GetStarted } from "@/GetStarted";
 import { useShell } from "@/shell/context";
 import type { Attention, HomeModel } from "@/shell/home-model";
-import { StatusLight } from "@/shell/status-light";
+import { StatusLight } from "@/components/ui/status-light";
 import { useHome } from "@/shell/use-home";
 import { DataState } from "@/shell/views";
 
@@ -50,8 +50,8 @@ function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primar
             </span>
             <span className="hidden text-xs text-muted-foreground md:block">{site.kind}</span>
             <span className="flex flex-col items-end gap-1">
-              <StatusLight tone={site.state.tone} label={site.state.word} />
-              <StatusLight tone={site.https.tone} label={site.https.word} className="text-muted-foreground" />
+              <StatusLight tone={site.state.tone} label={site.state.word} className="text-xs" />
+              <StatusLight tone={site.https.tone} label={site.https.word} className="text-xs text-muted-foreground" />
             </span>
           </Link>
         </li>)}

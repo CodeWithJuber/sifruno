@@ -3,7 +3,8 @@ import { getStartedProgress, getStartedSteps, nextStep } from "../lib/get-starte
 import type { Reading, ServerState, Step, StepId } from "../lib/get-started";
 import type { Website } from "../lib/websites-api";
 import type { WebsiteJob } from "../lib/wordpress-api";
-import { formatBytes, formatDateTime, formatNumber } from "./foundation";
+import type { StatusTone } from "../components/ui/status-light";
+import { formatBytes, formatDateTime, formatNumber } from "../lib/format";
 
 // What Home shows, from what the API reports: the "This server" strip (the
 // figures that matter, each with a status light), what needs attention now,
@@ -14,7 +15,7 @@ import { formatBytes, formatDateTime, formatNumber } from "./foundation";
 // The status light's tones (components/ui/status-light): success, as it should be;
 // warning, needs a look soon; danger, broken or at risk now; neutral,
 // nothing to judge yet (no websites, still reading).
-export type Tone = "success" | "warning" | "danger" | "info" | "neutral";
+export type Tone = StatusTone;
 
 export interface Figure {
   id: "websites" | "certificates" | "backups" | "disk";

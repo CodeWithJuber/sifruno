@@ -24,7 +24,7 @@ export function PanelTrustNote({ place, admin, testId }: { place: TrustPlace; ad
   }, [place, admin]);
   if (!note) return null;
   const control = buttonVariants({ variant: "outline", size: "sm" });
-  return <Alert variant="warning" role="status" data-testid={testId} data-state={note.state}>
+  return <Alert variant="warning" data-testid={testId} data-state={note.state}>
     <TriangleAlert aria-hidden="true" />
     <AlertTitle>{note.title}</AlertTitle>
     <AlertDescription className="flex flex-col gap-2">

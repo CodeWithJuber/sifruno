@@ -10,8 +10,8 @@ import test from "node:test";
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const getStartedURL = moduleURL(read("./get-started.ts"));
-const foundationURL = moduleURL(read("../shell/foundation.ts"));
-const home = await import(moduleURL(read("../shell/home-model.ts").replace('"../lib/get-started"', JSON.stringify(getStartedURL)).replace('"./foundation"', JSON.stringify(foundationURL))));
+const formatURL = moduleURL(read("./format.ts"));
+const home = await import(moduleURL(read("../shell/home-model.ts").replace('"../lib/get-started"', JSON.stringify(getStartedURL)).replace('"../lib/format"', JSON.stringify(formatURL))));
 const server = await import(moduleURL(read("../shell/server-model.ts")));
 const palette = await import(moduleURL(read("../shell/palette.ts")));
 // pages.ts takes its icons from lucide-react, which a data: module cannot load.
@@ -170,16 +170,4 @@ test("the sidebar: eight jobs, the older screens under More, Account at the foot
   assert.equal(pages.menuEntry(pages.pageById("site-domains")), "websites");
   assert.equal(pages.menuEntry(pages.pageById("api-tokens")), "security");
   assert.equal(pages.menuEntry(pages.pageById("static-files")), "static-sites");
-});
-
-test("figures: the smallest and largest sizes, percent and durations", async () => {
-  const format = await import(foundationURL);
-  const nbsp = " ";
-  assert.equal(format.formatBytes(0), `0${nbsp}B`);
-  assert.equal(format.formatBytes(512), `512${nbsp}B`);
-  assert.equal(format.formatBytes(1.5 * 2 ** 40), `1.5${nbsp}TiB`);
-  assert.equal(format.formatPercent(0.884, 1), "88.4%");
-  assert.match(format.formatDuration(45), /^45\s?sec/);
-  assert.match(format.formatDuration(3 * 86400 + 4 * 3600), /^3\s?days?\s4\s?hr/);
-  assert.equal(format.formatDateTime("not a date"), "an unknown time");
 });

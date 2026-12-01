@@ -24,7 +24,7 @@ import type { Shell, SiteHandoff } from "@/shell/context";
 import { customerPage, menuEntry, pageById, pages, sidebarMenu, visiblePages } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups } from "@/shell/palette";
-import { StatusLight } from "@/shell/status-light";
+import { StatusLight } from "@/components/ui/status-light";
 import { LoadingState } from "@/shell/views";
 
 const Websites = lazy(() => import("@/Websites"));
@@ -322,9 +322,7 @@ export function AppShell() {
             <Breadcrumb className="hidden min-w-0 md:block">
               <BreadcrumbList>
                 {parent && <><BreadcrumbItem><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
-                {/* The current page is text marked aria-current, not a disabled link: as a link it
-                    repeated the name of the sidebar's or a website tab's real link ("Home", "Overview"). */}
-                <BreadcrumbItem><BreadcrumbPage role={undefined} aria-disabled={undefined}>{page ? page.label : "Page not found"}</BreadcrumbPage></BreadcrumbItem>
+                <BreadcrumbItem><BreadcrumbPage>{page ? page.label : "Page not found"}</BreadcrumbPage></BreadcrumbItem>
               </BreadcrumbList>
             </Breadcrumb>
             <div className="ms-auto flex items-center gap-2">
@@ -365,12 +363,12 @@ export function AppShell() {
 // When the page's readings were last read: the status light in the top bar.
 // A page that reads nothing for it (Account, Customers) shows nothing.
 function Freshness({ resource, tour }: { resource?: Resource<unknown>; tour: boolean }) {
-  if (tour) return <span className="hidden md:inline-flex"><StatusLight tone="neutral" label="Sample content" /></span>;
+  if (tour) return <span className="hidden md:inline-flex"><StatusLight tone="neutral" label="Sample content" className="text-xs" /></span>;
   if (!resource) return null;
   const light = resource.error ? { tone: "danger" as const, label: "Not updating", at: resource.loadedAt }
     : resource.loadedAt ? { tone: "success" as const, label: "Live", at: resource.loadedAt }
     : { tone: "neutral" as const, label: "Checking…" };
-  return <span className="hidden md:inline-flex" data-testid="freshness" title={resource.error}><StatusLight tone={light.tone} label={light.label} at={light.at} /></span>;
+  return <span className="hidden md:inline-flex" data-testid="freshness" title={resource.error}><StatusLight tone={light.tone} label={light.label} at={light.at} className="text-xs" /></span>;
 }
 
 // The panel could not ask the server who is signed in, so it cannot tell
@@ -404,7 +402,7 @@ function ViewAsBanner({ customer, admin, onBack }: { customer: string; admin?: s
 }
 
 function AdminPageNotice() {
-  return <Alert variant="info" role={undefined} data-testid="admin-page-notice">
+  return <Alert variant="info" data-testid="admin-page-notice">
     <ShieldAlert aria-hidden="true" />
     <AlertTitle>This page is for the server's admin</AlertTitle>
     <AlertDescription className="flex flex-col items-start gap-3"><span>Your login manages your own websites only.</span><Link to="/websites" className={buttonVariants({ variant: "outline", size: "sm" })}>Go to your websites</Link></AlertDescription>
@@ -413,7 +411,7 @@ function AdminPageNotice() {
 
 function MobileMenuButton() {
   const { openMobile, toggleSidebar } = useSidebar();
-  return <Button variant="ghost" size="icon" className="md:hidden" onClick={toggleSidebar} aria-label={openMobile ? "Close menu" : "Open menu"} aria-expanded={openMobile}>
+  return <Button variant="ghost" size="icon" className="md:hidden" onClick={toggleSidebar} aria-label="Menu" aria-expanded={openMobile}>
     <Menu aria-hidden="true" />
   </Button>;
 }

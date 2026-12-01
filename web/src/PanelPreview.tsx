@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { panel, TechnicalDetails } from "@/Dashboard";
 import type { Site, SiteBackup, SiteFile } from "@/lib/sites-api";
-import { formatBytes, formatDateTime } from "@/shell/foundation";
+import { formatBytes, formatDateTime } from "@/lib/format";
 
 type Module = "files" | "backups" | "websites";
 type PreviewFile = SiteFile & { content: string };

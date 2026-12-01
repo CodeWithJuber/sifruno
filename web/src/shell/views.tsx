@@ -202,7 +202,7 @@ export function ShellRendered() {
 }
 
 export function NotFoundView() {
-  return <Alert variant="info" role={undefined}>
+  return <Alert variant="info">
     <CircleHelp aria-hidden="true" />
     <AlertTitle>This page does not exist</AlertTitle>
     <AlertDescription className="flex flex-col items-start gap-3"><span>The address may be old or mistyped.</span><Link to="/" activeOptions={{ exact: true }} className={buttonVariants({ size: "sm" })}>Go to Home</Link></AlertDescription>

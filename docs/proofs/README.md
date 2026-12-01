@@ -313,3 +313,7 @@ The website screens on the scale: the Websites list, New website and its finishe
 ## The UI screens: the shell area
 
 The panel shell, first-run setup and sign-in, Home with Get started, the Server pages, Security, API tokens, Account, Activity, Settings, the customer's view and the public tour, moved onto the design system and checked on a throwaway AlmaLinux 9 server: release `339231a` before, `018d513` after, installed with `--panel-host`. 114 screenshots each before and after (390 and 1440 px, light and dark); the design gate over the area's files passes after (radius levels 5 to 2, conformance 0.384 to 0.161); no sideways overflow on any of the 112 after pages; `forge uicheck journey` passes the keyboard walk of the menu and Home's sign-in (25 steps), and a typed keyboard journey signs in, opens a Get started step and moves through the menu (29 steps). It found that following a link inside a page lost keyboard focus; that is fixed. Transcript, screenshots and journey receipts: [ui-screens-shell/](ui-screens-shell/).
+
+## The installer: the panel knows the public address
+
+A fresh install of AlmaLinux 9 on a new Linode passes the fresh-install test (23 checks, a second run changes nothing). The panel's unit and its running process carry `--dns-ip` with the server's own public address, the one the default route uses, so a moved website can be marked ready for cutover and new DNS zones point at the server. [install-public-ip/transcript.txt](install-public-ip/transcript.txt).

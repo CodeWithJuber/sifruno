@@ -291,12 +291,24 @@ func TestArchiveLinksRule(t *testing.T) {
 	// shows.
 	many := map[string]string{}
 	for i := range 30 {
-		many["homedir/public_html/"+strings.Repeat("x", 70)+strconv.Itoa(100+i)] = "/etc"
+		many["homedir/public_html/"+strings.Repeat("x", 60)+strconv.Itoa(100+i)] = "/etc"
 	}
 	_, err = linksOf(t, nil, many)
 	var failed *MigrationError
 	if !errors.As(err, &failed) || !strings.Contains(failed.Detail, "x100 leads to /etc") || !strings.Contains(failed.Detail, "x101") || !strings.Contains(failed.Detail, " more.") || len(failed.Detail) > 512 {
 		t.Fatalf("many: %d %q", len(failed.Detail), failed.Detail)
+	}
+	// The longest first refusal, with others after it, still fits whole:
+	// the panel keeps a detail's last 512 bytes, so a longer one would lose
+	// the link's name.
+	long := strings.Repeat("y", 200)
+	many = map[string]string{"homedir/public_html/a" + long: "/home/fixtureacct/" + long}
+	for i := range 3 {
+		many["homedir/public_html/b"+long+strconv.Itoa(i)] = "/etc/" + long
+	}
+	_, err = linksOf(t, nil, many)
+	if !errors.As(err, &failed) || len(failed.Detail) > 512 || !strings.HasPrefix(failed.Detail, "The link public_html/ayyy") || !strings.Contains(failed.Detail, "write it relative") || !strings.Contains(failed.Detail, "3 more") {
+		t.Fatalf("longest: %d %q", len(failed.Detail), failed.Detail)
 	}
 }
 

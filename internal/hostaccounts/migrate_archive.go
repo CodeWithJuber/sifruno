@@ -318,7 +318,9 @@ func linkRefusal(l cpmove.Link, oldHome string) string {
 }
 
 // linkWords is a name or link text from a backup file as a refusal shows
-// it: printable ASCII (the panel keeps no other byte), at most 100 bytes.
+// it: printable ASCII (the panel keeps no other byte), at most 80 bytes, so
+// the longest first refusal (two of these, the full-path hint and what to
+// do: 440 bytes) and the count of the others (46) fit the panel's 512.
 func linkWords(s string) string {
 	b := []byte(s)
 	for i, c := range b {
@@ -326,8 +328,8 @@ func linkWords(s string) string {
 			b[i] = '?'
 		}
 	}
-	if len(b) > 100 {
-		return string(b[:97]) + "..."
+	if len(b) > 80 {
+		return string(b[:77]) + "..."
 	}
 	return string(b)
 }
@@ -343,7 +345,7 @@ func archiveFailure(err error) error {
 	case errors.Is(err, cpmove.ErrNotCPMove):
 		return &MigrationError{Step: "archive", Detail: "The file is not a cPanel account backup: it has no cp/USER file for the account its top folder names, or its main domain cannot be read."}
 	case errors.Is(err, cpmove.ErrLimit):
-		return &MigrationError{Step: "archive", Detail: "The backup file holds more than this server takes in one move: a file over 32 GiB, more than 100,000 entries, a name longer than 4096 bytes, more data than this server has free, or more than 64 times its own size once unpacked."}
+		return &MigrationError{Step: "archive", Detail: "The backup file holds more than this server takes in one move: a file over 32 GiB, more than 100,000 entries (or 200,000 folders, counting those it does not list), a name longer than 4096 bytes, links that take too long to follow, more data than this server has free, or more than 64 times its own size once unpacked."}
 	case errors.Is(err, sitemodel.ErrInvalid):
 		return &MigrationError{Step: "archive", Detail: installDetail([]byte(err.Error())) + "."}
 	case errors.Is(err, cpmove.ErrCanceled):

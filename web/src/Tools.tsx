@@ -73,13 +73,13 @@ export function Trail({ report }: { report: TrailReport }) {
 export function Budget({ report }: { report: BudgetReport }) {
   const allocated = report.spent_usd_micros + report.reserved_usd_micros;
   const ratio = report.cap_usd_micros > 0 ? Math.min(100, (allocated / report.cap_usd_micros) * 100) : 0;
-  return <div className="flex min-w-0 flex-col gap-6">
+  return <div className="flex w-full max-w-4xl min-w-0 flex-col gap-6">
     {(report.over_cap || report.reconciliation_required) && <Alert variant="destructive">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>Spending needs attention</AlertTitle>
       <AlertDescription>{report.over_cap ? "The ledger reports spending or reservations above the monthly limit. Paid AI work stays stopped until next month." : "The ledger needs its costs checked before more paid work can run."}</AlertDescription>
     </Alert>}
-    <section className={`${panel} max-w-4xl`} aria-labelledby="allowance-heading">
+    <section className={panel} aria-labelledby="allowance-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="allowance-heading">Monthly allowance</h2>

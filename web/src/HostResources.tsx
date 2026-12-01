@@ -1,12 +1,13 @@
 import { Fragment, useState } from "react";
 import { ArrowDown, ArrowUp, Database, HardDrive, Network, Search } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { bytes, chartGrid, ChartLegend, chartText, CollectorNotice, DetailRow, metricNote, metricRow, MetricTile, metricValue, panel, percent, rangeSegments, Segments } from "@/Dashboard";
+import { breakable, bytes, chartGrid, ChartLegend, chartText, CollectorNotice, DetailRow, metricNote, metricRow, MetricTile, metricValue, panel, percent, rangeSegments, Segments } from "@/Dashboard";
 import { dateLabel } from "@/lib/api";
 import type { ServerReport, ServerSample } from "@/lib/api";
 
@@ -18,7 +19,7 @@ const reading = (available: boolean, value: number | null) => available ? value 
 const rate = (value: number | null) => value === null ? "Unavailable" : value > 0 && value < 1 ? `${value.toLocaleString(undefined, { maximumSignificantDigits: 3 })} B/s` : `${bytes(value)}/s`;
 
 function SampleStamp({ report }: { report: ServerReport }) {
-  return <div className="flex flex-wrap justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground"><span className="text-primary">Read-only monitoring</span><span>Sampled <time dateTime={report.sampled_at} data-testid="host-sampled-at">{dateLabel(report.sampled_at)}</time></span></div>;
+  return <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground"><Badge variant="outline">Read-only monitoring</Badge><span>Sampled <time dateTime={report.sampled_at} data-testid="host-sampled-at">{dateLabel(report.sampled_at)}</time></span></div>;
 }
 
 function Metric({ label, value, note, icon, testId, raw }: { label: string; value: string; note: string; icon: React.ReactNode; testId: string; raw: number | null }) {
@@ -96,7 +97,7 @@ export function Storage({ report }: { report: ServerReport }) {
             return <Fragment key={disk.id}>
               <TableRow className={`border-border ${open ? "border-b-0" : ""}`} data-testid="volume-row" data-volume-id={disk.id}>
                 <th scope="row" className="px-3 py-2 text-start align-middle font-medium text-foreground">
-                  <span className="flex items-start gap-2 wrap-anywhere"><HardDrive className="size-4 shrink-0 translate-y-0.5 text-muted-foreground @max-xl:hidden" aria-hidden="true" /><span>{name}
+                  <span className="flex items-start gap-2 wrap-break-word"><HardDrive className="size-4 shrink-0 translate-y-0.5 text-muted-foreground @max-xl:hidden" aria-hidden="true" /><span>{breakable(name)}
                     <small className="mt-1 block text-xs font-normal text-muted-foreground">{disk.id}</small>
                     {!disk.available && <small className="mt-1 block text-xs font-normal text-muted-foreground">Unavailable{disk.reason ? ` · ${disk.reason}` : ""}</small>}
                   </span></span>
@@ -147,7 +148,7 @@ function NetworkChart({ report, range, setRange }: { report: ServerReport; range
     <div className="flex flex-wrap items-center justify-between gap-3 p-4"><h2 id="network-activity-heading">Network activity</h2><Segments label="Network chart time range" testId="network-range" value={range} onChange={setRange} options={rangeSegments} /></div>
     <div className="px-3 max-[480px]:px-2">
       {/* The chart's own coordinates are left-to-right; the page around it follows the reading direction. */}
-      <svg className="block h-48 w-full [direction:ltr] max-[480px]:h-44" viewBox="0 0 660 238" role="img" aria-labelledby="network-chart-title network-chart-description"><title id="network-chart-title">Received and sent network rates</title><desc id="network-chart-description">{samples.length} recorded samples. Gaps indicate unavailable rates. The vertical scale adapts to the observed rates.</desc>
+      <svg className="block h-56 w-full [direction:ltr] max-[480px]:h-52" viewBox="0 0 660 238" role="img" aria-labelledby="network-chart-title network-chart-description"><title id="network-chart-title">Received and sent network rates</title><desc id="network-chart-description">{samples.length} recorded samples. Gaps indicate unavailable rates. The vertical scale adapts to the observed rates.</desc>
         {[0, 0.5, 1].map((fraction) => <g key={fraction}><line className={chartGrid} x1="92" x2="618" y1={y(maximum * fraction)} y2={y(maximum * fraction)} /><text className={chartText} x="80" y={y(maximum * fraction) + 4} textAnchor="end">{rate(maximum * fraction)}</text></g>)}
         {samples.length > 1 && [0, 0.5, 1].map((fraction) => <text className={chartText} key={fraction} x={92 + fraction * 526} y="220" textAnchor={fraction === 0 ? "start" : fraction === 1 ? "end" : "middle"}>{time(start + (end - start) * fraction)}</text>)}
         {(["network_rx_bytes_per_second", "network_tx_bytes_per_second"] as const).map((key, index) => <g key={key} className={index ? "text-(--chart-memory)" : "text-(--chart-primary)"} data-testid={index ? "network-tx-chart" : "network-rx-chart"}><path d={path(key)} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />{samples.map((s) => s[key] === null ? null : <circle key={s.sampled_at} cx={x(s)} cy={y(s[key])} r={samples.length === 1 ? 3 : 2} fill="currentColor"><title>{time(Date.parse(s.sampled_at))} · {index ? "Sent" : "Received"} {rate(s[key])}</title></circle>)}</g>)}

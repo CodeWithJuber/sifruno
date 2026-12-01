@@ -339,7 +339,8 @@ export function AppShell() {
                 </div>
               </Suspense>
             <footer className="flex justify-between gap-4 pt-6 text-xs text-muted-foreground">
-              <span>{page?.id === "tour" ? "Sample content, read-only" : active?.loadedAt ? `Last checked ${active.loadedAt.toLocaleTimeString()}` : "Waiting for server data"}</span>
+              {/* A page that reads nothing for the footer (Account, Customers) says nothing here, not "Waiting". */}
+              <span>{page?.id === "tour" ? "Sample content, read-only" : active?.loadedAt ? `Last checked ${active.loadedAt.toLocaleTimeString()}` : active ? "Waiting for server data" : ""}</span>
               <span>Sifruno</span>
             </footer>
           </main>

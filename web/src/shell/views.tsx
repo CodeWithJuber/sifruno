@@ -97,7 +97,7 @@ export function ServerTabs({ active }: { active: PageId }) {
       const page = pageById(id);
       const current = id === active;
       return <Link key={id} to={page.path} activeOptions={{ exact: true }} data-testid={id === "server" ? "tab-services" : page.testId} aria-current={current ? "page" : undefined}
-        className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${current ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground"}`}>
+        className={`-mb-px border-b-2 px-2 py-2 sm:px-3 text-sm font-medium transition-colors ${current ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground"}`}>
         {id === "server" ? "Services" : page.label}
       </Link>;
     })}

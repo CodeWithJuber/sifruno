@@ -94,7 +94,9 @@ export function ChartLegend({ first, second }: { first: string; second: string }
   </div>;
 }
 export const chartGrid = "stroke-border";
-export const chartText = "fill-muted-foreground text-xs max-[480px]:text-sm";
+// The chart scales its drawing to the card, about 0.85 to 0.9 of its own
+// units, so 14 units (16 on a phone) render at 12px or more.
+export const chartText = "fill-muted-foreground text-sm max-[480px]:text-base";
 
 // Home's tiles, each named by its job. Websites leads. The old static-site
 // screens are not here: they are under Advanced in the menu.
@@ -193,7 +195,7 @@ export function ResourceChart({ report, range, setRange }: { report: ServerRepor
     </div>
     <div className="px-3 max-[480px]:px-2">
       {/* The chart's own coordinates are left-to-right; the page around it follows the reading direction. */}
-      <svg className="block h-48 w-full [direction:ltr] max-[480px]:h-44" viewBox={`0 0 ${width} 246`} role="img" aria-labelledby="activity-title activity-description">
+      <svg className="block h-56 w-full [direction:ltr] max-[480px]:h-52" viewBox={`0 0 ${width} 246`} role="img" aria-labelledby="activity-title activity-description">
         <title id="activity-title">CPU and memory utilization</title>
         <desc id="activity-description">{history.length} actual samples at {report.collector.interval_seconds}-second intervals. {history.length ? `From ${chartTime(history[0].sampled_at)} to ${chartTime(history.at(-1)!.sampled_at)}.` : "History is collecting."} Gaps represent unavailable readings.</desc>
         {[0, 25, 50, 75, 100].map((value) => <g key={value}>
@@ -280,6 +282,12 @@ function State({ state }: { state: ServiceItem["status"] }) {
   return <span className="inline-flex items-center gap-2 whitespace-nowrap" data-state={state}><i className={`inline-block size-2 shrink-0 rounded-full ${stateDot[state]}`} aria-hidden="true" />{state[0].toUpperCase() + state.slice(1)}</span>;
 }
 
+// A long name (a service, a volume) may wrap after its dots, dashes, slashes and
+// underscores, not in the middle of a word.
+export function breakable(text: string): ReactNode {
+  return text.split(/(?<=[._/-])/).map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>);
+}
+
 const managerName = (manager: ServicesReport["manager"]) => manager === "windows-scm" ? "Windows service manager" : manager === "systemd" ? "systemd" : "service manager";
 
 export function ServiceInventory({ report, compact = false, query, setQuery, viewAll }: { report: ServicesReport; compact?: boolean; query: string; setQuery: (q: string) => void; viewAll?: () => void }) {
@@ -332,7 +340,7 @@ export function ServiceInventory({ report, compact = false, query, setQuery, vie
             return <Fragment key={service.id}>
               <TableRow className={`border-border ${open ? "border-b-0" : ""}`}>
                 <th scope="row" className="px-3 py-2 text-start align-middle font-normal text-foreground">
-                  <span className="flex items-center gap-3"><Server className="size-4 shrink-0 text-muted-foreground @max-xl:hidden" aria-hidden="true" /><span className="wrap-anywhere">{name}</span></span>
+                  <span className="flex items-center gap-3"><Server className="size-4 shrink-0 text-muted-foreground @max-xl:hidden" aria-hidden="true" /><span className="wrap-break-word">{breakable(name)}</span></span>
                 </th>
                 <TableCell><State state={service.status} /></TableCell>
                 <TableCell className="@max-xl:hidden">{service.start_type[0].toUpperCase() + service.start_type.slice(1)}</TableCell>

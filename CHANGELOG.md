@@ -4,6 +4,12 @@
 
 ### Changed
 
+- When firewalld runs, the installer opens `http` and `https` (TCP 80 and
+  443) in its default zone, and with `--panel-host` the panel's port 8443,
+  so websites, the panel and its Let's Encrypt certificate work from
+  outside on a fresh AlmaLinux 9 server. A second run changes nothing
+  there; `--no-firewall` leaves firewalld alone, and the rollback steps
+  close the ports again. A server without firewalld is left as it is.
 - A certificate that Let's Encrypt did not issue is explained by its real
   cause: a refused contact address, a rate limit, a name it does not issue
   for, a CAA record, no DNS record, port 80 closed, another server

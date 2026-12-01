@@ -16,7 +16,7 @@ Status: `scripts/devvm/fresh-install-test.sh` installs on a new server and saves
 - **AlmaLinux 9 on x86_64**, freshly installed, and root access. Other systems are refused.
 - **An SSH key for root** (or for a member of `wheel`). The installer turns password sign-in over SSH off. It refuses to run if it finds no key, so that you are not locked out.
 - **`/home` on its own XFS filesystem, mounted with user quota, and empty.** Each website's disk limit is an XFS user quota. XFS turns quota on only when the filesystem is mounted, so it cannot be added later with a remount. The account broker also takes `/home` as its own: every folder in it must be an account the broker made.
-- **Ports 80 and 443 open** for websites, and 8443 if you want the panel reachable from other machines. The installer does not change firewall rules.
+- **Ports 80 and 443 open** for websites, and 8443 if you want the panel reachable from other machines. When firewalld runs on the server, the installer opens them in it ([what it opens](#the-firewall)). A firewall in front of the server, such as your provider's cloud firewall, you open yourself.
 
 ### Set up /home
 
@@ -101,7 +101,7 @@ This writes `artifacts/release/sifruno-linux-amd64.tar.gz` and `sifruno-linux-am
    ./install.sh --panel-host panel.example.com --acme-email YOUR-ADDRESS
    ```
 
-   Put your panel's real name in place of `panel.example.com`, and in place of `YOUR-ADDRESS` an email address you read at a domain you own: Let's Encrypt refuses addresses at example.com, .test and other names kept for examples and tests, and the installer stops on one before it changes anything. `--acme-email` accepts the certificate authority's terms of service. With both, the broker answers the panel's name on port 80 for its certificate challenge and nothing else, and the installer warns when the name is already a website's domain. `--no-start` installs everything but leaves the two Sifruno units off.
+   Put your panel's real name in place of `panel.example.com`, and in place of `YOUR-ADDRESS` an email address you read at a domain you own: Let's Encrypt refuses addresses at example.com, .test and other names kept for examples and tests, and the installer stops on one before it changes anything. `--acme-email` accepts the certificate authority's terms of service. With both, the broker answers the panel's name on port 80 for its certificate challenge and nothing else, and the installer warns when the name is already a website's domain. `--no-start` installs everything but leaves the two Sifruno units off. `--no-firewall` leaves firewalld as it is.
 
 5. Keep your SSH session open. Open a second one and check that you can still sign in before you close the first.
 
@@ -132,8 +132,23 @@ The installer ends by printing the first-run steps and the rollback steps for th
 | Files | Programs in `/usr/local/lib/sifruno/bin`, the panel UI in `/usr/local/lib/sifruno/ui`, WP-CLI (pinned checksum) in `/usr/local/lib/sifruno/wp-cli.phar`, restic 0.20.0 for backups (pinned checksum) in `/usr/local/lib/sifruno/restic`. |
 | Folders | `/var/lib/sifpanel` and the panel's state in it, `/var/lib/sifruno-broker`, `/var/lib/sifruno-acme`, `/var/lib/sifruno-lscache` (root's, 0711: each website's page cache), `/etc/sifruno`, `/run/sifruno-broker`. On an upgrade, page caches that earlier releases kept in `/usr/local/lsws/cachedata` are removed, as OpenLiteSpeed's user, once no website uses them. |
 | Services | `sifruno-broker.service` (root; the only part that changes the host) and `sifruno.service` (the panel, as `sifpanel`), enabled and started. |
+| firewalld | Only when it runs: opens `http` and `https`, and `8443/tcp` with `--panel-host`, in its default zone ([The firewall](#the-firewall)). |
 
-It never changes the SELinux mode or the firewall. Backups are named `<file>.bak-YYYYMMDD-HHMM`. If sshd rejects the new policy, or the system cannot look up root after the nsswitch change, the installer puts the previous file back by itself and stops.
+It never changes the SELinux mode, and it never installs, enables or starts a firewall. Backups are named `<file>.bak-YYYYMMDD-HHMM`. If sshd rejects the new policy, or the system cannot look up root after the nsswitch change, the installer puts the previous file back by itself and stops.
+
+### The firewall
+
+A fresh AlmaLinux 9 server often runs firewalld, which admits only SSH, Cockpit and DHCPv6. Websites and the panel would then not answer from other machines, and Let's Encrypt could not check the panel's name on port 80. So when firewalld runs, the installer opens, in its default zone (usually `public`):
+
+| What | Port | Why |
+| --- | --- | --- |
+| The `http` service | TCP 80 | Websites, and Let's Encrypt's checks for website and panel certificates |
+| The `https` service | TCP 443 | Websites over HTTPS |
+| Port `8443/tcp`, only with `--panel-host` | TCP 8443 | The panel's HTTPS address |
+
+It saves them with `firewall-cmd --permanent` and then runs `firewall-cmd --reload`, so they stay open after a reboot. A run that finds them open already says "nothing changed" and does not reload: a reload drops rules that were added without `--permanent`. phpMyAdmin's port 8444 stays closed; the installer prints the command that opens it.
+
+When firewalld does not run, the installer says so and changes nothing. With `--no-firewall` it leaves firewalld as it is. Either way, and with any firewall in front of the server, open the ports yourself.
 
 ### Roll back
 
@@ -172,6 +187,13 @@ The installer prints these steps with the real backup names at the end of every 
 
    ```bash
    rm /etc/my.cnf.d/sifruno.cnf && systemctl restart mariadb
+   ```
+
+6. Close the ports the installer opened in firewalld, in the zone its rollback list names. Leave out any you had open before Sifruno; without `--panel-host`, leave out `--remove-port=8443/tcp`. Websites and the panel then stop answering from other machines:
+
+   ```bash
+   firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https --remove-port=8443/tcp
+   firewall-cmd --reload
    ```
 
 Packages, the `sifpanel` user, websites and databases stay. Remove them by hand if you want them gone.

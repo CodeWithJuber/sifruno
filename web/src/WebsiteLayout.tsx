@@ -6,6 +6,8 @@ import { DnsHelp } from "@/components/dns-help";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { formatWhen, getSiteBackups } from "@/lib/site-backups-api";
@@ -18,7 +20,7 @@ import { useShell } from "@/shell/context";
 import { LoadingState } from "@/shell/views";
 import type { PageId } from "@/shell/pages";
 import { SiteCronSection, SiteLogsSection, SiteUsageSection } from "./SiteTools";
-import { control, HttpsBadge, linkButton, panel, ProblemAlert, SiteActions, SiteLink, StatusBadge, useRead } from "./WebsitesPage";
+import { HttpsBadge, linkButton, panel, ProblemAlert, SiteActions, SiteLink, StatusBadge, useRead } from "./WebsitesPage";
 import "./website-tabs.css";
 
 // One website's page: a header with the site's name, state and quick
@@ -108,13 +110,13 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   };
   const onDeleted = useCallback((done: WebsiteDeleted) => setDeleted(done), []);
 
-  const back = <Link to="/websites" className={linkButton("ghost", "w-fit px-2")} data-testid="back-to-websites"><ArrowLeft className="rtl:rotate-180" aria-hidden="true" />All websites</Link>;
+  const back = <Link to="/websites" className={linkButton("ghost", "w-fit", "sm")} data-testid="back-to-websites"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" />All websites</Link>;
   // Keyed, so the same region stays in the page from one view to the next.
   const announcer = <div key="announcer" aria-live="polite" className="sr-only" data-testid="website-announcer">{announcement}</div>;
 
   if (deleted) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="website-deleted">
     {back}
-    <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`}>
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`}>
       <div className="flex flex-col gap-2">
         <h1 ref={deletedRef} tabIndex={-1} className="wrap-anywhere outline-none">{deleted.domain} was deleted</h1>
         <div className="text-sm text-foreground" data-testid="website-deleted-summary">{deletedSummary(deleted)}</div>
@@ -128,7 +130,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
     {back}
     {problem
       ? <><h1 className="sr-only">Website</h1><ProblemAlert problem={problem} onRetry={problem.status === 404 ? undefined : retry} /></>
-      : loading && <div className={`${panel} flex flex-col gap-4 p-5`} aria-busy="true"><h1 className="sr-only">Loading the website</h1><Skeleton className="h-8 w-1/2" /><Skeleton className="h-40 w-full" /></div>}
+      : loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><h1 className="sr-only">Loading the website</h1><Skeleton className="h-8 w-1/2" /><Skeleton className="h-40 w-full" /></div>}
     {announcer}
   </div>;
 
@@ -159,7 +161,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
             {/* Outline, so each tab's own action is the page's one primary button. */}
             <SiteLink href={site.url} label="Open site" domain={site.domain} variant="outline" testId="open-site" />
             {site.kind === "wordpress" && <SiteLink href={site.admin_url} label="WordPress admin" domain={site.domain} variant="outline" testId="open-admin" />}
-            <Button variant="outline" className={control} aria-expanded={dnsOpen} aria-controls="dns-help" onClick={() => setDnsOpen((value) => !value)} data-testid="set-up-dns">Set up DNS</Button>
+            <Button variant="outline" aria-expanded={dnsOpen} aria-controls="dns-help" onClick={() => setDnsOpen((value) => !value)} data-testid="set-up-dns">Set up DNS</Button>
           </div>
           <DnsHelp id="dns-help" domain={site.domain} hidden={!dnsOpen} />
         </>}
@@ -173,20 +175,22 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   </WebsiteContext.Provider>;
 }
 
-// Simple or Advanced, kept in this browser. Native radio buttons: arrow
-// keys move between the two, and the group is named by its visible label.
+// Simple or Advanced, kept in this browser. The design system's radio group:
+// arrow keys move between the two, and the group is named by its visible
+// label. Each radio's label is its touch target.
 function ViewSwitch({ mode, onChange, unsaved }: { mode: ViewMode; onChange: (mode: ViewMode) => void; unsaved: boolean }) {
   const id = useId();
   const views: { value: ViewMode; label: string }[] = [{ value: "simple", label: "Simple" }, { value: "advanced", label: "Advanced" }];
   return <div className="flex flex-col items-start gap-1">
-    <div role="radiogroup" aria-labelledby={`${id}-label`} aria-describedby={unsaved ? `${id}-unsaved` : undefined} className="flex items-center gap-2" data-testid="site-view-switch">
+    <div className="flex items-center gap-3" data-testid="site-view-switch">
       <span id={`${id}-label`} className="text-xs text-muted-foreground">View</span>
-      <div className="inline-flex rounded-md border border-input bg-background p-0.5">
-        {views.map((view) => <label key={view.value} className="inline-flex h-8 cursor-pointer items-center rounded-[5px] px-3 text-sm text-muted-foreground select-none hover:text-foreground has-[:checked]:bg-primary has-[:checked]:text-primary-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary pointer-coarse:h-10">
-          <input type="radio" className="sr-only" name={`${id}-view`} value={view.value} checked={mode === view.value} onChange={() => onChange(view.value)} data-testid={`site-view-${view.value}`} />
+      <RadioGroup aria-labelledby={`${id}-label`} aria-describedby={unsaved ? `${id}-unsaved` : undefined} value={mode}
+        onValueChange={(value: unknown) => { if (value === "simple" || value === "advanced") onChange(value); }} className="flex w-auto flex-wrap items-center gap-4">
+        {views.map((view) => <Label key={view.value} htmlFor={`${id}-${view.value}`} className="cursor-pointer font-normal pointer-coarse:min-h-11">
+          <RadioGroupItem value={view.value} id={`${id}-${view.value}`} data-testid={`site-view-${view.value}`} />
           {view.label}
-        </label>)}
-      </div>
+        </Label>)}
+      </RadioGroup>
     </div>
     {unsaved && <div id={`${id}-unsaved`} className="text-xs text-muted-foreground">This browser did not keep the choice; the next visit opens in Simple view.</div>}
   </div>;
@@ -206,7 +210,7 @@ function SiteTabsNav({ accountId, tabs, current }: { accountId: string; tabs: Si
     <ul ref={listRef} className="site-tabs m-0 flex list-none gap-1 p-0">
       {tabs.map((t) => <li key={t.id} className="flex-none">
         <Link to={tabRoute(t.id)} params={{ accountId }} activeOptions={{ exact: true, includeSearch: false }} aria-current={t.id === current ? "page" : undefined} data-testid={`site-tab-${t.id}`}
-          className="relative inline-flex h-10 items-center px-3 text-sm whitespace-nowrap text-muted-foreground! after:pointer-events-none after:absolute after:start-0 after:end-0 after:bottom-0 after:border-b-2 after:border-transparent hover:text-foreground! focus-visible:outline-offset-[-4px]! aria-[current=page]:text-foreground! aria-[current=page]:after:border-primary pointer-coarse:h-11">
+          className="relative inline-flex h-10 items-center px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors after:pointer-events-none after:absolute after:start-0 after:end-0 after:bottom-0 after:border-b-2 after:border-transparent hover:text-foreground focus-visible:-outline-offset-4 aria-[current=page]:text-foreground aria-[current=page]:after:border-primary pointer-coarse:h-11">
           {t.label}
         </Link>
       </li>)}
@@ -222,13 +226,13 @@ function Gone({ tab }: { tab: SiteTabId }) {
   const { setPageResource, viewer } = useShell();
   const canDelete = viewer.can("POST /api/v1/websites/sites/{account_id}/delete");
   useEffect(() => { setPageResource(tabPages[tab], { data: site, loading: false, loadedAt: new Date() }); }, [tab, site, setPageResource]);
-  return <Alert className="text-start" data-testid="site-tab-gone">
+  return <Alert variant="info" role={undefined} data-testid="site-tab-gone">
     <CircleAlert aria-hidden="true" />
     <AlertTitle>This part of the website is gone</AlertTitle>
-    <AlertDescription className="flex flex-col gap-3 text-start">
+    <AlertDescription className="flex flex-col gap-3">
       <div className="text-foreground">The hosting account was deleted, so its files, domains, scheduled jobs and logs are gone too. The site's database is still on this server.</div>
       {canDelete
-        ? <Link to={tabRoute("settings")} params={{ accountId: site.account_id }} className={linkButton("outline", "w-fit")}>Open Settings to delete the rest</Link>
+        ? <Link to={tabRoute("settings")} params={{ accountId: site.account_id }} className={linkButton("outline", "w-fit", "sm")}>Open Settings to delete the rest</Link>
         : <div className="text-foreground">Whoever runs this server can delete the rest.</div>}
     </AlertDescription>
   </Alert>;
@@ -274,8 +278,8 @@ function LiveOverview({ usage, onUsage }: { usage: Reading<WebsiteUsage>; onUsag
 
 const stateWords: Record<HealthState, string> = { ok: "Passed", attention: "Needs attention", problem: "Problem", checking: "Checking", unknown: "Not known" };
 const stateIcons: Record<HealthState, { icon: typeof CircleCheck; className: string }> = {
-  ok: { icon: CircleCheck, className: "text-primary" },
-  attention: { icon: TriangleAlert, className: "text-foreground" },
+  ok: { icon: CircleCheck, className: "text-success" },
+  attention: { icon: TriangleAlert, className: "text-warning" },
   problem: { icon: CircleX, className: "text-destructive" },
   checking: { icon: LoaderCircle, className: "text-muted-foreground motion-safe:animate-spin" },
   unknown: { icon: CircleQuestionMark, className: "text-muted-foreground" },
@@ -287,7 +291,7 @@ function HealthSection({ lines }: { lines: HealthLine[] }) {
   const { site } = useWebsite();
   const ids = useId();
   const open = lines.filter((l) => l.state === "attention" || l.state === "problem").length;
-  return <section className={`${panel} flex flex-col gap-3 p-5 md:p-6`} aria-labelledby={`${ids}-heading`} data-testid="site-health">
+  return <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby={`${ids}-heading`} data-testid="site-health">
     <div className="flex flex-col gap-1">
       <h2 id={`${ids}-heading`} tabIndex={-1} className="outline-none">Health</h2>
       <div className="text-sm text-muted-foreground" data-testid="site-health-summary">
@@ -298,18 +302,18 @@ function HealthSection({ lines }: { lines: HealthLine[] }) {
       {lines.map((line) => {
         const { icon: Icon, className } = stateIcons[line.state];
         return <li key={line.id} className="flex items-start gap-3 py-3 first:pt-1 last:pb-0" data-testid="health-line" data-check={line.id} data-state={line.state}>
-          <Icon className={`mt-0.5 size-4 shrink-0 ${className}`} aria-hidden="true" />
+          <Icon className={`size-4 shrink-0 translate-y-0.5 ${className}`} aria-hidden="true" />
           <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-4 gap-y-2">
-            <div className="flex min-w-0 grow basis-56 flex-col gap-0.5">
+            <div className="flex min-w-0 grow basis-56 flex-col gap-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-foreground">
                 {line.label}
                 {line.state === "ok" || line.state === "checking"
                   ? <span className="sr-only">: {stateWords[line.state]}</span>
-                  : <Badge variant={line.state === "problem" ? "destructive" : "outline"}><span className="sr-only">: </span>{stateWords[line.state]}</Badge>}
+                  : <Badge variant={line.state === "problem" ? "destructive" : "warning"}><span className="sr-only">: </span>{stateWords[line.state]}</Badge>}
               </div>
               <div className="text-sm text-muted-foreground" data-testid="health-detail">{line.detail}</div>
             </div>
-            {line.fix && <Link to={tabRoute(line.fix)} params={{ accountId: site.account_id }} className={linkButton("outline", "shrink-0")} data-testid="health-fix">
+            {line.fix && <Link to={tabRoute(line.fix)} params={{ accountId: site.account_id }} className={linkButton("outline", "shrink-0", "sm")} data-testid="health-fix">
               Open {siteTab(line.fix).label}<span className="sr-only"> for {line.label}</span>
             </Link>}
           </div>
@@ -324,15 +328,15 @@ function ActivitySection({ backups, reading }: { backups?: SiteBackups; reading:
   const { site } = useWebsite();
   const ids = useId();
   const items = recentActivity(site, backups);
-  return <section className={`${panel} flex flex-col gap-3 p-5 md:p-6`} aria-labelledby={`${ids}-heading`} data-testid="site-activity">
+  return <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby={`${ids}-heading`} data-testid="site-activity">
     <div className="flex flex-col gap-1">
       <h2 id={`${ids}-heading`}>Recent activity</h2>
       <div className="text-sm text-muted-foreground">The site's last backup, restore and restore test, and when it was made.</div>
     </div>
     <ol className="m-0 flex list-none flex-col gap-3 p-0">
       {items.map((item) => <li key={item.id} className="flex items-start gap-3" data-testid="activity-item" data-kind={item.id} data-ok={String(item.ok)}>
-        {item.ok ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" /> : <CircleX className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />}
-        <div className="flex min-w-0 flex-col gap-0.5 text-sm">
+        {item.ok ? <CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" /> : <CircleX className="size-4 shrink-0 translate-y-0.5 text-destructive" aria-hidden="true" />}
+        <div className="flex min-w-0 flex-col gap-1 text-sm">
           <span className="font-medium text-foreground">{item.title}</span>
           <span className="text-muted-foreground">{formatWhen(item.at, backups?.timezone ?? "")}{item.detail ? `. ${item.detail}` : ""}</span>
         </div>
@@ -348,7 +352,7 @@ function DetailsSection() {
   const { site, mode } = useWebsite();
   const ids = useId();
   const technical = viewShows(mode).technical;
-  return <section className={`${panel} flex flex-col gap-3 p-5 md:p-6`} aria-labelledby={`${ids}-heading`}>
+  return <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby={`${ids}-heading`}>
     <h2 id={`${ids}-heading`}>Details</h2>
     <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="website-facts">
       <dt className="text-muted-foreground">Type</dt><dd className="text-foreground" data-testid="website-type">{site.kind === "php" ? "PHP site" : "WordPress"}</dd>

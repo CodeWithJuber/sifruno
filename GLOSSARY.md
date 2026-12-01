@@ -1,0 +1,133 @@
+# Sifruno
+
+Sifruno is a hosting control panel for one server: the websites it hosts, the admins who run it, and the customers who own those websites. The panel, the docs and reviews use these words.
+
+## People
+
+**Admin**:
+A person who runs the **Server** and signs in to the **Panel** with full rights over every **Website** and **Customer**.
+_Avoid_: owner, operator, local operator, root
+
+**Customer**:
+A person or business whose **Websites** an **Admin** hosts on the **Server**.
+_Avoid_: client, user, account, reseller
+
+**Customer login**:
+A **Customer**'s own sign-in to the **Panel**, limited to that Customer's **Websites**.
+_Avoid_: customer account, user
+
+**Account**:
+The signed-in person's own sign-in details: password, **Authenticator app** and **Passkeys**.
+_Avoid_: profile; bare "account" for a **Hosting account**
+
+## Websites
+
+**Website**:
+A site the **Panel** hosts, with its files, **Databases**, **Domains** and **Certificates**, running as one **Hosting account**.
+_Avoid_: site, vhost, app
+
+**Static site (old)**:
+A site made with Sifruno's earlier static-file model, kept for existing data and not offered for new work.
+_Avoid_: site, legacy website
+
+**Hosting account**:
+The Linux account a **Website** runs as, with its own home folder, files and limits.
+_Avoid_: account, Linux account, user
+
+**Domain**:
+A name that shows a **Website**: its **Main domain** or an **Alias**.
+
+**Main domain**:
+The **Domain** a **Website** was created with and is listed by.
+_Avoid_: primary domain
+
+**Alias**:
+Another **Domain** that shows the same **Website** as its **Main domain**.
+_Avoid_: parked domain, addon domain, domain pointer
+
+**Redirect**:
+A rule that sends visitors from a path or a **Domain** of a **Website** to another address.
+
+**Certificate**:
+What lets browsers open a **Domain** over HTTPS without a warning. The "Domains and SSL" tab keeps "SSL" in its name only because owners look for that word.
+_Avoid_: SSL certificate, TLS certificate (in panel text)
+
+**Database**:
+A MySQL database that belongs to one **Website**.
+_Avoid_: DB, schema
+
+**Cron job**:
+A command a **Website** runs on a repeating schedule.
+_Avoid_: scheduled job, scheduled task
+
+## Moving websites in
+
+**Move**:
+Copying a **Website** onto this **Server** from a **Source**, then comparing the copy with the original.
+_Avoid_: migration, import, transfer
+
+**Source**:
+The server or **cPanel backup file** a **Move** copies from; in panel text, "the old server".
+_Avoid_: origin, remote
+
+**Cutover**:
+Pointing a moved **Website**'s **Domains** at this **Server** once its copy matches the **Source**. Until then, visitors still reach the **Source**.
+_Avoid_: switch-over, go-live
+
+**cPanel backup file**:
+One archive in cPanel's own backup format, holding a **Hosting account**'s files and **Databases**. A **Move** can start from one, and any **Website** can be downloaded as one.
+_Avoid_: cpmove, pkgacct file, export
+
+## Backups
+
+**Backup**:
+A copy of a **Website** kept on **Backup storage**.
+_Avoid_: snapshot, archive
+
+**Backup storage**:
+The place off this **Server** where **Backups** are kept.
+_Avoid_: repository, repo, destination
+
+**Restore**:
+Putting a **Website**, or one of its files, back as it was in a **Backup**.
+_Avoid_: archive restore, rollback
+
+**Restore test**:
+Restoring a **Backup** into a throwaway place, never over the live **Website**, to prove the **Backup** works.
+_Avoid_: restore drill, drill
+
+## Signing in
+
+**Access key**:
+The key on the **Server** that lets the first **Admin** set up their sign-in.
+_Avoid_: operator key, setup token
+
+**Authenticator app**:
+The phone app that shows the six-digit code an **Admin** or **Customer** types when signing in.
+_Avoid_: TOTP, 2FA device, OTP
+
+**Passkey**:
+A sign-in kept on the person's own device that replaces the password and the code.
+_Avoid_: security key, WebAuthn credential
+
+**Session**:
+One browser where an **Admin** or a **Customer** is signed in. Ending a **Session** signs that browser out.
+_Avoid_: login, token
+
+**API token**:
+A secret a program, such as a billing system, uses to work with the **Panel** for an **Admin**. It cannot sign in.
+_Avoid_: API key, access key
+
+## The server
+
+**Server**:
+The one Linux machine Sifruno runs on, with everything it hosts.
+_Avoid_: host, box, node
+
+**Panel**:
+Sifruno's web interface on the **Server**, where **Admins** and **Customers** sign in.
+_Avoid_: dashboard, console
+
+**Activity**:
+The record of what changed on the **Server**, who changed it and when.
+_Avoid_: trail, change trail, audit log

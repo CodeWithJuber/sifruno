@@ -427,6 +427,10 @@ if [ "$MODE" = php ]; then
         "$d" "$d" "$u" "$u" "$sock" "$v" >> "$WORK/standin-php.conf"
       EXTRA_ACCOUNTS="$EXTRA_ACCOUNTS$u $d $v"$'\n'
     done
+    # Remi's packages each add a global .php handler for their own version
+    # (phpXX-php.conf), and the last one would take every other site; the
+    # virtual hosts above set it per site instead.
+    echo "rm -f /etc/httpd/conf.d/php74-php.conf /etc/httpd/conf.d/php80-php.conf /etc/httpd/conf.d/php81-php.conf /etc/httpd/conf.d/php82-php.conf"
     echo "cp /root/standin-php.conf /etc/httpd/conf.d/standin-php.conf; httpd -t; httpd -k graceful"
   } > "$WORK/standin-php.sh"
   podman cp "$WORK/standin-php.sh" "$CTR:/root/standin-php.sh"
@@ -1426,7 +1430,7 @@ php_proof() {
   echo "  7.4 again: $code $(json "$WORK/answer.json" "d['detail']")"
   check "PHP 7.4, installed already, is not installed again (409)" test "$code" = 409
   printf '%s' '{"input":{"version":"8.5","reason":"proof: off the list"},"actor":"proof"}' > "$WORK/broker-85.json"
-  broker_answer="$(runuser -u sifpanel -- curl -s -w ' HTTP %{http_code}' --unix-socket "$SOCKET" -X POST -H 'Content-Type: application/json' --data-binary @- http://unix/v1/php/install < "$WORK/broker-85.json")"
+  broker_answer="$(runuser -u sifpanel -- curl -s -w ' HTTP %{http_code}' --unix-socket "$SOCKET" -X POST -H 'Content-Type: application/json' --data-binary @- http://unix/v1/php/install < "$WORK/broker-85.json" | tr -d '\n')"
   echo "  the broker itself, asked for 8.5: $broker_answer"
   check "the broker itself refuses 8.5 as invalid before anything runs" grep -qE '^\{"error":"invalid"\}.* HTTP 4[0-9][0-9]$' <<< "$broker_answer"
   check "no lsphp85 or lsphp56 is installed, and the journal holds no row for either" bash -c "! rpm -q lsphp85 && ! rpm -q lsphp56 && [ '$(journal 8.5)$(journal 5.6)' = '$rows' ] && [ '$rows' = '[][]' ]"

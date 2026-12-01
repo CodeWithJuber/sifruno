@@ -12,7 +12,8 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dateLabel } from "@/lib/api";
+import { formatDateTime, formatRelative } from "@/lib/format";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { checkTokenName, createApiToken, defaultExpiryDays, expiresOn, expiryChoices, listApiTokens, revokeApiToken, TokensApiError } from "@/lib/tokens-api";
 import type { ApiToken, CreatedToken, TokenList } from "@/lib/tokens-api";
 import { useShell } from "@/shell/context";
@@ -156,7 +157,7 @@ function NewTokenView({ made, onDone }: { made: CreatedToken; onDone: () => void
   return <div className="grid gap-4" data-testid="new-token">
     <DialogHeader>
       <DialogTitle className="leading-snug wrap-anywhere">Copy the token for <bdi translate="no">{made.name}</bdi></DialogTitle>
-      <DialogDescription className="text-start">The panel shows it only now. It works until {dateLabel(made.expires_at)}.</DialogDescription>
+      <DialogDescription className="text-start">The panel shows it only now. It works until {formatDateTime(made.expires_at)}.</DialogDescription>
     </DialogHeader>
     <Field>
       <FieldLabel htmlFor="new-token-value">Token</FieldLabel>
@@ -192,7 +193,7 @@ function RevokeForm({ item, revoke, onRevoked, onCancel, cancelRef }: { item: Ap
       <DialogTitle className="leading-snug wrap-anywhere">Revoke <bdi translate="no">{item.name}</bdi>?</DialogTitle>
       <DialogDescription className="text-start">Programs that use it stop working at once. To connect them again, make a new item.</DialogDescription>
     </DialogHeader>
-    <div className="text-sm text-muted-foreground">Starts with <code className="text-foreground" translate="no">{item.prefix}</code> · last used {item.last_used_at ? dateLabel(item.last_used_at) : "never"}</div>
+    <div className="text-sm text-muted-foreground">Starts with <code className="text-foreground" translate="no">{item.prefix}</code> · last used {item.last_used_at ? formatDateTime(item.last_used_at) : "never"}</div>
     {problem && <ProblemAlert problem={problem} testId="revoke-problem" />}
     <DialogFooter>
       <Button ref={cancelRef} type="button" variant="outline" disabled={busy} onClick={onCancel} data-testid="cancel-revoke">Keep it</Button>
@@ -223,8 +224,8 @@ function TokenTable({ list, onRevoke }: { list: TokenList; onRevoke: (item: ApiT
             <span className="flex min-w-0 flex-wrap items-center gap-2"><KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><bdi className="wrap-anywhere text-foreground" translate="no">{item.name}</bdi>{item.expired && <Badge variant="destructive">Expired</Badge>}</span>
           </th>
           <td className="px-3 py-2 @max-xl:hidden"><code className="text-muted-foreground" translate="no">{item.prefix}</code></td>
-          <td className="px-3 py-2 text-muted-foreground tabular-nums @max-xl:col-start-1 @max-xl:row-start-2 @max-xl:p-0"><span className="@xl:hidden">Last used </span>{item.last_used_at ? <time dateTime={item.last_used_at}>{dateLabel(item.last_used_at)}</time> : "never"}</td>
-          <td className="px-3 py-2 text-muted-foreground tabular-nums @max-xl:col-start-1 @max-xl:row-start-3 @max-xl:p-0"><span className="@xl:hidden">{item.expired ? "Expired " : "Expires "}</span><time dateTime={item.expires_at}>{dateLabel(item.expires_at)}</time></td>
+          <td className="px-3 py-2 text-muted-foreground tabular-nums @max-xl:col-start-1 @max-xl:row-start-2 @max-xl:p-0"><span className="@xl:hidden">Last used </span>{item.last_used_at ? <time dateTime={item.last_used_at} title={formatDateTime(item.last_used_at)}>{formatRelative(item.last_used_at)}</time> : "never"}</td>
+          <td className="px-3 py-2 text-muted-foreground tabular-nums @max-xl:col-start-1 @max-xl:row-start-3 @max-xl:p-0"><span className="@xl:hidden">{item.expired ? "Expired " : "Expires "}</span><time dateTime={item.expires_at} title={formatDateTime(item.expires_at)}>{formatRelative(item.expires_at)}</time></td>
           <td className="px-3 py-2 text-end @max-xl:col-start-2 @max-xl:row-span-3 @max-xl:row-start-1 @max-xl:p-0">
             <Button variant="destructive" size="sm" onClick={() => onRevoke(item)} data-testid="revoke-token"><Trash2 aria-hidden="true" data-icon="inline-start" />Revoke<span className="sr-only"> the token {item.name}</span></Button>
           </td>
@@ -252,7 +253,9 @@ export function ApiTokens() {
   const show = (next: DialogState) => { afterClose.current = null; setDialog(next); setRound((value) => value + 1); setOpen(true); };
   const close = () => setOpen(false);
 
-  return <div className="flex w-full max-w-6xl flex-col gap-4" data-testid="api-tokens">
+  // The token shows once; leaving while it is on screen loses it.
+  useLeaveGuard(open && dialog?.view === "shown", "Leave this page? The new token is shown only once.");
+  return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="api-tokens">
     <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="tokens-heading">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-baseline gap-3">
@@ -265,7 +268,7 @@ export function ApiTokens() {
         <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">What a token can do</summary>
         <div className="mt-2 text-muted-foreground">A program such as your billing system uses it to create, suspend and remove websites as an admin. It cannot sign in, see sessions or manage tokens. Send it only over HTTPS or on this server.</div>
       </details>
-      {full && <Alert variant="warning" role={undefined} data-testid="tokens-full"><CircleAlert aria-hidden="true" /><AlertTitle>The panel keeps at most {list?.capacity} tokens</AlertTitle><AlertDescription>Revoke one you no longer use to make another.</AlertDescription></Alert>}
+      {full && <Alert variant="warning" data-testid="tokens-full"><CircleAlert aria-hidden="true" /><AlertTitle>The panel keeps at most {list?.capacity} tokens</AlertTitle><AlertDescription>Revoke one you no longer use to make another.</AlertDescription></Alert>}
       {notice && <Alert variant="success" role="status" data-testid="tokens-notice"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
       {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={model.reload} testId="tokens-problem" />}
       {!list

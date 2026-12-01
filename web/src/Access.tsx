@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { dateLabel } from "@/lib/api";
+import { formatDateTime, formatDuration, formatRelative } from "@/lib/format";
 import type { Resource } from "@/lib/api";
 import { sessionNames } from "@/lib/people";
 import { SiteApiError } from "@/lib/sites-api";
@@ -219,7 +219,7 @@ function SessionTable({ inventory, names, canChange, busy, onSignOut, onEnd }: {
                 {item.kept_signed_in && <Badge variant="outline">Kept signed in</Badge>}
               </span>
             </th>
-            <td className="px-3 py-2 text-muted-foreground tabular-nums @max-lg:col-start-1 @max-lg:row-start-2 @max-lg:p-0"><span className="@lg:hidden">Ends </span><time dateTime={item.expires_at}>{dateLabel(item.expires_at)}</time></td>
+            <td className="px-3 py-2 text-muted-foreground tabular-nums @max-lg:col-start-1 @max-lg:row-start-2 @max-lg:p-0"><span className="@lg:hidden">Ends </span><time dateTime={item.expires_at} title={formatDateTime(item.expires_at)}>{formatRelative(item.expires_at)}</time></td>
             <td className="px-3 py-2 text-end @max-lg:col-start-2 @max-lg:row-span-2 @max-lg:row-start-1 @max-lg:p-0">
               {item.current
                 ? <Button variant="outline" size="sm" disabled={busy} onClick={onSignOut} data-testid="access-signout"><LogOut aria-hidden="true" data-icon="inline-start" />Sign out<span className="sr-only"> of this browser</span></Button>
@@ -245,9 +245,9 @@ export default function Access({ revision, onStatus }: { revision: number; onSta
   const afterEnd = useRef<HTMLElement | null>(null);
   const others = inventory?.items.filter((item) => !item.current) ?? [];
   const canChange = authenticated && fresh && !busy;
-  const names = inventory ? sessionNames(inventory.items, dateLabel) : new Map<string, string>();
-  const idle = inventory ? new Intl.NumberFormat(undefined, { style: "unit", unit: "minute", unitDisplay: "long" }).format(inventory.idle_seconds / 60) : "";
-  const keptIdle = inventory ? new Intl.NumberFormat(undefined, { style: "unit", unit: "hour", unitDisplay: "long" }).format(inventory.kept_idle_seconds / 3600) : "";
+  const names = inventory ? sessionNames(inventory.items, (iso) => formatDateTime(iso)) : new Map<string, string>();
+  const idle = inventory ? formatDuration(inventory.idle_seconds) : "";
+  const keptIdle = inventory ? formatDuration(inventory.kept_idle_seconds) : "";
   const confirm = async () => {
     if (!pending) return;
     if (await model.end(pending)) { afterEnd.current = sessionsHeading.current; }

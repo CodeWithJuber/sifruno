@@ -14,7 +14,7 @@ import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { AuthError, beginAuthenticatorChange, beginCustomerSetup, beginPasskey, changeOwnPassword, finishAuthenticatorChange, finishCustomerSetup, finishPasskey, groupedSecret, listPasskeys, removePasskey } from "@/lib/auth-api";
 import type { CustomerSetupSecret, Passkey, PasskeyList, SetupSecret } from "@/lib/auth-api";
-import { dateLabel } from "@/lib/api";
+import { formatDateTime, formatRelative } from "@/lib/format";
 import { creationOptions, credentialJSON, passkeyBrowserProblem, passkeySupport, signalAccepted, signalUnknown } from "@/lib/passkey";
 import type { PasskeySupport } from "@/lib/passkey";
 import { linkSecret } from "@/lib/customers-api";
@@ -72,7 +72,7 @@ function AddToApp({ entry, username, qrTestId, keyTestId }: { entry: SetupSecret
   return <div className="flex flex-col gap-3">
     <div className="flex flex-wrap items-center gap-4">
       <AuthenticatorQr uri={entry.otpauth_uri} username={username} testId={qrTestId} />
-      <div className="flex min-w-0 flex-1 basis-40 flex-col gap-2">
+      <div className="flex min-w-0 flex-1 basis-40 flex-col items-start gap-2">
         <span className="text-sm text-muted-foreground">On this phone?</span>
         <a className={buttonVariants({ variant: "outline" })} href={entry.otpauth_uri}><Smartphone aria-hidden="true" data-icon="inline-start" />Open in authenticator app</a>
       </div>
@@ -181,7 +181,7 @@ export function CustomerSetup() {
       <h2 id="customer-setup-heading" ref={heading} tabIndex={-1} className="outline-none">{secret ? <>Set up <bdi translate="no">{secret.username}</bdi></> : "Opening your setup link…"}</h2>
       <div className="text-sm text-muted-foreground">You sign in with a password and your phone's 6-digit code.</div>
     </div>
-    {shell.viewer.session && <Alert variant="warning" role={undefined} data-testid="setup-replaces-session">
+    {shell.viewer.session && <Alert variant="warning" data-testid="setup-replaces-session">
       <UserRound aria-hidden="true" />
       <AlertTitle>Someone is signed in to this browser</AlertTitle>
       <AlertDescription>Finishing signs this browser in as the new login and signs <bdi translate="no">{shell.viewer.session.username ?? "the current session"}</bdi> out.</AlertDescription>
@@ -526,7 +526,7 @@ export function CustomerAccount() {
         action={<Button onClick={() => openDialog("passkey")} disabled={!passkeys.canAdd} focusableWhenDisabled data-testid="open-add-passkey"><Plus aria-hidden="true" data-icon="inline-start" />Add a passkey</Button>}>
         {passkeys.problem && <ProblemAlert problem={passkeys.problem} onRetry={passkeys.reload} testId="passkeys-load-problem" />}
         {!list && !passkeys.problem && <div aria-busy="true"><span className="sr-only">Loading your passkeys…</span><Skeleton className="h-10 w-full" /></div>}
-        {list && !list.available && list.detail && <Alert variant="info" role={undefined} data-testid="passkeys-unavailable">
+        {list && !list.available && list.detail && <Alert variant="info" data-testid="passkeys-unavailable">
           <FingerprintPattern aria-hidden="true" />
           <AlertDescription className="flex flex-col gap-1 text-foreground"><span>{list.detail}</span>
             {list.address && list.address !== location.origin && <a className="font-medium text-primary underline underline-offset-4 wrap-anywhere" href={list.address} translate="no">{list.address}</a>}</AlertDescription>
@@ -540,7 +540,7 @@ export function CustomerAccount() {
                 {passkey.synced && <Badge variant="outline">Synced</Badge>}
                 {passkey.blocked && <Badge variant="destructive">Blocked</Badge>}
               </div>
-              <div className="text-xs text-muted-foreground tabular-nums">{passkey.last_used_at ? <>Last used <time dateTime={passkey.last_used_at}>{dateLabel(passkey.last_used_at)}</time></> : <>Added <time dateTime={passkey.created_at}>{dateLabel(passkey.created_at)}</time>, not used yet</>}</div>
+              <div className="text-xs text-muted-foreground tabular-nums">{passkey.last_used_at ? <>Last used <time dateTime={passkey.last_used_at} title={formatDateTime(passkey.last_used_at)}>{formatRelative(passkey.last_used_at)}</time></> : <>Added <time dateTime={passkey.created_at} title={formatDateTime(passkey.created_at)}>{formatRelative(passkey.created_at)}</time>, not used yet</>}</div>
               {passkey.blocked && <div className="text-xs text-destructive">It reported fewer uses than before, which can mean it was copied, so it no longer signs in. Remove it and add it again.</div>}
             </div>
             <Button variant="destructive" size="sm" onClick={() => { setDone(""); setRemoveProblem(undefined); setTarget(passkey); }} data-testid="remove-passkey">

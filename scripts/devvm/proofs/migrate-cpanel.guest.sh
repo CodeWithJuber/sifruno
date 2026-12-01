@@ -1289,10 +1289,13 @@ phpinfo_version() {
 plan_of() { # plan_of USER: the summary's PHP plan for the account, from $WORK/accounts.json
   json "$WORK/accounts.json" "[(a.get('php_source'), a['php'], a['php_exact'], a['php_installed'], a['php_nearest']) for a in d['accounts'] if a['user']=='$1'][0]"
 }
-journal() { # journal VERSION: the broker's PHP journal rows for VERSION, as (status, reason)
-  broker_php http://broker/v1/php > "$WORK/php-status.json"
-  json "$WORK/php-status.json" "[(r['status'], r['reason']) for r in d['recent'] if r['version']=='$1']"
+journal() { # journal VERSION: this run's rows of the broker's PHP journal for VERSION, as (status, reason)
+  broker_php http://unix/v1/php > "$WORK/php-status.json"
+  json "$WORK/php-status.json" "[(r['status'], r['reason']) for r in d['recent'] if r['version']=='$1' and r['sequence'] > ${JOURNAL_FROM:-0}]"
 }
+# reconnect NAME: each move ends by removing its key, so the next one opens
+# a new source, confirms its fingerprint and adds its key, as an admin does.
+reconnect() { connect "$1"; pin "$1" >/dev/null 2>&1; install_key "$1"; }
 lsphp_set() { # lsphp_set XY: the fixed package set the broker installs for that version
   local set="lsphp$1" e
   for e in common mysqlnd gd mbstring xml opcache intl zip process bcmath pdo; do set="$set lsphp$1-$e"; done
@@ -1334,8 +1337,10 @@ php_proof() {
   for v in 74 80 81 82 84; do
     if rpm -q "lsphp$v" >/dev/null 2>&1; then echo "  removing lsphp$v, left by an earlier run"; dnf -y -q remove "lsphp$v" "lsphp$v-*" >/dev/null 2>&1; fi
   done
-  broker_php http://broker/v1/php > "$WORK/php-status.json"
+  broker_php http://unix/v1/php > "$WORK/php-status.json"
   echo "  GET /v1/php: installed $(json "$WORK/php-status.json" "d['installed']"), the list $(json "$WORK/php-status.json" "d['installable']")"
+  JOURNAL_FROM="$(json "$WORK/php-status.json" "max([r['sequence'] for r in d['recent']] or [0])")"
+  echo "  the broker's PHP journal ends at row ${JOURNAL_FROM:-0}; this run's rows come after it"
   check "the broker says PHP 8.3 is installed, from the list 7.4 to 8.4" test "$(json "$WORK/php-status.json" "(d['installed'], d['installable'])")" = "(['8.3'], ['7.4', '8.0', '8.1', '8.2', '8.3', '8.4'])"
   for v in 74 80 81 82; do
     echo "  old$v$RUNID.proof.test: phpinfo() on the old server says PHP $(phpinfo_version "http://old$v$RUNID.proof.test/phpinfo.php")"
@@ -1363,12 +1368,14 @@ php_proof() {
 
   echo
   echo "## 7. old81$RUNID.proof.test: no choice sent, and the default installs PHP 8.1"
+  reconnect old81
   php_move "old81$RUNID"
   kept_version "old81$RUNID" 81
 
   echo
   echo "## 8. old80$RUNID.proof.test: run the nearest installed version (php nearest), with a warning"
   u="old80$RUNID"
+  reconnect old80
   call GET "/api/v1/websites/migrations/sources/$SRC/accounts"
   cp "$WORK/answer.json" "$WORK/accounts.json"
   echo "  $u: $(plan_of "$u")"
@@ -1419,10 +1426,11 @@ php_proof() {
   echo "  7.4 again: $code $(json "$WORK/answer.json" "d['detail']")"
   check "PHP 7.4, installed already, is not installed again (409)" test "$code" = 409
   printf '%s' '{"input":{"version":"8.5","reason":"proof: off the list"},"actor":"proof"}' > "$WORK/broker-85.json"
-  broker_code="$(runuser -u sifpanel -- curl -s -o /dev/null -w '%{http_code}' --unix-socket "$SOCKET" -X POST -H 'Content-Type: application/json' --data-binary @- http://broker/v1/php/install < "$WORK/broker-85.json")"
-  echo "  the broker itself, asked for 8.5: HTTP $broker_code"
-  check "the broker itself refuses 8.5 before anything runs" test "${broker_code:0:1}" = 4
+  broker_answer="$(runuser -u sifpanel -- curl -s -w ' HTTP %{http_code}' --unix-socket "$SOCKET" -X POST -H 'Content-Type: application/json' --data-binary @- http://unix/v1/php/install < "$WORK/broker-85.json")"
+  echo "  the broker itself, asked for 8.5: $broker_answer"
+  check "the broker itself refuses 8.5 as invalid before anything runs" grep -qE '^\{"error":"invalid"\}.* HTTP 4[0-9][0-9]$' <<< "$broker_answer"
   check "no lsphp85 or lsphp56 is installed, and the journal holds no row for either" bash -c "! rpm -q lsphp85 && ! rpm -q lsphp56 && [ '$(journal 8.5)$(journal 5.6)' = '$rows' ] && [ '$rows' = '[][]' ]"
+  reconnect old82
   call POST /api/v1/websites/migrations "$(body start "{\"source\":\"$SRC\",\"username\":\"old82$RUNID\",\"php\":\"newest\"}")"
   check "a move started with php other than install or nearest is refused (422) and makes nothing" test "$code" = 422 -a ! -e "/home/old82$RUNID"
 }

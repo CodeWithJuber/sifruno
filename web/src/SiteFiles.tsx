@@ -134,6 +134,15 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId, path, round]);
 
+  // Arriving from the website's tab bar: start at the heading, as Domains,
+  // Databases and Backups do, so focus is not left on the page's body.
+  const domain = site?.domain;
+  useEffect(() => {
+    if (!domain) return;
+    headingRef.current?.focus();
+    document.title = `Files · ${domain} · Sifruno`;
+  }, [domain]);
+
   // A folder the platform keeps (OpenLiteSpeed's .lsns) is read-only here.
   const locked = folder && folder.path === path ? folder.locked : undefined;
   const writable = site?.state === "active" && !locked;

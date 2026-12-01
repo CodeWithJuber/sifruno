@@ -1,0 +1,299 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"sifruno/internal/hostaccounts"
+)
+
+// "Download as a cPanel backup" on a website's Backups tab: the broker
+// writes the site as cpmove-USER.tar.gz (hostaccounts README, Export), the
+// page shows its progress, and the file comes over the panel's HTTPS once.
+// A customer may export its own website: the file holds what its Files and
+// Databases pages already give it. An API token may not: the file hands
+// out the whole site, as the older backup downloads do.
+
+const exportBase = "/api/v1/websites/sites/{account_id}/backups/export"
+
+// SiteExport is a website's export as its Backups tab shows it.
+type SiteExport struct {
+	State          string    `json:"state" enum:"none,running,ready,failed" doc:"none: no file; running: being made; ready: waiting for its download; failed: the last try did not finish (see problem)."`
+	Step           string    `json:"step" doc:"While running: starting, databases or files."`
+	Bytes          int64     `json:"bytes" doc:"While running, what is written so far; when ready, the file's size."`
+	Name           string    `json:"name" doc:"The file's name, cpmove-USER.tar.gz."`
+	Databases      []string  `json:"databases" doc:"The databases in the file."`
+	Certificate    bool      `json:"certificate" doc:"The file holds the certificate and its private key."`
+	HasCertificate bool      `json:"has_certificate" doc:"The website has a certificate the file can hold."`
+	StartedAt      time.Time `json:"started_at,omitzero"`
+	ExpiresAt      time.Time `json:"expires_at,omitzero" doc:"When the file is removed if nobody downloads it."`
+	Problem        *Problem  `json:"problem,omitempty"`
+}
+
+// Problem is what went wrong, why and what to do next, with the account
+// service's step and words for "Technical details".
+type Problem struct {
+	Message string `json:"message"`
+	Step    string `json:"step,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+// SiteExportBody starts an export.
+type SiteExportBody struct {
+	IncludeKey bool `json:"include_key" doc:"Put the website's certificate and its private key into the file, so the new host can serve HTTPS at once."`
+}
+
+type siteExportInput struct {
+	AccountID string `path:"account_id"`
+}
+type siteExportStartInput struct {
+	AccountID string `path:"account_id"`
+	Body      SiteExportBody
+}
+type siteExportOutput struct{ Body SiteExport }
+
+const (
+	exportNotSetUp  = "Exports are not set up on this server. The panel needs the account service and the database service for them."
+	exportNoAnswer  = "The account service did not answer, so the panel cannot show the export. Reload the page to try again."
+	exportBusy      = "Another website's export is running on this server, so this one did not start. Wait for it to finish, then try again."
+	exportNoFile    = "There is no finished file to download. It is removed after one complete download, or 24 hours after it was made. Make it again."
+	exportFailed    = "The export did not finish."
+	exportRunWait   = 2*time.Hour + 5*time.Minute // the broker allows two hours
+	exportFileWait  = 2 * time.Hour
+	exportDoneDelay = time.Minute
+)
+
+// siteExports keeps, in the panel's memory, which websites' exports this
+// panel started and how the last one ended; the broker keeps the file and
+// the progress.
+type siteExports struct {
+	mu      sync.Mutex
+	running map[string]time.Time
+	failed  map[string]Problem
+}
+
+// exportProblem explains a broker answer: what happened, why, what next.
+func exportProblem(err error) Problem {
+	var failed *hostaccounts.BackupError
+	switch {
+	case errors.As(err, &failed):
+		// The broker's own sentences say what, why and what next; a
+		// database step may carry MariaDB's words instead, which go under
+		// Technical details.
+		message := failed.Detail
+		if (failed.Step == "database" || failed.Step == "dump") && !strings.HasPrefix(message, "The d") || message == "" {
+			message = "A database of this website could not be read or dumped, so the export stopped and there is no file. Try again; if it fails again, the technical details say what MariaDB answered."
+		}
+		return Problem{Message: message, Step: failed.Step, Detail: failed.Detail}
+	case errors.Is(err, hostaccounts.ErrConflict):
+		return Problem{Message: exportBusy}
+	case errors.Is(err, hostaccounts.ErrRecovery):
+		return Problem{Message: websiteRecovery}
+	case errors.Is(err, hostaccounts.ErrNotFound):
+		return Problem{Message: websiteNotFound}
+	case errors.Is(err, hostaccounts.ErrInvalid):
+		return Problem{Message: "The account service refused the export's request: a database name is not this website's. Reload the page and try again.", Detail: err.Error()}
+	default:
+		return Problem{Message: "The account service did not finish the export, so there is no file. Try again in a few minutes.", Detail: err.Error()}
+	}
+}
+
+func exportStartError(err error) error {
+	p := exportProblem(err)
+	var technical []error
+	if p.Step != "" {
+		technical = append(technical, errors.New("step: "+p.Step))
+	}
+	if p.Detail != "" {
+		technical = append(technical, errors.New(p.Detail))
+	}
+	switch {
+	case errors.Is(err, hostaccounts.ErrConflict):
+		return huma.Error409Conflict(p.Message, technical...)
+	case errors.Is(err, hostaccounts.ErrNotFound):
+		return huma.Error404NotFound(p.Message, technical...)
+	default:
+		return huma.Error503ServiceUnavailable(p.Message, technical...)
+	}
+}
+
+// exportSite is the website in the address with its account and the broker's
+// export service.
+func exportSite(ctx context.Context, o Options, id string) (Website, hostaccounts.Account, hostaccounts.ExportService, error) {
+	exports, ok := o.Accounts.(hostaccounts.ExportService)
+	if !ok || o.Databases == nil {
+		return Website{}, hostaccounts.Account{}, nil, huma.Error503ServiceUnavailable(exportNotSetUp)
+	}
+	site, account, err := findWebsite(ctx, o, id)
+	if err != nil {
+		return Website{}, hostaccounts.Account{}, nil, err
+	}
+	if site.State == partlyDeleted {
+		return Website{}, hostaccounts.Account{}, nil, huma.Error409Conflict(websitePartly)
+	}
+	return site, account, exports, nil
+}
+
+// view merges the broker's answer with what this panel remembers.
+func (s *siteExports) view(account hostaccounts.Account, status hostaccounts.ExportStatus) SiteExport {
+	out := SiteExport{State: status.State, Step: status.Step, Bytes: status.Bytes, Name: status.Name, Databases: status.Databases, Certificate: status.Certificate, HasCertificate: account.Certificate.Fingerprint != "", StartedAt: status.StartedAt, ExpiresAt: status.ExpiresAt}
+	if out.Databases == nil {
+		out.Databases = []string{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if status.State != hostaccounts.ExportNone {
+		return out
+	}
+	if started, ok := s.running[account.ID]; ok {
+		out.State, out.Step, out.StartedAt = hostaccounts.ExportRunning, "starting", started
+		return out
+	}
+	if p, ok := s.failed[account.ID]; ok {
+		out.State, out.Problem = "failed", &p
+	}
+	return out
+}
+
+// siteDatabaseNames are the site's databases as dbhost's registry records
+// them, as a backup takes them.
+func siteDatabaseNames(ctx context.Context, o Options, owner string) ([]string, error) {
+	items, err := o.Databases.ListDatabases(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for _, d := range items {
+		if d.Owner == owner && strings.HasPrefix(d.Name, owner+"_") {
+			names = append(names, d.Name)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func registerSiteExport(mux *routeMux, a huma.API, o Options) {
+	jobs := &siteExports{running: map[string]time.Time{}, failed: map[string]Problem{}}
+	huma.Register(a, huma.Operation{OperationID: "get-website-export", Method: http.MethodGet, Path: exportBase, SkipValidateParams: true,
+		Summary: "A website's cPanel backup file", Description: "Whether a cPanel-format backup file of the website is being made, is ready to download, or failed."}, func(ctx context.Context, in *siteExportInput) (*siteExportOutput, error) {
+		_, account, exports, err := exportSite(ctx, o, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		status, err := exports.ExportStatus(ctx, account.ID)
+		if err != nil {
+			return nil, huma.Error503ServiceUnavailable(exportNoAnswer, errors.New("account service: "+err.Error()))
+		}
+		return &siteExportOutput{Body: jobs.view(account, status)}, nil
+	})
+	huma.Register(a, huma.Operation{OperationID: "export-website", Method: http.MethodPost, Path: exportBase, DefaultStatus: http.StatusAccepted, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
+		Summary: "Make a website's cPanel backup file", Description: "Starts writing the website as cpmove-USER.tar.gz: its files, databases, scheduled jobs, domains and PHP version, and its certificate with the private key when include_key is true. Poll the export until it is ready, then download it."}, func(ctx context.Context, in *siteExportStartInput) (*siteExportOutput, error) {
+		_, account, exports, err := exportSite(ctx, o, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if account.State == "recovery_required" {
+			return nil, huma.Error503ServiceUnavailable(websiteRecovery)
+		}
+		status, err := exports.ExportStatus(ctx, account.ID)
+		if err != nil {
+			return nil, huma.Error503ServiceUnavailable(exportNoAnswer, errors.New("account service: "+err.Error()))
+		}
+		if status.State == hostaccounts.ExportRunning {
+			return nil, huma.Error409Conflict("This website's export is already being made. Wait for it to finish.")
+		}
+		dbs, err := siteDatabaseNames(ctx, o, account.Username)
+		if err != nil {
+			return nil, huma.Error503ServiceUnavailable("The panel could not read this website's databases from its registry, so the export did not start. Check that MariaDB is running, then try again.", err)
+		}
+		jobs.mu.Lock()
+		if _, busy := jobs.running[account.ID]; busy {
+			jobs.mu.Unlock()
+			return nil, huma.Error409Conflict("This website's export is already being made. Wait for it to finish.")
+		}
+		started := time.Now().UTC()
+		jobs.running[account.ID] = started
+		delete(jobs.failed, account.ID)
+		jobs.mu.Unlock()
+		actor := siteActor(ctx)
+		input := hostaccounts.ExportInput{Databases: dbs, IncludeKey: in.Body.IncludeKey, Reason: "Download as a cPanel backup"}
+		go func() {
+			work, cancel := context.WithTimeout(context.WithoutCancel(ctx), exportRunWait)
+			defer cancel()
+			_, err := exports.ExportAccount(work, account.ID, input, actor)
+			jobs.mu.Lock()
+			defer jobs.mu.Unlock()
+			delete(jobs.running, account.ID)
+			if err != nil {
+				jobs.failed[account.ID] = exportProblem(err)
+			}
+		}()
+		// The page asks again for the broker's progress.
+		return &siteExportOutput{Body: jobs.view(account, hostaccounts.ExportStatus{State: hostaccounts.ExportNone})}, nil
+	})
+	mux.HandleFunc("GET "+exportBase+"/download", func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		if r.URL.RawQuery != "" {
+			writeFileProblem(w, huma.Error422UnprocessableEntity("The download takes nothing in its address."))
+			return
+		}
+		_, account, exports, err := exportSite(ctx, o, r.PathValue("account_id"))
+		if err != nil {
+			writeFileProblem(w, err)
+			return
+		}
+		extendDeadlines(w, exportFileWait)
+		ctx, cancel := context.WithTimeout(ctx, exportFileWait)
+		defer cancel()
+		status, body, err := exports.ExportFile(ctx, account.ID)
+		if errors.Is(err, hostaccounts.ErrNotFound) {
+			writeFileProblem(w, huma.Error404NotFound(exportNoFile))
+			return
+		}
+		if err != nil {
+			writeFileProblem(w, huma.Error503ServiceUnavailable("The file could not be read from the account service. Try the download again.", err))
+			return
+		}
+		defer body.Close()
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": status.Name}))
+		w.Header().Set("Content-Length", strconv.FormatInt(status.Bytes, 10))
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		// The file goes once: after all of it has reached the browser's
+		// connection it is removed. A download cut short keeps it for the
+		// next try, until its 24 hours end.
+		n, err := io.CopyN(w, body, status.Bytes)
+		if err != nil || n != status.Bytes || http.NewResponseController(w).Flush() != nil {
+			return
+		}
+		go func() {
+			done, cancel := context.WithTimeout(context.Background(), exportDoneDelay)
+			defer cancel()
+			_, _ = exports.DeleteExport(done, account.ID, hostaccounts.ExportDeleteInput{Reason: "Downloaded through the panel"}, siteActor(ctx))
+		}()
+	})
+	documentSiteExportDownload(a)
+}
+
+// documentSiteExportDownload describes the stream route in the API
+// description, as the Huma routes are.
+func documentSiteExportDownload(a huma.API) {
+	id := &huma.Param{Name: "account_id", In: "path", Required: true, Schema: &huma.Schema{Type: "string", Pattern: websiteAccountForm}}
+	problem := map[string]*huma.MediaType{"application/problem+json": {Schema: &huma.Schema{Type: "object"}}}
+	op := &huma.Operation{OperationID: "download-website-export", Method: http.MethodGet, Path: exportBase + "/download", Summary: "Download a website's cPanel backup file", Description: "Streams the finished cpmove-USER.tar.gz as an attachment. After one complete download the file is removed. Admin or the website's own customer session; not an API token.", Parameters: []*huma.Param{id}, Responses: map[string]*huma.Response{}}
+	for _, c := range []string{"403", "404", "409", "422", "503"} {
+		op.Responses[c] = &huma.Response{Description: "A problem: what happened, why and what to do.", Content: problem}
+	}
+	op.Responses["200"] = &huma.Response{Description: "The file's bytes.", Content: map[string]*huma.MediaType{"application/gzip": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}}
+	a.OpenAPI().AddOperation(op)
+}

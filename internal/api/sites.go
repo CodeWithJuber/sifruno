@@ -323,11 +323,12 @@ var tokenAreas = []string{"/api/v1/accounts", "/api/v1/server", "/api/v1/service
 var tokenRefused = []string{"/api/v1/websites/backup-storage", "/api/v1/websites/migrations"}
 
 // tokenRefusedSiteBackups are a website's backup routes a token may not
-// use: a restore overwrites the site's files and database, and a drill
-// stages a whole copy of the site. Backing up now and the backup list stay
-// open to tokens. The site's id sits in the middle of the path, so these
-// cannot be prefixes in tokenRefused.
-var tokenRefusedSiteBackups = []string{"restore", "drill"}
+// use: a restore overwrites the site's files and database, a drill
+// stages a whole copy of the site, and an export hands out the whole site.
+// Backing up now and the backup list stay open to tokens. The site's id
+// sits in the middle of the path, so these cannot be prefixes in
+// tokenRefused.
+var tokenRefusedSiteBackups = []string{"restore", "drill", "export"}
 
 func tokenRefusedSiteBackup(p string) bool {
 	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")

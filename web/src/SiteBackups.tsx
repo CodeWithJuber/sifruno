@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
-import { ArchiveRestore, CircleAlert, DatabaseBackup, HardDrive, LoaderCircle, ShieldCheck, TriangleAlert } from "lucide-react";
-import { ProblemAlert } from "@/components/problem-alert";
+import { ArchiveRestore, DatabaseBackup, FileArchive, HardDrive, LoaderCircle, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -14,180 +12,101 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { checkConfirmDomain, formatBytes, formatWhen, getSiteBackups, pollIntervalMs, restoreEffect, runningLine, scheduleLine, shouldPoll, startBackup, startDrill, startRestore, whatLabel } from "@/lib/site-backups-api";
-import type { RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
-import { DrillSummary, panel, problemFrom, ResultAlert, TechnicalDetails } from "@/BackupParts";
-import type { Problem } from "@/BackupParts";
-import { useShell } from "@/shell/context";
-import { SiteExport } from "@/SiteExport";
+import { checkConfirmDomain, formatBytes, formatWhen, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
+import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
+import { TechnicalDetails } from "@/BackupParts";
+import type { Problem } from "@/websites/state";
+import { useSiteBackups, useSiteExport } from "@/websites/use-site-backups";
+import { ExportDialog, ExportStatus } from "@/SiteExport";
+import { BusyButton, linkButton, Outcome, ProblemAlert, StatusLight } from "./WebsitesPage";
 
-// One website's Backups page: back up now, the backups with their time and
-// size, a restore of files, database or both behind a typed confirmation,
-// and the last restore test. A job runs on the server; the page asks again
-// every 5 seconds while one runs. Backup ids appear only under Technical
-// details.
+// One website's Backups: back up now, test a restore and download as a
+// cPanel backup in one row; the last backup, restore and restore test as
+// status lights; then the backups, each with Restore behind a typed
+// confirmation. Backup ids appear only under Technical details.
 
-const linkButton = (variant: "default" | "outline" | "ghost", className = "") => cn(buttonVariants({ variant, className }));
-
+const panel = "rounded-lg border border-border bg-card";
 const whats: RestoreWhat[] = ["files", "database", "both"];
 
-function RestoreForm({ accountId, data, snapshot, onStarted, onCancel, onBusy }: { accountId: string; data: Backups; snapshot: Snapshot; onStarted: () => void; onCancel: () => void; onBusy: (busy: boolean) => void }) {
-  const hasDatabase = snapshot.databases.length > 0;
-  const [what, setWhat] = useState<RestoreWhat>(hasDatabase ? "both" : "files");
+function RestoreDialog({ data, snapshot, onClose, busy, problem, onRestore }: { data: Backups; snapshot?: Snapshot; onClose: () => void; busy: boolean; problem?: Problem; onRestore: (snapshot: Snapshot, what: RestoreWhat, typed: string) => void }) {
+  const hasDatabase = Boolean(snapshot?.databases.length);
+  const [what, setWhat] = useState<RestoreWhat>("both");
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string>();
-  const [busy, setBusyState] = useState(false);
-  const [problem, setProblem] = useState<Problem>();
-  const setBusy = (value: boolean) => { setBusyState(value); onBusy(value); };
-  const matches = typed === data.domain;
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (snapshot) { setWhat(snapshot.databases.length ? "both" : "files"); setTyped(""); setError(undefined); } }, [snapshot]);
+  // The submit stays enabled: a wrong or empty domain shows its error at the
+  // field, which takes focus.
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !snapshot) return;
     const mismatch = checkConfirmDomain(data.domain, typed);
-    if (mismatch) { setError(mismatch); document.getElementById("restore-confirm")?.focus(); return; }
-    setBusy(true);
-    setProblem(undefined);
-    try {
-      await startRestore(accountId, data, snapshot, what, typed);
-      onBusy(false);
-      onStarted();
-    } catch (failure) {
-      setProblem(problemFrom(failure, "The restore did not start."));
-      setBusy(false);
-    }
+    if (mismatch) { setError(mismatch); inputRef.current?.focus(); return; }
+    onRestore(snapshot, what, typed);
   };
-
-  return <form method="post" onSubmit={(event) => void submit(event)} className="grid gap-4" data-testid="restore-form">
-    <DialogHeader>
-      <DialogTitle render={<h1 />} className="leading-snug">Restore {data.domain}</DialogTitle>
-      <DialogDescription>From the backup of {formatWhen(snapshot.time, data.timezone)}, {formatBytes(snapshot.bytes)}.</DialogDescription>
-    </DialogHeader>
-    <FieldSet className="gap-3">
-      <FieldLegend id="restore-what-legend" variant="label">What to restore</FieldLegend>
-      <RadioGroup name="restore-what" aria-labelledby="restore-what-legend" value={what} disabled={busy}
-        onValueChange={(value: unknown) => { if (whats.includes(value as RestoreWhat)) setWhat(value as RestoreWhat); }} className="gap-3">
-        {whats.map((value) => {
-          const disabled = value !== "files" && !hasDatabase;
-          return <Label key={value} htmlFor={`restore-what-${value}`} className={`font-normal ${disabled ? "text-muted-foreground" : ""}`}>
-            <RadioGroupItem value={value} id={`restore-what-${value}`} disabled={disabled} data-testid={`restore-what-${value}`} />
-            {whatLabel[value]}{disabled ? " (this backup holds no database)" : ""}
-          </Label>;
-        })}
-      </RadioGroup>
-    </FieldSet>
-    <Alert role={undefined} variant="warning" data-testid="restore-effect">
-      <TriangleAlert aria-hidden="true" />
-      <AlertTitle>This changes the live site</AlertTitle>
-      <AlertDescription>{restoreEffect(what)}</AlertDescription>
-    </Alert>
-    <Field data-invalid={error ? true : undefined}>
-      <FieldLabel htmlFor="restore-confirm">Type the site's domain to confirm</FieldLabel>
-      <FieldDescription id="restore-confirm-hint">Type <code className="wrap-anywhere text-foreground">{data.domain}</code> exactly.</FieldDescription>
-      <Input id="restore-confirm" name="confirm_domain" className="font-mono" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
-        aria-invalid={error ? true : undefined} aria-describedby={["restore-confirm-hint", error ? "restore-confirm-error" : ""].filter(Boolean).join(" ")}
-        value={typed} onChange={(e) => { setTyped(e.target.value); if (error) setError(checkConfirmDomain(data.domain, e.target.value)); }}
-        onBlur={() => { if (typed) setError(checkConfirmDomain(data.domain, typed)); }} data-testid="restore-confirm" />
-      {error && <FieldError id="restore-confirm-error"><span className="sr-only">Error: </span>{error}</FieldError>}
-    </Field>
-    {problem && <ProblemAlert problem={problem} testId="restore-problem" />}
-    <TechnicalDetails>{`backup id: ${snapshot.id}\nfiles: ${snapshot.files}\ndatabases: ${snapshot.databases.join(", ") || "none"}`}</TechnicalDetails>
-    <DialogFooter>
-      <Button type="button" variant="outline" disabled={busy} onClick={onCancel} autoFocus data-testid="cancel-restore">Keep the site as it is</Button>
-      <Button type="submit" variant="destructive" disabled={!matches || busy} focusableWhenDisabled aria-describedby="restore-confirm-hint" data-testid="confirm-restore">
-        <ArchiveRestore aria-hidden="true" />{busy ? "Starting the restore…" : `Restore ${whatLabel[what].toLowerCase()}`}
-      </Button>
-    </DialogFooter>
-  </form>;
+  return <Dialog open={snapshot !== undefined} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+    <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="restore-dialog">
+      {snapshot && <form method="post" onSubmit={submit} className="grid gap-4" data-testid="restore-form">
+        <DialogHeader>
+          <DialogTitle className="leading-snug">Restore <bdi translate="no">{data.domain}</bdi></DialogTitle>
+          <DialogDescription>From the backup of <span className="tabular-nums">{formatWhen(snapshot.time, data.timezone)}</span>.</DialogDescription>
+        </DialogHeader>
+        <FieldSet className="gap-3">
+          <FieldLegend id="restore-what-legend" variant="label">What to restore</FieldLegend>
+          <RadioGroup name="restore-what" aria-labelledby="restore-what-legend" value={what} disabled={busy}
+            onValueChange={(value: unknown) => { if (whats.includes(value as RestoreWhat)) setWhat(value as RestoreWhat); }} className="flex flex-wrap gap-4">
+            {whats.map((value) => {
+              const disabled = value !== "files" && !hasDatabase;
+              return <Label key={value} htmlFor={`restore-what-${value}`} className={`font-normal ${disabled ? "text-muted-foreground" : ""}`}>
+                <RadioGroupItem value={value} id={`restore-what-${value}`} disabled={disabled} data-testid={`restore-what-${value}`} />{whatLabel[value]}
+              </Label>;
+            })}
+          </RadioGroup>
+        </FieldSet>
+        <Alert role={undefined} variant="warning" data-testid="restore-effect">
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle>This changes the live website</AlertTitle>
+          <AlertDescription>{restoreEffect(what)}</AlertDescription>
+        </Alert>
+        <Field data-invalid={error ? true : undefined}>
+          <FieldLabel htmlFor="restore-confirm">Type <span className="font-mono wrap-anywhere" translate="no">{data.domain}</span> to confirm</FieldLabel>
+          <Input ref={inputRef} id="restore-confirm" name="confirm_domain" className="font-mono" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" required
+            aria-invalid={error ? true : undefined} aria-describedby={error ? "restore-confirm-error" : undefined}
+            value={typed} onChange={(e) => { setTyped(e.target.value); if (error) setError(checkConfirmDomain(data.domain, e.target.value)); }}
+            onBlur={() => { if (typed) setError(checkConfirmDomain(data.domain, typed)); }} data-testid="restore-confirm" />
+          {error ? <FieldError id="restore-confirm-error"><span className="sr-only">Error: </span>{error}</FieldError> : <FieldDescription>Restore works once the domain matches.</FieldDescription>}
+        </Field>
+        {problem && <ProblemAlert problem={problem} testId="restore-problem" />}
+        <TechnicalDetails>{`backup id: ${snapshot.id}\nfiles: ${snapshot.files}\ndatabases: ${snapshot.databases.join(", ") || "none"}`}</TechnicalDetails>
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />} disabled={busy} data-testid="cancel-restore">Keep the website as it is</DialogClose>
+          <BusyButton type="submit" variant="destructive" busy={busy} busyLabel="Starting the restore…" data-testid="confirm-restore">
+            <ArchiveRestore aria-hidden="true" />Restore {whatLabel[what].toLowerCase()}
+          </BusyButton>
+        </DialogFooter>
+      </form>}
+    </DialogContent>
+  </Dialog>;
 }
 
-// onRestore is absent for a viewer who may not restore (a customer's login):
-// the table then has no Restore column.
-function SnapshotTable({ data, onRestore, disabled }: { data: Backups; onRestore?: (snapshot: Snapshot) => void; disabled: boolean }) {
-  return <Table aria-labelledby="backups-list-heading" data-testid="snapshots-table">
-    <TableHeader>
-      <TableRow>
-        <TableHead scope="col">When</TableHead>
-        <TableHead scope="col" className="hidden sm:table-cell">Size</TableHead>
-        <TableHead scope="col" className="hidden md:table-cell">Databases</TableHead>
-        {onRestore && <TableHead scope="col"><span className="sr-only">Restore</span></TableHead>}
-      </TableRow>
-    </TableHeader>
-    <TableBody>
-      {data.snapshots.map((snapshot, index) => {
-        const when = formatWhen(snapshot.time, data.timezone);
-        const databases = snapshot.databases.length ? snapshot.databases.map((db, i) => <span key={db}>{i > 0 && ", "}<code className="wrap-anywhere">{db}</code></span>) : <span className="text-muted-foreground">No database</span>;
-        // On a narrow screen the size and databases move under the time, so
-        // the Restore button stays in view without scrolling sideways.
-        return <TableRow key={snapshot.id} data-testid="snapshot-row">
-          <TableCell className="whitespace-normal">
-            <div>{when}{index === 0 && <span className="ms-2 text-xs text-muted-foreground">(newest)</span>}</div>
-            <div className="mt-1 text-xs text-muted-foreground md:hidden"><span className="sm:hidden">{formatBytes(snapshot.bytes)} · </span>{databases}</div>
-          </TableCell>
-          <TableCell className="hidden sm:table-cell">{formatBytes(snapshot.bytes)}</TableCell>
-          <TableCell className="hidden whitespace-normal md:table-cell">{databases}</TableCell>
-          {onRestore && <TableCell className="text-end">
-            <Button variant="outline" size="sm" disabled={disabled} focusableWhenDisabled onClick={() => onRestore(snapshot)} data-testid="restore-snapshot">
-              <ArchiveRestore aria-hidden="true" />Restore<span className="sr-only"> from the backup of {when}</span>
-            </Button>
-          </TableCell>}
-        </TableRow>;
-      })}
-    </TableBody>
-  </Table>;
+// The outcome of the last job of a kind, as a status light with its time.
+function JobLight({ label, result, timezone, testId }: { label: string; result: JobResult | null; timezone: string; testId: string }) {
+  if (!result) return null;
+  const ok = result.status === "succeeded";
+  return <div className="flex flex-col gap-1" data-testid={testId} data-status={result.status}>
+    <StatusLight fact={{ tone: ok ? "ok" : "problem", text: `${label} ${ok ? "finished" : "failed"}`, when: formatWhen(result.finished_at, timezone) }} />
+    {!ok && result.message && <span className="ps-4 text-sm text-muted-foreground">{result.message}</span>}
+  </div>;
 }
 
 export function SiteBackups({ accountId }: { accountId: string }) {
-  const { revision, setPageResource, viewer } = useShell();
-  // A customer's login sees its backups but takes, restores and drills
-  // none, and cannot set up the storage: those controls are not shown.
-  const canBackUp = viewer.can("POST /api/v1/websites/sites/{account_id}/backups");
-  const canDrill = viewer.can("POST /api/v1/websites/sites/{account_id}/backups/drill");
-  const canRestore = viewer.can("POST /api/v1/websites/sites/{account_id}/backups/restore");
-  const canSetUpStorage = viewer.can("POST /api/v1/websites/backup-storage");
-  const canExport = viewer.can("POST /api/v1/websites/sites/{account_id}/backups/export");
-  const [data, setData] = useState<Backups>();
-  const [problem, setProblem] = useState<Problem>();
-  const [actionProblem, setActionProblem] = useState<Problem>();
-  const [loading, setLoading] = useState(true);
-  const [loadedAt, setLoadedAt] = useState<Date>();
-  const [attempt, setAttempt] = useState(0);
-  const [starting, setStarting] = useState<"backup" | "drill">();
+  const b = useSiteBackups(accountId);
+  const exp = useSiteExport(accountId);
   const [restoreFrom, setRestoreFrom] = useState<Snapshot>();
-  const [restoreOpen, setRestoreOpen] = useState(false);
-  const [restoreRound, setRestoreRound] = useState(0);
-  const [spoken, setSpoken] = useState("");
-  const restoring = useRef(false);
+  const [exporting, setExporting] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
-  const wasRunning = useRef(false);
-
-  useEffect(() => {
-    let live = true;
-    const controller = new AbortController();
-    setLoading(true);
-    getSiteBackups(accountId, { signal: controller.signal }).then(
-      (value) => { if (live) { setData(value); setProblem(undefined); setLoadedAt(new Date()); setLoading(false); } },
-      (error: unknown) => { if (live) { setProblem(problemFrom(error, "The backups could not be loaded.")); setLoading(false); } },
-    );
-    return () => { live = false; controller.abort(); };
-  }, [accountId, revision, attempt]);
-  useEffect(() => {
-    setPageResource("site-backups", { data, loading, error: problem?.what, loadedAt });
-  }, [data, loading, problem, loadedAt, setPageResource]);
-  const reload = () => setAttempt((value) => value + 1);
-
-  // While a job runs, read again every 5 seconds; say when it has ended.
-  useEffect(() => {
-    if (!shouldPoll(data)) {
-      if (wasRunning.current && data) setSpoken("The job has finished. Its result is shown below.");
-      wasRunning.current = false;
-      return;
-    }
-    wasRunning.current = true;
-    const timer = window.setTimeout(reload, pollIntervalMs);
-    return () => window.clearTimeout(timer);
-  }, [data]);
+  const data = b.data;
 
   const domain = data?.domain;
   useEffect(() => {
@@ -197,110 +116,103 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   }, [domain]);
 
   if (!data) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-backups">
-    {problem
-      ? <ProblemAlert problem={problem} onRetry={problem.status === 404 ? undefined : reload} testId="backups-problem" />
-      : loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the backups</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-40 w-full" /></div>}
+    {b.problem
+      ? <ProblemAlert problem={b.problem} onRetry={b.problem.status === 404 ? undefined : b.reload} testId="backups-problem" />
+      : b.loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the backups…</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-40 w-full" /></div>}
   </div>;
 
-  const running = data.running;
-  const busy = Boolean(running) || Boolean(starting);
-  const start = async (kind: "backup" | "drill") => {
-    if (busy) return;
-    setStarting(kind);
-    setActionProblem(undefined);
-    try {
-      await (kind === "backup" ? startBackup : startDrill)(accountId);
-      setSpoken(kind === "backup" ? "The backup has started." : "The restore test has started.");
-      reload();
-      window.requestAnimationFrame(() => statusRef.current?.focus());
-    } catch (error) {
-      setActionProblem(problemFrom(error, kind === "backup" ? "The backup did not start." : "The restore test did not start."));
-    } finally {
-      setStarting(undefined);
-    }
-  };
+  const focusStatus = (ok: boolean) => { if (ok) window.requestAnimationFrame(() => statusRef.current?.focus()); };
+  const drill = data.last_drill && data.last_drill.account_id === accountId ? data.last_drill : null;
 
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-backups" data-account-id={accountId}>
-    {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} What is shown below is from the last successful read.` }} onRetry={reload} testId="backups-problem" />}
-    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="backups-heading">
-      <div className="flex flex-col gap-1">
-        <h2 id="backups-heading" ref={headingRef} tabIndex={-1} className="wrap-anywhere outline-none">Backups for {data.domain}</h2>
-        <p className="text-sm">The site's files and databases, kept on the backup storage server. {data.configured ? scheduleLine(data.nightly_at, data.timezone) : ""}</p>
-      </div>
-      {!data.configured
-        ? <Empty className="border border-dashed border-border py-8" data-testid="backups-not-configured">
-          <EmptyHeader>
-            <EmptyMedia variant="icon"><HardDrive aria-hidden="true" /></EmptyMedia>
-            <EmptyTitle>Backup storage is not set up</EmptyTitle>
-            <EmptyDescription>{canSetUpStorage
-              ? "No website on this server is backed up yet, because the panel does not know where to keep the backups. Set up the storage server first."
-              : "This website is not backed up yet, because the server has no place to keep backups. Ask whoever runs this server to set one up."}</EmptyDescription>
-          </EmptyHeader>
-          {canSetUpStorage && <Link to="/server/backups" className={linkButton("default")} data-testid="go-backup-storage">Set up backup storage</Link>}
-        </Empty>
-        : <>
-          {!data.ready && <Alert variant="destructive" role={undefined}>
-            <CircleAlert aria-hidden="true" />
-            <AlertTitle>Backups cannot run on this server right now</AlertTitle>
-            <AlertDescription>The backup program (restic) is missing or is not the version the panel was built for. {canBackUp ? "Run the installer again, then reload this page." : "Ask whoever runs this server to fix it."}</AlertDescription>
-          </Alert>}
-          {(canBackUp || canDrill) && <div className="flex flex-wrap gap-2">
-            {canBackUp && <Button disabled={busy} focusableWhenDisabled onClick={() => void start("backup")} data-testid="back-up-now">
-              {starting === "backup" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <DatabaseBackup aria-hidden="true" />}Back up now
-            </Button>}
-            {canDrill && <Button variant="outline" disabled={busy || data.snapshots.length === 0} focusableWhenDisabled aria-describedby={data.snapshots.length === 0 ? "drill-needs-backup" : undefined} onClick={() => void start("drill")} data-testid="drill-now">
-              {starting === "drill" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}Test a restore now
-            </Button>}
-          </div>}
-          {canDrill && data.snapshots.length === 0 && !running && <div id="drill-needs-backup" className="text-sm text-muted-foreground" data-testid="drill-needs-backup">
-            Make a backup first: a restore test puts the newest backup back into a private folder and checks every file, without touching the live site.
-          </div>}
-          {actionProblem && <ProblemAlert problem={actionProblem} testId="backup-action-problem" />}
-          <div ref={statusRef} tabIndex={-1} className="outline-none" data-testid="backup-status">
-            {running && <Alert variant="info" role={undefined} data-testid="backup-running" data-kind={running.kind}>
-              <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
-              <AlertTitle>{runningLine(running, data.timezone)}</AlertTitle>
-              <AlertDescription>This page checks again every 5 seconds. You can leave it; the job keeps running on the server.</AlertDescription>
-            </Alert>}
+    <h2 id="backups-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none">Backups</h2>
+    {b.problem && <ProblemAlert problem={{ ...b.problem, next: `${b.problem.next} What is shown is from the last successful read.` }} onRetry={b.reload} testId="backups-problem" />}
+    {!data.configured
+      ? <Empty className={`${panel} border-dashed py-10`} data-testid="backups-not-configured">
+        <EmptyHeader>
+          <EmptyMedia variant="icon"><HardDrive aria-hidden="true" /></EmptyMedia>
+          <EmptyTitle>Backup storage is not set up</EmptyTitle>
+          <EmptyDescription>{b.can.setUpStorage ? "Choose where backups are kept; then every website is backed up each night." : "Ask whoever runs this server to set it up."}</EmptyDescription>
+        </EmptyHeader>
+        {b.can.setUpStorage && <Link to="/server/backups" className={linkButton("default")} data-testid="go-backup-storage">Set up backup storage</Link>}
+      </Empty>
+      : <>
+        {(b.can.backUp || b.can.drill || b.can.export) && <div className="flex flex-wrap gap-2">
+          {b.can.backUp && <Button disabled={b.running} focusableWhenDisabled onClick={() => void b.backUpNow().then(focusStatus)} data-testid="back-up-now">
+            {b.busy === "backup" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <DatabaseBackup aria-hidden="true" />}Back up now
+          </Button>}
+          {b.can.drill && <Button variant="outline" disabled={b.running || data.snapshots.length === 0} focusableWhenDisabled title={data.snapshots.length === 0 ? "Make a backup first" : undefined} onClick={() => void b.testRestore().then(focusStatus)} data-testid="drill-now">
+            {b.busy === "drill" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}Test a restore
+          </Button>}
+          {b.can.export && exp.data && exp.data.state !== "running" && <Button variant="outline" onClick={() => { exp.reset(); setExporting(true); }} data-testid="export-open">
+            <FileArchive aria-hidden="true" />Download as a cPanel backup
+          </Button>}
+        </div>}
+        {!data.ready && <Alert variant="destructive" role={undefined}>
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle>Backups cannot run on this server</AlertTitle>
+          <AlertDescription>restic is missing or not the expected version. {b.can.backUp ? "Run the installer again, then reload." : "Ask whoever runs this server to fix it."}</AlertDescription>
+        </Alert>}
+        {b.failure && <ProblemAlert problem={b.failure.problem} testId="backup-action-problem" />}
+        <section ref={statusRef} tabIndex={-1} className={`${panel} flex flex-col gap-3 p-4 outline-none md:p-5`} aria-label="Backup status" data-testid="backup-status">
+          {data.running
+            ? <div className="flex items-center gap-2 text-sm text-foreground" data-testid="backup-running" data-kind={data.running.kind}>
+              <LoaderCircle className="size-4 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />{runningLine(data.running, data.timezone)}
+            </div>
+            : b.notice && <Outcome text={b.notice} testId="backup-started" />}
+          <JobLight label="Backup" result={data.last_backup} timezone={data.timezone} testId="last-backup" />
+          <JobLight label={data.last_restore ? `Restore (${whatLabel[data.last_restore.what ?? "both"].toLowerCase()})` : "Restore"} result={data.last_restore} timezone={data.timezone} testId="last-restore" />
+          {drill
+            ? <div data-testid="last-drill"><StatusLight fact={{ tone: drill.passed ? "ok" : "problem", text: drill.passed ? "Restore test passed" : "Restore test failed", when: formatWhen(drill.checked_at, data.timezone) }} /></div>
+            : <div className="text-sm text-muted-foreground" data-testid="last-drill">No restore test of this website yet</div>}
+          {b.can.export && <ExportStatus exp={exp} accountId={accountId} timezone={data.timezone} />}
+        </section>
+
+        <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="backups-list-heading">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 id="backups-list-heading">Backups</h3>
+            <span className="text-sm text-muted-foreground tabular-nums" data-testid="snapshots-count">Every night at {data.nightly_at || "02:30"} ({data.timezone || "server time"}); keeps 7 daily, 4 weekly</span>
           </div>
-          {data.last_restore && <ResultAlert result={data.last_restore} timezone={data.timezone} testId="last-restore" />}
-          {data.last_backup && <ResultAlert result={data.last_backup} timezone={data.timezone} testId="last-backup" />}
-          <DrillSummary drill={data.last_drill} timezone={data.timezone} />
-        </>}
-    </section>
+          {data.snapshots_error
+            ? <ProblemAlert problem={{ what: "The backups could not be listed", why: data.snapshots_error, next: "Check that the backup storage answers, then try again.", technical: "", status: 0 }} onRetry={b.reload} testId="snapshots-error" />
+            : data.snapshots.length === 0
+              ? <div className="text-sm text-muted-foreground" data-testid="snapshots-empty">No backups yet. The first runs tonight{b.can.backUp ? ", or choose Back up now" : ""}.</div>
+              : <Table aria-labelledby="backups-list-heading" data-testid="snapshots-table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col">When</TableHead>
+                    <TableHead scope="col" className="hidden text-end sm:table-cell">Size</TableHead>
+                    <TableHead scope="col" className="hidden md:table-cell">Databases</TableHead>
+                    {b.can.restore && <TableHead scope="col"><span className="sr-only">Restore</span></TableHead>}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.snapshots.map((snapshot, index) => {
+                    const when = formatWhen(snapshot.time, data.timezone);
+                    const databases = snapshot.databases.length ? <span translate="no">{snapshot.databases.join(", ")}</span> : <span className="text-muted-foreground">None</span>;
+                    return <TableRow key={snapshot.id} data-testid="snapshot-row">
+                      <TableCell className="whitespace-normal">
+                        <div className="tabular-nums">{when}{index === 0 && <span className="ms-2 text-xs text-muted-foreground">newest</span>}</div>
+                        <div className="mt-1 text-xs text-muted-foreground md:hidden"><span className="tabular-nums sm:hidden">{formatBytes(snapshot.bytes)} · </span>{databases}</div>
+                      </TableCell>
+                      <TableCell className="hidden text-end tabular-nums sm:table-cell">{formatBytes(snapshot.bytes)}</TableCell>
+                      <TableCell className="hidden whitespace-normal md:table-cell">{databases}</TableCell>
+                      {b.can.restore && <TableCell className="text-end">
+                        <Button variant="outline" size="sm" disabled={b.running} focusableWhenDisabled onClick={() => { b.reset(); setRestoreFrom(snapshot); }} data-testid="restore-snapshot">
+                          <ArchiveRestore aria-hidden="true" />Restore<span className="sr-only"> from the backup of {when}</span>
+                        </Button>
+                      </TableCell>}
+                    </TableRow>;
+                  })}
+                </TableBody>
+              </Table>}
+        </section>
+      </>}
 
-    {data.configured && <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="backups-list-heading">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id="backups-list-heading">Backups</h3>
-        <span className="text-sm text-muted-foreground" data-testid="snapshots-count">{data.snapshots.length === 1 ? "1 backup" : `${data.snapshots.length} backups`}</span>
-      </div>
-      {data.snapshots_error
-        ? <Alert variant="destructive" role={undefined} data-testid="snapshots-error">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>The backups could not be listed</AlertTitle>
-          <AlertDescription>{data.snapshots_error}</AlertDescription>
-        </Alert>
-        : data.snapshots.length === 0
-          ? <Empty className="border border-dashed border-border py-8" data-testid="snapshots-empty">
-            <EmptyHeader>
-              <EmptyMedia variant="icon"><DatabaseBackup aria-hidden="true" /></EmptyMedia>
-              <EmptyTitle>No backups yet</EmptyTitle>
-              <EmptyDescription>The first backup runs tonight at {data.nightly_at}.{canBackUp ? " To make one now, choose Back up now." : ""}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-          : <SnapshotTable data={data} disabled={busy} onRestore={canRestore ? (snapshot) => { setRestoreFrom(snapshot); setRestoreRound((value) => value + 1); setRestoreOpen(true); } : undefined} />}
-      <div className="text-sm text-muted-foreground">Kept: the last 7 daily and 4 weekly backups. Older ones are removed each week.</div>
-    </section>}
-
-    {canExport && <SiteExport accountId={accountId} timezone={data.timezone} />}
-
-    <Dialog open={restoreOpen} onOpenChange={(open) => { if (!open && !restoring.current) setRestoreOpen(false); }}>
-      <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="restore-dialog">
-        {restoreFrom && <RestoreForm key={restoreRound} accountId={accountId} data={data} snapshot={restoreFrom} onBusy={(value) => { restoring.current = value; }}
-          onCancel={() => setRestoreOpen(false)}
-          onStarted={() => { setRestoreOpen(false); setSpoken("The restore has started."); reload(); window.requestAnimationFrame(() => statusRef.current?.focus()); }} />}
-      </DialogContent>
-    </Dialog>
-    <div aria-live="polite" className="sr-only" data-testid="backups-announcer">{spoken}</div>
+    <RestoreDialog data={data} snapshot={restoreFrom} onClose={() => setRestoreFrom(undefined)} busy={b.busy === "restore"} problem={b.failed("restore")}
+      onRestore={(snapshot, what, typed) => void b.restore(snapshot, what, typed).then((ok) => { if (ok) { setRestoreFrom(undefined); focusStatus(true); } })} />
+    {b.can.export && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
+    <div aria-live="polite" className="sr-only" data-testid="backups-announcer">{b.announcement}</div>
+    <div aria-live="polite" className="sr-only" data-testid="export-announcer">{exp.announcement}</div>
   </div>;
 }

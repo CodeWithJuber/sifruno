@@ -168,6 +168,15 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 - `AuthenticatorQr`: black on white with a quiet zone in both themes, in an 8px bordered frame; the key stays beside it as text.
 - `DnsHelp`: the record to add, on the `muted` surface like an `info` alert.
 
+### Status light (`ui/status-light.tsx`)
+
+`StatusLight({ tone, label, at? })` is the panel's signature for a live state (a service, a Website, a certificate): a small dot in the tone (`success`, `warning`, `danger`, `info`, `neutral`), the state in words, and " · checked 16:26" in the mono stack when `at` is given. The words carry the state; the dot repeats it and is hidden from assistive technology. Use it only for states that change on their own; a fixed property is a `Badge`.
+
+## Shared modules (`web/src/lib/`)
+
+- **Figures: `lib/format.ts`.** Every figure goes through it, never a local formatter: `formatBytes` (binary units, "1.5 KiB", "64 MiB"), `formatNumber`, `formatPercent(fraction, digits?)`, `formatDateTime(value, style?)` ("date", "time" or "datetime" in the browser's zone and locale, its own 12- or 24-hour clock), `formatRelative` ("5 minutes ago") and `formatDuration` ("1 h 5 min"). A non-breaking space joins a number and its unit. A value that is not a number or a date reads "Unknown…" rather than NaN. `formatDateTime`'s optional third argument shows a time in a named zone and names it ("(Asia/Dubai)"), for the backup schedule. The old names (`formatBytes` and `formatWhen` in `site-backups-api`, `sizeLabel`, `bytesLabel`, `sizeText`) are the same functions under their old names.
+- **Leaving with unsaved work: `lib/leave-guard.ts`.** `useLeaveGuard(when, message)`: while `when` is true, a panel link, Back or Forward asks with `message` and stays on Cancel, and closing or reloading the tab shows the browser's own question. Use it for an unsaved draft, an upload in progress and a one-time token on screen, never a local `beforeunload`.
+
 ## Writing and behaviour rules (root's rulings)
 
 - **Sentence case** for titles, menus, buttons and headings ("New website", "Backup storage"). It is a project decision, so a Title Case rule does not apply.
@@ -279,6 +288,8 @@ Normal text is graded at AA 4.5:1; focus rings, control borders and other UI par
 | dark | Segmented radio, a choice not picked | `muted-foreground` on `muted` | #BDD0CD on #19363C | 8 | 4.5:1 | pass |
 | dark | Segmented radio, the picked choice | `foreground` on `card` | #F4F8F7 on #1D3B41 | 11.18 | 4.5:1 | pass |
 | dark | Phone menu close button | `sidebar-foreground` on `sidebar` | #F4F8F7 on #0E2125 | 15.53 | 3:1 | pass |
+| light | Status light dots on a card: success, warning, danger, info, neutral | `success`, `warning`, `destructive`, `foreground`, `muted-foreground` on `card` | #0A7366, #8A5A00, #B33838, #142F35, #52666B on #FFFFFF | 5.74, 5.93, 5.93, 14.12, 6.05 | 3:1 | pass |
+| dark | Status light dots on a card: success, warning, danger, info, neutral | `success`, `warning`, `destructive`, `foreground`, `muted-foreground` on `card` | #B9E5D5, #F2C46D, #FFACA9, #F4F8F7, #BDD0CD on #1D3B41 | 8.68, 7.35, 6.68, 11.18, 7.45 | 3:1 | pass |
 
 `track` is the progress track, `border` at 50% over a card. Card borders (`border`, 1.37:1 light, 1.82:1 dark) are decorative: a card is not a control, and its content identifies it.
 

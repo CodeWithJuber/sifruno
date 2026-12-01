@@ -1,3 +1,4 @@
+import { formatBytes, formatDateTime } from "./format";
 import { validSession } from "./sites-api";
 
 // Client for website backups: the Backup storage page and a website's
@@ -164,29 +165,10 @@ export const canClosePassword = (confirmed: boolean) => confirmed;
 
 // ---- Words and numbers --------------------------------------------------------
 
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "Unknown size";
-  const units = ["bytes", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
-  if (unit === 0) return value === 1 ? "1 byte" : `${value} bytes`;
-  return `${value >= 10 ? Math.round(value) : Math.round(value * 10) / 10} ${units[unit]}`;
-}
-
-// A valid IANA name is used as is; anything else falls back to the
-// browser's zone, named so the person is not misled.
-function zoneOrUndefined(timezone: string): string | undefined {
-  try { new Intl.DateTimeFormat("en-GB", { timeZone: timezone }); return timezone; } catch { return undefined; }
-}
-
-export function formatWhen(iso: string, timezone: string): string {
-  const time = Date.parse(iso);
-  if (Number.isNaN(time)) return "Unknown time";
-  const zone = timezone ? zoneOrUndefined(timezone) : undefined;
-  const label = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", ...(zone ? { timeZone: zone } : {}) }).format(time);
-  return zone ? `${label} (${zone})` : `${label} (this browser's time)`;
-}
+// Kept for the screens that still call them; new code calls lib/format.
+// A backup time is shown in the backup schedule's zone, which it names.
+export { formatBytes };
+export const formatWhen = (iso: string, timezone: string): string => formatDateTime(iso, "datetime", timezone);
 
 export function scheduleLine(nightlyAt: string, timezone: string): string {
   return `Every night at ${nightlyAt || "02:30"}, ${timezone || "server time"}. Kept: ${retention}.`;

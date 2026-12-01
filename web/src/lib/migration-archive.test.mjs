@@ -6,7 +6,8 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const phpURL = moduleURL(readFileSync(new URL("./migration-php.ts", import.meta.url), "utf8"));
-const archive = await import(moduleURL(readFileSync(new URL("./migration-archive.ts", import.meta.url), "utf8").replaceAll('"./migration-php"', JSON.stringify(phpURL))));
+const formatURL = moduleURL(readFileSync(new URL("./format.ts", import.meta.url), "utf8"));
+const archive = await import(moduleURL(readFileSync(new URL("./migration-archive.ts", import.meta.url), "utf8").replaceAll('"./migration-php"', JSON.stringify(phpURL)).replaceAll('"./format"', JSON.stringify(formatURL))));
 
 const answer = (change = {}) => ({
   source: {
@@ -64,7 +65,8 @@ test("a chosen file is checked before it is sent", () => {
 });
 
 test("sizes read as a person reads them", () => {
-  assert.equal(archive.sizeText(10), "1 KB");
-  assert.equal(archive.sizeText(5 * 1024 * 1024), "5.0 MB");
-  assert.equal(archive.sizeText(3 * 1024 ** 3), "3.0 GB");
+  // sizeText is lib/format's formatBytes now (format.test.mjs covers it).
+  assert.equal(archive.sizeText(10), "10\u00a0B");
+  assert.equal(archive.sizeText(5 * 1024 * 1024), "5\u00a0MiB");
+  assert.equal(archive.sizeText(3 * 1024 ** 3), "3\u00a0GiB");
 });

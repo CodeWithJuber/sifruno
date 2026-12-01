@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { checkSourceHost, checkSourcePort } from "@/lib/migration-api";
@@ -28,10 +29,10 @@ import { TechnicalDetails } from "@/NewWebsite";
 
 const steps = moveSteps.server;
 type Way = "command" | "password" | "key";
-const ways: { value: Way; title: string; what: string }[] = [
-  { value: "command", title: "Run one line as root there", what: "Nothing secret leaves your hands." },
-  { value: "password", title: "Root's password", what: "Used once to add the key, then forgotten." },
-  { value: "key", title: "A private key root accepts", what: "Used once to add the key, then forgotten." },
+const ways: { value: Way; title: string }[] = [
+  { value: "command", title: "Run one line as root there (recommended)" },
+  { value: "password", title: "Root's password" },
+  { value: "key", title: "A private key root accepts" },
 ];
 const how = <p>Email, DNS and FTP accounts stay on the old server. The old websites keep running until you change DNS.</p>;
 
@@ -155,7 +156,6 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
                 <RadioGroupItem value={w.value} id={`move-way-${w.value}`} data-testid={`move-way-${w.value}`} />
                 <FieldContent>
                   <FieldTitle>{w.title}</FieldTitle>
-                  <FieldDescription>{w.what}</FieldDescription>
                 </FieldContent>
               </Field>
             </FieldLabel>)}
@@ -200,17 +200,24 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
     {stage === "choose" && source && sites && stage_({ title: <>Choose the website on <bdi translate="no">{source.host}</bdi></>, lead: "Nothing is made here until you press Move this website.", testId: "move-choose", children:
       <form noValidate onSubmit={start} className="flex flex-col gap-6">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <RadioGroup value={picked} onValueChange={(value) => move.pick(String(value))} aria-label="Websites on the old server">
-            {sites.map((s) => <FieldLabel key={s.domain} htmlFor={`move-site-${s.domain}`}>
-              <Field orientation="horizontal">
-                <RadioGroupItem value={s.domain} id={`move-site-${s.domain}`} data-testid={`move-site-${s.domain}`} />
-                <FieldContent>
-                  <FieldTitle className="flex-wrap break-all"><bdi translate="no">{s.domain}</bdi>{!s.movable && <Badge variant="warning">Cannot move as it is</Badge>}</FieldTitle>
-                  <FieldDescription className="break-words">{serverName(s)}{s.wordpress ? ", WordPress" : ""}</FieldDescription>
-                </FieldContent>
-              </Field>
-            </FieldLabel>)}
-          </RadioGroup>
+          {sites.length > 5 ? <Field>
+            <FieldLabel htmlFor="move-site-select">Website on the old server</FieldLabel>
+            <NativeSelect id="move-site-select" value={picked} onChange={(e) => move.pick(e.target.value)} data-testid="move-site-select">
+              {sites.map((s) => <NativeSelectOption key={s.domain} value={s.domain}>{s.domain}{s.movable ? "" : " (cannot move as it is)"}</NativeSelectOption>)}
+            </NativeSelect>
+          </Field> : <>
+            <RadioGroup value={picked} onValueChange={(value) => move.pick(String(value))} aria-label="Websites on the old server">
+              {sites.map((s) => <FieldLabel key={s.domain} htmlFor={`move-site-${s.domain}`}>
+                <Field orientation="horizontal">
+                  <RadioGroupItem value={s.domain} id={`move-site-${s.domain}`} data-testid={`move-site-${s.domain}`} />
+                  <FieldContent>
+                    <FieldTitle className="flex-wrap break-all"><bdi translate="no">{s.domain}</bdi>{!s.movable && <Badge variant="warning">Cannot move as it is</Badge>}</FieldTitle>
+                    <FieldDescription className="break-words">{serverName(s)}{s.wordpress ? ", WordPress" : ""}</FieldDescription>
+                  </FieldContent>
+                </Field>
+              </FieldLabel>)}
+            </RadioGroup>
+          </>}
 
           {site && <div className="flex min-w-0 flex-col gap-4" data-testid="move-site-summary">
             <h3 className="text-base break-all"><bdi translate="no">{site.domain}</bdi></h3>

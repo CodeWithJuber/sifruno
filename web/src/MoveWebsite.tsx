@@ -96,7 +96,8 @@ export function MoveWebsite() {
           <button type="button" onClick={() => go({ from: s.value })} data-testid={`move-from-${s.value}`}
             className="flex h-full w-full flex-col items-start gap-2 rounded-lg border border-border bg-card p-4 text-start transition-colors hover:border-primary hover:bg-muted">
             <s.icon aria-hidden="true" className="size-6 text-primary" />
-            <span className="text-base font-semibold text-foreground">{s.title}</span>
+            {/* The space keeps the title and its line apart in the button's name. */}
+            <span className="text-base font-semibold text-foreground">{s.title}</span>{" "}
             <span className="text-sm text-muted-foreground">{s.what}</span>
           </button>
         </li>)}
@@ -190,6 +191,23 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
 
     {stage === "connect" && way === "whm" && stage_({ title: "Connect to the old server's WHM", testId: "move-connect-whm", children: <>
       <form noValidate onSubmit={submitWHM} className="flex flex-col gap-6" autoComplete="off">
+        {certificate && <Alert variant="warning" data-testid="move-certificate">
+          <ShieldAlert aria-hidden="true" />
+          <AlertTitle ref={certificateRef} tabIndex={-1} className="outline-none">Check WHM's certificate</AlertTitle>
+          <AlertDescription className="flex flex-col gap-3">
+            <div>This server does not trust it yet, so your login was not sent. cPanel's own certificate looks like this; so would another machine.</div>
+            <div className="flex flex-col gap-1">
+              <span className="font-medium">SHA-256 fingerprint</span>
+              <code className="rounded-lg border border-border bg-card p-2 font-mono text-xs break-all text-foreground" data-testid="move-certificate-fingerprint">{certificate.fingerprint}</code>
+              <span className="text-xs break-all">{certificate.subject}</span>
+            </div>
+            <div><span className="font-medium">Next step:</span> In WHM, open Service Configuration › Manage Service SSL Certificates. Trust it only if the fingerprint is the same.</div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" disabled={Boolean(busy)} onClick={() => trust(certificate.fingerprint)} data-testid="move-certificate-trust"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Trust this certificate</Button>
+              <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={move.dismissCertificate}>Cancel</Button>
+            </div>
+          </AlertDescription>
+        </Alert>}
         <FieldGroup>
           <Field data-invalid={touched && Boolean(addressProblem)}>
             <FieldLabel htmlFor="move-whm-address">WHM address</FieldLabel>
@@ -229,23 +247,6 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
             </Field>
           </details>
         </FieldGroup>
-        {certificate && <Alert variant="warning" data-testid="move-certificate">
-          <ShieldAlert aria-hidden="true" />
-          <AlertTitle ref={certificateRef} tabIndex={-1} className="outline-none">Check WHM's certificate</AlertTitle>
-          <AlertDescription className="flex flex-col gap-3">
-            <div>This server does not trust it yet, so your login was not sent. cPanel's own certificate looks like this; so would another machine.</div>
-            <div className="flex flex-col gap-1">
-              <span className="font-medium">SHA-256 fingerprint</span>
-              <code className="rounded-lg border border-border bg-card p-2 font-mono text-xs break-all text-foreground" data-testid="move-certificate-fingerprint">{certificate.fingerprint}</code>
-              <span className="text-xs break-all">{certificate.subject}</span>
-            </div>
-            <div><span className="font-medium">Next step:</span> In WHM, open Service Configuration › Manage Service SSL Certificates. Trust it only if the fingerprint is the same.</div>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" disabled={Boolean(busy)} onClick={() => trust(certificate.fingerprint)} data-testid="move-certificate-trust"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Trust this certificate</Button>
-              <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={move.dismissCertificate}>Cancel</Button>
-            </div>
-          </AlertDescription>
-        </Alert>}
         {problem && <ProblemBox problem={problem} />}
         <div className="flex flex-wrap gap-2">
           {!certificate && <Button type="submit" disabled={Boolean(busy)} data-testid="move-whm-connect">{connectLabel}</Button>}
@@ -322,7 +323,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
           <div className="flex flex-wrap items-baseline justify-between gap-2"><span className="text-sm font-medium break-all text-foreground"><bdi translate="no">{a.domain}</bdi></span><span className="text-sm text-muted-foreground tabular-nums">{formatBytes(a.disk_used_mib * 1024 * 1024)}</span></div>
           <div className="flex flex-wrap items-center gap-2 text-sm"><code translate="no">{a.user}</code><PhpCell plan={a.php_plan} source={a.php_source} /></div>
           {a.problem ? <div className="text-xs text-muted-foreground">{a.problem}</div>
-            : <Button variant="outline" className="w-full" onClick={() => move.choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`}>Move</Button>}
+            : <Button variant="outline" className="w-full" onClick={() => move.choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`} data-testid={`move-start-${a.user}`}>Move</Button>}
         </li>)}
       </ul>}
       {accounts && accounts.length > 0 && !review && <div className="hidden sm:block"><Table data-testid="move-accounts">
@@ -538,7 +539,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
       {job.state === "failed" && <>
         <ProblemBox problem={{ what: job.error?.what || "The website was not moved.", why: job.error?.why ?? "", next: job.error?.next || "Start again from Move a website here.",
           technical: [job.error?.step && `Step: ${job.error.step}`, `Job: ${job.id}`, job.error?.technical].filter(Boolean).join("\n"), status: 0 }} />
-        <div><Link to="/websites/move" className={buttonVariants()}>Start a new move</Link></div>
+        <div><Link to="/websites/move" className={buttonVariants()} data-testid="move-start-new">Start a new move</Link></div>
       </>}
       {problem && <ProblemBox problem={problem} onRetry={reload} />}
       {job.state === "running" && <Progress value={done} max={total} getAriaValueText={() => stepsDone} data-testid="move-progress">
@@ -549,7 +550,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
       {site && <div>{site}</div>}
     </section>
     <aside className={`${movePanel} flex flex-col gap-4`} aria-label="Steps and Activity">
-      <details open={job.state !== "succeeded"} className="text-sm" data-testid="move-steps-details">
+      <details className="text-sm" data-testid="move-steps-details">
         <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground"><span id="move-steps-heading" className="font-medium text-foreground">Steps</span> <span className="tabular-nums">({stepsDone})</span></summary>
         <div className="mt-3"><MoveSteps steps={plainSteps(job.steps, m.verify, m.gate)} ended={job.state !== "running"} /></div>
       </details>

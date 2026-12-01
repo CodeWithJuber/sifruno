@@ -446,6 +446,24 @@ func finishSite(site *SiteResult) {
 	site.nestedOnly = verdict == VerdictCompat && !siteLevel && !rootCompat && nestedCompat
 }
 
+// WithoutLinks is the site with the links skip names left out of
+// SymlinkedDirs, its verdict and causes worked out again from what is left.
+// It is for a caller that checked those links itself and vouches that what
+// each leads to holds no .htaccess file the scan would have needed to see
+// (hostaccounts does so for a backup file's home, every entry of which it
+// read). The scan still never follows a link.
+func (s SiteResult) WithoutLinks(skip func(rel string) bool) SiteResult {
+	var kept []string
+	for _, l := range s.SymlinkedDirs {
+		if !skip(l) {
+			kept = append(kept, l)
+		}
+	}
+	s.SymlinkedDirs, s.Causes = kept, nil
+	finishSite(&s)
+	return s
+}
+
 func totals(sites []SiteResult, withoutDocroot int) Totals {
 	t := Totals{
 		SitesByVerdict:         map[Verdict]int{},

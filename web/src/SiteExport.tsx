@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { CircleAlert, CircleCheck, Download, FileArchive, LoaderCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { exportDownloadURL, exportExpiryLine, exportHolds, exportLeaves, exportPollIntervalMs, exportProgressLine, formatBytes, getSiteExport, startExport } from "@/lib/site-backups-api";
 import type { SiteExport as Export } from "@/lib/site-backups-api";
@@ -102,7 +103,7 @@ export function SiteExport({ accountId, timezone }: { accountId: string; timezon
     </div>
     {data.state !== "ready" && !running && <div className="flex flex-col gap-3">
       {data.has_certificate && <label className="flex min-h-9 items-start gap-2 text-sm pointer-coarse:min-h-11">
-        <input type="checkbox" className="size-4 shrink-0 translate-y-0.5 accent-primary" checked={includeKey} disabled={starting} onChange={(event) => setIncludeKey(event.target.checked)} data-testid="export-include-key" />
+        <Checkbox className="translate-y-0.5" checked={includeKey} disabled={starting} onCheckedChange={(checked) => setIncludeKey(checked)} data-testid="export-include-key" />
         <span>Include the HTTPS certificate and its private key, so the new host can serve HTTPS at once. Anyone with the file can then use the key: keep the file private.</span>
       </label>}
       <div>

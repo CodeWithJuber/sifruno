@@ -5,6 +5,7 @@ import { Check, CircleCheck, Copy, Eye, Globe, KeyRound, Link2, Plus, Power, Tra
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
@@ -47,8 +48,8 @@ function WebsitePicker({ sites, selected, onChange, error, describedBy }: { site
     <FieldLegend variant="label">Websites</FieldLegend>
     <div className="grid max-h-64 gap-1 overflow-y-auto rounded-lg border border-border p-2 sm:grid-cols-2">
       {sites.map((site) => <label key={site.account_id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-sm text-foreground hover:bg-muted pointer-coarse:min-h-11">
-        <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={selected.includes(site.account_id)} data-testid="pick-website" data-domain={site.domain}
-          onChange={(event) => onChange(event.target.checked ? [...selected, site.account_id] : selected.filter((value) => value !== site.account_id))} />
+        <Checkbox checked={selected.includes(site.account_id)} data-testid="pick-website" data-domain={site.domain}
+          onCheckedChange={(checked) => onChange(checked ? [...selected, site.account_id] : selected.filter((value) => value !== site.account_id))} />
         <bdi className="wrap-anywhere">{site.domain}</bdi>
       </label>)}
     </div>

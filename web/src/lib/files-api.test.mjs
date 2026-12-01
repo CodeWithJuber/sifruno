@@ -6,7 +6,8 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.url), "utf8"));
-const api = await import(moduleURL(readFileSync(new URL("./files-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL))));
+const formatURL = moduleURL(readFileSync(new URL("./format.ts", import.meta.url), "utf8"));
+const api = await import(moduleURL(readFileSync(new URL("./files-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL))));
 
 const accountId = "0123456789abcdef0123456789abcdef";
 const when = "2026-11-24T10:00:00.5Z";
@@ -38,10 +39,12 @@ test("names and paths follow the server's rules", () => {
 });
 
 test("sizes, modes and dates read plainly", () => {
-  assert.equal(api.sizeLabel(0, "en"), "0 bytes");
-  assert.equal(api.sizeLabel(1, "en"), "1 byte");
-  assert.equal(api.sizeLabel(1536, "en"), "1.5 KB");
-  assert.equal(api.sizeLabel(64 << 20, "en"), "64 MB");
+  // sizeLabel is lib/format's formatBytes now (format.test.mjs covers it).
+  const point = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(1.5);
+  assert.equal(api.sizeLabel(0), "0\u00a0B");
+  assert.equal(api.sizeLabel(1), "1\u00a0B");
+  assert.equal(api.sizeLabel(1536), `${point}\u00a0KiB`);
+  assert.equal(api.sizeLabel(64 << 20), "64\u00a0MiB");
   assert.equal(api.modeLabel("0644"), "rw-r--r--");
   assert.equal(api.modeLabel("0750"), "rwxr-x---");
   const p = api.permissionsOf("0640");

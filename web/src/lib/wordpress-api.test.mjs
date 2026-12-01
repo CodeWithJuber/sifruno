@@ -10,8 +10,9 @@ const recordURL = moduleURL(readFileSync(new URL("./migration-record.ts", import
 const wordpressURL = moduleURL(readFileSync(new URL("./wordpress-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./migration-record"', JSON.stringify(recordURL)));
 const api = await import(wordpressURL);
 const phpURL = moduleURL(readFileSync(new URL("./migration-php.ts", import.meta.url), "utf8"));
+const formatURL = moduleURL(readFileSync(new URL("./format.ts", import.meta.url), "utf8"));
 const withPhp = (source) => source.replaceAll('"./migration-php"', JSON.stringify(phpURL));
-const archiveURL = moduleURL(withPhp(readFileSync(new URL("./migration-archive.ts", import.meta.url), "utf8")));
+const archiveURL = moduleURL(withPhp(readFileSync(new URL("./migration-archive.ts", import.meta.url), "utf8")).replaceAll('"./format"', JSON.stringify(formatURL)));
 const serverURL = moduleURL(withPhp(readFileSync(new URL("./migration-server.ts", import.meta.url), "utf8")));
 const migrations = await import(moduleURL(withPhp(readFileSync(new URL("./migration-api.ts", import.meta.url), "utf8")).replace('"./wordpress-api"', JSON.stringify(wordpressURL)).replaceAll('"./migration-archive"', JSON.stringify(archiveURL)).replaceAll('"./migration-server"', JSON.stringify(serverURL))));
 

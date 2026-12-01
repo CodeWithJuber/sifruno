@@ -1,0 +1,29 @@
+{
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "timeoutMs": 30000,
+  "steps": [
+    { "role": "heading", "name": "New primitives and variants", "expect": "visible" },
+    { "key": "Tab", "role": "button", "name": "Open navigation", "expect": "focused" },
+    { "key": "Enter", "role": "button", "name": "Close menu", "expect": "focused" },
+    { "role": "dialog", "name": "Menu", "expect": "visible" },
+    { "key": "Enter", "role": "button", "name": "Open navigation", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Websites", "expect": "focused" },
+    { "key": "Tab", "role": "radio", "name": "5 minutes", "expect": "focused" },
+    { "key": "ArrowRight", "role": "radio", "name": "10 minutes", "expect": "focused" },
+    { "key": "ArrowLeft", "role": "radio", "name": "5 minutes", "expect": "focused" },
+    { "key": "Tab", "role": "radio", "name": "Simple", "expect": "focused" },
+    { "key": "ArrowRight", "role": "radio", "name": "Advanced", "expect": "focused" },
+    { "key": "Tab", "role": "radio", "name": "All", "expect": "focused" },
+    { "key": "Tab", "role": "checkbox", "name": "Read", "expect": "focused" },
+    { "key": "Space", "role": "checkbox", "name": "Read", "expect": "focused" },
+    { "key": "Tab", "role": "checkbox", "name": "Write", "expect": "focused" },
+    { "key": "Tab", "role": "checkbox", "name": "Some of them", "expect": "focused" },
+    { "key": "Tab", "role": "checkbox", "name": "I saved the password somewhere safe.", "expect": "focused" },
+    { "key": "Space", "role": "checkbox", "name": "I saved the password somewhere safe.", "expect": "focused" },
+    { "key": "Tab", "role": "checkbox", "name": "shop.example.com (hovered row)", "expect": "focused" },
+    { "key": "Tab", "role": "checkbox", "name": "blog.example.com (hovered row)", "expect": "focused" }
+  ]
+}

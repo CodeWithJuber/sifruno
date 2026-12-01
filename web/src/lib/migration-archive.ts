@@ -1,6 +1,7 @@
 // A cPanel backup file for "Move a website here": the shape of what the
 // server read from an uploaded file, and the checks on a chosen file before
 // it is sent.
+import { formatBytes } from "./format";
 import { parseMovePhp } from "./migration-php";
 import type { MovePhp } from "./migration-php";
 
@@ -50,9 +51,5 @@ export function checkArchiveFile(file: { name: string; size: number } | undefine
   return undefined;
 }
 
-// sizeText is a byte count in the units a person reads.
-export function sizeText(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-}
+// Kept for the screens that still call it; new code calls lib/format.
+export const sizeText = formatBytes;

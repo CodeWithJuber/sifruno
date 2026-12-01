@@ -461,6 +461,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
           {uploadFile && <div className="text-sm text-foreground wrap-anywhere">{uploadFile.name} · {bytes(uploadFile.size)}</div>}
           <Button variant="outline" disabled={!active || !uploadFile || Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || scheduleDirty || selected.state === "recovery_required"} onClick={() => void reviewUploadedRestore()}><Upload aria-hidden="true" />Preview uploaded ZIP</Button>
           {scheduleDirty && <div className="text-xs text-muted-foreground">Save or discard your schedule draft before reviewing an uploaded ZIP.</div>}
+          {!uploadFile && !scheduleDirty && <div className="text-xs text-muted-foreground">Choose a ZIP file above first.</div>}
         </section>
       </> : <Empty className={`${panel} border-solid py-10`}><EmptyHeader><EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia><EmptyTitle>{busy ? "Loading website backups" : error ? "Website records unavailable" : "No websites available"}</EmptyTitle><EmptyDescription>{busy ? "Reading the actual website and backup inventory." : error ? "Refresh backup records to check the current inventory." : "Create a static website under Static sites (old) before creating a ZIP backup."}</EmptyDescription></EmptyHeader></Empty>}
     </>}

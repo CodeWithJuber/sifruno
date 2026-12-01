@@ -437,8 +437,18 @@ function MoveFromCPanel({ onBack }: { onBack: () => void }) {
       </div>
       {problem && <ProblemBox problem={problem} onRetry={retry} />}
       {accounts && accounts.length === 0 && <p className="text-foreground">The old server has no hosting accounts, so there is nothing to move from it. Press Stop and remove the key, then connect to the server that holds the website.</p>}
-      {/* On a phone the table scrolls inside its own box; the account name stays the first column. */}
-      {accounts && accounts.length > 0 && !review && <Table data-testid="move-accounts">
+      {/* On a phone each account is a stacked row with its Move button in
+          reach; from the sm width up it is a table. */}
+      {accounts && accounts.length > 0 && !review && <ul role="list" aria-label="Accounts on the old server" className="flex flex-col gap-2 sm:hidden" data-testid="move-accounts-stacked">
+        {accounts.map((a) => <li key={a.user} className="flex flex-col gap-2 rounded-lg border border-border p-3" data-user={a.user}>
+          <div className="flex flex-wrap items-baseline justify-between gap-2"><code>{a.user}</code><span className="text-sm text-muted-foreground tabular-nums">{a.disk_used_mib} MiB</span></div>
+          <div className="text-sm break-all text-foreground"><bdi>{a.domain}</bdi></div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">{a.php_plan ? <>PHP {a.php_plan.php}{!a.php_plan.php_installed && <Badge variant="warning">Not installed</Badge>}</> : <span className="text-muted-foreground">PHP {a.php_source || "not named"}</span>}</div>
+          {a.problem ? <div className="text-xs text-muted-foreground">{a.problem}</div>
+            : <Button variant="outline" className="w-full" onClick={() => choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`}>Move</Button>}
+        </li>)}
+      </ul>}
+      {accounts && accounts.length > 0 && !review && <div className="hidden sm:block"><Table data-testid="move-accounts">
         <TableHeader><TableRow><TableHead scope="col">Account</TableHead><TableHead scope="col">Main domain</TableHead><TableHead scope="col">PHP</TableHead><TableHead scope="col" className="text-end">Disk</TableHead><TableHead scope="col"><span className="sr-only">Action</span></TableHead></TableRow></TableHeader>
         <TableBody>{accounts.map((a) => <TableRow key={a.user} data-user={a.user}>
           <TableCell><code>{a.user}</code></TableCell>
@@ -447,7 +457,7 @@ function MoveFromCPanel({ onBack }: { onBack: () => void }) {
           <TableCell className="text-end tabular-nums">{a.disk_used_mib} MiB</TableCell>
           <TableCell className="text-end">{!a.problem && <Button size="sm" variant="outline" onClick={() => choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`} data-testid={`move-start-${a.user}`}>Move</Button>}</TableCell>
         </TableRow>)}</TableBody>
-      </Table>}
+      </Table></div>}
       {review?.php_plan && <div className="flex flex-col gap-4 border-t border-border pt-6" data-testid="move-account-summary">
         <h3 ref={reviewRef} tabIndex={-1} className="text-base break-all outline-none"><bdi>{review.domain}</bdi></h3>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
@@ -601,11 +611,14 @@ export function MoveJob({ jobId }: { jobId: string }) {
     <div className="flex items-start gap-3">
       {job.state === "succeeded" ? <CircleCheck className="size-6 shrink-0 translate-y-0.5 text-success" aria-hidden="true" /> : job.state === "failed" ? <CircleX className="size-6 shrink-0 translate-y-0.5 text-destructive" aria-hidden="true" /> : null}
       <div className="flex min-w-0 flex-col gap-1">
-        {heading(job.state === "running" ? <>Moving <bdi>{name}</bdi> from <bdi>{m.source_host}</bdi></> : job.state === "succeeded" ? <><bdi>{name}</bdi> is copied to this server</> : job.error?.what || "The website was not moved.")}
+        {heading(job.state === "running" ? <>Moving <bdi>{name}</bdi> from <bdi>{m.source_host}</bdi></> : job.state === "succeeded" ? <><bdi>{name}</bdi> is copied to this server</> : <>The move of <bdi>{name}</bdi> stopped</>)}
         {job.state === "running" && <p>This can take a while for a large site. You can leave this page: the move keeps running on the server.</p>}
-        {job.state === "failed" && job.error && <Explanation problem={job.error} />}
       </div>
     </div>
+    {/* What went wrong is the panel's problem alert: what, why, the next
+        step, and the step, job and the tool's words under Technical details. */}
+    {job.state === "failed" && <ProblemBox problem={{ what: job.error?.what || "The website was not moved.", why: job.error?.why ?? "", next: job.error?.next || "Start again from Move a website here.",
+      technical: [job.error?.step && `Step: ${job.error.step}`, `Job: ${job.id}`, job.error?.technical].filter(Boolean).join("\n"), status: 0 }} />}
     {problem && <ProblemBox problem={problem} onRetry={() => setAttempt((n) => n + 1)} />}
     {job.state === "running" && <Progress value={done} max={total} getAriaValueText={() => stepsDone} data-testid="move-progress">
       <ProgressLabel>Copying the website</ProgressLabel>
@@ -613,10 +626,9 @@ export function MoveJob({ jobId }: { jobId: string }) {
     </Progress>}
     {job.state === "succeeded" && <Comparison job={job} onChanged={setJob} />}
     <StepList steps={job.steps} ended={job.state !== "running"} />
-    {job.state === "failed" && job.error && <TechnicalDetails>{[job.error.step && `Step: ${job.error.step}`, `Job: ${job.id}`, job.error.technical].filter(Boolean).join("\n")}</TechnicalDetails>}
     <Activity m={m} />
-    <Separator />
-    <div className="flex flex-wrap gap-2">
+    {job.state !== "running" && <Separator />}
+    <div className="flex flex-wrap gap-2 empty:hidden">
       {job.state === "succeeded" && job.result?.account_id && <Link to="/websites/sites/$accountId" params={{ accountId: job.result.account_id }} className={buttonVariants({ variant: "outline" })}>Open the website's page<ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" /></Link>}
       {job.state === "failed" && <Link to="/websites/move" className={buttonVariants()}>Move a website here</Link>}
     </div>

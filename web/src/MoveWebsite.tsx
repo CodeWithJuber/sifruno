@@ -238,7 +238,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
             {touched && secretProblem && <FieldError id="move-whm-secret-error">{secretProblem}</FieldError>}
           </Field>
           <details className="text-sm" open={Boolean(sshPortProblem && touched)}>
-            <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">SSH port, if it is not 22</summary>
+            <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">SSH port, if it is not 22</summary>
             <Field data-invalid={touched && Boolean(sshPortProblem)} className="mt-3 max-w-40">
               <FieldLabel htmlFor="move-whm-ssh-port">SSH port</FieldLabel>
               <Input id="move-whm-ssh-port" value={login.ssh_port} onChange={(e) => setField("ssh_port", e.target.value.trim())} inputMode="numeric" autoComplete="off"
@@ -290,7 +290,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
           <code className="rounded-lg border border-border bg-muted p-3 font-mono text-xs break-all text-foreground" data-testid="move-fp">{preferred.fingerprint}</code>
         </div>
         <details className="text-sm">
-          <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Check it on the old server yourself</summary>
+          <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">Check it on the old server yourself</summary>
           <p className="mt-2">As root there, run <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> (or the file of the type above). It prints the same fingerprint. If it does not, stop: something else answered at this address. The panel's key for this move expires {dateLabel(source.expires_at)}.</p>
         </details>
         {problem && <ProblemBox problem={problem} onRetry={retry} />}
@@ -383,10 +383,18 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
     <ol className="flex list-decimal flex-col gap-4 ps-6 text-sm text-foreground">
       <li className="flex flex-col gap-2">
         <span>Where the domain's DNS is managed, change these records:</span>
-        <Table>
-          <TableHeader><TableRow><TableHead scope="col">Name</TableHead><TableHead scope="col">Type</TableHead><TableHead scope="col">Points to</TableHead></TableRow></TableHeader>
-          <TableBody>{m.dns.map((r) => <TableRow key={r.name}><TableCell className="break-all whitespace-normal"><bdi translate="no">{r.name}</bdi></TableCell><TableCell>{r.type}</TableCell><TableCell className="break-all whitespace-normal"><code translate="no">{r.value}</code></TableCell></TableRow>)}</TableBody>
-        </Table>
+        <ul role="list" className="flex flex-col gap-2 sm:hidden" data-testid="move-dns-records">
+          {m.dns.map((r) => <li key={r.name} className="flex flex-col gap-1 rounded-lg border border-border bg-card p-3">
+            <bdi translate="no" className="font-medium break-words text-foreground">{r.name}</bdi>
+            <span className="text-muted-foreground">{r.type} record, points to <code translate="no" className="break-words text-foreground">{r.value}</code></span>
+          </li>)}
+        </ul>
+        <div className="hidden sm:block">
+          <Table>
+            <TableHeader><TableRow><TableHead scope="col">Name</TableHead><TableHead scope="col">Type</TableHead><TableHead scope="col">Points to</TableHead></TableRow></TableHeader>
+            <TableBody>{m.dns.map((r) => <TableRow key={r.name}><TableCell className="break-all whitespace-normal"><bdi translate="no">{r.name}</bdi></TableCell><TableCell>{r.type}</TableCell><TableCell className="break-all whitespace-normal"><code translate="no">{r.value}</code></TableCell></TableRow>)}</TableBody>
+          </Table>
+        </div>
         <CopyBlock id="move-dns-address" label="The address they point to" value={m.address} />
       </li>
       <li>Leave the MX and other email records as they are: email stays on the old server.</li>
@@ -419,7 +427,7 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
     </div>}
     {technical && <TechnicalDetails>{technical}</TechnicalDetails>}
     {m.gate === "closed" && v?.ran && !v.running && <details className="text-sm" data-testid="move-accept-open">
-      <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">The copy is right anyway? Accept the differences</summary>
+      <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">The copy is right anyway? Accept the differences</summary>
       <form onSubmit={submitAccept} className="mt-3 flex flex-col gap-4 rounded-lg border border-border p-4" data-testid="move-accept">
         <Field data-invalid={touched && Boolean(reasonProblem)}>
           <FieldLabel htmlFor="move-reason">Why the copy is right</FieldLabel>
@@ -432,7 +440,7 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
       </form>
     </details>}
     <details className="text-sm" data-testid="move-preview">
-      <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Look at the copy before Cutover</summary>
+      <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">Look at the copy before Cutover</summary>
       <div className="mt-3 flex flex-col gap-3">
         <p className="text-foreground">Add this line to your computer's hosts file, open the website, then remove the line. Visitors still reach the old server.</p>
         <CopyBlock id="move-hosts" label="Hosts file line" value={hostsLine(m.address, job.domain)} />
@@ -483,7 +491,7 @@ const routeWords: Record<RoutePoint["state"], string> = { done: "done", current:
 function MoveRoute({ points }: { points: RoutePoint[] }) {
   return <ol aria-label="The move's route" className="grid grid-cols-4 gap-2" data-testid="move-route">
     {points.map((p) => <li key={p.key} aria-current={p.state === "current" ? "step" : undefined} data-state={p.state}
-      className="relative flex min-w-0 flex-col items-center gap-1 text-center after:absolute after:start-1/2 after:top-3 after:w-full after:border-t-2 after:border-border last:after:hidden">
+      className={`relative flex min-w-0 flex-col items-center gap-1 text-center after:absolute after:start-1/2 after:top-3 after:w-full after:border-t-2 last:after:hidden ${p.state === "done" ? "after:border-primary" : "after:border-border"}`}>
       <span aria-hidden="true" className={`relative z-10 flex size-6 items-center justify-center rounded-full border-2 ${routeDot[p.state]}`}>
         {p.state === "done" ? <Check className="size-4" /> : p.state === "failed" ? <X className="size-4" /> : p.state === "locked" ? <Lock className="size-3" /> : p.state === "current" ? <span className="size-2 rounded-full bg-primary-foreground" /> : null}
       </span>
@@ -495,7 +503,7 @@ function MoveRoute({ points }: { points: RoutePoint[] }) {
 
 function Activity({ m }: { m: MigrationRecord }) {
   return <details className="text-sm" data-testid="move-activity">
-    <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Activity ({m.activity.length})</summary>
+    <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">Activity ({m.activity.length})</summary>
     <ol role="list" className="mt-2 flex flex-col gap-2">{m.activity.map((a, i) => <li key={`${a.at}-${i}`} className="flex flex-col">
       <span className="text-xs text-muted-foreground">{dateLabel(a.at)} · {a.actor}</span><span>{a.what}</span>
     </li>)}</ol>
@@ -522,7 +530,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
     : { tone: gate.tone === "default" ? "info" : gate.tone, label: gate.label };
   const title = job.state === "running" ? <>Moving <bdi translate="no">{name}</bdi></> : job.state === "succeeded" ? <><bdi translate="no">{name}</bdi> is copied</> : <>The move of <bdi translate="no">{name}</bdi> stopped</>;
   const site = job.state === "succeeded" && job.result?.account_id
-    ? <Link to="/websites/sites/$accountId" params={{ accountId: job.result.account_id }} className={buttonVariants({ variant: m.gate === "ready" ? "default" : "outline" })}>Open the website's page<ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" /></Link> : null;
+    ? <Link to="/websites/sites/$accountId" params={{ accountId: job.result.account_id }} className={buttonVariants({ variant: "outline" })}>Open the website's page<ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" /></Link> : null;
   return <div className="grid w-full max-w-6xl items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]" aria-busy={job.state === "running" || undefined} data-testid="move-job" data-state={job.state}>
     <section className={`${movePanel} flex flex-col gap-6`} aria-labelledby="move-job-heading">
       <div className="flex flex-col gap-2">
@@ -530,7 +538,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
           {job.state === "succeeded" ? <CircleCheck className="size-6 shrink-0 text-success" aria-hidden="true" /> : job.state === "failed" ? <CircleX className="size-6 shrink-0 text-destructive" aria-hidden="true" /> : <LoaderCircle className="size-6 shrink-0 text-primary motion-safe:animate-spin" aria-hidden="true" />}
           <h2 id="move-job-heading" ref={headingRef} tabIndex={-1} className="min-w-0 break-words outline-none">{title}</h2>
         </div>
-        <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={job.updated_at} /></span>
+        <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={job.state === "running" ? job.updated_at : undefined} /></span>
         <p className="text-foreground" data-testid="move-status">{moveStatus(job, m.gate)}</p>
         {job.state === "failed" && <div><Link to="/websites/move" className={buttonVariants()} data-testid="move-start-new">Start a new move</Link></div>}
       </div>
@@ -551,7 +559,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
     </section>
     <aside className={`${movePanel} flex flex-col gap-4`} aria-label="Steps and Activity">
       <details className="text-sm" data-testid="move-steps-details">
-        <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground"><span id="move-steps-heading" className="font-medium text-foreground">Steps</span> <span className="tabular-nums">({stepsDone})</span></summary>
+        <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground"><span id="move-steps-heading" className="font-medium text-foreground">Steps</span> <span className="tabular-nums">({stepsDone})</span></summary>
         <div className="mt-3"><MoveSteps steps={plainSteps(job.steps, m.verify, m.gate)} ended={job.state !== "running"} /></div>
       </details>
       <p className="text-xs">From <bdi translate="no">{m.source_host}</bdi>, hosting account <code translate="no">{m.source_user}</code></p>

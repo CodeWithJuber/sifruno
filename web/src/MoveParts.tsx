@@ -85,7 +85,7 @@ export function StepBar({ steps, current }: { steps: readonly MoveStep[]; curren
 // anything else the move's kind needs said.
 export function HowItWorks({ steps, children }: { steps: readonly MoveStep[]; children?: ReactNode }) {
   return <details className="text-sm" data-testid="move-how">
-    <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">How this works</summary>
+    <summary className="w-fit cursor-pointer py-1 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">How this works</summary>
     <div className="mt-3 flex flex-col gap-3">
       <ol className="flex list-decimal flex-col gap-2 ps-6">
         {steps.map((step) => <li key={step.title}><span className="font-medium text-foreground">{step.title}:</span> {step.what}</li>)}

@@ -82,7 +82,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
       </dl>
       {source.php_plan && !source.php_plan.php_installed && <PhpChoiceField id="move-backup-php" plan={source.php_plan} choice={php} onChoice={move.setPhp} disabled={Boolean(busy)} />}
       {a.not_carried.length > 0 && <details className="text-sm" data-testid="move-backup-not-carried">
-        <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">What will not move ({a.not_carried.length})</summary>
+        <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">What will not move ({a.not_carried.length})</summary>
         <ul role="list" className="mt-3 flex flex-col gap-2">
           {a.not_carried.map((item, i) => <li key={i} className="flex gap-2"><FileArchive aria-hidden="true" className="size-4 shrink-0 translate-y-0.5 text-muted-foreground" /><span className="min-w-0 text-foreground">{item.text}{item.where && <span className="block text-xs break-all text-muted-foreground">{item.where}</span>}</span></li>)}
         </ul>

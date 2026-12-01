@@ -221,7 +221,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
 
           {site && <div className="flex min-w-0 flex-col gap-4" data-testid="move-site-summary">
             <h3 className="text-base break-all"><bdi translate="no">{site.domain}</bdi></h3>
-            <details className="text-sm" data-testid="move-site-facts"><summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">What moves</summary>
+            <details className="text-sm" data-testid="move-site-facts"><summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">What moves</summary>
             <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
               <dt className="text-muted-foreground">Web server</dt><dd>{serverName(site)}{site.www && <>, also answers <bdi translate="no">www.{site.domain}</bdi></>}</dd>
               {site.doc_root && <><dt className="text-muted-foreground">Files</dt><dd className="break-words"><code translate="no">{site.doc_root}</code>{site.owner && <> (owner <code translate="no">{site.owner}</code>)</>}</dd></>}
@@ -239,7 +239,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
               </AlertDescription>
             </Alert>}
             {site.not_carried.length > 0 && <details className="text-sm" data-testid="move-site-not-carried">
-              <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">What will not move, or moves differently ({site.not_carried.length})</summary>
+              <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">What will not move, or moves differently ({site.not_carried.length})</summary>
               <div className="mt-3"><ItemList items={site.not_carried} testid="move-site-not-carried-list" /></div>
             </details>}
             {site.movable && site.php_plan && !site.php_plan.php_installed && <PhpChoiceField id="move-site-php" plan={site.php_plan} choice={php} onChoice={move.setPhp} disabled={Boolean(busy)} />}

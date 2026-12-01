@@ -13,6 +13,11 @@
   websites. Ctrl+K finds websites by domain and actions such as New
   website. Server leads with its hosting services and folds the rest of the
   system's services away; Storage and Network say what each reading means.
+- First-run setup opened over HTTPS shows the SSH tunnel command that
+  reaches the server, instead of only saying it must be done there. The
+  sign-in and setup forms keep their button enabled, say what is missing
+  at the field and move focus to it, and offer to copy the access key
+  command and the authenticator key.
 - The panel uses one design system: 8px corners on every control and card,
   three elevations, one type scale on Inter, a visible focus outline on
   every control, tinted surfaces for success, warning and danger, larger

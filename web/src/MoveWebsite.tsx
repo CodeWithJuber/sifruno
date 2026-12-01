@@ -407,17 +407,17 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
       </div>
       {v && !v.running && !v.cutover_allowed && (v.why || v.next) && <Explanation problem={v} />}
       {v && v.problems.length > 0 && <ul className="list-disc ps-6 text-sm" data-testid="move-verify-problems">{v.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
-      {technical && <TechnicalDetails>{technical}</TechnicalDetails>}
     </div>
-    {(m.notes.length > 0 || m.tables.length > 0) && <div className="flex flex-col gap-2" data-testid="move-notes">
-      <h4 className="text-sm font-medium">Check before Cutover</h4>
-      <ul className="list-disc ps-6 text-sm">{m.notes.map((note) => <li key={note}>{note}</li>)}{m.tables.map((t) => <li key={`${t.database}.${t.table}`}>Table <code translate="no">{t.database}.{t.table}</code> has {t.source} rows on the old server and {t.copy} in the copy.</li>)}</ul>
-    </div>}
     {problem && <ProblemBox problem={problem} />}
     {m.gate !== "ready" && <div className="flex flex-wrap gap-2">
       {allowed && <Button disabled={Boolean(busy)} onClick={() => void markReady()} data-testid="move-ready">{busy === cutoverActs.ready.doing ? "Marking it ready…" : "Mark ready for Cutover"}</Button>}
       <Button variant={allowed ? "outline" : "default"} disabled={Boolean(busy) || v?.running} onClick={() => void compare()} data-testid="move-verify-again"><RefreshCw aria-hidden="true" data-icon="inline-start" />Compare again</Button>
     </div>}
+    {(m.notes.length > 0 || m.tables.length > 0) && <div className="flex flex-col gap-2" data-testid="move-notes">
+      <h4 className="text-sm font-medium">Check before Cutover</h4>
+      <ul className="list-disc ps-6 text-sm">{m.notes.map((note) => <li key={note}>{note}</li>)}{m.tables.map((t) => <li key={`${t.database}.${t.table}`}>Table <code translate="no">{t.database}.{t.table}</code> has {t.source} rows on the old server and {t.copy} in the copy.</li>)}</ul>
+    </div>}
+    {technical && <TechnicalDetails>{technical}</TechnicalDetails>}
     {m.gate === "closed" && v?.ran && !v.running && <details className="text-sm" data-testid="move-accept-open">
       <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">The copy is right anyway? Accept the differences</summary>
       <form onSubmit={submitAccept} className="mt-3 flex flex-col gap-4 rounded-lg border border-border p-4" data-testid="move-accept">
@@ -532,6 +532,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
         </div>
         <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={job.updated_at} /></span>
         <p className="text-foreground" data-testid="move-status">{moveStatus(job, m.gate)}</p>
+        {job.state === "failed" && <div><Link to="/websites/move" className={buttonVariants()} data-testid="move-start-new">Start a new move</Link></div>}
       </div>
       <MoveRoute points={moveRoute(job, m)} />
       {/* What went wrong is the panel's problem alert: what, why, the next
@@ -539,7 +540,6 @@ export function MoveJob({ jobId }: { jobId: string }) {
       {job.state === "failed" && <>
         <ProblemBox problem={{ what: job.error?.what || "The website was not moved.", why: job.error?.why ?? "", next: job.error?.next || "Start again from Move a website here.",
           technical: [job.error?.step && `Step: ${job.error.step}`, `Job: ${job.id}`, job.error?.technical].filter(Boolean).join("\n"), status: 0 }} />
-        <div><Link to="/websites/move" className={buttonVariants()} data-testid="move-start-new">Start a new move</Link></div>
       </>}
       {problem && <ProblemBox problem={problem} onRetry={reload} />}
       {job.state === "running" && <Progress value={done} max={total} getAriaValueText={() => stepsDone} data-testid="move-progress">

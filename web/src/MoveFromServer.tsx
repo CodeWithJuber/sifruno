@@ -34,7 +34,7 @@ const ways: { value: Way; title: string }[] = [
   { value: "password", title: "Root's password" },
   { value: "key", title: "A private key root accepts" },
 ];
-const how = <p>Email, DNS and FTP accounts stay on the old server. The old websites keep running until you change DNS.</p>;
+const how = <p>The key is removed from both servers when the move ends. Email, DNS and FTP accounts stay on the old server, and the old websites keep running until you change DNS.</p>;
 
 // One thing that does not move, or stops the move: plain words, and the
 // file and line it came from under Technical details.
@@ -146,7 +146,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
         </div>
       </form> })}
 
-    {stage === "letin" && source && stage_({ title: <>Add the key on <bdi translate="no">{source.host}</bdi></>, lead: "The key is removed from both servers when the move ends.", testId: "move-letin", children:
+    {stage === "letin" && source && stage_({ title: <>Add the key on <bdi translate="no">{source.host}</bdi></>, testId: "move-letin", children:
       <form noValidate onSubmit={letIn} className="flex flex-col gap-6" autoComplete="off">
         <FieldSet>
           <FieldLegend variant="label">How the key gets there</FieldLegend>
@@ -221,13 +221,14 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
 
           {site && <div className="flex min-w-0 flex-col gap-4" data-testid="move-site-summary">
             <h3 className="text-base break-all"><bdi translate="no">{site.domain}</bdi></h3>
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+            <details className="text-sm" data-testid="move-site-facts"><summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">What moves</summary>
+            <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
               <dt className="text-muted-foreground">Web server</dt><dd>{serverName(site)}{site.www && <>, also answers <bdi translate="no">www.{site.domain}</bdi></>}</dd>
               {site.doc_root && <><dt className="text-muted-foreground">Files</dt><dd className="break-words"><code translate="no">{site.doc_root}</code>{site.owner && <> (owner <code translate="no">{site.owner}</code>)</>}</dd></>}
               <dt className="text-muted-foreground">PHP</dt><dd data-testid="move-site-php">PHP {site.php_plan?.php ?? site.php}{site.php_source && ` (${site.php_source} on the old server)`}{site.php_plan && !site.php_plan.php_installed && ", not on this server yet"}</dd>
               <dt className="text-muted-foreground">Database</dt><dd className="break-words">{site.database ? <><code translate="no">{site.database}</code>, with its user and password</> : "None found"}</dd>
               <dt className="text-muted-foreground">Certificate</dt><dd>{site.certificate ? "Copied if it is valid for 7 more days" : "None; http until the domain points here"}</dd>
-            </dl>
+            </dl></details>
             {site.refused.length > 0 && <Alert variant="warning" data-testid="move-site-refused">
               <FileWarning aria-hidden="true" />
               <AlertTitle>This website cannot move as it is</AlertTitle>

@@ -263,6 +263,9 @@ export function NewWebsite() {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
+    // checkValidity marks each wrong field (its error shows under it) with no
+    // browser bubble; focus goes to the first.
+    if (!event.currentTarget.checkValidity()) { event.currentTarget.querySelector<HTMLElement>(":invalid")?.focus(); return; }
     setBusy(true);
     setProblem(undefined);
     const input = { ...values };
@@ -289,7 +292,7 @@ export function NewWebsite() {
     </Alert>}
     <section className={`${panel} @container pb-0 md:pb-0`}>
       <h2 id="nw-form-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none">Website details</h2>
-      <form method="post" onSubmit={(event) => void submit(event)} data-testid="new-website-form">
+      <form method="post" onSubmit={(event) => void submit(event)} noValidate data-testid="new-website-form">
         <FieldGroup className="gap-6">
           <div className={`grid gap-6 ${wordpress ? "@3xl:grid-cols-2 @3xl:gap-10" : ""}`}>
           <FieldSet>

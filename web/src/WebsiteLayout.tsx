@@ -219,7 +219,7 @@ export function WebsiteOverviewTab() {
   const { site, usage, usageFailed, backups, backupsFailed, backupsReading } = useWebsiteContext();
   const ids = useId();
   const partly = site.state === "partly_deleted";
-  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }));
+  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }), site.created_at);
   return <TabBody testId="website-overview">
     <h2 id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">Overview</h2>
     {attention.length > 0 && <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-attention`} data-testid="site-health">

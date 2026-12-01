@@ -31,7 +31,7 @@ const panel = "rounded-lg border border-border bg-card";
 export function DiskMeter({ usage, labelledBy }: { usage: WebsiteUsage; labelledBy?: string }) {
   const disk = diskUse(usage);
   if (disk.percent === undefined) return <span className="tabular-nums">{disk.used} <span className="text-muted-foreground">(no quota)</span></span>;
-  return <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+  return <span className="inline-flex items-center gap-3 whitespace-nowrap">
     <meter className="site-meter" min={0} max={usage.disk_limit_bytes} low={usage.disk_limit_bytes * 0.8} high={usage.disk_limit_bytes * 0.9} optimum={0} value={usage.disk_used_bytes} aria-labelledby={labelledBy} />
     <span className="tabular-nums">{disk.used} of {disk.limit}{disk.full && <span className="text-destructive"> Full</span>}</span>
   </span>;

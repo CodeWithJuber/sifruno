@@ -49,6 +49,8 @@ test("the backup light says when the website was last backed up, or why not", ()
   assert.equal(view.backupFact(backups({ configured: false }), false, now).tone, "problem");
   assert.equal(view.backupFact(backups({ ready: false }), false, now).text, "Backups cannot run");
   assert.deepEqual(view.backupFact(backups(), false, now), { id: "backup", tone: "attention", text: "No backup yet" });
+  assert.deepEqual(view.backupFact(backups(), false, now, "2026-11-24T08:00:00Z"), { id: "backup", tone: "neutral", text: "First backup tonight at 02:30" }, "a website made today has had no night yet");
+  assert.equal(view.backupFact(backups(), false, now, "2026-11-20T08:00:00Z").tone, "attention");
   const fresh = view.backupFact(backups({ snapshots: [snapshot("2026-11-24T02:30:00Z")] }), false, now);
   assert.equal(fresh.tone, "ok");
   assert.equal(fresh.text, "Backed up");
@@ -60,7 +62,7 @@ test("the backup light says when the website was last backed up, or why not", ()
 });
 
 test("the header shows state, certificate and backup, or only the state of a partly deleted website", () => {
-  const live = view.headerFacts({ state: "active", https: { on: true, not_after: "2027-02-21T12:30:00Z" } }, backups(), false, now);
+  const live = view.headerFacts({ state: "active", https: { on: true, not_after: "2027-02-21T12:30:00Z" }, created_at: "2026-11-01T00:00:00Z" }, backups(), false, now);
   assert.deepEqual(live.map((fact) => fact.id), ["state", "https", "backup"]);
   assert.deepEqual(view.headerFacts({ state: "partly_deleted", https: { on: false } }, undefined, false, now).map((fact) => fact.id), ["state"]);
 });
@@ -88,4 +90,7 @@ test("only the checklist lines that need the person are kept", () => {
     { id: "backups", label: "Recent backup", state: "attention", detail: "", fix: "backups" },
   ];
   assert.deepEqual(view.needsAttention(lines).map((line) => line.id), ["https", "backups"]);
+  const noBackup = [{ id: "backups", label: "Recent backup", state: "attention", detail: "No backup yet. Backups run every night at 02:30.", fix: "backups" }];
+  assert.deepEqual(view.needsAttention(noBackup, "2026-11-24T08:00:00Z", now), [], "a new website's first backup is not due yet");
+  assert.equal(view.needsAttention(noBackup, "2026-11-20T08:00:00Z", now).length, 1);
 });

@@ -37,9 +37,16 @@ export function certificateFact(https: WebsiteHttps, now: Date = new Date()): Fa
   return { id: "https", tone: left < certificateWarningDays ? "attention" : "ok", text: "HTTPS until", when: dayLabel(state.until) };
 }
 
+// A website made less than recentBackupHours ago has had no night yet, so
+// having no backup is expected, not a problem.
+const isNew = (createdAt: string | undefined, now: Date) => {
+  const made = createdAt ? Date.parse(createdAt) : NaN;
+  return Number.isFinite(made) && now.getTime() - made < recentBackupHours * 60 * 60 * 1000;
+};
+
 // The newest backup, or why there is none. failed: the backups could not
 // be read; no data and not failed is still being read.
-export function backupFact(backups: SiteBackups | undefined, failed: boolean, now: Date = new Date()): Fact {
+export function backupFact(backups: SiteBackups | undefined, failed: boolean, now: Date = new Date(), createdAt?: string): Fact {
   if (!backups) return failed ? { id: "backup", tone: "neutral", text: "Backups not read" } : { id: "backup", tone: "neutral", text: "Reading backups" };
   if (!backups.configured) return { id: "backup", tone: "problem", text: "Backups not set up" };
   if (!backups.ready) return { id: "backup", tone: "problem", text: "Backups cannot run" };
@@ -48,16 +55,16 @@ export function backupFact(backups: SiteBackups | undefined, failed: boolean, no
   if (Number.isFinite(lastFailed) && (last === undefined || lastFailed > last)) {
     return { id: "backup", tone: "problem", text: "Last backup failed", when: formatWhen(backups.last_backup!.finished_at, backups.timezone) };
   }
-  if (last === undefined) return { id: "backup", tone: "attention", text: "No backup yet" };
+  if (last === undefined) return isNew(createdAt, now) ? { id: "backup", tone: "neutral", text: `First backup tonight at ${backups.nightly_at || "02:30"}` } : { id: "backup", tone: "attention", text: "No backup yet" };
   const when = formatWhen(new Date(last).toISOString(), backups.timezone);
   return { id: "backup", tone: now.getTime() - last > recentBackupHours * 60 * 60 * 1000 ? "attention" : "ok", text: "Backed up", when };
 }
 
 // The header's lights, in reading order. A partly deleted website has no
 // hosting account, so only its state is said.
-export function headerFacts(site: Pick<WebsiteDetail, "state" | "https">, backups: SiteBackups | undefined, backupsFailed: boolean, now: Date = new Date()): Fact[] {
+export function headerFacts(site: Pick<WebsiteDetail, "state" | "https" | "created_at">, backups: SiteBackups | undefined, backupsFailed: boolean, now: Date = new Date()): Fact[] {
   if (site.state === "partly_deleted") return [stateFact(site.state)];
-  return [stateFact(site.state), certificateFact(site.https, now), backupFact(backups, backupsFailed, now)];
+  return [stateFact(site.state), certificateFact(site.https, now), backupFact(backups, backupsFailed, now, site.created_at)];
 }
 
 // Every section is a tab of its own: no Simple and Advanced view. A login
@@ -79,7 +86,7 @@ export function aliasFact(https: AliasHttps): Pick<Fact, "tone" | "text"> {
 }
 
 // The checklist's lines that need the person: the rest is already in the
-// header's lights.
-export function needsAttention(lines: HealthLine[]): HealthLine[] {
-  return lines.filter((line) => line.state === "attention" || line.state === "problem");
+// header's lights. A new website's missing first backup is not one.
+export function needsAttention(lines: HealthLine[], createdAt?: string, now: Date = new Date()): HealthLine[] {
+  return lines.filter((line) => (line.state === "attention" || line.state === "problem") && !(line.id === "backups" && line.state === "attention" && line.detail.startsWith("No backup yet") && isNew(createdAt, now)));
 }

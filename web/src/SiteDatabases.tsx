@@ -124,10 +124,17 @@ function FormDialog({ open, onOpenChange, busy, title, description, problem, pro
   open: boolean; onOpenChange: (open: boolean) => void; busy: boolean; title: ReactNode; description?: ReactNode; problem?: Problem; problemId: string;
   submit: ReactNode; busyLabel: string; onSubmit: () => void; testId: string; children: ReactNode;
 }) {
-  const send = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!busy) onSubmit(); };
+  const send = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+    // checkValidity marks each wrong field (its error shows under it) with no
+    // browser bubble; focus goes to the first.
+    if (!event.currentTarget.checkValidity()) { event.currentTarget.querySelector<HTMLElement>(":invalid")?.focus(); return; }
+    onSubmit();
+  };
   return <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
     <DialogContent className="sm:max-w-md" data-testid={testId}>
-      <form method="post" className="contents" onSubmit={send}>
+      <form method="post" className="contents" onSubmit={send} noValidate>
         <DialogHeader>
           <DialogTitle className="leading-snug">{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
@@ -227,7 +234,7 @@ function DeleteDialog({ target, onClose, busy, problem, announcer, onDelete }: {
   const { errors, bind, markEdited, fieldId } = useUserValidity("delete-confirm", { confirm: { label: "Name", check: (value) => checkConfirmName(target?.name ?? "", value) } }, values, announcer);
   return <Dialog open={target !== undefined} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent showCloseButton={false} className="sm:max-w-md" data-testid="delete-dialog" initialFocus={() => document.getElementById(fieldId("confirm")) ?? true}>
-      <form method="post" className="contents" onSubmit={(event) => { event.preventDefault(); if (!busy && target && !checkConfirmName(target.name, values.confirm)) onDelete(values.confirm); }} data-testid="delete-form" data-kind={target?.kind} data-name={target?.name}>
+      <form method="post" className="contents" noValidate onSubmit={(event) => { event.preventDefault(); if (!event.currentTarget.checkValidity()) { event.currentTarget.querySelector<HTMLElement>(":invalid")?.focus(); return; } if (!busy && target) onDelete(values.confirm); }} data-testid="delete-form" data-kind={target?.kind} data-name={target?.name}>
         <DialogHeader>
           <DialogTitle className="leading-snug">Delete <code className="wrap-anywhere" translate="no">{target?.name}</code>?</DialogTitle>
           <DialogDescription>{copy.effect} It cannot be undone.</DialogDescription>

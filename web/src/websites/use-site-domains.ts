@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { addDomain, addRedirect, alwaysHttpsOutcome, getSiteDomains, removeDomain, removeRedirect, setAlwaysHttps } from "@/lib/site-domains-api";
 import type { SiteDomains, WebsiteRedirect } from "@/lib/site-domains-api";
 import { useAnnouncer, useChange, useRead } from "./state";
@@ -11,6 +11,8 @@ import { useAnnouncer, useChange, useRead } from "./state";
 export type DomainChange = "add-domain" | "add-redirect" | `remove-domain:${string}` | `remove-redirect:${string}` | "always-https";
 
 const pendingPollMs = 20000;
+// About ten minutes of asking; issuing usually takes one or two.
+const pendingPolls = 30;
 
 export function useSiteDomains(accountId: string) {
   const read = useRead<SiteDomains>("site-domains", (signal) => getSiteDomains(accountId, { signal }), "This website's domains could not be loaded.");
@@ -21,11 +23,15 @@ export function useSiteDomains(accountId: string) {
   const site = read.data;
 
   const pending = Boolean(site?.aliases.some((alias) => alias.https === "pending"));
+  const polls = useRef(0);
   useEffect(() => {
-    if (!pending) return;
-    const timer = window.setTimeout(read.retry, pendingPollMs);
+    if (!pending) { polls.current = 0; return; }
+    if (polls.current >= pendingPolls) return;
+    const timer = window.setTimeout(() => { polls.current += 1; read.retry(); }, pendingPollMs);
     return () => window.clearTimeout(timer);
   }, [pending, site, read.retry]);
+  // Still on its way after the page stopped asking: the server keeps trying.
+  const stillPending = pending && polls.current >= pendingPolls;
 
   const apply = async (name: DomainChange, failed: string, work: (current: SiteDomains) => Promise<SiteDomains>, done: (next: SiteDomains) => string) => {
     if (!site) return false;
@@ -34,7 +40,7 @@ export function useSiteDomains(accountId: string) {
   const httpsNote = (domain: string, next: SiteDomains) => next.aliases.find((a) => a.name === domain)?.https === "off" ? "" : " Its certificate follows once its DNS points here.";
 
   return {
-    site, problem: read.problem, loading: read.loading, reload: read.retry, announcement, announcer, ...change, httpsTarget,
+    site, problem: read.problem, loading: read.loading, reload: read.retry, announcement, announcer, ...change, httpsTarget, stillPending,
     addAlias: (domain: string) => apply("add-domain", "The domain was not added.", (s) => addDomain(s, domain), (next) => `Added ${domain}.${httpsNote(domain, next)}`),
     removeAlias: (domain: string) => apply(`remove-domain:${domain}`, "The domain was not removed.", (s) => removeDomain(s, domain), () => `Removed ${domain}.`),
     addRedirect: (from: string, to: string, status: 301 | 302) => apply("add-redirect", "The redirect was not added.", (s) => addRedirect(s, from, to, status), () => `Added the redirect from ${from.trim()}.`),

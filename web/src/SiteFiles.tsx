@@ -197,7 +197,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
           </BreadcrumbList>
         </Breadcrumb>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="files-folder-heading" className="wrap-anywhere" translate="no">{path ? `/${path}` : "Home folder"}</h3>
+          <h3 id="files-folder-heading" className="sr-only" translate="no">{path ? `/${path}` : "Home folder"}</h3>
           <div className="flex flex-wrap items-center gap-2">
             {writable && <>
               <Button size="sm" onClick={() => uploadInput.current?.click()} data-testid="files-upload"><Upload aria-hidden="true" />Upload files<span className="sr-only">, up to 64&nbsp;MB each</span></Button>

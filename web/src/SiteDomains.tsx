@@ -108,12 +108,14 @@ function AddDomainDialog({ site, open, onOpenChange, busy, problem, announcer, o
   const field = useField("add-domain-name", "Domain", (value) => checkDomain(value, site), domain, announcer);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || checkDomain(domain, site)) return;
+    // checkValidity marks the field (its error shows under it, focus goes
+    // there) without the browser's bubble.
+    if (busy || !event.currentTarget.checkValidity()) return;
     onAdd(normalizeDomain(domain));
   };
   return <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
     <DialogContent className="sm:max-w-md" initialFocus={inputRef} data-testid="add-domain-dialog">
-      <form method="post" className="contents" onSubmit={submit} data-testid="add-domain-form">
+      <form method="post" className="contents" onSubmit={submit} noValidate data-testid="add-domain-form">
         <DialogHeader>
           <DialogTitle>Add a domain</DialogTitle>
           <DialogDescription>It shows the same website as <bdi translate="no">{site.domain}</bdi>.</DialogDescription>
@@ -146,12 +148,12 @@ function AddRedirectDialog({ site, open, onOpenChange, busy, problem, announcer,
   const whole = from.trim() !== "" && redirectKind(from) === "domain";
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || checkRedirectFrom(from, site) || checkRedirectTo(to, from, site)) return;
+    if (busy || !event.currentTarget.checkValidity()) return;
     onAdd(from, to, status === "302" ? 302 : 301);
   };
   return <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
     <DialogContent className="sm:max-w-lg" initialFocus={fromRef} data-testid="add-redirect-dialog">
-      <form method="post" className="contents" onSubmit={submit} data-testid="add-redirect-form">
+      <form method="post" className="contents" onSubmit={submit} noValidate data-testid="add-redirect-form">
         <DialogHeader>
           <DialogTitle>Add a redirect</DialogTitle>
           <DialogDescription>Send visitors from a path or a whole domain to another address.</DialogDescription>
@@ -268,6 +270,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           </details>}
         </li>)}
       </ul>
+      {d.stillPending && <div className="text-sm text-muted-foreground" data-testid="domains-still-pending">A certificate is still on its way. The server keeps asking; reload later to see it.</div>}
       {!adding && !removing && <Outcome text={d.said((name) => name === "add-domain" || name.startsWith("remove-domain"))} testId="domains-notice" />}
     </section>
 

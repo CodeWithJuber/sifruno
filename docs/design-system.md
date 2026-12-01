@@ -84,13 +84,14 @@ Common rhythm: 8px between a label and its control, 24px between fields, 16px in
 
 ### States
 
-- **Focus**: one 2px solid outline in the ring colour, 2px from the element, on `:focus-visible`, set once in `index.css` for every element. Components never hide it. Programmatic focus targets (headings with `tabIndex={-1}`, `<main>`) may use `outline-none`. Inside the sidebar the ring is mint (`--ring` is scoped there).
+- **Focus**: one 2px solid outline in the ring colour, 2px from the element, on `:focus-visible`, set once in `index.css` for every element. Components never hide it. Programmatic focus targets (headings with `tabIndex={-1}`, `<main>`) may use `outline-none`, because the ring is for controls a person operates; nothing a person operates ever gets `outline-none`. Inside the sidebar the ring is mint (`--ring` is scoped there).
 - **Disabled**: 50% opacity and no pointer events (`disabled:` or `aria-disabled:`). Say why a control is disabled in text next to it.
 - **Invalid**: `aria-invalid="true"` turns a control's border red and 2px wide, and a `FieldError` (icon and text) sits below it, linked with `aria-describedby`.
 - **Hover**: a fill moves a step towards the text colour (`bg-primary-hover`, `bg-secondary-hover`) or to `bg-muted`.
 - **Danger**: tinted red until pointed at, then solid red. Never the page's main action.
 - **Touch**: on a coarse pointer, buttons (except `xs`), inputs and selects grow to a 44px target on their own.
-- **Motion**: functional only (fades, a pressed button moving 1px). Skeletons pulse only with `motion-safe`; `prefers-reduced-motion` shortens every animation.
+- **Motion**: functional only (fades, a pressed button moving 1px). Animate `transform` and `opacity` only, and name them (`transition-transform`, `transition-opacity`, `transition-colors`), never `transition-all` or a layout property such as width, height, margin or left: the progress bar fills with `scaleX`, the sidebar slides with a translate. Skeletons pulse only with `motion-safe`; `prefers-reduced-motion` shortens every animation.
+- **Touch**: every control has `touch-action: manipulation` (set once in `index.css`), so a tap acts at once.
 
 ## Components
 
@@ -121,7 +122,7 @@ Always a pill, so it never looks like a button. `success`, `warning` and `destru
 | `warning` | Something needs care, nothing failed (the trust note) |
 | `destructive` | Something failed; use `ProblemAlert` for errors from the API |
 
-Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`), then `AlertTitle` and `AlertDescription`. Alert announces itself (`role="alert"`); pass `role="status"` for a result that can wait, or `role={undefined}` for a note that is on the page from the start. Links inside are not underlined for you: give an inline link `text-primary underline underline-offset-4`, or use `buttonVariants` for a button-link.
+Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`), then `AlertTitle` and `AlertDescription`. An Alert has no live role by default, so a note that is on the page from the start is not announced. Opt in when it appears after something the person did: `role="alert"` for a failure that needs them now (ProblemAlert sets it), `role="status"` for a result that can wait its turn. Links inside are not underlined for you: give an inline link `text-primary underline underline-offset-4`, or use `buttonVariants` for a button-link.
 
 ### Forms (`ui/field.tsx`, `input`, `textarea`, `native-select`, `switch`, `checkbox`, `radio-group`, `label`)
 
@@ -137,7 +138,7 @@ Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`),
 
 ### Table (`ui/table.tsx`)
 
-Flat rows with a bottom border, 12px cell padding, 12px muted headers. Give column headers `scope="col"`. The container scrolls sideways on a phone instead of the page. Put row actions in the last cell, `text-end`, as `sm` outline or ghost buttons. A selected row uses `data-state="selected"`.
+Flat rows with a bottom border, 12px cell padding, 12px muted headers. Give column headers `scope="col"`. The container scrolls sideways on a phone instead of the page. Put row actions in the last cell, `text-end`, as `sm` outline or ghost buttons. A selected row uses `data-state="selected"`. Cells wrap by default, so a long domain does not widen the table; add `whitespace-nowrap` to a cell that must stay on one line (a date, a size, a row of buttons).
 
 ### Tabs (`ui/tabs.tsx`)
 
@@ -149,23 +150,31 @@ Base UI's modal: it names itself from `DialogTitle` and `DialogDescription`, kee
 
 `DialogFooter` order: write the actions in reading order, the safe one ("Cancel", "Keep it") first and the main or danger action last. On a wide screen they sit in a row at the end, the main action at the far end; on a phone they stack in the same order, so a danger action is never on top, where the eye lands first.
 
-A sheet is for a side panel (the phone menu); it is square to its edge and has a visible close button at its top end. The phone menu's sheet is named "Navigation", like the button that opens it, and opens with focus on its close button; Escape and a tap outside close it too.
+A sheet is for a side panel (the phone menu); it is square to its edge and has a visible close button at its top end. The phone menu's sheet is named "Menu", for its job, and opens with focus on its close button ("Close menu"); Escape and a tap outside close it too. `overscroll-contain` goes on the part that scrolls (`SidebarContent`), not on the sheet.
 
 ### Empty, Skeleton, Progress, and the rest
 
-- `Empty`: what is missing, why it can be empty, and the next action as a button in `EmptyContent`.
+- `Empty`: what is missing, why it can be empty, and the next action as a button in `EmptyContent`. `EmptyTitle` is a heading, an `h3` inside a section; pass `level={2}` when the empty state sits straight under the page's `h1`.
 - `Skeleton`: a placeholder in the shape of what is loading; mark the region `aria-busy="true"`.
-- `Progress`: with a `ProgressLabel` that says what is happening and a `ProgressValue`.
+- `Progress`: with a `ProgressLabel` that says what is happening and a `ProgressValue`. The bar fills with a transform from the inline start, so it mirrors in right-to-left.
 - `Tooltip`: supplementary only; never the only place a control's name or a state is written.
 - `Kbd` (monospace, grouped left to right in `KbdGroup`), `Breadcrumb`, `Separator`, `Sidebar`: shell pieces; the sidebar already uses the scale.
 - `BreadcrumbPage` (the current page, last in the trail) is text marked `aria-current="page"`, not a link: a disabled link would repeat a real link's name in a screen reader's list of links.
 
 ### Shared components (`web/src/components/`)
 
-- `ProblemAlert`: every API error. Title = what happened, then why, then "Next step:", then "Technical details" closed, and "Try again" when it can help. `onRetry` adds the outline "Try again" button; `retryLabel` names it when the way back is something else ("Reload this website"). Further actions go in as children ("Go to the home folder", "Dismiss"), as `sm` outline buttons in the same row after it. A screen never keeps its own copy of the alert.
+- `ProblemAlert`: every API error. Title = what happened, then why, then "Next step:", then "Technical details" closed, and "Try again" when it can help. `onRetry` adds the outline "Try again" button; `retryLabel` names it when the way back is something else ("Reload this website"). Further actions go in as children ("Go to the home folder", "Dismiss"), as `sm` outline buttons in the same row after it. While a retry runs (`onRetry` returned a promise that has not settled, or `retrying` is true) the button shows a spinner and is disabled but keeps focus. Technical details carry `translate="no"`. It sets `role="alert"`. A screen never keeps its own copy of the alert.
 - `PanelTrustNote`: a `warning` alert beside a link that opens at the panel's name while browsers do not trust its certificate yet.
 - `AuthenticatorQr`: black on white with a quiet zone in both themes, in an 8px bordered frame; the key stays beside it as text.
 - `DnsHelp`: the record to add, on the `muted` surface like an `info` alert.
+
+## Writing and behaviour rules (root's rulings)
+
+- **Sentence case** for titles, menus, buttons and headings ("New website", "Backup storage"). It is a project decision, so a Title Case rule does not apply.
+- **Submit buttons stay enabled.** Validate on submit and when a field is left, show the error at the field (`aria-invalid` and `aria-describedby` to its `FieldError`), move focus to the first error, and disable the button only while it is busy, with a spinner.
+- **Loading text and placeholders end with "…"**, one character, not three dots ("Loading the folder…", "Search…").
+- **`translate="no"`** on domains, usernames, keys, codes, commands and file paths, so a browser's page translation leaves them alone.
+- **No first person in buttons**: say what happens ("Continue", "Done"), not "I saved it". A checkbox label may say "I saved the password somewhere safe": it is the person's statement, not an action.
 
 ## Accessibility rules every screen keeps
 
@@ -174,6 +183,7 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 - Colour plus a word, an icon or a shape for every state.
 - Logical properties for anything that should mirror in right-to-left languages: `ms-`/`me-`, `ps-`/`pe-`, `start-`/`end-`, `text-start`/`text-end`, `border-s`/`border-e`, `rounded-s-`/`rounded-e-`. Flip direction icons with `rtl:rotate-180` or `rtl:-scale-x-100`. Wrap domains, addresses and paths in `<bdi>` so their punctuation stays in place in a right-to-left sentence; keyboard shortcuts in `KbdGroup` stay left to right.
 - No sideways page scroll at 390px.
+- Headings `h1` to `h3` balance their lines (`text-wrap: balance`), and `html` has `scroll-padding-top` so a control reached with Tab never hides under the sticky top bar. The skip link sits above that bar.
 
 ## Contrast, checked with `forge uicheck contrast`
 

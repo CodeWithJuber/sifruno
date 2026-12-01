@@ -239,6 +239,11 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// minutes: removing a key line from an old server may wait on its SSH
 	// port, which must not hold up the socket.
 	go s.expireMigrations(ctx, 30*time.Minute)
+	// Website exports share the backup engine's runner and staging. What a
+	// broker stopped mid-export left, and every expired file, goes now and
+	// every 30 minutes (store_export.go).
+	s.exports.engine = newExporter(s.opts.StateDir, engine, system.tlsDir)
+	go s.expireExports(ctx, 30*time.Minute)
 	// Every account's limits go to its slice drop-in before the socket
 	// accepts requests: accounts made before limits were recorded get the
 	// defaults, and a deleted account's leftover goes. A failure does not

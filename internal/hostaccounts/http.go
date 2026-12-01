@@ -31,6 +31,10 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			// ".../files/delete" also ends like an account delete. Each runs
 			// the file helper as the account's user, on its own limit.
 			serveFiles(w, r, s)
+		case exportRoute(r.URL.Path):
+			// A website as a cPanel backup file (http_export.go), before the
+			// account routes for the same reason: ".../export/delete".
+			serveExport(ctx, w, r, s)
 		case migrateRoute(r.URL.Path):
 			// Migration (http_migrate.go): reading a cPanel server and
 			// copying one of its accounts here.

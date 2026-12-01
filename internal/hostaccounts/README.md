@@ -1924,6 +1924,68 @@ domain that serve it differently, a password folder whose document root is
 not a `public_html` (its user file cannot be found in the copy), and
 OpenLiteSpeed's own configuration (CyberPanel).
 
+## Export
+
+A website can leave as a cPanel account backup, `cpmove-USER.tar.gz`,
+written by `cpmove.Write` (docs/migration-design.md, Export).
+
+| Route | Operation |
+| --- | --- |
+| `POST /v1/accounts/{id}/export` | `databases`, `include_key`, `reason`. Writes the file and answers when it is ready (up to two hours). |
+| `GET /v1/accounts/{id}/export` | `none`; `running` with its step (`databases`, `files`) and the bytes written so far; or `ready` with the name, size, databases, whether the certificate is in, and when it expires. Never waits for a running export. |
+| `GET /v1/accounts/{id}/export/file` | The finished file, `application/gzip`, with its length. |
+| `POST /v1/accounts/{id}/export/delete` | `reason`. Removes the finished file; 409 while one runs. |
+
+The checks come first and make nothing: the input; the account settled
+(no unfinished operation of its own, as for a backup); the databases the
+account's own (its prefix, not inside another account's, at most 16, as
+the panel's registry names them for a backup); a live website (else 422
+`backup_failed`, step `site`); and what only root controls. One export runs
+at a time on the server (409).
+
+Then the export's record (`hostbroker-export-v1` in the broker's database:
+who asked, why, its folder) is written before anything is made. It is not
+in the accounts' journal: an export changes no account, as a backup does
+not. The steps:
+
+1. Databases, under the backup lock. Each is checked as root, as for a
+   backup: it must exist and hold tables and rows only. The account's
+   database users are read as root from `mysql.user` and `mysql.db` (its
+   prefix only): the `mysql_native_password` hash, and the grants on the
+   exported databases. Each database is then dumped as the site's user:
+   root makes a temporary user `sifruno_rst_<16 hex>` granted only
+   `SELECT, LOCK TABLES` on it, listed on the backup leftover list before it
+   is made; its option file is root:<site group> 0440 in a staging folder
+   root:<site group> 0750; `mariadb-dump --single-transaction
+   --skip-triggers --hex-blob --no-tablespaces` runs as the site's user
+   and its output comes back on a pipe into `<state>/export/<id>/DB.sql`
+   (root 0600), capped at the free space beyond the margin (step `space`)
+   and 32 GiB (step `dump`). The user is dropped and the option file
+   removed after each dump.
+2. Files. The home is read through an `os.Root` of the recorded home, which
+   must be the account's: links are written as links and never followed,
+   only entries the account's user owns go in, `.ssh` (this server's keys)
+   stays out, and devices, sockets and FIFOs are left out. A file that
+   shrinks while it is read, or stops being a regular file of the
+   account's, stops the export (step `files`); one that is gone is left
+   out.
+3. The certificate and its key go in as `apache_tls/DOMAIN` only with
+   `include_key`, read from the site's TLS folder (root 0700, files root
+   0600) and only when the chain's leaf is the one the record names (step
+   `certificate`).
+4. The file is written as `.part` (root 0600) and renamed. It may use the
+   free space beyond the margin (step `space`) and at most 32 GiB, what a
+   move into Sifruno takes back (step `size`), in two hours (step `time`).
+   The dumps are removed.
+
+A finished file is removed once the panel has passed all of it on (the
+panel then asks the delete), or 24 hours after it was made. A sweep at
+start and every 30 minutes removes expired files, a deleted account's file,
+a running record left by a broker that stopped half way, and any folder no
+record names; an interrupted dump's temporary users and staging folder go
+with the backup leftovers. A failed step answers 422 `backup_failed` with
+the step and a plain sentence.
+
 ## Verification cost
 
 Every request checks every account's files: its passwd and group identity (from

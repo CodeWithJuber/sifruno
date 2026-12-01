@@ -486,24 +486,18 @@ func TestReadBoundsLinkWork(t *testing.T) {
 	for i := range 300 {
 		bomb = append(bomb, link(p+"b"+strconv.Itoa(i), text))
 	}
-	start := time.Now()
-	a, _, err := readShop(t, shopArchive(t, bomb...))
+	// A few such links are each a loop; the work of all of them together
+	// is bounded, so 300 stop the read.
+	a, _, err := readShop(t, shopArchive(t, bomb[:5]...))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if took := time.Since(start); took > 5*time.Second {
-		t.Fatalf("300 links took %v", took)
+	if l, _ := linkNamed(a, "b3"); l.Problem != LinkLoop {
+		t.Fatalf("b3: %+v", l)
 	}
-	if l, _ := linkNamed(a, "b7"); l.Problem != LinkLoop {
-		t.Fatalf("b7: %+v", l)
-	}
-	// The work of all links together is bounded too.
-	defer func(cost int) { maxLinkCost = cost }(maxLinkCost)
-	maxLinkCost = 1 << 20
 	if _, _, err := readShop(t, shopArchive(t, bomb...)); !errors.Is(err, ErrLimit) {
-		t.Fatalf("past the links' budget: %v", err)
+		t.Fatalf("300 such links: %v", err)
 	}
-	maxLinkCost = 1 << 28
 
 	var deep []syntheticEntry
 	for i := range 30 {

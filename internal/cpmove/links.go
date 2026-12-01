@@ -86,12 +86,25 @@ const (
 // maxLinkHops is the kernel's limit on links in one path (MAXSYMLINKS).
 const maxLinkHops = 40
 
-// maxLinkCost bounds the work of following every link together, in bytes
-// of link text split and of names looked up, so a file of long chains costs
-// a bounded time (well under a second); past it Read stops with ErrLimit.
-// A home of 100,000 links with short texts costs some tens of MB. A
-// variable only so a test can lower it.
-var maxLinkCost = 1 << 28
+// maxLinkCost bounds the work of following every link together, so a file
+// of long chains costs a few seconds at most; past it Read stops with
+// ErrLimit. A split costs its text's bytes and splitCost for each part it
+// makes (the part's own string header, which outweighs a 1-byte part); a
+// lookup costs the name it builds. A home of 100,000 links, each with a
+// short text and a folder some 150 bytes deep, costs about 72 million.
+const maxLinkCost = 1 << 27
+
+// splitCost is what one part of a split link text costs (linkSplit).
+const splitCost = 16
+
+// linkSplit splits a link's text into its parts and charges cost for them.
+func linkSplit(text string, cost *int) ([]string, error) {
+	parts := strings.Split(text, "/")
+	if *cost += len(text) + splitCost*len(parts); *cost > maxLinkCost {
+		return nil, ErrLimit
+	}
+	return parts, nil
+}
 
 // place records a home entry (never the home itself) before the sink gets
 // it. An entry below a link stops the read; folders above an entry that
@@ -184,8 +197,8 @@ func (rd *reader) links() ([]Link, error) {
 }
 
 // follow resolves the link name among the model's entries. cost counts the
-// work of every link followed so far: the bytes of each text split, and of
-// each name looked up or folder climbed out of. The parts still to follow
+// work of every link followed so far: each text split (linkSplit), and the
+// bytes of each name looked up or folder climbed out of. The parts still to follow
 // are a stack with the innermost link's text on top, so following a link
 // costs its own text, never a copy of what is left.
 func (rd *reader) follow(name string, cost *int) (Link, error) {
@@ -199,8 +212,11 @@ func (rd *reader) follow(name string, cost *int) (Link, error) {
 		at = ""
 	}
 	kind := kindDir
-	*cost += len(l.Target)
-	todo := [][]string{strings.Split(l.Target, "/")}
+	first, err := linkSplit(l.Target, cost)
+	if err != nil {
+		return Link{}, err
+	}
+	todo := [][]string{first}
 	for hops := 1; len(todo) > 0; {
 		top := todo[len(todo)-1]
 		if len(top) == 0 {
@@ -248,11 +264,11 @@ func (rd *reader) follow(name string, cost *int) (Link, error) {
 				l.Problem = LinkOutside
 				return l, nil
 			}
-			text := rd.linkText[next]
-			if *cost += len(text); *cost > maxLinkCost {
-				return Link{}, ErrLimit
+			parts, err := linkSplit(rd.linkText[next], cost)
+			if err != nil {
+				return Link{}, err
 			}
-			todo = append(todo, strings.Split(text, "/"))
+			todo = append(todo, parts)
 		default:
 			at, kind = next, k&kindMask
 		}

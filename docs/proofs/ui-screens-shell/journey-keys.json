@@ -24,9 +24,9 @@
     },
     {
       "key": "Tab",
-      "role": "navigation",
-      "name": "Panel sections",
-      "expect": "visible"
+      "role": "link",
+      "name": "Home",
+      "expect": "focused"
     },
     {
       "key": "Tab",

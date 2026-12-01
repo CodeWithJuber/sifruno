@@ -42,14 +42,14 @@
     },
     {
       "step": 4,
-      "role": "navigation",
-      "name": "Panel sections",
+      "role": "link",
+      "name": "Home",
       "key": "Tab",
-      "expect": "visible",
+      "expect": "focused",
       "matched": true,
-      "subtree": "- navigation \"Panel sections\":\n  - list:\n    - listitem:\n      - link \"Home\":\n        - /url: /\n    - listitem:\n      - link \"Websites\":\n        - /url: /websites\n      - list:\n        - listitem:\n          - link \"New website\":\n            - /url: /websites/new\n        - listitem:\n          - link \"Move a website here\":\n            - /url: /websites/move\n        - listitem:\n          - link \"Files\":\n            - /url: /websites/files\n    - listitem:\n      - link \"Account\":\n        - /url: /account\n  - text: Administration\n  - list:\n    - listitem:\n      - link \"Customers\":\n        - /url: /customers\n    - listitem:\n      - link \"Server\":\n        - /url: /server\n    - listitem:\n      - link \"Security\":\n        - /url: /security\n      - list:\n        - listitem:\n          - link \"API tokens\":\n            - /url: /security/api-tokens\n    - listitem:\n      - link \"Settings\":\n        - /url: /settings\n  - text: Advanced\n  - list:\n    - listitem:\n      - link \"Static sites (old)\":\n        - /url: /websites/static\n    - listitem:\n      - link \"Static site backups (old)\":\n        - /url: /websites/backups\n    - listitem:\n      - link \"Activity\":\n        - /url: /activity\n    - listitem:\n      - link \"Hosting accounts\":\n        - /url: /customers/accounts",
+      "subtree": "- link \"Home\":\n  - /url: /",
       "screenshot": "step-4.webp",
-      "sha256": "9b82e5e62ee7aef8b989ee0969d4c8e88f1ffe957dec3fc4355c1277d397ac21"
+      "sha256": "ba5a8819410580b29b609a61667a0efc501c7974d8e75d8985bc4f7d0275778f"
     },
     {
       "step": 5,

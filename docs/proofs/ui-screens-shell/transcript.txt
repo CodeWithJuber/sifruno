@@ -27,10 +27,12 @@ Its fresh-install test passed 23 checks, 0 failed.
   and a certificate curl trusted (ssl_verify_result 0).
 - The Cloud Firewall admitted 80 and 443 from anywhere and 8443 and 22
   from this runner only.
-- After: release built from 018d513 (this branch's last code commit),
-  SHA-256 fcf8d25e4a983a531c0079264a9eb031d02a37be32d1f90219d4077d00d279d3,
+- After: release built from ea0a9d3 (this branch's last code commit),
+  SHA-256 2e4247734752f7d7dd1526efa2cddea1a8be9fcf2b00a23077a28def1144451b,
   installed with the same command. /usr/local/lib/sifruno/ui/index.html on
-  the server had the same SHA-256 as the local build (dd0b7664…).
+  the server had the same SHA-256 as the local build (162ef54a…). Every
+  after shot, gate and journey below ran on it, unless it names another
+  release.
 
 Data made on it, through the panel
 ----------------------------------
@@ -114,7 +116,7 @@ before (339231a):
   ✗ radius-levels: 5 distinct radius level(s) (max 3)  [4, 6, 8, 10, 9999]
   ✓ shadow-levels: 2   ✓ palette-size: 4
   ✗ FAIL
-after (018d513):
+after (ea0a9d3):
   slop distance: 0.492   conformance: 0.161
   ✓ spacing-scale: 90% of 10 spacing value(s) on the 4px base
   ✓ radius-levels: 2 distinct radius level(s) (max 3)
@@ -165,23 +167,25 @@ dark  | the same                                                            | #B
 
 Browser gates on the live panel (forge 2.5.0, Chrome 158 headless)
 ------------------------------------------------------------------
-Over HTTPS every page asks for sign-in first, and forge's browser opens a
-fresh profile, so these ran on the pages that open without a session:
-Home, Server, Storage, Network and a missing page through the loopback
-tunnel (http://[::1]:8080, "the server itself"), and /, /setup and
-/security over HTTPS (the sign-in and setup-link pages).
+Forge's browser opens a fresh profile with no session, so these ran on
+13 URLs as a signed-out visitor sees them: Home, Server, Storage, Network
+and a missing page through the loopback tunnel (http://[::1]:8080, "the
+server itself", where those open without a session); Websites, New
+website, Move a website here, Customers and Backup storage there too
+(other workers' screens: the shell shows its sign-in in their place);
+and /, /setup and /security over HTTPS.
 
-forge uicheck scroll <url> [--remote] --widths 1440,390, all 8 URLs, after:
+forge uicheck scroll <url> [--remote] --widths 1440,390, all 13 URLs:
   every animated element changed between checkpoints; no sideways
-  overflow; reduced motion respected   (exit 0, 8 of 8)
+  overflow; reduced motion respected   (exit 0, 13 of 13)
 
-forge uicheck interact <url> [--remote] --enforce, all 8 URLs:
-  before this branch's keyboard fix (release 7bb9799), every URL:
+forge uicheck interact <url> [--remote] --enforce, all 13 URLs:
+  before this branch's keyboard fix (release 7bb9799; the first 8 URLs):
     ✗ keyboard-reachable: Tab did not reach an interactive control
     ✗ focus-visible
   the cause: React drew the page after the load event, and forge presses
   Tab at the load event. Commit 2aefb6d renders the first frame before it.
-  after (018d513), every URL:
+  after (ea0a9d3), every one of the 13 URLs:
     ✓ keyboard-reachable (Tab reached <a> or <button>)
     ✓ focus-visible   ✓ reduced-motion
     ✗ console-clean: 1 console error: "Failed to load resource: the server
@@ -192,7 +196,7 @@ forge uicheck interact <url> [--remote] --enforce, all 8 URLs:
   On the 7bb9799 run the sign-in page also reported "1 animation still
   running under prefers-reduced-motion": the focus ring's outline-color
   transition, 0.01 ms long under the reduced-motion rule, caught in the
-  same frame. It did not recur on 018d513.
+  same frame. It did not recur on 018d513 or ea0a9d3.
 
 Main journey: a signed-out admin signs in, Home shows Get started, they
 open a step, and they move through the menu by keyboard.
@@ -204,9 +208,10 @@ open a step, and they move through the menu by keyboard.
    opens Server with Enter, comes back up the menu with Shift+Tab to
    Home, opens it, uses the skip link, and reaches Home's "Sign in" and
    the sign-in form's Username field, focused.
-   Step 4 checks the menu is shown instead of focus on the "Home" link:
-   on Home, the breadcrumb's current page is also a role=link named
-   "Home" (BreadcrumbPage in components/ui), so the name is not unique.
+   A first run on 018d513 had to check step 4 differently: on Home the
+   breadcrumb's current page was also a role=link named "Home", so the
+   name was not unique. ea0a9d3 shows the current page as text marked
+   aria-current, and step 4 checks focus on the sidebar's Home link.
 
 2. node journey.mjs journey-sign-in.json https://panel.SERVER_IP.sslip.io:8443/
    journey pass — 29 of 29 steps (journey-sign-in/run.txt, receipt and

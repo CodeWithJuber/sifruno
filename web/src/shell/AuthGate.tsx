@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Check, Copy, ExternalLink, FingerprintPattern, KeyRound, LogIn, ShieldCheck } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ProblemAlert } from "@/components/problem-alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { AuthenticatorQr } from "@/components/qr-code";
@@ -25,30 +26,42 @@ type Props = {
 
 const panel = "mx-auto w-full max-w-md rounded-lg border border-border bg-card p-6";
 
-function Problem({ error }: { error: string }) {
-  return error ? <Alert variant="destructive" className="mt-4" role="alert"><AlertTitle>That did not work</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null;
+// A refused step, in the panel's three parts: what happened (each form
+// names it), why (the server's own words), and what to do next.
+interface Failure { why: string; code: string; technical: string }
+
+function failure(e: unknown): Failure {
+  if (e instanceof AuthError) return { why: e.message, code: e.code, technical: `HTTP ${e.status || "none"}${e.code ? ` (${e.code})` : ""}` };
+  return { why: "Something unexpected went wrong in the panel.", code: "", technical: e instanceof Error ? e.name : "unknown error" };
+}
+
+function Problem({ error, what, next }: { error?: Failure; what: string; next: string }) {
+  if (!error) return null;
+  const step = error.code === "rate_limited" ? "Wait a minute, then try again."
+    : error.code === "connection_failed" ? "Check that this computer is online, then try again." : next;
+  return <div className="mt-4"><ProblemAlert problem={{ what, why: error.why, next: step, technical: error.technical, status: 0 }} testId="auth-problem" /></div>;
 }
 
 function useSubmit() {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Failure>();
   const run = async (work: () => Promise<void>) => {
-    setBusy(true); setError("");
+    setBusy(true); setError(undefined);
     try { await work(); }
-    catch (e) { setError(e instanceof AuthError ? e.message : "Something went wrong. Try again."); }
+    catch (e) { setError(failure(e)); }
     finally { setBusy(false); }
   };
   return { busy, error, run };
 }
 
 function Heading({ id, icon, title, children }: { id: string; icon: ReactNode; title: string; children: ReactNode }) {
-  return <div className="mb-5 flex gap-3">
-    <span className="mt-0.5 text-primary [&_svg]:size-5" aria-hidden="true">{icon}</span>
+  return <div className="mb-6 flex gap-3">
+    <span className="mt-1 text-primary [&_svg]:size-5" aria-hidden="true">{icon}</span>
     <div><h2 id={id}>{title}</h2><p className="mt-1 text-sm">{children}</p></div>
   </div>;
 }
 
-function KeyForm({ intro, onSession }: { intro: ReactNode; onSession: (s: AuthSession) => void }) {
+function KeyForm({ intro, submit: label, onSession }: { intro: ReactNode; submit: string; onSession: (s: AuthSession) => void }) {
   const [key, setKey] = useState("");
   const { busy, error, run } = useSubmit();
   const submit = (e: FormEvent) => { e.preventDefault(); void run(async () => { const s = await signInWithKey(key.trim()); setKey(""); onSession(s); }); };
@@ -56,12 +69,12 @@ function KeyForm({ intro, onSession }: { intro: ReactNode; onSession: (s: AuthSe
     {intro}
     <FieldGroup>
       <Field><FieldLabel htmlFor="access-key">Access key</FieldLabel>
-        <Input id="access-key" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} required />
-        <FieldDescription>A file on this server that only root can read. Show it in your SSH session with <code className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code> (the installer's place for it) and paste it here. Do not share it.</FieldDescription>
+        <Input id="access-key" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} required aria-describedby="access-key-hint" />
+        <FieldDescription id="access-key-hint">A file on this server that only root can read. Show it in your SSH session with <code className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code> (the installer's place for it) and paste it here. Do not share it.</FieldDescription>
       </Field>
-      <Button type="submit" disabled={busy || key.trim().length !== 43}><KeyRound aria-hidden="true" />{busy ? "Checking…" : "Continue"}</Button>
+      <Button type="submit" disabled={busy || key.trim().length !== 43}><KeyRound aria-hidden="true" />{busy ? "Checking…" : label}</Button>
     </FieldGroup>
-    <Problem error={error} />
+    <Problem error={error} what="The access key was not accepted" next="Show the key again with the command above, copy all of it, and paste it here." />
   </form>;
 }
 
@@ -151,13 +164,13 @@ function PasskeyNote({ status, support }: { status?: PasskeyStatus; support?: Pa
   const detail = !status.available ? status.detail : !support.supported ? "This browser cannot use passkeys. Sign in with your password and code, or use another browser." : "";
   if (!detail) return null;
   const elsewhere = status.address && status.address !== location.origin ? status.address : "";
-  return <div className="mt-4 flex gap-2 rounded-md border border-border bg-muted p-3 text-sm text-foreground" data-testid="passkey-note">
-    <FingerprintPattern className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-    <div className="flex flex-col gap-1">
+  return <Alert variant="info" role={undefined} className="mt-4" data-testid="passkey-note">
+    <FingerprintPattern aria-hidden="true" />
+    <AlertDescription className="flex flex-col gap-1 text-foreground">
       <span>{detail}</span>
-      {elsewhere && <a className="font-medium text-primary underline-offset-4 hover:underline wrap-anywhere" href={elsewhere}>{elsewhere}</a>}
-    </div>
-  </div>;
+      {elsewhere && <a className="font-medium text-primary underline underline-offset-4 wrap-anywhere" href={elsewhere}>{elsewhere}</a>}
+    </AlertDescription>
+  </Alert>;
 }
 
 function SignIn({ onSession }: { onSession: Props["onSession"] }) {
@@ -177,7 +190,7 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
     void run(async () => { const s = await signInAdmin(username.trim(), password, code, remember); setPassword(""); setCode(""); onSession(s, false); });
   };
   if (useKey) return <section className={panel} aria-labelledby="sign-in-title">
-    <KeyForm onSession={(s) => onSession(s, false)} intro={<Heading id="sign-in-title" icon={<KeyRound />} title="Sign in with the access key">For someone working on this server itself, for example when the authenticator app is lost.</Heading>} />
+    <KeyForm submit="Sign in" onSession={(s) => onSession(s, false)} intro={<Heading id="sign-in-title" icon={<KeyRound />} title="Sign in with the access key">For someone working on this server itself, for example when the authenticator app is lost.</Heading>} />
     <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(false)}>Back to username and password</Button>
   </section>;
   return <section className={panel} aria-labelledby="sign-in-title" data-testid="admin-sign-in">
@@ -215,7 +228,8 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
       <div className="text-xs text-muted-foreground">Your device asks for your fingerprint, face or PIN. Keep me signed in applies here too.</div>
     </div>}
     <PasskeyNote status={passkey.status} support={passkey.support} />
-    <Problem error={error || passkey.error} />
+    <Problem error={error} what="You are not signed in" next="Check your username and password, enter the newest code from your authenticator app, then sign in again." />
+    {!error && passkey.error && <div className="mt-4"><ProblemAlert problem={{ what: "Passkey sign-in did not work", why: passkey.error, next: "Try the passkey again, or sign in with your username, password and code.", technical: "", status: 0 }} testId="passkey-problem" /></div>}
     {onThisServer() && <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(true)}>Sign in with the server's access key instead</Button>}
   </section>;
 }
@@ -227,13 +241,16 @@ function Setup({ keySession, onSession }: { keySession: AuthSession | null; onSe
   const [secret, setSecret] = useState<SetupSecret>();
   const [code, setCode] = useState("");
   const [copied, setCopied] = useState(false);
+  // The mismatch shows once the second password is as long as the first or
+  // its field is left, not while it is still being typed.
+  const [confirmLeft, setConfirmLeft] = useState(false);
   const { busy, error, run } = useSubmit();
 
   if (!keySession) return <section className={panel} aria-labelledby="setup-title" data-testid="setup-key">
-    <KeyForm onSession={(s) => onSession(s, false)} intro={<Heading id="setup-title" icon={<ShieldCheck />} title="Set up the admin account">This panel has no admin yet. First, prove you control this server with its access key. Step 1 of 3.</Heading>} />
+    <KeyForm submit="Continue" onSession={(s) => onSession(s, false)} intro={<Heading id="setup-title" icon={<ShieldCheck />} title="Set up the admin account">This panel has no admin yet. First, prove you control this server with its access key. Step 1 of 3.</Heading>} />
   </section>;
 
-  const mismatch = confirm.length > 0 && confirm !== password;
+  const mismatch = confirm.length > 0 && confirm !== password && (confirmLeft || [...confirm].length >= [...password].length);
   const chooseAccount = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => { setSecret(await beginSetup(keySession.csrf_token, username.trim())); });
@@ -256,23 +273,23 @@ function Setup({ keySession, onSession }: { keySession: AuthSession | null; onSe
     <form onSubmit={chooseAccount}>
       <FieldGroup>
         <Field><FieldLabel htmlFor="setup-username">Username</FieldLabel>
-          <Input id="setup-username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} required maxLength={32} />
-          <FieldDescription>3 to 32 lowercase letters, digits, dots, dashes or underscores, starting with a letter.</FieldDescription></Field>
+          <Input id="setup-username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} required maxLength={32} aria-describedby="setup-username-hint" />
+          <FieldDescription id="setup-username-hint">3 to 32 lowercase letters, digits, dots, dashes or underscores, starting with a letter.</FieldDescription></Field>
         <Field><FieldLabel htmlFor="setup-password">Password</FieldLabel>
-          <Input id="setup-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={12} />
-          <FieldDescription>At least 12 characters. A few unrelated words work well.</FieldDescription></Field>
+          <Input id="setup-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={12} aria-describedby="setup-password-hint" />
+          <FieldDescription id="setup-password-hint">At least 12 characters. A few unrelated words work well.</FieldDescription></Field>
         <Field data-invalid={mismatch || undefined}><FieldLabel htmlFor="setup-confirm">Password again</FieldLabel>
-          <Input id="setup-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required aria-invalid={mismatch} aria-describedby={mismatch ? "setup-confirm-problem" : undefined} />
-          {mismatch && <FieldDescription id="setup-confirm-problem" className="text-destructive">The two passwords are different.</FieldDescription>}</Field>
+          <Input id="setup-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} onBlur={() => setConfirmLeft(true)} required aria-invalid={mismatch || undefined} aria-describedby={mismatch ? "setup-confirm-problem" : undefined} />
+          {mismatch && <FieldError id="setup-confirm-problem">The two passwords are different.</FieldError>}</Field>
         <Button type="submit" disabled={busy || !username.trim() || [...password].length < 12 || confirm !== password}>{busy ? "Preparing…" : "Continue"}</Button>
       </FieldGroup>
     </form>
-    <Problem error={error} />
+    <Problem error={error} what="The login was not saved" next="Check the username and password against the hints above, then press Continue again." />
   </section>;
 
   return <section className={panel} aria-labelledby="setup-title" data-testid="setup-code">
     <Heading id="setup-title" icon={<ShieldCheck />} title="Connect your authenticator app">Scan the code with an app such as Google Authenticator, Microsoft Authenticator or 1Password, or type its key there, then enter the code the app shows. Step 3 of 3.</Heading>
-    <div className="mb-4 flex flex-wrap items-start gap-4 rounded-md border border-border bg-muted p-3">
+    <div className="mb-6 flex flex-wrap items-start gap-4 rounded-lg border border-border bg-muted p-4">
       <AuthenticatorQr uri={secret.otpauth_uri} username={username.trim()} testId="setup-qr" />
       <div className="min-w-0 flex-1 basis-48">
         <div className="text-xs text-muted-foreground">Or type this key for {username.trim()}</div>
@@ -291,7 +308,7 @@ function Setup({ keySession, onSession }: { keySession: AuthSession | null; onSe
         <Button type="submit" disabled={busy || code.length !== 6}><ShieldCheck aria-hidden="true" />{busy ? "Creating…" : "Create admin account"}</Button>
       </FieldGroup>
     </form>
-    <Problem error={error} />
-    <Button variant="link" className="mt-3 px-0" onClick={() => { setSecret(undefined); setCode(""); }}>Back</Button>
+    <Problem error={error} what="The admin account was not created" next="Enter the newest code your app shows. If codes keep failing, check that the phone's clock is set automatically." />
+    <Button variant="link" className="mt-3 px-0" onClick={() => { setSecret(undefined); setCode(""); }}>Back to choose your login</Button>
   </section>;
 }

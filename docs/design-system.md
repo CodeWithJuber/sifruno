@@ -145,7 +145,11 @@ Flat rows with a bottom border, 12px cell padding, 12px muted headers. Give colu
 
 ### Dialog and Sheet (`ui/dialog.tsx`, `ui/sheet.tsx`)
 
-Base UI's modal: it names itself from `DialogTitle` and `DialogDescription`, keeps focus inside, closes on Escape and returns focus to the opener. It is a `shadow-lg` overlay with a border and scrolls inside itself on a short screen. Put the safe action in `DialogFooter` with `autoFocus` when the other action is destructive. A sheet is for a side panel (the phone menu); it is square to its edge.
+Base UI's modal: it names itself from `DialogTitle` and `DialogDescription`, keeps focus inside, closes on Escape and returns focus to the opener. It is a `shadow-lg` overlay with a border and scrolls inside itself on a short screen. Put the safe action in `DialogFooter` with `autoFocus` when the other action is destructive.
+
+`DialogFooter` order: write the actions in reading order, the safe one ("Cancel", "Keep it") first and the main or danger action last. On a wide screen they sit in a row at the end, the main action at the far end; on a phone they stack in the same order, so a danger action is never on top, where the eye lands first.
+
+A sheet is for a side panel (the phone menu); it is square to its edge and has a visible close button at its top end. The phone menu's sheet is named "Navigation", like the button that opens it, and opens with focus on its close button; Escape and a tap outside close it too.
 
 ### Empty, Skeleton, Progress, and the rest
 
@@ -154,6 +158,7 @@ Base UI's modal: it names itself from `DialogTitle` and `DialogDescription`, kee
 - `Progress`: with a `ProgressLabel` that says what is happening and a `ProgressValue`.
 - `Tooltip`: supplementary only; never the only place a control's name or a state is written.
 - `Kbd` (monospace, grouped left to right in `KbdGroup`), `Breadcrumb`, `Separator`, `Sidebar`: shell pieces; the sidebar already uses the scale.
+- `BreadcrumbPage` (the current page, last in the trail) is text marked `aria-current="page"`, not a link: a disabled link would repeat a real link's name in a screen reader's list of links.
 
 ### Shared components (`web/src/components/`)
 
@@ -219,6 +224,7 @@ Normal text is graded at AA 4.5:1; focus rings, control borders and other UI par
 | light | Checkbox tick on its fill | `primary-foreground` on `primary` | #FFFFFF on #087F6F | 4.91 | 3:1 | pass |
 | light | Segmented radio, a choice not picked | `muted-foreground` on `muted` | #52666B on #EBF0EF | 5.25 | 4.5:1 | pass |
 | light | Segmented radio, the picked choice | `foreground` on `card` | #142F35 on #FFFFFF | 14.12 | 4.5:1 | pass |
+| light | Phone menu close button | `sidebar-foreground` on `sidebar` | #F4F8F7 on #142F35 | 13.19 | 3:1 | pass |
 | dark | Body text on the page | `foreground` on `background` | #F4F8F7 on #142F35 | 13.19 | 4.5:1 | pass |
 | dark | Body text on a card | `foreground` on `card` | #F4F8F7 on #1D3B41 | 11.18 | 4.5:1 | pass |
 | dark | Muted text on the page | `muted-foreground` on `background` | #BDD0CD on #142F35 | 8.78 | 4.5:1 | pass |
@@ -262,6 +268,7 @@ Normal text is graded at AA 4.5:1; focus rings, control borders and other UI par
 | dark | Checkbox tick on its fill | `primary-foreground` on `primary` | #142F35 on #B9E5D5 | 10.24 | 3:1 | pass |
 | dark | Segmented radio, a choice not picked | `muted-foreground` on `muted` | #BDD0CD on #19363C | 8 | 4.5:1 | pass |
 | dark | Segmented radio, the picked choice | `foreground` on `card` | #F4F8F7 on #1D3B41 | 11.18 | 4.5:1 | pass |
+| dark | Phone menu close button | `sidebar-foreground` on `sidebar` | #F4F8F7 on #0E2125 | 15.53 | 3:1 | pass |
 
 `track` is the progress track, `border` at 50% over a card. Card borders (`border`, 1.37:1 light, 1.82:1 dark) are decorative: a card is not a control, and its content identifies it.
 

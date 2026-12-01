@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -21,7 +22,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { PanelLeftIcon } from "lucide-react"
+import { PanelLeftIcon, XIcon } from "lucide-react"
 
 // Sifruno: side is a physical edge; the shell passes "right" in a right-to-left
 // page, so the border between menu and content is drawn with physical classes.
@@ -160,6 +161,10 @@ function Sidebar({
     )
   }
 
+  // Sifruno: on a phone the sidebar is a sheet, named "Navigation" like the
+  // button that opens it. Its close button is visible at its top end, in the
+  // sidebar's colours, and first in the tab order, so the sheet opens with
+  // focus on it (Escape and a tap outside close it too).
   if (isMobile) {
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
@@ -168,17 +173,31 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [--ring:var(--sidebar-ring)] [&>button]:hidden"
+          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [--ring:var(--sidebar-ring)]"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
             } as React.CSSProperties
           }
           side={side}
+          showCloseButton={false}
         >
+          <SheetClose
+            data-slot="sidebar-close"
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                className="absolute top-4 end-3 z-10 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              />
+            }
+          >
+            <XIcon aria-hidden="true" />
+            <span className="sr-only">Close navigation</span>
+          </SheetClose>
           <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
+            <SheetTitle>Navigation</SheetTitle>
+            <SheetDescription>The panel's pages.</SheetDescription>
           </SheetHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
         </SheetContent>

@@ -7,27 +7,29 @@ import test from "node:test";
 const source = readFileSync(new URL("./people.ts", import.meta.url), "utf8");
 const people = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`);
 const id = (letter) => letter.repeat(32);
+// A stand-in for the panel's date formatter: the time to the minute.
+const minute = (iso) => iso.slice(11, 16);
 
 test("sessions are named this browser or when they signed in", () => {
   const names = people.sessionNames([
     { id: id("a"), created_at: "2026-12-01T10:00:00Z", current: true },
     { id: id("b"), created_at: "2026-12-01T11:11:00Z", current: false },
-  ], "en-GB");
+  ], minute);
   assert.equal(names.get(id("a")), "This browser");
-  assert.match(names.get(id("b")), /^Signed in \d{1,2} Dec, \d{1,2}:\d{2}$/);
+  assert.equal(names.get(id("b")), "Signed in 11:11");
 });
 
-test("two sessions in the same minute get their seconds, so their names differ", () => {
+test("sessions whose times read the same are numbered, so their names differ", () => {
   const items = [
     { id: id("a"), created_at: "2026-12-01T10:00:00Z", current: true },
     { id: id("b"), created_at: "2026-12-01T11:11:05Z", current: false },
     { id: id("c"), created_at: "2026-12-01T11:11:40Z", current: false },
     { id: id("d"), created_at: "2026-12-01T12:30:00Z", current: false },
   ];
-  const names = people.sessionNames(items, "en-GB");
-  assert.notEqual(names.get(id("b")), names.get(id("c")));
-  assert.match(names.get(id("b")), /:\d{2}:\d{2}$/);
-  assert.match(names.get(id("d")), /^Signed in \d{1,2} Dec, \d{1,2}:\d{2}$/);
+  const names = people.sessionNames(items, minute);
+  assert.equal(names.get(id("b")), "Signed in 11:11 (1)");
+  assert.equal(names.get(id("c")), "Signed in 11:11 (2)");
+  assert.equal(names.get(id("d")), "Signed in 12:30");
   assert.equal(new Set(names.values()).size, items.length);
 });
 
@@ -46,10 +48,14 @@ test("a refused new login names the field to fix", () => {
   assert.equal(people.customerFieldFor(503, "HTTP 503"), undefined);
 });
 
-test("a token's expiry reads in days", () => {
+test("the nightly backup time becomes the next instant, in any zone", () => {
   const now = Date.parse("2026-12-01T12:00:00Z");
-  assert.equal(people.expiryLine("2026-12-31T12:00:00Z", false, now), "Expires in 30 days");
-  assert.equal(people.expiryLine("2026-12-02T13:00:00Z", false, now), "Expires in 1 day");
-  assert.equal(people.expiryLine("2026-12-01T18:00:00Z", false, now), "Expires today");
-  assert.equal(people.expiryLine("2026-11-01T12:00:00Z", true, now), "Expired");
+  assert.equal(people.nightlyInstant("02:30", "UTC", now), Date.parse("2026-12-02T02:30:00Z"));
+  assert.equal(people.nightlyInstant("23:30", "UTC", now), Date.parse("2026-12-01T23:30:00Z"));
+  // Dubai is UTC+4 all year: 02:30 there is 22:30 UTC the day before.
+  assert.equal(people.nightlyInstant("02:30", "Asia/Dubai", now), Date.parse("2026-12-01T22:30:00Z"));
+  // New York on the day clocks go back (UTC-4 before 06:00 UTC, UTC-5 after).
+  assert.equal(people.nightlyInstant("02:30", "America/New_York", Date.parse("2026-11-01T03:00:00Z")), Date.parse("2026-11-01T07:30:00Z"));
+  assert.equal(people.nightlyInstant("2:30", "UTC", now), undefined);
+  assert.equal(people.nightlyInstant("02:30", "Not/AZone", now), undefined);
 });

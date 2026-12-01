@@ -3,18 +3,20 @@ import type { ReactNode } from "react";
 import { Check, CircleAlert, CircleCheck, Copy } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { ProblemAlert as SharedProblemAlert } from "@/components/problem-alert";
+import type { Problem } from "@/components/problem-alert";
 import { actorLabel, BackupsApiError, drillLine, resultTechnical } from "@/lib/site-backups-api";
 import type { DrillRecord, JobResult, PruneRecord } from "@/lib/site-backups-api";
 import { formatWhen, kindLabel, whatLabel } from "@/lib/site-backups-api";
 
-// Pieces the Backup storage page and a website's Backups page share. The
-// base styles colour <p> and <a> outside Tailwind's layers, so coloured text
-// uses div or span, as on the other Websites screens.
+// Pieces the Backup storage page and a website's Backups and Export pages
+// share. The base styles colour <p> and <a> outside Tailwind's layers, so
+// coloured text uses div or span, as on the other Websites screens.
 
 export const panel = "rounded-lg border border-border bg-card";
 
-export interface Problem { what: string; why: string; next: string; technical: string; status: number }
+// The panel's one problem shape, named here too for the pages that import
+// it from this file.
+export type { Problem };
 
 export function problemFrom(error: unknown, what: string): Problem {
   if (error instanceof BackupsApiError) return { what: error.message, why: error.why, next: error.next, technical: error.technical, status: error.status };
@@ -28,12 +30,6 @@ export function TechnicalDetails({ children }: { children: ReactNode }) {
   </details>;
 }
 
-// What happened (the title), why, what to do next, and the request under
-// Technical details: the panel's one problem alert. role="alert": a
-// failure is announced at once.
-export function ProblemAlert({ problem, onRetry, testId }: { problem: Problem; onRetry?: () => void; testId: string }) {
-  return <SharedProblemAlert problem={problem} onRetry={onRetry} testId={testId} />;
-}
 
 // A finished backup or restore: its message, and the step, the broker's
 // words and the backup's id under Technical details.

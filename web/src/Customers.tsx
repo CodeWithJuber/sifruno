@@ -14,9 +14,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PanelTrustNote } from "@/components/panel-trust-note";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
+import { dateLabel } from "@/lib/api";
 import { checkUsername, checkWebsites, createCustomer, CustomersApiError, listCustomers, loginState, newSetupLink, removeCustomer, setCustomerDisabled, setCustomerWebsites, setupLinkURL } from "@/lib/customers-api";
 import type { CustomerList, CustomerLogin, CustomerSetupLink } from "@/lib/customers-api";
-import { customerFieldFor, shortWhen, websitesLine } from "@/lib/people";
+import { customerFieldFor, websitesLine } from "@/lib/people";
 import { listWebsites, WebsitesApiError } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
@@ -167,7 +168,7 @@ function SetupLinkView({ link, onDone }: { link: CustomerSetupLink; onDone: () =
   return <div className="grid gap-4" data-testid="setup-link-panel">
     <DialogHeader>
       <DialogTitle className="leading-snug wrap-anywhere">Send this link to <bdi translate="no">{link.username}</bdi></DialogTitle>
-      <DialogDescription className="text-start">It works once, until {link.setup_expires_at ? shortWhen(link.setup_expires_at) : "tomorrow"}. Send it privately.</DialogDescription>
+      <DialogDescription className="text-start">It works once, until {link.setup_expires_at ? dateLabel(link.setup_expires_at) : "tomorrow"}. Send it privately.</DialogDescription>
     </DialogHeader>
     <Field>
       <FieldLabel htmlFor="setup-link-value">Setup link</FieldLabel>
@@ -353,7 +354,7 @@ function LoginTable({ list, domainOf, busy, onViewAs, onTurnOn, onChange }: {
             <td className="px-3 py-2 @max-xl:col-start-2 @max-xl:row-start-1 @max-xl:p-0">
               <span className="flex flex-wrap items-center gap-2">
                 <Badge variant={tones[state.tone]} data-testid="login-state">{state.label}</Badge>
-                {login.setup === "pending" && login.setup_expires_at && !login.disabled && <span className="text-xs text-muted-foreground tabular-nums @max-xl:hidden">until <time dateTime={login.setup_expires_at}>{shortWhen(login.setup_expires_at)}</time></span>}
+                {login.setup === "pending" && login.setup_expires_at && !login.disabled && <span className="text-xs text-muted-foreground tabular-nums @max-xl:hidden">until <time dateTime={login.setup_expires_at}>{dateLabel(login.setup_expires_at)}</time></span>}
               </span>
             </td>
             <td className="px-3 py-2 @max-xl:col-span-2 @max-xl:row-start-3 @max-xl:p-0 @max-xl:pt-1">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Archive, ArrowDownToLine, CircleCheck, Globe, Info, LoaderCircle, LockKeyhole, LogOut, RefreshCw, TriangleAlert, Upload } from "lucide-react";
+import { Archive, ArrowDownToLine, CircleCheck, Globe, Info, LoaderCircle, LockKeyhole, RefreshCw, TriangleAlert, Upload } from "lucide-react";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -219,7 +219,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
   }, [uploadTarget, active, authenticated]);
   useEffect(() => {
     if (!session?.authenticated) return;
-    const timer = setTimeout(() => { ++authEpoch.current; sessionRef.current = { authenticated: false }; setSession(sessionRef.current); clearPrivateRecords(); setError(say("Your local operator session expired. Sign in again to access backups. Your Websites editor draft is kept.", "Your sign-in ended.", undefined, "Sign in again with the operator access key.")); }, Math.max(0, Date.parse(session.expires_at) - Date.now()));
+    const timer = setTimeout(() => { ++authEpoch.current; sessionRef.current = { authenticated: false }; setSession(sessionRef.current); clearPrivateRecords(); setError(say("Your session ended. Your Websites editor draft is kept.", "Your sign-in ended.", undefined, "Sign in again.")); }, Math.max(0, Date.parse(session.expires_at) - Date.now()));
     return () => clearTimeout(timer);
   }, [session, clearPrivateRecords, say]);
   useEffect(() => {
@@ -314,7 +314,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
     await run("Signing in", async (isLive) => {
       const next = await siteRequest("/api/v1/session/login", validSession, { method: "POST", body: { access_key: key } });
       if (!isLive()) return;
-      if (!next.authenticated) throw new SiteApiError(401, "unauthorized", "The operator access key was not accepted.");
+      if (!next.authenticated) throw new SiteApiError(401, "unauthorized", "The access key was not accepted.");
       sessionRef.current = next; setSession(next); await loadInventory(undefined, isLive);
     });
   }
@@ -397,21 +397,14 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
     <div className="flex items-start gap-2 text-sm text-muted-foreground"><Info className="translate-y-0.5 size-4 shrink-0" aria-hidden="true" /><span>Native Sifruno ZIP snapshots of app-owned static site files only. These archives do not contain server, database, mail or cPanel backups.</span></div>
     {error && <ProblemAlert problem={problemFor(error)} testId="backup-handoff-error" />}
     {notice && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
-    {!session ? <section className={`${panel} max-w-xl p-5`} aria-label="Operator session"><div role="status" className="text-sm text-foreground">{busy || "Operator session could not be checked."}</div>{error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={refreshRecords}><RefreshCw aria-hidden="true" />Retry operator session</Button>}</section> : !authenticated ? <section className={`${panel} max-w-xl p-5`} aria-labelledby="backups-sign-in-heading">
+    {!session ? <section className={`${panel} max-w-xl p-5`} aria-label="Your session"><div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : "Your session could not be checked."}</div>{error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={refreshRecords}><RefreshCw aria-hidden="true" />Try again</Button>}</section> : !authenticated ? <section className={`${panel} max-w-xl p-5`} aria-labelledby="backups-sign-in-heading">
       <div className="flex items-start gap-4">
         <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />
-        <div className="min-w-0"><h2 id="backups-sign-in-heading">Local operator sign-in</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">Use the access key created by this server in its private state directory.</div></div>
+        <div className="min-w-0"><h2 id="backups-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div></div>
       </div>
-      <form onSubmit={login} data-testid="operator-login" autoComplete="off" className="mt-6 flex flex-col items-start gap-3"><label htmlFor="backup-access-key" className="text-sm font-medium text-foreground">Operator access key</label><Input id="backup-access-key" type="password" autoComplete="off" spellCheck={false} value={accessKey} onChange={(event) => setAccessKey(event.target.value)} disabled={Boolean(busy)} required className="max-w-sm" /><Button type="submit" disabled={Boolean(busy) || !accessKey.trim()}><Busy when={busy === "Signing in"} />Sign in locally</Button></form>
-      <div className="mt-5 text-xs text-muted-foreground">Uses the same local operator session as Websites. The key is cleared after submission; no credentials are stored in this page.</div>
+      <form onSubmit={login} data-testid="operator-login" className="mt-6 flex flex-col items-start gap-3"><label htmlFor="backup-access-key" className="text-sm font-medium text-foreground">Access key</label><Input id="backup-access-key" name="access-key" type="password" translate="no" autoComplete="current-password" spellCheck={false} value={accessKey} onChange={(event) => setAccessKey(event.target.value)} disabled={Boolean(busy)} required className="max-w-sm" /><Button type="submit" disabled={Boolean(busy)}><Busy when={busy === "Signing in"} />Sign in</Button></form>
+      <div className="mt-5 text-xs text-muted-foreground">Cleared when you sign in; never kept in this browser.</div>
     </section> : <>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground"><span className="flex min-w-0 items-center gap-2 wrap-anywhere"><LockKeyhole className="size-4 shrink-0" aria-hidden="true" />Signed in locally · expires {dateLabel(session?.authenticated ? session.expires_at : "")}</span><Button variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => void run("Signing out", async (isLive) => {
-        if (!session?.authenticated) return;
-        const next = await siteRequest("/api/v1/session/logout", validSession, { method: "POST", csrf: session.csrf_token, body: {} });
-        if (!isLive()) return;
-        if (next.authenticated) throw new SiteApiError(0, "invalid_response", "Sign-out was not confirmed.");
-        setSession(next); clearPrivateRecords();
-      })}><LogOut aria-hidden="true" />Sign out locally</Button></div>
       <section className={`${panel} flex min-w-0 flex-wrap items-end gap-3 p-4`} aria-label="Website and ZIP import">
         <div className="flex min-w-0 flex-1 basis-64 flex-col gap-2 @3xl:max-w-xl"><label htmlFor="backups-site-picker" className="text-sm font-medium text-foreground">Website</label><NativeSelect id="backups-site-picker" data-testid="backups-site-picker" aria-label="Website for backups" className="w-full" value={selected?.id ?? ""} disabled={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || scheduleDirty || !sites.length} onChange={(event) => { if (actionPending.current || busy || restore || uploadTarget || removal || scheduleDraft.current) return; const id = event.target.value; if (!id) return; clearRestore(); setFresh(false); void run("Loading website backups", async (isLive) => { await loadInventory(id, isLive); }); }}>
           {!selected && <NativeSelectOption value="">{sites.length ? "Choose a website" : "No websites available"}</NativeSelectOption>}{sites.map((site) => <NativeSelectOption key={site.id} value={site.id}>{site.name} · {site.domain}</NativeSelectOption>)}

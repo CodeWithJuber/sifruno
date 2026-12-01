@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CircleCheck, Info, LoaderCircle, LockKeyhole, LogOut, Plus, RefreshCw, Search, UserRound, Users } from "lucide-react";
+import { CircleCheck, Info, LoaderCircle, LockKeyhole, Plus, RefreshCw, Search, UserRound, Users } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { dateLabel } from "@/lib/api";
 import type { Resource } from "@/lib/api";
 import {
   ACCOUNT_RECOVERY_REQUIRED, AccountsApiError, createAccount, getAccounts, getAccountsCapability, getAccountsSession,
-  loginAccountsSession, logoutAccountsSession, setAccountState, validAccountDomain, validAccountReason, getAccountsWebPreview,
+  loginAccountsSession, setAccountState, validAccountDomain, validAccountReason, getAccountsWebPreview,
 } from "@/lib/accounts-api";
 import type { Account, AccountsCapability, AccountsSession } from "@/lib/accounts-api";
 import { AccountsWebPreviewError, PreviewRequestGate } from "@/lib/accounts-web-preview";
@@ -141,7 +141,7 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
   const reload = useCallback(async (live?: () => boolean) => {
     const isLive = () => live?.() !== false;
     invalidatePreview();
-    setBusy("Checking local operator session");
+    setBusy("Checking your session");
     setError(undefined);
     setHasFreshList(false);
     setHasFreshCapability(false);
@@ -190,7 +190,7 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
     if (!session?.authenticated) return;
     const timer = setTimeout(() => {
       setSession({ authenticated: false });
-      setError(say("Your local operator session expired. Sign in again; your creation draft is kept. Any state confirmation and its reason were cleared; refresh, review and enter a new reason.", "Your sign-in ended.", undefined, "Sign in again with the operator access key."));
+      setError(say("Your session ended. Your draft is kept; any confirmation and its reason were cleared.", "Your sign-in ended.", undefined, "Sign in again."));
     }, Math.max(0, Date.parse(session.expires_at) - Date.now()));
     return () => clearTimeout(timer);
   }, [session, say]);
@@ -225,10 +225,10 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
     const key = accessKey;
     setAccessKey("");
     invalidatePreview();
-    setBusy("Signing in locally"); setError(undefined); setNotice(undefined);
+    setBusy("Signing in"); setError(undefined); setNotice(undefined);
     try {
       const nextSession = await loginAccountsSession(key);
-      if (!nextSession.authenticated) throw new AccountsApiError(401, "unauthorized", "The local operator access key was not accepted.");
+      if (!nextSession.authenticated) throw new AccountsApiError(401, "unauthorized", "The access key was not accepted.");
       setSession(nextSession);
       setCapability(undefined);
       setHasFreshCapability(false);
@@ -291,18 +291,6 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
     finally { setBusy(undefined); }
   }
 
-  async function signOut() {
-    if (!session?.authenticated || busy) return;
-    invalidatePreview();
-    setBusy("Signing out locally"); setError(undefined); setNotice(undefined);
-    try {
-      const signedOut = await logoutAccountsSession(session.csrf_token);
-      if (signedOut.authenticated) throw new AccountsApiError(0, "invalid_response", "Local sign-out could not be confirmed.");
-      setSession(signedOut); setCapability(undefined); setHasFreshCapability(false); setHasFreshList(false); setAccounts([]); setSelectedId(undefined);
-    } catch (failure) { fail(failure, "You were not signed out."); }
-    finally { setBusy(undefined); }
-  }
-
   async function requestWebPreview() {
     if (!active || !authenticated || busy || previewBusyRef.current) return;
     previewBusyRef.current = true;
@@ -329,25 +317,21 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
   return <div className="@container flex w-full max-w-[90rem] min-w-0 flex-col gap-4" data-testid="accounts-view">
     {error && !pending && !createOpen && <ProblemAlert problem={problemFor(error)} testId="accounts-problem" />}
     {notice && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
-    {!session ? <section className={`${panel} max-w-xl p-5`} aria-label="Operator session">
-      <div role="status" className="text-sm text-foreground">{busy || (error ? "Operator session could not be checked." : "Checking operator session…")}</div>
-      {error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={() => setSessionAttempt((attempt) => attempt + 1)}><RefreshCw aria-hidden="true" />Retry operator session</Button>}
+    {!session ? <section className={`${panel} max-w-xl p-5`} aria-label="Your session">
+      <div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : error ? "Your session could not be checked." : "Checking your session…"}</div>
+      {error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={() => setSessionAttempt((attempt) => attempt + 1)}><RefreshCw aria-hidden="true" />Try again</Button>}
     </section> : !authenticated ? <section className={`${panel} max-w-xl p-5`} aria-labelledby="accounts-sign-in-heading">
       <div className="flex items-start gap-4">
         <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />
-        <div className="min-w-0"><h2 id="accounts-sign-in-heading">Local operator sign-in</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">Use the access key created by this server in its private state directory.</div></div>
+        <div className="min-w-0"><h2 id="accounts-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div></div>
       </div>
-      <form onSubmit={login} data-testid="operator-login" autoComplete="off" className="mt-6 flex flex-col items-start gap-3">
-        <label htmlFor="accounts-access-key" className="text-sm font-medium text-foreground">Operator access key</label>
-        <Input id="accounts-access-key" type="password" value={accessKey} onChange={(event) => setAccessKey(event.target.value)} required autoComplete="off" spellCheck={false} disabled={Boolean(busy)} className="max-w-sm" />
-        <Button type="submit" disabled={Boolean(busy) || !accessKey.trim()}><Busy when={busy === "Signing in locally"} />Sign in locally</Button>
+      <form onSubmit={login} data-testid="operator-login" className="mt-6 flex flex-col items-start gap-3">
+        <label htmlFor="accounts-access-key" className="text-sm font-medium text-foreground">Access key</label>
+        <Input id="accounts-access-key" name="access-key" type="password" value={accessKey} onChange={(event) => setAccessKey(event.target.value)} required autoComplete="current-password" spellCheck={false} translate="no" disabled={Boolean(busy)} className="max-w-sm" />
+        <Button type="submit" disabled={Boolean(busy)}><Busy when={busy === "Signing in"} />Sign in</Button>
       </form>
-      <div className="mt-5 text-xs text-muted-foreground">The key is cleared after submission and is not saved in this browser. This is a local operator session.</div>
+      <div className="mt-5 text-xs text-muted-foreground">Cleared when you sign in; never kept in this browser.</div>
     </section> : <>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground">
-        <span className="flex min-w-0 items-center gap-2 wrap-anywhere"><LockKeyhole className="size-4 shrink-0" aria-hidden="true" />Signed in locally · expires {session.authenticated ? dateLabel(session.expires_at) : ""}</span>
-        <Button variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => void signOut()}><LogOut aria-hidden="true" />Sign out locally</Button>
-      </div>
       {/* Only a service that is not ready is worth a line here. */}
       {capability && (!capability.available || !hasFreshCapability) && <Alert variant="info" role={capability.available ? "status" : "alert"} data-testid="accounts-capability">
         <Info aria-hidden="true" />

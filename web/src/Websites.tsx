@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Archive, ArrowDownToLine, ArrowUpRight, Check, CircleAlert, File, FilePlus, Folder, Globe, Info, LoaderCircle, LockKeyhole, LogOut, Plus, RefreshCw, Save, Search, Upload } from "lucide-react";
+import { Archive, ArrowDownToLine, ArrowUpRight, Check, CircleAlert, File, FilePlus, Folder, Globe, Info, LoaderCircle, LockKeyhole, Plus, RefreshCw, Save, Search, Upload } from "lucide-react";
 import { bytes, panel, Segments, TechnicalDetails } from "@/Dashboard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -277,7 +277,7 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
   }, [nameTarget, active, authenticated]);
   useEffect(() => {
     if (!session?.authenticated) return;
-    const timer = setTimeout(() => { ++authEpoch.current; sessionRef.current = { authenticated: false }; setSession(sessionRef.current); setNotice(undefined); setError("Your operator session expired. Sign in again; your editor draft is kept."); }, Math.max(0, Date.parse(session.expires_at) - Date.now()));
+    const timer = setTimeout(() => { ++authEpoch.current; sessionRef.current = { authenticated: false }; setSession(sessionRef.current); setNotice(undefined); setError("Your session ended. Sign in again; your editor draft is kept."); }, Math.max(0, Date.parse(session.expires_at) - Date.now()));
     return () => clearTimeout(timer);
   }, [session]);
   useEffect(() => {
@@ -406,7 +406,7 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
     setAccessKey("");
     await run("Signing in", async () => {
       const next = await siteRequest("/api/v1/session/login", validSession, { method: "POST", body: { access_key: key } });
-      if (!next.authenticated) throw new SiteApiError(401, "unauthorized", "The operator access key was not accepted.");
+      if (!next.authenticated) throw new SiteApiError(401, "unauthorized", "The access key was not accepted.");
       setSession(next);
       const list = await siteRequest("/api/v1/sites", validSiteList);
       setSites(list.items);
@@ -501,29 +501,21 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
   return <section data-testid="websites-view" className="@container flex min-w-0 flex-col gap-3">
     {error && !domainTarget && !nameTarget && !importOpen && <Alert variant="destructive"><CircleAlert aria-hidden="true" /><AlertTitle className="wrap-anywhere">{error}</AlertTitle></Alert>}
     {notice && <Alert variant="success" role="status"><Check aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
-    {!session ? <section className={cn(panel, "max-w-xl p-5")} aria-label="Operator session">
-      <div role="status" className="text-sm text-foreground">{busy || (error ? "Operator session could not be checked." : "Checking operator session…")}</div>
-      {error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={() => setSessionAttempt((attempt) => attempt + 1)}><RefreshCw aria-hidden="true" />Retry operator session</Button>}
+    {!session ? <section className={cn(panel, "max-w-xl p-5")} aria-label="Your session">
+      <div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : error ? "Your session could not be checked." : "Checking your session…"}</div>
+      {error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={() => setSessionAttempt((attempt) => attempt + 1)}><RefreshCw aria-hidden="true" />Try again</Button>}
     </section> : !authenticated ? <section className={cn(panel, "max-w-xl p-5")} aria-labelledby="websites-sign-in-heading">
       <div className="flex items-start gap-4">
         <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />
-        <div className="min-w-0"><h2 id="websites-sign-in-heading">Local operator sign-in</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">Use the access key created by this server in its private state directory.</div></div>
+        <div className="min-w-0"><h2 id="websites-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div></div>
       </div>
-      <form onSubmit={login} data-testid="operator-login" autoComplete="off" className="mt-6 flex flex-col items-start gap-3">
-        <label htmlFor="operator-access-key" className={fieldLabel}>Operator access key</label>
-        <Input id="operator-access-key" type="password" value={accessKey} onChange={(e) => setAccessKey(e.target.value)} required autoComplete="off" spellCheck={false} disabled={Boolean(busy)} className="max-w-sm" />
-        <Button type="submit" className="mt-1" disabled={Boolean(busy) || !accessKey.trim()}>{busy === "Signing in" && spinner}Sign in locally</Button>
+      <form onSubmit={login} data-testid="operator-login" className="mt-6 flex flex-col items-start gap-3">
+        <label htmlFor="operator-access-key" className={fieldLabel}>Access key</label>
+        <Input id="operator-access-key" name="access-key" type="password" translate="no" value={accessKey} onChange={(e) => setAccessKey(e.target.value)} required autoComplete="current-password" spellCheck={false} disabled={Boolean(busy)} className="max-w-sm" />
+        <Button type="submit" className="mt-1" disabled={Boolean(busy)}>{busy === "Signing in" && spinner}Sign in</Button>
       </form>
-      <div className="mt-5 text-xs text-muted-foreground">The key is cleared after submission. Overview stays available without sign-in. This operator session is local; production roles and remote authentication are not qualified yet.</div>
+      <div className="mt-5 text-xs text-muted-foreground">Cleared when you sign in; never kept in this browser.</div>
     </section> : <>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span className="flex min-w-0 flex-1 basis-56 items-center gap-2 wrap-anywhere"><LockKeyhole className="size-4 shrink-0" aria-hidden="true" />Signed in locally · expires {dateLabel(session.expires_at)}</span>
-        <Button variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => { if (!requireClean()) return; void run("Signing out", async () => {
-          const next = await siteRequest("/api/v1/session/logout", validSession, { method: "POST", csrf: session.csrf_token, body: {} });
-          if (next.authenticated) throw new SiteApiError(0, "invalid_response", "Sign-out was not confirmed.");
-          setSession(next); setSites([]); setInventoryLoaded(false); setSelected(undefined); setFiles([]); setBackups([]); setEditor(undefined); clearAsset(); setConflict(undefined);
-        }); }}><LogOut aria-hidden="true" />Sign out locally</Button>
-      </div>
       <section className={cn(panel, "flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-4 py-4")} aria-labelledby="websites-inventory-heading">
         <div className="min-w-0">
           <h2 id="websites-inventory-heading" className="text-sm">Website inventory</h2>

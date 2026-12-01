@@ -4,6 +4,12 @@
 
 ### Changed
 
+- Websites act first: a website's page opens on a header with its state,
+  certificate, last backup, PHP version and disk, and every section
+  (Cron jobs and Logs included) is a tab, with one Section button on a
+  phone. Adding a domain, redirect, database, user or cron job opens a
+  dialog instead of a form under the list, rows keep one action menu,
+  Create website stays in view, and suspending asks first.
 - The panel uses one design system: 8px corners on every control and card,
   three elevations, one type scale on Inter, a visible focus outline on
   every control, tinted surfaces for success, warning and danger, larger

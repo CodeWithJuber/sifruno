@@ -49,7 +49,7 @@ function StaleKeys() {
       <div>On each server, delete the line from <code>/root/.ssh/authorized_keys</code>, then mark it done.</div>
       {problem && <ProblemBox problem={problem} />}
       <ul role="list" className="flex flex-col gap-2">{keys.map((k) => <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3" data-testid={`stale-${k.id}`}>
-        <span className="min-w-0 text-sm break-all"><bdi className="font-medium" translate="no">{k.host}</bdi> (SSH port {k.port}): the line ending in <code translate="no">{k.line}</code>
+        <span className="min-w-0 text-sm break-words"><bdi className="font-medium break-all" translate="no">{k.host}</bdi> (SSH port {k.port}): the line ending in <code translate="no" className="break-all">{k.line}</code>
           <span className="block text-xs text-muted-foreground">Since {dateLabel(k.since)}. {k.detail}</span></span>
         <Button size="sm" variant="outline" disabled={busy === k.id} onClick={() => cleared(k.id)}>Done<span className="sr-only">: the line is gone from {k.host}</span></Button>
       </li>)}</ul>

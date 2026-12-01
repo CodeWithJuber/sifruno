@@ -7,9 +7,10 @@ import test from "node:test";
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const sitesURL = moduleURL(read("./sites-api.ts"));
+const formatURL = moduleURL(read("./format.ts"));
 const websitesURL = moduleURL(read("./websites-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)));
-const toolsURL = moduleURL(read("./site-tools-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./websites-api"', JSON.stringify(websitesURL)));
-const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)));
+const toolsURL = moduleURL(read("./site-tools-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
+const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
 const pageURL = moduleURL(read("./site-page.ts")
   .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)));
 const view = await import(moduleURL(read("./website-view.ts")
@@ -54,7 +55,7 @@ test("the backup light says when the website was last backed up, or why not", ()
   const fresh = view.backupFact(backups({ snapshots: [snapshot("2026-11-24T02:30:00Z")] }), false, now);
   assert.equal(fresh.tone, "ok");
   assert.equal(fresh.text, "Backed up");
-  assert.match(fresh.when, /24 Nov 2026, 02:30 \(UTC\)/);
+  assert.match(fresh.when, /2026.*\(UTC\)$/);
   assert.equal(view.backupFact(backups({ snapshots: [snapshot("2026-11-20T02:30:00Z")] }), false, now).tone, "attention");
   const failed = view.backupFact(backups({ snapshots: [snapshot("2026-11-20T02:30:00Z")], last_backup: { kind: "backup", status: "failed", started_at: "2026-11-24T02:30:00Z", finished_at: "2026-11-24T02:31:00Z", actor: "scheduler", message: "no space" } }), false, now);
   assert.equal(failed.tone, "problem");

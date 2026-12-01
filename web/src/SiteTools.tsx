@@ -10,7 +10,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { bytesLabel, commandProblem, cronPresets, diskUse, getLog, maxJobs, monthLabel, normalizeSchedule, scheduleLabel, scheduleProblem, serverClock, serverZone } from "@/lib/site-tools-api";
+import { formatBytes } from "@/lib/format";
+import { commandProblem, cronPresets, diskUse, getLog, maxJobs, monthLabel, normalizeSchedule, scheduleLabel, scheduleProblem, serverClock, serverZone } from "@/lib/site-tools-api";
 import type { CronJob, LogKind, WebsiteCron, WebsiteLog } from "@/lib/site-tools-api";
 import type { Website, WebsiteUsage } from "@/lib/websites-api";
 import { useRead } from "@/websites/state";
@@ -38,7 +39,7 @@ export function DiskMeter({ usage, labelledBy }: { usage: WebsiteUsage; labelled
 }
 
 export function trafficText(usage: WebsiteUsage): string {
-  return `${bytesLabel(usage.traffic_bytes)} in ${monthLabel(usage.traffic_month)}${usage.traffic_complete ? "" : " so far"}`;
+  return `${formatBytes(usage.traffic_bytes)} in ${monthLabel(usage.traffic_month)}${usage.traffic_complete ? "" : " so far"}`;
 }
 
 // ---- Cron jobs ----------------------------------------------------------------
@@ -260,7 +261,7 @@ function LogView({ site, kind, active }: { site: Website; kind: LogKind; active:
       <div className="text-sm text-muted-foreground tabular-nums" data-testid="log-summary">
         {data ? (data.missing ? `No ${name.toLowerCase()} yet`
           : data.lines.length === 0 ? `The ${name.toLowerCase()} is empty`
-          : `Last ${data.lines.length} ${data.lines.length === 1 ? "line" : "lines"}${data.truncated ? ` of ${bytesLabel(data.size_bytes)}` : ""}`) : ""}
+          : `Last ${data.lines.length} ${data.lines.length === 1 ? "line" : "lines"}${data.truncated ? ` of ${formatBytes(data.size_bytes)}` : ""}`) : ""}
       </div>
       <Button variant="ghost" size="sm" onClick={retry} disabled={loading} data-testid={`log-refresh-${kind}`}><RefreshCw data-icon="inline-start" aria-hidden="true" />Refresh<span className="sr-only"> {name.toLowerCase()}</span></Button>
     </div>

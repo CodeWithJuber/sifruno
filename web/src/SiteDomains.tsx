@@ -94,7 +94,7 @@ function useField(id: string, label: string, check: Check, value: string, announ
 
 function FieldProblem({ id, message }: { id: string; message: string }) {
   if (!message) return null;
-  return <FieldError role={undefined} id={`${id}-error`} data-testid={`${id}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
+  return <FieldError id={`${id}-error`} data-testid={`${id}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
 }
 
 const inputProps = { type: "text", autoComplete: "off", autoCapitalize: "none", autoCorrect: "off", spellCheck: false, translate: "no" } as const;
@@ -232,7 +232,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   return <div className="flex w-full flex-col gap-4" data-testid="site-domains" data-account-id={site.account_id}>
     <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="domains-heading">Domains and SSL</h2>
     {d.problem && <ProblemAlert problem={{ ...d.problem, next: `${d.problem.next} The lists are from the last successful read.` }} onRetry={d.reload} testId="domains-problem" />}
-    {!live && <Alert variant="info" role={undefined} data-testid="domains-not-live">
+    {!live && <Alert variant="info" data-testid="domains-not-live">
       <Info aria-hidden="true" />
       <AlertTitle>{site.state === "suspended" ? "Suspended: domains show an error page" : "Domains cannot change now"}</AlertTitle>
       <AlertDescription>{site.state === "suspended" ? "Resume the website in Settings to change them." : "The hosting account needs a check by whoever runs this server."}</AlertDescription>
@@ -247,22 +247,26 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           <h3 id="domains-list-heading" ref={domainsHeading} tabIndex={-1} className="outline-none">Domains</h3>
           <span className="text-sm text-muted-foreground tabular-nums" data-testid="domains-count">{site.aliases.length + 1} of {maxAliases + 1}</span>
         </div>
-        {live && <Button onClick={() => open("domain")} data-testid="open-add-domain"><Plus aria-hidden="true" />Add domain</Button>}
+        {live && (site.aliases.length + 1 < maxAliases + 1
+          ? <Button onClick={() => open("domain")} data-testid="open-add-domain"><Plus aria-hidden="true" />Add domain</Button>
+          : <span className="text-sm text-muted-foreground" data-testid="domains-full">The most a website can have; remove one to add another</span>)}
       </div>
       <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="domains-list">
         <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid="domain-row" data-domain={site.domain}>
-          <bdi translate="no" className="min-w-0 grow basis-48 font-medium wrap-anywhere text-foreground">{site.domain}</bdi>
+          <bdi translate="no" className="min-w-0 grow basis-48 font-medium wrap-anywhere text-foreground [text-align:match-parent]">{site.domain}</bdi>
           <Badge variant="outline">Main domain</Badge>
           <span className="shrink-0" data-testid="domain-https" data-https={site.https.on ? "on" : "off"}><StatusLight fact={site.https.on ? { tone: "ok", text: "HTTPS" } : { tone: "attention", text: "No certificate yet" }} /></span>
           {certificateOrigin(site) && <span className="basis-full text-sm text-muted-foreground" data-testid="domain-certificate-origin">{certificateOrigin(site)}</span>}
         </li>
         {site.aliases.map((alias) => <li key={alias.name} className="flex flex-col gap-1 px-3 py-2" data-testid="domain-row" data-domain={alias.name} data-https={alias.https}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <bdi translate="no" className="min-w-0 grow basis-48 wrap-anywhere text-foreground">{alias.name}</bdi>
-            <span className="shrink-0" data-testid="domain-https"><StatusLight fact={aliasFact(alias.https)} /></span>
-            {live && <Button type="button" variant="ghost" size="icon-sm" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setRemoving(alias.name); }} data-testid="remove-domain">
-              <Trash2 aria-hidden="true" /><span className="sr-only">Remove {alias.name}</span>
-            </Button>}
+            <bdi translate="no" className="min-w-0 grow basis-48 wrap-anywhere text-foreground [text-align:match-parent]">{alias.name}</bdi>
+            <span className="ms-auto flex shrink-0 items-center gap-2">
+              <span data-testid="domain-https"><StatusLight fact={aliasFact(alias.https)} /></span>
+              {live && <Button type="button" variant="ghost" size="icon-sm" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setRemoving(alias.name); }} data-testid="remove-domain">
+                <Trash2 aria-hidden="true" /><span className="sr-only">Remove {alias.name}</span>
+              </Button>}
+            </span>
           </div>
           {alias.https === "waiting_for_dns" && <details className="text-sm" data-testid="domain-https-note">
             <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="show-dns">Point <bdi translate="no">{alias.name}</bdi> here</summary>
@@ -280,7 +284,9 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           <h3 id="redirects-list-heading" ref={redirectsHeading} tabIndex={-1} className="outline-none">Redirects</h3>
           <span className="text-sm text-muted-foreground tabular-nums" data-testid="redirects-count">{site.redirect_count} of {maxRedirects}</span>
         </div>
-        {live && <Button variant="outline" onClick={() => open("redirect")} data-testid="open-add-redirect"><Plus aria-hidden="true" />Add redirect</Button>}
+        {live && (site.redirect_count < maxRedirects
+          ? <Button variant="outline" onClick={() => open("redirect")} data-testid="open-add-redirect"><Plus aria-hidden="true" />Add redirect</Button>
+          : <span className="text-sm text-muted-foreground" data-testid="redirects-full">The most a website can have; remove one to add another</span>)}
       </div>
       {unread > 0 && <div className="text-sm text-muted-foreground" data-testid="redirects-unread">{unread === 1 ? "1 redirect could not be read" : `${unread} redirects could not be read`}; they still work. Reload to read them again.</div>}
       {site.redirect_count === 0
@@ -355,7 +361,7 @@ function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onCh
     <h3 id="always-https-heading" className="sr-only">Certificate and HTTPS</h3>
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div className="flex flex-col gap-1" data-testid="certificate-line" data-state={site.https.on ? (cert.tone === "problem" ? "expired" : "on") : "off"}>
-        <span className="text-xs text-muted-foreground">Certificate for <bdi translate="no">{site.domain}</bdi></span>
+        <span className="text-xs wrap-anywhere text-muted-foreground">Certificate for <bdi translate="no">{site.domain}</bdi></span>
         <StatusLight fact={cert} />
       </div>
       <Field orientation="horizontal" data-disabled={blocked ? true : undefined} className="w-auto gap-3">

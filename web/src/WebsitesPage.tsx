@@ -12,6 +12,8 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusLight as SharedStatusLight } from "@/components/ui/status-light";
+import type { StatusTone } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website, WebsiteDeleted, WebsiteDetail } from "@/lib/websites-api";
@@ -72,15 +74,16 @@ export function Outcome({ text, testId }: { text: string; testId: string }) {
   return <div className="flex items-start gap-2 text-sm text-foreground" data-testid={testId}><CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />{text}</div>;
 }
 
-const dots: Record<Tone, string> = { ok: "bg-success", attention: "bg-warning", problem: "bg-destructive", neutral: "bg-muted-foreground" };
+const tones: Record<Tone, StatusTone> = { ok: "success", attention: "warning", problem: "danger", neutral: "neutral" };
 
-// The status light: a dot in the state's tone, the state in words, and the
-// time in mono when it matters. Only for live states (a website, its
-// certificate, its backups), never as decoration.
+// A Fact as the panel's status light (components/ui/status-light), with
+// the time of the event it reports in mono after it, isolated so a
+// right-to-left page does not reorder it. The light's own `at` means
+// "checked at", which is not what a backup's time is.
 export function StatusLight({ fact, testId, className = "" }: { fact: Pick<Fact, "tone" | "text" | "when">; testId?: string; className?: string }) {
-  return <span className={cn("inline-flex min-w-0 items-start gap-2 text-sm text-foreground", className)} data-testid={testId} data-tone={fact.tone}>
-    <span className="flex h-5 shrink-0 items-center" aria-hidden="true"><span className={cn("size-2 rounded-full", dots[fact.tone])} /></span>
-    <span className="min-w-0">{fact.text}{fact.when && <> <span className="font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums">{fact.when}</span></>}</span>
+  return <span className={cn("inline-flex min-w-0 flex-wrap items-baseline gap-x-2", className)} data-testid={testId} data-tone={fact.tone}>
+    <SharedStatusLight tone={tones[fact.tone]} label={fact.text} />
+    {fact.when && <bdi className="font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums">{fact.when}</bdi>}
   </span>;
 }
 

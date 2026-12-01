@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { FormEvent, ReactNode } from "react";
-import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, CircleX, ExternalLink, Eye, EyeOff, Info, RefreshCw, Undo2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -16,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { checkDatabasePassword, createPhpSite, createWordPressSite, defaultPhpVersion, fieldChecks, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, phpVersions, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
 import type { JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { useShell } from "@/shell/context";
 import "./new-website.css";
 
@@ -216,7 +218,7 @@ function useUserValidity(values: FormValues) {
 // reads an error once, after the person has left the field.
 function FieldProblem({ name, message }: { name: FormField; message?: string }) {
   if (!message) return null;
-  return <FieldError role={undefined} id={`${fieldId(name)}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
+  return <FieldError id={`${fieldId(name)}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
 }
 
 function Hint({ name, children }: { name: FormField; children: ReactNode }) {
@@ -251,8 +253,8 @@ export function NewWebsite() {
   };
   // Leaving with entries asks first; a successful create leaves on purpose.
   const entered = Boolean(values.domain || values.admin_user || values.admin_email || values.admin_password || values.database_password);
-  const leaving = useRef(false);
-  useBlocker({ shouldBlockFn: () => entered && !leaving.current && !window.confirm("Leave without creating the website? Your entries are lost."), enableBeforeUnload: () => entered && !leaving.current });
+  const [created, setCreated] = useState(false);
+  useLeaveGuard(entered && !created, "Leave without creating the website? Your entries are lost.");
   // Choosing a type or the database keeps every entry, so switching back
   // and forth loses nothing; only the fields of the chosen type are sent.
   const choose = (name: "kind" | "database", value: unknown) => {
@@ -275,18 +277,18 @@ export function NewWebsite() {
         : await createWordPressSite(input);
       // saveDraft copies the non-secret fields only.
       saveDraft(job.id, input);
-      leaving.current = true;
+      flushSync(() => setCreated(true));
       setValues((current) => ({ ...current, admin_password: "", database_password: "" }));
       await navigate({ to: "/websites/jobs/$jobId", params: { jobId: job.id } });
     } catch (error) {
-      leaving.current = false;
+      setCreated(false);
       setProblem(problemFrom(error, "The website was not created."));
       setBusy(false);
     }
   };
 
   return <div className="flex w-full max-w-4xl flex-col gap-4" data-testid="new-website">
-    {restored && <Alert variant="info" role={undefined}>
+    {restored && <Alert variant="info">
       <Info aria-hidden="true" />
       <AlertTitle>Your entries are back, except the passwords</AlertTitle>
     </Alert>}

@@ -88,7 +88,7 @@ function useUserValidity<F extends string>(form: string, fields: Record<F, Field
 
 function FieldProblem({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
-  return <FieldError role={undefined} id={`${id}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
+  return <FieldError id={`${id}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
 }
 
 function Hint({ id, children }: { id: string; children: ReactNode }) {
@@ -239,7 +239,7 @@ function DeleteDialog({ target, onClose, busy, problem, announcer, onDelete }: {
           <DialogTitle className="leading-snug">Delete <code className="wrap-anywhere" translate="no">{target?.name}</code>?</DialogTitle>
           <DialogDescription>{copy.effect} It cannot be undone.</DialogDescription>
         </DialogHeader>
-        {target?.wordpress && <Alert role={undefined} variant="warning" data-testid="delete-wordpress-warning">
+        {target?.wordpress && <Alert variant="warning" data-testid="delete-wordpress-warning">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>Used by WordPress</AlertTitle>
           <AlertDescription className="text-start text-foreground">{copy.wordpress}</AlertDescription>
@@ -308,7 +308,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
         <ExternalLink className="rtl:-scale-x-100" aria-hidden="true" />Open phpMyAdmin<span className="sr-only"> (opens in a new tab)</span>
       </BusyButton>
     </div>
-    {d.blocked && <Alert variant="warning" role={undefined} data-testid="phpmyadmin-blocked">
+    {d.blocked && <Alert variant="warning" role="status" data-testid="phpmyadmin-blocked">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>Your browser did not open a new tab</AlertTitle>
       <AlertDescription className="flex flex-col gap-2 text-start text-foreground">

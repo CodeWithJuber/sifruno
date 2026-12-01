@@ -12,7 +12,8 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { checkConfirmDomain, formatBytes, formatWhen, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
+import { formatBytes } from "@/lib/format";
+import { checkConfirmDomain, formatWhen, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
 import { TechnicalDetails } from "@/BackupParts";
 import type { Problem } from "@/websites/state";
@@ -64,7 +65,7 @@ function RestoreDialog({ data, snapshot, onClose, busy, problem, onRestore }: { 
             })}
           </RadioGroup>
         </FieldSet>
-        <Alert role={undefined} variant="warning" data-testid="restore-effect">
+        <Alert variant="warning" data-testid="restore-effect">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>This changes the live website</AlertTitle>
           <AlertDescription>{restoreEffect(what)}</AlertDescription>
@@ -158,7 +159,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
             <FileArchive aria-hidden="true" />Download as a cPanel backup
           </Button>}
         </div>}
-        {!data.ready && <Alert variant="destructive" role={undefined}>
+        {!data.ready && <Alert variant="destructive">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>Backups cannot run on this server</AlertTitle>
           <AlertDescription>restic is missing or not the expected version. {can.backUp ? "Run the installer again, then reload." : "Ask whoever runs this server to fix it."}</AlertDescription>

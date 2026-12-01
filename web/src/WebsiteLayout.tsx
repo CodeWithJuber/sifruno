@@ -190,7 +190,7 @@ function Gone({ tab }: { tab: SiteTabId }) {
   const { setPageResource, viewer } = useShell();
   const canDelete = viewer.can("POST /api/v1/websites/sites/{account_id}/delete");
   useEffect(() => { setPageResource(tabPages[tab], { data: site, loading: false, loadedAt: new Date() }); }, [tab, site, setPageResource]);
-  return <Alert variant="info" role={undefined} data-testid="site-tab-gone">
+  return <Alert variant="info" data-testid="site-tab-gone">
     <CircleAlert aria-hidden="true" />
     <AlertTitle>This part of the website is gone</AlertTitle>
     <AlertDescription className="flex flex-col gap-3">

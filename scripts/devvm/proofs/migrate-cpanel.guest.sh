@@ -226,7 +226,7 @@ in_ctr "ssh-keygen -A >/dev/null; mkdir -p /root/.ssh && chmod 700 /root/.ssh &&
 for _ in $(seq 1 30); do in_ctr "mysql -e 'select 1'" >/dev/null 2>&1 && break; sleep 1; done
 check "the stand-in's MariaDB, sshd and Apache run" in_ctr "mysql -e 'select 1' && pgrep -x sshd && pgrep httpd"
 penalties="$(in_ctr "/usr/sbin/sshd -T 2>/dev/null | grep -i '^persourcepenalties '")"
-echo "  stand-in sshd: $(in_ctr 'ssh -V 2>&1'); ${penalties:-no PerSourcePenalties line}"
+echo "  stand-in sshd: $(in_ctr 'rpm -q openssh-server'); ${penalties:-no PerSourcePenalties line}"
 check "the stand-in's sshd keeps OpenSSH's penalties on, at their defaults (PerSourcePenalties is not in its sshd_config)" \
   bash -c "[ -n \"\$1\" ] && [ \"\$1\" != 'persourcepenalties no' ] && ! podman exec $CTR grep -qi '^ *PerSourcePenalties' /etc/ssh/sshd_config" _ "$penalties"
 
@@ -1463,8 +1463,8 @@ run_job() { # run_job USER: starts the move and waits for its end; JOB and $WORK
   done
   echo "  job $JOB: $state"
   python3 -c "import json,sys; [print('    %-8s %-8s %s' % (s['name'], s['state'], s['message'][:150])) for s in json.load(open(sys.argv[1]))['job']['steps']]" "$WORK/job.json"
-  # Each move's last step, the key's removal, for section 8b.
-  json "$WORK/job.json" "d['job']['steps'][-1]['state'] + ' ' + d['job']['steps'][-1]['message']" >> "$WORK/key-steps.txt"
+  # Each move's job, for section 8b.
+  echo "$JOB" >> "$WORK/move-jobs.txt"
 }
 sample_start
 run_job "$SHOP"
@@ -1768,6 +1768,17 @@ check "the key is removed after the failure too" in_ctr "! grep -q 'sifruno-migr
 
 echo
 echo "## 8b. Seven moves in a row with OpenSSH's penalties on"
+# A job ends before its last step, the key's removal, has run; read each
+# move's key step once it has.
+while read -r job; do
+  for _ in $(seq 1 60); do
+    call GET "/api/v1/websites/jobs/$job"
+    last="$(json "$WORK/answer.json" "d['job']['steps'][-1]['state'] + ' ' + d['job']['steps'][-1]['message']")"
+    case "$last" in pending* | running*) sleep 2 ;; *) break ;; esac
+  done
+  echo "$last" >> "$WORK/key-steps.txt"
+  echo "  job $job: key step $last"
+done < "$WORK/move-jobs.txt"
 moves="$(wc -l < "$WORK/key-steps.txt")"
 proved="$(grep -c "^done The old server removed the migration key: root's authorized_keys there no longer holds it\." "$WORK/key-steps.txt")"
 echo "  key steps that report the key proved gone in the sign-in that removed it: $proved of $moves"

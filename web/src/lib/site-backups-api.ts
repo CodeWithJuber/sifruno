@@ -304,7 +304,7 @@ export function parseStarted(v: unknown): RunningJob | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore";
+export type Operation = "storage" | "saveStorage" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
@@ -315,6 +315,8 @@ export const whatFailed: Record<Operation, string> = {
   backup: "The backup did not start.",
   drill: "The restore test did not start.",
   restore: "The restore did not start.",
+  exportStatus: "The cPanel backup file's state could not be loaded.",
+  export: "The cPanel backup file was not started.",
 };
 
 // message is what happened; why and next are shown under it; technical goes
@@ -343,7 +345,7 @@ function serverTechnical(problem: ObjectValue): string {
 // The server's detail already says why and what next; the panel adds a
 // next step only where the server gave none.
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
-  const read = operation === "storage" || operation === "list";
+  const read = operation === "storage" || operation === "list" || operation === "exportStatus";
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
@@ -501,4 +503,84 @@ export async function startRestore(accountId: string, site: Pick<SiteBackups, "d
   const checked = restoreBody(site, snapshot, what, typed);
   if ("problem" in checked) throw notSent("restore", checked.problem, "the restore form failed the panel's checks");
   return start("restore", `${siteURL(accountId)}/restore`, checked.body, options.signal);
+}
+
+// ---- Download as a cPanel backup ------------------------------------------
+// The server writes the website as cpmove-USER.tar.gz; the page shows its
+// progress and then a download link. The file goes once: after one complete
+// download, or 24 hours after it was made, the server removes it.
+
+export type ExportState = "none" | "running" | "ready" | "failed";
+export interface ExportProblem { message: string; step?: string; detail?: string }
+export interface SiteExport {
+  state: ExportState; step: string; bytes: number; name: string; databases: string[];
+  certificate: boolean; has_certificate: boolean; started_at?: string; expires_at?: string; problem?: ExportProblem;
+}
+
+export const exportPollIntervalMs = 3000;
+const exportStates: readonly string[] = ["none", "running", "ready", "failed"];
+const exportSteps: readonly string[] = ["", "starting", "databases", "files"];
+const exportName = (v: unknown): v is string => text(v) && (v === "" || /^cpmove-[a-z][a-z0-9_]{2,31}\.tar\.gz$/.test(v));
+
+function parseExportProblem(v: unknown): ExportProblem | undefined | null {
+  if (v === undefined || v === null) return null;
+  if (!object(v) || !text(v.message) || v.message.length > 2000 || !optionalText(v.step, 64) || !optionalText(v.detail)) return undefined;
+  return { message: v.message, ...(text(v.step) && v.step ? { step: v.step } : {}), ...(text(v.detail) && v.detail ? { detail: v.detail } : {}) };
+}
+
+export function parseSiteExport(v: unknown): SiteExport | undefined {
+  if (!object(v) || !text(v.state) || !exportStates.includes(v.state) || !text(v.step) || !exportSteps.includes(v.step) || !count(v.bytes) || !exportName(v.name)) return undefined;
+  if (!Array.isArray(v.databases) || v.databases.length > 16 || !(v.databases as unknown[]).every(dbName) || !bool(v.certificate) || !bool(v.has_certificate)) return undefined;
+  if ((v.started_at !== undefined && !date(v.started_at)) || (v.expires_at !== undefined && !date(v.expires_at))) return undefined;
+  const problem = parseExportProblem(v.problem);
+  if (problem === undefined || (v.state === "failed") !== (problem !== null) || (v.state === "ready" && (!v.name || v.expires_at === undefined))) return undefined;
+  return {
+    state: v.state as ExportState, step: v.step, bytes: v.bytes, name: v.name, databases: v.databases as string[], certificate: v.certificate, has_certificate: v.has_certificate,
+    ...(text(v.started_at) ? { started_at: v.started_at } : {}), ...(text(v.expires_at) ? { expires_at: v.expires_at } : {}), ...(problem ? { problem } : {}),
+  };
+}
+
+const exportURL = (accountId: string) => `${siteURL(accountId)}/export`;
+export const exportDownloadURL = (accountId: string) => `${exportURL(accountId)}/download`;
+
+export async function getSiteExport(accountId: string, options: { signal?: AbortSignal } = {}): Promise<SiteExport> {
+  if (!validAccountId(accountId)) throw notAWebsite("exportStatus");
+  const value = parseSiteExport(await request("exportStatus", exportURL(accountId), { timeoutMs: 30000, signal: options.signal }));
+  if (!value) throw unexpected("exportStatus", `GET ${exportURL(accountId)}`);
+  return value;
+}
+
+export async function startExport(accountId: string, includeKey: boolean, options: { signal?: AbortSignal } = {}): Promise<SiteExport> {
+  if (!validAccountId(accountId)) throw notAWebsite("export");
+  const csrf = await csrfToken("export", options.signal);
+  const value = parseSiteExport(await request("export", exportURL(accountId), { method: "POST", body: { include_key: includeKey }, csrf, timeoutMs: 60000, signal: options.signal }));
+  if (!value) throw unexpected("export", `POST ${exportURL(accountId)}`);
+  return value;
+}
+
+// exportProgressLine says what the server is doing and how far it got.
+export function exportProgressLine(e: Pick<SiteExport, "step" | "bytes">): string {
+  switch (e.step) {
+    case "databases": return `Copying the databases: ${formatBytes(e.bytes)} so far.`;
+    case "files": return `Packing the files: ${formatBytes(e.bytes)} written so far.`;
+    default: return "Starting.";
+  }
+}
+
+// What the file holds and what it leaves out, as the page says it.
+export function exportHolds(e: Pick<SiteExport, "has_certificate">, includeKey: boolean): string[] {
+  return [
+    "The website's files: its home folder, with public_html.",
+    "Its databases, with their users, passwords (as hashes) and rights.",
+    "Its scheduled jobs (cron), its domain and other domains, and its PHP version.",
+    e.has_certificate && includeKey ? "Its HTTPS certificate and the certificate's private key." : "No HTTPS certificate: the new host makes a new one.",
+  ];
+}
+export const exportLeaves = [
+  "Email accounts and mail, and the DNS zone: Sifruno does not host them, so manage them where they are now.",
+  "This server's SFTP keys, backups and logs.",
+];
+
+export function exportExpiryLine(expiresAt: string | undefined, timeZone: string): string {
+  return expiresAt ? `It is removed from the server after one complete download, or at ${formatWhen(expiresAt, timeZone)}.` : "It is removed from the server after one complete download.";
 }

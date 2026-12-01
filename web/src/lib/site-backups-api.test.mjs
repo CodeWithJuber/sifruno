@@ -218,3 +218,38 @@ test("reading the site's backups and the storage page", async () => {
     await assert.rejects(api.getSiteBackups(accountId), (error) => error.status === 0 && /contract/.test(error.technical));
   });
 });
+
+const siteExport = (extra = {}) => ({ state: "none", step: "", bytes: 0, name: "", databases: [], certificate: false, has_certificate: true, ...extra });
+
+test("the cPanel backup file's state is read strictly", () => {
+  assert.deepEqual(api.parseSiteExport(siteExport()), siteExport());
+  const ready = siteExport({ state: "ready", bytes: 52428800, name: "cpmove-examplecom.tar.gz", databases: ["examplecom_wp"], certificate: true, started_at: "2026-12-01T10:00:00Z", expires_at: "2026-12-02T10:00:00Z" });
+  assert.deepEqual(api.parseSiteExport(ready), ready);
+  const failed = siteExport({ state: "failed", problem: { message: "The server has less than 2.0 GiB of disk free.", step: "space" } });
+  assert.deepEqual(api.parseSiteExport(failed).problem, { message: "The server has less than 2.0 GiB of disk free.", step: "space" });
+  for (const bad of [
+    siteExport({ state: "done" }), siteExport({ step: "other" }), siteExport({ bytes: -1 }),
+    siteExport({ state: "ready", name: "../etc/passwd", expires_at: "2026-12-02T10:00:00Z" }), siteExport({ state: "ready", name: "cpmove-examplecom.tar.gz" }),
+    siteExport({ state: "failed" }), siteExport({ problem: { message: "x" } }), siteExport({ databases: ["a b"] }),
+  ]) assert.equal(api.parseSiteExport(bad), undefined, JSON.stringify(bad));
+  assert.equal(api.exportProgressLine({ step: "files", bytes: 3 << 20 }), "Packing the files: 3 MB written so far.");
+  assert.equal(api.exportProgressLine({ step: "starting", bytes: 0 }), "Starting.");
+  assert.match(api.exportHolds({ has_certificate: true }, true)[3], /private key/);
+  assert.match(api.exportHolds({ has_certificate: true }, false)[3], /No HTTPS certificate/);
+  assert.ok(api.exportLeaves.some((line) => /Email/.test(line) && /DNS/.test(line)));
+  assert.equal(api.exportDownloadURL(accountId), `/api/v1/websites/sites/${accountId}/backups/export/download`);
+});
+
+test("making the file sends include_key alone, with the CSRF token", async () => {
+  const { calls, mock } = server(() => json(siteExport({ state: "running", step: "starting", started_at: "2026-12-01T10:00:00Z" }), 202));
+  await withFetch(mock, async () => {
+    const got = await api.startExport(accountId, true);
+    assert.equal(got.state, "running");
+    await assert.rejects(api.startExport("not-an-id", false), (error) => error.status === 404);
+  });
+  assert.deepEqual(calls.map((c) => [c.url, c.method, c.body, c.headers["X-CSRF-Token"]]), [[`/api/v1/websites/sites/${accountId}/backups/export`, "POST", { include_key: true }, session.csrf_token]]);
+  const busy = server(() => problem(409, "Another website's export is running on this server, so this one did not start. Wait for it to finish, then try again."));
+  await withFetch(busy.mock, async () => {
+    await assert.rejects(api.startExport(accountId, false), (error) => error.status === 409 && /Another website's export/.test(error.why));
+  });
+});

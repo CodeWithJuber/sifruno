@@ -16,6 +16,7 @@ import type { RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-b
 import { control, DrillSummary, panel, ProblemAlert, problemFrom, ResultAlert, TechnicalDetails } from "@/BackupParts";
 import type { Problem } from "@/BackupParts";
 import { useShell } from "@/shell/context";
+import { SiteExport } from "@/SiteExport";
 
 // One website's Backups page: back up now, the backups with their time and
 // size, a restore of files, database or both behind a typed confirmation,
@@ -140,6 +141,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   const canDrill = viewer.can("POST /api/v1/websites/sites/{account_id}/backups/drill");
   const canRestore = viewer.can("POST /api/v1/websites/sites/{account_id}/backups/restore");
   const canSetUpStorage = viewer.can("POST /api/v1/websites/backup-storage");
+  const canExport = viewer.can("POST /api/v1/websites/sites/{account_id}/backups/export");
   const [data, setData] = useState<Backups>();
   const [problem, setProblem] = useState<Problem>();
   const [actionProblem, setActionProblem] = useState<Problem>();
@@ -285,6 +287,8 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           : <SnapshotTable data={data} disabled={busy} onRestore={canRestore ? (snapshot) => { setRestoreFrom(snapshot); setRestoreRound((value) => value + 1); setRestoreOpen(true); } : undefined} />}
       <div className="text-sm text-muted-foreground">Kept: the last 7 daily and 4 weekly backups. Older ones are removed each week.</div>
     </section>}
+
+    {canExport && <SiteExport accountId={accountId} timezone={data.timezone} />}
 
     <Dialog open={restoreOpen} onOpenChange={(open) => { if (!open && !restoring.current) setRestoreOpen(false); }}>
       <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="restore-dialog">

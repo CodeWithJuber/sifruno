@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Check, CircleAlert, CircleCheck, Copy, RefreshCw } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, Copy } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ProblemAlert as SharedProblemAlert } from "@/components/problem-alert";
 import { actorLabel, BackupsApiError, drillLine, resultTechnical } from "@/lib/site-backups-api";
 import type { DrillRecord, JobResult, PruneRecord } from "@/lib/site-backups-api";
 import { formatWhen, kindLabel, whatLabel } from "@/lib/site-backups-api";
@@ -12,7 +13,6 @@ import { formatWhen, kindLabel, whatLabel } from "@/lib/site-backups-api";
 // uses div or span, as on the other Websites screens.
 
 export const panel = "rounded-lg border border-border bg-card";
-export const control = "h-10 pointer-coarse:h-12";
 
 export interface Problem { what: string; why: string; next: string; technical: string; status: number }
 
@@ -24,25 +24,15 @@ export function problemFrom(error: unknown, what: string): Problem {
 export function TechnicalDetails({ children }: { children: ReactNode }) {
   return <details className="text-sm">
     <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Technical details</summary>
-    <div className="mt-2 rounded-md border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
+    <div className="mt-2 rounded-lg border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
   </details>;
 }
 
 // What happened (the title), why, what to do next, and the request under
-// Technical details. role="alert": a failure is announced at once.
+// Technical details: the panel's one problem alert. role="alert": a
+// failure is announced at once.
 export function ProblemAlert({ problem, onRetry, testId }: { problem: Problem; onRetry?: () => void; testId: string }) {
-  return <Alert variant="destructive" className="text-start" data-testid={testId}>
-    <CircleAlert aria-hidden="true" />
-    <AlertTitle>{problem.what}</AlertTitle>
-    <AlertDescription className="flex flex-col gap-3 text-start text-foreground">
-      <div className="flex flex-col gap-1.5 text-sm">
-        <div className="text-foreground">{problem.why}</div>
-        <div className="text-muted-foreground"><span className="font-medium text-foreground">Next step:</span> {problem.next}</div>
-      </div>
-      <TechnicalDetails>{problem.technical}</TechnicalDetails>
-      {onRetry && <Button variant="outline" size="sm" className="w-fit" onClick={onRetry}><RefreshCw aria-hidden="true" />Try again</Button>}
-    </AlertDescription>
-  </Alert>;
+  return <SharedProblemAlert problem={problem} onRetry={onRetry} testId={testId} />;
 }
 
 // A finished backup or restore: its message, and the step, the broker's
@@ -51,12 +41,12 @@ export function ResultAlert({ result, timezone, testId }: { result: JobResult; t
   const failed = result.status === "failed";
   const what = result.kind === "restore" && result.what ? ` (${whatLabel[result.what].toLowerCase()})` : "";
   const technical = resultTechnical(result);
-  return <Alert role={undefined} variant={failed ? "destructive" : "default"} className="text-start" data-testid={testId} data-status={result.status}>
-    {failed ? <CircleAlert aria-hidden="true" /> : <CircleCheck className="text-primary" aria-hidden="true" />}
+  return <Alert role={undefined} variant={failed ? "destructive" : "success"} data-testid={testId} data-status={result.status}>
+    {failed ? <CircleAlert aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
     <AlertTitle>{kindLabel[result.kind]}{what} {failed ? "failed" : "finished"} {formatWhen(result.finished_at, timezone)}</AlertTitle>
-    <AlertDescription className="flex flex-col gap-2 text-start text-foreground">
-      <div className="text-sm text-foreground">{result.message}</div>
-      <div className="text-xs text-muted-foreground">Started by {actorLabel(result.actor)}.</div>
+    <AlertDescription className="flex flex-col gap-2">
+      <div>{result.message}</div>
+      <div className="text-xs">Started by {actorLabel(result.actor)}.</div>
       {technical && <TechnicalDetails>{technical}</TechnicalDetails>}
     </AlertDescription>
   </Alert>;
@@ -67,7 +57,7 @@ export function DrillSummary({ drill, timezone }: { drill: DrillRecord | null; t
   const technical = drill ? resultTechnical(drill) : "";
   return <div className="flex flex-col gap-2" data-testid="last-drill" data-passed={drill ? String(drill.passed) : undefined}>
     <div className="flex items-start gap-2 text-sm">
-      {drill && (drill.passed ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />)}
+      {drill && (drill.passed ? <CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" /> : <CircleAlert className="size-4 shrink-0 translate-y-0.5 text-destructive" aria-hidden="true" />)}
       <span><span className="font-medium text-foreground">Last restore test:</span> <span className="text-foreground">{drillLine(drill, timezone)}</span></span>
     </div>
     {drill && <div className="text-sm text-muted-foreground">{drill.message}</div>}
@@ -91,8 +81,8 @@ export function CopyButton({ text, label, testId }: { text: string; label: strin
     timer.current = window.setTimeout(() => setState(""), 2500);
   };
   return <span className="inline-flex items-center gap-2">
-    <Button type="button" variant="outline" className={control} onClick={() => void copy()} data-testid={testId}>
-      {state === "Copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}{label}
+    <Button type="button" variant="outline" onClick={() => void copy()} data-testid={testId}>
+      {state === "Copied" ? <Check aria-hidden="true" data-icon="inline-start" /> : <Copy aria-hidden="true" data-icon="inline-start" />}{label}
     </Button>
     <span role="status" className={`text-sm ${state === "Copy failed" ? "text-destructive" : "text-muted-foreground"}`}>{state}</span>
   </span>;

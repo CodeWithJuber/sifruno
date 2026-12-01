@@ -2,31 +2,32 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArchiveRestore, CircleAlert, DatabaseBackup, HardDrive, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ArchiveRestore, CircleAlert, DatabaseBackup, HardDrive, LoaderCircle, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { checkConfirmDomain, formatBytes, formatWhen, getSiteBackups, pollIntervalMs, restoreEffect, runningLine, scheduleLine, shouldPoll, startBackup, startDrill, startRestore, whatLabel } from "@/lib/site-backups-api";
 import type { RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
-import { control, DrillSummary, panel, ProblemAlert, problemFrom, ResultAlert, TechnicalDetails } from "@/BackupParts";
+import { DrillSummary, panel, problemFrom, ResultAlert, TechnicalDetails } from "@/BackupParts";
 import type { Problem } from "@/BackupParts";
 import { useShell } from "@/shell/context";
 import { SiteExport } from "@/SiteExport";
 
 // One website's Backups page: back up now, the backups with their time and
 // size, a restore of files, database or both behind a typed confirmation,
-// and the last restore drill. A job runs on the server; the page asks again
+// and the last restore test. A job runs on the server; the page asks again
 // every 5 seconds while one runs. Backup ids appear only under Technical
 // details.
 
-const rowControl = "h-9 pointer-coarse:h-11";
-const linkButton = (variant: "default" | "outline" | "ghost", className = "") =>
-  cn(buttonVariants({ variant, className: `${rowControl} ${variant === "default" ? "text-primary-foreground!" : ""} ${className}` }));
+const linkButton = (variant: "default" | "outline" | "ghost", className = "") => cn(buttonVariants({ variant, className }));
 
 const whats: RestoreWhat[] = ["files", "database", "both"];
 
@@ -60,37 +61,40 @@ function RestoreForm({ accountId, data, snapshot, onStarted, onCancel, onBusy }:
   return <form method="post" onSubmit={(event) => void submit(event)} className="grid gap-4" data-testid="restore-form">
     <DialogHeader>
       <DialogTitle render={<h1 />} className="leading-snug">Restore {data.domain}</DialogTitle>
-      <DialogDescription className="text-start">From the backup of {formatWhen(snapshot.time, data.timezone)}, {formatBytes(snapshot.bytes)}.</DialogDescription>
+      <DialogDescription>From the backup of {formatWhen(snapshot.time, data.timezone)}, {formatBytes(snapshot.bytes)}.</DialogDescription>
     </DialogHeader>
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1 text-sm font-medium">What to restore</legend>
-      {whats.map((value) => {
-        const disabled = value !== "files" && !hasDatabase;
-        return <label key={value} className={`flex items-center gap-2 text-sm ${disabled ? "text-muted-foreground" : ""}`}>
-          <input type="radio" name="restore-what" value={value} className="size-4 accent-primary" checked={what === value} disabled={disabled || busy} onChange={() => setWhat(value)} data-testid={`restore-what-${value}`} />
-          <span>{whatLabel[value]}{disabled ? " (this backup holds no database)" : ""}</span>
-        </label>;
-      })}
-    </fieldset>
-    <Alert role={undefined} variant="destructive" className="text-start" data-testid="restore-effect">
-      <CircleAlert aria-hidden="true" />
+    <FieldSet className="gap-3">
+      <FieldLegend id="restore-what-legend" variant="label">What to restore</FieldLegend>
+      <RadioGroup name="restore-what" aria-labelledby="restore-what-legend" value={what} disabled={busy}
+        onValueChange={(value: unknown) => { if (whats.includes(value as RestoreWhat)) setWhat(value as RestoreWhat); }} className="gap-3">
+        {whats.map((value) => {
+          const disabled = value !== "files" && !hasDatabase;
+          return <Label key={value} htmlFor={`restore-what-${value}`} className={`font-normal ${disabled ? "text-muted-foreground" : ""}`}>
+            <RadioGroupItem value={value} id={`restore-what-${value}`} disabled={disabled} data-testid={`restore-what-${value}`} />
+            {whatLabel[value]}{disabled ? " (this backup holds no database)" : ""}
+          </Label>;
+        })}
+      </RadioGroup>
+    </FieldSet>
+    <Alert role={undefined} variant="warning" data-testid="restore-effect">
+      <TriangleAlert aria-hidden="true" />
       <AlertTitle>This changes the live site</AlertTitle>
-      <AlertDescription className="text-start text-foreground">{restoreEffect(what)}</AlertDescription>
+      <AlertDescription>{restoreEffect(what)}</AlertDescription>
     </Alert>
     <Field data-invalid={error ? true : undefined}>
       <FieldLabel htmlFor="restore-confirm">Type the site's domain to confirm</FieldLabel>
-      <FieldDescription id="restore-confirm-hint" className="text-start">Type <code className="wrap-anywhere text-foreground">{data.domain}</code> exactly.</FieldDescription>
-      <Input id="restore-confirm" name="confirm_domain" className={`${control} font-mono`} type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
+      <FieldDescription id="restore-confirm-hint">Type <code className="wrap-anywhere text-foreground">{data.domain}</code> exactly.</FieldDescription>
+      <Input id="restore-confirm" name="confirm_domain" className="font-mono" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
         aria-invalid={error ? true : undefined} aria-describedby={["restore-confirm-hint", error ? "restore-confirm-error" : ""].filter(Boolean).join(" ")}
         value={typed} onChange={(e) => { setTyped(e.target.value); if (error) setError(checkConfirmDomain(data.domain, e.target.value)); }}
         onBlur={() => { if (typed) setError(checkConfirmDomain(data.domain, typed)); }} data-testid="restore-confirm" />
-      {error && <div id="restore-confirm-error" className="flex items-start gap-1.5 text-sm text-destructive"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><span><span className="sr-only">Error: </span>{error}</span></div>}
+      {error && <FieldError id="restore-confirm-error"><span className="sr-only">Error: </span>{error}</FieldError>}
     </Field>
     {problem && <ProblemAlert problem={problem} testId="restore-problem" />}
     <TechnicalDetails>{`backup id: ${snapshot.id}\nfiles: ${snapshot.files}\ndatabases: ${snapshot.databases.join(", ") || "none"}`}</TechnicalDetails>
     <DialogFooter>
-      <Button type="button" variant="outline" className={rowControl} disabled={busy} onClick={onCancel} autoFocus data-testid="cancel-restore">Cancel</Button>
-      <Button type="submit" variant="destructive" className={`${rowControl} aria-disabled:opacity-60`} disabled={!matches || busy} focusableWhenDisabled aria-describedby="restore-confirm-hint" data-testid="confirm-restore">
+      <Button type="button" variant="outline" disabled={busy} onClick={onCancel} autoFocus data-testid="cancel-restore">Keep the site as it is</Button>
+      <Button type="submit" variant="destructive" disabled={!matches || busy} focusableWhenDisabled aria-describedby="restore-confirm-hint" data-testid="confirm-restore">
         <ArchiveRestore aria-hidden="true" />{busy ? "Starting the restore…" : `Restore ${whatLabel[what].toLowerCase()}`}
       </Button>
     </DialogFooter>
@@ -123,7 +127,7 @@ function SnapshotTable({ data, onRestore, disabled }: { data: Backups; onRestore
           <TableCell className="hidden sm:table-cell">{formatBytes(snapshot.bytes)}</TableCell>
           <TableCell className="hidden whitespace-normal md:table-cell">{databases}</TableCell>
           {onRestore && <TableCell className="text-end">
-            <Button variant="outline" className={`${rowControl} aria-disabled:opacity-60`} disabled={disabled} focusableWhenDisabled onClick={() => onRestore(snapshot)} data-testid="restore-snapshot">
+            <Button variant="outline" size="sm" disabled={disabled} focusableWhenDisabled onClick={() => onRestore(snapshot)} data-testid="restore-snapshot">
               <ArchiveRestore aria-hidden="true" />Restore<span className="sr-only"> from the backup of {when}</span>
             </Button>
           </TableCell>}
@@ -195,7 +199,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   if (!data) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-backups">
     {problem
       ? <ProblemAlert problem={problem} onRetry={problem.status === 404 ? undefined : reload} testId="backups-problem" />
-      : loading && <div className={`${panel} flex flex-col gap-4 p-5`} aria-busy="true"><span className="sr-only">Loading the backups</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-40 w-full" /></div>}
+      : loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the backups</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-40 w-full" /></div>}
   </div>;
 
   const running = data.running;
@@ -218,7 +222,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
 
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-backups" data-account-id={accountId}>
     {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} What is shown below is from the last successful read.` }} onRetry={reload} testId="backups-problem" />}
-    <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="backups-heading">
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="backups-heading">
       <div className="flex flex-col gap-1">
         <h2 id="backups-heading" ref={headingRef} tabIndex={-1} className="wrap-anywhere outline-none">Backups for {data.domain}</h2>
         <p className="text-sm">The site's files and databases, kept on the backup storage server. {data.configured ? scheduleLine(data.nightly_at, data.timezone) : ""}</p>
@@ -235,16 +239,16 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           {canSetUpStorage && <Link to="/server/backups" className={linkButton("default")} data-testid="go-backup-storage">Set up backup storage</Link>}
         </Empty>
         : <>
-          {!data.ready && <Alert variant="destructive" className="text-start">
+          {!data.ready && <Alert variant="destructive" role={undefined}>
             <CircleAlert aria-hidden="true" />
             <AlertTitle>Backups cannot run on this server right now</AlertTitle>
-            <AlertDescription className="text-start text-foreground">The backup program (restic) is missing or is not the version the panel was built for. {canBackUp ? "Run the installer again, then reload this page." : "Ask whoever runs this server to fix it."}</AlertDescription>
+            <AlertDescription>The backup program (restic) is missing or is not the version the panel was built for. {canBackUp ? "Run the installer again, then reload this page." : "Ask whoever runs this server to fix it."}</AlertDescription>
           </Alert>}
           {(canBackUp || canDrill) && <div className="flex flex-wrap gap-2">
-            {canBackUp && <Button className={`${control} aria-disabled:opacity-60`} disabled={busy} focusableWhenDisabled onClick={() => void start("backup")} data-testid="back-up-now">
+            {canBackUp && <Button disabled={busy} focusableWhenDisabled onClick={() => void start("backup")} data-testid="back-up-now">
               {starting === "backup" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <DatabaseBackup aria-hidden="true" />}Back up now
             </Button>}
-            {canDrill && <Button variant="outline" className={`${control} aria-disabled:opacity-60`} disabled={busy || data.snapshots.length === 0} focusableWhenDisabled aria-describedby={data.snapshots.length === 0 ? "drill-needs-backup" : undefined} onClick={() => void start("drill")} data-testid="drill-now">
+            {canDrill && <Button variant="outline" disabled={busy || data.snapshots.length === 0} focusableWhenDisabled aria-describedby={data.snapshots.length === 0 ? "drill-needs-backup" : undefined} onClick={() => void start("drill")} data-testid="drill-now">
               {starting === "drill" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}Test a restore now
             </Button>}
           </div>}
@@ -253,10 +257,10 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           </div>}
           {actionProblem && <ProblemAlert problem={actionProblem} testId="backup-action-problem" />}
           <div ref={statusRef} tabIndex={-1} className="outline-none" data-testid="backup-status">
-            {running && <Alert role={undefined} className="text-start" data-testid="backup-running" data-kind={running.kind}>
+            {running && <Alert variant="info" role={undefined} data-testid="backup-running" data-kind={running.kind}>
               <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
               <AlertTitle>{runningLine(running, data.timezone)}</AlertTitle>
-              <AlertDescription className="text-start text-muted-foreground">This page checks again every 5 seconds. You can leave it; the job keeps running on the server.</AlertDescription>
+              <AlertDescription>This page checks again every 5 seconds. You can leave it; the job keeps running on the server.</AlertDescription>
             </Alert>}
           </div>
           {data.last_restore && <ResultAlert result={data.last_restore} timezone={data.timezone} testId="last-restore" />}
@@ -265,16 +269,16 @@ export function SiteBackups({ accountId }: { accountId: string }) {
         </>}
     </section>
 
-    {data.configured && <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="backups-list-heading">
+    {data.configured && <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="backups-list-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 id="backups-list-heading">Backups</h3>
         <span className="text-sm text-muted-foreground" data-testid="snapshots-count">{data.snapshots.length === 1 ? "1 backup" : `${data.snapshots.length} backups`}</span>
       </div>
       {data.snapshots_error
-        ? <Alert variant="destructive" className="text-start" data-testid="snapshots-error">
+        ? <Alert variant="destructive" role={undefined} data-testid="snapshots-error">
           <CircleAlert aria-hidden="true" />
           <AlertTitle>The backups could not be listed</AlertTitle>
-          <AlertDescription className="text-start text-foreground">{data.snapshots_error}</AlertDescription>
+          <AlertDescription>{data.snapshots_error}</AlertDescription>
         </Alert>
         : data.snapshots.length === 0
           ? <Empty className="border border-dashed border-border py-8" data-testid="snapshots-empty">

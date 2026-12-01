@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { cn } from "cn";
-import { CircleAlert, CircleCheck, Database, ExternalLink, Eye, EyeOff, KeyRound, Plus, RefreshCw, Trash2, TriangleAlert, UserRound } from "lucide-react";
+import { CircleCheck, Database, ExternalLink, Eye, EyeOff, KeyRound, Plus, Trash2, TriangleAlert, UserRound } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
+import type { Problem } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Separator } from "@/components/ui/separator";
@@ -23,44 +25,15 @@ import { useShell } from "@/shell/context";
 // make more, a password change for each user, and deletes that ask for the
 // name to be typed. A password lives only in a form's state until its request
 // is sent. It is never read back from the server, shown again or stored.
-// The base styles colour <p> and <a> outside Tailwind's layers, so coloured
-// text uses div or span, as on the other Websites screens.
+// Errors use the shared ProblemAlert; controls size themselves.
 
 const panel = "rounded-lg border border-border bg-card";
-const control = "h-10 pointer-coarse:h-12";
-const rowControl = "h-9 pointer-coarse:h-11";
 const linkButton = (variant: "default" | "outline" | "ghost", className = "") =>
-  cn(buttonVariants({ variant, className: `${rowControl} ${variant === "default" ? "text-primary-foreground!" : ""} ${className}` }));
-
-interface Problem { what: string; why: string; next: string; technical: string; status: number }
+  cn(buttonVariants({ variant, className }));
 
 function problemFrom(error: unknown, what: string): Problem {
   if (error instanceof DatabasesApiError || error instanceof WebsitesApiError) return { what: error.message, why: error.why, next: error.next, technical: error.technical, status: error.status };
   return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
-}
-
-function TechnicalDetails({ children }: { children: ReactNode }) {
-  return <details className="text-sm">
-    <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Technical details</summary>
-    <div className="mt-2 rounded-md border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
-  </details>;
-}
-
-// What happened (the title), why, what to do next, and the request under
-// Technical details. role="alert": a failure is announced at once.
-function ProblemAlert({ problem, onRetry, testId }: { problem: Problem; onRetry?: () => void; testId: string }) {
-  return <Alert variant="destructive" className="text-start" data-testid={testId}>
-    <CircleAlert aria-hidden="true" />
-    <AlertTitle>{problem.what}</AlertTitle>
-    <AlertDescription className="flex flex-col gap-3 text-start text-foreground">
-      <div className="flex flex-col gap-1.5 text-sm">
-        <div className="text-foreground">{problem.why}</div>
-        <div className="text-muted-foreground"><span className="font-medium text-foreground">Next step:</span> {problem.next}</div>
-      </div>
-      <TechnicalDetails>{problem.technical}</TechnicalDetails>
-      {onRetry && <Button variant="outline" size="sm" className="w-fit" onClick={onRetry}><RefreshCw aria-hidden="true" />Try again</Button>}
-    </AlertDescription>
-  </Alert>;
 }
 
 // ---- One polite live region ---------------------------------------------------
@@ -162,14 +135,11 @@ function useUserValidity<F extends string>(form: string, fields: Record<F, Field
 
 function FieldProblem({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
-  return <div id={`${id}-error`} className="flex items-start gap-1.5 text-sm text-destructive">
-    <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-    <span><span className="sr-only">Error: </span>{message}</span>
-  </div>;
+  return <FieldError role={undefined} id={`${id}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
 }
 
 function Hint({ id, children }: { id: string; children: ReactNode }) {
-  return <FieldDescription id={`${id}-hint`} className="text-start">{children}</FieldDescription>;
+  return <FieldDescription id={`${id}-hint`}>{children}</FieldDescription>;
 }
 
 type Bound = ReturnType<ReturnType<typeof useUserValidity<string>>["bind"]>;
@@ -177,8 +147,8 @@ type Bound = ReturnType<ReturnType<typeof useUserValidity<string>>["bind"]>;
 // A name field: the hosting account's prefix, then what the person types.
 function SuffixInput({ field, username, kind, value, onChange }: { field: Bound; username: string; kind: NameKind; value: string; onChange: (value: string) => void }) {
   return <div className="flex items-stretch">
-    <span className="inline-flex items-center rounded-s-lg border border-e-0 border-input bg-muted px-2.5 font-mono text-sm text-muted-foreground" aria-hidden="true" data-testid={`${field.id}-prefix`}>{username}_</span>
-    <Input {...field} className={`${control} min-w-0 flex-1 rounded-s-none font-mono user-invalid:border-destructive`} type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={suffixLimit(kind, username)} required
+    <span className="inline-flex items-center rounded-s-lg border border-e-0 border-input bg-muted px-3 font-mono text-sm text-muted-foreground" aria-hidden="true" data-testid={`${field.id}-prefix`}>{username}_</span>
+    <Input {...field} className="min-w-0 flex-1 rounded-s-none font-mono user-invalid:border-destructive" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={suffixLimit(kind, username)} required
       value={value} onChange={(e) => onChange(e.target.value.trim().toLowerCase())} />
   </div>;
 }
@@ -188,9 +158,9 @@ function PasswordInput({ field, value, onChange }: { field: Bound; value: string
   const noteId = `${field.id}-toggle-note`;
   return <>
     <div className="flex gap-2">
-      <Input {...field} className={`${control} min-w-0 flex-1 user-invalid:border-destructive`} type={shown ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
+      <Input {...field} className="min-w-0 flex-1 user-invalid:border-destructive" type={shown ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
         value={value} onChange={(e) => onChange(e.target.value)} />
-      <Button type="button" variant="outline" className={`${control} shrink-0 px-3`} aria-pressed={shown} aria-controls={field.id} aria-describedby={noteId} onClick={() => setShown((current) => !current)}>
+      <Button type="button" variant="outline" className="shrink-0" aria-pressed={shown} aria-controls={field.id} aria-describedby={noteId} onClick={() => setShown((current) => !current)}>
         {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}Show password
       </Button>
     </div>
@@ -236,7 +206,7 @@ function NewDatabaseForm({ accountId, username, announcer, onCreated }: { accoun
       {problem && <ProblemAlert problem={problem} testId="new-database-problem" />}
       <div>
         {/* Stays focusable while busy, so focus is not lost and a second press does nothing. */}
-        <Button type="submit" className={`${control} px-4 aria-disabled:opacity-70`} disabled={busy} focusableWhenDisabled data-testid="create-database">
+        <Button type="submit" disabled={busy} focusableWhenDisabled data-testid="create-database">
           <Plus aria-hidden="true" />{busy ? "Creating…" : "Create database"}
         </Button>
       </div>
@@ -305,7 +275,7 @@ function NewUserForm({ accountId, username, databases, announcer, onCreated }: {
       </Field>
       {problem && <ProblemAlert problem={problem} testId="new-user-problem" />}
       <div>
-        <Button type="submit" className={`${control} px-4 aria-disabled:opacity-70`} disabled={busy} focusableWhenDisabled data-testid="create-user">
+        <Button type="submit" variant="secondary" disabled={busy} focusableWhenDisabled data-testid="create-user">
           <Plus aria-hidden="true" />{busy ? "Creating…" : "Create user"}
         </Button>
       </div>
@@ -337,7 +307,7 @@ function ChangePasswordForm({ accountId, user, wordpress, announcer, onChanged, 
     }
   };
 
-  return <form method="post" onSubmit={(event) => void submit(event)} className="rounded-md border border-border bg-muted/40 p-3" aria-label={`Change the password for ${user}`} data-testid="change-password-form">
+  return <form method="post" onSubmit={(event) => void submit(event)} className="rounded-lg border border-border bg-muted p-3" aria-label={`Change the password for ${user}`} data-testid="change-password-form">
     <FieldGroup className="gap-3">
       <Field data-invalid={errors.password ? true : undefined}>
         <FieldLabel htmlFor={field.id}>New password for <code>{user}</code></FieldLabel>
@@ -350,8 +320,8 @@ function ChangePasswordForm({ accountId, user, wordpress, announcer, onChanged, 
       </Field>
       {problem && <ProblemAlert problem={problem} testId="change-password-problem" />}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" className={`${rowControl} px-4 aria-disabled:opacity-70`} disabled={busy} focusableWhenDisabled data-testid="save-password">{busy ? "Saving…" : "Save password"}</Button>
-        <Button type="button" variant="ghost" className={rowControl} disabled={busy} onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="secondary" size="sm" disabled={busy} focusableWhenDisabled data-testid="save-password">{busy ? "Saving…" : "Save password"}</Button>
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>Cancel</Button>
       </div>
     </FieldGroup>
   </form>;
@@ -406,9 +376,9 @@ function DeleteForm({ accountId, target, onBusy, onDeleted, onCancel }: { accoun
   return <form method="post" onSubmit={(event) => void submit(event)} className="grid gap-4" data-testid="delete-form" data-kind={target.kind} data-name={target.name}>
     <DialogHeader>
       <DialogTitle className="leading-snug">{copy.title(target.name)}</DialogTitle>
-      <DialogDescription className="text-start">{copy.effect}</DialogDescription>
+      <DialogDescription>{copy.effect}</DialogDescription>
     </DialogHeader>
-    {target.wordpress && <Alert role={undefined} variant="destructive" className="text-start" data-testid="delete-wordpress-warning">
+    {target.wordpress && <Alert role={undefined} variant="warning" data-testid="delete-wordpress-warning">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>This is the WordPress {target.kind === "database" ? "database" : "user"}</AlertTitle>
       <AlertDescription className="text-start text-foreground">{copy.wordpress}</AlertDescription>
@@ -416,14 +386,14 @@ function DeleteForm({ accountId, target, onBusy, onDeleted, onCancel }: { accoun
     <Field data-invalid={errors.confirm ? true : undefined}>
       <FieldLabel htmlFor={fieldId("confirm")}>{copy.label}</FieldLabel>
       <Hint id={fieldId("confirm")}>Type <code className="wrap-anywhere text-foreground">{target.name}</code> to confirm.</Hint>
-      <Input {...bind("confirm")} className={`${control} font-mono user-invalid:border-destructive`} type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
+      <Input {...bind("confirm")} className="font-mono user-invalid:border-destructive" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
         value={values.confirm} onChange={(e) => { markEdited("confirm"); setValues({ confirm: e.target.value }); }} />
       <FieldProblem id={fieldId("confirm")} message={errors.confirm} />
     </Field>
     {problem && <ProblemAlert problem={problem} testId="delete-problem" />}
     <DialogFooter>
-      <Button type="button" variant="outline" className={rowControl} disabled={busy} onClick={onCancel} data-testid="cancel-delete">Cancel</Button>
-      <Button type="submit" variant="destructive" className={`${rowControl} aria-disabled:opacity-70`} disabled={busy} focusableWhenDisabled data-testid="confirm-delete">
+      <Button type="button" variant="outline" disabled={busy} onClick={onCancel} data-testid="cancel-delete">Keep it</Button>
+      <Button type="submit" variant="destructive" disabled={busy} focusableWhenDisabled data-testid="confirm-delete">
         <Trash2 aria-hidden="true" />{busy ? "Deleting…" : copy.action}
       </Button>
     </DialogFooter>
@@ -479,7 +449,7 @@ function OpenPhpMyAdmin({ accountId, hasDatabases, announcer }: { accountId: str
 
   return <div className="flex flex-col gap-2" data-testid="phpmyadmin">
     <div>
-      <Button type="button" variant="outline" className={`${control} px-4 aria-disabled:opacity-70`} disabled={busy || !hasDatabases} focusableWhenDisabled aria-describedby={hintId} onClick={() => void open()} data-testid="open-phpmyadmin">
+      <Button type="button" variant="outline" className="w-fit" disabled={busy || !hasDatabases} focusableWhenDisabled aria-describedby={hintId} onClick={() => void open()} data-testid="open-phpmyadmin">
         <ExternalLink className="rtl:-scale-x-100" aria-hidden="true" />{busy ? "Opening phpMyAdmin…" : "Open phpMyAdmin"}<span className="sr-only"> (opens in a new tab)</span>
       </Button>
     </div>
@@ -491,12 +461,12 @@ function OpenPhpMyAdmin({ accountId, hasDatabases, announcer }: { accountId: str
       Triggers, views and stored routines need this website's own database user: phpMyAdmin's sign-in cannot make them.
     </div>}
     {hasDatabases && <PanelTrustNote place="phpmyadmin" admin={!viewer.restricted} testId="phpmyadmin-trust" />}
-    {blocked && <Alert role={undefined} className="text-start" data-testid="phpmyadmin-blocked">
+    {blocked && <Alert variant="warning" role={undefined} data-testid="phpmyadmin-blocked">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>Your browser did not open a new tab.</AlertTitle>
       <AlertDescription className="flex flex-col gap-2 text-start text-foreground">
         <div>It may block new tabs from this page. This link signs in to phpMyAdmin once, within a minute.</div>
-        <a href={blocked.url} target="_blank" rel="noopener noreferrer" className={linkButton("default", "w-fit px-4")} onClick={() => setBlocked(undefined)} data-testid="phpmyadmin-link">
+        <a href={blocked.url} target="_blank" rel="noopener noreferrer" className={linkButton("default", "w-fit")} onClick={() => setBlocked(undefined)} data-testid="phpmyadmin-link">
           <ExternalLink className="rtl:-scale-x-100" aria-hidden="true" />Open phpMyAdmin<span className="sr-only"> (opens in a new tab)</span>
         </a>
       </AlertDescription>
@@ -509,18 +479,18 @@ function OpenPhpMyAdmin({ accountId, hasDatabases, announcer }: { accountId: str
 
 interface PageData { site: Website; list: DatabaseList }
 
-const connectionRow = "grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-sm";
+const connectionRow = "grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm";
 
 function DatabaseRow({ database, wordpress, onDelete }: { database: SiteDatabase; wordpress: boolean; onDelete: () => void }) {
   const users = database.users;
-  return <li className="flex flex-col gap-3 rounded-md border border-border p-3" data-testid="database-row" data-name={database.name}>
+  return <li className="flex flex-col gap-3 rounded-lg border border-border p-3" data-testid="database-row" data-name={database.name}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Database className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <code className="font-medium wrap-anywhere text-foreground">{database.name}</code>
         {wordpress && <Badge variant="secondary">Used by WordPress</Badge>}
       </div>
-      <Button variant="destructive" className={rowControl} onClick={onDelete} data-testid="delete-database">
+      <Button variant="destructive" size="sm" onClick={onDelete} data-testid="delete-database">
         <Trash2 aria-hidden="true" />Delete<span className="sr-only"> the database {database.name}</span>
       </Button>
     </div>
@@ -596,7 +566,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
   if (!data) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-databases">
     {problem
       ? <ProblemAlert problem={problem} onRetry={problem.status === 404 ? undefined : reload} testId="databases-problem" />
-      : loading && <div className={`${panel} flex flex-col gap-4 p-5`} aria-busy="true" data-testid="databases-loading"><span className="sr-only">Loading the databases</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-28 w-full" /><Skeleton className="h-28 w-full" /></div>}
+      : loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true" data-testid="databases-loading"><span className="sr-only">Loading the databases</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-28 w-full" /><Skeleton className="h-28 w-full" /></div>}
     <div aria-live="polite" className="sr-only">{spoken}</div>
   </div>;
 
@@ -617,19 +587,19 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
 
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-databases" data-account-id={site.account_id}>
     {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The lists below are from the last successful read.` }} onRetry={reload} testId="databases-problem" />}
-    <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`}>
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`}>
       <div className="flex flex-col gap-1">
         <h2 ref={headingRef} tabIndex={-1} className="wrap-anywhere outline-none" data-testid="databases-heading">Databases for {site.domain}</h2>
         <p className="text-sm">Each database belongs to this website. An app connects with the host, a database name, a user name and that user's password.</p>
       </div>
       <OpenPhpMyAdmin accountId={accountId} hasDatabases={list.databases.length > 0} announcer={announcer} />
-      {notice && <Alert role={undefined} className="text-start" data-testid="databases-notice">
-        <CircleCheck className="text-primary" aria-hidden="true" />
+      {notice && <Alert variant="success" role={undefined} data-testid="databases-notice">
+        <CircleCheck aria-hidden="true" />
         <AlertTitle>{notice}</AlertTitle>
       </Alert>}
     </section>
 
-    <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="databases-list-heading">
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="databases-list-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 id="databases-list-heading" ref={databasesHeading} tabIndex={-1} className="outline-none">Databases</h3>
         <span className="text-sm text-muted-foreground" data-testid="databases-count">{list.databases.length === 1 ? "1 database" : `${list.databases.length} databases`}</span>
@@ -652,7 +622,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
         onCreated={(name) => { setFormRound((current) => ({ ...current, database: current.database + 1 })); changed(`Created the database ${name}.`, "database"); }} />
     </section>
 
-    <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="users-list-heading">
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="users-list-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 id="users-list-heading" ref={usersHeading} tabIndex={-1} className="outline-none">Database users</h3>
         <span className="text-sm text-muted-foreground" data-testid="users-count">{list.users.length === 1 ? "1 user" : `${list.users.length} users`}</span>
@@ -672,7 +642,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
             const open = passwordFor === user.name;
             const formId = `password-form-${user.name}`;
             const toggleId = `password-toggle-${user.name}`;
-            return <li key={user.name} className="flex flex-col gap-3 rounded-md border border-border p-3" data-testid="user-row" data-name={user.name}>
+            return <li key={user.name} className="flex flex-col gap-3 rounded-lg border border-border p-3" data-testid="user-row" data-name={user.name}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -680,10 +650,10 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
                   {wordpress && <Badge variant="secondary">Used by WordPress</Badge>}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button id={toggleId} variant="outline" className={rowControl} aria-expanded={open} aria-controls={formId} onClick={() => setPasswordFor(open ? undefined : user.name)} data-testid="change-password">
+                  <Button id={toggleId} variant="outline" size="sm" aria-expanded={open} aria-controls={formId} onClick={() => setPasswordFor(open ? undefined : user.name)} data-testid="change-password">
                     <KeyRound aria-hidden="true" />Change password<span className="sr-only"> for {user.name}</span>
                   </Button>
-                  <Button variant="destructive" className={rowControl} onClick={() => openDelete({ kind: "user", name: user.name, wordpress })} data-testid="delete-user">
+                  <Button variant="destructive" size="sm" onClick={() => openDelete({ kind: "user", name: user.name, wordpress })} data-testid="delete-user">
                     <Trash2 aria-hidden="true" />Delete<span className="sr-only"> the database user {user.name}</span>
                   </Button>
                 </div>

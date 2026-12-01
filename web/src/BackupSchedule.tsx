@@ -46,7 +46,6 @@ export function siteProblem(message: string, what: string, failure?: unknown, ne
 }
 
 const panel = "rounded-lg border border-border bg-card";
-const rowControl = "h-9 pointer-coarse:h-11";
 
 export default function BackupSchedule({ site, session, active, fresh: siteFresh, busy: parentBusy, archives, onRefresh, onAction, onUnauthorized, onDirtyChange }: Props) {
   const [records, setRecords] = useState<BackupScheduleEnvelope>();
@@ -140,12 +139,12 @@ export default function BackupSchedule({ site, session, active, fresh: siteFresh
   const status = (text: string) => <div className="text-sm text-foreground" role="status">{text}</div>;
   return <section className={`${panel} flex min-w-0 flex-col gap-4 p-4`} aria-labelledby="backup-schedule-heading" data-testid="backup-schedule" data-fresh={fresh}>
     <div className="flex flex-wrap items-start gap-3">
-      <CalendarClock className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <div className="min-w-0 flex-1 basis-56"><h2 id="backup-schedule-heading" className="text-base! wrap-anywhere">Scheduled ZIP backups</h2><div className="mt-1 text-sm text-muted-foreground">Saved static website files only. Scheduling uses this server’s opt-in runner.</div></div>
-      <Button variant="ghost" size="sm" className="ms-auto pointer-coarse:h-11" disabled={parentBusy || saving || loading} onClick={onRefresh}><RefreshCw aria-hidden="true" />Refresh schedule<span className="sr-only"> and website records</span></Button>
+      <CalendarClock className="translate-y-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="min-w-0 flex-1 basis-56"><h2 id="backup-schedule-heading" className="text-base wrap-anywhere">Scheduled ZIP backups</h2><div className="mt-1 text-sm text-muted-foreground">Saved static website files only. Scheduling uses this server’s opt-in runner.</div></div>
+      <Button variant="ghost" size="sm" className="ms-auto" disabled={parentBusy || saving || loading} onClick={onRefresh}><RefreshCw aria-hidden="true" />Refresh schedule<span className="sr-only"> and website records</span></Button>
     </div>
     {error && <ProblemAlert problem={problems.current.get(error) ?? { what: "The backup schedule did not update.", why: error, next: "Use Refresh backup records and try again.", technical: "", status: 0 }} testId="backup-schedule-problem" />}
-    {notice && <Alert role="status" className="text-start"><CircleCheck className="text-primary" aria-hidden="true" /><AlertTitle className="text-sm! wrap-anywhere">{notice}</AlertTitle></Alert>}
+    {notice && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {loading && status("Reading the actual backup schedule…")}
     {records ? <>
       <dl className="grid gap-4 grid-cols-2 @3xl:grid-cols-4">
@@ -159,23 +158,24 @@ export default function BackupSchedule({ site, session, active, fresh: siteFresh
       {recovery ? status("The interrupted run is paused with recovery evidence retained. Refresh both records, then explicitly review a save or resume. The server must verify the exact previous outcome; if recovery is unresolved, it keeps the marker and rejects the save. This page does not automatically retry or delete evidence.") : schedule?.pending && status("A scheduled backup is running. Refresh records after it finishes before changing this schedule.")}
       {!fresh && !loading && status("Refresh website and schedule records before confirming a change. Your schedule draft is kept.")}
       <form className="flex flex-wrap items-end gap-x-4 gap-y-3" onSubmit={review} aria-labelledby="backup-schedule-heading">
-        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1.5"><label htmlFor="backup-schedule-interval" className="text-sm font-medium text-foreground">Interval</label><NativeSelect id="backup-schedule-interval" className="w-full" value={interval} disabled={parentBusy || saving || loading || !fresh} onChange={(event) => { edited.current = true; setInterval(event.target.value as BackupInterval); setConfirmation(undefined); setNotice(undefined); }}>
+        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-2"><label htmlFor="backup-schedule-interval" className="text-sm font-medium text-foreground">Interval</label><NativeSelect id="backup-schedule-interval" className="w-full" value={interval} disabled={parentBusy || saving || loading || !fresh} onChange={(event) => { edited.current = true; setInterval(event.target.value as BackupInterval); setConfirmation(undefined); setNotice(undefined); }}>
           {backupIntervals.map((value) => <NativeSelectOption key={value} value={value}>{intervalLabel[value]}</NativeSelectOption>)}
         </NativeSelect></div>
         <label className="flex min-h-9 items-center gap-2 text-sm text-foreground pointer-coarse:min-h-11"><input type="checkbox" className="size-4 accent-primary" checked={enabled} disabled={parentBusy || saving || loading || !fresh || (!enabled && !records.runner_enabled)} onChange={(event) => { edited.current = true; setEnabled(event.target.checked); setConfirmation(undefined); setNotice(undefined); }} />Enable scheduled backups</label>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="outline" className={rowControl} disabled={!canSave} data-testid="backup-schedule-review">{recovery ? "Review interrupted recovery" : !schedule ? "Review new schedule" : enabled ? "Review schedule change" : "Review schedule pause"}</Button>
-          <Button type="button" variant="ghost" className={rowControl} disabled={!draftDirty || parentBusy || saving || loading || !fresh} onClick={() => { edited.current = false; setInterval(schedule?.interval ?? "daily"); setEnabled(schedule?.enabled ?? false); setConfirmation(undefined); setError(undefined); setNotice(undefined); }}>Discard schedule draft</Button>
+          <Button type="submit" variant="outline" disabled={!canSave} data-testid="backup-schedule-review">{recovery ? "Review interrupted recovery" : !schedule ? "Review new schedule" : enabled ? "Review schedule change" : "Review schedule pause"}</Button>
+          <Button type="button" variant="ghost" disabled={!draftDirty || parentBusy || saving || loading || !fresh} onClick={() => { edited.current = false; setInterval(schedule?.interval ?? "daily"); setEnabled(schedule?.enabled ?? false); setConfirmation(undefined); setError(undefined); setNotice(undefined); }}>Discard schedule draft</Button>
         </div>
       </form>
+      {fresh && !loading && !changed && !draftDirty && <div className="text-xs text-muted-foreground">Nothing to review yet: change the interval or the Enable box first.</div>}
       <div className="text-xs text-muted-foreground">One schedule per website; up to 100 website schedules. Manual and scheduled snapshots share the 8-archive and 128 MiB storage limits. Existing archives are not automatically deleted. Scheduled backups do not include server, database, mail or cPanel backups.</div>
     </> : !loading && <div className="text-sm text-muted-foreground">{error ? "Schedule records are unavailable. Refresh to retry." : "Waiting for current website records."}</div>}
-    <dialog ref={dialog} className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-1.75rem))] overflow-auto overscroll-contain rounded-xl border border-border bg-card p-5 text-foreground shadow-xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[rgb(8_14_22/58%)]" data-testid="backup-schedule-confirm" aria-labelledby="backup-schedule-title" aria-describedby="backup-schedule-description" onCancel={(event) => { if (saving) event.preventDefault(); else setConfirmation(undefined); }}>{confirmation && <div className="flex flex-col gap-3">
-      <h1 id="backup-schedule-title" className="text-lg! tracking-tight!">{confirmation.enabled ? "Save and enable backup schedule?" : schedule ? "Pause backup schedule?" : "Save a paused backup schedule?"}</h1>
+    <dialog ref={dialog} className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-auto overscroll-contain rounded-lg border border-border bg-popover p-6 text-popover-foreground shadow-lg backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/30" data-testid="backup-schedule-confirm" aria-labelledby="backup-schedule-title" aria-describedby="backup-schedule-description" onCancel={(event) => { if (saving) event.preventDefault(); else setConfirmation(undefined); }}>{confirmation && <div className="flex flex-col gap-3">
+      <h2 id="backup-schedule-title">{confirmation.enabled ? "Save and enable backup schedule?" : schedule ? "Pause backup schedule?" : "Save a paused backup schedule?"}</h2>
       <div id="backup-schedule-description" className="text-sm text-foreground wrap-anywhere">{confirmation.enabled ? <>Save a <strong className="font-semibold">{confirmation.interval}</strong> schedule for <strong className="font-semibold">{site.name}</strong>. The opted-in server runner will create native ZIP snapshots of saved static files.</> : <>Save a paused <strong className="font-semibold">{confirmation.interval}</strong> schedule for <strong className="font-semibold">{site.name}</strong>. Existing snapshots and manual backups are kept.</>}</div>
       {recovery && <div className="text-sm text-muted-foreground">The server must verify the interrupted run’s exact outcome before accepting this save. Unresolved recovery keeps its evidence and returns no confirmed save; no archive is deleted by this action.</div>}
       <div className="text-sm text-muted-foreground">Website revision {confirmation.expected_revision} · {confirmation.expected_schedule_revision ? `schedule revision ${confirmation.expected_schedule_revision}` : "new schedule"}. The archive limit remains 8.</div>
-      <div className="mt-2 flex flex-wrap justify-end gap-2"><Button type="button" variant="ghost" className={rowControl} disabled={saving} onClick={() => setConfirmation(undefined)}>Cancel schedule change</Button><Button type="button" className={rowControl} disabled={!canSave} onClick={() => void confirmSave()} data-testid="backup-schedule-save">{saving && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}Confirm backup schedule</Button></div>
+      <div className="mt-2 flex flex-wrap justify-end gap-2"><Button type="button" variant="ghost" disabled={saving} onClick={() => setConfirmation(undefined)}>Cancel schedule change</Button><Button type="button" disabled={!canSave} onClick={() => void confirmSave()} data-testid="backup-schedule-save">{saving && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}Confirm backup schedule</Button></div>
     </div>}</dialog>
   </section>;
 }

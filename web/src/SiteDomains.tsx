@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ComponentProps, FocusEvent, FormEvent, ReactNode } from "react";
-import { ArrowRight, CircleAlert, CircleCheck, Globe, Info, Lock, LockOpen, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
+import type { ComponentProps, FocusEvent, FormEvent } from "react";
+import { ArrowRight, CircleCheck, Globe, Info, Lock, LockOpen, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { DnsHelp } from "@/components/dns-help";
+import { ProblemAlert } from "@/components/problem-alert";
+import type { Problem } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -24,42 +26,14 @@ import "./new-website.css";
 // One website's Domains page: the website's other domains (aliases, which
 // serve the same site) with what each one's HTTPS is, its "Always use HTTPS"
 // switch, and its redirects, with forms to add each and a remove for each.
-// The base styles colour <p> and <a> outside Tailwind's layers, so coloured
-// text uses div or span, as on the other Websites screens.
+// Errors use the shared ProblemAlert: what happened, why, the next step and
+// the request under Technical details.
 
 const panel = "rounded-lg border border-border bg-card";
-const control = "h-10 pointer-coarse:h-12";
-const rowControl = "h-9 pointer-coarse:h-11";
-
-interface Problem { what: string; why: string; next: string; technical: string; status: number }
 
 function problemFrom(error: unknown, what: string): Problem {
   if (error instanceof SiteDomainsApiError) return { what: error.message, why: error.why, next: error.next, technical: error.technical, status: error.status };
   return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
-}
-
-function TechnicalDetails({ children }: { children: ReactNode }) {
-  return <details className="text-sm">
-    <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Technical details</summary>
-    <div className="mt-2 rounded-md border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
-  </details>;
-}
-
-// What happened (the title), why, what to do next, and the request under
-// Technical details. role="alert": a failure is announced at once.
-function ProblemAlert({ problem, onRetry, testId }: { problem: Problem; onRetry?: () => void; testId: string }) {
-  return <Alert variant="destructive" className="text-start" data-testid={testId}>
-    <CircleAlert aria-hidden="true" />
-    <AlertTitle>{problem.what}</AlertTitle>
-    <AlertDescription className="flex flex-col gap-3 text-start text-foreground">
-      <div className="flex flex-col gap-1.5 text-sm">
-        <div className="text-foreground">{problem.why}</div>
-        <div className="text-muted-foreground"><span className="font-medium text-foreground">Next step:</span> {problem.next}</div>
-      </div>
-      <TechnicalDetails>{problem.technical}</TechnicalDetails>
-      {onRetry && <Button variant="outline" size="sm" className="w-fit" onClick={onRetry}><RefreshCw aria-hidden="true" />Try again</Button>}
-    </AlertDescription>
-  </Alert>;
 }
 
 // ---- One polite live region ---------------------------------------------------
@@ -156,18 +130,17 @@ function useField(id: string, label: string, check: Check, value: string, announ
   return { props, error, markEdited: () => { edited.current = true; } };
 }
 
+// The design system's field error. Not an alert: the page's live region
+// reads an error once, after the person has left the field.
 function FieldProblem({ id, message }: { id: string; message: string }) {
   if (!message) return null;
-  return <div id={`${id}-error`} className="flex items-start gap-1.5 text-sm text-destructive" data-testid={`${id}-error`}>
-    <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-    <span><span className="sr-only">Error: </span>{message}</span>
-  </div>;
+  return <FieldError role={undefined} id={`${id}-error`} data-testid={`${id}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
 }
 
 // A button that says it is working and cannot be pressed twice. It stays
 // focusable while busy, so focus is not lost.
 function BusyButton({ busy, busyLabel, children, className = "", ...props }: ComponentProps<typeof Button> & { busy: boolean; busyLabel: string }) {
-  return <Button {...props} className={`aria-disabled:opacity-70 ${className}`} disabled={busy || props.disabled} focusableWhenDisabled={busy}>
+  return <Button {...props} className={className} disabled={busy || props.disabled} focusableWhenDisabled={busy}>
     {busy && <progress className="wizard-spinner" aria-hidden="true" />}
     {busy ? busyLabel : children}
   </Button>;
@@ -176,11 +149,11 @@ function BusyButton({ busy, busyLabel, children, className = "", ...props }: Com
 // ---- What each domain's HTTPS is --------------------------------------------------
 
 function HttpsBadge({ https, testId }: { https: AliasHttps | "main-on" | "main-off"; testId: string }) {
-  if (https === "main-on") return <Badge variant="secondary" data-testid={testId} data-https="on"><Lock className="text-primary" aria-hidden="true" />https</Badge>;
-  if (https === "main-off") return <Badge variant="outline" data-testid={testId} data-https="off"><LockOpen aria-hidden="true" />http</Badge>;
+  if (https === "main-on") return <Badge variant="success" data-testid={testId} data-https="on"><Lock data-icon="inline-start" aria-hidden="true" />https</Badge>;
+  if (https === "main-off") return <Badge variant="outline" data-testid={testId} data-https="off"><LockOpen data-icon="inline-start" aria-hidden="true" />http</Badge>;
   const said = aliasHttps(https);
-  return <Badge variant={said.tone === "on" ? "secondary" : "outline"} data-testid={testId} data-https={https}>
-    {said.tone === "on" ? <Lock className="text-primary" aria-hidden="true" /> : <LockOpen aria-hidden="true" />}{said.label}
+  return <Badge variant={said.tone === "on" ? "success" : "outline"} data-testid={testId} data-https={https}>
+    {said.tone === "on" ? <Lock data-icon="inline-start" aria-hidden="true" /> : <LockOpen data-icon="inline-start" aria-hidden="true" />}{said.label}
   </Badge>;
 }
 
@@ -196,18 +169,18 @@ function AddDomainForm({ site, busy, announcer, onSubmit }: { site: Domains; bus
   };
   return <form method="post" onSubmit={submit} aria-labelledby="add-domain-heading" data-testid="add-domain-form">
     <FieldGroup className="gap-4">
-      <h4 id="add-domain-heading" className="m-0 text-sm font-medium text-foreground">Add a domain</h4>
+      <h4 id="add-domain-heading" className="text-sm font-semibold text-foreground">Add a domain</h4>
       <Field data-invalid={field.error ? true : undefined}>
         <FieldLabel htmlFor="add-domain-name">Domain</FieldLabel>
         <FieldDescription id="add-domain-name-hint" className="text-start">
           Another domain for this website, such as {exampleOtherDomain(site.domain)} or a domain you also registered. It shows the same site. Point its DNS at this server too.
         </FieldDescription>
-        <Input {...field.props} name="domain" className={`${control} user-invalid:border-destructive`} type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253} required
+        <Input {...field.props} name="domain" className="user-invalid:border-destructive" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253} required
           value={domain} onChange={(event) => { field.markEdited(); setDomain(event.target.value); }} data-testid="add-domain-input" />
         <FieldProblem id="add-domain-name" message={field.error} />
       </Field>
       <div>
-        <BusyButton type="submit" className={`${control} px-4`} busy={busy} busyLabel="Adding…" data-testid="add-domain">
+        <BusyButton type="submit" busy={busy} busyLabel="Adding…" data-testid="add-domain">
           <Plus aria-hidden="true" />Add domain
         </BusyButton>
       </div>
@@ -229,13 +202,13 @@ function AddRedirectForm({ site, busy, announcer, onSubmit }: { site: Domains; b
   };
   return <form method="post" onSubmit={submit} aria-labelledby="add-redirect-heading" data-testid="add-redirect-form">
     <FieldGroup className="gap-4">
-      <h4 id="add-redirect-heading" className="m-0 text-sm font-medium text-foreground">Add a redirect</h4>
+      <h4 id="add-redirect-heading" className="text-sm font-semibold text-foreground">Add a redirect</h4>
       <Field data-invalid={fromField.error ? true : undefined}>
         <FieldLabel htmlFor="add-redirect-from">Redirect from</FieldLabel>
         <FieldDescription id="add-redirect-from-hint" className="text-start">
           A path on this website, such as /old-page, or one of its domains to send the whole domain, such as {exampleOtherDomain(site.domain)}. Up to {maxPathLength} characters for a path.
         </FieldDescription>
-        <Input {...fromField.props} name="from" className={`${control} font-mono user-invalid:border-destructive`} type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253} required
+        <Input {...fromField.props} name="from" className="font-mono user-invalid:border-destructive" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253} required
           value={from} onChange={(event) => { fromField.markEdited(); setFrom(event.target.value); }} data-testid="add-redirect-from" />
         <FieldProblem id="add-redirect-from" message={fromField.error} />
       </Field>
@@ -246,31 +219,30 @@ function AddRedirectForm({ site, busy, announcer, onSubmit }: { site: Domains; b
             ? "The address of the other domain, such as https://" + site.domain + ". Each visitor's path and query are kept."
             : `A full address that starts with http:// or https://, such as https://${site.domain}/new-page. Up to ${maxTargetLength} characters.`}
         </FieldDescription>
-        <Input {...toField.props} name="to" className={`${control} font-mono user-invalid:border-destructive`} type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={maxTargetLength} required
+        <Input {...toField.props} name="to" className="font-mono user-invalid:border-destructive" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={maxTargetLength} required
           value={to} onChange={(event) => { toField.markEdited(); setTo(event.target.value); }} data-testid="add-redirect-to" />
         <FieldProblem id="add-redirect-to" message={toField.error} />
       </Field>
-      <FieldSet className="gap-2">
+      <FieldSet>
         <FieldLegend variant="label">Kind of redirect</FieldLegend>
-        <RadioGroup name="status" value={status} onValueChange={(value) => setStatus(value === "302" ? "302" : "301")} className="gap-2" data-testid="add-redirect-status">
-          <div className="flex items-start gap-2">
-            <RadioGroupItem value="301" id="add-redirect-301" className="mt-0.5" aria-describedby="add-redirect-301-hint" />
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor="add-redirect-301">Moved for good (301)</Label>
-              <span id="add-redirect-301-hint" className="text-sm text-muted-foreground">Browsers and search engines remember the new address.</span>
-            </div>
+        {/* Each radio sits on its label's line; the hint is indented under the label. */}
+        <RadioGroup name="status" value={status} onValueChange={(value) => setStatus(value === "302" ? "302" : "301")} data-testid="add-redirect-status">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="add-redirect-301" className="font-normal">
+              <RadioGroupItem value="301" id="add-redirect-301" aria-describedby="add-redirect-301-hint" />Moved for good (301)
+            </Label>
+            <span id="add-redirect-301-hint" className="ps-6 text-sm text-muted-foreground">Browsers and search engines remember the new address.</span>
           </div>
-          <div className="flex items-start gap-2">
-            <RadioGroupItem value="302" id="add-redirect-302" className="mt-0.5" aria-describedby="add-redirect-302-hint" />
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor="add-redirect-302">Moved for now (302)</Label>
-              <span id="add-redirect-302-hint" className="text-sm text-muted-foreground">Use it while you try something; nothing remembers it.</span>
-            </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="add-redirect-302" className="font-normal">
+              <RadioGroupItem value="302" id="add-redirect-302" aria-describedby="add-redirect-302-hint" />Moved for now (302)
+            </Label>
+            <span id="add-redirect-302-hint" className="ps-6 text-sm text-muted-foreground">Use it while you try something; nothing remembers it.</span>
           </div>
         </RadioGroup>
       </FieldSet>
       <div>
-        <BusyButton type="submit" className={`${control} px-4`} busy={busy} busyLabel="Adding…" data-testid="add-redirect">
+        <BusyButton type="submit" variant="secondary" busy={busy} busyLabel="Adding…" data-testid="add-redirect">
           <Plus aria-hidden="true" />Add redirect
         </BusyButton>
       </div>
@@ -289,12 +261,12 @@ function AddRedirectForm({ site, busy, announcer, onSubmit }: { site: Domains; b
 function CertificateLine({ site }: { site: Domains }) {
   const https = httpsState(site.https);
   const [Icon, tone, text] = https.kind === "on"
-    ? [Lock, "text-primary", https.until ? `Valid until ${dayLabel(https.until)}. The panel renews it by itself.` : "In place."]
+    ? [Lock, "text-success", https.until ? `Valid until ${dayLabel(https.until)}. The panel renews it by itself.` : "In place."]
     : https.kind === "expired"
       ? [TriangleAlert, "text-destructive", `Expired on ${dayLabel(https.since)}. Visitors get a security warning on https://.`]
       : [LockOpen, "text-muted-foreground", "None yet. Visitors reach the site over http://."];
   return <div className="flex items-start gap-2 text-sm" data-testid="certificate-line" data-state={https.kind}>
-    <Icon className={`mt-0.5 size-4 shrink-0 ${tone}`} aria-hidden="true" />
+    <Icon className={`size-4 shrink-0 translate-y-0.5 ${tone}`} aria-hidden="true" />
     <span><span className="font-medium text-foreground">Certificate:</span> <span className="text-foreground">{text}</span></span>
   </div>;
 }
@@ -305,7 +277,7 @@ function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onCh
   const blocked = state.kind !== "ready";
   const checked = saving ?? site.always_https;
   const describedBy = ["always-https-hint", blocked ? "always-https-blocked" : "", status && saving === undefined ? "always-https-status" : ""].filter(Boolean).join(" ");
-  return <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="always-https-heading" data-testid="always-https-section" data-state={state.kind} data-on={String(site.always_https)}>
+  return <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="always-https-heading" data-testid="always-https-section" data-state={state.kind} data-on={String(site.always_https)}>
     <h3 id="always-https-heading">HTTPS</h3>
     <CertificateLine site={site} />
     <Field orientation="horizontal" data-disabled={blocked ? true : undefined} className="gap-4">
@@ -321,8 +293,8 @@ function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onCh
     {saving !== undefined && <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="always-https-saving">
       <progress className="wizard-spinner" aria-hidden="true" />{saving ? "Turning Always use HTTPS on…" : "Turning Always use HTTPS off…"}
     </div>}
-    {status && saving === undefined && <div id="always-https-status" className="flex items-start gap-1.5 text-sm text-foreground" data-testid="always-https-status">
-      <CircleCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" /><span>{status}</span>
+    {status && saving === undefined && <div id="always-https-status" className="flex items-start gap-2 text-sm text-foreground" data-testid="always-https-status">
+      <CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" /><span>{status}</span>
     </div>}
     {blocked && <div id="always-https-blocked" className="flex flex-col gap-2 text-sm" data-testid="always-https-blocked">
       <span className="text-foreground">{state.why}</span>
@@ -341,9 +313,9 @@ function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onCh
 // ---- The page -----------------------------------------------------------------
 
 type Busy = "add-domain" | "add-redirect" | `remove-domain:${string}` | `remove-redirect:${string}` | "always-https";
-// Where a failed change is told: by its list, its switch, or in the remove
+// Where a failed change is told: by its list, its switch, or in its remove
 // dialog.
-type Where = "domains" | "redirects" | "remove-domain" | "always-https";
+type Where = "domains" | "redirects" | "remove-domain" | "remove-redirect" | "always-https";
 
 export function SiteDomains({ accountId }: { accountId: string }) {
   const { revision, setPageResource, viewer } = useShell();
@@ -363,12 +335,16 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   const [httpsStatus, setHttpsStatus] = useState("");
   const [dnsFor, setDnsFor] = useState<string>();
   const [removing, setRemoving] = useState<string>();
+  const [removingRoute, setRemovingRoute] = useState<WebsiteRedirect>();
   // Bumped after an add, so its form starts again untouched.
   const [round, setRound] = useState(0);
   const { text: spoken, announcer } = useAnnouncer();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const domainsHeading = useRef<HTMLHeadingElement>(null);
   const redirectsHeading = useRef<HTMLHeadingElement>(null);
+  // Set once a remove worked: its row is gone, so the closing dialog gives
+  // focus to the list's heading instead of the button that opened it.
+  const afterRemove = useRef<HTMLElement | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -399,27 +375,31 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   if (!site) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-domains">
     {problem
       ? <ProblemAlert problem={problem} onRetry={problem.status === 404 ? undefined : reload} testId="domains-problem" />
-      : loading && <div className={`${panel} flex flex-col gap-4 p-5`} aria-busy="true"><span className="sr-only">Loading the domains</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-28 w-full" /><Skeleton className="h-28 w-full" /></div>}
+      : loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the domains</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-28 w-full" /><Skeleton className="h-28 w-full" /></div>}
     {region}
   </div>;
 
   const live = site.state === "active";
   // One change at a time: the server's answer becomes the page's read, the
-  // outcome is said, and focus goes to the list the change was in. The
-  // switch keeps focus, and its outcome is shown beside it.
+  // outcome is said, and focus goes to the list the change was in (after a
+  // remove, once its dialog has closed). The switch keeps focus, and its
+  // outcome is shown beside it.
   async function run(what: Busy, where: Where, failed: string, work: () => Promise<Domains>, done: (next: Domains) => string) {
     if (busy) return;
     setBusy(what); setFailure(undefined); setNotice(""); setHttpsStatus("");
+    afterRemove.current = null;
     try {
       const next = await work();
       if (!mounted.current) return;
       const message = done(next);
-      setSite(next); setLoadedAt(new Date()); setRemoving(undefined);
+      const list = (where === "redirects" || where === "remove-redirect" ? redirectsHeading : domainsHeading).current;
+      if (where === "remove-domain" || where === "remove-redirect") afterRemove.current = list;
+      setSite(next); setLoadedAt(new Date()); setRemoving(undefined); setRemovingRoute(undefined);
       if (where === "always-https") setHttpsStatus(message);
       else setNotice(message);
       if (what.startsWith("add")) setRound((value) => value + 1);
       announcer.say("status", message, 500);
-      if (where !== "always-https") (where === "redirects" ? redirectsHeading : domainsHeading).current?.focus();
+      if (where === "domains" || where === "redirects") list?.focus();
     } catch (error) {
       if (!mounted.current) return;
       setFailure({ where, problem: problemFrom(error, failed) });
@@ -440,7 +420,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
     () => `Removed ${d}. It no longer shows this website.`);
   const addRoute = (from: string, to: string, status: 301 | 302) => void run("add-redirect", "redirects", "The redirect was not added.", () => addRedirect(site, from, to, status),
     () => `Added the redirect from ${from.trim()}.`);
-  const removeRoute = (r: WebsiteRedirect) => void run(`remove-redirect:${r.from}`, "redirects", "The redirect was not removed.", () => removeRedirect(site, r.from),
+  const removeRoute = (r: WebsiteRedirect) => void run(`remove-redirect:${r.from}`, "remove-redirect", "The redirect was not removed.", () => removeRedirect(site, r.from),
     () => `Removed the redirect from ${r.from}.`);
   const switchHttps = (on: boolean) => {
     if (busy) return;
@@ -452,19 +432,20 @@ export function SiteDomains({ accountId }: { accountId: string }) {
 
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="site-domains" data-account-id={site.account_id}>
     {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The lists below are from the last successful read.` }} onRetry={reload} testId="domains-problem" />}
-    <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`}>
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`}>
       <div className="flex flex-col gap-1">
-        <h2 ref={headingRef} tabIndex={-1} className="wrap-anywhere outline-none" data-testid="domains-heading">Domains and redirects for {site.domain}</h2>
+        <h2 ref={headingRef} tabIndex={-1} className="wrap-anywhere outline-none" data-testid="domains-heading">Domains and redirects for <bdi>{site.domain}</bdi></h2>
         <div className="text-sm text-muted-foreground">Other domains show the same website. A redirect sends visitors from a path or a whole domain to another address.</div>
       </div>
-      {notice && <Alert className="text-start" data-testid="domains-notice">
-        <CircleCheck className="text-primary" aria-hidden="true" />
+      {/* The page's live region says it; the alert is what stays on screen. */}
+      {notice && <Alert variant="success" role={undefined} data-testid="domains-notice">
+        <CircleCheck aria-hidden="true" />
         <AlertTitle className="wrap-anywhere">{notice}</AlertTitle>
       </Alert>}
-      {!live && <Alert className="text-start" data-testid="domains-not-live">
+      {!live && <Alert variant="info" role={undefined} data-testid="domains-not-live">
         <Info aria-hidden="true" />
         <AlertTitle>{site.state === "suspended" ? "This website is suspended." : "This website cannot change now."}</AlertTitle>
-        <AlertDescription className="text-start text-sm">
+        <AlertDescription>
           {site.state === "suspended"
             ? "Its domains answer every visitor with an error page and its redirects are off. Resume the website in its Settings tab to change them."
             : "The hosting account needs a check by whoever runs this server before its domains or redirects can change."}
@@ -472,14 +453,14 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       </Alert>}
     </section>
 
-    <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="domains-list-heading" data-testid="domains-section">
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="domains-list-heading" data-testid="domains-section">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 id="domains-list-heading" ref={domainsHeading} tabIndex={-1} className="outline-none">Domains</h3>
         <span className="text-sm text-muted-foreground" data-testid="domains-count">{site.aliases.length + 1} of {maxAliases + 1}</span>
       </div>
-      <ul role="list" className="flex flex-col divide-y divide-border rounded-md border border-border" data-testid="domains-list">
-        <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5" data-testid="domain-row" data-domain={site.domain}>
-          <span className="min-w-0 flex-1 font-medium wrap-anywhere text-foreground">{site.domain}</span>
+      <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="domains-list">
+        <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2" data-testid="domain-row" data-domain={site.domain}>
+          <bdi className="min-w-0 flex-1 font-medium wrap-anywhere text-foreground">{site.domain}</bdi>
           <Badge variant="outline">Main domain</Badge>
           <HttpsBadge https={site.https.on ? "main-on" : "main-off"} testId="domain-https" />
           {certificateOrigin(site) && <span className="basis-full text-sm text-muted-foreground" data-testid="domain-certificate-origin">{certificateOrigin(site)}</span>}
@@ -487,12 +468,12 @@ export function SiteDomains({ accountId }: { accountId: string }) {
         {site.aliases.map((alias) => {
           const said = aliasHttps(alias.https);
           const dnsId = `dns-${alias.name.replace(/[^a-z0-9-]/g, "-")}`;
-          return <li key={alias.name} className="flex flex-col gap-2 px-3 py-2.5" data-testid="domain-row" data-domain={alias.name} data-https={alias.https}>
+          return <li key={alias.name} className="flex flex-col gap-2 px-3 py-2" data-testid="domain-row" data-domain={alias.name} data-https={alias.https}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <span className="min-w-0 flex-1 wrap-anywhere text-foreground">{alias.name}</span>
+              <bdi className="min-w-0 flex-1 wrap-anywhere text-foreground">{alias.name}</bdi>
               <HttpsBadge https={alias.https} testId="domain-https" />
-              {live && <Button type="button" variant="ghost" className={`${rowControl} px-2`} disabled={Boolean(busy)} onClick={() => { setFailure(undefined); setRemoving(alias.name); }} data-testid="remove-domain">
-                <Trash2 aria-hidden="true" />Remove<span className="sr-only"> {alias.name}</span>
+              {live && <Button type="button" variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => { setFailure(undefined); setRemoving(alias.name); }} data-testid="remove-domain">
+                <Trash2 data-icon="inline-start" aria-hidden="true" />Remove<span className="sr-only"> {alias.name}</span>
               </Button>}
             </div>
             {alias.https !== "on" && <div className="flex flex-col gap-2 text-sm text-muted-foreground" data-testid="domain-https-note">
@@ -507,7 +488,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           </li>;
         })}
       </ul>
-      {site.aliases.length === 0 && <div className="text-sm text-muted-foreground" data-testid="domains-none">This website has no other domains yet.</div>}
+      {site.aliases.length === 0 && <div className="text-sm text-muted-foreground" data-testid="domains-none">This website has no other domains yet.{live ? " Add one below to show the same site at it." : ""}</div>}
       {failure?.where === "domains" && <ProblemAlert problem={failure.problem} testId="domains-change-problem" />}
       {live && <>
         <Separator />
@@ -518,26 +499,26 @@ export function SiteDomains({ accountId }: { accountId: string }) {
     {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} locked={Boolean(busy)} saving={busy === "always-https" ? httpsTarget : undefined} status={httpsStatus}
       failure={failure?.where === "always-https" ? failure.problem : undefined} onChange={switchHttps} />}
 
-    <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="redirects-list-heading" data-testid="redirects-section">
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="redirects-list-heading" data-testid="redirects-section">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 id="redirects-list-heading" ref={redirectsHeading} tabIndex={-1} className="outline-none">Redirects</h3>
         <span className="text-sm text-muted-foreground" data-testid="redirects-count">{site.redirect_count} of {maxRedirects}</span>
       </div>
-      {unread > 0 && <Alert className="text-start" data-testid="redirects-unread">
+      {unread > 0 && <Alert variant="warning" role={undefined} data-testid="redirects-unread">
         <TriangleAlert aria-hidden="true" />
         <AlertTitle>{unread === 1 ? "1 redirect could not be read." : `${unread} redirects could not be read.`}</AlertTitle>
-        <AlertDescription className="text-start text-sm">The account service did not answer for them, so they are not listed. They still work. Reload the page to read them again.</AlertDescription>
+        <AlertDescription>The account service did not answer for them, so they are not listed. They still work. Reload the page to read them again.</AlertDescription>
       </Alert>}
       {site.redirect_count === 0
-        ? <Empty className="border border-dashed border-border py-8" data-testid="redirects-empty">
+        ? <Empty className="border border-border py-8" data-testid="redirects-empty">
           <EmptyHeader>
             <EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia>
             <EmptyTitle>No redirects yet</EmptyTitle>
             <EmptyDescription>Send an old page to its new address, or a whole domain, such as {exampleOtherDomain(site.domain)}, to another.</EmptyDescription>
           </EmptyHeader>
         </Empty>
-        : site.redirects.length > 0 && <ul role="list" className="flex flex-col divide-y divide-border rounded-md border border-border" data-testid="redirects-list">
-          {site.redirects.map((r) => <li key={r.from} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5" data-testid="redirect-row" data-from={r.from}>
+        : site.redirects.length > 0 && <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="redirects-list">
+          {site.redirects.map((r) => <li key={r.from} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2" data-testid="redirect-row" data-from={r.from}>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-sm text-foreground">
                 <span className="wrap-anywhere">{r.from}</span>
@@ -546,9 +527,9 @@ export function SiteDomains({ accountId }: { accountId: string }) {
               </div>
               <span className="text-xs text-muted-foreground">{redirectKind(r.from) === "domain" ? "Whole domain, path kept" : "One path"} · {statusLabel(r.status)}</span>
             </div>
-            {live && <BusyButton type="button" variant="ghost" className={`${rowControl} px-2`} busy={busy === `remove-redirect:${r.from}`} busyLabel="Removing…" disabled={Boolean(busy)} onClick={() => removeRoute(r)} data-testid="remove-redirect">
-              <Trash2 aria-hidden="true" />Remove<span className="sr-only"> the redirect from {r.from}</span>
-            </BusyButton>}
+            {live && <Button type="button" variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => { setFailure(undefined); setRemovingRoute(r); }} data-testid="remove-redirect">
+              <Trash2 data-icon="inline-start" aria-hidden="true" />Remove<span className="sr-only"> the redirect from {r.from}</span>
+            </Button>}
           </li>)}
         </ul>}
       {failure?.where === "redirects" && <ProblemAlert problem={failure.problem} testId="redirects-change-problem" />}
@@ -558,19 +539,35 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       </>}
     </section>
 
+    {/* The safe action comes first, so it has focus when a dialog opens. */}
     <Dialog open={removing !== undefined} onOpenChange={(open) => { if (!open && !busy) setRemoving(undefined); }}>
-      <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="remove-domain-dialog">
+      <DialogContent className="sm:max-w-md" showCloseButton={false} finalFocus={() => afterRemove.current ?? true} data-testid="remove-domain-dialog">
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere leading-snug">Remove {removing}?</DialogTitle>
-          <DialogDescription className="text-start">
-            {removing} will no longer show this website. Its files stay as they are, and you can add the domain again.
-            {site.redirects.some((r) => r.from === removing) && <> Its redirect, to {removingRedirects[0]?.to}, is removed with it.</>}
+          <DialogTitle className="wrap-anywhere leading-snug">Remove <bdi>{removing}</bdi>?</DialogTitle>
+          <DialogDescription>
+            <bdi>{removing}</bdi> will no longer show this website. Its files stay as they are, and you can add the domain again.
+            {site.redirects.some((r) => r.from === removing) && <> Its redirect, to <bdi>{removingRedirects[0]?.to}</bdi>, is removed with it.</>}
           </DialogDescription>
         </DialogHeader>
         {failure?.where === "remove-domain" && <ProblemAlert problem={failure.problem} testId="remove-domain-problem" />}
         <DialogFooter>
-          <DialogClose render={<Button type="button" variant="outline" className={control} />} disabled={Boolean(busy)} data-testid="cancel-remove-domain">Cancel</DialogClose>
-          <BusyButton type="button" variant="destructive" className={control} busy={busy === `remove-domain:${removing}`} busyLabel="Removing…" onClick={() => { if (removing) removeAlias(removing); }} data-testid="confirm-remove-domain">Remove domain</BusyButton>
+          <DialogClose render={<Button type="button" variant="outline" />} disabled={Boolean(busy)} data-testid="cancel-remove-domain">Keep the domain</DialogClose>
+          <BusyButton type="button" variant="destructive" busy={busy === `remove-domain:${removing}`} busyLabel="Removing…" onClick={() => { if (removing) removeAlias(removing); }} data-testid="confirm-remove-domain">Remove domain</BusyButton>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <Dialog open={removingRoute !== undefined} onOpenChange={(open) => { if (!open && !busy) setRemovingRoute(undefined); }}>
+      <DialogContent className="sm:max-w-md" showCloseButton={false} finalFocus={() => afterRemove.current ?? true} data-testid="remove-redirect-dialog">
+        <DialogHeader>
+          <DialogTitle className="wrap-anywhere leading-snug">Remove the redirect from <bdi>{removingRoute?.from}</bdi>?</DialogTitle>
+          <DialogDescription>
+            Visitors to <bdi>{removingRoute?.from}</bdi> are no longer sent to <bdi>{removingRoute?.to}</bdi>. You can add the redirect again.
+          </DialogDescription>
+        </DialogHeader>
+        {failure?.where === "remove-redirect" && <ProblemAlert problem={failure.problem} testId="redirects-change-problem" />}
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />} disabled={Boolean(busy)} data-testid="cancel-remove-redirect">Keep the redirect</DialogClose>
+          <BusyButton type="button" variant="destructive" busy={busy === `remove-redirect:${removingRoute?.from}`} busyLabel="Removing…" onClick={() => { if (removingRoute) removeRoute(removingRoute); }} data-testid="confirm-remove-redirect">Remove redirect</BusyButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

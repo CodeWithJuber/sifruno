@@ -1,0 +1,107 @@
+UI foundation proof, 2026-12-01
+==============================
+
+What ran: the panel UI built from this branch, served by the Vite dev server
+on this runner at 127.0.0.1:5199, with /api proxied to a closed port, so
+every API call fails (HTTP 502) and nothing outside the browser was reached.
+A throwaway components sheet (not committed) rendered every primitive in
+web/src/components/ui and the four shared components; the panel's own Home
+page was opened too. Chrome 158 (agent-browser) took the screenshots.
+
+Screenshots in this folder
+--------------------------
+components-1440-light.png  components-1440-dark.png   every component, full page
+components-390-light.png   components-390-dark.png
+components-390-rtl.png                                 the same, right to left
+dialog-1440-light.png      dialog-1440-dark.png        a modal dialog open, focus on "Keep it"
+dialog-390-light.png       dialog-390-dark.png
+panel-home-1440-light.png                              the panel shell and Home, API unreachable
+
+Design gate before (branch base b02996d)
+----------------------------------------
+$ forge uicheck design web/src/*.tsx web/src/shell/*.tsx --theme web/src/index.css
+  ✓ spacing-scale: 94% of 16 spacing value(s) on the 2px base (ε 0.5px)
+  ✗ radius-levels: 6 distinct radius level(s) (max 3)
+    fix: collapse [4, 5, 6, 8, 10, 9999] to ≤3 deliberate levels
+  ✗ shadow-levels: 4 distinct shadow level(s) (max 3)
+  ✓ palette-size: 4 distinct color(s) (max 8)
+  ✗ FAIL
+
+$ forge uicheck design web/src/components/ui/*.tsx web/src/components/*.tsx --theme web/src/index.css
+  ✗ spacing-scale: 86% of 14 spacing value(s) on the 2px base (ε 0.5px)
+    fix: move 1, 3px onto the 2px scale
+  ✗ radius-levels: 7 distinct radius level(s) (max 3)
+    fix: collapse [2, 4, 6, 8, 10, 32, 9999] to ≤3 deliberate levels
+  ✗ shadow-levels: 4 distinct shadow level(s) (max 3)
+  ✓ palette-size: 3 distinct color(s) (max 8)
+  ✗ FAIL
+
+Reference look minted
+---------------------
+$ forge uicheck fingerprint web/src/components/ui/*.tsx web/src/index.css --mint
+  spacing:  4, 8, 12, 16, 24, 32, 64 px — base 4, 100% on-scale
+  type:     inter, monospace
+  shape:    radii 8, 9999 (2 level(s)) · 2 shadow level(s)
+  theme:    web/src/index.css (2 color · 4 radius · 2 shadow token(s))
+  minted fingerprint claim 64fea4d4af4b — the gate's "home"
+
+Design gate after
+-----------------
+$ forge uicheck design web/src/components/ui/*.tsx web/src/components/*.tsx --theme web/src/index.css
+  slop distance: 0.354  (need ≥ 0.25 — farther from generic is better)
+  conformance:   0.117  (need ≤ 0.5 — closer to the project system is better)
+  ✓ spacing-scale: 100% of 7 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 2 distinct shadow level(s) (max 3)
+  ✓ palette-size: 4 distinct color(s) (max 8)
+  ✓ PASS
+
+$ forge uicheck design web/src/*.tsx web/src/shell/*.tsx --theme web/src/index.css
+  conformance:   0.522  (need ≤ 0.5 — closer to the project system is better)
+  ✗ type is Δ0.667 from the project fingerprint (need ≤ 0.5 overall)
+    fix: output fonts [monospace, system-ui] don't match the project's [inter, monospace]
+  ✗ shape is Δ0.833 from the project fingerprint (need ≤ 0.5 overall)
+    fix: project radii are [8, 9999] — use those levels, not [4, 5, 6, 8, 10, 9999]
+  ✗ elevation is Δ0.667 from the project fingerprint (need ≤ 0.5 overall)
+  ✓ spacing-scale: 94% of 16 spacing value(s) on the 2px base (ε 0.5px)
+  ✗ radius-levels: 6 distinct radius level(s) (max 3)
+  ✗ shadow-levels: 4 distinct shadow level(s) (max 3)
+  ✓ palette-size: 4 distinct color(s) (max 8)
+  ✗ FAIL
+Expected: the screens still use the legacy rounded-sm/md/xl and shadow-xl
+classes; moving them is the screen workers' slice. "system-ui" comes from a
+sample file's text in PanelPreview.tsx, not from a style.
+
+Sideways scroll and reduced motion
+----------------------------------
+$ forge uicheck scroll http://127.0.0.1:5199/<sheet> --widths 1440,390
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+$ forge uicheck scroll http://127.0.0.1:5199/<sheet>?theme=dark&dir=rtl --widths 390
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+
+Contrast
+--------
+76 pairs, light and dark, each through forge uicheck contrast (text at AA
+4.5:1, focus rings and control boundaries at 3:1 with --large): 76 pass.
+The table is in docs/design-system.md. Four rendered pixels matched the
+computed colour mixes exactly: warning surface #FCF2DF, success #EAF7F2,
+danger #F9EFEF, muted #EBF0EF.
+
+Independent review (forgekit frontend-verifier, its own browser session)
+------------------------------------------------------------------------
+No blockers. Measured: no sideways scroll in 12 width/theme/state
+combinations; only 12/14/16/18/24px type; only 8px, full and 50% radii;
+every padding a multiple of 4px; no text under 4.6:1; every Tab stop shows
+a 2px outline 2px away in teal or mint; the invalid field has aria-invalid
+and aria-describedby pointing at its error; right to left mirrors.
+Fixed after the review: icon-only outline buttons had a 1.37:1 border
+(now the input tone, 3.9:1); "Ctrl K" read "K Ctrl" right to left
+(KbdGroup is now left to right).
+
+Not run here
+------------
+- The AlmaLinux 9 dev VM and a real server: this slice changes styles only;
+  every screen shown ran against an unreachable API.
+- Windows high contrast (forced colours) in a real browser; the components
+  use outlines, borders and system colours for it, but it was not viewed.
+- Screen readers.

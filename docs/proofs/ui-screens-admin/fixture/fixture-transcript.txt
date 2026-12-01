@@ -1,0 +1,10 @@
+sign-in over HTTPS as the test admin: HTTP 200
+fixture: POST /api/v1/websites/migrations/archive answered with the fixture (201), after the capture of the upload
+  saved fixture-backup-uploading-1440-light.png and fixture-backup-uploading-390-light.png
+focus after the upload: Check what the backup file holds
+  saved fixture-backup-check-1440-light.png and fixture-backup-check-390-light.png
+  saved fixture-backup-php-nearest-1440-light.png and fixture-backup-php-nearest-390-light.png
+focus in the stop dialog: Keep going
+  saved fixture-backup-stop-confirm-1440-light.png and fixture-backup-stop-confirm-390-light.png
+the real API's answer to Move with the fixture's source: The move was not started.That connection to the old server has ended (it lasts 24 hours). Connect to the old server again.Next step: Do what the message says, then press Try again.Technical detailsPOS
+  saved fixture-backup-start-refused-1440-light.png and fixture-backup-start-refused-390-light.png

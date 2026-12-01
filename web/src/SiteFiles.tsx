@@ -5,14 +5,16 @@ import { cn } from "cn";
 import { ArrowLeft, CircleAlert, CircleCheck, Download, File, FileText, Folder, FolderOpen, FolderPlus, Link2, LockKeyhole, Pencil, RefreshCw, Save, TextCursorInput, Trash2, Upload, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { actionsFor, checkName, checkText, deleteEntry, downloadURL, FilesApiError, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typeLabel, uploadFile } from "@/lib/files-api";
 import type { FileEntry, Folder as FolderList, Permissions, Triple } from "@/lib/files-api";
 import { getWebsite, listWebsites, WebsitesApiError } from "@/lib/websites-api";
@@ -23,15 +25,12 @@ import { useShell } from "@/shell/context";
 // change runs on the server as the website's own user, so the account's
 // permissions and disk quota apply, and a link is shown as a link and never
 // followed. A suspended website's files can be looked at and downloaded,
-// not changed. The base styles colour <p> and <a> outside Tailwind's
-// layers, so coloured text uses div or span, as on the other Websites
-// screens.
+// not changed. Controls are the design system's and size themselves, also
+// on touch screens.
 
 const panel = "rounded-lg border border-border bg-card";
-const rowControl = "h-9 pointer-coarse:h-11";
-const iconControl = "size-9 pointer-coarse:size-11";
-const linkButton = (variant: "default" | "outline" | "ghost", className = "") =>
-  cn(buttonVariants({ variant, className: `${rowControl} ${variant === "default" ? "text-primary-foreground!" : ""} ${className}` }));
+const linkButton = (variant: "default" | "outline" | "ghost", size: "sm" | "default" = "default") =>
+  cn(buttonVariants({ variant, size }));
 
 interface Problem { what: string; why: string; next: string; technical: string; status: number }
 
@@ -40,25 +39,23 @@ function problemFrom(error: unknown, what: string): Problem {
   return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
 }
 
-function TechnicalDetails({ children }: { children: ReactNode }) {
-  return <details className="text-sm">
-    <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Technical details</summary>
-    <div className="mt-2 rounded-md border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
-  </details>;
-}
-
 // What happened (the title), why and what to do, and the request under
-// Technical details. role="alert": a failure is announced at once.
+// Technical details, closed, as the shared ProblemAlert
+// (components/problem-alert) shows it; this one takes its own actions as
+// children. role="alert": a failure is announced at once.
 function ProblemAlert({ problem, children, testId }: { problem: Problem; children?: ReactNode; testId: string }) {
-  return <Alert variant="destructive" className="text-start" data-testid={testId}>
+  return <Alert variant="destructive" data-testid={testId}>
     <CircleAlert aria-hidden="true" />
     <AlertTitle>{problem.what}</AlertTitle>
-    <AlertDescription className="flex flex-col gap-3 text-start text-foreground">
-      <div className="flex flex-col gap-1.5 text-sm">
-        <div className="text-foreground">{problem.why}</div>
-        {problem.next && <div className="text-muted-foreground"><span className="font-medium text-foreground">Next step:</span> {problem.next}</div>}
+    <AlertDescription className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <div>{problem.why}</div>
+        {problem.next && <div><span className="font-medium">Next step:</span> {problem.next}</div>}
       </div>
-      <TechnicalDetails>{problem.technical}</TechnicalDetails>
+      {problem.technical && <details>
+        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
+        <div className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{problem.technical}</div>
+      </details>}
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </AlertDescription>
   </Alert>;
@@ -137,6 +134,15 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId, path, round]);
 
+  // Arriving from the website's tab bar: start at the heading, as Domains,
+  // Databases and Backups do, so focus is not left on the page's body.
+  const domain = site?.domain;
+  useEffect(() => {
+    if (!domain) return;
+    headingRef.current?.focus();
+    document.title = `Files · ${domain} · Sifruno`;
+  }, [domain]);
+
   // A folder the platform keeps (OpenLiteSpeed's .lsns) is read-only here.
   const locked = folder && folder.path === path ? folder.locked : undefined;
   const writable = site?.state === "active" && !locked;
@@ -180,7 +186,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   if (!site) return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="site-files">
     {problem
       ? <ProblemAlert problem={problem} testId="files-problem">{problem.status !== 404 && <Button variant="outline" size="sm" onClick={reload}><RefreshCw aria-hidden="true" />Try again</Button>}</ProblemAlert>
-      : <div className={`${panel} flex flex-col gap-4 p-5`} aria-busy="true" data-testid="files-loading"><span className="sr-only">Loading the files</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-64 w-full" /></div>}
+      : <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true" data-testid="files-loading"><span className="sr-only">Loading the files</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-64 w-full" /></div>}
   </div>;
 
   if (editing) return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
@@ -191,20 +197,20 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 
   const trail = pathTrail(path);
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
-    <section className={`${panel} flex flex-col gap-3 p-5 md:p-6`}>
+    <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`}>
       <div className="flex flex-col gap-1">
         <h2 ref={headingRef} tabIndex={-1} className="wrap-anywhere outline-none" data-testid="files-heading">Files for {site.domain}</h2>
         <p className="text-sm">The hosting account's home folder. The website serves what is in <code>public_html</code>. Every change is made as the website's own user, so its permissions and disk quota apply.</p>
       </div>
-      {site.state !== "active" && <Alert className="text-start" data-testid="files-read-only">
+      {site.state !== "active" && <Alert variant="info" role={undefined} data-testid="files-read-only">
         <LockKeyhole aria-hidden="true" />
         <AlertTitle>{site.state === "suspended" ? "This website is suspended, so its files are read-only." : "This website's files are read-only for now."}</AlertTitle>
-        <AlertDescription className="text-start">
+        <AlertDescription>
           <div>{site.state === "suspended" ? "You can open, read and download its files. To change them, resume the website in its Settings tab." : "The hosting account needs a check before its files can change. You can still open and download them."}</div>
         </AlertDescription>
       </Alert>}
-      {notice && <Alert role={undefined} className="text-start" data-testid="files-notice">
-        <CircleCheck className="text-primary" aria-hidden="true" />
+      {notice && <Alert variant="success" role={undefined} data-testid="files-notice">
+        <CircleCheck aria-hidden="true" />
         <AlertTitle>{notice}</AlertTitle>
       </Alert>}
     </section>
@@ -213,7 +219,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
       <Button variant="outline" size="sm" onClick={() => setActionProblem(undefined)}>Dismiss</Button>
     </ProblemAlert>}
 
-    <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby="files-folder-heading">
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="files-folder-heading">
       <div className="flex flex-col gap-3">
         <Breadcrumb aria-label="Folder">
           <BreadcrumbList>
@@ -222,7 +228,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
               <BreadcrumbItem>
                 {index === trail.length - 1
                   ? <BreadcrumbPage className="font-medium wrap-anywhere" data-testid="files-current">{step.name}</BreadcrumbPage>
-                  : <button type="button" className="rounded-sm wrap-anywhere text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring" onClick={() => goTo(step.path)} data-testid="files-crumb">{step.name}</button>}
+                  : <BreadcrumbLink render={<button type="button" />} className="wrap-anywhere text-primary" onClick={() => goTo(step.path)} data-testid="files-crumb">{step.name}</BreadcrumbLink>}
               </BreadcrumbItem>
             </span>)}
           </BreadcrumbList>
@@ -230,12 +236,12 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 id="files-folder-heading" className="wrap-anywhere">{path ? `/${path}` : "Home folder"}</h3>
           <div className="flex flex-wrap gap-2">
-            {path && <Button variant="ghost" className={rowControl} onClick={() => goTo(parentPath(path))} data-testid="files-up"><ArrowLeft className="rtl:rotate-180" aria-hidden="true" />Up one folder</Button>}
-            <Button variant="outline" className={rowControl} onClick={reload} disabled={loading} data-testid="files-refresh"><RefreshCw aria-hidden="true" />Refresh</Button>
+            {path && <Button variant="ghost" size="sm" onClick={() => goTo(parentPath(path))} data-testid="files-up"><ArrowLeft className="rtl:rotate-180" aria-hidden="true" />Up one folder</Button>}
+            <Button variant="outline" size="sm" onClick={reload} disabled={loading} data-testid="files-refresh"><RefreshCw aria-hidden="true" />Refresh</Button>
             {writable && <>
-              <Button variant="outline" className={rowControl} onClick={() => open({ kind: "new-folder" })} data-testid="files-new-folder"><FolderPlus aria-hidden="true" />New folder</Button>
-              <Button variant="outline" className={rowControl} onClick={() => open({ kind: "new-file" })} data-testid="files-new-file"><FileText aria-hidden="true" />New file</Button>
-              <Button className={rowControl} onClick={() => uploadInput.current?.click()} data-testid="files-upload"><Upload aria-hidden="true" />Upload files</Button>
+              <Button variant="outline" size="sm" onClick={() => open({ kind: "new-folder" })} data-testid="files-new-folder"><FolderPlus aria-hidden="true" />New folder</Button>
+              <Button variant="outline" size="sm" onClick={() => open({ kind: "new-file" })} data-testid="files-new-file"><FileText aria-hidden="true" />New file</Button>
+              <Button size="sm" onClick={() => uploadInput.current?.click()} data-testid="files-upload"><Upload aria-hidden="true" />Upload files</Button>
               <input ref={uploadInput} type="file" multiple className="sr-only" tabIndex={-1} aria-hidden="true" data-testid="files-upload-input"
                 onChange={(event) => { const picked = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (picked.length) void startUploads(picked); }} />
             </>}
@@ -243,7 +249,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
         </div>
         {writable && <div className="text-sm text-muted-foreground">Uploads are up to 64 MB each. A file with the same name is not replaced unless you choose Replace.</div>}
         {locked && <div className="flex items-start gap-2 text-sm text-foreground" data-testid="files-folder-locked">
-          <LockKeyhole className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <LockKeyhole className="size-4 shrink-0 translate-y-0.5 text-muted-foreground" aria-hidden="true" />
           <span>Locked: {locked} You can look inside, but not add, change or remove anything here.</span>
         </div>}
       </div>
@@ -304,7 +310,7 @@ function FileTable({ entries, path, writable, accountId, busy, onOpen, onEdit, o
   const caption = useId();
   // The wrapper scrolls on its own and is a container, so the table adapts
   // to its own width. Keyboard users reach it with Tab to scroll it.
-  return <div role="region" aria-labelledby={caption} tabIndex={0} aria-busy={busy} className="@container rounded-md border border-border focus-visible:outline-2 focus-visible:outline-ring" data-testid="files-table">
+  return <div role="region" aria-labelledby={caption} tabIndex={0} aria-busy={busy} className="@container rounded-lg border border-border" data-testid="files-table">
     {/* Narrower than @xl, each row stacks: the name with its details, then
         its actions. The header row is then hidden, as its columns are. */}
     <Table className="table-fixed @max-xl:block">
@@ -326,7 +332,7 @@ function FileTable({ entries, path, writable, accountId, busy, onOpen, onEdit, o
               <div className="flex min-w-0 items-center gap-2">
                 <EntryIcon entry={entry} />
                 {can.open
-                  ? <button type="button" className="flex min-w-0 rounded-sm text-start font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring" onClick={() => onOpen(entry)} data-testid="open-folder"><FileName name={entry.name} /><span className="sr-only"> (folder)</span></button>
+                  ? <Button variant="link" className="h-auto min-w-0 justify-start px-0 text-start" onClick={() => onOpen(entry)} data-testid="open-folder"><FileName name={entry.name} /><span className="sr-only"> (folder)</span></Button>
                   : <span className="flex min-w-0 text-foreground"><FileName name={entry.name} /></span>}
                 {entry.type === "link" && <Badge variant="secondary" className="shrink-0">Link</Badge>}
                 {entry.type === "other" && <Badge variant="secondary" className="shrink-0">Special</Badge>}
@@ -334,12 +340,12 @@ function FileTable({ entries, path, writable, accountId, busy, onOpen, onEdit, o
                   ? <Badge variant="outline" className="shrink-0">Website folder</Badge>
                   : entry.locked && <Badge variant="outline" className="shrink-0" data-testid="file-locked"><LockKeyhole aria-hidden="true" />Locked</Badge>}
               </div>
-              {entry.locked && <div className="mt-0.5 ps-6 text-xs whitespace-normal text-muted-foreground" data-testid="file-locked-note">{entry.locked}</div>}
+              {entry.locked && <div className="mt-1 ps-6 text-xs whitespace-normal text-muted-foreground" data-testid="file-locked-note">{entry.locked}</div>}
               {/* On a narrow table the hidden columns' values move under the name. */}
-              <div className="mt-0.5 ps-6 text-xs whitespace-normal text-muted-foreground @2xl:hidden">
+              <div className="mt-1 ps-6 text-xs whitespace-normal text-muted-foreground @2xl:hidden">
                 {typeLabel(entry)}{entry.type === "file" ? `, ${sizeLabel(entry.size)}` : ""} · {modifiedLabel(entry.modified)}
               </div>
-              <div className="mt-0.5 ps-6 text-xs whitespace-normal text-muted-foreground @4xl:hidden" data-testid="file-mode-words-narrow">
+              <div className="mt-1 ps-6 text-xs whitespace-normal text-muted-foreground @4xl:hidden" data-testid="file-mode-words-narrow">
                 {modeWords(entry.mode, entry.type)} (<code>{modeLabel(entry.mode)}</code>)
               </div>
             </TableCell>
@@ -349,13 +355,13 @@ function FileTable({ entries, path, writable, accountId, busy, onOpen, onEdit, o
               <code className="text-xs text-muted-foreground" title={`${entry.mode}`}>{modeLabel(entry.mode)}</code>
             </TableCell>
             <TableCell className="hidden text-muted-foreground @2xl:table-cell">{modifiedLabel(entry.modified)}</TableCell>
-            <TableCell className="pe-3 @max-xl:block @max-xl:ps-7 @max-xl:pt-0">
+            <TableCell className="pe-3 @max-xl:block @max-xl:ps-6 @max-xl:pt-0">
               <div className="flex flex-wrap justify-end gap-1 @max-xl:justify-start">
-                {can.edit && <Button variant="ghost" size="icon" className={iconControl} onClick={() => onEdit(entry)} data-testid="edit-file"><Pencil aria-hidden="true" /><span className="sr-only">{writable ? "Edit" : "Read"} {entry.name}</span></Button>}
-                {can.download && <a href={downloadURL(accountId, joinPath(path, entry.name))} download={entry.name} className={cn(buttonVariants({ variant: "ghost", size: "icon" }), iconControl)} data-testid="download-file"><Download aria-hidden="true" /><span className="sr-only">Download {entry.name}</span></a>}
-                {can.rename && <Button variant="ghost" size="icon" className={iconControl} onClick={() => onDialog({ kind: "rename", entry })} data-testid="rename-entry"><TextCursorInput aria-hidden="true" /><span className="sr-only">Rename {entry.name}</span></Button>}
-                {can.permissions && <Button variant="ghost" size="icon" className={iconControl} onClick={() => onDialog({ kind: "mode", entry })} data-testid="mode-entry"><LockKeyhole aria-hidden="true" /><span className="sr-only">Permissions of {entry.name}</span></Button>}
-                {can.remove && <Button variant="ghost" size="icon" className={cn(iconControl, "text-destructive hover:text-destructive")} onClick={() => onDialog({ kind: "delete", entry })} data-testid="delete-entry"><Trash2 aria-hidden="true" /><span className="sr-only">Delete {entry.name}</span></Button>}
+                {can.edit && <Button variant="ghost" size="icon-sm" onClick={() => onEdit(entry)} data-testid="edit-file"><Pencil aria-hidden="true" /><span className="sr-only">{writable ? "Edit" : "Read"} {entry.name}</span></Button>}
+                {can.download && <a href={downloadURL(accountId, joinPath(path, entry.name))} download={entry.name} className={buttonVariants({ variant: "ghost", size: "icon-sm" })} data-testid="download-file"><Download aria-hidden="true" /><span className="sr-only">Download {entry.name}</span></a>}
+                {can.rename && <Button variant="ghost" size="icon-sm" onClick={() => onDialog({ kind: "rename", entry })} data-testid="rename-entry"><TextCursorInput aria-hidden="true" /><span className="sr-only">Rename {entry.name}</span></Button>}
+                {can.permissions && <Button variant="ghost" size="icon-sm" onClick={() => onDialog({ kind: "mode", entry })} data-testid="mode-entry"><LockKeyhole aria-hidden="true" /><span className="sr-only">Permissions of {entry.name}</span></Button>}
+                {can.remove && <Button variant="destructive" size="icon-sm" onClick={() => onDialog({ kind: "delete", entry })} data-testid="delete-entry"><Trash2 aria-hidden="true" /><span className="sr-only">Delete {entry.name}</span></Button>}
               </div>
             </TableCell>
           </TableRow>;
@@ -369,16 +375,16 @@ function FileTable({ entries, path, writable, accountId, busy, onOpen, onEdit, o
 
 function UploadList({ uploads, onReplace, onClear }: { uploads: Upload[]; onReplace: (item: Upload) => void; onClear: () => void }) {
   const finished = uploads.every((u) => u.state !== "sending" && u.state !== "waiting");
-  return <section aria-label="Uploads" className="flex flex-col gap-2 rounded-md border border-border p-3" data-testid="files-uploads">
+  return <section aria-label="Uploads" className="flex flex-col gap-2 rounded-lg border border-border p-3" data-testid="files-uploads">
     <ul role="list" className="flex flex-col gap-2">
-      {uploads.map((item) => <li key={item.id} className="flex flex-col gap-1.5" data-testid="upload-row" data-state={item.state}>
+      {uploads.map((item) => <li key={item.id} className="flex flex-col gap-2" data-testid="upload-row" data-state={item.state}>
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="flex min-w-0 items-center gap-2"><Upload className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><FileName name={item.file.name} /></span>
           <span className="text-muted-foreground">
             {item.state === "waiting" ? "Waiting" : item.state === "sending" ? `${sizeLabel(item.sent)} of ${sizeLabel(item.file.size)}` : item.state === "done" ? "Uploaded" : item.state === "exists" ? "Not replaced" : "Failed"}
           </span>
         </div>
-        {(item.state === "sending" || item.state === "waiting") && <progress className="h-2 w-full accent-primary" max={item.file.size || 1} value={item.sent} aria-label={`Uploading ${item.file.name}`} />}
+        {(item.state === "sending" || item.state === "waiting") && <Progress max={item.file.size || 1} value={item.sent} aria-label={`Uploading ${item.file.name}`} />}
         {item.state === "exists" && <div className="flex flex-wrap items-center gap-2 text-sm">
           <span>A file named {item.file.name} is already here, so it was not replaced.</span>
           <Button variant="outline" size="sm" onClick={() => onReplace(item)} data-testid="upload-replace">Replace it</Button>
@@ -418,7 +424,7 @@ function NameForm({ title, label, description, initial, taken, submit, onSubmit,
     </DialogHeader>
     <Field data-invalid={error ? true : undefined}>
       <FieldLabel htmlFor={`${id}-name`}>{label}</FieldLabel>
-      <Input ref={input} id={`${id}-name`} name="name" value={name} autoFocus autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} className="h-10 pointer-coarse:h-12"
+      <Input ref={input} id={`${id}-name`} name="name" value={name} autoFocus autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
         aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : `${id}-hint`}
         onChange={(event) => { setName(event.target.value); if (error && !check(event.target.value)) setError(undefined); }}
         onBlur={() => { if (name !== initial) setError(check(name)); }} data-testid="name-input" />
@@ -479,7 +485,7 @@ function ModeForm({ entry, onSave, onCancel }: { entry: FileEntry; onSave: (mode
       <DialogDescription>Now {entry.mode} ({modeLabel(entry.mode)}). Files usually have 0644 and folders 0755. {entry.type === "folder" ? "A folder needs Open for the web server to serve what is inside it." : ""}</DialogDescription>
     </DialogHeader>
     <div className="flex flex-col gap-3">
-      {who.map((w) => <fieldset key={w.key} className="flex flex-col gap-1.5">
+      {who.map((w) => <fieldset key={w.key} className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">{w.label}</legend>
         <div className="flex flex-wrap gap-4">
           {bits.map((b) => {
@@ -547,22 +553,22 @@ function Editor({ accountId, editing, onChange, onClose }: { accountId: string; 
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); if (!busy) void save(); }
   };
 
-  return <section className={`${panel} flex flex-col gap-4 p-5 md:p-6`} aria-labelledby={`${id}-title`} data-testid="files-editor">
+  return <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby={`${id}-title`} data-testid="files-editor">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-1">
         <h2 id={`${id}-title`} className="wrap-anywhere">{editing.isNew ? `New file ${name}` : `Edit ${name}`}</h2>
         <div className="text-sm text-muted-foreground wrap-anywhere"><code>/{editing.path}</code>{editing.isNew ? " is made when you save." : ""}</div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" className={rowControl} onClick={() => dirty ? setConfirmClose(true) : onClose()} data-testid="editor-close"><X aria-hidden="true" />Close</Button>
-        <Button className={rowControl} onClick={() => void save()} disabled={busy || !dirty} data-testid="editor-save"><Save aria-hidden="true" />{busy ? "Saving…" : "Save"}</Button>
+        <Button variant="outline" onClick={() => dirty ? setConfirmClose(true) : onClose()} data-testid="editor-close"><X aria-hidden="true" />Close</Button>
+        <Button onClick={() => void save()} disabled={busy || !dirty} data-testid="editor-save"><Save aria-hidden="true" />{busy ? "Saving…" : "Save"}</Button>
       </div>
     </div>
     {problem && <ProblemAlert problem={problem} testId="editor-problem" />}
     <label htmlFor={`${id}-text`} className="sr-only">Contents of {name}</label>
-    <textarea ref={area} id={`${id}-text`} value={editing.draft} onChange={(event) => onChange({ ...editing, draft: event.target.value })} onKeyDown={keys}
+    <Textarea ref={area} id={`${id}-text`} value={editing.draft} onChange={(event) => onChange({ ...editing, draft: event.target.value })} onKeyDown={keys}
       spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" wrap="off" rows={24}
-      className="min-h-80 w-full resize-y rounded-md border border-input bg-background p-3 font-mono text-[max(1rem,0.875rem)] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-ring md:text-sm"
+      className="field-sizing-fixed min-h-80 resize-y p-3 font-mono leading-relaxed"
       aria-describedby={`${id}-help`} data-testid="editor-text" />
     <div id={`${id}-help`} className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
       <span>Plain text, up to 1 MB. Ctrl+S (or ⌘S) saves.</span>
@@ -604,21 +610,21 @@ export function FilesSitePicker() {
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="files-sites">
     {problem && <ProblemAlert problem={problem} testId="files-sites-problem"><Button variant="outline" size="sm" onClick={() => setRound((v) => v + 1)}><RefreshCw aria-hidden="true" />Try again</Button></ProblemAlert>}
     {!sites && !problem && <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading your websites</span><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>}
-    {sites && <section className={`${panel} flex flex-col gap-3 p-5 md:p-6`} aria-labelledby="files-sites-heading">
+    {sites && <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="files-sites-heading">
       <h2 id="files-sites-heading">Choose a website</h2>
       <p className="text-sm">Each website has its own home folder. Open one to see, upload, edit and download its files.</p>
       {usable.length === 0
-        ? <Empty className="border border-dashed border-border py-8"><EmptyHeader><EmptyMedia variant="icon"><Folder aria-hidden="true" /></EmptyMedia><EmptyTitle>No websites yet</EmptyTitle><EmptyDescription>{canCreate ? "Create a website first; its files then appear here." : "Your login has no websites at the moment. Ask whoever gave you the login to add yours."}</EmptyDescription></EmptyHeader></Empty>
+        ? <Empty className="border border-border py-8"><EmptyHeader><EmptyMedia variant="icon"><Folder aria-hidden="true" /></EmptyMedia><EmptyTitle>No websites yet</EmptyTitle><EmptyDescription>{canCreate ? "Create a website first; its files then appear here." : "Your login has no websites at the moment. Ask whoever gave you the login to add yours."}</EmptyDescription></EmptyHeader>{canCreate && <EmptyContent><Link to="/websites/new" className={linkButton("default")} data-testid="files-sites-new">New website</Link></EmptyContent>}</Empty>
         : <ul role="list" className="flex flex-col gap-2">
-          {usable.map((site) => <li key={site.account_id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3" data-testid="files-site">
+          {usable.map((site) => <li key={site.account_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3" data-testid="files-site">
             <div className="flex min-w-0 flex-col">
               <span className="font-medium wrap-anywhere text-foreground">{site.domain}</span>
               <span className="text-sm text-muted-foreground">{site.state === "suspended" ? "Suspended: files are read-only" : site.kind === "php" ? "PHP site" : "WordPress"}</span>
             </div>
-            <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} className={linkButton("outline")} data-testid="files-site-open"><FolderOpen aria-hidden="true" />Open files<span className="sr-only"> of {site.domain}</span></Link>
+            <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} className={linkButton("outline", "sm")} data-testid="files-site-open"><FolderOpen aria-hidden="true" />Open files<span className="sr-only"> of {site.domain}</span></Link>
           </li>)}
         </ul>}
-      {canStatic && <div className="text-sm text-muted-foreground">Files of the older static sites open from <Link to="/websites/static" className="text-primary underline">Static sites (old)</Link>.</div>}
+      {canStatic && <div className="text-sm text-muted-foreground">Files of the older static sites open from <Link to="/websites/static" className="text-primary underline underline-offset-4 hover:decoration-2">Static sites (old)</Link>.</div>}
     </section>}
   </div>;
 }

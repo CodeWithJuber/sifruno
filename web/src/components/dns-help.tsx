@@ -1,7 +1,7 @@
 // How to point a domain at this server. Shared by the wizard's last screen and
 // a website's Overview, which show it under their "Set up DNS" button.
 export function DnsHelp({ id, domain, hidden }: { id: string; domain: string; hidden: boolean }) {
-  return <div id={id} hidden={hidden} className="rounded-md border border-border bg-muted p-4" data-testid="dns-help">
+  return <div id={id} hidden={hidden} className="rounded-lg border border-border bg-muted p-4" data-testid="dns-help">
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
         <h3>Point {domain} at this server</h3>

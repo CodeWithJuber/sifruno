@@ -7,9 +7,10 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DnsHelp } from "@/components/dns-help";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,14 +26,12 @@ import "./new-website.css";
 // state until the request is sent; they are never written to storage, the
 // URL or router state.
 
-const panel = "rounded-lg border border-border bg-card p-5 md:p-6";
-const control = "h-10 pointer-coarse:h-12";
+const panel = "rounded-lg border border-border bg-card p-4 md:p-6";
 // Links drawn as buttons. cn() merges the variant's classes the way the Button
 // component does (otherwise border-transparent can win over the outline
-// border). The base styles give every link `color: inherit` outside
-// Tailwind's layers, so a primary link marks its text colour important.
-const linkButton = (variant: "default" | "outline" | "ghost") =>
-  cn(buttonVariants({ variant, className: variant === "default" ? `${control} text-primary-foreground!` : control }));
+// border). lg is the size of a page's call to action.
+const linkButton = (variant: "default" | "outline" | "ghost", size: "default" | "lg" = "default") =>
+  cn(buttonVariants({ variant, size }));
 
 export interface Problem { what: string; why: string; next: string; technical: string; status: number }
 
@@ -41,19 +40,18 @@ export function problemFrom(error: unknown, what: string): Problem {
   return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
 }
 
-// The app's base styles reset margins and colour on h1-h3, p, dl and dd
-// outside Tailwind's layers, so spacing here comes from gaps on parents and
-// coloured text uses div.
+// Spacing here comes from gaps on parents, and coloured text uses div: <p> is
+// muted by default (docs/design-system.md).
 
 export function TechnicalDetails({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <details className={`text-sm ${className}`}>
-    <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Technical details</summary>
-    <div className="mt-2 rounded-md border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
+    <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
+    <div className="mt-2 rounded-lg border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
   </details>;
 }
 
 export function Explanation({ problem }: { problem: Pick<Problem, "why" | "next"> }) {
-  return <div className="flex flex-col gap-1.5 text-sm">
+  return <div className="flex flex-col gap-1 text-sm">
     {problem.why && <div className="text-foreground">{problem.why}</div>}
     {/* next can list things the setup could not remove, one per line. */}
     {problem.next && <div className="whitespace-pre-line text-muted-foreground"><span className="font-medium text-foreground">Next step:</span> {problem.next}</div>}
@@ -215,12 +213,11 @@ function useUserValidity(values: FormValues) {
   return { errors, announcement, bind, markEdited };
 }
 
+// The design system's field error. Not an alert: the form's live region
+// reads an error once, after the person has left the field.
 function FieldProblem({ name, message }: { name: FormField; message?: string }) {
   if (!message) return null;
-  return <div id={`${fieldId(name)}-error`} className="flex items-start gap-1.5 text-sm text-destructive">
-    <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-    <span><span className="sr-only">Error: </span>{message}</span>
-  </div>;
+  return <FieldError role={undefined} id={`${fieldId(name)}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
 }
 
 function Hint({ name, children }: { name: FormField; children: ReactNode }) {
@@ -278,10 +275,10 @@ export function NewWebsite() {
   };
 
   return <div className="flex w-full max-w-2xl flex-col gap-4" data-testid="new-website">
-    {restored && <Alert role={undefined} className="text-start">
+    {restored && <Alert variant="info" role={undefined}>
       <Info aria-hidden="true" />
       <AlertTitle>Your entries are back, except the passwords</AlertTitle>
-      <AlertDescription className="text-start">Enter the password again, fix what the setup reported, then press Create website.</AlertDescription>
+      <AlertDescription>Enter the password again, fix what the setup reported, then press Create website.</AlertDescription>
     </Alert>}
     <section className={panel}>
       <div className="flex flex-col gap-1">
@@ -303,21 +300,21 @@ export function NewWebsite() {
             <Field data-invalid={errors.domain ? true : undefined}>
               <FieldLabel htmlFor={fieldId("domain")}>{labels.domain}</FieldLabel>
               <Hint name="domain">For example example.com. Lowercase, without http:// or a slash.</Hint>
-              <Input {...bind("domain")} className={`${control} user-invalid:border-destructive`} type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253} required
+              <Input {...bind("domain")} className="user-invalid:border-destructive" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253} required
                 value={values.domain} onChange={(e) => change("domain", e.target.value.trim().toLowerCase())} />
               <FieldProblem name="domain" message={errors.domain} />
             </Field>
             {wordpress && <Field data-invalid={errors.title ? true : undefined}>
               <FieldLabel htmlFor={fieldId("title")}>{labels.title}</FieldLabel>
               <Hint name="title">Shown at the top of the site. Up to 200 characters, or fewer with accented letters or other scripts, which count as 2 to 4. You can change it later in WordPress.</Hint>
-              <Input {...bind("title")} className={`${control} user-invalid:border-destructive`} type="text" autoComplete="off" required
+              <Input {...bind("title")} className="user-invalid:border-destructive" type="text" autoComplete="off" required
                 value={values.title} onChange={(e) => change("title", e.target.value)} />
               <FieldProblem name="title" message={errors.title} />
             </Field>}
             <Field data-invalid={errors.php_version ? true : undefined}>
               <FieldLabel htmlFor={fieldId("php_version")}>{labels.php_version}</FieldLabel>
               <Hint name="php_version">{wordpress ? "8.3 suits most WordPress sites." : "Choose the version your code needs. You can change it later on the site's page."}</Hint>
-              <NativeSelect {...bind("php_version")} className={`max-w-40 [&>select]:h-10 pointer-coarse:[&>select]:h-12`} autoComplete="off" required
+              <NativeSelect {...bind("php_version")} className="max-w-40" autoComplete="off" required
                 value={values.php_version} onChange={(e) => change("php_version", e.target.value)}>
                 {phpVersions.map((version) => <NativeSelectOption key={version} value={version}>PHP {version}</NativeSelectOption>)}
               </NativeSelect>
@@ -334,9 +331,9 @@ export function NewWebsite() {
               <FieldLabel htmlFor={fieldId("database_password")}>{labels.database_password}</FieldLabel>
               <Hint name="database_password">For the database user. 12 to 128 characters, with no space at the start or end. Keep it: the panel does not store it. You can set a new one later on the site's Databases page.</Hint>
               <div className="flex gap-2">
-                <Input {...bind("database_password")} className={`${control} min-w-0 flex-1 user-invalid:border-destructive`} type={showDatabasePassword ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
+                <Input {...bind("database_password")} className="min-w-0 flex-1 user-invalid:border-destructive" type={showDatabasePassword ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
                   value={values.database_password} onChange={(e) => change("database_password", e.target.value)} />
-                <Button type="button" variant="outline" className={`${control} shrink-0 px-3`} aria-pressed={showDatabasePassword} aria-controls={fieldId("database_password")} aria-describedby="nw-database-toggle-note" onClick={() => setShowDatabasePassword((value) => !value)}>
+                <Button type="button" variant="outline" className="shrink-0" aria-pressed={showDatabasePassword} aria-controls={fieldId("database_password")} aria-describedby="nw-database-toggle-note" onClick={() => setShowDatabasePassword((value) => !value)}>
                   {showDatabasePassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}Show password
                 </Button>
               </div>
@@ -350,14 +347,14 @@ export function NewWebsite() {
             <Field data-invalid={errors.admin_user ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_user")}>{labels.admin_user}</FieldLabel>
               <Hint name="admin_user">Up to 60 letters, digits and . _ @ -</Hint>
-              <Input {...bind("admin_user")} className={`${control} user-invalid:border-destructive`} type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} required
+              <Input {...bind("admin_user")} className="user-invalid:border-destructive" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} required
                 value={values.admin_user} onChange={(e) => change("admin_user", e.target.value)} />
               <FieldProblem name="admin_user" message={errors.admin_user} />
             </Field>
             <Field data-invalid={errors.admin_email ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_email")}>{labels.admin_email}</FieldLabel>
               <Hint name="admin_email">WordPress sends password resets and site notices here.</Hint>
-              <Input {...bind("admin_email")} className={`${control} user-invalid:border-destructive`} type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={100} required
+              <Input {...bind("admin_email")} className="user-invalid:border-destructive" type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={100} required
                 value={values.admin_email} onChange={(e) => change("admin_email", e.target.value)} />
               <FieldProblem name="admin_email" message={errors.admin_email} />
             </Field>
@@ -365,9 +362,9 @@ export function NewWebsite() {
               <FieldLabel htmlFor={fieldId("admin_password")}>{labels.admin_password}</FieldLabel>
               <Hint name="admin_password">12 to 128 characters, with no space at the start or end. Your password manager can suggest one. The panel does not keep it.</Hint>
               <div className="flex gap-2">
-                <Input {...bind("admin_password")} className={`${control} min-w-0 flex-1 user-invalid:border-destructive`} type={showPassword ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
+                <Input {...bind("admin_password")} className="min-w-0 flex-1 user-invalid:border-destructive" type={showPassword ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
                   value={values.admin_password} onChange={(e) => change("admin_password", e.target.value)} />
-                <Button type="button" variant="outline" className={`${control} shrink-0 px-3`} aria-pressed={showPassword} aria-controls={fieldId("admin_password")} aria-describedby="nw-password-toggle-note" onClick={() => setShowPassword((value) => !value)}>
+                <Button type="button" variant="outline" className="shrink-0" aria-pressed={showPassword} aria-controls={fieldId("admin_password")} aria-describedby="nw-password-toggle-note" onClick={() => setShowPassword((value) => !value)}>
                   {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}Show password
                 </Button>
               </div>
@@ -385,11 +382,11 @@ export function NewWebsite() {
           </Alert>}
           <div className="flex flex-wrap items-center gap-3">
             {/* Stays focusable while busy, so focus is not lost and a second press does nothing. */}
-            <Button type="submit" className={`${control} px-4 aria-disabled:opacity-70`} disabled={busy} focusableWhenDisabled data-testid="create-website">
+            <Button type="submit" size="lg" disabled={busy} focusableWhenDisabled data-testid="create-website">
               {busy && <progress className="wizard-spinner" aria-hidden="true" />}
               {busy ? "Creating…" : "Create website"}
             </Button>
-            <Link to="/websites" className={linkButton("ghost")}>Cancel</Link>
+            <Link to="/websites" className={linkButton("ghost", "lg")}>Cancel</Link>
           </div>
         </FieldGroup>
       </form>
@@ -404,14 +401,16 @@ export function NewWebsite() {
 // one interrupted by a panel restart.
 type ShownState = StepState | "stopped";
 const stepLabels: Record<ShownState, string> = { pending: "Waiting", running: "In progress", done: "Done", failed: "Failed", undone: "Undone", skipped: "Skipped", stopped: "Stopped" };
-const stepBadge: Record<ShownState, "default" | "secondary" | "destructive" | "outline"> = { pending: "outline", running: "default", done: "secondary", failed: "destructive", undone: "outline", skipped: "outline", stopped: "outline" };
+// Status tones: the running step is the one thing to notice (solid), a done
+// step is success, a failed one danger, the rest a neutral state.
+const stepBadge: Record<ShownState, "default" | "success" | "destructive" | "outline"> = { pending: "outline", running: "default", done: "success", failed: "destructive", undone: "outline", skipped: "outline", stopped: "outline" };
 
 function StepIcon({ state }: { state: ShownState }) {
   // The state is always written out next to the icon, so icons are decorative.
-  if (state === "running") return <progress className="wizard-spinner mt-0.5 text-primary" aria-hidden="true" />;
+  if (state === "running") return <progress className="wizard-spinner translate-y-0.5 text-primary" aria-hidden="true" />;
   const Icon = { pending: Circle, done: CircleCheck, failed: CircleX, undone: Undo2, skipped: CircleMinus, stopped: CircleMinus }[state];
-  const tone = state === "done" ? "text-primary" : state === "failed" ? "text-destructive" : "text-muted-foreground";
-  return <Icon className={`mt-0.5 size-4 shrink-0 ${tone}`} aria-hidden="true" />;
+  const tone = state === "done" ? "text-success" : state === "failed" ? "text-destructive" : "text-muted-foreground";
+  return <Icon className={`size-4 shrink-0 translate-y-0.5 ${tone}`} aria-hidden="true" />;
 }
 
 export function StepList({ steps, ended }: { steps: JobStep[]; ended: boolean }) {
@@ -422,7 +421,7 @@ export function StepList({ steps, ended }: { steps: JobStep[]; ended: boolean })
       {steps.map((step) => {
         const state: ShownState = ended && step.state === "running" ? "stopped" : step.state;
         return <li key={step.name} aria-current={state === "running" ? "step" : undefined} data-state={state}
-        className={`flex items-start gap-3 rounded-md border px-3 py-2.5 ${state === "running" ? "border-primary/50 bg-secondary" : state === "failed" ? "border-destructive/40" : "border-border"}`}>
+        className={`flex items-start gap-3 rounded-lg border px-3 py-3 ${state === "running" ? "border-primary bg-secondary" : state === "failed" ? "border-destructive/40" : "border-border"}`}>
         <StepIcon state={state} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -430,7 +429,7 @@ export function StepList({ steps, ended }: { steps: JobStep[]; ended: boolean })
             <Badge variant={stepBadge[state]}>{stepLabels[state]}</Badge>
           </div>
           {step.message && <div className="mt-1 text-xs break-words text-muted-foreground">{step.message}</div>}
-          {step.technical && <TechnicalDetails className="mt-1.5 text-xs">{step.technical}</TechnicalDetails>}
+          {step.technical && <TechnicalDetails className="mt-2 text-xs">{step.technical}</TechnicalDetails>}
         </div>
       </li>;
       })}
@@ -441,7 +440,7 @@ export function StepList({ steps, ended }: { steps: JobStep[]; ended: boolean })
 // The job's facts; with result, what the finished site has.
 function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
   const fact = "text-muted-foreground", value = "text-foreground";
-  return <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-sm" data-testid="job-facts">
+  return <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="job-facts">
     <dt className={fact}>Domain</dt><dd className={`break-words ${value}`}>{job.domain}</dd>
     <dt className={fact}>Website type</dt><dd className={value} data-testid="job-kind">{job.kind === "php" ? "PHP site" : "WordPress"}</dd>
     <dt className={fact}>Hosting account</dt><dd className={value} data-testid="job-username">{job.username ? <code>{job.username}</code> : "Chosen in the first step"}</dd>
@@ -456,17 +455,17 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
 }
 
 // Where a PHP site's files go and how to put them there. SFTP signs in with
-// a key only: the account's password is locked.
+// a key only: the account's password is locked, and the panel has no screen
+// for SFTP keys yet, so the website's Files tab (Upload files) is the way in.
 function UploadFiles({ job }: { job: WebsiteJob }) {
   const placeholder = job.steps.find((step) => step.name === "placeholder");
   return <div className="flex flex-col gap-3" data-testid="upload-files">
     <h3>Upload your files</h3>
     {placeholder?.message && <p className="text-sm" data-testid="placeholder-message">{placeholder.message}</p>}
-    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-sm">
-      <dt className="text-muted-foreground">With</dt><dd className="text-foreground">SFTP to this server, port 22</dd>
-      <dt className="text-muted-foreground">Username</dt><dd className="text-foreground" data-testid="sftp-username"><code>{job.username}</code></dd>
+    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
       <dt className="text-muted-foreground">Folder</dt><dd className="text-foreground"><code>public_html</code>, in the account's home folder. <code>index.php</code> or <code>index.html</code> there is the start page.</dd>
-      <dt className="text-muted-foreground">Sign-in</dt><dd className="text-foreground">With an SSH key, not a password. Ask whoever runs this server to add your public key to the account <code>{job.username}</code>.</dd>
+      <dt className="text-muted-foreground">In the panel</dt><dd className="text-foreground">The website's Files tab uploads files up to 64 MB each, and makes folders and text files.</dd>
+      <dt className="text-muted-foreground">With SFTP</dt><dd className="text-foreground">To this server, port 22, as <code data-testid="sftp-username">{job.username}</code>. SFTP signs in with an SSH key, not a password, and the panel cannot add keys yet, so use the Files tab for now.</dd>
     </dl>
   </div>;
 }
@@ -540,7 +539,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
     const shown = badId ? notFound : problem ?? notFound;
     return <section className={`${panel} flex w-full max-w-2xl flex-col gap-6`} data-testid="job-problem">
       <div className="flex items-start gap-3">
-        <CircleAlert className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden="true" />
+        <CircleAlert className="mt-1 size-5 shrink-0 text-destructive" aria-hidden="true" />
         <div className="flex min-w-0 flex-col gap-2">
           {heading(shown.what)}
           <Explanation problem={shown} />
@@ -548,36 +547,35 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        {!badId && <Button variant="outline" className={control} onClick={retry}><RefreshCw aria-hidden="true" />Try again</Button>}
-        <Link to="/websites/new" className={linkButton("default")}>New website</Link>
+        {!badId && <Button variant="outline" size="lg" onClick={retry}><RefreshCw data-icon="inline-start" aria-hidden="true" />Try again</Button>}
+        <Link to="/websites/new" className={linkButton("default", "lg")}>New website</Link>
       </div>
     </section>;
   }
 
   const { done, total } = jobProgress(job);
   const running = job.steps.findIndex((step) => step.state === "running");
-  const readProblem = problem && <Alert className="text-start" role="status" data-testid="job-read-problem">
+  // A failed read while the setup goes on: a warning, since the setup itself
+  // has not failed and the page keeps asking.
+  const readProblem = problem && <Alert variant="warning" role="status" data-testid="job-read-problem">
     <CircleAlert aria-hidden="true" />
     <AlertTitle>{problem.what}</AlertTitle>
-    <AlertDescription className="text-start text-foreground">
+    <AlertDescription className="flex flex-col gap-3">
       <Explanation problem={problem} />
-      <TechnicalDetails className="mt-3">{problem.technical}</TechnicalDetails>
-      <Button variant="outline" size="sm" className="mt-3" onClick={retry}><RefreshCw aria-hidden="true" />Try again now</Button>
+      <TechnicalDetails>{problem.technical}</TechnicalDetails>
+      <Button variant="outline" size="sm" className="w-fit" onClick={retry}><RefreshCw data-icon="inline-start" aria-hidden="true" />Try again now</Button>
     </AlertDescription>
   </Alert>;
 
-  if (job.state === "running") return <section className={`${panel} flex w-full max-w-2xl flex-col gap-5`} data-testid="job-running">
+  if (job.state === "running") return <section className={`${panel} flex w-full max-w-2xl flex-col gap-6`} data-testid="job-running">
     <div className="flex flex-col gap-1">
       {heading(<>Creating {job.domain}</>)}
       <p className="text-sm">This can take a few minutes. You can leave this page: the setup keeps running on the server, and this address shows its progress.</p>
     </div>
-    <div>
-      <div className="mb-1.5 flex items-baseline justify-between gap-3">
-        <label htmlFor="job-progress" className="text-sm font-medium">Progress</label>
-        <span id="job-progress-count" className="text-sm text-muted-foreground">{done} of {total} steps done</span>
-      </div>
-      <progress id="job-progress" className="wizard-progress" max={total} value={done} aria-describedby="job-progress-count" data-testid="job-progress" />
-    </div>
+    <Progress value={done} max={total} getAriaValueText={() => `${done} of ${total} steps done`} data-testid="job-progress">
+      <ProgressLabel>Setup progress</ProgressLabel>
+      <ProgressValue>{() => `${done} of ${total} steps done`}</ProgressValue>
+    </Progress>
     {readProblem}
     <StepList steps={job.steps} ended={false} />
     <JobFacts job={job} />
@@ -593,9 +591,9 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
     const reasonDetail = secure ? "" : httpReasonDetail(job);
     const php = job.kind === "php";
     const what = php ? "The PHP site is live." : "WordPress is installed.";
-    return <section className={`${panel} flex w-full max-w-2xl flex-col gap-5`} data-testid="job-succeeded" data-kind={job.kind}>
+    return <section className={`${panel} flex w-full max-w-2xl flex-col gap-6`} data-testid="job-succeeded" data-kind={job.kind}>
       <div className="flex items-start gap-3">
-        <CircleCheck className="mt-0.5 size-6 shrink-0 text-primary" aria-hidden="true" />
+        <CircleCheck className="size-6 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />
         <div className="flex min-w-0 flex-col gap-1">
           {heading(<>{job.domain} is ready</>)}
           <p className="text-sm" data-testid="site-protocol">{secure ? `${what} The site uses https with its own certificate.` : `${what} The site uses http for now.`}</p>
@@ -607,24 +605,25 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
       {php && <UploadFiles job={job} />}
       <div className="flex flex-wrap gap-2">
         <a href={result.url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-site">
-          Open site<ExternalLink aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
+          Open site<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>
         {!php && <a href={result.admin_url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-admin">
-          Open WordPress admin<ExternalLink aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
+          Open WordPress admin<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>}
+        {php && result.account_id && <Link to="/websites/sites/$accountId/files" params={{ accountId: result.account_id }} className={linkButton("outline")} data-testid="open-files">Upload files</Link>}
         {php && result.database && result.account_id && <Link to="/websites/sites/$accountId/databases" params={{ accountId: result.account_id }} className={linkButton("outline")} data-testid="open-databases">Databases</Link>}
-        <Button variant="outline" className={control} aria-expanded={dnsOpen} aria-controls="dns-help" onClick={() => setDnsOpen((value) => !value)} data-testid="set-up-dns">Set up DNS</Button>
+        <Button variant="outline" aria-expanded={dnsOpen} aria-controls="dns-help" onClick={() => setDnsOpen((value) => !value)} data-testid="set-up-dns">Set up DNS</Button>
       </div>
       <DnsHelp id="dns-help" domain={job.domain} hidden={!dnsOpen} />
       <Separator />
       {result.account_id ? <div className="flex flex-col gap-3">
         <div className="text-sm"><span className="font-medium text-foreground">Next:</span> on the website's own page you check its certificate, set up backups and give your customer a login.</div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton("default")} data-testid="manage-new-website">Manage this website<ArrowRight className="rtl:rotate-180" aria-hidden="true" /></Link>
-          <Link to="/websites" className={linkButton("ghost")} data-testid="go-to-websites">All websites</Link>
+          <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton("default", "lg")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
+          <Link to="/websites" className={linkButton("ghost", "lg")} data-testid="go-to-websites">All websites</Link>
         </div>
       </div> : <div className="flex flex-wrap items-center gap-3">
-        <Link to="/websites" className={linkButton("default")} data-testid="go-to-websites">Go to Websites<ArrowRight className="rtl:rotate-180" aria-hidden="true" /></Link>
+        <Link to="/websites" className={linkButton("default", "lg")} data-testid="go-to-websites">Go to Websites<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
         <p className="text-sm">The new site is listed there with your other websites.</p>
       </div>}
     </section>;
@@ -633,9 +632,9 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   // Failed (or ended without a usable result).
   const error = job.error ?? { step: "", what: "The website was not created.", why: "A setup step failed and the job stopped.", next: "Go back to the form and try again. If it fails again, check the Sifruno service log.", technical: "" };
   const undone = job.steps.some((step) => step.state === "undone");
-  return <section className={`${panel} flex w-full max-w-2xl flex-col gap-5 border-destructive/40`} data-testid="job-failed">
+  return <section className={`${panel} flex w-full max-w-2xl flex-col gap-6 border-destructive/40`} data-testid="job-failed">
     <div className="flex items-start gap-3">
-      <CircleX className="mt-0.5 size-6 shrink-0 text-destructive" aria-hidden="true" />
+      <CircleX className="size-6 shrink-0 translate-y-0.5 text-destructive" aria-hidden="true" />
       <div className="flex min-w-0 flex-col gap-2">
         {heading(error.what || "The website was not created.")}
         <Explanation problem={error} />
@@ -653,7 +652,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
       </dl>
     </TechnicalDetails>
     <div className="flex flex-wrap items-center gap-3">
-      <Button className={control} onClick={backToForm} data-testid="back-to-form"><ArrowLeft className="rtl:rotate-180" aria-hidden="true" />Back to the form</Button>
+      <Button size="lg" onClick={backToForm} data-testid="back-to-form"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" />Back to the form</Button>
       <p className="text-sm">Your entries are kept, except the password.</p>
     </div>
   </section>;

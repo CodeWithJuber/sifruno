@@ -55,10 +55,8 @@ function accountProblem(message: string, what: string, failure?: unknown, next?:
 }
 
 const panel = "rounded-lg border border-border bg-card";
-const control = "h-10! text-sm! pointer-coarse:h-12!";
-const rowControl = "h-9 pointer-coarse:h-11";
-const dialogClass = "fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-1.75rem))] overflow-auto overscroll-contain rounded-xl border border-border bg-card p-5 text-foreground shadow-xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[rgb(8_14_22/58%)]";
-const stateTone: Record<Account["state"], "secondary" | "outline" | "destructive"> = { active: "secondary", suspended: "outline", recovery_required: "destructive" };
+const dialogClass = "fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-auto overscroll-contain rounded-lg border border-border bg-popover p-6 text-popover-foreground shadow-lg backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/30";
+const stateTone: Record<Account["state"], "success" | "outline" | "destructive"> = { active: "success", suspended: "outline", recovery_required: "destructive" };
 const Busy = ({ when }: { when: boolean }) => when ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : null;
 
 export default function Accounts({ revision, active, onStatus }: { revision: number; active: boolean; onStatus: (value: Resource<unknown>) => void }) {
@@ -330,38 +328,38 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
 
   return <div className="@container flex w-full max-w-[90rem] min-w-0 flex-col gap-4" data-testid="accounts-view">
     {error && !pending && !createOpen && <ProblemAlert problem={problemFor(error)} testId="accounts-problem" />}
-    {notice && <Alert role="status" className="text-start"><CircleCheck className="text-primary" aria-hidden="true" /><AlertTitle className="text-sm! wrap-anywhere">{notice}</AlertTitle></Alert>}
+    {notice && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {!session ? <section className={`${panel} max-w-xl p-5`} aria-label="Operator session">
       <div role="status" className="text-sm text-foreground">{busy || (error ? "Operator session could not be checked." : "Checking operator session…")}</div>
-      {error && <Button variant="outline" className={`mt-3 ${rowControl}`} disabled={Boolean(busy)} onClick={() => setSessionAttempt((attempt) => attempt + 1)}><RefreshCw aria-hidden="true" />Retry operator session</Button>}
+      {error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={() => setSessionAttempt((attempt) => attempt + 1)}><RefreshCw aria-hidden="true" />Retry operator session</Button>}
     </section> : !authenticated ? <section className={`${panel} max-w-xl p-5`} aria-labelledby="accounts-sign-in-heading">
-      <div className="flex items-start gap-3.5">
+      <div className="flex items-start gap-4">
         <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />
-        <div className="min-w-0"><h2 id="accounts-sign-in-heading">Local operator sign-in</h2><div className="mt-1.5 text-sm text-muted-foreground wrap-anywhere">Use the access key created by this server in its private state directory.</div></div>
+        <div className="min-w-0"><h2 id="accounts-sign-in-heading">Local operator sign-in</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">Use the access key created by this server in its private state directory.</div></div>
       </div>
-      <form onSubmit={login} data-testid="operator-login" autoComplete="off" className="mt-6 flex flex-col items-start gap-2.5">
+      <form onSubmit={login} data-testid="operator-login" autoComplete="off" className="mt-6 flex flex-col items-start gap-3">
         <label htmlFor="accounts-access-key" className="text-sm font-medium text-foreground">Operator access key</label>
-        <Input id="accounts-access-key" type="password" value={accessKey} onChange={(event) => setAccessKey(event.target.value)} required autoComplete="off" spellCheck={false} disabled={Boolean(busy)} className={`${control} max-w-sm`} />
-        <Button type="submit" className={rowControl} disabled={Boolean(busy) || !accessKey.trim()}><Busy when={busy === "Signing in locally"} />Sign in locally</Button>
+        <Input id="accounts-access-key" type="password" value={accessKey} onChange={(event) => setAccessKey(event.target.value)} required autoComplete="off" spellCheck={false} disabled={Boolean(busy)} className="max-w-sm" />
+        <Button type="submit" disabled={Boolean(busy) || !accessKey.trim()}><Busy when={busy === "Signing in locally"} />Sign in locally</Button>
       </form>
       <div className="mt-5 text-xs text-muted-foreground">The key is cleared after submission and is not saved in this browser. This is a local operator session.</div>
     </section> : <>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground">
         <span className="flex min-w-0 items-center gap-2 wrap-anywhere"><LockKeyhole className="size-4 shrink-0" aria-hidden="true" />Signed in locally · expires {session.authenticated ? dateLabel(session.expires_at) : ""}</span>
-        <Button variant="ghost" size="sm" className="pointer-coarse:h-11" disabled={Boolean(busy)} onClick={() => void signOut()}><LogOut aria-hidden="true" />Sign out locally</Button>
+        <Button variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => void signOut()}><LogOut aria-hidden="true" />Sign out locally</Button>
       </div>
-      <Alert role={capability?.available ? "status" : "alert"} className="text-start" data-testid="accounts-capability">
+      <Alert variant="info" role={capability?.available ? "status" : "alert"} data-testid="accounts-capability">
         <Info aria-hidden="true" />
-        <AlertTitle className="text-sm! text-foreground">Linux account identities and home directories. <span className="font-normal text-muted-foreground">Web, DNS and mail setup is still in development.</span></AlertTitle>
-        <AlertDescription className="flex flex-col items-start gap-2 text-start">
+        <AlertTitle>Linux account identities and home directories. <span className="font-normal text-muted-foreground">Web, DNS and mail setup is still in development.</span></AlertTitle>
+        <AlertDescription className="flex flex-col items-start gap-2">
           {capability && <div className="text-sm text-foreground wrap-anywhere">{capabilityCopy(capability, hasFreshCapability)}</div>}
-          {capability && !capability.available && capability.reason !== ACCOUNT_RECOVERY_REQUIRED && <Button variant="outline" size="sm" className="pointer-coarse:h-11" disabled={Boolean(busy)} onClick={() => { invalidatePreview(); setRefreshAttempt((value) => value + 1); }}><RefreshCw aria-hidden="true" />Check broker again</Button>}
+          {capability && !capability.available && capability.reason !== ACCOUNT_RECOVERY_REQUIRED && <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => { invalidatePreview(); setRefreshAttempt((value) => value + 1); }}><RefreshCw aria-hidden="true" />Check broker again</Button>}
         </AlertDescription>
       </Alert>
       <section className={`${panel} min-w-0 p-4`} aria-labelledby="accounts-preview-heading" data-testid="accounts-web-preview">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1 basis-64"><h2 id="accounts-preview-heading" className="text-base!">Inventory web configuration preview</h2><div className="mt-1 text-sm text-muted-foreground">Broker snapshot for the full managed inventory, independent of selection or search.</div></div>
-          <span className="shrink-0" ref={previewTriggerRef}><Button variant="outline" size="sm" className="pointer-coarse:h-11" disabled={!active || !authenticated || Boolean(busy) || previewLoading} onClick={() => void requestWebPreview()}><Busy when={previewLoading} />{previewLoading ? "Reading web preview…" : "Preview web configuration"}</Button></span>
+          <div className="min-w-0 flex-1 basis-64"><h2 id="accounts-preview-heading" className="text-base">Inventory web configuration preview</h2><div className="mt-1 text-sm text-muted-foreground">Broker snapshot for the full managed inventory, independent of selection or search.</div></div>
+          <span className="shrink-0" ref={previewTriggerRef}><Button variant="outline" size="sm" disabled={!active || !authenticated || Boolean(busy) || previewLoading} onClick={() => void requestWebPreview()}><Busy when={previewLoading} />{previewLoading ? "Reading web preview…" : "Preview web configuration"}</Button></span>
         </div>
         <div className="mt-3 text-xs text-muted-foreground">Configuration preview only; no files applied or serving status checked. Existing broker verification may record recovery when native identity drift is detected.</div>
         {previewOpen && <div className="mt-3 flex flex-col items-start gap-3 border-t border-border pt-3 text-sm" aria-live="polite" aria-busy={previewLoading}>
@@ -383,41 +381,41 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
             </details>
             <details className="w-full">
               <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Generated artifact metadata ({webPreview.files.length})</summary>
-              <ul className="m-0 mt-2 list-none p-0">{webPreview.files.map((file) => <li key={file.path} className="flex min-w-0 flex-col gap-1 border-t border-border py-2.5">
+              <ul className="m-0 mt-2 list-none p-0">{webPreview.files.map((file) => <li key={file.path} className="flex min-w-0 flex-col gap-1 border-t border-border py-3">
                 <strong className="font-medium wrap-anywhere text-foreground">{file.path}</strong>
                 <span className="text-xs text-muted-foreground">{file.bytes.toLocaleString()} bytes · mode {file.mode.toString(8).padStart(4, "0")}</span>
                 <code className="font-mono text-xs break-all text-muted-foreground">{file.sha256}</code>
               </li>)}</ul>
             </details>
           </>}
-          <Button variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={() => { previewDismissFocus.current = true; invalidatePreview(); }}>Dismiss web preview</Button>
+          <Button variant="ghost" size="sm" onClick={() => { previewDismissFocus.current = true; invalidatePreview(); }}>Dismiss web preview</Button>
         </div>}
       </section>
       {(capability?.available || capability?.reason === ACCOUNT_RECOVERY_REQUIRED) && <>
-        {recoveryBlocked && <Alert variant="destructive" className="text-start" data-testid="accounts-recovery"><Info aria-hidden="true" /><AlertTitle className="text-sm! wrap-anywhere">An account requires recovery. All account changes are disabled until recovery is resolved.</AlertTitle></Alert>}
-        {capability.available && !hasFreshList && <Alert role="status" className="text-start"><Info aria-hidden="true" /><AlertTitle className="text-sm! wrap-anywhere">The account list is not current. Refresh and review it before changing accounts.</AlertTitle></Alert>}
+        {recoveryBlocked && <Alert variant="destructive" data-testid="accounts-recovery"><Info aria-hidden="true" /><AlertTitle className="wrap-anywhere">An account requires recovery. All account changes are disabled until recovery is resolved.</AlertTitle></Alert>}
+        {capability.available && !hasFreshList && <Alert variant="info" role="status"><Info aria-hidden="true" /><AlertTitle className="wrap-anywhere">The account list is not current. Refresh and review it before changing accounts.</AlertTitle></Alert>}
         <section className={`${panel} flex flex-wrap items-center justify-between gap-x-5 gap-y-3 p-4`} aria-labelledby="accounts-inventory-heading">
           <div className="min-w-0">
-            <h2 id="accounts-inventory-heading" className="text-base!">Account inventory</h2>
+            <h2 id="accounts-inventory-heading" className="text-base">Account inventory</h2>
             <div className="mt-1 text-sm text-muted-foreground wrap-anywhere">{hasFreshList ? <><strong className="font-semibold text-foreground">{accounts.length}</strong> {accounts.length === 1 ? "account" : "accounts"} · {stateCount("active")} active · {stateCount("suspended")} suspended{stateCount("recovery_required") > 0 && <> · {stateCount("recovery_required")} need recovery</>}</> : busy ? "Refreshing account inventory…" : accounts.length ? `${accounts.length} previously loaded accounts · refresh required` : "Account inventory unavailable · refresh required"}</div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" className={rowControl} disabled={Boolean(busy)} onClick={() => { invalidatePreview(); setError(undefined); setRefreshAttempt((value) => value + 1); }}><RefreshCw aria-hidden="true" />Refresh accounts</Button>
-            <Button className={rowControl} disabled={!canMutate} onClick={() => { if (!canMutate) return; rememberDialogTrigger(); setError(undefined); setCreateOpen(true); }}><Plus aria-hidden="true" />Create Linux account</Button>
+            <Button variant="outline" disabled={Boolean(busy)} onClick={() => { invalidatePreview(); setError(undefined); setRefreshAttempt((value) => value + 1); }}><RefreshCw aria-hidden="true" />Refresh accounts</Button>
+            <Button disabled={!canMutate} onClick={() => { if (!canMutate) return; rememberDialogTrigger(); setError(undefined); setCreateOpen(true); }}><Plus aria-hidden="true" />Create Linux account</Button>
           </div>
         </section>
         <div className="grid min-w-0 items-start gap-4 @4xl:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)]">
           <section className={`${panel} min-w-0`} aria-labelledby="accounts-list-heading">
-            <div className="flex items-baseline justify-between gap-3 p-4 pb-3"><h2 id="accounts-list-heading" className="text-sm!">Accounts</h2>{hasFreshList && <span className="text-sm text-muted-foreground">{filtered.length}{query.trim() && <> of {accounts.length}</>}</span>}</div>
+            <div className="flex items-baseline justify-between gap-3 p-4 pb-3"><h2 id="accounts-list-heading" className="text-sm">Accounts</h2>{hasFreshList && <span className="text-sm text-muted-foreground">{filtered.length}{query.trim() && <> of {accounts.length}</>}</span>}</div>
             <div className="relative mx-3 mb-3">
               <Search className="pointer-events-none absolute top-1/2 inset-s-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input type="search" aria-label="Search accounts" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="User, domain, UID or home…" autoComplete="off" spellCheck={false} className={`${control} ps-9!`} />
+              <Input type="search" aria-label="Search accounts" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="User, domain, UID or home…" autoComplete="off" spellCheck={false} className="ps-9" />
             </div>
-            <ul className="m-0 flex max-h-[30rem] list-none flex-col gap-0.5 overflow-y-auto overscroll-contain px-2 pb-2" aria-label="Linux accounts">
+            <ul className="m-0 flex max-h-120 list-none flex-col gap-1 overflow-y-auto overscroll-contain px-2 pb-2" aria-label="Linux accounts">
               {filtered.map((account) => <li key={account.id}>
-                <button type="button" className="flex w-full min-w-0 items-start gap-2.5 rounded-md px-2.5 py-2.5 text-start text-sm text-foreground hover:bg-muted disabled:cursor-default disabled:hover:bg-transparent aria-[current=true]:bg-secondary aria-[current=true]:shadow-[inset_2px_0_var(--primary)] rtl:aria-[current=true]:shadow-[inset_-2px_0_var(--primary)] pointer-coarse:min-h-12" aria-label={`Open Linux account ${account.username}`} aria-current={selectedId === account.id ? "true" : undefined} disabled={Boolean(busy)} onClick={() => setSelectedId(account.id)}>
-                  <UserRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="font-medium wrap-anywhere">{account.username}</span><span className="text-xs text-muted-foreground wrap-anywhere">{account.domain}</span><span className="text-xs text-muted-foreground">UID {account.uid} · GID {account.gid}</span></span>
+                <button type="button" className="flex w-full min-w-0 items-start gap-3 rounded-lg border-s-2 border-transparent px-3 py-3 text-start text-sm text-foreground hover:bg-muted disabled:cursor-default disabled:hover:bg-transparent aria-[current=true]:border-primary aria-[current=true]:bg-secondary pointer-coarse:min-h-12" aria-label={`Open Linux account ${account.username}`} aria-current={selectedId === account.id ? "true" : undefined} disabled={Boolean(busy)} onClick={() => setSelectedId(account.id)}>
+                  <UserRound className="translate-y-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="flex min-w-0 flex-1 flex-col gap-1"><span className="font-medium wrap-anywhere">{account.username}</span><span className="text-xs text-muted-foreground wrap-anywhere">{account.domain}</span><span className="text-xs text-muted-foreground">UID {account.uid} · GID {account.gid}</span></span>
                   <Badge variant={stateTone[account.state]} className="shrink-0 capitalize">{stateLabel(account.state)}</Badge>
                 </button>
               </li>)}
@@ -428,15 +426,15 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
             <div className="flex flex-wrap items-start justify-between gap-3 p-4">
               <div className="min-w-0">
                 <span className="text-xs text-muted-foreground">Selected Linux account{!hasFreshList && " · refresh required"}</span>
-                <h2 id="account-detail-heading" className="mt-0.5 wrap-anywhere">{selected.username}</h2>
+                <h2 id="account-detail-heading" className="mt-1 wrap-anywhere">{selected.username}</h2>
                 <div className="mt-1 text-sm text-muted-foreground wrap-anywhere">{selected.domain}</div>
               </div>
               <Badge variant={stateTone[selected.state]} className="capitalize">{stateLabel(selected.state)}</Badge>
             </div>
             <dl className="grid gap-4 px-4 pb-4 grid-cols-2 @2xl:grid-cols-3">
-              {([["UID", selected.uid], ["GID", selected.gid], ["Revision", selected.revision], ["Home", selected.home], ["Public HTML", selected.public_html], ["Updated", dateLabel(selected.updated_at)]] as const).map(([term, value]) => <div key={term} className="flex min-w-0 flex-col gap-1"><dt className="text-xs text-muted-foreground">{term}</dt><dd className="text-sm wrap-anywhere text-foreground">{value}</dd></div>)}
+              {([["UID", selected.uid], ["GID", selected.gid], ["Revision", selected.revision], ["Home", selected.home], ["Public HTML", selected.public_html], ["Updated", dateLabel(selected.updated_at)]] as const).map(([term, value]) => <div key={term} className="flex min-w-0 flex-col gap-1"><dt className="text-xs text-muted-foreground">{term}</dt><dd className="text-sm break-all text-foreground"><bdi>{value}</bdi></dd></div>)}
             </dl>
-            {selected.state !== "recovery_required" && <div className="border-t border-border p-4"><Button variant="outline" className={rowControl} disabled={!canMutate} onClick={() => { if (!canMutate) return; rememberDialogTrigger(); setError(undefined); setPending({ accountId: selected.id, state: selected.state === "active" ? "suspended" : "active", reason: "" }); }}>{selected.state === "active" ? "Suspend account" : "Activate account"}</Button></div>}
+            {selected.state !== "recovery_required" && <div className="border-t border-border p-4"><Button variant={selected.state === "active" ? "destructive" : "outline"} disabled={!canMutate} onClick={() => { if (!canMutate) return; rememberDialogTrigger(); setError(undefined); setPending({ accountId: selected.id, state: selected.state === "active" ? "suspended" : "active", reason: "" }); }}>{selected.state === "active" ? "Suspend account" : "Activate account"}</Button></div>}
             {selected.state === "recovery_required" && <div className="border-t border-border p-4 text-sm text-foreground" role="status">This account requires recovery. State changes are unavailable until recovery is resolved.</div>}
           </section> : <Empty className={`${panel} items-start p-6 text-start`} data-testid="account-details-empty">
             <EmptyHeader className="items-start text-start">
@@ -450,44 +448,44 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
     </>}
     {busy && <div className="text-xs text-muted-foreground" role="status">{busy}…</div>}
     <dialog ref={createDialog} className={dialogClass} aria-labelledby="account-create-title" aria-describedby="account-create-description" onClose={() => setCreateOpen(false)} onCancel={(event) => { if (busy) event.preventDefault(); else setCreateOpen(false); }}>
-      <h1 id="account-create-title" className="pb-2 text-lg! tracking-tight!">Create Linux account</h1>
+      <h2 id="account-create-title" className="pb-2">Create Linux account</h2>
       <div id="account-create-description" className="mb-4 text-sm text-muted-foreground wrap-anywhere">Creates an OS identity and home directory through the available local broker. Domain is reserved metadata; this does not set up a website, DNS or mail.</div>
       <form onSubmit={create} data-testid="account-create-form" className="flex flex-col gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-2">
             <label htmlFor="account-username" className="text-sm font-medium text-foreground">Username</label>
-            <Input id="account-username" value={username} onChange={(event) => setUsername(event.target.value)} required autoFocus aria-invalid={Boolean(username.trim()) && !usernameValid} maxLength={32} minLength={3} pattern="[a-z][a-z0-9_]{2,31}" autoCapitalize="none" autoComplete="off" spellCheck={false} disabled={Boolean(busy)} aria-describedby="account-username-help" className={control} />
+            <Input id="account-username" value={username} onChange={(event) => setUsername(event.target.value)} required autoFocus aria-invalid={Boolean(username.trim()) && !usernameValid} maxLength={32} minLength={3} pattern="[a-z][a-z0-9_]{2,31}" autoCapitalize="none" autoComplete="off" spellCheck={false} disabled={Boolean(busy)} aria-describedby="account-username-help" />
             <div id="account-username-help" className="text-xs text-muted-foreground">3–32 lowercase letters, numbers or underscores; starts with a letter.</div>
           </div>
-          <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-2">
             <label htmlFor="account-domain" className="text-sm font-medium text-foreground">Domain</label>
-            <Input id="account-domain" value={domain} onChange={(event) => setDomain(event.target.value)} placeholder="example.test" required maxLength={253} autoCapitalize="none" autoComplete="off" spellCheck={false} disabled={Boolean(busy)} aria-invalid={Boolean(domain.trim()) && !domainValid} aria-describedby="account-domain-help" className={control} />
+            <Input id="account-domain" value={domain} onChange={(event) => setDomain(event.target.value)} placeholder="example.test" required maxLength={253} autoCapitalize="none" autoComplete="off" spellCheck={false} disabled={Boolean(busy)} aria-invalid={Boolean(domain.trim()) && !domainValid} aria-describedby="account-domain-help" />
             <div id="account-domain-help" className={`text-xs ${Boolean(domain.trim()) && !domainValid ? "text-destructive" : "text-muted-foreground"}`}>{Boolean(domain.trim()) && !domainValid ? "Use lowercase DNS labels (2 or more), without a trailing dot or IP address." : "Reserved account metadata; this does not configure DNS or a website."}</div>
           </div>
         </div>
-        <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-col gap-2">
           <label htmlFor="account-create-reason" className="text-sm font-medium text-foreground">Reason</label>
-          <Textarea id="account-create-reason" value={createReason} onChange={(event) => setCreateReason(event.target.value)} required maxLength={500} rows={2} disabled={Boolean(busy)} aria-invalid={Boolean(createReason.trim()) && !createReasonValid} aria-describedby="account-create-reason-help" className="text-sm!" />
+          <Textarea id="account-create-reason" value={createReason} onChange={(event) => setCreateReason(event.target.value)} required maxLength={500} rows={2} disabled={Boolean(busy)} aria-invalid={Boolean(createReason.trim()) && !createReasonValid} aria-describedby="account-create-reason-help" className="text-sm" />
           <div id="account-create-reason-help" className={`text-xs ${Boolean(createReason.trim()) && !createReasonValid ? "text-destructive" : "text-muted-foreground"}`}>{createReasonBytes}/500 UTF-8 bytes · trimmed, without control characters.</div>
         </div>
         {error && <ProblemAlert problem={problemFor(error)} testId="account-create-problem" />}
-        <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="ghost" className={rowControl} disabled={Boolean(busy)} onClick={() => setCreateOpen(false)}>Cancel creation</Button><Button type="submit" className={rowControl} disabled={!canMutate || !usernameValid || !domainValid || !createReasonValid}><Busy when={busy === "Creating Linux account"} />Create Linux account</Button></div>
+        <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => setCreateOpen(false)}>Cancel creation</Button><Button type="submit" disabled={!canMutate || !usernameValid || !domainValid || !createReasonValid}><Busy when={busy === "Creating Linux account"} />Create Linux account</Button></div>
       </form>
     </dialog>
     <dialog ref={stateDialog} className={dialogClass} aria-labelledby="account-state-title" onClose={() => setPending(undefined)} onCancel={(event) => { if (busy) event.preventDefault(); else setPending(undefined); }}>
       {pending && (() => {
         const account = accounts.find((item) => item.id === pending.accountId);
         return <form onSubmit={confirmStateChange} className="flex flex-col gap-3">
-          <h1 id="account-state-title" className="text-lg! tracking-tight!">{pending.state === "suspended" ? "Suspend this Linux account?" : "Activate this Linux account?"}</h1>
+          <h2 id="account-state-title">{pending.state === "suspended" ? "Suspend this Linux account?" : "Activate this Linux account?"}</h2>
           <div className="text-sm text-foreground wrap-anywhere">{account ? <><strong className="font-semibold">{account.username}</strong> · {account.domain} · current revision {account.revision}</> : "The selected account is no longer in the current list."}</div>
           <div className="text-sm text-muted-foreground wrap-anywhere">{pending.state === "suspended" ? "This restricts new account access through PAM-aware login paths. Existing processes, websites, mail and databases are unaffected; this is not a full hosting suspension." : "This clears the PAM account expiration. The password remains locked and the shell remains nologin; this does not configure web, DNS or mail."}</div>
           {error && <ProblemAlert problem={problemFor(error)} testId="account-state-problem" />}
-          <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-2">
             <label htmlFor="account-state-reason" className="text-sm font-medium text-foreground">Reason</label>
-            <Textarea id="account-state-reason" value={pending.reason} onChange={(event) => setPending({ ...pending, reason: event.target.value })} required maxLength={500} rows={3} disabled={!canMutate} aria-invalid={Boolean(pending.reason.trim()) && !validAccountReason(pending.reason)} aria-describedby="account-state-reason-help" className="text-sm!" />
+            <Textarea id="account-state-reason" value={pending.reason} onChange={(event) => setPending({ ...pending, reason: event.target.value })} required maxLength={500} rows={3} disabled={!canMutate} aria-invalid={Boolean(pending.reason.trim()) && !validAccountReason(pending.reason)} aria-describedby="account-state-reason-help" className="text-sm" />
             <div id="account-state-reason-help" className={`text-xs ${Boolean(pending.reason.trim()) && !validAccountReason(pending.reason) ? "text-destructive" : "text-muted-foreground"}`}>{utf8Bytes(pending.reason)}/500 UTF-8 bytes · trimmed, without control characters.</div>
           </div>
-          <div className="mt-2 flex flex-wrap justify-end gap-2">{error && <Button type="button" variant="ghost" className={rowControl} disabled={Boolean(busy)} onClick={() => { invalidatePreview(); setError(undefined); setRefreshAttempt((value) => value + 1); }}><RefreshCw aria-hidden="true" />Refresh accounts</Button>}<Button type="button" variant="ghost" className={rowControl} disabled={Boolean(busy)} onClick={() => setPending(undefined)}>Cancel</Button><Button type="submit" className={rowControl} disabled={!canMutate || !validAccountReason(pending.reason) || !account}><Busy when={busy === "Updating account state"} />{`Confirm ${pending.state === "suspended" ? "suspension" : "activation"}`}</Button></div>
+          <div className="mt-2 flex flex-wrap justify-end gap-2">{error && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => { invalidatePreview(); setError(undefined); setRefreshAttempt((value) => value + 1); }}><RefreshCw aria-hidden="true" />Refresh accounts</Button>}<Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => setPending(undefined)}>Cancel</Button><Button type="submit" variant={pending.state === "suspended" ? "destructive" : "default"} disabled={!canMutate || !validAccountReason(pending.reason) || !account}><Busy when={busy === "Updating account state"} />{`Confirm ${pending.state === "suspended" ? "suspension" : "activation"}`}</Button></div>
         </form>;
       })()}
     </dialog>

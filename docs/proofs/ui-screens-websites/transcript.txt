@@ -1,0 +1,207 @@
+Website screens on the design system: proof on a real server, 2026-12-01
+=======================================================================
+
+What ran: a throwaway Linode (g6-standard-2, AlmaLinux 9.8, SELinux
+enforcing, /home on its own XFS disk with quotas) made by
+scripts/ci/nightly-fresh-install.sh with SIFRUNO_NIGHTLY_KEEP=1, and deleted
+at the end. Its address is written SERVER_IP everywhere here: the page
+text was rewritten to SERVER_IP in the browser before every screenshot.
+Chrome 158 drove the panel at its own name over HTTPS on port 8443.
+
+Releases
+--------
+before  339231a (the UI foundation, the branch base)
+        sha256 021cc4852a31...; fresh-install test on the new Linode:
+        23 PASS, 0 FAIL. Then install.sh again with
+        --panel-host panel.SERVER_IP.sslip.io
+        --acme-email admin@panel.SERVER_IP.sslip.io
+after   c4eb7bc, then a18ecef (this branch, with the review fixes)
+        sha256 c4b727251cba...; install.sh with the same options over the
+        running server: "panel UI installed", both units restarted and
+        active. Every "after" screenshot and check below is a18ecef.
+
+The Cloud Firewall admitted 80 and 443 from anywhere and 22, 8443 and 8444
+from this runner only. Let's Encrypt issued the websites' certificates;
+the panel's own name kept its self-signed certificate during the run (the
+panel asks again at most once an hour).
+
+Data, made through the panel (before the "before" screenshots)
+---------------------------------------------------------------
+- first-run setup of the admin through an SSH tunnel to the panel's
+  loopback address, with the access key and an authenticator code
+- New website wizard: a WordPress site shop.SERVER_IP.sslip.io and a PHP
+  site app.SERVER_IP.sslip.io with a database (both "PASS ... made with
+  the wizard")
+- on shop: a second domain www.shop.SERVER_IP.sslip.io and a redirect
+  /old-page to https://shop.SERVER_IP.sslip.io/
+- on app: a scheduled job
+- a customer login for shop
+- backup storage on a local SFTP user (sifbackup), and one backup of shop
+
+Screenshots (before/ and after/, the same names)
+------------------------------------------------
+Each at 1440 and 390 px wide, light and dark: <screen>-<width>-<theme>.png
+  websites-list                 the Websites list
+  new-website-wordpress         the wizard, WordPress chosen
+  new-website-php               the wizard, PHP site with a database
+  job-wordpress-done            the finished setup of shop
+  job-php-done                  the finished setup of app
+  site-overview                 shop's page: Health, Usage, Recent activity, Details
+  site-domains                  Domains and SSL
+  site-domains-remove-dialog    removing www.shop..., the safe action focused
+  site-files                    Files, the home folder
+  site-databases                app's Databases with phpMyAdmin
+  site-backups                  Backups with Download as a cPanel backup
+  site-settings                 app's Settings: PHP version, scheduled jobs, logs, suspend, delete
+  site-settings-delete-dialog   deleting app, the typed confirmation
+  files-picker                  Websites > Files
+  static-files-old              the old static-site file manager (Advanced)
+They were compressed with pngquant (quality 80-95) and every image was
+read back with tesseract to check that no address or sslip name is left.
+
+Design gate
+-----------
+Before (339231a), all ten screen files together:
+$ forge uicheck design <the 10 screen files> --theme web/src/index.css
+  slop distance: 0.381   conformance: 0.454
+  ✓ spacing-scale: 93% of 14 spacing value(s) on the 2px base (ε 0.5px)
+  ✗ radius-levels: 5 distinct radius level(s) (max 3)
+    fix: collapse [4, 5, 6, 8, 10] to ≤3 deliberate levels
+  ✓ shadow-levels: 1 distinct shadow level(s) (max 3)
+  ✓ palette-size: 2 distinct color(s) (max 8)
+  ✗ FAIL
+One by one before: FileManager failed on 4 radius levels; WebsitesPage,
+WebsiteLayout, SiteFiles, SiteBackups, SiteExport and SiteTools failed on
+half steps (2 and 6px), WebsitesPage (0.522) and SiteExport (0.725) also
+on conformance; NewWebsite, SiteDomains and SiteDatabases passed.
+
+After (a18ecef), all ten together, against the minted fingerprint 64fea4d4:
+$ forge uicheck design <the 10 screen files> --theme web/src/index.css
+  slop distance: 0.333   conformance: 0.201
+  ✓ spacing-scale: 100% of 8 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 1 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 2 distinct shadow level(s) (max 3)
+  ✓ palette-size: 3 distinct color(s) (max 8)
+  ✓ PASS
+One by one after: every file has 100% of its spacing on the 4px base and
+one radius level or none. NewWebsite, SiteDomains, SiteDatabases,
+SiteTools (0.344) and FileManager (0.211) pass. WebsitesPage, WebsiteLayout
+and SiteFiles (0.517), SiteBackups (0.6) and SiteExport (0.7) fail only on
+conformance, because they set no colour, shadow, corner or font class of
+their own any more: their look comes from the components and the shared
+`panel` class, so their own fingerprint is nearly empty. No class was added
+to move that number.
+
+Contrast of the colour pairs this change puts together (forge uicheck contrast)
+-------------------------------------------------------------------------------
+Muted text inside success and warning alerts (normal text, 4.5:1):
+  #52666B on #EAF7F2  5.5   light, success surface
+  #BDD0CD on #365659  4.96  dark, success surface
+  #52666B on #FCF2DF  5.45  light, warning surface
+  #BDD0CD on #374B46  5.79  dark, warning surface
+The disk gauge's fill on its track (UI part, 3:1, --large):
+  #8A5A00 on #EAEFED  5.1   light, warning (over 80%)
+  #B33838 on #EAEFED  5.1   light, danger (over 90%)
+  #F2C46D on #334E55  5.46  dark, warning
+  #FFACA9 on #334E55  4.97  dark, danger
+  (primary on the track is in docs/design-system.md: 4.23 light, 6.45 dark)
+
+Sideways scroll (forge uicheck scroll <url> --remote --widths 1440,390)
+-----------------------------------------------------------------------
+All 14 addresses (/websites, /websites/new, both finished setups, and
+shop's Overview, Domains, Files, Backups, app's Databases, Settings, Cron
+jobs and Logs, /websites/files, /websites/static/files): exit 0, no
+sideways overflow at 390 or 1440. The only findings are warnings,
+"static-animation": the website tab bar (its fades follow the tab bar's
+own sideways scroll, not the page's) and loading placeholders that pulse.
+The checks opened the panel through a local proxy on 127.0.0.1 that adds
+the admin's session cookie, because the checker has no way to sign in.
+Not run on the "before" release.
+
+Interaction (forge uicheck interact <url> --remote), advisory
+------------------------------------------------------------
+/websites, /websites/new, /websites/files and shop's Domains:
+  ✓ console-clean  ✓ reduced-motion
+  ✗ keyboard-reachable  ✗ focus-visible
+The checker presses Tab right after the page's load event. The panel
+draws its shell only after it has read the session, so that Tab lands on
+an empty page; the control run on a plain page passes all four. Tabbing
+after the panel has drawn reaches the controls with the 2px outline (the
+journeys below). The shell's first draw belongs to the shell screens.
+
+Keyboard journeys (forge uicheck journey --remote --spec ...)
+-------------------------------------------------------------
+journey-wizard.json, at /websites/new: PASS, 28 steps. The form starts at
+its heading; Tab reaches the website type, Domain, Site title, PHP
+version, Username, Email address, Password, Show password and Create
+website in order, Shift+Tab walks back; the arrow keys choose PHP site
+and Create a database, which brings the Database password field into the
+order; Cancel returns to the list.
+
+journey-manage.json, at shop's finished setup screen: PASS, 30 steps. The
+screen starts at "shop.SERVER_IP.sslip.io is ready"; Tab reaches Manage
+this website; Enter starts the website's page at its name; Tab reaches
+the view radio, the header's links and the tab bar; Domains and SSL starts
+at its heading; Tab reaches Remove www.shop..., the Domain field and Add
+domain; Enter on Remove opens the dialog with "Keep the domain" focused,
+Escape closes it and focus is back on Remove; Files and Backups each start
+at their heading; Back up now is the next stop; Download as a cPanel
+backup is on the page.
+Names in the committed specs say SERVER_IP; the run used the server's
+address in their place. Steps on links whose name the sidebar shares
+(Overview, Files, Settings) check the tab bar instead, since the checker
+cannot tell two links of one name apart; the next Enter proves which link
+had focus.
+
+The main journey with typing, keyboard only (a script in this run, not
+committed: Tab, Shift+Tab, Enter, arrow keys and typed text, no clicks),
+at 1280x800: 30 PASS, 0 FAIL.
+  Tab -> the skip link; Enter; Tab Tab -> New website; Enter -> the wizard's
+  heading; Tab -> WordPress, chosen; Domain blog.SERVER_IP.sslip.io, Site
+  title, PHP version, Username, Email address, Password typed field by
+  field; Tab -> Create website; Enter started the setup at its own address,
+  with a progress bar whose value reads "... steps done"; the finished screen's heading
+  has focus; Tab x4 -> Manage this website; Enter -> the website's page
+  starts at its name; Tab -> the Simple radio, named by its label; Tab x5
+  -> Domains and SSL; Enter -> its heading; Tab -> the Domain field; typed
+  www.blog.SERVER_IP.sslip.io and Enter: "Added www.blog..." and focus on
+  the Domains list; Shift+Tab x4 -> Files; Enter -> Files' heading;
+  Shift+Tab x2 -> Backups; Enter -> Backups' heading; Tab -> Back up now.
+Then blog was deleted through its Settings tab ("Removed: the hosting
+account blog with its files and its site on the web server, the database
+user blog_wp, the database blog_wp.").
+This run found that Files left focus on the page's body when opened from
+the tab bar; 88a8eaa moves it to Files' heading, and the runs above are
+after that fix.
+
+Independent review (forgekit frontend-verifier, from the after screenshots)
+--------------------------------------------------------------------------
+Found, and fixed in a18ecef before the final screenshots:
+- the disk gauge in the browser's own lime and white: now the Progress
+  look in primary, warning past 80% and danger past 90%
+- the redirect kinds' radio dots above their labels' line: each radio is
+  on its label's line, the hint under it
+- the finished PHP site's "Open Files" on a row of its own: now "Upload
+  files" with the other buttons; a cron schedule broke over two lines
+Reported, not changed:
+- "the tab bar is cut off at 390 with no cue": it scrolls sideways inside
+  itself and each edge fades while tabs are beyond it (website-tabs.css);
+  the fades are in the 390 screenshots
+- the include-the-certificate checkbox is the browser's: the design system
+  has no checkbox component yet
+- the Simple/Advanced switch is now the radio group, not a hand-made
+  segmented control (the migration checklist's item 6)
+- content cards are 768px wide under a 1024px header, as before
+What it saw improve: one primary action per view (Databases, Domains,
+Backups had two), status and https badges as pills in their tones, the
+line-style tab bar, labelled fields on the 24px rhythm, 36px controls,
+flat bordered surfaces, consistent light and dark, stacked rows at 390.
+
+Not run
+-------
+- the scroll and interaction checks on the "before" release
+- a screen reader; Firefox and Safari (Chrome only)
+- right-to-left screenshots of these screens
+- states the data did not reach: a failed setup, a suspended or partly
+  deleted website, a running backup or cPanel backup file, an upload in
+  progress, a scheduled-job error

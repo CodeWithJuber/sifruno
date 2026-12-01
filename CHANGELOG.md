@@ -4,6 +4,27 @@
 
 ### Changed
 
+- The panel uses one design system: 8px corners on every control and card,
+  three elevations, one type scale on Inter, a visible focus outline on
+  every control, tinted surfaces for success, warning and danger, larger
+  touch targets on phones, and dark-theme values that pass WCAG AA
+  (`docs/design-system.md`).
+- Move a website here, Customers, Backup storage, Hosting accounts and the
+  old static-site screens use that design system. Stopping a move asks
+  first and names what goes; after a failed connect the one button reads
+  Try again; a failed move shows what happened, why and the next step; on
+  a phone the old server's accounts are rows with their own Move button;
+  removing a customer login focuses "Keep the login"; suspending is a
+  danger action; and keyboard focus moves to the WHM certificate check
+  when it appears.
+- The website screens (the list, New website and its result, and a
+  website's Overview, Domains and SSL, Files, Databases, Backups and
+  Settings) use the design system: status badges in their tones, one
+  primary action per view, and controls that size themselves on phones.
+  Removing a redirect or a scheduled job now asks first and names what
+  goes; after a remove, and when Files opens from the tab bar, focus goes
+  to the right heading. A finished PHP site points to Upload files instead
+  of asking for an SFTP key the panel cannot add yet.
 - When firewalld runs, the installer opens `http` and `https` (TCP 80 and
   443) in its default zone, and with `--panel-host` the panel's port 8443,
   so websites, the panel and its Let's Encrypt certificate work from

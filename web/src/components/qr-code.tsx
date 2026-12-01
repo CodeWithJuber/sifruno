@@ -18,9 +18,9 @@ export function AuthenticatorQr({ uri, username, testId }: { uri: string; userna
   }, [uri]);
   if (!code) return null;
   const side = code.size + 8;
-  return <figure className="m-0 flex shrink-0 flex-col items-center gap-1.5" data-testid={testId} data-version={code.version}>
+  return <figure className="m-0 flex shrink-0 flex-col items-center gap-2" data-testid={testId} data-version={code.version}>
     <svg role="img" aria-label={`QR code that adds ${username} to an authenticator app`} viewBox={`0 0 ${side} ${side}`} shapeRendering="crispEdges"
-      className="size-44 rounded-md border border-border">
+      className="size-44 rounded-lg border border-border">
       <rect width={side} height={side} fill="#fff" />
       <path d={qrPath(code)} fill="#000" />
     </svg>

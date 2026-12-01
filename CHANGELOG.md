@@ -10,6 +10,16 @@
   outside on a fresh AlmaLinux 9 server. A second run changes nothing
   there; `--no-firewall` leaves firewalld alone, and the rollback steps
   close the ports again. A server without firewalld is left as it is.
+- Finishing a move proves the migration key gone from the old server in
+  the same SSH sign-in that removed it, by counting the lines of root's
+  `authorized_keys` that still hold the key, instead of signing in again
+  and expecting a refusal. OpenSSH 9.8 and later hold each refused sign-in
+  against the address it came from, so after a few moves an old server
+  could refuse this panel for a while (needs human review).
+- A move that runs the nearest installed PHP version says in its first
+  step which version the old site runs and which the copy runs ("PHP 8.0
+  (ea-php80) on the old site and PHP 8.1 on the copy"), instead of "PHP
+  8.1 (ea-php80)", which read as if the old site ran 8.1.
 - A certificate that Let's Encrypt did not issue is explained by its real
   cause: a refused contact address, a rate limit, a name it does not issue
   for, a CAA record, no DNS record, port 80 closed, another server

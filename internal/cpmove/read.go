@@ -125,7 +125,7 @@ func Read(ctx context.Context, r io.Reader, limits Limits, sink Sink) (*Archive,
 	guard := &tarGuard{r: expanded, limits: limits}
 	tr := tar.NewReader(guard)
 	rd := &reader{ctx: ctx, sink: sink, meta: map[string][]byte{}, present: map[string]bool{}, seen: map[string]bool{}, dumps: map[string]bool{},
-		model: map[string]uint8{".": kindDir}, linkText: map[string]string{}}
+		model: map[string]uint8{".": kindDir}, maxModel: 2 * limits.MaxEntries, linkText: map[string]string{}}
 	entries := 0
 	for {
 		if ctx.Err() != nil {
@@ -185,8 +185,10 @@ type reader struct {
 	homeMade  bool
 	site      sitemodel.Site
 	// model is the home the sink gets, by home-relative name ("." is the
-	// home), and linkText each link's text (links.go).
+	// home), at most maxModel names, and linkText each link's text
+	// (links.go).
 	model    map[string]uint8
+	maxModel int
 	linkText map[string]string
 }
 

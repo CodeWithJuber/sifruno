@@ -83,22 +83,31 @@ const (
 	markUnmade uint8 = 0x80
 )
 
-const (
-	// maxLinkHops is the kernel's limit on links in one path (MAXSYMLINKS).
-	maxLinkHops = 40
-	// maxLinkSteps bounds the parts followed for all links together, so a
-	// file of long chains costs a bounded time; past it Read stops with
-	// ErrLimit.
-	maxLinkSteps = 1 << 22
-)
+// maxLinkHops is the kernel's limit on links in one path (MAXSYMLINKS).
+const maxLinkHops = 40
+
+// maxLinkCost bounds the work of following every link together, in bytes
+// of link text split and of names looked up, so a file of long chains costs
+// a bounded time (well under a second); past it Read stops with ErrLimit.
+// A home of 100,000 links with short texts costs some tens of MB. A
+// variable only so a test can lower it.
+var maxLinkCost = 1 << 28
 
 // place records a home entry (never the home itself) before the sink gets
 // it. An entry below a link stops the read; folders above an entry that
-// the archive did not list are recorded as the folders the sink makes.
+// the archive did not list are recorded as the folders the sink makes. The
+// model holds at most twice as many names as the archive may hold entries
+// (rd.maxModel), so deep names with unlisted folders cost a bounded memory.
 func (rd *reader) place(rel string, kind uint8) error {
+	if len(rd.model) >= rd.maxModel {
+		return ErrLimit
+	}
 	for p := path.Dir(rel); p != "."; p = path.Dir(p) {
 		k, ok := rd.model[p]
 		if !ok {
+			if len(rd.model) >= rd.maxModel {
+				return ErrLimit
+			}
 			rd.model[p] = kindDir | markImplied
 			continue
 		}
@@ -152,9 +161,12 @@ func (rd *reader) links() ([]Link, error) {
 	}
 	sort.Strings(names)
 	out := make([]Link, len(names))
-	steps := 0
+	cost := 0
 	for i, n := range names {
-		l, err := rd.follow(n, &steps)
+		if rd.ctx.Err() != nil {
+			return nil, ErrCanceled
+		}
+		l, err := rd.follow(n, &cost)
 		if err != nil {
 			return nil, err
 		}
@@ -171,9 +183,12 @@ func (rd *reader) links() ([]Link, error) {
 	return out, nil
 }
 
-// follow resolves the link name among the model's entries. steps counts the
-// parts of every link followed so far.
-func (rd *reader) follow(name string, steps *int) (Link, error) {
+// follow resolves the link name among the model's entries. cost counts the
+// work of every link followed so far: the bytes of each text split, and of
+// each name looked up or folder climbed out of. The parts still to follow
+// are a stack with the innermost link's text on top, so following a link
+// costs its own text, never a copy of what is left.
+func (rd *reader) follow(name string, cost *int) (Link, error) {
 	l := Link{Name: name, Target: rd.linkText[name]}
 	if rd.model[name]&markUnmade != 0 {
 		l.Problem = LinkOutside
@@ -184,13 +199,19 @@ func (rd *reader) follow(name string, steps *int) (Link, error) {
 		at = ""
 	}
 	kind := kindDir
-	todo := strings.Split(l.Target, "/")
+	*cost += len(l.Target)
+	todo := [][]string{strings.Split(l.Target, "/")}
 	for hops := 1; len(todo) > 0; {
-		if *steps++; *steps > maxLinkSteps {
+		top := todo[len(todo)-1]
+		if len(top) == 0 {
+			todo = todo[:len(todo)-1]
+			continue
+		}
+		part := top[0]
+		todo[len(todo)-1] = top[1:]
+		if *cost += 1 + len(at) + len(part); *cost > maxLinkCost {
 			return Link{}, ErrLimit
 		}
-		part := todo[0]
-		todo = todo[1:]
 		if kind == kindFile {
 			// Nothing follows a file, not even "/" or ".".
 			l.Problem = LinkMissing
@@ -227,7 +248,11 @@ func (rd *reader) follow(name string, steps *int) (Link, error) {
 				l.Problem = LinkOutside
 				return l, nil
 			}
-			todo = append(strings.Split(rd.linkText[next], "/"), todo...)
+			text := rd.linkText[next]
+			if *cost += len(text); *cost > maxLinkCost {
+				return Link{}, ErrLimit
+			}
+			todo = append(todo, strings.Split(text, "/"))
 		default:
 			at, kind = next, k&kindMask
 		}

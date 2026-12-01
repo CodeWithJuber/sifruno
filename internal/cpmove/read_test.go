@@ -475,6 +475,50 @@ func TestReadTakesAParkedWWWAsTheSitesWWWForm(t *testing.T) {
 	}
 }
 
+// A hostile file's links cost a bounded time and its folders a bounded
+// memory: a link whose text starts with another such link would otherwise
+// copy a growing list on each of its 40 hops, and deep names with folders
+// the file does not list would add a folder to the model per level.
+func TestReadBoundsLinkWork(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	text := "l" + strings.Repeat("/.", 2000)
+	bomb := []syntheticEntry{link(p+"l", text)}
+	for i := range 300 {
+		bomb = append(bomb, link(p+"b"+strconv.Itoa(i), text))
+	}
+	start := time.Now()
+	a, _, err := readShop(t, shopArchive(t, bomb...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("300 links took %v", took)
+	}
+	if l, _ := linkNamed(a, "b7"); l.Problem != LinkLoop {
+		t.Fatalf("b7: %+v", l)
+	}
+	// The work of all links together is bounded too.
+	defer func(cost int) { maxLinkCost = cost }(maxLinkCost)
+	maxLinkCost = 1 << 20
+	if _, _, err := readShop(t, shopArchive(t, bomb...)); !errors.Is(err, ErrLimit) {
+		t.Fatalf("past the links' budget: %v", err)
+	}
+	maxLinkCost = 1 << 28
+
+	var deep []syntheticEntry
+	for i := range 30 {
+		deep = append(deep, file(p+"d"+strconv.Itoa(i)+strings.Repeat("/a", 100)+"/x.txt", "x"))
+	}
+	few := DefaultLimits()
+	few.MaxEntries = 1000
+	if _, err := Read(context.Background(), bytes.NewReader(shopArchive(t, deep...)), few, newMemSink(t)); !errors.Is(err, ErrLimit) {
+		t.Fatalf("3000 folders the file does not list, for 1000 entries: %v", err)
+	}
+	if _, err := Read(context.Background(), bytes.NewReader(shopArchive(t, deep[:5]...)), few, newMemSink(t)); err != nil {
+		t.Fatalf("500 such folders: %v", err)
+	}
+}
+
 func TestReadBounds(t *testing.T) {
 	small := DefaultLimits()
 	small.MaxFileBytes = 1 << 10

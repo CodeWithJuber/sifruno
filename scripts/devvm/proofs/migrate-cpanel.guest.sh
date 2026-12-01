@@ -216,17 +216,19 @@ fi
 check "this server has LSPHP $PHPXY for the copy" test -x "$LSWS/lsphp$PHPXY/bin/lsphp"
 # OpenSSH 9.8 and later (the stand-in's packages now bring 9.9) block a
 # source address for a while after refused sign-ins (PerSourcePenalties:
-# authfail 5 s each, from 15 s). The proof refuses sign-ins from this
-# server on purpose, before a key is installed and after each removal, so
-# the stand-in turns that off; an sshd that does not know the keyword
-# keeps its file as it was.
+# authfail 5 s each, enforced from 15 s). The stand-in keeps OpenSSH's
+# defaults, as real servers run it: finishing a move proves the key gone
+# in the sign-in that removed it, so no move's finish is refused.
 in_ctr "ssh-keygen -A >/dev/null; mkdir -p /root/.ssh && chmod 700 /root/.ssh && : > /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys; \
-  sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config; \
-  echo 'PerSourcePenalties no' >> /etc/ssh/sshd_config; /usr/sbin/sshd -t || sed -i '/^PerSourcePenalties no$/d' /etc/ssh/sshd_config; /usr/sbin/sshd; \
+  sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config; /usr/sbin/sshd -E /var/log/sshd-proof.log; \
   mariadb-install-db --user=mysql >/dev/null 2>&1; (mysqld_safe --user=mysql >/dev/null 2>&1 &); \
   mkdir -p /run/php-fpm && php-fpm -D; httpd -k start" >/dev/null 2>&1
 for _ in $(seq 1 30); do in_ctr "mysql -e 'select 1'" >/dev/null 2>&1 && break; sleep 1; done
 check "the stand-in's MariaDB, sshd and Apache run" in_ctr "mysql -e 'select 1' && pgrep -x sshd && pgrep httpd"
+penalties="$(in_ctr "/usr/sbin/sshd -T 2>/dev/null | grep -i '^persourcepenalties '")"
+echo "  stand-in sshd: $(in_ctr 'ssh -V 2>&1'); ${penalties:-no PerSourcePenalties line}"
+check "the stand-in's sshd keeps OpenSSH's penalties on, at their defaults (PerSourcePenalties is not in its sshd_config)" \
+  bash -c "[ -n \"\$1\" ] && [ \"\$1\" != 'persourcepenalties no' ] && ! podman exec $CTR grep -qi '^ *PerSourcePenalties' /etc/ssh/sshd_config" _ "$penalties"
 
 podman cp "$WPCLI" "$CTR:/usr/local/bin/wp-cli.phar"
 SHOP_PW="$(secret)" STAFF_PW="$(secret)" TRIG_PW="$(secret)" HT_PW="$(secret)"
@@ -863,7 +865,7 @@ print(json.dumps(b))" "$CIP" "$1" "$2" > "$WORK/whm.json"
   echo "  verify: $(json "$WORK/job.json" "d['job']['migration']['verify']['verdict']")"
   key="$(json "$WORK/job.json" "d['job']['steps'][-1]['message']")"
   echo "  key step: $key"
-  check "the key step says how the key went" bash -c "grep -q 'now refuses the migration key' <<< \"\$1\" && grep -q 'WHM' <<< \"\$1\"" _ "$key"
+  check "the key step says how the key went" bash -c "grep -q 'authorized_keys there no longer holds it' <<< \"\$1\" && grep -q 'WHM' <<< \"\$1\"" _ "$key"
   check "the old server no longer has the key line" in_ctr "! grep -q 'sifruno-migration-$SRC' /root/.ssh/authorized_keys"
   check "WHM deleted the key's file from /root/.ssh" in_ctr "test ! -e /root/.ssh/sifruno-migration-$SRC.pub"
   check "this server deleted the migration's private key" test ! -e "$STATE/migrate/$SRC"
@@ -1461,6 +1463,8 @@ run_job() { # run_job USER: starts the move and waits for its end; JOB and $WORK
   done
   echo "  job $JOB: $state"
   python3 -c "import json,sys; [print('    %-8s %-8s %s' % (s['name'], s['state'], s['message'][:150])) for s in json.load(open(sys.argv[1]))['job']['steps']]" "$WORK/job.json"
+  # Each move's last step, the key's removal, for section 8b.
+  json "$WORK/job.json" "d['job']['steps'][-1]['state'] + ' ' + d['job']['steps'][-1]['message']" >> "$WORK/key-steps.txt"
 }
 sample_start
 run_job "$SHOP"
@@ -1584,7 +1588,7 @@ echo "  DNS records: $(m "['dns']")"
 check "marked ready, the panel names A records for the domain and www at $VMIP" test "$(m "['dns'][0]['value']")" = "$VMIP" -a "$(m "['gate']")" = ready
 check "the migration key is gone from the old server's authorized_keys" in_ctr "! grep -q 'sifruno-migration-$SRC' /root/.ssh/authorized_keys"
 check "and from this server" test ! -e "$STATE/migrate/$SRC"
-check "the job says the old server refused the key afterwards" test "$(m "['key_removed']")" = True
+check "the job says the key is gone, as the old server showed in the sign-in that removed it" bash -c "[ \"\$1\" = True ] && grep -q 'authorized_keys there no longer holds it' <<< \"\$2\"" _ "$(m "['key_removed']")" "$(json "$WORK/job.json" "d['job']['steps'][-1]['message']")"
 check "no password or hash was in any process's arguments during the move" bash -c "! grep -qF -e \"$(cat "$WORK/shop.pw")\" -e '$src_hash' $WORK/ps-samples.txt"
 check "the job record holds no password or hash" bash -c "! grep -qF -e \"$(cat "$WORK/shop.pw")\" -e '$src_hash' $DIR/state/wizard/jobs.json"
 check "the panel lists the moved site under Websites" bash -c "curl -s -b $JAR $API/api/v1/websites/sites | grep -q '\"domain\":\"$SHOP_DOMAIN\"'"
@@ -1761,6 +1765,16 @@ check "the move stops on the file the account may not read" bash -c "[ $state = 
 check "the root-only content is nowhere on this server" bash -c "! grep -rqsF '$ROOT_MARK' /home /var/lib/sifruno-restore"
 check "the failed move removed the account $HARD" bash -c "! getent passwd $HARD"
 check "the key is removed after the failure too" in_ctr "! grep -q 'sifruno-migration-$SRC' /root/.ssh/authorized_keys"
+
+echo
+echo "## 8b. Seven moves in a row with OpenSSH's penalties on"
+moves="$(wc -l < "$WORK/key-steps.txt")"
+proved="$(grep -c "^done The old server removed the migration key: root's authorized_keys there no longer holds it\." "$WORK/key-steps.txt")"
+echo "  key steps that report the key proved gone in the sign-in that removed it: $proved of $moves"
+check "every move's key step, after a success or a failure, reports the key proved gone ($proved of $moves)" test "$moves" -ge 7 -a "$proved" = "$moves"
+echo "  the stand-in's sshd accepted $(in_ctr "grep -c 'Accepted publickey for root' /var/log/sshd-proof.log") sign-ins from this server; its lines about penalties and dropped connections:"
+in_ctr "grep -i -e penalt -e 'drop connection' /var/log/sshd-proof.log | tail -5" | sed 's/^/    /'
+check "the stand-in's sshd dropped no connection from this server: no penalty was enforced" in_ctr "test -s /var/log/sshd-proof.log && ! grep -q 'drop connection' /var/log/sshd-proof.log"
 
 echo
 echo "## 9. API tokens cannot move websites"

@@ -37,6 +37,13 @@ test("the file's PHP version and whether it is installed here are read", () => {
   assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, php_source: 74 } } }), undefined);
 });
 
+test("whether the site answers for its www. form is read", () => {
+  const base = answer().source;
+  assert.equal(archive.parseArchiveSource(answer()).archive.www, false, "a server from before www sends none");
+  assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, www: true } } }).archive.www, true);
+  assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, www: "yes" } } }), undefined);
+});
+
 test("an answer that is not a backup file's source is refused", () => {
   assert.equal(archive.parseArchiveSource(answer({ via: "whm" })), undefined);
   assert.equal(archive.parseArchiveSource(answer({ id: "not an id" })), undefined);

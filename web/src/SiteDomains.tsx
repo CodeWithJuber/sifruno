@@ -249,15 +249,15 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       </div>
       <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="domains-list">
         <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid="domain-row" data-domain={site.domain}>
-          <bdi translate="no" className="min-w-0 flex-1 font-medium wrap-anywhere text-foreground">{site.domain}</bdi>
+          <bdi translate="no" className="min-w-0 grow basis-48 font-medium wrap-anywhere text-foreground">{site.domain}</bdi>
           <Badge variant="outline">Main domain</Badge>
-          <span className="min-w-36" data-testid="domain-https" data-https={site.https.on ? "on" : "off"}><StatusLight fact={site.https.on ? { tone: "ok", text: "HTTPS" } : { tone: "attention", text: "No certificate yet" }} /></span>
+          <span className="shrink-0" data-testid="domain-https" data-https={site.https.on ? "on" : "off"}><StatusLight fact={site.https.on ? { tone: "ok", text: "HTTPS" } : { tone: "attention", text: "No certificate yet" }} /></span>
           {certificateOrigin(site) && <span className="basis-full text-sm text-muted-foreground" data-testid="domain-certificate-origin">{certificateOrigin(site)}</span>}
         </li>
         {site.aliases.map((alias) => <li key={alias.name} className="flex flex-col gap-1 px-3 py-2" data-testid="domain-row" data-domain={alias.name} data-https={alias.https}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <bdi translate="no" className="min-w-0 flex-1 wrap-anywhere text-foreground">{alias.name}</bdi>
-            <span className="min-w-36" data-testid="domain-https"><StatusLight fact={aliasFact(alias.https)} /></span>
+            <bdi translate="no" className="min-w-0 grow basis-48 wrap-anywhere text-foreground">{alias.name}</bdi>
+            <span className="shrink-0" data-testid="domain-https"><StatusLight fact={aliasFact(alias.https)} /></span>
             {live && <Button type="button" variant="ghost" size="icon-sm" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setRemoving(alias.name); }} data-testid="remove-domain">
               <Trash2 aria-hidden="true" /><span className="sr-only">Remove {alias.name}</span>
             </Button>}

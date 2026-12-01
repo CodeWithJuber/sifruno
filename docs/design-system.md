@@ -64,7 +64,7 @@ Charts use `--chart-primary` (teal lifted with mint) and `--chart-memory` (ink o
 
 ### Type
 
-Inter, from the local WOFF2 files. Only 400, 500 and 600 are loaded: use `font-normal`, `font-medium` and `font-semibold`, never `font-bold`.
+Inter, from the local WOFF2 files. Only 400, 500 and 600 are loaded: use `font-normal`, `font-medium` and `font-semibold`, never `font-bold`. The system monospace stack (`font-mono`) is for code, paths, hashes, keys (`Kbd`) and Technical details, nothing else.
 
 | Size | Utility | Line height | Use |
 | --- | --- | --- | --- |
@@ -150,7 +150,7 @@ Base UI's modal: it names itself from `DialogTitle` and `DialogDescription`, kee
 - `Skeleton`: a placeholder in the shape of what is loading; mark the region `aria-busy="true"`.
 - `Progress`: with a `ProgressLabel` that says what is happening and a `ProgressValue`.
 - `Tooltip`: supplementary only; never the only place a control's name or a state is written.
-- `Kbd`, `Breadcrumb`, `Separator`, `Sidebar`: shell pieces; the sidebar already uses the scale.
+- `Kbd` (monospace, grouped left to right in `KbdGroup`), `Breadcrumb`, `Separator`, `Sidebar`: shell pieces; the sidebar already uses the scale.
 
 ### Shared components (`web/src/components/`)
 
@@ -259,7 +259,7 @@ forge uicheck design web/src/components/ui/*.tsx web/src/components/*.tsx --them
 forge uicheck design web/src/<Screen>.tsx --theme web/src/index.css
 ```
 
-The components pass: radius 2 levels (8px and full), shadow 2 levels, spacing 100% on the 4px base, conformance 0.151 to the minted look.
+The components pass: radius 2 levels (8px and full), shadow 2 levels, spacing 100% on the 4px base, conformance 0.117 to the minted look (Inter and the mono stack, corners 8px and full, two shadow levels, the 4px steps).
 
 The components and the theme are the project's reference look. Mint it once in your checkout before gating a screen, so the gate also measures how far the screen drifts from it:
 

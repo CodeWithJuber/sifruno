@@ -595,22 +595,40 @@ var privilegeColumns = []struct{ column, privilege string }{
 // ParseDatabaseUsers.
 func UsersSQL(users []string) (string, error) {
 	var b strings.Builder
+	for _, u := range users {
+		if !DatabasePattern.MatchString(u) {
+			return "", ErrOutput
+		}
+		fmt.Fprintf(&b, "SELECT '%s', %s;\nSHOW CREATE USER %s@'localhost';\n", userMark, sqlString(u), sqlString(u))
+	}
+	grants, err := GrantsSQL(users)
+	if err != nil {
+		return "", err
+	}
+	return b.String() + grants, nil
+}
+
+// GrantsSQL asks only for the users' database grants at localhost, the
+// second half of UsersSQL, which ParseUsers reads too (its users then
+// have no hash). A move from another Linux server proves the password by
+// signing in instead: MySQL 8's SHOW CREATE USER prints a
+// caching_sha2_password hash with raw bytes this does not parse.
+func GrantsSQL(users []string) (string, error) {
+	if len(users) == 0 {
+		return "", nil
+	}
 	quoted := make([]string, 0, len(users))
 	for _, u := range users {
 		if !DatabasePattern.MatchString(u) {
 			return "", ErrOutput
 		}
 		quoted = append(quoted, sqlString(u))
-		fmt.Fprintf(&b, "SELECT '%s', %s;\nSHOW CREATE USER %s@'localhost';\n", userMark, sqlString(u), sqlString(u))
 	}
-	if len(users) > 0 {
-		cols := make([]string, 0, len(privilegeColumns))
-		for _, c := range privilegeColumns {
-			cols = append(cols, c.column)
-		}
-		fmt.Fprintf(&b, "SELECT 'sifruno-grant', User, Db, %s FROM mysql.db WHERE Host='localhost' AND User IN (%s) ORDER BY User, Db;\n", strings.Join(cols, ", "), strings.Join(quoted, ", "))
+	cols := make([]string, 0, len(privilegeColumns))
+	for _, c := range privilegeColumns {
+		cols = append(cols, c.column)
 	}
-	return b.String(), nil
+	return fmt.Sprintf("SELECT 'sifruno-grant', User, Db, %s FROM mysql.db WHERE Host='localhost' AND User IN (%s) ORDER BY User, Db;\n", strings.Join(cols, ", "), strings.Join(quoted, ", ")), nil
 }
 
 // DatabaseUser is one source user: its mysql_native_password hash, or
@@ -639,7 +657,7 @@ var (
 	}
 )
 
-// ParseUsers reads the answer to UsersSQL. A user without a
+// ParseUsers reads the answer to UsersSQL or GrantsSQL. A user without a
 // mysql_native_password hash gets Problem: plan says such a user needs a
 // new password, so the migration stops for it. dbs are the account's
 // databases; a grant on anything else (a pattern, another account's

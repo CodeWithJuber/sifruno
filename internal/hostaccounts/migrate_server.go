@@ -283,47 +283,72 @@ var systemDatabases = []string{"mysql", "information_schema", "performance_schem
 
 // serverDatabaseOwned proves the database wp-config.php names is the
 // site's own before it is copied: on the old server, the user it names
-// has the password it gives and a grant on that database. The folder's
-// owner writes wp-config.php and the dump runs as the database's root, so
-// without this a site could name another site's database, or the
-// server's own, and have it copied into the account here. It returns why
-// the database does not move, or "".
+// signs in with the password it gives and has a grant on that database.
+// The folder's owner writes wp-config.php and the dump runs as the
+// database's root, so without this a site could name another site's
+// database, or the server's own, and have it copied into the account
+// here. It returns why the database does not move, or "".
 func (s *store) serverDatabaseOwned(ctx context.Context, m migrationRecord, c sitesource.WPConfig) (string, error) {
 	for _, system := range systemDatabases {
 		if strings.EqualFold(c.Name, system) {
 			return "Its wp-config.php names " + c.Name + ", the database server's own database, not a website's, so no database is copied.", nil
 		}
 	}
-	sql, err := cpsource.UsersSQL([]string{c.User})
+	// The sign-in runs as root, whom MariaDB's unix_socket and MySQL's
+	// auth_socket let in as the database's root with any password.
+	if strings.EqualFold(c.User, "root") {
+		return "Its wp-config.php signs in to the database as root, the database server's administrator, not a user of the website's own, so Sifruno cannot tell that the database " + c.Name + " is this site's. It is not copied.", nil
+	}
+	if problem, err := s.serverSignIn(ctx, m, c); problem != "" || err != nil {
+		return problem, err
+	}
+	sql, err := cpsource.GrantsSQL([]string{c.User})
 	if err != nil {
 		return "Its database user " + clipText(c.User, 64) + " has characters this version does not take, so its database is not copied.", nil
 	}
 	out, err := s.remote(ctx, m, cpsource.SQLCommand(), strings.NewReader(sql), "database")
 	var failed *MigrationError
 	if errors.As(err, &failed) && failed.Step == "database" {
-		return "The old server's database did not answer for the user " + c.User + " at localhost, the user wp-config.php names (no such user, or root cannot sign in to the database there), so Sifruno cannot tell that the database " + c.Name + " is this site's. It is not copied.", nil
+		return "The old server's database did not tell root the grants of the user " + c.User + " (root cannot sign in to the database there), so Sifruno cannot tell that the database " + c.Name + " is this site's. It is not copied.", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	defer clear(out)
 	users, _, err := cpsource.ParseUsers(out, []string{c.User}, []string{c.Name})
 	if err != nil {
-		return "The old server's answer about the database user " + c.User + " could not be read, so Sifruno cannot tell that the database " + c.Name + " is this site's. It is not copied.", nil
+		return "The old server's answer about the grants of the database user " + c.User + " could not be read, so Sifruno cannot tell that the database " + c.Name + " is this site's. It is not copied.", nil
 	}
-	u := users[0]
-	switch {
-	case u.Hash == "":
-		return "The old server's database user " + c.User + " signs in another way than with a mysql_native_password password, so Sifruno cannot check that wp-config.php's password is that user's. The database " + c.Name + " is not copied.", nil
-	case u.Hash != c.NativeHash():
-		return "The password in wp-config.php is not the old server's password for the database user " + c.User + ", so Sifruno cannot tell that the database " + c.Name + " is this site's. It is not copied; check that the site works on the old server.", nil
-	}
-	for _, g := range u.Grants {
+	for _, g := range users[0].Grants {
 		if g.Database == c.Name {
 			return "", nil
 		}
 	}
 	return "The database user " + c.User + " has no grant on the database " + c.Name + " on the old server, so Sifruno cannot tell that the database is this site's. It is not copied.", nil
+}
+
+// serverSignIn signs in to the old server's database as wp-config.php's
+// user with its password, over the move's SSH, as root on the old server,
+// the password on standard input only: whatever way the user signs in
+// (MySQL 8's caching_sha2_password too), the database itself says whether
+// the password is that user's. It returns why the database does not move,
+// or "".
+func (s *store) serverSignIn(ctx context.Context, m migrationRecord, c sitesource.WPConfig) (string, error) {
+	options, err := c.SignInOptions()
+	if err != nil {
+		return "The password in wp-config.php has a control character or is longer than 1 KiB, so Sifruno cannot hand it to the old server's database to check it. The database " + c.Name + " is not copied.", nil
+	}
+	defer clear(options)
+	stdout := &limitBuffer{max: 256}
+	out, code, err := s.migrate.Remote(ctx, m, sitesource.DatabaseSignInCommand, bytes.NewReader(options), stdout, migrateRemoteTimeout)
+	switch {
+	case err != nil && !errors.Is(err, ErrUnavailable):
+		return "", err
+	case code == 255:
+		return "", sshFailure("connect", out)
+	case err != nil || code != 0 || !c.SignedIn(stdout.b):
+		return "The password in wp-config.php does not sign in to the old server's database as the user " + c.User + " at localhost (a wrong password, no such user there, or a database that does not answer), so Sifruno cannot tell that the database " + c.Name + " is this site's. It is not copied; check that the site works on the old server.", nil
+	}
+	return "", nil
 }
 
 func clipText(s string, n int) string {

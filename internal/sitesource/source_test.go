@@ -113,3 +113,42 @@ func TestNativeHashIsMariaDBs(t *testing.T) {
 		t.Fatalf("hash = %s", h)
 	}
 }
+
+// The sign-in's option file quotes the password so that MariaDB's and
+// MySQL's option file readers give it back as it is (MariaDB 10.5 and
+// 10.11 and MySQL 8.0 took this one on real servers), and a user or
+// password it cannot carry is refused rather than cut.
+func TestSignInOptionsQuoteThePassword(t *testing.T) {
+	c := WPConfig{User: "shopwp"}
+	c.Password = `ab"cd#ef\gh'ij $k;`
+	out, err := c.SignInOptions()
+	lines := strings.Split(string(out), "\n")
+	if err != nil || len(lines) != 4 || lines[0] != "[client]" || lines[1] != `user="shopwp"` || lines[2] != `password="ab\"cd#ef\\gh'ij $k;"` || lines[3] != "" {
+		t.Fatalf("options = %q %v", out, err)
+	}
+	for _, user := range []string{"shop wp", "", `shop"wp`, strings.Repeat("u", 65)} {
+		bad := c
+		bad.User = user
+		if out, err := bad.SignInOptions(); !errors.Is(err, ErrWPConfig) || out != nil {
+			t.Errorf("user %q: %q %v", user, out, err)
+		}
+	}
+	for _, p := range []string{"a\nuser=root", "a\rb", "a\tb", "a\x00b", "a\x7fb", strings.Repeat("x", 1025)} {
+		bad := c
+		bad.Password = p
+		if out, err := bad.SignInOptions(); !errors.Is(err, ErrWPConfig) || out != nil {
+			t.Errorf("%q: %q %v", p, out, err)
+		}
+	}
+	if !strings.Contains(DatabaseSignInCommand, "exec /usr/bin/mysql --defaults-extra-file=/dev/stdin ") || !strings.Contains(DatabaseSignInCommand, "exec /usr/bin/mariadb --defaults-extra-file=/dev/stdin ") {
+		t.Fatalf("the options are not the command's first argument: %s", DatabaseSignInCommand)
+	}
+	if !c.SignedIn([]byte("shopwp@localhost\n")) {
+		t.Fatal("the user at localhost is the one wp-config.php names")
+	}
+	for _, other := range []string{"shopwp@%\n", "@localhost\n", "root@localhost\n", "shopwp@localhost", "shopwp@localhost\nshopwp@localhost\n"} {
+		if c.SignedIn([]byte(other)) {
+			t.Errorf("%q is not the user wp-config.php names", other)
+		}
+	}
+}

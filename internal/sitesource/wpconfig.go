@@ -86,6 +86,65 @@ func (c WPConfig) NativeHash() string {
 	return "*" + strings.ToUpper(hex.EncodeToString(second[:]))
 }
 
+// DatabaseSignInCommand signs in to the old server's own database, over
+// its local socket, as the user and with the password SignInOptions
+// writes on standard input, and prints the account the database took the
+// sign-in for ("wpuser@localhost"). The password is never in an argument.
+// The server's option files still say where the socket is, but root's own
+// (~/.my.cnf, ~/.mylogin.cnf) are not read, so a saved sign-in of root's
+// cannot take the user's place: HOME and MYSQL_TEST_LOGIN_FILE point
+// nowhere, and the extra file, read after the server's, sets the user.
+const DatabaseSignInCommand = "export HOME=/nonexistent MYSQL_TEST_LOGIN_FILE=/nonexistent; if [ -x /usr/bin/mariadb ]; then exec /usr/bin/mariadb" + signInArgs + "; else exec /usr/bin/mysql" + signInArgs + "; fi"
+
+const signInArgs = " --defaults-extra-file=/dev/stdin --protocol=socket --host=localhost --batch --skip-column-names --raw --execute='SELECT CURRENT_USER()'"
+
+// maxSignInPassword bounds the password SignInOptions writes: MySQL's
+// option file reader takes lines of up to 4 KiB.
+const maxSignInPassword = 1024
+
+// SignInOptions is the option file DatabaseSignInCommand reads: the
+// [client] group with the user and password wp-config.php gives, each in
+// double quotes with \ and " escaped, which MariaDB's and MySQL's option
+// file readers undo. A user name that is not letters, digits and _, or a
+// password with a control character or longer than 1 KiB, has no such
+// form: ErrWPConfig. The result holds the password; the caller clears it.
+func (c WPConfig) SignInOptions() ([]byte, error) {
+	if !wpName.MatchString(c.User) || len(c.Password) > maxSignInPassword {
+		return nil, ErrWPConfig
+	}
+	for i := 0; i < len(c.Password); i++ {
+		if b := c.Password[i]; b < 0x20 || b == 0x7f {
+			return nil, ErrWPConfig
+		}
+	}
+	// Room for every byte escaped, so append never copies the password.
+	out := make([]byte, 0, 32+2*len(c.User)+2*len(c.Password))
+	out = append(out, "[client]\n"...)
+	out = appendOption(out, "user", c.User)
+	return appendOption(out, "password", c.Password), nil
+}
+
+// appendOption writes one option file line, name="value", with \ and "
+// in the value escaped.
+func appendOption(out []byte, name, value string) []byte {
+	out = append(out, name...)
+	out = append(out, '=', '"')
+	for i := 0; i < len(value); i++ {
+		if value[i] == '\\' || value[i] == '"' {
+			out = append(out, '\\')
+		}
+		out = append(out, value[i])
+	}
+	return append(out, '"', '\n')
+}
+
+// SignedIn reads DatabaseSignInCommand's answer: the database took the
+// sign-in for wp-config.php's own user at localhost, not an anonymous
+// user or the same name at another host.
+func (c WPConfig) SignedIn(out []byte) bool {
+	return string(out) == c.User+"@localhost\n"
+}
+
 // phpString undoes a PHP literal's quoting: in single quotes only \' and
 // \\; in double quotes the usual escapes (a $ was refused by the pattern).
 func phpString(lit string) string {

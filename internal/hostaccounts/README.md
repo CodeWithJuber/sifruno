@@ -1823,12 +1823,21 @@ root over the migration's SSH with every path checked first:
   site owner writes wp-config.php and the dump runs as the database's
   root, so the database moves only when the site proves it is its own: it
   is not one of the server's own (`mysql`, `information_schema`,
-  `performance_schema`, `sys`), and on the old server the user
-  wp-config.php names, at localhost, has a mysql_native_password hash
-  equal to the one made from wp-config.php's password and a grant on that
-  database (`SHOW CREATE USER` and `mysql.db`, as for cPanel). A database
-  wp-config.php does not name plainly, one on another server, or one the
-  site does not prove is its own does not move, and the plan says why.
+  `performance_schema`, `sys`), its user is not `root` (whom MariaDB's
+  `unix_socket` and MySQL's `auth_socket` let in from root with any
+  password), the user wp-config.php names signs in to the old server's
+  database at localhost with the password it gives, and that user has a
+  grant on that database (`mysql.db`, as for cPanel). The sign-in
+  (`sitesource.DatabaseSignInCommand`) runs over the migration's SSH, as
+  root there, on the database's own socket: `mariadb` or `mysql` reads the
+  user and password as an option file on standard input
+  (`--defaults-extra-file=/dev/stdin`, each value quoted), with HOME
+  pointing nowhere so root's own `~/.my.cnf` cannot take their place, and
+  prints `CURRENT_USER()`, which must be that user at localhost. So the
+  check holds whatever way the user signs in, MySQL 8's
+  `caching_sha2_password` too. A database wp-config.php does not name
+  plainly, one on another server, or one the site does not prove is its
+  own does not move, and the plan says why.
   The folder owner's crontab is read
   (never root's). For the tier the document root's `.htaccess` files are
   fetched as its owner and scanned, as for cPanel; for an nginx site its
@@ -1855,8 +1864,7 @@ root over the migration's SSH with every path checked first:
 
 Not carried from such a server yet: a database of a site that is not
 WordPress (no file says which one it uses), a WordPress database whose
-user signs in another way than mysql_native_password (MySQL 8's default
-`caching_sha2_password`) or is not a localhost user, PHP settings, mail, DNS and FTP,
+user is not a localhost user, PHP settings, mail, DNS and FTP,
 aliases (named, not added), a domain that nginx and Apache both name (nginx
 in front of Apache, as Plesk and HestiaCP run them), two blocks for one
 domain that serve it differently, a password folder whose document root is

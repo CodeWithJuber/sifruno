@@ -43,6 +43,9 @@ type fakeMigrate struct {
 	copied func()
 	// archives are the uploaded backup files, by migration.
 	archives map[string][]byte
+	// reply answers a command from what it reads on standard input, before
+	// answers; ok false leaves the command to answers.
+	reply func(command string, stdin []byte) (answer string, code int, ok bool)
 }
 
 func newFakeMigrate() *fakeMigrate {
@@ -75,7 +78,7 @@ func (f *fakeMigrate) Pin(id, key string) error {
 	f.pinned[id] = key
 	return nil
 }
-func (f *fakeMigrate) Remote(_ context.Context, m migrationRecord, command string, _ io.Reader, stdout io.Writer, _ time.Duration) ([]byte, int, error) {
+func (f *fakeMigrate) Remote(_ context.Context, m migrationRecord, command string, stdin io.Reader, stdout io.Writer, _ time.Duration) ([]byte, int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.commands = append(f.commands, command)
@@ -88,6 +91,19 @@ func (f *fakeMigrate) Remote(_ context.Context, m migrationRecord, command strin
 	}
 	if fail, ok := f.fails[command]; ok {
 		return []byte(fail.out), fail.code, nil
+	}
+	if f.reply != nil {
+		var in []byte
+		if stdin != nil {
+			in, _ = io.ReadAll(stdin)
+		}
+		if answer, code, ok := f.reply(command, in); ok {
+			if code != 0 || stdout == nil {
+				return []byte(answer), code, nil
+			}
+			io.WriteString(stdout, answer)
+			return nil, 0, nil
+		}
 	}
 	answer, ok := f.answers[command]
 	if !ok {

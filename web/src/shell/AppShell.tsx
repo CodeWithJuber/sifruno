@@ -60,6 +60,9 @@ function subscribeDirection(onChange: () => void) {
 }
 const documentDirection = (): "ltr" | "rtl" => document.documentElement.dir.toLowerCase() === "rtl" ? "rtl" : "ltr";
 
+const focusLost = () => !document.activeElement || document.activeElement === document.body;
+const focusMain = () => document.getElementById("panel-main")?.focus({ preventScroll: true });
+
 function initialTheme(): "light" | "dark" {
   try {
     if (localStorage.getItem("sifruno-theme") === "dark") return "dark";
@@ -210,6 +213,32 @@ export function AppShell() {
   useEffect(() => {
     document.title = page ? `${page.label} · Sifruno` : "Page not found · Sifruno";
   }, [page]);
+  // When the focused control goes away (a Get started link that opened a
+  // new page, a row that was removed or hidden), focus would fall to nothing and the
+  // next Tab would start again at the top of the page. The page's main
+  // region takes it instead, so the keyboard continues from the page's start
+  // and a screen reader names the page. A control that moves focus itself
+  // (a dialog returning it to its opener) has done so by the next frame, and
+  // a sidebar link stays in place and keeps it. Browsers that do not report
+  // the loss are caught when the address changes.
+  useEffect(() => {
+    const onFocusOut = (event: FocusEvent) => {
+      const control = event.target;
+      if (event.relatedTarget || !(control instanceof Element)) return;
+      // A page that is still loading keeps the old one in the document,
+      // hidden, until it is ready; so "gone" means removed or hidden, read
+      // once the page has settled.
+      window.requestAnimationFrame(() => { if ((!control.isConnected || !control.checkVisibility()) && focusLost()) focusMain(); });
+    };
+    document.addEventListener("focusout", onFocusOut);
+    return () => document.removeEventListener("focusout", onFocusOut);
+  }, []);
+  const previousPath = useRef(pathname);
+  useEffect(() => {
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
+    if (focusLost()) focusMain();
+  }, [pathname]);
 
   const active: Resource<unknown> | undefined = !page ? undefined
     : page.id === "home" || page.id === "storage" || page.id === "network" ? server
@@ -287,14 +316,14 @@ export function AppShell() {
               <Button variant="outline" className="px-3 text-muted-foreground sm:w-56 sm:justify-start" onClick={() => setPaletteOpen(true)} aria-label="Search pages and actions" data-testid="open-search">
                 <Search aria-hidden="true" /><span className="hidden sm:inline">Search…</span><Kbd className="ms-auto hidden sm:inline-flex">{shortcutLabel}</Kbd>
               </Button>
-              <Button variant="outline" size="icon" onClick={refresh} disabled={active?.loading} aria-label="Refresh server data" title="Refresh server data">
+              <Button variant="outline" size="icon" onClick={refresh} disabled={active?.loading} focusableWhenDisabled aria-label="Refresh server data" title="Refresh server data">
                 <RefreshCw aria-hidden="true" />
               </Button>
             </div>
           </header>
           {signedIn && auth.session?.view_as && <ViewAsBanner customer={auth.session.view_as} admin={auth.session.username} onBack={endViewAs} />}
-          <main id="panel-main" tabIndex={-1} className="mx-auto w-full max-w-400 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
-            {heading && <div className="mb-6"><h1>{heading}</h1>{subtitle && <p className="mt-1">{subtitle}</p>}</div>}
+          <main id="panel-main" tabIndex={-1} aria-labelledby={heading ? "page-title" : undefined} className="mx-auto w-full max-w-400 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
+            {heading && <div className="mb-6"><h1 id="page-title">{heading}</h1>{subtitle && <p className="mt-1">{subtitle}</p>}</div>}
             {publicPreview && page && page.id !== "home" && <div className="mb-4 flex items-center gap-2 text-xs text-muted-foreground" role="status"><Info className="size-4" aria-hidden="true" /><span>{page.id === "tour" ? "Public panel tour with sample content. Changes stay in the local panel." : "Public preview of real server monitoring. Websites, files and backups stay in the local panel."}</span></div>}
               <Suspense fallback={<LoadingState label="Loading page" />}>
                 {gated && (auth.checked

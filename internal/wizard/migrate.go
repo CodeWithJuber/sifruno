@@ -30,6 +30,7 @@ const KindMigration = "migration"
 // A migration's own steps; account, web and database are the wizard's.
 const (
 	StepSource = "source"
+	StepPHP    = "php"
 	StepFiles  = "files"
 	StepCron   = "cron"
 	StepVerify = "verify"
@@ -38,6 +39,7 @@ const (
 
 var migrationStepTitles = []stepTitle{
 	{StepSource, "Read the website on the old server"},
+	{StepPHP, "Install the site's PHP version"},
 	{StepAccount, "Create the hosting account"},
 	{StepWeb, "Put the site live with PHP"},
 	{StepFiles, "Copy the website's files"},
@@ -75,6 +77,10 @@ type Migration struct {
 	// records name it.
 	WWW       bool   `json:"www,omitempty"`
 	PHPSource string `json:"php_source,omitempty"`
+	// PHPChoice is what the person chose before the move for a site whose
+	// PHP version is not installed here: PHPInstall or PHPNearest; empty in
+	// a job saved before it was asked.
+	PHPChoice string `json:"php_choice,omitempty"`
 	WordPress bool   `json:"wordpress"`
 	// Databases and DatabaseUsers are what the job made here, so a delete
 	// from the site's page can remove them.
@@ -216,9 +222,11 @@ const (
 	maxDifferences    = 50
 )
 
-// MigrationBroker is the broker's migration surface and cron, as the job
-// uses them.
+// MigrationBroker is the broker's migration surface, cron and PHP
+// versions, as the job uses them.
 type MigrationBroker interface {
+	PHPStatus(context.Context) (hostaccounts.PHPStatus, error)
+	InstallPHP(context.Context, hostaccounts.PHPInstallInput, string) (hostaccounts.PHPInstallResult, error)
 	GetMigration(context.Context, string) (hostaccounts.Migration, error)
 	PlanMigration(context.Context, string, hostaccounts.MigrationPlanInput, string) (hostaccounts.MigrationPlan, error)
 	MigrateFiles(context.Context, string, hostaccounts.MigrateFilesInput, string) (hostaccounts.MigrateFilesResult, error)
@@ -271,11 +279,49 @@ var sourceIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
 // MigrationInput names the confirmed source and the account to move. For
 // another Linux server, Site is the domain of the website to move and
-// Username the account name it gets here.
+// Username the account name it gets here. PHP is what to do when the
+// site's PHP version is not installed here: PHPInstall (also when empty)
+// or PHPNearest.
 type MigrationInput struct {
 	Source   string
 	Username string
 	Site     string
+	PHP      string
+}
+
+// The two answers to a site whose PHP version is not installed here,
+// which the move's summary asks before anything is made.
+const (
+	// PHPInstall installs the site's version through the broker first, so
+	// the site keeps it.
+	PHPInstall = "install"
+	// PHPNearest runs the copy with the nearest installed version
+	// (NearestPHP), with a note that the site may not work the same.
+	PHPNearest = "nearest"
+)
+
+// NearestPHP is the installed version a site that runs want gets when want
+// is not installed: the oldest installed one newer than want (code written
+// for 8.0 more often runs on 8.1 than on 7.4), else the newest installed
+// one older than want; want itself when installed, "" when none is.
+// Versions are "X.Y" with one digit each, so they compare as text.
+func NearestPHP(want string, installed []string) string {
+	if slices.Contains(installed, want) {
+		return want
+	}
+	newer, older := "", ""
+	for _, v := range installed {
+		switch {
+		case v > want && (newer == "" || v < newer):
+			newer = v
+		case v < want && v > older:
+			older = v
+		}
+	}
+	if newer != "" {
+		return newer
+	}
+	return older
 }
 
 // StartMigration checks the request, records a migration job and runs it
@@ -292,6 +338,11 @@ func (r *Runner) StartMigration(ctx context.Context, in MigrationInput, actor st
 		return Job{}, refuse(ErrInvalid, "username must be the old server's account name: 3 to 32 lowercase letters, digits or _, starting with a letter.")
 	case !validText(actor, 120):
 		return Job{}, refuse(ErrInvalid, "The signed-in admin could not be identified. Sign in again, then try again.")
+	case in.PHP != "" && in.PHP != PHPInstall && in.PHP != PHPNearest:
+		return Job{}, refuse(ErrInvalid, "php must be install or nearest: what to do when the site's PHP version is not installed on this server.")
+	}
+	if in.PHP == "" {
+		in.PHP = PHPInstall
 	}
 	key := "migrate:" + in.Username
 	if err := r.reserve(key); err != nil {
@@ -339,7 +390,7 @@ func (r *Runner) StartMigration(ctx context.Context, in MigrationInput, actor st
 	if source.Via == hostaccounts.ViaServer {
 		started = "Started moving " + in.Site + " from " + sourceName(source) + " into the account " + in.Username + "."
 	}
-	job.Migration = &Migration{Source: in.Source, SourceHost: sourceName(source), SourceUser: in.Username, SourceSite: in.Site, Via: source.Via, Gate: GateClosed, Address: o.Address,
+	job.Migration = &Migration{Source: in.Source, SourceHost: sourceName(source), SourceUser: in.Username, SourceSite: in.Site, Via: source.Via, PHPChoice: in.PHP, Gate: GateClosed, Address: o.Address,
 		Databases: []string{}, DatabaseUsers: []string{}, Tables: []TableDifference{}, Notes: []string{}, Probes: []migrateverify.Probe{},
 		Activity: []Activity{{At: timestamp(now), Actor: actor, What: started}}}
 	if err = r.store.put(job); err != nil {
@@ -368,17 +419,22 @@ type migrationRun struct {
 	options *MigrationOptions
 	// cpanel are WHM's answers for a move connected with the WHM login,
 	// nil for one over SSH.
-	cpanel    *hostaccounts.CPanelAnswers
-	plan      hostaccounts.MigrationPlan
-	php       string
-	home      string
-	madeDBs   []string
-	madeUsers []string
-	wordpress bool
-	cronJobs  []hostaccounts.CronJob
-	dbDiffers int
-	dbTables  int
-	dbRows    int64
+	cpanel *hostaccounts.CPanelAnswers
+	plan   hostaccounts.MigrationPlan
+	// php is the version the copy runs; installPHP is set when the php
+	// step installs it first, nearest when it is the nearest installed
+	// version instead of the old site's.
+	php        string
+	installPHP string
+	nearest    bool
+	home       string
+	madeDBs    []string
+	madeUsers  []string
+	wordpress  bool
+	cronJobs   []hostaccounts.CronJob
+	dbDiffers  int
+	dbTables   int
+	dbRows     int64
 }
 
 func (j *run) executeMigration(ctx context.Context) {
@@ -389,7 +445,7 @@ func (j *run) executeMigration(ctx context.Context) {
 		}
 		j.secrets = nil
 	}()
-	steps := []func(context.Context) (string, *stepError){j.migrateSource, j.migrateAccount, j.migrateWeb, j.migrateFiles, j.migrateDatabases, j.migrateCron, j.migrateCertificate}
+	steps := []func(context.Context) (string, *stepError){j.migrateSource, j.migratePHP, j.migrateAccount, j.migrateWeb, j.migrateFiles, j.migrateDatabases, j.migrateCron, j.migrateCertificate}
 	failed := false
 	for i, step := range steps {
 		j.begin(i)
@@ -629,10 +685,14 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 		}
 	}
 	php, exact := cpsource.PHPVersion(plan.PHPSource)
-	mr.php = php
 	if !exact {
-		j.note(fmt.Sprintf("The old server runs PHP %q; this server offers 8.1 to 8.4, so the copy runs PHP %s. Check the preview for errors.", clip(plan.PHPSource), php))
+		j.note(fmt.Sprintf("The old server runs PHP %q; this server offers 7.4 to 8.4, so the copy runs PHP %s. Check the preview for errors.", clip(plan.PHPSource), php))
 	}
+	if failure := j.decidePHP(ctx, php); failure != nil {
+		return "", failure
+	}
+	want := php
+	php = mr.php
 	// The plan as the website model: what it does not carry is a note.
 	site := cpanelSite(plan, siteSource(m.Via), php, exact)
 	for _, item := range site.NotCarried {
@@ -656,7 +716,26 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	if len(plan.Converted) > 0 {
 		converted = fmt.Sprintf(" %d .htaccess rule(s) are converted into the web server's config: %s.", len(plan.Converted), folderPaths(plan.Converted))
 	}
-	return fmt.Sprintf("Found %s: %d database(s), %d scheduled job(s), PHP %s (%s), .htaccess rules OpenLiteSpeed acts on.%s", plan.Domain, len(plan.Databases), len(plan.Cron), php, plan.PHPSource, converted), nil
+	return fmt.Sprintf("Found %s: %d database(s), %d scheduled job(s), %s, .htaccess rules OpenLiteSpeed acts on.%s", plan.Domain, len(plan.Databases), len(plan.Cron), phpOfMove(plan.PHPSource, want, exact, php), converted), nil
+}
+
+// phpOfMove says which PHP the old site runs and which the copy runs, for
+// the source step: one version beside the old server's name for it when
+// they are the same, else both, so the copy's version (the nearest
+// installed one, or the list's for a version off it) never reads as the
+// old site's.
+func phpOfMove(source, want string, exact bool, use string) string {
+	if exact && use == want {
+		return "PHP " + use + " (" + source + ")"
+	}
+	old := "PHP " + want + " (" + source + ")"
+	switch {
+	case source == "":
+		old = "an unnamed PHP version"
+	case !exact:
+		old = source
+	}
+	return old + " on the old site and PHP " + use + " on the copy"
 }
 
 func probesOf(in []hostaccounts.MigrationProbe) []migrateverify.Probe {
@@ -708,11 +787,84 @@ func migrationQuota(used, limit int64) int {
 	return int(min(max(q, 64), 1<<20))
 }
 
+// decidePHP settles the version the copy runs before anything is made:
+// want when it is installed here; else what the person chose in the
+// move's summary: install it in the php step (PHPInstall), or run the
+// nearest installed version, with a note that keeps the gate closed until
+// someone accepts it (PHPNearest).
+func (j *run) decidePHP(ctx context.Context, want string) *stepError {
+	mr := j.migration
+	mr.php, mr.installPHP, mr.nearest = want, "", false
+	status, err := mr.options.Broker.PHPStatus(ctx)
+	if err != nil {
+		return &stepError{why: "The account service did not say which PHP versions are installed on this server, so nothing was made.", next: "Check that the account service (sifruno-broker) is running, then move the website again.", technical: j.technical(err)}
+	}
+	if slices.Contains(status.Installed, want) {
+		return nil
+	}
+	if j.job.Migration.PHPChoice != PHPNearest {
+		mr.installPHP = want
+		return nil
+	}
+	use := NearestPHP(want, status.Installed)
+	if use == "" {
+		return &stepError{why: "No PHP version is installed on this server, so the copy has none to run with. Nothing was made.", next: "Move the website again and choose to install PHP " + want + "."}
+	}
+	mr.php, mr.nearest = use, true
+	j.note(fmt.Sprintf("The old site runs PHP %s, which is not installed here. As chosen before the move, the copy runs PHP %s, the nearest installed version, so the site may not work the same: check every page in the preview before cutover, or install PHP %s on the website's Settings page and change the site to it.", want, use, want))
+	return nil
+}
+
+// migratePHP installs the site's PHP version through the broker when it
+// is not installed and the person chose to keep it. Nothing else is made
+// before it, so a failed install leaves nothing to undo.
+func (j *run) migratePHP(ctx context.Context) (string, *stepError) {
+	mr := j.migration
+	if mr.installPHP == "" {
+		if mr.nearest {
+			j.skip(j.index(StepPHP), "Not installed: as chosen before the move, the copy runs PHP "+mr.php+", the nearest installed version.")
+			return "", nil
+		}
+		return "PHP " + mr.php + " is already installed on this server.", nil
+	}
+	version := mr.installPHP
+	res, err := mr.options.Broker.InstallPHP(ctx, hostaccounts.PHPInstallInput{Version: version, Reason: clip("Move " + j.job.Domain + ", which runs PHP " + version)}, j.actor)
+	var failed *hostaccounts.PHPInstallError
+	switch {
+	case errors.As(err, &failed):
+		return "", &stepError{why: "PHP " + version + " could not be installed on this server: its package manager (dnf) failed. Nothing was made.", next: "Open Technical details for dnf's own words, put the cause right (often the server cannot reach its package repositories), then move the website again; or move it again and choose to run the nearest installed PHP version.", technical: clip("dnf: " + failed.Detail)}
+	case errors.Is(err, hostaccounts.ErrConflict):
+		return "", &stepError{why: "Another PHP version is being installed on this server, and one install runs at a time. Nothing was made.", next: "Wait a few minutes, then move the website again.", technical: j.technical(err)}
+	case err != nil:
+		return "", &stepError{why: "The account service did not install PHP " + version + ". Nothing was made.", next: "Check that the account service (sifruno-broker) is running, then move the website again.", technical: j.technical(err)}
+	}
+	return "Installed PHP " + res.Version + " on this server through the account service (LiteSpeed's lsphp" + strings.ReplaceAll(res.Version, ".", "") + " packages), so the site keeps its version.", nil
+}
+
+// phpGone is the web step's answer when the version the copy runs is not
+// installed (any more): checked before the change, and the broker's own
+// refusal reads the same.
+func phpGone(version string, technical string) *stepError {
+	return &stepError{why: "PHP " + version + " is not installed on this server, so the site was not put live.", next: "Install PHP " + version + " on any website's Settings page (Install another PHP version), then move the website again.", technical: technical}
+}
+
 func (j *run) migrateWeb(ctx context.Context) (string, *stepError) {
 	plan := j.migration.plan
 	quota := migrationQuota(plan.DiskUsedMiB, plan.DiskLimitMiB)
+	// Checked again: someone may have removed the version since the
+	// summary or the php step, and the site must not go live without it.
+	status, err := j.migration.options.Broker.PHPStatus(ctx)
+	if err != nil {
+		return "", j.brokerFailure(err)
+	}
+	if !slices.Contains(status.Installed, j.migration.php) {
+		return "", phpGone(j.migration.php, "installed: "+strings.Join(status.Installed, ", "))
+	}
 	res, err := j.runner.accounts.SetWeb(ctx, j.accountID, hostaccounts.WebInput{PHPVersion: j.migration.php, QuotaMiB: quota, ExpectedRevision: j.revision, Reason: migrateReason}, j.actor)
 	if err != nil {
+		if errors.Is(err, hostaccounts.ErrPHPMissing) {
+			return "", phpGone(j.migration.php, j.technical(err))
+		}
 		if errors.Is(err, hostaccounts.ErrWebRejected) {
 			return "", &stepError{why: "The web server's configuration test failed with the new site, so the server kept its old configuration.", next: "Ask whoever runs this server to check the web server, then move the website again.", technical: j.technical(err)}
 		}
@@ -1044,13 +1196,13 @@ func (j *run) removeKey() {
 	case res.RemovedFromSource:
 		m.KeyRemoved = true
 		message = "The old server no longer accepts the migration key, and this server deleted it."
-		if m.Via == hostaccounts.ViaWHM && res.Detail != "" {
+		if res.Detail != "" {
 			// It says how the key went: proved over SSH, or through WHM.
 			message = clip(res.Detail + " This server deleted its own copy of the key.")
 		}
 		j.end(i, StepDone, message)
 	default:
-		message = "This server deleted the migration key, but the old server was not shown to refuse it. " + clip(res.Detail)
+		message = "This server deleted the migration key, but the old server did not show it gone. " + clip(res.Detail)
 		if !strings.Contains(res.Detail, "sifruno-migration-"+m.Source) {
 			message += " " + manual
 		}

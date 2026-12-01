@@ -244,9 +244,16 @@ type store struct {
 	// reads the source, then takes backupMu, as a restore does.
 	migrate   migrateEngine
 	migrateMu sync.Mutex
+	// php lists and installs PHP versions (nil: off; the broker always
+	// sets it). phpRun lets one install run at a time, outside mu.
+	php    phpSystem
+	phpRun phpState
 	// uploading holds the ids of backup files being uploaded, under
 	// migrateMu, so the sweep leaves their folders alone.
 	uploading map[string]bool
+	// exports writes websites as cPanel backup files (store_export.go;
+	// nil engine: off).
+	exports exportState
 	// certRoots are the authorities a certificate copied from an old
 	// server must chain to; nil is this system's trust store. Tests set
 	// their own.

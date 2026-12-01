@@ -241,6 +241,45 @@ func siteOf(files map[string]string) SiteResult {
 	return site
 }
 
+// LiteSpeed Cache 7.9.3's wp-content/plugins/litespeed-cache/data/.htaccess,
+// which every WordPress site the New website wizard makes carries.
+const liteSpeedCacheData = "Order Deny,Allow\nDeny from All\n\n<IfModule LiteSpeed>\nRewriteEngine on\nRewriteRule .* - [F,L]\n</IfModule>\n"
+
+// TestForbiddingRewriteInAClosedFolder: rewrite lines that can only refuse
+// a request sit beside a rule that closes the folder to everyone, since the
+// closed folder answers 403 to every request anyway. Rewrite lines that
+// could do anything else, or a folder open to anyone, still refuse.
+func TestForbiddingRewriteInAClosedFolder(t *testing.T) {
+	// Rewrite lines count as lines OpenLiteSpeed applies only in a whole
+	// site's scan, so each case is one.
+	for name, text := range map[string]string{
+		"litespeed cache data": liteSpeedCacheData,
+		"require denied":       "Require all denied\nRewriteEngine On\nRewriteCond %{REQUEST_URI} !\\.txt$\nRewriteRule ^ - [forbidden]\n",
+	} {
+		got := ConvertSite(siteOf(map[string]string{"a/.htaccess": text}))
+		if !got.Native || len(got.Refused) != 0 || len(got.Rules) != 1 || got.Rules[0].Hosts.Kind != HostsNone || got.Rules[0].Realm != nil {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	for name, text := range map[string]string{
+		"forbid beside an open network": "Order Deny,Allow\nDeny from all\nAllow from 192.0.2.1\nRewriteEngine on\nRewriteRule .* - [F,L]\n",
+		"forbid and a rewrite":          "Deny from all\nRewriteEngine on\nRewriteRule .* - [F,L]\nRewriteRule ^a$ /b [L]\n",
+		"forbid beside opened names":    "Deny from all\n<Files a.css>\nAllow from all\n</Files>\nRewriteEngine on\nRewriteRule .* - [F]\n",
+		"a substitution":                "Deny from all\nRewriteEngine on\nRewriteRule .* /x [F]\n",
+		"a redirect flag":               "Deny from all\nRewriteEngine on\nRewriteRule .* - [R=403]\n",
+		"rewrite base":                  "Deny from all\nRewriteEngine on\nRewriteBase /x/\nRewriteRule .* - [F]\n",
+		"password folder":               "AuthType Basic\nAuthName Staff\nAuthUserFile /home/u/.htpasswd\nRequire valid-user\nRewriteEngine on\nRewriteRule .* - [F]\n",
+	} {
+		if got := ConvertSite(siteOf(map[string]string{"a/.htaccess": text})); len(got.Refused) == 0 {
+			t.Errorf("%s: converted %+v", name, got.Rules)
+		}
+	}
+	got := ConvertSite(siteOf(map[string]string{".htaccess": wordpressBlock, "wp-content/plugins/litespeed-cache/data/.htaccess": liteSpeedCacheData}))
+	if !got.Native || len(got.Refused) != 0 || len(got.Rules) != 1 || got.Rules[0].Path != "/wp-content/plugins/litespeed-cache/data/" || got.Rules[0].Hosts.Kind != HostsNone {
+		t.Fatalf("a WordPress site with LiteSpeed Cache: %+v", got)
+	}
+}
+
 func TestConvertSite(t *testing.T) {
 	wordpress := wordpressBlock
 	akismet := string(akismetHtaccess(t))

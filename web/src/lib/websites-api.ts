@@ -84,10 +84,15 @@ export function parseWebsiteUsage(v: unknown): WebsiteUsage | undefined {
 // certificate covers it), "waiting_for_dns", "pending" or "off".
 export interface WebsiteAliasSummary { name: string; https: string }
 // One site as its own page reads it: with the PHP versions installed on the
-// server, which are the ones it can change to.
+// server, which are the ones it can change to, and those an admin can
+// install (empty from a server before PHP versions).
 export interface WebsiteDetail extends Website {
   php_versions: string[];
+  php_installable: string[];
 }
+// A finished install: the version, and what is installed and installable
+// on the server now.
+export interface PhpInstalled { version: string; installed: string[]; installable: string[] }
 // What a finished delete removed, in order, and what it left alone: a
 // database or database user with the site's name that is not registered to it.
 // suspended_first: the site's processes kept running, so the panel suspended
@@ -179,10 +184,17 @@ export function limitsSummary(limits: WebsiteLimits): string {
   return `Up to ${limits.processes} processes, ${memory} of memory and ${cpu}`;
 }
 
+const versionList = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 10 && v.every(phpVersion);
+
 export function parseWebsiteDetail(v: unknown): WebsiteDetail | undefined {
   const site = parseWebsite(v);
-  if (!site || !object(v) || !Array.isArray(v.php_versions) || v.php_versions.length > 10 || !v.php_versions.every(phpVersion)) return undefined;
-  return { ...site, php_versions: [...v.php_versions] };
+  if (!site || !object(v) || !versionList(v.php_versions) || !(v.php_installable === undefined || versionList(v.php_installable))) return undefined;
+  return { ...site, php_versions: [...v.php_versions], php_installable: [...(v.php_installable ?? [])] };
+}
+
+export function parsePhpInstalled(v: unknown): PhpInstalled | undefined {
+  if (!object(v) || !phpVersion(v.version) || !versionList(v.installed) || !versionList(v.installable) || !v.installed.includes(v.version)) return undefined;
+  return { version: v.version, installed: [...v.installed], installable: [...v.installable] };
 }
 
 // The broker holds at most 2000 accounts.
@@ -244,6 +256,16 @@ export function phpChange(site: WebsiteDetail): PhpChange {
   return { kind: "ready", versions };
 }
 
+// What the site page's install part offers: the versions this server can
+// still install, the oldest first. Installing changes the server, not the
+// site, so the site's state does not matter.
+export type PhpInstall = { kind: "ready"; versions: string[] } | { kind: "none"; why: string };
+
+export function phpInstall(site: WebsiteDetail): PhpInstall {
+  if (site.php_installable.length === 0) return { kind: "none", why: "Every PHP version this server can install is installed." };
+  return { kind: "ready", versions: [...site.php_installable].sort() };
+}
+
 // What the site page says about the site's folder, and whether it offers to
 // use the account's current public_html. "changed": the hosting account
 // changed its own public_html or permissions. "review": the account needs a
@@ -281,14 +303,15 @@ export function deletedSummary(done: WebsiteDeleted): string {
 
 // ---- Errors -----------------------------------------------------------------
 
-type Operation = "list" | "read" | "php" | "suspend" | "resuspend" | "resume" | "folder" | "delete";
-const changes: readonly Operation[] = ["php", "suspend", "resuspend", "resume", "folder", "delete"];
+type Operation = "list" | "read" | "php" | "install" | "suspend" | "resuspend" | "resume" | "folder" | "delete";
+const changes: readonly Operation[] = ["php", "install", "suspend", "resuspend", "resume", "folder", "delete"];
 const isChange = (operation: Operation) => changes.includes(operation);
 
 const whatFailed: Record<Operation, string> = {
   list: "Your websites could not be loaded.",
   read: "This website could not be loaded.",
   php: "The PHP version was not changed.",
+  install: "The PHP version was not installed.",
   suspend: "The website was not suspended.",
   resuspend: "The suspension was not applied again.",
   resume: "The website was not resumed.",
@@ -319,6 +342,7 @@ function serverText(v: unknown, limit = 500): string {
 
 const rejectedNext: Partial<Record<Operation, string>> = {
   php: "Choose another PHP version, or ask whoever runs this server to check the web server.",
+  install: "Read Technical details, put the cause right, then reload the page and try again.",
   suspend: "Try again after the web server has been checked.",
   resuspend: "Try again after the web server has been checked.",
   resume: "Try again after the web server has been checked.",
@@ -453,6 +477,18 @@ function changedSite(operation: Operation, site: Website, action: string, value:
 // Runs the site with another PHP version; its disk quota stays as it is.
 export async function changePhpVersion(site: Website, version: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteDetail> {
   return changedSite("php", site, "php", await change("php", site, "php", { php_version: version }, options.signal));
+}
+
+// Installs one PHP version on the server, from the list it can install,
+// through the account service (admins only). It takes minutes; the server
+// answers within 11 minutes.
+export async function installPhpVersion(version: string, options: { signal?: AbortSignal } = {}): Promise<PhpInstalled> {
+  const url = "/api/v1/websites/php-versions";
+  if (!/^\d\.\d$/.test(version)) throw new WebsitesApiError(422, whatFailed.install, "Choose a PHP version from the list.", "Reload the page, then choose a version again.", "version is not X.Y; nothing was sent");
+  const csrf = await csrfToken("install", options.signal);
+  const done = parsePhpInstalled(await request("install", url, { method: "POST", body: { version }, csrf, timeoutMs: actionTimeoutMs, signal: options.signal, note: `version ${version}` }));
+  if (!done || done.version !== version) throw unexpected("install", `POST ${url}`);
+  return done;
 }
 
 // Suspended, the site answers every visitor with an error page; active, it

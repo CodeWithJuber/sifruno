@@ -145,6 +145,8 @@ func backupMutationKeys(r *http.Request) (fields []wizardField, ok bool) {
 		return []wizardField{}, true
 	case len(p) == 1 && p[0] == "drill":
 		return []wizardField{}, true
+	case len(p) == 1 && p[0] == "export":
+		return []wizardField{{name: "include_key", flag: true}}, true
 	case len(p) == 1 && p[0] == "restore":
 		return []wizardField{{name: "snapshot"}, {name: "what"}, {name: "confirm_domain"}, {name: "expected_revision", whole: true}}, true
 	}

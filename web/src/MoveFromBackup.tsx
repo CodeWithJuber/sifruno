@@ -11,6 +11,9 @@ import { dateLabel } from "@/lib/api";
 import { cancelSource, startMigration, uploadArchive } from "@/lib/migration-api";
 import { checkArchiveFile, sizeText } from "@/lib/migration-archive";
 import type { ArchiveSource } from "@/lib/migration-archive";
+import { phpChoiceFor, phpLine } from "@/lib/migration-php";
+import type { PhpChoice } from "@/lib/migration-php";
+import { PhpChoiceField } from "@/MoveParts";
 import { Explanation, problemFrom, TechnicalDetails } from "@/NewWebsite";
 import type { Problem } from "@/NewWebsite";
 
@@ -64,6 +67,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState<Problem>();
   const [ended, setEnded] = useState("");
+  const [php, setPhp] = useState<PhpChoice>("install");
   const controller = useRef<AbortController | undefined>(undefined);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus(); }, [source]);
@@ -77,7 +81,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
     controller.current = new AbortController();
     setBusy("Uploading the backup file…"); setProblem(undefined); setEnded(""); setProgress({ sent: 0, total: file.size });
     uploadArchive(file, (sent, total) => setProgress({ sent, total }), { signal: controller.current.signal })
-      .then((s) => { setSource(s); setFile(undefined); setTouched(false); },
+      .then((s) => { setSource(s); setFile(undefined); setTouched(false); setPhp("install"); },
         (error: unknown) => setProblem(problemFrom(error, "The backup file was not taken.")))
       .finally(() => { setBusy(""); setProgress(undefined); });
   };
@@ -85,7 +89,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
   const move = () => {
     if (!source) return;
     setBusy("Starting the move…"); setProblem(undefined);
-    startMigration(source.id, source.archive.user).then(
+    startMigration(source.id, source.archive.user, { php: phpChoiceFor(source.php_plan, php) }).then(
       (job) => void navigate({ to: "/websites/move/$jobId", params: { jobId: job.id } }),
       (error: unknown) => { setProblem(problemFrom(error, "The move was not started.")); setBusy(""); });
   };
@@ -140,7 +144,9 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
         <dt className="text-muted-foreground">Account name here</dt><dd><code>{a.user}</code></dd>
         <dt className="text-muted-foreground">Files</dt><dd>{sizeText(a.home_bytes)} in the home folder, with public_html</dd>
         <dt className="text-muted-foreground">Databases</dt><dd className="break-all">{a.databases.length ? a.databases.join(", ") : "None"}</dd>
+        {source.php_plan && <><dt className="text-muted-foreground">PHP</dt><dd data-testid="move-backup-php">{phpLine(source.php_plan, a.php_source)}</dd></>}
       </dl>
+      {source.php_plan && !source.php_plan.php_installed && <PhpChoiceField id="move-backup-php" plan={source.php_plan} choice={php} onChoice={setPhp} disabled={Boolean(busy)} />}
       {a.not_carried.length > 0 && <div className="flex flex-col gap-2" data-testid="move-backup-not-carried">
         <h3 className="text-sm font-medium">What will not move</h3>
         <ul role="list" className="flex flex-col gap-1.5 text-sm">

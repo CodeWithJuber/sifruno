@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | customer-login | installer-sshd | create-recovery | htaccess-reload
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | customer-login | installer-sshd | create-recovery | htaccess-reload
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -50,6 +50,13 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 layout cPanel documents (a pkgacct stand-in, not cPanel),
                 each is uploaded through the panel and moved, and a file
                 that climbs out of its folder or is not a backup is refused.
+                With php, four more old sites run PHP 7.4, 8.0, 8.1 and 8.2
+                (Remi's PHP-FPM): the summary says none is installed here,
+                7.4 and 8.1 move with their version installed through the
+                broker first and phpinfo() saying the old site's version,
+                8.0 moves onto the nearest installed version with a note
+                that keeps cutover locked, an admin installs 8.4 on the
+                Settings route, and a version off the list is refused.
                 KEEP_STANDIN=1 keeps the stand-in for screenshots.
   broker-web    The broker's web operation: OpenLiteSpeed may read the home,
                 a quota is set, the vhost is rendered, tested and reloaded,
@@ -146,7 +153,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 limits, menu, page URLs, Ctrl+K, Websites to Files, phone
                 width, public preview), and over the HTTPS listener as
                 another machine would (admin-only, certificate fingerprint). Needs Node, the repo's npm packages and Playwright's
-                Chromium, or a Chrome binary in SIFRUNO_PROOF_CHROME.
+                Chromium, or a Chrome binary in SIFRUNO_PROOF_CHROME. The
+                run's panel is stopped at the end, passed or failed, so
+                ports 443 and 8082 are free for the next proof.
   customer-login
                 Customer logins end to end: the panel runs as sifpanel with
                 the broker and also serves HTTPS for panel.sifruno.test; a
@@ -257,7 +266,7 @@ case "${1:-}" in
     ;;
   migrate-cpanel)
     mode="${2:-}"
-    case "$mode" in ''|whm|cert|archive) ;; *) usage >&2; exit 2 ;; esac
+    case "$mode" in ''|whm|cert|archive|php) ;; *) usage >&2; exit 2 ;; esac
     keep="${KEEP_STANDIN:-0}"
     case "$keep" in 0|1) ;; *) usage >&2; exit 2 ;; esac
     stage="$(mktemp -d)"
@@ -711,11 +720,21 @@ print(*[x.getsockname()[1] for x in s])')
     ;;
   panel-shell)
     stage="$(mktemp -d)"
-    trap 'rm -rf -- "$stage"' EXIT
-    # shellcheck disable=SC1091
-    . "${SIFRUNO_DEVVM_DIR:-$HOME/.cache/sifruno-devvm}/ports"
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     guest="/opt/sifruno-proof/panel-$stamp"
+    # This run's panel holds the guest's ports 443 and 8082, and its relay
+    # port 80, until stopped; a later proof on the same server needs them
+    # (docs/proofs/real-server-2026-11-25/pr20-rerun.txt). Both are stopped
+    # on every way out, passed or failed, by their PID files and names.
+    # shellcheck disable=SC2317 # called by the EXIT trap below
+    stop_panel() {
+      "$HERE/vm.sh" ssh "pkill -F $guest/panel.pid -x sifruno; pkill -F /opt/sifruno-proof/relay.pid -f panel-relay.py; rm -f /opt/sifruno-proof/relay.pid; true" >/dev/null 2>&1 ||
+        echo "proof.sh: this run's panel may still run in the guest, holding ports 443 and 8082. Stop it there: pkill -F $guest/panel.pid -x sifruno" >&2
+      rm -rf -- "$stage"
+    }
+    trap stop_panel EXIT
+    # shellcheck disable=SC1091
+    . "${SIFRUNO_DEVVM_DIR:-$HOME/.cache/sifruno-devvm}/ports"
     build "$stage/sifruno" ./cmd/sifruno
     (cd "$REPO" && npm run --silent panel:build >/dev/null)
     # Seed the state here so the browser checks can read its operator key
@@ -733,7 +752,7 @@ print(*[x.getsockname()[1] for x in s])')
     # The panel accepts browser writes only from its own origin, so it listens
     # on the same port number QEMU forwards from this host to guest port 80.
     "$HERE/vm.sh" ssh "set -e; cd $guest; tar -xzf dist.tgz; tar -xzf state.tgz; chmod 0755 sifruno; restorecon -R /opt/sifruno-proof; \
-      (nohup ./sifruno --listen 127.0.0.1:$HTTP_PORT --sites-listen 127.0.0.1:8082 --state ./state --ui ./dist --https-listen 0.0.0.0:443 --panel-host panel.sifruno.test > panel.log 2>&1 &); \
+      (nohup ./sifruno --listen 127.0.0.1:$HTTP_PORT --sites-listen 127.0.0.1:8082 --state ./state --ui ./dist --https-listen 0.0.0.0:443 --panel-host panel.sifruno.test > panel.log 2>&1 & echo \$! > panel.pid); \
       nohup /usr/bin/python3 /opt/sifruno-proof/panel-relay.py $HTTP_PORT > relay.log 2>&1 & echo \$! > /opt/sifruno-proof/relay.pid"
     # Python starts slowly under software emulation; wait for the relay.
     for _ in $(seq 90); do curl -fs -o /dev/null "http://127.0.0.1:$HTTP_PORT/" && break; sleep 2; done

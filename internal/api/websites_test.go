@@ -212,9 +212,10 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 			}
 		}
 	})
-	// The one-site read also lists the site's redirects.
+	// The one-site read also lists the site's redirects and the PHP
+	// versions this server can install.
 	if slices.Contains(more, "php_versions") {
-		more = append(more, "redirects")
+		more = append(more, "redirects", "php_installable")
 	}
 	want := slices.Sorted(slices.Values(append([]string{"account_id", "admin_url", "aliases", "always_https", "created_at", "domain", "https", "kind", "php_version", "redirect_count", "revision", "site_folder_changed", "state", "url", "username", "wordpress_version"}, more...)))
 	if !slices.Equal(keys, want) {

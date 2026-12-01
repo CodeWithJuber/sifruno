@@ -57,6 +57,11 @@ type fakeMigrationBroker struct {
 	certificate hostaccounts.MigrateCertificateResult
 	certErr     error
 	withSSL     []string
+	// PHP versions (migrate_php_test.go).
+	phpInstalled []string
+	phpFail      string
+	phpVanish    bool
+	phpReasons   []string
 }
 
 func (f *fakeMigrationBroker) ClearStaleMigrationKey(context.Context, string, hostaccounts.MigrationFinishInput, string) error {
@@ -465,12 +470,12 @@ func TestFailedReloadSaysTheFilesAreInPlace(t *testing.T) {
 
 func TestRedLinesKeepTheGateClosedUntilAccepted(t *testing.T) {
 	f := newMigrationFixture(t)
-	f.broker.plan.PHPSource = "ea-php74"
+	f.broker.plan.PHPSource = "ea-php56"
 	f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 1 failed check(s)", Counts: migrateverify.Counts{PagesCompared: 3, PagesFail: 1},
 		Pages: []migrateverify.PageResult{{Path: "/shop/", Result: migrateverify.Fail, Reason: "status 200 on the old site, 500 on the new"}}}
 	job := f.migrate(t)
 	m := job.Migration
-	if job.State != StateSucceeded || m.Gate != GateClosed || len(m.Notes) == 0 || !strings.Contains(m.Notes[0], "8.1") || len(m.Verify.Lines) == 0 {
+	if job.State != StateSucceeded || m.Gate != GateClosed || len(m.Notes) == 0 || !strings.Contains(m.Notes[0], "7.4") || len(m.Verify.Lines) == 0 {
 		t.Fatalf("job: %+v %+v", job.State, m)
 	}
 	if _, err := f.runner.ReadyMigration(context.Background(), job.ID, "test operator"); !errors.Is(err, ErrConflict) {
@@ -572,6 +577,18 @@ func TestKeyStepNeverClaimsARemovalItDidNotSee(t *testing.T) {
 				t.Fatalf("the activity log claims a removal: %q", last)
 			}
 		})
+	}
+}
+
+// A removal the old server proved is reported as the broker saw it: the
+// key is gone from root's authorized_keys there.
+func TestKeyStepSaysWhatTheOldServerShowed(t *testing.T) {
+	f := newMigrationFixture(t)
+	f.broker.detail = "The old server removed the migration key: root's authorized_keys there no longer holds it."
+	job := f.migrate(t)
+	key := job.Steps[len(job.Steps)-1]
+	if key.State != StepDone || !job.Migration.KeyRemoved || key.Message != f.broker.detail+" This server deleted its own copy of the key." {
+		t.Fatalf("key step: %+v", key)
 	}
 }
 

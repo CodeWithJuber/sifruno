@@ -133,6 +133,9 @@ type MigrationArchive struct {
 	// Home is the home the old server gave the account (userdata), where
 	// its .htaccess files' AuthUserFile lines point.
 	Home string `json:"home"`
+	// PHPSource is the site's PHP package as userdata names it, such as
+	// "ea-php74"; "" when it names none.
+	PHPSource string `json:"php_source,omitempty"`
 }
 
 // MigrationArchiveInput is an upload's framing line: the file's exact
@@ -325,8 +328,8 @@ type MigrationFinishInput struct {
 }
 
 // MigrationFinishResult says whether the key's line left the source's
-// authorized_keys, proved by a sign-in that is then refused. The local key
-// is removed either way.
+// authorized_keys, proved in the sign-in that removed it by a count of the
+// lines that still hold the key. The local key is removed either way.
 type MigrationFinishResult struct {
 	RemovedFromSource bool   `json:"removed_from_source"`
 	Detail            string `json:"detail"`

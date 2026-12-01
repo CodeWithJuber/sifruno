@@ -9,9 +9,11 @@ const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.ur
 const recordURL = moduleURL(readFileSync(new URL("./migration-record.ts", import.meta.url), "utf8"));
 const wordpressURL = moduleURL(readFileSync(new URL("./wordpress-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./migration-record"', JSON.stringify(recordURL)));
 const api = await import(wordpressURL);
-const archiveURL = moduleURL(readFileSync(new URL("./migration-archive.ts", import.meta.url), "utf8"));
-const serverURL = moduleURL(readFileSync(new URL("./migration-server.ts", import.meta.url), "utf8"));
-const migrations = await import(moduleURL(readFileSync(new URL("./migration-api.ts", import.meta.url), "utf8").replace('"./wordpress-api"', JSON.stringify(wordpressURL)).replaceAll('"./migration-archive"', JSON.stringify(archiveURL)).replaceAll('"./migration-server"', JSON.stringify(serverURL))));
+const phpURL = moduleURL(readFileSync(new URL("./migration-php.ts", import.meta.url), "utf8"));
+const withPhp = (source) => source.replaceAll('"./migration-php"', JSON.stringify(phpURL));
+const archiveURL = moduleURL(withPhp(readFileSync(new URL("./migration-archive.ts", import.meta.url), "utf8")));
+const serverURL = moduleURL(withPhp(readFileSync(new URL("./migration-server.ts", import.meta.url), "utf8")));
+const migrations = await import(moduleURL(withPhp(readFileSync(new URL("./migration-api.ts", import.meta.url), "utf8")).replace('"./wordpress-api"', JSON.stringify(wordpressURL)).replaceAll('"./migration-archive"', JSON.stringify(archiveURL)).replaceAll('"./migration-server"', JSON.stringify(serverURL))));
 
 const jobId = "0123456789abcdef0123456789abcdef";
 const password = "correct horse battery";
@@ -537,6 +539,28 @@ test("another Linux server is opened, keyed with one secret, listed and moved by
   await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ source: { ...source, via: "" } }), async () => {
     await assert.rejects(migrations.openSource("old.example.test", 22, { via: "server" }), { status: 0 });
   });
+});
+
+test("an account's PHP plan is read, and the move's start sends the PHP choice only when given", async () => {
+  const account = { user: "shopone", domain: "shop.example.test", disk_used_mib: 40, disk_limit_mib: 0, suspended: false, php_source: "ea-php74", php: "7.4", php_exact: true, php_installed: false, php_nearest: "8.3" };
+  const [read] = migrations.parseAccounts({ accounts: [account] });
+  assert.equal(read.php_source, "ea-php74");
+  assert.deepEqual(read.php_plan, { php: "7.4", php_exact: true, php_installed: false, php_nearest: "8.3" });
+  // A server from before PHP versions: no plan, and no source.
+  const [old] = migrations.parseAccounts({ accounts: [{ user: "shopone", domain: "shop.example.test", disk_used_mib: 40, disk_limit_mib: 0, suspended: false }] });
+  assert.equal(old.php_plan, undefined);
+  assert.equal(old.php_source, "");
+  assert.equal(migrations.parseAccounts({ accounts: [{ ...account, php_source: 74 }] }), undefined);
+  const posts = [];
+  await withFetch(async (url, options) => {
+    if (url === "/api/v1/session") return json(session);
+    posts.push(JSON.parse(options.body));
+    return json({ job: migrationJob() });
+  }, async () => {
+    await migrations.startMigration(sourceId, "shopone", { php: "nearest" });
+    await migrations.startMigration(sourceId, "shopone", { php: undefined });
+  });
+  assert.deepEqual(posts, [{ source: sourceId, username: "shopone", php: "nearest" }, { source: sourceId, username: "shopone" }]);
 });
 
 test("stale key lines are read only with the line they name, and cleared with the session", async () => {

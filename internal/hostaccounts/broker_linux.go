@@ -185,6 +185,14 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	}
 	defer s.close()
 	s.web = web
+	// PHP versions: dnf installs one from the fixed list (php.go), and a
+	// web change to a version not installed is refused. An install the
+	// broker stopped in the middle of is marked interrupted; nothing waits
+	// on it.
+	s.php = newLinuxPHP(s.opts.StateDir)
+	if s.reconcilePHPInstalls() != nil {
+		fmt.Fprintln(os.Stderr, "sifruno broker: the PHP install journal could not be read or written at start; PHP installs answer unavailable until it can")
+	}
 	// "Always use HTTPS" stops at a certificate's NotAfter: with the web
 	// operation on, the expiry loop renders the config again then
 	// (https_expiry.go). Every journaled change wakes it from here on; it
@@ -231,6 +239,11 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// minutes: removing a key line from an old server may wait on its SSH
 	// port, which must not hold up the socket.
 	go s.expireMigrations(ctx, 30*time.Minute)
+	// Website exports share the backup engine's runner and staging. What a
+	// broker stopped mid-export left, and every expired file, goes now and
+	// every 30 minutes (store_export.go).
+	s.exports.engine = newExporter(s.opts.StateDir, engine, system.tlsDir)
+	go s.expireExports(ctx, 30*time.Minute)
 	// Every account's limits go to its slice drop-in before the socket
 	// accepts requests: accounts made before limits were recorded get the
 	// defaults, and a deleted account's leftover goes. A failure does not

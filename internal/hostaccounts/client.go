@@ -269,6 +269,29 @@ func (c *client) InstallPlaceholder(ctx context.Context, id string, in Placehold
 
 // BackupStatus reads the broker's backup key, readiness and target. The
 // first call makes the key pair and the repository password.
+// PHPStatus lists the PHP versions installed here, those the broker can
+// install, a running install and the newest journal rows.
+func (c *client) PHPStatus(ctx context.Context) (PHPStatus, error) {
+	var out PHPStatus
+	err := c.request(ctx, "GET", "/v1/php", nil, &out)
+	return out, err
+}
+
+// InstallPHP installs one version from the list. A failed dnf run comes
+// back as a *PHPInstallError with the end of its output; another install
+// running is ErrConflict.
+func (c *client) InstallPHP(ctx context.Context, in PHPInstallInput, actor string) (PHPInstallResult, error) {
+	if !validPHPInstall(in, actor) {
+		return PHPInstallResult{}, ErrInvalid
+	}
+	var out PHPInstallResult
+	err := c.send(ctx, c.slow, "POST", "/v1/php/install", struct {
+		Input PHPInstallInput `json:"input"`
+		Actor string          `json:"actor"`
+	}{in, actor}, &out, maxResponseBytes)
+	return out, err
+}
+
 func (c *client) BackupStatus(ctx context.Context) (BackupStatus, error) {
 	var out BackupStatus
 	err := c.request(ctx, "GET", "/v1/backup", nil, &out)
@@ -494,6 +517,10 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrRecovery
 		case "web_rejected":
 			return ErrWebRejected
+		case "php_missing":
+			return ErrPHPMissing
+		case "php_install_failed":
+			return &PHPInstallError{Detail: installDetail([]byte(failure.Detail))}
 		case "certificate_rejected":
 			return ErrCertificateRejected
 		case "install_failed":

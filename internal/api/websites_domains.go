@@ -274,7 +274,7 @@ func registerWebsiteDomains(a huma.API, o Options) {
 			return nil, websiteChangeError(err, "The web server's configuration test failed with this change, so nothing changed. Ask whoever runs this server to check the web server.")
 		}
 		site.Revision, site.AlwaysHTTPS = changed.Revision, !changed.PlainHTTP
-		return &websiteOutput{Body: WebsiteDetail{Website: site, PHPVersions: installedPHP(), Redirects: websiteRedirects(ctx, o, site)}}, nil
+		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site))}, nil
 	})
 }
 
@@ -396,7 +396,7 @@ func applyDomains(ctx context.Context, o Options, t domainsTargetSite, next host
 	for _, r := range res.Domains.Redirects {
 		redirects = append(redirects, apiRedirect(r))
 	}
-	return &websiteOutput{Body: WebsiteDetail{Website: updated, PHPVersions: installedPHP(), Redirects: redirects}}, nil
+	return &websiteOutput{Body: websiteDetail(updated, redirects)}, nil
 }
 
 // domainTakenError names the website that has the domain, when the list

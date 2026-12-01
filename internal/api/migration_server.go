@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/keyinstall"
+	"sifruno/internal/sitesource"
 )
 
 // Moving a website from another Linux server (hostaccounts README, "From
@@ -37,8 +38,17 @@ type migrationInstallKeyInput struct {
 
 type migrationSitesOutput struct {
 	Body struct {
-		Sites []hostaccounts.MigrationSite `json:"sites"`
+		Sites []MigrationSiteView `json:"sites"`
 	}
+}
+
+// MigrationSiteView is one website another Linux server serves, as the
+// broker read it, with whether its PHP version is installed here.
+type MigrationSiteView struct {
+	hostaccounts.MigrationSite
+	PHPExact     bool   `json:"php_exact" doc:"php is the old site's own version."`
+	PHPInstalled bool   `json:"php_installed" doc:"php is installed on this server. When it is not, the move asks: install it (php install, the default) or run the nearest installed version (php nearest)."`
+	PHPNearest   string `json:"php_nearest" doc:"The installed version the copy runs when the move is started with php nearest; empty when no version is installed."`
 }
 
 // installKeyProblem explains a key install that did not happen.
@@ -88,7 +98,13 @@ func registerServerMigrations(a huma.API, op func(id, method, path string, statu
 			return nil, migrationBrokerError(err)
 		}
 		out := &migrationSitesOutput{}
-		out.Body.Sites = items
+		out.Body.Sites = make([]MigrationSiteView, 0, len(items))
+		for _, site := range items {
+			version, exact := sitesource.PHPVersion(site.PHPSource)
+			php := migrationPHP(version, exact)
+			site.PHP = php.PHP
+			out.Body.Sites = append(out.Body.Sites, MigrationSiteView{MigrationSite: site, PHPExact: php.PHPExact, PHPInstalled: php.PHPInstalled, PHPNearest: php.PHPNearest})
+		}
 		return out, nil
 	})
 	install := op("install-migration-key", http.MethodPost, "/api/v1/websites/migrations/sources/{id}/install-key", http.StatusOK)

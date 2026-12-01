@@ -396,6 +396,14 @@ func (c *Client) Accounts(ctx context.Context) ([]cpsource.Account, error) {
 	if err != nil {
 		return nil, &hostaccounts.MigrationError{Step: "whm_output", Detail: "The old server's list of accounts could not be read (WHM API 1 listaccts)."}
 	}
+	// Each account's PHP version, for the summary before a move. WHM not
+	// answering leaves the versions out; the move reads its site's again.
+	// WHM API 1 php_get_vhost_versions: https://api.docs.cpanel.net/openapi/whm/operation/php_get_vhost_versions/
+	if php, e := c.call(ctx, "php_get_vhost_versions", nil); e == nil {
+		if withPHP, e := cpsource.WithPHP(php, items); e == nil {
+			items = withPHP
+		}
+	}
 	return items, nil
 }
 

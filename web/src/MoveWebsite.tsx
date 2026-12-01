@@ -15,12 +15,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { dateLabel } from "@/lib/api";
 import { acceptMigration, cancelSource, certificateToConfirm, checkAcceptReason, checkOptionalSSHPort, checkSourceHost, checkSourcePort, checkWHMAddress, checkWHMSecret, clearStaleKey, confirmFingerprint, connectWHM, getMigrationJob, listSourceAccounts, listStaleKeys, openSource, preferredHostKey, readyMigration, startMigration, verifyMigration } from "@/lib/migration-api";
 import type { MigrationSource, SourceAccount, StaleKey, WHMCertificate, WHMLogin } from "@/lib/migration-api";
+import { phpChoiceFor, phpLine } from "@/lib/migration-php";
+import type { PhpChoice } from "@/lib/migration-php";
 import { certificateNote, hostsLine } from "@/lib/migration-record";
 import type { MigrationRecord } from "@/lib/migration-record";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
 import type { WebsiteJob } from "@/lib/wordpress-api";
 import { MoveFromBackup } from "@/MoveFromBackup";
-import { CopyBlock, ProblemBox } from "@/MoveParts";
+import { CopyBlock, PhpChoiceField, ProblemBox } from "@/MoveParts";
 import { MoveFromServer } from "@/MoveFromServer";
 import { Explanation, problemFrom, StepList, TechnicalDetails } from "@/NewWebsite";
 import type { Problem } from "@/NewWebsite";
@@ -171,6 +173,14 @@ function MoveFromCPanel({ onBack }: { onBack: () => void }) {
   const [source, setSource] = useState<MigrationSource>();
   const [fingerprint, setFingerprint] = useState("");
   const [accounts, setAccounts] = useState<SourceAccount[]>();
+  // The account whose PHP version is not installed here, shown with the
+  // choice before its move starts.
+  const [review, setReview] = useState<SourceAccount>();
+  const [php, setPhp] = useState<PhpChoice>("install");
+  // The summary replaces the table and its Move button, so focus moves to
+  // the summary's heading.
+  const reviewRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (review) reviewRef.current?.focus(); }, [review]);
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState<Problem>();
   // retry runs the step that failed again: every failure's next step ends
@@ -237,13 +247,19 @@ function MoveFromCPanel({ onBack }: { onBack: () => void }) {
       setStage("choose");
     });
   };
-  const reload = () => { if (source) void run("The old server's accounts could not be listed.", async () => setAccounts(await listSourceAccounts(source.id))); };
-  const move = (user: string) => {
+  const reload = () => { if (source) void run("The old server's accounts could not be listed.", async () => { setReview(undefined); setAccounts(await listSourceAccounts(source.id)); }); };
+  const move = (account: SourceAccount) => {
     if (!source) return;
     void run("The move was not started.", async () => {
-      const job = await startMigration(source.id, user);
+      const job = await startMigration(source.id, account.user, { php: phpChoiceFor(account.php_plan, php) });
       void navigate({ to: "/websites/move/$jobId", params: { jobId: job.id } });
     });
+  };
+  // An account whose PHP version this server does not have is shown with
+  // the choice first; any other moves at once, as before.
+  const choose = (account: SourceAccount) => {
+    if (account.php_plan && !account.php_plan.php_installed) { setReview(account); setPhp("install"); setProblem(undefined); return; }
+    move(account);
   };
   const cancel = () => {
     if (!source) return;
@@ -251,7 +267,7 @@ function MoveFromCPanel({ onBack }: { onBack: () => void }) {
       const result = await cancelSource(source.id);
       // detail says how the key went: proved over SSH, or through WHM.
       setEnded(result.removed_from_source ? `Stopped. ${result.detail || "The old server no longer accepts the migration key."} This server deleted its own copy of the key.` : `Stopped. This server deleted the migration key. ${result.detail}`);
-      setSource(undefined); setAccounts(undefined); setStage("connect");
+      setSource(undefined); setAccounts(undefined); setReview(undefined); setStage("connect");
     });
   };
   const switchWay = (next: Way) => { setWay(next); setTouched(false); setProblem(undefined); setRetry(undefined); setCertificate(undefined); setLogin(emptyLogin); };
@@ -429,15 +445,29 @@ function MoveFromCPanel({ onBack }: { onBack: () => void }) {
       </div>
       {problem && <ProblemBox problem={problem} onRetry={retry} />}
       {accounts && accounts.length === 0 && <p className="text-sm">The old server has no accounts.</p>}
-      {accounts && accounts.length > 0 && <Table data-testid="move-accounts">
-        <TableHeader><TableRow><TableHead>Account</TableHead><TableHead>Main domain</TableHead><TableHead className="text-end">Disk</TableHead><TableHead><span className="sr-only">Action</span></TableHead></TableRow></TableHeader>
+      {accounts && accounts.length > 0 && !review && <Table data-testid="move-accounts">
+        <TableHeader><TableRow><TableHead>Account</TableHead><TableHead>Main domain</TableHead><TableHead>PHP</TableHead><TableHead className="text-end">Disk</TableHead><TableHead><span className="sr-only">Action</span></TableHead></TableRow></TableHeader>
         <TableBody>{accounts.map((a) => <TableRow key={a.user} data-user={a.user}>
           <TableCell><code>{a.user}</code></TableCell>
           <TableCell className="break-all">{a.domain}{a.problem && <div className="mt-1 text-xs whitespace-normal text-muted-foreground">{a.problem}</div>}</TableCell>
+          <TableCell data-testid={`move-php-${a.user}`}>{a.php_plan ? <span className="flex flex-wrap items-center gap-1.5">{a.php_plan.php}{!a.php_plan.php_installed && <Badge variant="outline">Not installed</Badge>}</span> : <span className="text-muted-foreground">{a.php_source || "Not named"}</span>}</TableCell>
           <TableCell className="text-end">{a.disk_used_mib} MiB</TableCell>
-          <TableCell className="text-end">{!a.problem && <Button size="sm" onClick={() => move(a.user)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`} data-testid={`move-start-${a.user}`}>Move</Button>}</TableCell>
+          <TableCell className="text-end">{!a.problem && <Button size="sm" onClick={() => choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`} data-testid={`move-start-${a.user}`}>Move</Button>}</TableCell>
         </TableRow>)}</TableBody>
       </Table>}
+      {review?.php_plan && <div className="flex flex-col gap-4 border-t border-border pt-4" data-testid="move-account-summary">
+        <h3 ref={reviewRef} tabIndex={-1} className="text-base font-medium break-all outline-none">{review.domain}</h3>
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+          <dt className="text-muted-foreground">Account name here</dt><dd><code>{review.user}</code></dd>
+          <dt className="text-muted-foreground">Disk</dt><dd>{review.disk_used_mib} MiB</dd>
+          <dt className="text-muted-foreground">PHP</dt><dd data-testid="move-account-php">{phpLine(review.php_plan, review.php_source)}</dd>
+        </dl>
+        <PhpChoiceField id="move-account-php" plan={review.php_plan} choice={php} onChoice={setPhp} disabled={Boolean(busy)} />
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" className={control} onClick={() => move(review)} disabled={Boolean(busy)} data-testid="move-account-start">{busy === "The move was not started." ? "Starting…" : "Move this website"}</Button>
+          <Button type="button" variant="outline" className={control} onClick={() => { setReview(undefined); setProblem(undefined); }} disabled={Boolean(busy)} data-testid="move-account-back">Back to the accounts</Button>
+        </div>
+      </div>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" className={control} onClick={reload} disabled={Boolean(busy)}><RefreshCw aria-hidden="true" />List again</Button>
         {stop}

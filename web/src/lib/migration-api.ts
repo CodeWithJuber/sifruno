@@ -1,5 +1,7 @@
 import { checkArchiveFile, parseArchiveSource } from "./migration-archive";
 import type { ArchiveSource } from "./migration-archive";
+import { parseMovePhp } from "./migration-php";
+import type { MovePhp, PhpChoice } from "./migration-php";
 import { parseSites } from "./migration-server";
 import type { ServerSite } from "./migration-server";
 import { csrfToken, getWebsiteJob, parseJobResponse, problemError, readTimeoutMs, request, WordPressApiError } from "./wordpress-api";
@@ -38,6 +40,12 @@ export interface SourceAccount {
   disk_limit_mib: number;
   suspended: boolean;
   problem: string;
+  // The PHP package of the account's main domain there, such as ea-php74;
+  // empty when the old server did not say.
+  php_source: string;
+  // The version the copy runs and whether it is installed here; left out by
+  // a server from before PHP versions.
+  php_plan?: MovePhp;
 }
 
 type ObjectValue = Record<string, unknown>;
@@ -92,7 +100,10 @@ export function parseAccounts(v: unknown): SourceAccount[] | undefined {
   const out: SourceAccount[] = [];
   for (const a of v.accounts) {
     if (!object(a) || !text(a.user, 64) || !text(a.domain, 253) || !count(a.disk_used_mib) || !count(a.disk_limit_mib) || typeof a.suspended !== "boolean" || !(a.problem === undefined || text(a.problem, 500))) return undefined;
-    out.push({ user: a.user, domain: a.domain, disk_used_mib: a.disk_used_mib, disk_limit_mib: a.disk_limit_mib, suspended: a.suspended, problem: (a.problem as string | undefined) ?? "" });
+    if (!(a.php_source === undefined || text(a.php_source, 64))) return undefined;
+    const php = parseMovePhp(a);
+    out.push({ user: a.user, domain: a.domain, disk_used_mib: a.disk_used_mib, disk_limit_mib: a.disk_limit_mib, suspended: a.suspended, problem: (a.problem as string | undefined) ?? "",
+      php_source: (a.php_source as string | undefined) ?? "", ...(php ? { php_plan: php } : {}) });
   }
   return out;
 }
@@ -309,9 +320,12 @@ async function jobChange(what: string, url: string, body: unknown, signal?: Abor
   return job;
 }
 
-export function startMigration(source: string, username: string, options: { signal?: AbortSignal; site?: string } = {}): Promise<WebsiteJob> {
+// php is what to do when the site's PHP version is not installed here;
+// left out, the server installs it.
+export function startMigration(source: string, username: string, options: { signal?: AbortSignal; site?: string; php?: PhpChoice } = {}): Promise<WebsiteJob> {
   const body: Record<string, unknown> = { source, username };
   if (options.site) body.site = options.site;
+  if (options.php) body.php = options.php;
   return jobChange("The move was not started.", base, body, options.signal);
 }
 export function verifyMigration(id: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteJob> {

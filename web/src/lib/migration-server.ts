@@ -1,7 +1,9 @@
 // Another Linux server for "Move a website here": the shape of the
 // websites the server read from the old server's web server, and the checks
 // on what the person types (the account name here, root's password or a
-// private key) before it is sent. No imports, so the tests load it alone.
+// private key) before it is sent.
+import { parseMovePhp } from "./migration-php";
+import type { MovePhp } from "./migration-php";
 
 // One thing that does not move, or stops a website from moving: plain
 // words, and the file and line it came from for Technical details.
@@ -17,6 +19,9 @@ export interface ServerSite {
   account: string;
   php_source: string;
   php: string;
+  // Whether php is the old site's own version and installed here; left out
+  // by a server from before PHP versions.
+  php_plan?: MovePhp;
   wordpress: boolean;
   database: string;
   certificate: boolean;
@@ -49,8 +54,9 @@ export function parseSites(v: unknown): ServerSite[] | undefined {
     if (!text(s.php_source, 32) || !text(s.php, 8) || typeof s.wordpress !== "boolean" || !text(s.database, 64) || typeof s.certificate !== "boolean" || typeof s.movable !== "boolean") return undefined;
     const refused = items(s.refused), notCarried = items(s.not_carried);
     if (!refused || !notCarried) return undefined;
+    const php = parseMovePhp(s);
     out.push({ domain: s.domain, aliases: s.aliases as string[], www: s.www, server: s.server, where: s.where, doc_root: s.doc_root, owner: s.owner, account: s.account,
-      php_source: s.php_source, php: s.php, wordpress: s.wordpress, database: s.database, certificate: s.certificate, movable: s.movable, refused, not_carried: notCarried });
+      php_source: s.php_source, php: s.php, ...(php ? { php_plan: php } : {}), wordpress: s.wordpress, database: s.database, certificate: s.certificate, movable: s.movable, refused, not_carried: notCarried });
   }
   return out;
 }

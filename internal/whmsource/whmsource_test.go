@@ -100,10 +100,11 @@ func TestSelfSignedCertificateMustBePinned(t *testing.T) {
 	}
 	c, _ = whmsource.New(whm.Address(), whmsource.Login{Token: whm.Token}, whm.Fingerprint())
 	accounts, err := c.Accounts(ctx)
-	if err != nil || len(accounts) != 1 || accounts[0].User != whmtest.User || accounts[0].DiskUsedMiB != 40 {
+	if err != nil || len(accounts) != 1 || accounts[0].User != whmtest.User || accounts[0].DiskUsedMiB != 40 || accounts[0].PHPSource != "ea-php82" {
 		t.Fatalf("pinned: %+v %v", accounts, err)
 	}
-	if h := whm.Headers(); len(h) != 1 || h[0] != "whm root:"+whm.Token {
+	// listaccts, then php_get_vhost_versions for each account's PHP.
+	if h := whm.Headers(); len(h) != 2 || h[0] != "whm root:"+whm.Token || h[1] != h[0] {
 		t.Fatalf("the token header: %q", h)
 	}
 }

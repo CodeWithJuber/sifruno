@@ -32,10 +32,13 @@ import (
 	"net/netip"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"sifruno/internal/olsweb"
 )
 
 // The programs run on the source. whmapi1 and uapi are cPanel's own command
@@ -236,6 +239,9 @@ type Account struct {
 	DiskLimitMiB int64  `json:"disk_limit_mib"` // 0: unlimited
 	Suspended    bool   `json:"suspended"`
 	Problem      string `json:"problem,omitempty"`
+	// PHPSource is the PHP package of the account's main domain, such as
+	// "ea-php74", when the old server said (WithPHP); "" otherwise.
+	PHPSource string `json:"php_source,omitempty"`
 }
 
 // ParseAccounts reads whmapi1 --output=json listaccts: data.acct is the list,
@@ -470,29 +476,65 @@ func ParseVhostPHP(out []byte, user, domain string) (string, error) {
 	return "", fmt.Errorf("%w: the old server lists no PHP version for the site", ErrOutput)
 }
 
+// DefaultPHP is the version a copy runs when the old server names none it
+// knows: the installer's.
+const DefaultPHP = "8.3"
+
 // PHPVersion maps the source's PHP package (ea-php81, alt-php81, inherit)
-// to one this server runs (8.1 to 8.4). exact is false when the copy runs
-// another version than the old site: older than 8.1 becomes 8.1, a version
-// this package does not know becomes 8.3.
+// to a version this server can run (olsweb.PHPVersions, 7.4 to 8.4). exact
+// is false when the copy would run another version than the old site
+// (OnList), or the source names none: then it is DefaultPHP.
 func PHPVersion(source string) (version string, exact bool) {
-	digits := ""
 	for _, prefix := range []string{"ea-php", "alt-php"} {
 		if rest, ok := strings.CutPrefix(source, prefix); ok && len(rest) == 2 && rest[0] >= '0' && rest[0] <= '9' && rest[1] >= '0' && rest[1] <= '9' {
-			digits = rest
+			return OnList(rest[:1] + "." + rest[1:])
 		}
 	}
-	if digits == "" {
-		return "8.3", false
-	}
-	v := digits[:1] + "." + digits[1:]
-	switch v {
-	case "8.1", "8.2", "8.3", "8.4":
+	return DefaultPHP, false
+}
+
+// OnList maps a version "X.Y" (one digit each) to the list: itself when it
+// is there (exact), else the oldest for an older one, the newest for a
+// newer one, and the next one up for one between two.
+func OnList(v string) (version string, exact bool) {
+	list := olsweb.PHPVersions
+	if slices.Contains(list, v) {
 		return v, true
 	}
-	if digits < "81" {
-		return "8.1", false
+	for _, l := range list {
+		if v < l {
+			return l, false
+		}
 	}
-	return "8.4", false
+	return list[len(list)-1], false
+}
+
+// WithPHP sets each account's PHPSource from whmapi1 --output=json
+// php_get_vhost_versions: the version of its main domain's virtual host.
+// An account the list does not name keeps "".
+func WithPHP(out []byte, accounts []Account) ([]Account, error) {
+	var raw struct {
+		Data struct {
+			Versions []struct {
+				Vhost   string `json:"vhost"`
+				Account string `json:"account"`
+				Version string `json:"version"`
+			} `json:"versions"`
+		} `json:"data"`
+	}
+	if len(out) > MaxOutput || json.Unmarshal(out, &raw) != nil {
+		return accounts, ErrOutput
+	}
+	items := slices.Clone(accounts)
+	for i, a := range items {
+		for _, v := range raw.Data.Versions {
+			if v.Vhost == a.Domain && v.Account == a.User && len(v.Version) <= 64 && utf8.ValidString(v.Version) {
+				items[i].PHPSource = clean(v.Version, 64)
+				break
+			}
+		}
+	}
+	return items, nil
 }
 
 // Database is one source database and the users granted on it.

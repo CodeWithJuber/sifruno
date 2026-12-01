@@ -14,7 +14,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { adoptCurrentFolder, changePhpVersion, dayLabel, deleteWebsite, folderNotice, httpsState, listWebsites, phpChange, setWebsiteState, siteStatus, WebsitesApiError } from "@/lib/websites-api";
+import { adoptCurrentFolder, changePhpVersion, dayLabel, deleteWebsite, folderNotice, httpsState, installPhpVersion, listWebsites, phpChange, phpInstall, setWebsiteState, siteStatus, WebsitesApiError } from "@/lib/websites-api";
 import type { Website, WebsiteDeleted, WebsiteDetail } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
 import type { PageId } from "@/shell/pages";
@@ -263,7 +263,7 @@ function SiteTable({ sites }: { sites: Website[] }) {
 
 // ---- The site's actions -------------------------------------------------------
 
-type ActionName = "folder" | "php" | "state" | "resuspend" | "delete";
+type ActionName = "folder" | "php" | "install" | "state" | "resuspend" | "delete";
 
 // A button that says it is working and cannot be pressed twice. It stays
 // focusable while busy, so focus is not lost.
@@ -288,12 +288,15 @@ export function SiteActions({ site, repair, between, onChanged, onDeleted, onRel
   const { viewer } = useShell();
   const canFolder = viewer.can("POST /api/v1/websites/sites/{account_id}/folder");
   const canPhp = viewer.can("POST /api/v1/websites/sites/{account_id}/php");
+  // Installing a PHP version changes the server: admins only.
+  const canInstall = viewer.can("POST /api/v1/websites/php-versions");
   const canState = viewer.can("POST /api/v1/websites/sites/{account_id}/state");
   const canDelete = viewer.can("POST /api/v1/websites/sites/{account_id}/delete");
   const [busy, setBusy] = useState<ActionName>();
   const [failure, setFailure] = useState<{ action: ActionName; problem: Problem }>();
   const [outcome, setOutcome] = useState<{ action: ActionName; text: string }>();
   const [version, setVersion] = useState("");
+  const [installVersion, setInstallVersion] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [typed, setTyped] = useState("");
   const confirmRef = useRef<HTMLInputElement>(null);
@@ -307,6 +310,8 @@ export function SiteActions({ site, repair, between, onChanged, onDeleted, onRel
   // The button that was pressed is gone once the folder is used.
   useEffect(() => { if (outcome?.action === "folder" && !folder) folderRef.current?.focus(); }, [outcome, folder]);
   const chosen = php.kind === "ready" ? (php.versions.includes(version) ? version : php.versions[0]) : "";
+  const install = phpInstall(site);
+  const toInstall = install.kind === "ready" ? (install.versions.includes(installVersion) ? installVersion : install.versions[0]) : "";
   const suspended = site.state === "suspended";
   const canChangeState = site.state === "active" || suspended;
   // A delete removed the hosting account but not yet the database.
@@ -332,6 +337,9 @@ export function SiteActions({ site, repair, between, onChanged, onDeleted, onRel
 
   const changePhp = () => run("php", "The PHP version was not changed.", () => changePhpVersion(site, chosen),
     (next) => { onChanged(next); return `${next.domain} now runs PHP ${next.php_version}.`; });
+  // The answer says what is installed now; the site itself did not change.
+  const installPhp = () => run("install", "The PHP version was not installed.", () => installPhpVersion(toInstall),
+    (done) => { onChanged({ ...site, php_versions: done.installed, php_installable: done.installable }); return `PHP ${done.version} is installed on this server. A website can change to it under Change to.`; });
   const changeState = () => run("state", suspended ? "The website was not resumed." : "The website was not suspended.", () => setWebsiteState(site, suspended ? "active" : "suspended"),
     (next) => { onChanged(next); return next.state === "suspended" ? `${next.domain} is suspended. Visitors now get an error page.` : `${next.domain} is live again.`; });
   const reapplySuspension = () => run("resuspend", "The suspension was not applied again.", () => setWebsiteState(site, "suspended"),
@@ -408,7 +416,35 @@ export function SiteActions({ site, repair, between, onChanged, onDeleted, onRel
         </div>}
         {succeeded("php")}
         {failed("php")}
+        <div className="text-sm text-muted-foreground" data-testid="php-installed">
+          {site.php_versions.length ? `Installed on this server: ${site.php_versions.map((v) => `PHP ${v}`).join(", ")}.` : "The panel found no PHP versions installed on this server."}
+        </div>
       </div>
+      {canInstall && <>
+        <Separator />
+        <div className="flex flex-col gap-3" data-testid="site-action-install-php">
+          <div className="flex flex-col gap-1">
+            <h3 className="m-0 text-sm font-medium text-foreground">Install another PHP version</h3>
+            <div className="text-sm text-muted-foreground" id={`${ids}-install-hint`}>
+              {install.kind === "ready"
+                ? "Installs LiteSpeed's packages for that version on this server through the account service. It takes a few minutes, and every website here can then change to it. Nothing changes for this website until you change its version."
+                : install.why}
+            </div>
+          </div>
+          {install.kind === "ready" && <div className="flex flex-wrap items-end gap-2">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={`${ids}-install`} className="text-sm font-medium text-foreground">Version</label>
+              <NativeSelect id={`${ids}-install`} className={`min-w-32 [&>select]:h-9 pointer-coarse:[&>select]:h-11`} aria-describedby={`${ids}-install-hint`} value={toInstall} disabled={Boolean(busy)}
+                onChange={(event) => setInstallVersion(event.target.value)} data-testid="php-install-select">
+                {install.versions.map((option) => <NativeSelectOption key={option} value={option}>PHP {option}</NativeSelectOption>)}
+              </NativeSelect>
+            </div>
+            <ActionButton variant="outline" busy={busy === "install"} busyLabel="Installing PHP…" disabled={Boolean(busy)} onClick={installPhp} data-testid="install-php">Install PHP {toInstall}</ActionButton>
+          </div>}
+          {succeeded("install")}
+          {failed("install")}
+        </div>
+      </>}
     </section>}
 
     {between}

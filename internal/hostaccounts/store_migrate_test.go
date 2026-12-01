@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -46,6 +47,14 @@ type fakeMigrate struct {
 	// reply answers a command from what it reads on standard input, before
 	// answers; ok false leaves the command to answers.
 	reply func(command string, stdin []byte) (answer string, code int, ok bool)
+	// kept is how many lines of root's authorized_keys still hold the key
+	// after the removal: lines it does not match, such as one added again
+	// by hand.
+	kept int
+	// refused counts the sign-ins the source refused. OpenSSH 9.8 and
+	// later hold each one against this server's address
+	// (PerSourcePenalties, on by default).
+	refused int
 }
 
 func newFakeMigrate() *fakeMigrate {
@@ -83,14 +92,26 @@ func (f *fakeMigrate) Remote(_ context.Context, m migrationRecord, command strin
 	defer f.mu.Unlock()
 	f.commands = append(f.commands, command)
 	if f.removed || !f.folders[m.ID] || f.pinned[m.ID] == "" {
+		f.refused++
 		return []byte("root@source: Permission denied (publickey)."), 255, nil
-	}
-	if remove, _ := cpsource.RemoveKeyCommand(m.ID); command == remove {
-		f.removed = true
-		return nil, 0, nil
 	}
 	if fail, ok := f.fails[command]; ok {
 		return []byte(fail.out), fail.code, nil
+	}
+	if command == removeAndCount(m.ID, strings.Fields(m.PublicKey)[1]) {
+		// sed deletes the install's line; grep then prints how many lines
+		// still hold the key, exiting 1 when none does.
+		f.removed = f.kept == 0
+		code := 0
+		if f.removed {
+			code = 1
+		}
+		answer := strconv.Itoa(f.kept) + "\n"
+		if stdout == nil {
+			return []byte(answer), code, nil
+		}
+		io.WriteString(stdout, answer)
+		return nil, code, nil
 	}
 	if f.reply != nil {
 		var in []byte
@@ -272,8 +293,17 @@ func TestMigrationNeedsTheConfirmedHostKey(t *testing.T) {
 		t.Fatalf("pin: %+v %v", pinned, err)
 	}
 	items, err := s.migrationAccounts(ctx, m.ID)
-	if err != nil || len(items) != 1 || items[0].User != "fixtureacct" {
+	if err != nil || len(items) != 1 || items[0].User != "fixtureacct" || items[0].PHPSource != "ea-php82" {
 		t.Fatalf("accounts: %+v %v", items, err)
+	}
+	// An old server that does not answer for its PHP versions still lists
+	// its accounts, without them.
+	f.mu.Lock()
+	f.fails = map[string]fakeFailure{cpsource.VhostPHPCommand(): {out: "whmapi1: not allowed", code: 1}}
+	f.mu.Unlock()
+	items, err = s.migrationAccounts(ctx, m.ID)
+	if err != nil || len(items) != 1 || items[0].PHPSource != "" {
+		t.Fatalf("accounts without PHP: %+v %v", items, err)
 	}
 }
 
@@ -493,12 +523,23 @@ func TestMigrateFilesReloadsTheSiteAfterTheCopy(t *testing.T) {
 	}
 }
 
+// removeAndCount is the finish's one command on the source: sed deletes
+// the install's line, then grep counts the lines of root's authorized_keys
+// that still hold the key's blob, in the same sign-in.
+func removeAndCount(id, blob string) string {
+	remove, _ := cpsource.RemoveKeyCommand(id)
+	return remove + " && /usr/bin/grep -c -F -e '" + blob + "' /root/.ssh/authorized_keys"
+}
+
+// keyBlob is the base64 part of a migration's key line.
+func keyBlob(m Migration) string { return strings.Fields(m.PublicKey)[2] }
+
 func TestFinishRemovesTheKeyEverywhere(t *testing.T) {
 	s, f, _ := migrateStore(t)
 	ctx := context.Background()
 	m := pinnedMigration(t, s)
 	got, err := s.finishMigration(ctx, m.ID, MigrationFinishInput{Reason: "Migration ended"}, "test operator")
-	if err != nil || !got.RemovedFromSource || f.folders[m.ID] {
+	if err != nil || !got.RemovedFromSource || f.folders[m.ID] || !strings.Contains(got.Detail, "authorized_keys") {
 		t.Fatalf("finish: %+v %v", got, err)
 	}
 	if _, err = s.getMigration(ctx, m.ID); !errors.Is(err, ErrNotFound) {
@@ -604,6 +645,70 @@ func TestExpiredMigrationsRemoveTheirKeyLine(t *testing.T) {
 	sweep(t, s)
 	if items, _ = s.staleKeys(); len(items) != 1 || !strings.Contains(items[0].Detail, "never confirmed") {
 		t.Fatalf("an unconfirmed expired migration: %+v", items)
+	}
+}
+
+// The finish proves the line gone in the sign-in that removed it, so the
+// old server refuses no sign-in. OpenSSH 9.8 and later
+// (PerSourcePenalties, on by default) hold each refused sign-in against
+// this server's address, and a proof by a refused sign-in made a source
+// refuse this panel for a while after a few moves in a row.
+func TestFinishProvesTheKeyGoneWithoutARefusedSignIn(t *testing.T) {
+	s, f, _ := migrateStore(t)
+	ctx := context.Background()
+	for range 3 {
+		f.removed = false
+		m := pinnedMigration(t, s)
+		before := len(f.commands)
+		got, err := s.finishMigration(ctx, m.ID, MigrationFinishInput{Reason: "Migration ended"}, "test operator")
+		if err != nil || !got.RemovedFromSource || got.Detail != "The old server removed the migration key: root's authorized_keys there no longer holds it." {
+			t.Fatalf("finish: %+v %v", got, err)
+		}
+		if ran := f.commands[before:]; !slices.Equal(ran, []string{removeAndCount(m.ID, keyBlob(m))}) {
+			t.Fatalf("the finish ran %q", ran)
+		}
+	}
+	if f.refused != 0 {
+		t.Fatalf("the old server refused %d sign-in(s)", f.refused)
+	}
+	if items, err := s.staleKeys(); err != nil || len(items) != 0 {
+		t.Fatalf("stale lines: %+v %v", items, err)
+	}
+}
+
+// Only grep's own count of none is a proof: a line the removal does not
+// match that still holds the key, a file grep cannot read, or a removal
+// that failed before grep ran each keep the line as stale, with the line
+// to remove, and none of them signs in again.
+func TestFinishKeepsALineNotProvedGone(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		kept   int
+		fail   *fakeFailure
+		detail string
+	}{
+		{name: "another line holds the key", kept: 1, detail: "still holds the migration key on 1 line"},
+		{name: "grep cannot read the file", fail: &fakeFailure{out: "grep: /root/.ssh/authorized_keys: Permission denied", code: 2}, detail: "grep: /root/.ssh/authorized_keys: Permission denied"},
+		{name: "sed failed with grep's exit", fail: &fakeFailure{out: "sed: -e expression #1, char 3: unterminated address regex", code: 1}, detail: "unterminated address regex"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, f, _ := migrateStore(t)
+			m := pinnedMigration(t, s)
+			f.kept = c.kept
+			if c.fail != nil {
+				f.fails = map[string]fakeFailure{removeAndCount(m.ID, keyBlob(m)): *c.fail}
+			}
+			got, err := s.finishMigration(context.Background(), m.ID, MigrationFinishInput{Reason: "Migration ended"}, "test operator")
+			if err != nil || got.RemovedFromSource || !strings.Contains(got.Detail, c.detail) || !strings.Contains(got.Detail, "sifruno-migration-"+m.ID) {
+				t.Fatalf("finish: %+v %v", got, err)
+			}
+			if items, _ := s.staleKeys(); len(items) != 1 || items[0].ID != m.ID {
+				t.Fatalf("stale lines: %+v", items)
+			}
+			if f.refused != 0 || f.commands[len(f.commands)-1] != removeAndCount(m.ID, keyBlob(m)) {
+				t.Fatalf("refused %d, commands %q", f.refused, f.commands)
+			}
+		})
 	}
 }
 

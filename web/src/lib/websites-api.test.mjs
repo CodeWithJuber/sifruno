@@ -16,7 +16,7 @@ const site = (change = {}) => ({
   aliases: [], redirect_count: 0, ...change,
 });
 // One site as its page reads it, and a signed-in session for its changes.
-const detail = (change = {}) => site({ php_versions: ["8.2", "8.3"], ...change });
+const detail = (change = {}) => site({ php_versions: ["8.2", "8.3"], php_installable: ["7.4", "8.0", "8.1", "8.4"], ...change });
 const session = { authenticated: true, csrf_token: "synthetic-csrf-token", expires_at: "2026-11-23T10:15:00Z" };
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 
@@ -50,7 +50,10 @@ test("parsing refuses anything outside the contract", () => {
   // One site also names the PHP versions installed on the server.
   assert.deepEqual(api.parseWebsiteDetail(detail()), detail());
   assert.deepEqual(api.parseWebsiteDetail(detail({ php_versions: [] })).php_versions, []);
-  for (const bad of [site(), detail({ php_versions: "8.3" }), detail({ php_versions: ["8.3", 8.4] }), detail({ php_versions: ["latest"] }), detail({ php_versions: Array(11).fill("8.3") }), detail({ revision: 0 })]) {
+  // A server from before PHP versions names none it can install.
+  assert.deepEqual(api.parseWebsiteDetail(detail({ php_installable: undefined })).php_installable, []);
+  for (const bad of [site(), detail({ php_versions: "8.3" }), detail({ php_versions: ["8.3", 8.4] }), detail({ php_versions: ["latest"] }), detail({ php_versions: Array(11).fill("8.3") }), detail({ revision: 0 }),
+    detail({ php_installable: "7.4" }), detail({ php_installable: ["7.4; rm"] }), detail({ php_installable: [7.4] })]) {
     assert.equal(api.parseWebsiteDetail(bad), undefined, JSON.stringify(bad));
   }
   for (const bad of [null, [], { sites: {} }, { items: [] }, { sites: [site(), { ...site(), url: "data:text/html,x" }] }]) {
@@ -338,4 +341,47 @@ test("a site's other domains and redirect count are read, and a server before th
   for (const bad of [{ aliases: null }, { aliases: [{ name: "", https: "on" }] }, { aliases: [{ name: "x.example", https: "On Now" }] }, { redirect_count: -1 }, { redirect_count: "2" }]) {
     assert.equal(api.parseWebsite(site(bad)), undefined, JSON.stringify(bad));
   }
+});
+
+test("the install part offers the versions the server can still install, whatever the site's state", () => {
+  assert.deepEqual(api.phpInstall(detail({ php_installable: ["8.4", "7.4", "8.0"] })), { kind: "ready", versions: ["7.4", "8.0", "8.4"] });
+  assert.deepEqual(api.phpInstall(detail({ state: "suspended" })).kind, "ready");
+  assert.match(api.phpInstall(detail({ php_installable: [] })).why, /Every PHP version this server can install is installed/);
+});
+
+test("installing a PHP version posts only the version, with CSRF, and reads what is installed now", async () => {
+  const calls = [];
+  await withFetch(async (url, init) => {
+    calls.push({ url, init });
+    if (url === "/api/v1/session") return json(session);
+    return json({ $schema: "x", version: "7.4", installed: ["7.4", "8.3"], installable: ["8.0", "8.1", "8.2", "8.4"] });
+  }, async () => {
+    assert.deepEqual(await api.installPhpVersion("7.4"), { version: "7.4", installed: ["7.4", "8.3"], installable: ["8.0", "8.1", "8.2", "8.4"] });
+  });
+  const post = calls.find((call) => call.init.method === "POST");
+  assert.equal(post.url, "/api/v1/websites/php-versions");
+  assert.deepEqual(JSON.parse(post.init.body), { version: "7.4" });
+  assert.equal(post.init.headers["X-CSRF-Token"], session.csrf_token);
+  // An answer that does not name the version as installed is not a success.
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ version: "7.4", installed: ["8.3"], installable: [] }), async () => {
+    await assert.rejects(api.installPhpVersion("7.4"), (error) => error.message === "The panel could not confirm the change.");
+  });
+  // A version that is not X.Y is not sent at all.
+  const sent = [];
+  await withFetch(async (url) => { sent.push(url); return json(session); }, async () => {
+    await assert.rejects(api.installPhpVersion("5.6; reboot"), (error) => error.status === 422 && error.message === "The PHP version was not installed.");
+  });
+  assert.deepEqual(sent, []);
+});
+
+test("a refused install says what happened, why and what next, in the server's words", async () => {
+  const refuse = (status, title, body) => async (url) => url === "/api/v1/session" ? json(session) : json({ title, status, ...body }, status);
+  const unlisted = "version must be one of 7.4, 8.0, 8.1, 8.2, 8.3, 8.4: the PHP versions this server can install.";
+  await withFetch(refuse(422, "Unprocessable Entity", { detail: unlisted }), async () => {
+    await assert.rejects(api.installPhpVersion("5.6"), (error) => error.status === 422 && error.message === "The PHP version was not installed." && error.why === unlisted && /put the cause right/.test(error.next) && /php-versions returned HTTP 422.*version 5\.6$/.test(error.technical));
+  });
+  const busy = "Another PHP version is being installed on this server, and one install runs at a time, so nothing was installed. Wait a few minutes, reload the page, then try again.";
+  await withFetch(refuse(409, "Conflict", { detail: busy }), async () => {
+    await assert.rejects(api.installPhpVersion("8.1"), (error) => error.status === 409 && error.why === busy && /Reload the page/.test(error.next));
+  });
 });

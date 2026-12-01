@@ -537,7 +537,8 @@ Limits for now (not yet run on the dev VM):
 ## Websites
 
 `SetWeb` puts an account's site live on OpenLiteSpeed with a PHP version
-(8.1 to 8.4) and a disk quota (64 MiB to 1 TiB). It is off unless hostbroker
+(7.4, 8.0, 8.1, 8.2, 8.3 or 8.4, installed on this server: PHP versions,
+below) and a disk quota (64 MiB to 1 TiB). It is off unless hostbroker
 runs with `--web-user` (OpenLiteSpeed's `user` from `httpd_config.conf`); only
 then does the broker admit its tools (`xfs_quota`, `openlitespeed`
 and `systemctl`). The web settings are not part of
@@ -767,6 +768,54 @@ Limits for now:
   run against Linux 6.8 with a non-root directory mark. The filesystem mark
   on AlmaLinux 9 (`TestRootOnlyHtaccessWatchRestartsOnceForAWrite` and
   `scripts/devvm/proofs/htaccess-reload.guest.sh`) has not been run yet.
+
+## PHP versions
+
+The installer ships LSPHP 8.3 only. A site moved here may need another
+version, so the broker lists and installs PHP versions, one at a time,
+from a fixed list (`olsweb.PHPVersions`: 7.4, 8.0, 8.1, 8.2, 8.3 and 8.4).
+Why these, and what the LiteSpeed repository offers, is in
+docs/migration-design.md, PHP versions.
+
+- `GET /v1/php` answers the versions on the list whose
+  `/usr/local/lsws/lsphpXY/bin/lsphp` is a regular, executable, root-owned
+  file in root-owned folders that only root can change (a link never
+  counts), the list itself, the version an install is running for, and the
+  newest 16 journal rows.
+- `POST /v1/php/install` (`version`, `reason`, actor) installs one version
+  of the list and refuses any other before anything is journaled or run.
+  It runs `/usr/bin/dnf-3 --assumeyes --quiet install` with that version's
+  fixed packages and nothing else: `lsphpXY` and its `-common`, `-mysqlnd`,
+  `-gd`, `-mbstring`, `-xml`, `-opcache`, `-intl`, `-zip`, `-process`,
+  `-bcmath` and `-pdo` packages (the installer's set for 8.3), and
+  `lsphp74-json` for 7.4 (from 8.0 JSON is part of PHP). `/usr/bin/dnf` is
+  a link to `dnf-3`, and the broker runs no program through a link; dnf-3
+  is checked (root's, only root may change it and its folders) each time
+  it runs, not pinned at start, because a system update replaces it. dnf
+  runs with no shell, a fixed environment (`PATH`, `LANG=C`, `HOME` the
+  state folder), its own process group, and the end of its output kept
+  (64 KiB) for a failure's detail. The repositories and their signing keys
+  are the installer's (LiteSpeed's, EPEL, CRB and Remi), with dnf's own
+  signature checks.
+- One install runs at a time (a second answers 409 conflict), outside the
+  accounts' lock, for at most 10 minutes; it does not follow the caller's
+  context, so a panel that gives up does not stop dnf half way.
+- The journal is its own bucket (`hostbroker-php-v1`), not an account's
+  history, since an install changes no account: an `intended` row before
+  dnf runs, then `succeeded` or `failed` with the end of dnf's output
+  (printable ASCII, 512 bytes), each with the operation ID, the version,
+  the actor and the reason. dnf succeeding without the version's lsphp in
+  place is a failure. A start that finds an intent without its result adds
+  an `interrupted` row; dnf's own transaction decides what was installed,
+  and installing the version again finishes it. The newest 64 rows are
+  kept.
+- A failed install answers 422 `php_install_failed` with the detail.
+- `SetWeb` refuses a version whose lsphp is not installed (409
+  `php_missing`) before anything is journaled. Without that check, on a
+  server the nightly script made (AlmaLinux 9.8, LSPHP 8.3 only), a PHP
+  8.2 site's web change stopped at its apply (`step="apply" error="differs
+  from what the broker recorded"`) and held up every account until LSPHP
+  8.2 was installed by hand and the broker restarted, which finished it.
 
 ## Domains and redirects
 
@@ -1537,7 +1586,11 @@ root step. The design, with the owner's choices recorded from Jev on
   rsync, the dump, `crontab -l` and SQL are not cPanel's tools and still
   run over SSH), refuses a step without `cpanel`, and does not list
   accounts itself; an SSH migration refuses `cpanel`.
-- `GET /v1/migrations/{id}/accounts` lists the source's accounts;
+- `GET /v1/migrations/{id}/accounts` lists the source's accounts, each
+  with its main domain's PHP package from `php_get_vhost_versions` when
+  the old server answers it (a server that does not still lists its
+  accounts; the panel lists them the same way through WHM, and a backup
+  file's one account has its `userdata` `phpversion`);
   `POST /v1/migrations/{id}/plan` (`username`, `reason`) reads one: its
   domain, home and document root (which must be `<home>/public_html`), PHP
   package, databases and users (which must carry the `<user>_` prefix),
@@ -1696,12 +1749,17 @@ root step. The design, with the owner's choices recorded from Jev on
   site's live files, as an issued certificate's.
 - `POST /v1/migrations/{id}/finish` (`reason`) removes the key's line from
   the source (`sed` on whole lines `restrict ssh-ed25519 <blob>
-  sifruno-migration-<id>`), proves
-  it by a sign-in that is then refused with `Permission denied`, and
-  removes the local folder and record whatever the source answered. A
-  line not proved removed (the source unreachable, the removal refused, a
-  migration whose host key was never confirmed) is kept as a stale line
-  before the migration is forgotten: its server, SSH port and the exact
+  sifruno-migration-<id>`), proves it in the same sign-in (`grep -c -F`
+  then counts the lines of root's `authorized_keys` that still hold
+  `<blob>`, and only its count of 0 is a proof), and removes the local
+  folder and record whatever the source answered. It signs in once: a
+  second sign-in to prove it would be refused, and OpenSSH 9.8 and later
+  (`PerSourcePenalties`, on by default) hold each refused sign-in against
+  this server's address, so a source would refuse this panel for a while
+  after a few moves. A line not proved removed (the source unreachable,
+  the removal refused, a line the removal does not match that still holds
+  the key, a migration whose host key was never confirmed) is kept as a
+  stale line before the migration is forgotten: its server, SSH port and the exact
   line to remove. `GET /v1/migrations/stale` lists them; `POST
   /v1/migrations/{id}/stale-cleared` (`reason`) drops one once the admin
   removed it by hand. A finish of a migration already ended answers its
@@ -1870,6 +1928,68 @@ in front of Apache, as Plesk and HestiaCP run them), two blocks for one
 domain that serve it differently, a password folder whose document root is
 not a `public_html` (its user file cannot be found in the copy), and
 OpenLiteSpeed's own configuration (CyberPanel).
+
+## Export
+
+A website can leave as a cPanel account backup, `cpmove-USER.tar.gz`,
+written by `cpmove.Write` (docs/migration-design.md, Export).
+
+| Route | Operation |
+| --- | --- |
+| `POST /v1/accounts/{id}/export` | `databases`, `include_key`, `reason`. Writes the file and answers when it is ready (up to two hours). |
+| `GET /v1/accounts/{id}/export` | `none`; `running` with its step (`databases`, `files`) and the bytes written so far; or `ready` with the name, size, databases, whether the certificate is in, and when it expires. Never waits for a running export. |
+| `GET /v1/accounts/{id}/export/file` | The finished file, `application/gzip`, with its length. |
+| `POST /v1/accounts/{id}/export/delete` | `reason`. Removes the finished file; 409 while one runs. |
+
+The checks come first and make nothing: the input; the account settled
+(no unfinished operation of its own, as for a backup); the databases the
+account's own (its prefix, not inside another account's, at most 16, as
+the panel's registry names them for a backup); a live website (else 422
+`backup_failed`, step `site`); and what only root controls. One export runs
+at a time on the server (409).
+
+Then the export's record (`hostbroker-export-v1` in the broker's database:
+who asked, why, its folder) is written before anything is made. It is not
+in the accounts' journal: an export changes no account, as a backup does
+not. The steps:
+
+1. Databases, under the backup lock. Each is checked as root, as for a
+   backup: it must exist and hold tables and rows only. The account's
+   database users are read as root from `mysql.user` and `mysql.db` (its
+   prefix only): the `mysql_native_password` hash, and the grants on the
+   exported databases. Each database is then dumped as the site's user:
+   root makes a temporary user `sifruno_rst_<16 hex>` granted only
+   `SELECT, LOCK TABLES` on it, listed on the backup leftover list before it
+   is made; its option file is root:<site group> 0440 in a staging folder
+   root:<site group> 0750; `mariadb-dump --single-transaction
+   --skip-triggers --hex-blob --no-tablespaces` runs as the site's user
+   and its output comes back on a pipe into `<state>/export/<id>/DB.sql`
+   (root 0600), capped at the free space beyond the margin (step `space`)
+   and 32 GiB (step `dump`). The user is dropped and the option file
+   removed after each dump.
+2. Files. The home is read through an `os.Root` of the recorded home, which
+   must be the account's: links are written as links and never followed,
+   only entries the account's user owns go in, `.ssh` (this server's keys)
+   stays out, and devices, sockets and FIFOs are left out. A file that
+   shrinks while it is read, or stops being a regular file of the
+   account's, stops the export (step `files`); one that is gone is left
+   out.
+3. The certificate and its key go in as `apache_tls/DOMAIN` only with
+   `include_key`, read from the site's TLS folder (root 0700, files root
+   0600) and only when the chain's leaf is the one the record names (step
+   `certificate`).
+4. The file is written as `.part` (root 0600) and renamed. It may use the
+   free space beyond the margin (step `space`) and at most 32 GiB, what a
+   move into Sifruno takes back (step `size`), in two hours (step `time`).
+   The dumps are removed.
+
+A finished file is removed once the panel has passed all of it on (the
+panel then asks the delete), or 24 hours after it was made. A sweep at
+start and every 30 minutes removes expired files, a deleted account's file,
+a running record left by a broker that stopped half way, and any folder no
+record names; an interrupted dump's temporary users and staging folder go
+with the backup leftovers. A failed step answers 422 `backup_failed` with
+the step and a plain sentence.
 
 ## Verification cost
 

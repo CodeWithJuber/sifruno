@@ -651,6 +651,8 @@ func (j *run) wordpress(ctx context.Context) (string, *stepError) {
 // brokerFailure explains the broker's typed errors.
 func (j *run) brokerFailure(err error) *stepError {
 	switch {
+	case errors.Is(err, hostaccounts.ErrPHPMissing):
+		return &stepError{why: "The site's PHP version is not installed on this server, so the site was not put live.", next: "Install it on any website's Settings page (Install another PHP version), or choose an installed version, then create the website again.", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return &stepError{why: "The hosting account changed or was busy while this step ran.", next: "Wait a minute, then create the website again.", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrNotFound):
@@ -695,6 +697,7 @@ var stepWhat = map[string]string{
 	StepWordPress:   "WordPress could not be installed.",
 	StepPlaceholder: "The placeholder page could not be added.",
 	StepSource:      "The website on the old server cannot be moved as it is.",
+	StepPHP:         "The site's PHP version could not be installed.",
 	StepFiles:       "The website's files could not be copied.",
 	StepCron:        "The scheduled jobs could not be copied.",
 }

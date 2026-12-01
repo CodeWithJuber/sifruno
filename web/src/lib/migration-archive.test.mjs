@@ -5,7 +5,8 @@ import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
-const archive = await import(moduleURL(readFileSync(new URL("./migration-archive.ts", import.meta.url), "utf8")));
+const phpURL = moduleURL(readFileSync(new URL("./migration-php.ts", import.meta.url), "utf8"));
+const archive = await import(moduleURL(readFileSync(new URL("./migration-archive.ts", import.meta.url), "utf8").replaceAll('"./migration-php"', JSON.stringify(phpURL))));
 
 const answer = (change = {}) => ({
   source: {
@@ -22,6 +23,18 @@ test("the server's answer for an uploaded backup file is read", () => {
   assert.deepEqual(s.archive.databases, ["shopone_wp"]);
   assert.deepEqual(s.archive.not_carried[0], { part: "mail", text: "Email accounts and their mail stay with the old host.", where: "" });
   assert.equal(s.archive.not_carried[1].where, "public_html/x");
+  // A server from before PHP versions sends neither the source nor the plan.
+  assert.equal(s.archive.php_source, "");
+  assert.equal(s.php_plan, undefined);
+});
+
+test("the file's PHP version and whether it is installed here are read", () => {
+  const base = answer().source;
+  const s = archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, php_source: "ea-php74" }, php: { php: "7.4", php_exact: true, php_installed: false, php_nearest: "8.3" } } });
+  assert.equal(s.archive.php_source, "ea-php74");
+  assert.deepEqual(s.php_plan, { php: "7.4", php_exact: true, php_installed: false, php_nearest: "8.3" });
+  assert.equal(archive.parseArchiveSource({ source: { ...base, php: { php: "seven" } } }), undefined);
+  assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, php_source: 74 } } }), undefined);
 });
 
 test("an answer that is not a backup file's source is refused", () => {

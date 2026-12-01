@@ -2,6 +2,7 @@ package olsweb
 
 import (
 	"errors"
+	"strings"
 )
 
 // Fixed host layout. These are constants rather than inputs so that no spec
@@ -222,13 +223,26 @@ func (e *FieldError) Error() string { return "olsweb: " + e.Field + ": " + e.Rea
 // Unwrap lets callers test errors.Is(err, ErrInvalid).
 func (e *FieldError) Unwrap() error { return ErrInvalid }
 
+// PHPVersions are the PHP versions a site can run, oldest first: those the
+// LiteSpeed repository the installer adds offers for AlmaLinux 9 as lsphpXY
+// with the packages a WordPress site needs (docs/migration-design.md, PHP
+// versions). 7.4 and 8.0 are for sites moved here that still need them.
+var PHPVersions = []string{"7.4", "8.0", "8.1", "8.2", "8.3", "8.4"}
+
 // phpBinaries maps each accepted PHP version to the lsphp binary installed by
 // the LiteSpeed repository package lsphpXY.
-var phpBinaries = map[string]string{
-	"8.1": ServerRoot + "/lsphp81/bin/lsphp",
-	"8.2": ServerRoot + "/lsphp82/bin/lsphp",
-	"8.3": ServerRoot + "/lsphp83/bin/lsphp",
-	"8.4": ServerRoot + "/lsphp84/bin/lsphp",
+var phpBinaries = func() map[string]string {
+	m := make(map[string]string, len(PHPVersions))
+	for _, v := range PHPVersions {
+		m[v] = PHPBinary(v)
+	}
+	return m
+}()
+
+// PHPBinary is the lsphp binary of a PHP version ("8.3"): the one the
+// package lsphpXY installs.
+func PHPBinary(version string) string {
+	return ServerRoot + "/lsphp" + strings.ReplaceAll(version, ".", "") + "/bin/lsphp"
 }
 
 // reservedUsernames are system and service accounts that a site must never

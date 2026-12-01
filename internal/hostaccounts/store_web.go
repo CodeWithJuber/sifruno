@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"sifruno/internal/olsweb"
@@ -46,6 +47,13 @@ func (s *store) setWeb(ctx context.Context, id string, in WebInput, actor string
 	}
 	if s.web == nil {
 		return WebResult{}, ErrUnavailable
+	}
+	// A site whose PHP version has no lsphp here cannot be applied: on a
+	// real server the change stopped half way and held up every account
+	// until someone checked it (README, PHP versions). It is refused before
+	// anything is journaled; install the version first (php.go).
+	if s.php != nil && !slices.Contains(s.php.InstalledPHP(), want.PHPVersion) {
+		return WebResult{}, ErrPHPMissing
 	}
 	items, err := s.mutationReady(ctx)
 	if err != nil {

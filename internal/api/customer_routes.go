@@ -19,7 +19,8 @@ import (
 //
 // A customer may list and open its websites, change their domains,
 // redirects and Always use HTTPS, databases (phpMyAdmin included), files and
-// scheduled jobs, read their logs and usage, and see their backups. It may not create, suspend,
+// scheduled jobs, read their logs and usage, see their backups, and download
+// their website as a cPanel backup file. It may not create, suspend,
 // resume or delete a website, change its PHP version, folder, plan or
 // limits, take or restore a backup, set up backup storage, see the server,
 // use API tokens, see other customers, run the New website wizard, move a
@@ -132,11 +133,19 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/backup-storage/password":                 adminOnly,
 	"POST /api/v1/websites/backup-storage/password-saved":           adminOnly,
 
+	// The way back: the site as a cPanel backup file. It holds what the
+	// customer's own Files and Databases pages already give it.
+	"GET /api/v1/websites/sites/{account_id}/backups/export":          ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/backups/export":         ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/backups/export/download": ownWebsite,
+
 	// The New website wizard and its jobs, which list every website.
 	"POST /api/v1/websites/wordpress": adminOnly,
 	"POST /api/v1/websites/php":       adminOnly,
-	"GET /api/v1/websites/jobs":       adminOnly,
-	"GET /api/v1/websites/jobs/{id}":  adminOnly,
+	// Installing a PHP version changes the server, not one website.
+	"POST /api/v1/websites/php-versions": adminOnly,
+	"GET /api/v1/websites/jobs":          adminOnly,
+	"GET /api/v1/websites/jobs/{id}":     adminOnly,
 
 	// Hosting accounts: create, suspend, plans, delete, previews.
 	"GET /api/v1/accounts":              adminOnly,

@@ -46,6 +46,25 @@ install -d -o sifpanel -g sifpanel -m 0700 /var/lib/sifpanel/keys
 install -o sifpanel -g sifpanel -m 0600 "$WORK"/key_one.pub "$WORK"/key_two.pub /var/lib/sifpanel/keys/
 
 echo
+echo "## sshd's per-source penalties"
+# OpenSSH 9.8 and later drop a source address's new connections for a while
+# after failed sign-ins (PerSourcePenalties). Every sign-in here comes from
+# 127.0.0.1, so a dropped connection would fail the next sign-in that must
+# work and pass a refusal for the wrong reason. For this proof only,
+# loopback is exempt; the file goes again when the proof ends.
+PENALTY_DROPIN=/etc/ssh/sshd_config.d/01-sifruno-proof-penalties.conf
+if sshd -T -C user=root,host=localhost,addr=127.0.0.1 2>/dev/null | grep '^persourcepenalties ' >/dev/null; then
+  trap 'rm -f -- "$PENALTY_DROPIN"; systemctl reload sshd' EXIT
+  printf 'PerSourcePenaltyExemptList 127.0.0.1/32,::1/128\n' >"$PENALTY_DROPIN"
+  chmod 0600 "$PENALTY_DROPIN"
+  restorecon "$PENALTY_DROPIN"
+  check "sshd accepts loopback's exemption and reloads" bash -c 'sshd -t && systemctl reload sshd'
+  check "sshd exempts loopback from per-source penalties" bash -c "sshd -T -C user=root,host=localhost,addr=127.0.0.1 | grep -qx 'persourcepenaltyexemptlist 127.0.0.1/32,::1/128'"
+else
+  echo "this sshd has no per-source penalties"
+fi
+
+echo
 echo "## Host policy and broker start"
 check "broker host policy report says supported" "$BIN/hostbroker" --check-host
 controller_uid="$(id -u sifpanel)"
@@ -157,10 +176,16 @@ check "deleted account's key file is gone" test ! -e /etc/sifruno/ssh/authorized
 check "deleted account's mail spool is gone" test ! -e /var/spool/mail/prooftwo
 refuse "deleted account's subordinate ranges are gone" grep -q '^prooftwo:' /etc/subuid /etc/subgid
 refuse "deleted account cannot sign in" sftp_as prooftwo "$WORK/key_two" /dev/null
+# The first account goes too: a second run on this server makes it again.
+drive delete --id "$id1" --revision 5 --reason 'Proof 2 delete' >/dev/null || fail "delete proofone"
+refuse "the first account is deleted too, so the proof can run again" getent passwd proofone
 
 echo
 echo "## Root-only Go tests of the key file code"
-if "$BIN/hostaccounts.test" -test.run 'RootOnly' -test.v 2>&1 | sed 's/^/  /' | tee "$WORK/root-tests.log" | grep -q -- '--- PASS: TestRootOnlySSHKeyFileLifecycle'; then
+# grep reads all of the tests' output: grep -q stops at the match, tee's
+# next write then dies of SIGPIPE (exit 141), and pipefail failed the check
+# at random, as it did broker-web's (532f996).
+if "$BIN/hostaccounts.test" -test.run 'RootOnly' -test.v 2>&1 | sed 's/^/  /' | tee "$WORK/root-tests.log" | grep -- '--- PASS: TestRootOnlySSHKeyFileLifecycle' >/dev/null; then
   pass "TestRootOnlySSHKeyFileLifecycle passed as root"
 else
   fail "TestRootOnlySSHKeyFileLifecycle passed as root"

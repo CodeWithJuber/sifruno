@@ -73,7 +73,7 @@ func TestArchiveMigrationMovesTheBackupsAccount(t *testing.T) {
 		t.Fatalf("not carried = %s", notCarried(m))
 	}
 	accounts, err := s.migrationAccounts(ctx, m.ID)
-	if err != nil || len(accounts) != 1 || accounts[0].User != "fixtureacct" {
+	if err != nil || len(accounts) != 1 || accounts[0].User != "fixtureacct" || accounts[0].PHPSource != "ea-php82" || m.Archive.PHPSource != "ea-php82" {
 		t.Fatalf("accounts = %+v, %v", accounts, err)
 	}
 	plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", Reason: "x"}, "test operator")

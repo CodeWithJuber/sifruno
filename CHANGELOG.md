@@ -4,6 +4,22 @@
 
 ### Changed
 
+- When firewalld runs, the installer opens `http` and `https` (TCP 80 and
+  443) in its default zone, and with `--panel-host` the panel's port 8443,
+  so websites, the panel and its Let's Encrypt certificate work from
+  outside on a fresh AlmaLinux 9 server. A second run changes nothing
+  there; `--no-firewall` leaves firewalld alone, and the rollback steps
+  close the ports again. A server without firewalld is left as it is.
+- Finishing a move proves the migration key gone from the old server in
+  the same SSH sign-in that removed it, by counting the lines of root's
+  `authorized_keys` that still hold the key, instead of signing in again
+  and expecting a refusal. OpenSSH 9.8 and later hold each refused sign-in
+  against the address it came from, so after a few moves an old server
+  could refuse this panel for a while (needs human review).
+- A move that runs the nearest installed PHP version says in its first
+  step which version the old site runs and which the copy runs ("PHP 8.0
+  (ea-php80) on the old site and PHP 8.1 on the copy"), instead of "PHP
+  8.1 (ea-php80)", which read as if the old site ran 8.1.
 - A certificate that Let's Encrypt did not issue is explained by its real
   cause: a refused contact address, a rate limit, a name it does not issue
   for, a CAA record, no DNS record, port 80 closed, another server
@@ -106,6 +122,30 @@
 
 ### Added
 
+- Download as a cPanel backup: a website's Backups tab makes the whole
+  website into one `cpmove-USER.tar.gz` (its files, databases with their
+  users and rights, cron jobs, domain and other domains, PHP version, and
+  the certificate with its key only when ticked), shows how far it got,
+  and offers it once over the panel's HTTPS; the server removes it after
+  that download or after 24 hours. The page says what the file does not
+  hold: mail, the DNS zone, and this server's keys, backups and logs. The
+  website's own customer can make and download it too; an API token
+  cannot. Sifruno's own "Move a website here" takes the file back.
+- PHP 7.4, 8.0, 8.1, 8.2 and 8.4 besides the installer's 8.3. A moved
+  website keeps its own version: before anything is made, the move's
+  summary says which version the old site runs and whether this server
+  has it, and when it does not, asks whether to install it first (the
+  default) or run the nearest installed version, with a warning that the
+  site may break and cutover locked until someone accepts it. The account
+  service installs one version at a time from that fixed list, with
+  LiteSpeed's packages, and journals each install; the move checks the
+  version again before the site goes live, so a missing version no
+  longer stops a move for recovery. A website's Settings page lists the
+  installed versions, and an admin can install another there. A site can
+  change to 7.4 or 8.0 once installed. cPanel's `ea-php74` and `ea-php80`
+  now move as 7.4 and 8.0, not 8.1. `proof.sh migrate-cpanel php` shows
+  it on a real server
+  (`docs/proofs/real-server-2026-11-25/migrate-php-versions.txt`).
 - Move a website here from another Linux server whose websites Apache or
   nginx serves with PHP-FPM (a plain server, DirectAdmin, or Plesk or
   HestiaCP running one web server): connect over SSH, confirm the
@@ -252,6 +292,10 @@
 
 ### Fixed
 
+- A WordPress site with LiteSpeed Cache now moves: its
+  `wp-content/plugins/litespeed-cache/data/.htaccess` no longer stops the
+  move at line 5 (`RewriteEngine on`). Rewrite lines that can only refuse
+  a request are kept beside a rule that closes the folder to everyone.
 - The hosts file line for previewing a moved website no longer says
   www.www. for a site whose domain starts with www..
 - phpMyAdmin no longer answers "Token mismatch": the panel's proxy now passes

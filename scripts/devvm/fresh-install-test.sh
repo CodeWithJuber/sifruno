@@ -94,6 +94,22 @@ if [ -n "$acct_id" ] && [ -n "$acct_rev" ]; then
   printf '%s\n' "$gone" | sed 's/^/  | /'
 fi
 check "the installed broker deletes it again" bash -c '! id smokeacct'
+echo "## The firewall"
+# The installer opens the web ports in firewalld when it runs, and never
+# starts it. Installed without --panel-host, so the panel's port stays shut.
+firewalld_runs=no
+systemctl is-active --quiet firewalld && firewalld_runs=yes
+if [ "$firewalld_runs" = yes ]; then
+  zone="$(firewall-cmd --get-default-zone)"
+  firewall-cmd --zone="$zone" --list-all 2>&1 | sed 's/^/    /'
+  for service in http https; do
+    check "firewalld admits $service in zone $zone" firewall-cmd --zone="$zone" --query-service="$service"
+    check "and keeps it after a reload (--permanent)" firewall-cmd --permanent --zone="$zone" --query-service="$service"
+  done
+  check "port 8443 stays shut without --panel-host" bash -c '! firewall-cmd --zone="$0" --query-port=8443/tcp && ! firewall-cmd --permanent --zone="$0" --query-port=8443/tcp' "$zone"
+else
+  echo "  firewalld does not run here"
+fi
 
 echo "## A second run of the installer changes nothing"
 second="$(bash /root/sifruno-release/sifruno-linux-amd64/install.sh 2>&1)"
@@ -101,6 +117,12 @@ second_status=$?
 printf '%s\n' "$second" | sed 's/^/  | /'
 check "the second run succeeds" test "$second_status" -eq 0
 check "it reports that nothing changed" grep -qx 'Changed in this run: nothing' <<<"$second"
+if [ "$firewalld_runs" = yes ]; then
+  check "it finds http and https open in firewalld and changes nothing there" grep -qx "firewalld already admits http and https in zone $zone; nothing changed" <<<"$second"
+else
+  check "it says firewalld does not run and opens nothing" grep -qx 'firewalld does not run here: no port was opened, and firewalld was not started' <<<"$second"
+  check "firewalld is still not running" bash -c '! systemctl is-active --quiet firewalld'
+fi
 check "both units are still active" bash -c 'systemctl is-active --quiet sifruno-broker.service && systemctl is-active --quiet sifruno.service'
 
 echo

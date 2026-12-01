@@ -43,7 +43,7 @@ func TestWebOperationGoesLiveAndJournals(t *testing.T) {
 	a := createFixture(t, s)
 	ctx := context.Background()
 	for _, bad := range []WebInput{
-		{PHPVersion: "7.4", QuotaMiB: 200, ExpectedRevision: a.Revision, Reason: "Go live"},
+		{PHPVersion: "7.3", QuotaMiB: 200, ExpectedRevision: a.Revision, Reason: "Go live"},
 		{PHPVersion: "8.3", QuotaMiB: 10, ExpectedRevision: a.Revision, Reason: "Go live"},
 		{PHPVersion: "8.3", QuotaMiB: 200, ExpectedRevision: 0, Reason: "Go live"},
 		{PHPVersion: "8.3", QuotaMiB: 200, ExpectedRevision: a.Revision, Reason: ""},

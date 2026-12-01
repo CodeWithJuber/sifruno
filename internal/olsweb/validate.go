@@ -243,7 +243,7 @@ func validateSite(field string, in Site, workers int) (site, error) {
 	}
 	binary, ok := phpBinaries[in.PHPVersion]
 	if !ok {
-		return site{}, fieldErr(field+".php_version", "must be one of 8.1, 8.2, 8.3, 8.4")
+		return site{}, fieldErr(field+".php_version", "must be one of %s", strings.Join(PHPVersions, ", "))
 	}
 	v := site{Site: in, phpBinary: binary}
 	v.children = in.Limits.PHPChildren

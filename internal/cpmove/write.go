@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"sifruno/internal/cpsource"
+	"sifruno/internal/olsweb"
 )
 
 // Write is the way back (docs/migration-design.md, Export): a Sifruno
@@ -157,10 +159,16 @@ func (t *tarWriter) write(ctx context.Context, e Export, php string) error {
 	return t.home(ctx, e)
 }
 
-// home writes the account's home under homedir/, in name order.
+// home writes the account's home under homedir/, in name order. An entry
+// that is gone by the time it is read (a live site's cache file, removed
+// after its folder was listed) is left out, as it would be from a copy made
+// a moment later.
 func (t *tarWriter) home(ctx context.Context, e Export) error {
 	return fs.WalkDir(e.Home, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
+			if name != "." && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			return err
 		}
 		if ctx.Err() != nil {
@@ -176,6 +184,9 @@ func (t *tarWriter) home(ctx context.Context, e Export) error {
 			return nil
 		}
 		info, err := fs.Lstat(e.Home, name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -192,6 +203,9 @@ func (t *tarWriter) home(ctx context.Context, e Export) error {
 			return t.tw.WriteHeader(h)
 		case info.Mode()&fs.ModeSymlink != 0:
 			target, err := fs.ReadLink(e.Home, name)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -199,17 +213,22 @@ func (t *tarWriter) home(ctx context.Context, e Export) error {
 			return t.tw.WriteHeader(h)
 		case info.Mode().IsRegular():
 			f, err := e.Home.Open(name)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
 			defer f.Close()
 			opened, err := f.Stat()
-			// The entry must still be the regular file walked to, of the
-			// same size: a home that changes under the export stops it.
-			if err != nil || !opened.Mode().IsRegular() || opened.Size() != info.Size() || (e.Owned != nil && !e.Owned(name, opened)) {
+			// The entry must still be a regular file the account owns. A
+			// live site's file may have grown or shrunk since the walk: it
+			// is written at the size it has when opened, and one that
+			// shrinks while it is read stops the export.
+			if err != nil || !opened.Mode().IsRegular() || (e.Owned != nil && !e.Owned(name, opened)) {
 				return ErrExport
 			}
-			h.Typeflag, h.Size = tar.TypeReg, info.Size()
+			h.Typeflag, h.Size = tar.TypeReg, opened.Size()
 			if err := t.tw.WriteHeader(h); err != nil {
 				return err
 			}
@@ -234,13 +253,12 @@ func (c *contextReader) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
-// eaPHP is cPanel's EasyApache name for a PHP version.
+// eaPHP is cPanel's EasyApache name for a PHP version a site here runs.
 func eaPHP(v string) (string, bool) {
-	switch v {
-	case "8.1", "8.2", "8.3", "8.4":
-		return "ea-php" + strings.ReplaceAll(v, ".", ""), true
+	if !slices.Contains(olsweb.PHPVersions, v) {
+		return "", false
 	}
-	return "", false
+	return "ea-php" + strings.ReplaceAll(v, ".", ""), true
 }
 
 func mainUserdata(e Export) string {

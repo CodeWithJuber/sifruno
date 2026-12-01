@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ServerReport } from "@/lib/api";
 import { passkeyLoginStatus } from "@/lib/auth-api";
 import type { PasskeyStatus } from "@/lib/auth-api";
@@ -58,5 +58,6 @@ export function useHome({ revision, server, origin }: { revision: number; server
   const customers = useReading(readCustomers, revision);
   const [setupHidden, setSetupHidden] = useState(readHidden);
   const hideSetup = useCallback(() => { writeHidden(); setSetupHidden(true); }, []);
-  return { ...homeModel({ address, websites, jobs, backups, customers, origin, server, setupHidden }), hideSetup };
+  const model = useMemo(() => homeModel({ address, websites, jobs, backups, customers, origin, server, setupHidden }), [address, websites, jobs, backups, customers, origin, server, setupHidden]);
+  return { ...model, hideSetup };
 }

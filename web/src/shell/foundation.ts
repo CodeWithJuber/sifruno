@@ -24,12 +24,14 @@ export function formatPercent(fraction: number, digits = 0): string {
   return new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: digits }).format(fraction);
 }
 
-// In the browser's zone and locale, with no hour12 override.
+// In the browser's zone and locale, with no hour12 override. One formatter
+// per style, made once: making one is slow, and a list can hold 2000 dates.
+const dateFormats: Partial<Record<"date" | "time" | "datetime", Intl.DateTimeFormat>> = {};
 export function formatDateTime(value: string | Date, style: "date" | "time" | "datetime" = "datetime"): string {
   const date = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return "an unknown time";
-  const options: Intl.DateTimeFormatOptions = style === "date" ? { dateStyle: "medium" } : style === "time" ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" };
-  return new Intl.DateTimeFormat(undefined, options).format(date);
+  dateFormats[style] ??= new Intl.DateTimeFormat(undefined, style === "date" ? { dateStyle: "medium" } : style === "time" ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
+  return dateFormats[style].format(date);
 }
 
 // "45 s", "2 min", "1 h 5 min", "3 d 4 h".

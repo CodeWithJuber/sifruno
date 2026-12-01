@@ -25,7 +25,12 @@ export interface PaletteInput {
   theme: "light" | "dark";
   websites: readonly { account_id: string; domain: string; aliases?: readonly { name: string }[] }[];
   services: readonly { id: string; name: string; display_name: string }[];
+  // What is typed. Websites show once something is typed, at most siteLimit
+  // of them, so search stays quick on a server with 2000 websites.
+  query?: string;
 }
+
+export const siteLimit = 8;
 
 export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   const can = (page: string) => input.pages.some((p) => p.id === page);
@@ -39,8 +44,11 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     { id: "refresh", label: "Refresh data", hint: "Action", search: "refresh reload update data", run: "refresh" },
     ...(input.signedIn ? [{ id: "sign-out", label: "Sign out", hint: "Action", search: "sign out log out logout", run: "sign-out" as const }] : []),
   ];
-  const sites = [...input.websites].sort((a, b) => a.domain.localeCompare(b.domain)).flatMap((site) => {
-    const words = [site.domain, ...(site.aliases ?? []).map((a) => a.name)].join(" ");
+  const word = (input.query ?? "").trim().toLowerCase().split(/\s+/)[0] ?? "";
+  const names = (site: PaletteInput["websites"][number]) => [site.domain, ...(site.aliases ?? []).map((a) => a.name)];
+  const matching = word ? input.websites.filter((site) => names(site).some((name) => name.toLowerCase().includes(word))) : [];
+  const sites = [...matching].sort((a, b) => a.domain.localeCompare(b.domain)).slice(0, siteLimit).flatMap((site) => {
+    const words = names(site).join(" ");
     const base = `/websites/sites/${site.account_id}`;
     return [
       { id: `site-${site.account_id}`, label: site.domain, hint: "Website", search: `${words} website site`, to: base },

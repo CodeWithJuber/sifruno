@@ -136,15 +136,22 @@ test("server readings get a word and a tone", () => {
 
 test("Ctrl+K: actions, websites by domain and alias, pages with their search words", () => {
   const shown = pages.visiblePages(false, "admin");
-  const groups = palette.paletteGroups({ pages: shown, parentLabel: (p) => p.parent && p.parent !== "server" ? pages.pageById(p.parent).label : p.parent === "server" ? "Server" : undefined,
-    admin: true, signedIn: true, theme: "light", websites: [{ account_id: id(1), domain: "blog.example.com", aliases: [{ name: "www.blog.example.com", https: "on" }] }], services: [{ id: "a", name: "apt-daily.service", display_name: "apt-daily.service" }] });
-  assert.deepEqual(groups.map((g) => g.value), ["Actions", "Websites", "Pages", "Services"]);
-  const find = (query) => groups.flatMap((g) => g.items).find((c) => c.search.toLowerCase().includes(query));
+  const blog = { account_id: id(1), domain: "blog.example.com", aliases: [{ name: "www.blog.example.com", https: "on" }] };
+  const groupsFor = (query, websites = [blog]) => palette.paletteGroups({ pages: shown, parentLabel: (p) => p.parent ? pages.pageById(p.parent).label : undefined,
+    admin: true, signedIn: true, theme: "light", websites, services: [{ id: "a", name: "apt-daily.service", display_name: "apt-daily.service" }], query });
+  // Websites wait for something typed.
+  assert.deepEqual(groupsFor("").map((g) => g.value), ["Actions", "Pages", "Services"]);
+  assert.deepEqual(groupsFor("blog").map((g) => g.value), ["Actions", "Websites", "Pages", "Services"]);
+  const find = (query) => groupsFor(query).flatMap((g) => g.items).find((c) => c.search.toLowerCase().includes(query));
   for (const [query, to] of [["new website", "/websites/new"], ["move a website", "/websites/move"], ["backup", "/server/backups"], ["blog", `/websites/sites/${id(1)}`],
     ["www.blog", `/websites/sites/${id(1)}`], ["customer login", "/customers"], ["api token", "/security/api-tokens"], ["disk", "/server/storage"], ["settings", "/settings"]]) {
     assert.equal(find(query)?.to, to, query);
   }
   assert.equal(find("sign out").run, "sign-out");
+  // A server with 2000 websites lists at most siteLimit of the matches.
+  const lots = Array.from({ length: 2000 }, (_, n) => ({ account_id: id(n + 10), domain: `site${n}.example.com` }));
+  const sites = groupsFor("example", lots).find((g) => g.value === "Websites").items;
+  assert.equal(sites.filter((c) => !c.id.includes("-files") && !c.id.includes("-backups")).length, palette.siteLimit);
   const customer = palette.paletteGroups({ pages: pages.visiblePages(false, "customer"), parentLabel: () => undefined, admin: false, signedIn: true, theme: "dark", websites: [], services: [] });
   assert.deepEqual(customer[0].items.map((c) => c.id), ["theme", "refresh", "sign-out"]);
 });

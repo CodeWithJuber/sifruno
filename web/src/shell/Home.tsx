@@ -71,7 +71,7 @@ function AdminHome() {
         {quiet && !home.setup.shown && <span className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="all-clear"><CircleCheck className="size-4 text-success" aria-hidden="true" />Nothing needs attention</span>}
       </div>
       <FigureRow label="This server" testId="server-overview" sampledAt={shell.server.data?.sampled_at}
-        figures={home.strip.map((f) => ({ label: f.label, value: f.value, tone: f.tone, word: f.detail, to: f.to, testId: `home-${f.id}` }))} />
+        figures={home.strip.map((f) => ({ label: f.label, value: f.value, tone: f.tone, word: f.detail, to: f.to, testId: `strip-${f.id}` }))} />
     </section>
     {!quiet && <AttentionList items={home.attention} primary={home.primary.source === "attention"} />}
     <div className={`grid min-w-0 gap-6 ${home.setup.shown ? "@container xl:grid-cols-2" : ""}`}>

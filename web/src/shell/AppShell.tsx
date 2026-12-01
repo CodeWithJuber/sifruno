@@ -87,6 +87,7 @@ export function AppShell() {
   const [revision, setRevision] = useState(0);
   const range = ranges.includes(rangeParam) ? rangeParam : "60";
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteSites, setPaletteSites] = useState<Website[]>([]);
   const [visited, setVisited] = useState<ReadonlySet<PageId>>(() => new Set());
   const [filesHandoff, setFilesHandoff] = useState<SiteHandoff>();
@@ -268,14 +269,14 @@ export function AppShell() {
       pages: visiblePages(publicPreview, menuRole),
       parentLabel: (p) => p.parent ? pageById(p.parent).label : undefined,
       admin: menuRole === "admin" && signedIn, signedIn, theme,
-      websites: paletteSites, services: limited ? [] : services.data?.items ?? [],
+      websites: paletteSites, services: limited ? [] : services.data?.items ?? [], query: paletteQuery,
     });
     const runs: Record<string, () => void> = { theme: toggleTheme, refresh, "sign-out": signOutNow };
     return groups.map((group) => ({ value: group.value, items: group.items.map((c): Command => ({
       id: c.id, label: c.label, hint: c.hint, search: c.search,
       run: c.run ? runs[c.run] : c.hint === "Service" ? () => navigate({ to: "/server", search: { q: c.search.split(" ")[0] } }) : () => navigate({ to: c.to ?? "/" }),
     })) }));
-  }, [publicPreview, menuRole, signedIn, theme, paletteSites, limited, services.data, toggleTheme, refresh, signOutNow, navigate]);
+  }, [publicPreview, menuRole, signedIn, theme, paletteSites, paletteQuery, limited, services.data, toggleTheme, refresh, signOutNow, navigate]);
 
   const heading = page ? page.title : "Page not found";
   const subtitle = page ? page.subtitle : "";
@@ -355,7 +356,7 @@ export function AppShell() {
               </Suspense>
           </main>
         </div>
-        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} groups={commandGroups} />
+        <CommandPalette open={paletteOpen} onOpenChange={(open) => { setPaletteOpen(open); if (!open) setPaletteQuery(""); }} groups={commandGroups} query={paletteQuery} onQueryChange={setPaletteQuery} />
       </SidebarProvider>
     </TooltipProvider>
   </ShellContext.Provider>;

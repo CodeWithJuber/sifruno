@@ -217,8 +217,10 @@ export function homeModel(input: HomeInput): HomeModel {
   attention.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
 
   // The websites, the ones with a problem first.
-  const rank = (s: Website) => ({ danger: 0, warning: 1, neutral: 2, info: 2, success: 3 })[siteState(s.state).tone] * 2 + (httpsWord(s, now).tone === "success" ? 1 : 0);
-  const rows = [...sites].sort((a, b) => rank(a) - rank(b) || a.domain.localeCompare(b.domain)).slice(0, 6).map((s) => ({
+  // Ranked once per site, not per comparison: a server can have 2000.
+  const order = { danger: 0, warning: 1, neutral: 2, info: 2, success: 3 };
+  const rank = new Map(sites.map((s) => [s, order[siteState(s.state).tone] * 2 + (certificateOf(s, now).state === "valid" ? 1 : 0)]));
+  const rows = [...sites].sort((a, b) => rank.get(a)! - rank.get(b)! || a.domain.localeCompare(b.domain)).slice(0, 6).map((s) => ({
     id: s.account_id, domain: s.domain, kind: s.kind === "php" ? "PHP" : "WordPress", state: siteState(s.state), https: httpsWord(s, now), to: sitePage(s),
   }));
 

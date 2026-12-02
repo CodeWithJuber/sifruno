@@ -20,7 +20,7 @@ import { AuthGate } from "@/shell/AuthGate";
 import { CommandPalette } from "@/shell/CommandPalette";
 import type { Command, CommandGroup } from "@/shell/CommandPalette";
 import { ShellContext } from "@/shell/context";
-import type { Shell, SiteHandoff } from "@/shell/context";
+import type { Crumb, Shell, SiteHandoff } from "@/shell/context";
 import { customerPage, menuEntry, pageById, pages, sidebarMenu, visiblePages } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups } from "@/shell/palette";
@@ -95,6 +95,8 @@ export function AppShell() {
   const [backupsHandoff, setBackupsHandoff] = useState<SiteHandoff>();
   const [importRequest, setImportRequest] = useState<ZIPImportRequest>();
   const [pageResources, setPageResources] = useState<Partial<Record<PageId, Resource<unknown>>>>({});
+  // The breadcrumb step a page names itself by (a website's domain).
+  const [crumb, setCrumb] = useState<Crumb>();
   // Who is signed in. Private pages wait for this; monitoring pages do not.
   const [auth, setAuth] = useState<{ checked: boolean; session: AuthSession | null; adminRequired: boolean; error: string }>({ checked: false, session: null, adminRequired: false, error: "" });
   // Bumped on sign-out so the kept-alive screens drop what they had loaded.
@@ -261,7 +263,7 @@ export function AppShell() {
     : pageResources[page.id];
   const toggleTheme = useCallback(() => setTheme((value) => value === "light" ? "dark" : "light"), []);
   const signOutNow = useCallback(() => { void endSession(); }, [endSession]);
-  const shell: Shell = { publicPreview, revision, refresh, server, services, platform, range, setRange, setPageResource,
+  const shell: Shell = { publicPreview, revision, refresh, server, services, platform, range, setRange, setPageResource, setCrumb,
     viewer: { session: signedIn ? auth.session : null, restricted: limited, can: (route: string) => allows(auth.session, route) }, viewAs, endViewAs, signOut: signOutNow, setSession: (session: AuthSession) => onSession(session, false),
     askSignIn: () => setSignInAsked(true) };
 
@@ -328,10 +330,13 @@ export function AppShell() {
           <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:px-6">
             <MobileMenuButton />
             <img className="h-7 w-auto md:hidden" src={`/brand/logos/sifruno-logo-${theme === "dark" ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="100" height="28" />
+            {/* One row: a long domain is cut short, with its full name in
+                the title, so the bar never grows a second line. */}
             {parent && <Breadcrumb className="hidden min-w-0 md:block">
-              <BreadcrumbList>
-                <BreadcrumbItem><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />
-                <BreadcrumbItem><BreadcrumbPage>{page ? page.label : "Page not found"}</BreadcrumbPage></BreadcrumbItem>
+              <BreadcrumbList className="flex-nowrap">
+                <BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />
+                {crumb && <><BreadcrumbItem className="min-w-0"><BreadcrumbLink render={<Link to={crumb.to} />} className="block truncate" translate="no" title={crumb.label} data-testid="breadcrumb-crumb">{crumb.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
+                <BreadcrumbItem className="shrink-0"><BreadcrumbPage>{page ? page.label : "Page not found"}</BreadcrumbPage></BreadcrumbItem>
               </BreadcrumbList>
             </Breadcrumb>}
             <div className="ms-auto flex items-center gap-2">

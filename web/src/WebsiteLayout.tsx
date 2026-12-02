@@ -58,13 +58,21 @@ const siteActionsFor = (can: (route: string) => boolean) => can("POST /api/v1/we
   || can("POST /api/v1/websites/sites/{account_id}/state") || can("POST /api/v1/websites/sites/{account_id}/delete");
 
 export function WebsiteLayout({ accountId }: { accountId: string }) {
-  const { viewer } = useShell();
+  const { viewer, setCrumb } = useShell();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const tab = tabFromPath(pathname) ?? "overview";
   const w = useWebsite(accountId, tab, siteActionsFor(viewer.can));
   const headingRef = useRef<HTMLHeadingElement>(null);
   const deletedRef = useRef<HTMLHeadingElement>(null);
   const domain = w.site?.domain;
+
+  // The top bar's breadcrumb names the website: Websites › its Main domain ›
+  // the section, the domain linking to the website's Overview.
+  useEffect(() => {
+    if (!domain || w.deleted) return;
+    setCrumb({ label: domain, to: `/websites/sites/${accountId}` });
+    return () => setCrumb(undefined);
+  }, [domain, accountId, w.deleted, setCrumb]);
 
   // Arriving from the list: start at the website's name.
   useEffect(() => { if (domain) headingRef.current?.focus(); }, [domain]);

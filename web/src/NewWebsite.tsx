@@ -478,8 +478,8 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
 }
 
 // Where a PHP site's files go and how to put them there. SFTP signs in with
-// a key only: the account's password is locked, and the panel has no screen
-// for SFTP keys yet, so the website's Files tab (Upload files) is the way in.
+// a key only, since the account's password is locked; the key is added under
+// SFTP access on the website's Files tab.
 function UploadFiles({ job }: { job: WebsiteJob }) {
   const placeholder = job.steps.find((step) => step.name === "placeholder");
   return <div className="flex flex-col gap-2 text-sm" data-testid="upload-files">
@@ -487,7 +487,7 @@ function UploadFiles({ job }: { job: WebsiteJob }) {
     {placeholder?.message && <p className="text-sm" data-testid="placeholder-message">{placeholder.message}</p>}
     <details>
       <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Upload with SFTP</summary>
-      <div className="mt-2 text-muted-foreground">To this server, port 22, as <code translate="no" data-testid="sftp-username">{job.username}</code>, with an SSH key. The panel cannot add keys yet, so the Files tab (up to 64&nbsp;MB a file) is the way in for now.</div>
+      <div className="mt-2 text-muted-foreground">To this server as <code translate="no" data-testid="sftp-username">{job.username}</code>, with an SSH key you add under {job.result?.account_id ? <Link to="/websites/sites/$accountId/files" params={{ accountId: job.result.account_id }} hash="sftp-access" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="sftp-access-link">SFTP access on the Files tab</Link> : "SFTP access on the website's Files tab"}.</div>
     </details>
   </div>;
 }

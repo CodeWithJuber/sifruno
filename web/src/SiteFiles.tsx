@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft, Download, File, FileText, Folder, FolderOpen, FolderPlus, Link2, LockKeyhole, Pencil, RefreshCw, Save, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, Check, Copy, Download, File, FileText, Folder, FolderOpen, FolderPlus, KeyRound, Link2, LockKeyhole, Pencil, Plus, RefreshCw, Save, Trash2, Undo2, Upload, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusLight } from "@/components/ui/status-light";
+import type { StatusTone } from "@/components/ui/status-light";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { actionsFor, checkName, checkText, deleteEntry, downloadURL, FilesApiError, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typeLabel, uploadFile } from "@/lib/files-api";
@@ -22,9 +24,12 @@ import { getWebsite, listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
+import { checkPastedKey, limitReached, looksPrivate, rsaKeyBits, typeName } from "@/lib/ssh-keys";
+import type { PublicKey } from "@/lib/ssh-keys";
 import { useShell } from "@/shell/context";
 import { problemFrom } from "@/websites/state";
 import type { Problem } from "@/websites/state";
+import { keyName, useSiteSftp } from "@/websites/use-site-sftp";
 import { ActionMenu, BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
 
 // One website's Files page: the hosting account's real home folder. Every
@@ -112,12 +117,16 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   }, [accountId, path, round]);
 
   // Arriving from the website's tab bar: start at the heading, as Domains,
-  // Databases and Backups do, so focus is not left on the page's body.
+  // Databases and Backups do, so focus is not left on the page's body. A
+  // link to SFTP access starts there instead.
   const domain = site?.domain;
+  const hash = useLocation({ select: (location) => location.hash });
   useEffect(() => {
     if (!domain) return;
-    headingRef.current?.focus();
+    if (hash !== sftpAnchor) headingRef.current?.focus();
     document.title = `Files · ${domain} · Sifruno`;
+    // Only on arrival; following the link later is the section's own concern.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [domain]);
 
   // A folder the platform keeps (OpenLiteSpeed's .lsns) is read-only here.
@@ -243,6 +252,8 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
         {folder.skipped > 0 && <div>{folder.skipped === 1 ? "1 name is" : `${folder.skipped} names are`} not shown because the file manager cannot use {folder.skipped === 1 ? "it" : "them"} (not text, a control character, or longer than 255 bytes). Use SFTP for {folder.skipped === 1 ? "it" : "them"}.</div>}
       </div>}
     </section>
+
+    <SftpAccess site={site} />
 
     <Dialog open={dialogOpen} onOpenChange={(next) => { if (!next) setDialogOpen(false); }}>
       <DialogContent className="sm:max-w-md" data-testid="files-dialog">
@@ -485,6 +496,201 @@ function ModeForm({ entry, onSave, onCancel }: { entry: FileEntry; onSave: (mode
       <Button type="submit" disabled={busy || mode === `0${entry.mode.slice(1)}` && !specialBits(entry.mode)} data-testid="mode-save">{busy ? "Saving…" : "Save permissions"}</Button>
     </DialogFooter>
   </form>;
+}
+
+// ---- SFTP access ----------------------------------------------------------------------------
+
+// The section's address on the page (#sftp-access), which the new website's
+// page links to.
+const sftpAnchor = "sftp-access";
+
+// Where to connect and the keys that open the website's files over SFTP.
+// The account service writes each key behind its own SFTP-only options, so
+// a key never gives a shell. A removed key can be put back with Undo.
+function SftpAccess({ site }: { site: Website }) {
+  const ids = useId();
+  const sftp = useSiteSftp(site);
+  const [adding, setAdding] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const removeRefs = useRef(new Map<string, HTMLButtonElement>());
+  const focusLine = useRef<string>(undefined);
+  const hash = useLocation({ select: (location) => location.hash });
+  const data = sftp.sftp;
+  const loaded = Boolean(data);
+  // Arriving from a link to this section: bring it into view once drawn.
+  useEffect(() => { if (loaded && hash === sftpAnchor) headingRef.current?.focus(); }, [loaded, hash]);
+  // After Undo, focus goes to the key that came back, since Undo is gone.
+  useEffect(() => {
+    if (!focusLine.current) return;
+    removeRefs.current.get(focusLine.current)?.focus();
+    focusLine.current = undefined;
+  }, [data]);
+
+  // The account service refuses changes while the hosting account needs a check.
+  const changeable = data?.state === "active" || data?.state === "suspended";
+  const status: { tone: StatusTone; label: string } | undefined = !data ? undefined
+    : data.state === "suspended" ? { tone: "warning", label: "Off while the website is suspended" }
+    : data.state !== "active" ? { tone: "warning", label: "Paused: the hosting account needs a check" }
+    : data.keys.length === 0 ? { tone: "neutral", label: "Off: no SSH keys yet" }
+    : { tone: "success", label: `On: ${formatNumber(data.keys.length)} SSH ${data.keys.length === 1 ? "key" : "keys"}` };
+  const showUndo = sftp.last === "remove" && sftp.removed !== undefined && !sftp.busy;
+
+  const remove = async (index: number) => {
+    if (await sftp.remove(index)) undoRef.current?.focus();
+  };
+  const undo = async () => {
+    const line = sftp.removed?.line;
+    focusLine.current = line;
+    if (!await sftp.undo()) { focusLine.current = undefined; headingRef.current?.focus(); }
+  };
+
+  return <section id={sftpAnchor} className={`${panel} @container flex scroll-mt-20 flex-col gap-4 p-4 md:p-6`} aria-labelledby={`${ids}-heading`} data-testid="sftp-access" data-busy={sftp.busy ?? ""}>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-col gap-1">
+        <h2 ref={headingRef} id={`${ids}-heading`} tabIndex={-1} className="scroll-mt-24 outline-none">SFTP access</h2>
+        {status && <span data-testid="sftp-status" data-tone={status.tone}><StatusLight tone={status.tone} label={status.label} /></span>}
+      </div>
+      {changeable && !sftp.full && <Button ref={addRef} variant="outline" onClick={() => { sftp.reset(); setAdding(true); }} data-testid="sftp-open-add"><Plus data-icon="inline-start" aria-hidden="true" />Add SSH key</Button>}
+    </div>
+    {sftp.problem && <ProblemAlert problem={sftp.problem} onRetry={sftp.retry} testId="sftp-problem" />}
+    {!data && sftp.loading && <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading SFTP access</span><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></div>}
+    {data && <>
+      <dl className="grid gap-3 @xl:grid-cols-3">
+        <CopyFact label="Server" value={data.host} testId="sftp-host" />
+        <CopyFact label="Username" value={data.username} testId="sftp-username" />
+        <CopyFact label="Website folder" value={data.folder} testId="sftp-folder" />
+      </dl>
+      {data.keys.length === 0
+        ? <Empty className="border border-dashed border-border py-6" data-testid="sftp-empty">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><KeyRound aria-hidden="true" /></EmptyMedia>
+            <EmptyTitle>No SSH keys yet</EmptyTitle>
+            <EmptyDescription>Add your public key to sign in with SFTP.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+        : <ul role="list" aria-label="SSH keys" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="sftp-keys">
+          {data.keys.map((key, index) => {
+            const bits = key.type === "ssh-rsa" ? rsaKeyBits(key.line) : undefined;
+            return <li key={key.fingerprint} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3" data-testid="sftp-key" data-fingerprint={key.fingerprint}>
+              <div className="flex min-w-0 grow basis-64 flex-col gap-1">
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="font-medium wrap-anywhere text-foreground" translate="no" data-testid="sftp-key-comment">{key.comment || <span className="font-normal text-muted-foreground" translate="yes">No comment</span>}</span>
+                  <Badge variant="secondary" data-testid="sftp-key-type">{typeName(key.type)}{bits ? <>&nbsp;{formatNumber(bits)}</> : ""}</Badge>
+                </span>
+                <code className="text-xs wrap-anywhere text-muted-foreground" translate="no" dir="ltr" data-testid="sftp-key-fingerprint">{key.fingerprint}</code>
+              </div>
+              {changeable && <Button ref={(el) => { if (el) removeRefs.current.set(key.line, el); else removeRefs.current.delete(key.line); }} variant="ghost" size="sm"
+                disabled={Boolean(sftp.busy)} focusableWhenDisabled onClick={() => void remove(index)} data-testid="sftp-remove">
+                <Trash2 data-icon="inline-start" aria-hidden="true" />Remove<span className="sr-only"> {keyName(key)}</span>
+              </Button>}
+            </li>;
+          })}
+        </ul>}
+      {sftp.full && <div className="text-sm text-muted-foreground" data-testid="sftp-full">{limitReached}</div>}
+      {/* The outcome sits where the change was made, with Undo after a removal. */}
+      {!adding && sftp.notice && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Outcome text={sftp.notice} testId="sftp-outcome" />
+        {showUndo && <Button ref={undoRef} variant="outline" size="sm" onClick={() => void undo()} data-testid="sftp-undo"><Undo2 data-icon="inline-start" className="rtl:-scale-x-100" aria-hidden="true" />Undo</Button>}
+      </div>}
+      <div role="status" className="text-sm text-muted-foreground empty:hidden" data-testid="sftp-busy">{sftp.busy === "remove" ? "Removing the key…" : sftp.busy === "undo" ? "Putting the key back…" : ""}</div>
+      {!adding && sftp.failure && <ProblemAlert problem={sftp.failure.problem} testId="sftp-save-problem">
+        <Button variant="outline" size="sm" onClick={sftp.reset}>Dismiss</Button>
+      </ProblemAlert>}
+      <details className="text-sm">
+        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">How SFTP works</summary>
+        <div className="mt-2 flex flex-col gap-1 text-muted-foreground">
+          <span>Connect with an SFTP app such as FileZilla, or with <code dir="ltr" translate="no" className="wrap-anywhere">sftp {data.username}@{data.host}</code>, using the private key that matches. It stays on your computer.</span>
+          <span>SFTP uses the server's SSH port: 22, unless it was changed. A key opens the files only, never a shell.</span>
+          <span>No key yet? Make one with <code dir="ltr" translate="no">ssh-keygen -t ed25519</code> and add the line from its .pub file.</span>
+        </div>
+      </details>
+    </>}
+
+    {data && <AddKeyDialog open={adding} onOpenChange={setAdding} kept={sftp.lines} busy={sftp.busy === "add"} problem={sftp.failed("add")}
+      finalFocus={() => addRef.current ?? headingRef.current ?? true}
+      onAdd={async (key) => { if (await sftp.add(key)) setAdding(false); }} />}
+    <div aria-live="polite" className="sr-only" data-testid="sftp-announcer">{sftp.announcement}</div>
+  </section>;
+}
+
+// One value to type into an SFTP app, with a button that copies it.
+function CopyFact({ label, value, testId }: { label: string; value: string; testId: string }) {
+  const [copied, setCopied] = useState<"" | "copied" | "failed">("");
+  useEffect(() => {
+    if (copied !== "copied") return;
+    const timer = window.setTimeout(() => setCopied(""), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(value); setCopied("copied"); } catch { setCopied("failed"); }
+  };
+  return <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3">
+    <dt className="text-xs text-muted-foreground">{label}</dt>
+    <dd className="flex min-w-0 flex-col gap-1">
+      <span className="flex min-w-0 items-center justify-between gap-2">
+        <code className="min-w-0 font-mono text-sm wrap-anywhere text-foreground" translate="no" dir="ltr" data-testid={testId}>{value}</code>
+        <Button variant="ghost" size="icon-sm" onClick={() => void copy()} data-testid={`${testId}-copy`}>
+          {copied === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span className="sr-only">Copy {label.toLowerCase()}</span>
+        </Button>
+      </span>
+      <span role="status" className={copied === "failed" ? "text-xs text-muted-foreground" : "sr-only"}>{copied === "copied" ? `${label} copied` : copied === "failed" ? "Copy failed. Select the text and copy it with the keyboard." : ""}</span>
+    </dd>
+  </div>;
+}
+
+// Paste a public key. A private key pasted by mistake is cleared from the
+// field at once and never sent or shown; any other refusal says what is
+// wrong in the server's own words, which never quote the key.
+const privateCleared = "That was a private key, so the panel cleared it and sent nothing. Keep it secret, and paste its public key instead: the .pub file next to it.";
+
+function AddKeyDialog({ open, onOpenChange, kept, busy, problem, finalFocus, onAdd }: { open: boolean; onOpenChange: (open: boolean) => void; kept: string[]; busy: boolean; problem?: Problem; finalFocus: () => HTMLElement | boolean; onAdd: (key: PublicKey) => void }) {
+  const ids = useId();
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string>();
+  const field = useRef<HTMLTextAreaElement>(null);
+  // Each opening starts from an empty field.
+  useEffect(() => { if (open) { setValue(""); setError(undefined); } }, [open]);
+  const wrong = (text: string) => { const checked = checkPastedKey(text, kept); return checked.private ? privateCleared : checked.problem; };
+  const change = (text: string) => {
+    if (looksPrivate(text)) { setValue(""); setError(privateCleared); return; }
+    setValue(text);
+    if (error && !wrong(text)) setError(undefined);
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    const checked = checkPastedKey(value, kept);
+    if (checked.private) setValue("");
+    if (!checked.key) { setError(checked.private ? privateCleared : checked.problem); field.current?.focus(); return; }
+    onAdd(checked.key);
+  };
+  const described = [`${ids}-hint`, error ? `${ids}-error` : ""].filter(Boolean).join(" ");
+  return <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
+    <DialogContent className="sm:max-w-lg" initialFocus={field} finalFocus={finalFocus} data-testid="sftp-add-dialog">
+      <form className="contents" onSubmit={submit} noValidate data-testid="sftp-add-form">
+        <DialogHeader>
+          <DialogTitle>Add SSH key</DialogTitle>
+          <DialogDescription>It can sign in with SFTP as soon as it is added.</DialogDescription>
+        </DialogHeader>
+        <Field data-invalid={error ? true : undefined}>
+          <FieldLabel htmlFor={`${ids}-key`}>Public key</FieldLabel>
+          <Textarea ref={field} id={`${ids}-key`} name="public-key" rows={4} value={value} disabled={busy} dir="ltr" translate="no"
+            autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} placeholder="ssh-ed25519 AAAA… you@laptop"
+            className="font-mono text-xs break-all" aria-invalid={error ? true : undefined} aria-describedby={described} data-testid="sftp-key-input"
+            onChange={(event) => change(event.target.value)} onBlur={() => { if (value.trim()) setError(wrong(value)); }} />
+          <FieldDescription id={`${ids}-hint`}>The one line in your .pub file, such as id_ed25519.pub. Never the private key.</FieldDescription>
+          {error && <FieldError id={`${ids}-error`} data-testid="sftp-key-error"><span className="sr-only">Error: </span>{error}</FieldError>}
+        </Field>
+        {problem && <ProblemAlert problem={problem} testId="sftp-add-problem" />}
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />} disabled={busy}>Cancel</DialogClose>
+          <BusyButton type="submit" busy={busy} busyLabel="Adding…" data-testid="sftp-add-submit"><Plus data-icon="inline-start" aria-hidden="true" />Add key</BusyButton>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
 }
 
 // ---- The editor ----------------------------------------------------------------------------

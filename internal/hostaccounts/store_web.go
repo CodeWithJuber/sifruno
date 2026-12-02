@@ -90,7 +90,7 @@ func (s *store) setWeb(ctx context.Context, id string, in WebInput, actor string
 	r.WebNext = want
 	next := append([]record(nil), items...)
 	next[index] = r
-	sites := webSites(next, "")
+	sites := webSites(next, "", s.access)
 	operationID, e := randomID()
 	if e != nil {
 		return WebResult{}, e
@@ -135,7 +135,7 @@ func (s *store) setWeb(ctx context.Context, id string, in WebInput, actor string
 func (s *store) applySitesWithout(ctx context.Context, items []record, id string) error {
 	applyCtx, cancel := webContext(ctx)
 	defer cancel()
-	return s.native.ApplySites(applyCtx, webSites(items, id), s.tenantBroken(items, id))
+	return s.native.ApplySites(applyCtx, webSites(items, id, s.access), s.tenantBroken(items, id))
 }
 
 // applySites installs every live site, each as its account's state says,
@@ -143,7 +143,7 @@ func (s *store) applySitesWithout(ctx context.Context, items []record, id string
 func (s *store) applySites(ctx context.Context, items []record, subject string) error {
 	applyCtx, cancel := webContext(ctx)
 	defer cancel()
-	return s.native.ApplySites(applyCtx, webSites(items, ""), s.tenantBroken(items, subject))
+	return s.native.ApplySites(applyCtx, webSites(items, "", s.access), s.tenantBroken(items, subject))
 }
 
 // reloadWebServer restarts the web server gracefully for .htaccess changes
@@ -198,7 +198,7 @@ func (s *store) tenantBroken(items []record, subject string) map[string]bool {
 		byName[siteName(r.Account.ID)] = r
 	}
 	out := map[string]bool{}
-	for _, site := range webSites(items, subject) {
+	for _, site := range webSites(items, subject, nil) {
 		r := byName[site.Name]
 		if !site.Suspended && s.native.VerifySiteFiles(r) != nil {
 			out[olsweb.NamePrefix+site.Name] = true

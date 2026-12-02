@@ -127,6 +127,11 @@ func (s *store) adoptPublicHTML(ctx context.Context, id string, in AdoptInput, a
 	if _, err := s.resultEvent(r, operation, "succeeded"); err != nil {
 		return Account{}, ErrRecovery
 	}
+	// A live site's access rules came from the folder it used before; the
+	// .htaccess watcher's next restart checks the new one (access.go).
+	if r.Web.enabled() && s.htaccessWake != nil {
+		s.htaccessWake()
+	}
 	a := withWeb(r)
 	a.SiteFolderChanged = s.native.VerifySiteFiles(r) != nil
 	return a, nil

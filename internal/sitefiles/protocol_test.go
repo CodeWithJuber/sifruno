@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"strings"
 	"testing"
+
+	"sifruno/internal/htaccess"
 )
 
 func TestSplitPathRefusesWhatLeavesTheHome(t *testing.T) {
@@ -49,6 +51,7 @@ func TestValidateTakesOnlyEachOperationsFields(t *testing.T) {
 		{Op: OpDelete, Path: "a"},
 		{Op: OpMode, Path: "a", Mode: "0640"},
 		{Op: OpMode, Path: "a", Mode: "755"},
+		{Op: OpAccess, Path: "public_html"},
 	}
 	for _, r := range ok {
 		if err := Validate(r); err != nil {
@@ -80,6 +83,9 @@ func TestValidateTakesOnlyEachOperationsFields(t *testing.T) {
 		{Op: OpMode, Path: "a", Mode: "+x"},
 		{Op: OpMode, Path: "a"},
 		{Op: OpDownload, Path: "/etc/shadow"},
+		{Op: OpAccess},
+		{Op: OpAccess, Path: "public_html", Size: 1},
+		{Op: OpAccess, Path: "../public_html"},
 	}
 	for _, r := range bad {
 		if err := Validate(r); err == nil {
@@ -179,6 +185,49 @@ func TestParseAnswerChecksTheHelpersWords(t *testing.T) {
 		if _, err := ParseAnswer(b.r, []byte(b.line)); err == nil {
 			t.Errorf("%s: %s must be refused", b.r.Op, b.line)
 		}
+	}
+}
+
+// TestParseAnswerBoundsTheAccessRules: the rules come from a process with
+// the tenant's rights, so their counts and words are bounded here; the
+// broker checks what they mean before any reaches the config.
+func TestParseAnswerBoundsTheAccessRules(t *testing.T) {
+	access := Request{Op: OpAccess, Path: "public_html"}
+	rule := `{"file":"wp-content/plugins/akismet/.htaccess","path":"/wp-content/plugins/akismet/","hosts":{"kind":"none"},"allow":["form.js"]}`
+	refusal := `{"file":"x/.htaccess","line":2,"directive":"Frobnicate on","cause":"unknown","reason":"a directive this panel does not know"}`
+	rules := func(n int) string { return strings.TrimSuffix(strings.Repeat(rule+",", n), ",") }
+	good := []string{
+		`{"access":{"rules":[]}}`,
+		`{"access":{"rules":[` + rule + `],"refused":[` + refusal + `]}}`,
+		`{"access":{"rules":[` + rules(htaccess.MaxLiveRules) + `]}}`,
+		`{"error":"is_link"}`,
+	}
+	for _, line := range good {
+		if _, err := ParseAnswer(access, []byte(line)); err != nil {
+			t.Errorf("%s must be accepted", line)
+		}
+	}
+	long := strings.Repeat("x", 2000)
+	bad := []string{
+		`{}`,
+		`{"access":{"rules":[` + rules(htaccess.MaxLiveRules+1) + `]}}`,
+		`{"access":{"rules":[],"refused":[` + strings.TrimSuffix(strings.Repeat(refusal+",", htaccess.MaxLiveRefused+1), ",") + `]}}`,
+		`{"access":{"rules":[{"path":"/a/","hosts":{"kind":"none"},"allow":["` + long + `"]}]}}`,
+		`{"access":{"rules":[],"refused":[{"file":"x/.htaccess","reason":"line\u0007bell"}]}}`,
+		`{"access":{"rules":[],"refused":[{"file":"x/.htaccess","line":-1,"reason":"x"}]}}`,
+		`{"access":{"rules":[],"refused":[{"file":"x/.htaccess","reason":"` + long + `"}]}}`,
+		`{"access":{"rules":[]},"file":{"name":"public_html","type":"folder","size":0,"mode":"0755","modified":"2026-11-24T10:00:00Z"}}`,
+		`{"access":{"rules":[]},"extra":1}`,
+		`{"error":"failed","access":{"rules":[]}}`,
+	}
+	for _, line := range bad {
+		if _, err := ParseAnswer(access, []byte(line)); err == nil {
+			t.Errorf("%s must be refused", line)
+		}
+	}
+	// No other operation answers with rules.
+	if _, err := ParseAnswer(Request{Op: OpList}, []byte(`{"access":{"rules":[]}}`)); err == nil {
+		t.Error("a list answered with access rules")
 	}
 }
 

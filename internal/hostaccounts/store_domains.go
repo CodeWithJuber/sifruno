@@ -122,7 +122,7 @@ func (s *store) setSiteDomains(ctx context.Context, id string, in SiteDomainsInp
 	next[index] = r
 	// The set passed olsweb's own redirect checks above; a site list the
 	// renderer still refuses ends rejected, as a failed config test does.
-	sites := webSites(next, "")
+	sites := webSites(next, "", s.access)
 	operationID, e := randomID()
 	if e != nil {
 		return SiteDomainsResult{}, e
@@ -220,7 +220,7 @@ func (s *store) setAlwaysHTTPS(ctx context.Context, id string, in AlwaysHTTPSInp
 	r.Pending = &pending{Action: "https", Target: httpsTarget(plainHTTP), Actor: actor, Reason: in.Reason}
 	next := append([]record(nil), items...)
 	next[index] = r
-	sites := webSites(next, "")
+	sites := webSites(next, "", s.access)
 	operationID, e := randomID()
 	if e != nil {
 		return Account{}, e
@@ -268,7 +268,7 @@ func (s *store) setAlwaysHTTPS(ctx context.Context, id string, in AlwaysHTTPSInp
 func (s *store) finishAlwaysHTTPS(ctx context.Context, items []record, r record) error {
 	operation := *r.Pending
 	applyCtx, cancel := webContext(ctx)
-	e := s.native.ApplySites(applyCtx, webSites(items, ""), s.tenantBroken(items, r.Account.ID))
+	e := s.native.ApplySites(applyCtx, webSites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
 	cancel()
 	switch {
 	case errors.Is(e, ErrWebRejected):
@@ -299,7 +299,7 @@ func (s *store) finishAlwaysHTTPS(ctx context.Context, items []record, r record)
 func (s *store) finishDomains(ctx context.Context, items []record, r record) error {
 	operation := *r.Pending
 	applyCtx, cancel := webContext(ctx)
-	e := s.native.ApplySites(applyCtx, webSites(items, ""), s.tenantBroken(items, r.Account.ID))
+	e := s.native.ApplySites(applyCtx, webSites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
 	cancel()
 	switch {
 	case errors.Is(e, ErrWebRejected):

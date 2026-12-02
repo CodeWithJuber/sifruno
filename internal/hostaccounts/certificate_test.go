@@ -771,7 +771,7 @@ func TestWebSitesCarryCertificates(t *testing.T) {
 	plain, secure := mk("a", "plainacct", CertificateState{}), mk("b", "secureacct", cert)
 	render := func(items []record) string {
 		t.Helper()
-		files, err := olsweb.Render(webServer(webSites(items, "")))
+		files, err := olsweb.Render(webServer(webSites(items, "", nil)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -789,12 +789,12 @@ func TestWebSitesCarryCertificates(t *testing.T) {
 	pendingFirst := plain
 	pendingFirst.Pending = &pending{Action: "certificate"}
 	pendingFirst.TLSNext = cert
-	for _, s := range webSites([]record{pendingFirst}, "") {
+	for _, s := range webSites([]record{pendingFirst}, "", nil) {
 		if !sameSiteTLS(s, "plainacct.test") {
 			t.Fatalf("pending certificate not rendered: %+v", s.TLS)
 		}
 	}
-	if anyCertificate(webSites([]record{plain}, "")) || !anyCertificate(webSites([]record{plain, secure}, "")) {
+	if anyCertificate(webSites([]record{plain}, "", nil)) || !anyCertificate(webSites([]record{plain, secure}, "", nil)) {
 		t.Fatal("anyCertificate")
 	}
 }

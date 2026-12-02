@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"sifruno/internal/htaccess"
 )
 
 // The helper runs fine as the test user: these tests use a temporary
@@ -418,5 +420,70 @@ func TestBrokenRequestLineIsInvalid(t *testing.T) {
 	}
 	if err := Serve(home, strings.NewReader(strings.Repeat("x", MaxRequestLine+1)+"\n"), &out); err == nil {
 		t.Fatal("an over-long request line must fail")
+	}
+}
+
+// TestAccessAnswersTheSitesRules: the helper reads the site's .htaccess
+// files with the user's own rights and answers the rules a website applies
+// (htaccess.LiveRules), never following a link: a linked folder is not read
+// and is reported, and a linked public_html is refused.
+func TestAccessAnswersTheSitesRules(t *testing.T) {
+	dir, home := newHome(t)
+	pub := filepath.Join(dir, "public_html")
+	write(t, filepath.Join(pub, ".htaccess"), "RewriteEngine On\nRewriteRule . /index.php [L]\n", 0o644)
+	write(t, filepath.Join(pub, "wp-content", "plugins", "shop", ".htaccess"), "Require all denied\n", 0o644)
+	outside := t.TempDir()
+	write(t, filepath.Join(outside, ".htaccess"), "Require all denied\n", 0o644)
+	access := Request{Op: OpAccess, Path: "public_html"}
+	a, _ := call(t, home, access, nil)
+	if a.Error != "" || a.Access == nil || len(a.Access.Rules) != 1 || len(a.Access.Refused) != 0 {
+		t.Fatalf("answer %+v", a)
+	}
+	if r := a.Access.Rules[0]; r.Path != "/wp-content/plugins/shop/" || r.File != "wp-content/plugins/shop/.htaccess" || r.Hosts.Kind != htaccess.HostsNone {
+		t.Fatalf("rule %+v", r)
+	}
+	if err := os.Symlink(outside, filepath.Join(pub, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = call(t, home, access, nil)
+	if a.Access == nil || len(a.Access.Rules) != 1 || len(a.Access.Refused) != 1 || a.Access.Refused[0].Cause != htaccess.CauseSymlinkNotFollowed {
+		t.Fatalf("answer with a linked folder %+v", a.Access)
+	}
+	if err := os.Rename(pub, filepath.Join(dir, "site")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "site"), pub); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = call(t, home, access, nil)
+	wantError(t, a, ErrIsLink)
+	if err := os.Remove(pub); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = call(t, home, access, nil)
+	wantError(t, a, ErrNotFound)
+}
+
+// TestAccessIsBounded: a site with more .htaccess files than the helper
+// reads answers what it read, reports the rest, and stays inside the answer
+// line; a file over the size bound is reported and not read.
+func TestAccessIsBounded(t *testing.T) {
+	dir, home := newHome(t)
+	pub := filepath.Join(dir, "public_html")
+	write(t, filepath.Join(pub, "big", ".htaccess"), "Require all denied\n"+strings.Repeat("#", htaccess.MaxFileBytes), 0o644)
+	for i := range accessLimits.MaxFilesPerSite + 1 {
+		write(t, filepath.Join(pub, "f", strconv.Itoa(1000+i), ".htaccess"), "Require all denied\n", 0o644)
+	}
+	a, _ := call(t, home, Request{Op: OpAccess, Path: "public_html"}, nil)
+	if a.Access == nil || len(a.Access.Rules) != htaccess.MaxLiveRules {
+		t.Fatalf("answer %+v", a)
+	}
+	var big, stopped bool
+	for _, r := range a.Access.Refused {
+		big = big || r.File == "big/.htaccess" && r.Cause == htaccess.CauseOversizeFile
+		stopped = stopped || r.File == "" && r.Cause == htaccess.CauseScanTruncated
+	}
+	if !big || !stopped {
+		t.Fatalf("refused %+v", a.Access.Refused)
 	}
 }

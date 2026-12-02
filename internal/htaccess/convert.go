@@ -1278,6 +1278,104 @@ func ConvertSite(site SiteResult) SiteConversion {
 	return out
 }
 
+// MaxLiveRules is the most rules LiveRules gives one site: olsweb's
+// MaxFoldersPerSite, so every rule it gives fits a site's config.
+// MaxLiveRefused bounds the refusals it reports.
+const (
+	MaxLiveRules   = 32
+	MaxLiveRefused = 64
+)
+
+// LiveConversion is LiveRules' answer: the rules a website applies, and
+// why the access rules of other files stay unapplied.
+type LiveConversion struct {
+	Rules   []FolderRule  `json:"rules"`
+	Refused []FileRefusal `json:"refused,omitempty"`
+}
+
+// LiveRules is ConvertSite for a website already on this server, whose
+// .htaccess files its owner and its plugins change at any time. A move can
+// refuse a site and keep it where it was; a live site has nowhere else to
+// go, so each file's access rules apply if they convert, and a file whose
+// rules do not convert keeps what OpenLiteSpeed does with it today, which
+// is to ignore them. ConvertSite decides both: once for the whole site,
+// then, if it refused files, again for the site without them, so the rules
+// of the files that are left meet every check a move's do.
+//
+// A live site leaves out three rules a move takes:
+//   - a password folder: its user file is the tenant's, and changes without
+//     any .htaccess changing, which no check here would see;
+//   - a folder with another .htaccess below it that a refused file left out
+//     of the second pass: the folder's context would turn that file's
+//     rewriting off;
+//   - rules past MaxLiveRules, by path.
+//
+// Refused names the files whose access rules stay unapplied, and the parts
+// of the site the scan did not read, at most MaxLiveRefused; a file
+// ConvertSite refused that holds no access rule does the same before and
+// after, so it is not named.
+func LiveRules(site SiteResult) LiveConversion {
+	conv := ConvertSite(site)
+	refused := conv.Refused
+	if !conv.Native {
+		drop := map[string]bool{}
+		for _, r := range refused {
+			drop[r.File] = true
+		}
+		// Only the files: the site's own causes (a link, a folder the scan
+		// could not read or did not reach) are reported, not refused.
+		narrowed := SiteResult{Name: site.Name, Files: []FileResult{}}
+		for _, f := range site.Files {
+			if !drop[f.Path] {
+				narrowed.Files = append(narrowed.Files, f)
+			}
+		}
+		finishSite(&narrowed)
+		conv = ConvertSite(narrowed)
+		refused = append(refused, conv.Refused...)
+	}
+	files := map[string]FileResult{}
+	for _, f := range site.Files {
+		files[f.Path] = f
+	}
+	out := LiveConversion{Rules: []FolderRule{}}
+	leave := func(rule FolderRule, reason string) {
+		line, directive := firstAccess(files[rule.File])
+		refused = append(refused, FileRefusal{File: rule.File, Line: line, Directive: directive, Cause: CauseAccessControl, Reason: reason})
+	}
+	for _, rule := range conv.Rules {
+		switch {
+		case rule.Realm != nil:
+			leave(rule, "a password for the folder, which this server takes from .htaccess only when a website moves here")
+		case rule.Folder() && slices.ContainsFunc(site.Files, func(f FileResult) bool { return f.URLPath != rule.Path && strings.HasPrefix(f.URLPath, rule.Path) }):
+			leave(rule, "access rules for a folder that has another .htaccess below it, which this server does not convert")
+		case len(out.Rules) == MaxLiveRules:
+			leave(rule, "more folders with access rules than one website can have ("+strconv.Itoa(MaxLiveRules)+")")
+		default:
+			out.Rules = append(out.Rules, rule)
+		}
+	}
+	for _, r := range refused {
+		if len(out.Refused) == MaxLiveRefused {
+			break
+		}
+		f, known := files[r.File]
+		switch {
+		case r.File == "":
+			// Only the parts of the site the scan did not read.
+			if r.Cause != CauseSymlinkNotFollowed && r.Cause != CauseScanTruncated && r.Cause != CauseUnreadableDir {
+				continue
+			}
+		case !known:
+			continue
+		case f.Error == "" && !slices.ContainsFunc(f.Findings, func(g Finding) bool { return g.Category == CategoryAccessControl }):
+			continue
+		}
+		out.Refused = append(out.Refused, r)
+	}
+	return out
+}
+
 // A rewrite into a protected folder. Apache checks access again for the
 // rewritten URL. OpenLiteSpeed 1.9.4 does too when the result is a URL
 // path: HttpReq::postRewriteProcess (src/http/httpreq.cpp) answers 1 when

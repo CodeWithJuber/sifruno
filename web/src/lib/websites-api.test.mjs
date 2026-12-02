@@ -61,6 +61,24 @@ test("parsing refuses anything outside the contract", () => {
   }
 });
 
+test("a site's access rules from its .htaccess files are read with their files and reasons", () => {
+  const access = (change = {}) => ({
+    changed_at: "2026-12-02T10:00:00Z",
+    applied: [{ file: "public_html/wp-content/plugins/akismet/.htaccess", path: "/wp-content/plugins/akismet/", rule: "closed to everyone (403)" }],
+    not_applied: [{ file: "public_html/wp-content/plugins/odd/.htaccess", line: 2, directive: "Frobnicate on", reason: "a directive this panel does not know" }, { reason: "a folder reached through a link, which the check does not follow" }],
+    ...change,
+  });
+  assert.equal(api.parseWebsiteDetail(detail()).access_rules, undefined, "a server that has not checked the site sends none");
+  const got = api.parseWebsiteDetail(detail({ access_rules: access() })).access_rules;
+  assert.deepEqual(got.applied, access().applied);
+  assert.deepEqual(got.not_applied[1], { file: "", line: 0, directive: "", reason: "a folder reached through a link, which the check does not follow" });
+  for (const bad of [access({ changed_at: "yesterday" }), access({ applied: "none" }), access({ applied: Array(33).fill(access().applied[0]) }),
+    access({ applied: [{ file: "x", path: "no-slash", rule: "r" }] }), access({ not_applied: [{ file: "x", reason: "line\u0007" }] }), access({ not_applied: [{ file: "x", line: -1, reason: "r" }] }),
+    access({ not_applied: [{ file: "x", reason: "" }] })]) {
+    assert.equal(api.parseWebsiteDetail(detail({ access_rules: bad })), undefined, JSON.stringify(bad));
+  }
+});
+
 test("status names the state in words: Live, Suspended, or needing attention", () => {
   assert.deepEqual(api.siteStatus("active"), { label: "Live", tone: "live" });
   assert.deepEqual(api.siteStatus("suspended"), { label: "Suspended", tone: "suspended" });

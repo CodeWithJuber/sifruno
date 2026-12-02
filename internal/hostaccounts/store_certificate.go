@@ -91,7 +91,7 @@ func (s *store) installCertificate(ctx context.Context, id string, revision uint
 	r.TLSNext = next
 	nextItems := append([]record(nil), items...)
 	nextItems[index] = r
-	sites := webSites(nextItems, "")
+	sites := webSites(nextItems, "", s.access)
 	operationID, e := randomID()
 	if e != nil {
 		return CertificateResult{}, e

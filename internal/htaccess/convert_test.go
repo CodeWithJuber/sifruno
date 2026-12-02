@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"slices"
@@ -555,5 +556,170 @@ func TestRewriteIntoProtectedFolders(t *testing.T) {
 				t.Fatalf("a site without folders: %+v", alone)
 			}
 		})
+	}
+}
+
+// liveFiles is a WordPress site's scan: the root .htaccess, Akismet's, and
+// extra files by path.
+func liveFiles(t *testing.T, extra map[string]string) SiteResult {
+	t.Helper()
+	files := map[string]string{
+		".htaccess":                            wordpressBlock,
+		"wp-content/plugins/akismet/.htaccess": string(akismetHtaccess(t)),
+	}
+	for path, text := range extra {
+		files[path] = text
+	}
+	return siteOf(files)
+}
+
+func rulePaths(rules []FolderRule) []string {
+	out := []string{}
+	for _, r := range rules {
+		out = append(out, r.Path)
+	}
+	return out
+}
+
+// refusedFiles lists the files refusals name, each once, sorted.
+func refusedFiles(refused []FileRefusal) []string {
+	out := []string{}
+	for _, r := range refused {
+		if !slices.Contains(out, r.File) {
+			out = append(out, r.File)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// TestLiveRulesTakeWhatConverts: a website already on this server gets the
+// rules of every .htaccess that converts, the same rules a move gives, each
+// naming its file.
+func TestLiveRulesTakeWhatConverts(t *testing.T) {
+	extra := map[string]string{"wp-content/plugins/litespeed-cache/data/.htaccess": liteSpeedCacheData}
+	got := LiveRules(liveFiles(t, extra))
+	if len(got.Refused) != 0 {
+		t.Fatalf("refused %+v", got.Refused)
+	}
+	if paths := rulePaths(got.Rules); !slices.Equal(paths, []string{"/wp-content/plugins/akismet/", "/wp-content/plugins/litespeed-cache/data/"}) {
+		t.Fatalf("rules %v", paths)
+	}
+	if r := got.Rules[0]; r.File != "wp-content/plugins/akismet/.htaccess" || r.Hosts.Kind != HostsNone || !slices.Contains(r.Allow, "form.js") {
+		t.Fatalf("akismet %+v", r)
+	}
+	if moved := ConvertSite(liveFiles(t, extra)); !moved.Native || !reflect.DeepEqual(moved.Rules, got.Rules) {
+		t.Fatalf("move %+v\nlive %+v", moved.Rules, got.Rules)
+	}
+	// Without any access rule there is nothing to apply or report.
+	if got := LiveRules(siteOf(map[string]string{".htaccess": wordpressBlock})); len(got.Rules) != 0 || len(got.Refused) != 0 || got.Rules == nil {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// TestLiveRulesKeepTheRestWhenOneFileRefuses: a move refuses the whole site
+// for one file; a live site keeps the other files' rules, and that file
+// keeps what OpenLiteSpeed does with it today. Only a file whose access
+// rules stay unapplied, or that could not be read, is reported.
+func TestLiveRulesKeepTheRestWhenOneFileRefuses(t *testing.T) {
+	site := liveFiles(t, map[string]string{
+		// Access rules beside a directive the panel does not know.
+		"wp-content/plugins/odd/.htaccess": "Deny from all\nFrobnicate on\n",
+		// No access rule: OpenLiteSpeed does the same with it before and
+		// after, so there is nothing to report.
+		"wp-content/plugins/plain/.htaccess": "Frobnicate on\n",
+		// Too large to read.
+		"wp-content/plugins/big/.htaccess": strings.Repeat("# padding\n", MaxFileBytes/10+1),
+	})
+	if moved := ConvertSite(site); moved.Native || len(moved.Rules) != 0 {
+		t.Fatalf("a move takes such a site: %+v", moved)
+	}
+	got := LiveRules(site)
+	if paths := rulePaths(got.Rules); !slices.Equal(paths, []string{"/wp-content/plugins/akismet/"}) {
+		t.Fatalf("rules %v", paths)
+	}
+	if files := refusedFiles(got.Refused); !slices.Equal(files, []string{"wp-content/plugins/big/.htaccess", "wp-content/plugins/odd/.htaccess"}) {
+		t.Fatalf("refused %v: %+v", files, got.Refused)
+	}
+	for _, r := range got.Refused {
+		if r.Reason == "" {
+			t.Fatalf("no reason: %+v", r)
+		}
+	}
+}
+
+// TestLiveRulesLeaveOutPasswords: a password folder's user file is the
+// tenant's and changes without any .htaccess changing, so a live site does
+// not take it: the folder keeps today's behaviour and is reported.
+func TestLiveRulesLeaveOutPasswords(t *testing.T) {
+	got := LiveRules(liveFiles(t, map[string]string{
+		"members/.htaccess": "AuthType Basic\nAuthName \"Members\"\nAuthUserFile /home/u/.htpasswd\nRequire valid-user\n",
+	}))
+	if paths := rulePaths(got.Rules); !slices.Equal(paths, []string{"/wp-content/plugins/akismet/"}) {
+		t.Fatalf("rules %v", paths)
+	}
+	if len(got.Refused) != 1 || got.Refused[0].File != "members/.htaccess" || got.Refused[0].Line == 0 || !strings.Contains(got.Refused[0].Reason, "password") {
+		t.Fatalf("refused %+v", got.Refused)
+	}
+}
+
+// TestLiveRulesLeaveAFolderAboveAnotherHtaccess: a converted folder turns
+// rewriting off below it, which would change what the .htaccess below it
+// does, so the folder keeps today's behaviour too, and is reported.
+func TestLiveRulesLeaveAFolderAboveAnotherHtaccess(t *testing.T) {
+	got := LiveRules(liveFiles(t, map[string]string{
+		"private/.htaccess":     "Deny from all\n",
+		"private/pub/.htaccess": "RewriteEngine On\nRewriteRule ^x$ y [L]\n",
+	}))
+	if paths := rulePaths(got.Rules); !slices.Equal(paths, []string{"/wp-content/plugins/akismet/"}) {
+		t.Fatalf("rules %v", paths)
+	}
+	if files := refusedFiles(got.Refused); !slices.Equal(files, []string{"private/.htaccess"}) {
+		t.Fatalf("refused %+v", got.Refused)
+	}
+}
+
+// TestLiveRulesWhenTheScanStopped: what the check read still applies; the
+// part it did not read is reported.
+func TestLiveRulesWhenTheScanStopped(t *testing.T) {
+	site := liveFiles(t, nil)
+	site.Truncated = true
+	finishSite(&site)
+	got := LiveRules(site)
+	if paths := rulePaths(got.Rules); !slices.Equal(paths, []string{"/wp-content/plugins/akismet/"}) {
+		t.Fatalf("rules %v", paths)
+	}
+	if len(got.Refused) != 1 || got.Refused[0].File != "" || got.Refused[0].Cause != CauseScanTruncated {
+		t.Fatalf("refused %+v", got.Refused)
+	}
+}
+
+// TestLiveRulesAreBounded: hostile files cost a bounded answer. Rules past
+// what one site can carry, and a name list past a rule's bound, are
+// reported instead; so many refused files are cut at MaxLiveRefused.
+func TestLiveRulesAreBounded(t *testing.T) {
+	files := map[string]string{}
+	for i := range MaxLiveRules + 5 {
+		files[fmt.Sprintf("p%02d/.htaccess", i)] = "Deny from all\n"
+	}
+	var names []string
+	for i := range MaxRuleNames + 1 {
+		names = append(names, fmt.Sprintf("n%d\\.txt", i))
+	}
+	files["q/.htaccess"] = "<FilesMatch \"^(" + strings.Join(names, "|") + ")$\">\nRequire all denied\n</FilesMatch>\n"
+	got := LiveRules(siteOf(files))
+	if len(got.Rules) != MaxLiveRules {
+		t.Fatalf("%d rules", len(got.Rules))
+	}
+	refused := refusedFiles(got.Refused)
+	if len(refused) != 6 || !slices.Contains(refused, "q/.htaccess") || !slices.Contains(refused, fmt.Sprintf("p%02d/.htaccess", MaxLiveRules+4)) {
+		t.Fatalf("refused %v", refused)
+	}
+	flood := map[string]string{}
+	for i := range MaxLiveRefused + 10 {
+		flood[fmt.Sprintf("r%03d/.htaccess", i)] = "Deny from all\nFrobnicate on\n"
+	}
+	if got := LiveRules(siteOf(flood)); len(got.Refused) != MaxLiveRefused || len(got.Rules) != 0 {
+		t.Fatalf("%d refusals, %d rules", len(got.Refused), len(got.Rules))
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"sifruno/internal/htaccess"
 )
 
 // maxDeleteDepth bounds how deep a folder delete goes. Each level holds one
@@ -75,6 +76,8 @@ func Serve(home *os.File, in io.Reader, out io.Writer) error {
 	case OpMode:
 		mode, _ := ParseMode(req.Mode)
 		return s.mode(names, mode)
+	case OpAccess:
+		return s.access(names)
 	}
 	return answer(out, Answer{Error: ErrInvalid})
 }
@@ -213,6 +216,34 @@ func version(st *unix.Stat_t) string {
 	}
 	sum := sha256.Sum256(b[:])
 	return hex.EncodeToString(sum[:8])
+}
+
+// accessLimits bound the scan of one site for its access rules. The scan
+// runs as the site's user in the account's slice, so its time and memory
+// are the account's own; the broker's deadline ends it. The .htaccess
+// files it reads are bounded in number here and each to htaccess's
+// MaxFileBytes.
+var accessLimits = htaccess.Limits{MaxDepth: 40, MaxFilesPerSite: 200, MaxEntriesPerSite: 500000, MaxSites: 1}
+
+// access answers the access rules of the .htaccess files in the folder at
+// names, as a website applies them (htaccess.LiveRules). The folder is
+// opened one name at a time from the home without following a link, and
+// scanned through that descriptor (/proc/self/fd), which htaccess.Scan
+// walks as an os.Root: it never follows a link and never leaves the
+// folder.
+func (s *server) access(names []string) error {
+	fd, code := s.folder(names, true)
+	if code != "" {
+		return s.fail(code)
+	}
+	f := os.NewFile(uintptr(fd), "site")
+	defer f.Close()
+	report, err := htaccess.Scan("/proc/self/fd/"+strconv.Itoa(fd), htaccess.LayoutSingle, accessLimits)
+	if err != nil || len(report.Sites) != 1 {
+		return s.fail(ErrFailed)
+	}
+	live := htaccess.LiveRules(report.Sites[0])
+	return answer(s.out, Answer{Access: &live})
 }
 
 func (s *server) list(names []string) error {

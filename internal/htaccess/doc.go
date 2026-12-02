@@ -6,7 +6,10 @@
 // file to compat: OLS silently ignoring a password or deny rule would open a
 // closed directory. ConvertSite then decides whether a site whose only compat
 // files hold a listed access pattern is Native after all, with those rules
-// moved into the vhost (convert.go).
+// moved into the vhost (convert.go). LiveRules uses it for a website already
+// on this server, whose plugins add and change .htaccess files at any time:
+// each file's rules apply if they convert, and a file whose rules do not
+// keeps what OpenLiteSpeed does with it today and is reported.
 //
 // Most directives OLS ignores are not access control. handling.go sorts them:
 // harmless to ignore (caching, compression and MIME hints, caching and

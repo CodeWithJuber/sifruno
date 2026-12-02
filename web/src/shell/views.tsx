@@ -40,12 +40,14 @@ export function LoadingState({ label }: { label: string }) {
 
 export function DataState({ resource, retry, children }: { resource: Resource<unknown>; retry: () => void; children: ReactNode }) {
   if (resource.loading && !resource.data) return <LoadingState label="Loading server readings" />;
-  if (resource.error && !resource.data) return <ProblemAlert problem={{ what: "The server's readings did not load", why: resource.error, next: "Check that the Sifruno service is running, then try again.", technical: "", status: 0 }} onRetry={retry} testId="data-problem" />;
+  // The reading's error can be the browser's own words ("Failed to fetch"),
+  // so it sits under Technical details and the panel says why in its own.
+  if (resource.error && !resource.data) return <ProblemAlert problem={{ what: "The server's readings did not load", why: "The panel's service did not answer this page.", next: "Check that the Sifruno service is running, then try again.", technical: resource.error, status: 0 }} onRetry={retry} testId="data-problem" />;
   return <>
     {resource.error && <Alert variant="warning" role="status" className="mb-4">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>Showing the last readings</AlertTitle>
-      <AlertDescription className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><span>{resource.error}</span>
+      <AlertDescription className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><span>The newest readings did not arrive.</span>
         <Button variant="outline" size="sm" onClick={retry} disabled={resource.loading} focusableWhenDisabled><RefreshCw className={resource.loading ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />{resource.loading ? "Trying…" : "Try again"}</Button></AlertDescription>
     </Alert>}
     {children}

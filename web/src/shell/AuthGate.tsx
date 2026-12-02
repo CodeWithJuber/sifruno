@@ -297,12 +297,12 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
           <Input {...checks.bind("username")} name="username" autoComplete={passkey.autofill ? "username webauthn" : "username"} autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" enterKeyHint="next" value={username} onChange={(e) => { setUsername(e.target.value); checks.edited("username"); }}
             autoFocus={pointer} data-testid="sign-in-username" />
           <FieldProblem id="sign-in-username" message={checks.errors.username} /></Field>
-        <Field data-invalid={checks.errors.phrase ? true : undefined}>
-          <div className="flex items-center justify-between gap-3">
-            <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
-            <Button type="button" variant="link" size="sm" className="h-auto px-0" aria-controls="sign-in-password" aria-pressed={showPassword} onClick={() => setShowPassword((v) => !v)}>{showPassword ? "Hide password" : "Show password"}</Button>
-          </div>
+        {/* The show toggle sits beside the label but comes after the field in
+            the page, so Tab goes from the field to the toggle. */}
+        <Field data-invalid={checks.errors.phrase ? true : undefined} className="grid grid-cols-[1fr_auto] items-center *:data-[slot=field-error]:col-span-2 *:data-[slot=input]:col-span-2">
+          <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
           <Input {...checks.bind("phrase")} name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" enterKeyHint="next" value={password} onChange={(e) => { setPassword(e.target.value); checks.edited("phrase"); }} />
+          <Button type="button" variant="link" size="sm" className="col-start-2 row-start-1 h-auto justify-self-end px-0" aria-controls="sign-in-password" aria-pressed={showPassword} onClick={() => setShowPassword((v) => !v)}>{showPassword ? "Hide" : "Show"} password</Button>
           <FieldProblem id="sign-in-password" message={checks.errors.phrase} /></Field>
         <Field data-invalid={checks.errors.code ? true : undefined}><FieldLabel htmlFor="sign-in-code">6-digit code</FieldLabel>
           <Input {...checks.bind("code")} name="one-time-code" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} translate="no" enterKeyHint="done" maxLength={6} value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); checks.edited("code"); }} />

@@ -50,6 +50,7 @@
   "GET /api/v1/websites/sites/{account_id}/files/content": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/files/download": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/logs/{kind}": "ownWebsite",
+  "GET /api/v1/websites/sites/{account_id}/sftp-keys": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/usage": "ownWebsite",
   "GET /openapi-3.0.json": "adminOnly",
   "GET /openapi-3.0.yaml": "adminOnly",
@@ -146,5 +147,6 @@
   "PUT /api/v1/sites/{id}/domain": "adminOnly",
   "PUT /api/v1/sites/{id}/file": "adminOnly",
   "PUT /api/v1/sites/{id}/name": "adminOnly",
-  "PUT /api/v1/sites/{id}/upload": "adminOnly"
+  "PUT /api/v1/sites/{id}/upload": "adminOnly",
+  "PUT /api/v1/websites/sites/{account_id}/sftp-keys": "ownWebsite"
 }

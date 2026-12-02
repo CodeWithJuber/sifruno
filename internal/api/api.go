@@ -111,6 +111,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerSiteBackups(api, o)
 	registerSiteExport(mux, api, o)
 	registerSiteTools(api, o)
+	registerSFTPKeys(api, o)
 	registerWebsiteFiles(mux, api, o)
 	registerMigrationArchive(mux, api, o)
 	registerSiteTransfers(mux, api, o)
@@ -303,13 +304,13 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if len(r.Header.Values("Authorization")) > 0 && !tokenArea(r.URL.Path) {
+		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path)) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
@@ -373,6 +374,9 @@ func build(o Options) (http.Handler, *routeMux) {
 				}
 				if allowedCronMutation(r) {
 					prepare = prepareCronJSON
+				}
+				if allowedSFTPKeysMutation(r) {
+					prepare = prepareSFTPKeysJSON
 				}
 				if allowedFileMutation(r) {
 					prepare = prepareFileJSON

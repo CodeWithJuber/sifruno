@@ -125,9 +125,10 @@ function useRestoreTest(onFinished: () => void, preferred: string | undefined) {
 
 // ---- Pieces -----------------------------------------------------------------
 
-// The last restore test as a receipt: the result first, then when, which
-// website and how many files were compared; the server's words and ids
-// under Technical details. It is the page's one rich element.
+// The last restore test as a receipt: the result and when (the light shows
+// the date when it was not today), then which website and how many files
+// were compared; the server's words and ids under Technical details. It is
+// the page's one rich element.
 function RestoreReceipt({ drill, configured }: { drill: DrillRecord | null; configured: boolean }) {
   if (!drill) return <div className="flex flex-col gap-1" data-testid="last-drill">
     <StatusLight tone="neutral" label="No restore test yet" className="font-medium" />
@@ -137,7 +138,7 @@ function RestoreReceipt({ drill, configured }: { drill: DrillRecord | null; conf
   return <div className="flex flex-col gap-3" data-testid="last-drill" data-passed={String(drill.passed)}>
     <div className="flex min-w-0 flex-col gap-1">
       <StatusLight tone={drill.passed ? "success" : "danger"} label={drill.passed ? "Passed" : "Failed"} at={drill.checked_at} className="font-medium" />
-      <div className="text-sm text-muted-foreground"><bdi translate="no" className="wrap-anywhere">{drill.domain || "A website"}</bdi> · {formatNumber(drill.files)} files compared · <time dateTime={drill.checked_at}>{formatDateTime(drill.checked_at, "date")}</time></div>
+      <div className="text-sm text-muted-foreground"><bdi translate="no" className="wrap-anywhere">{drill.domain || "A website"}</bdi> · {formatNumber(drill.files)} files compared</div>
     </div>
     {!drill.passed && <div className="text-sm text-foreground">{drill.message}</div>}
     {technical && <TechnicalDetails>{drill.passed ? `${drill.message}\n` : ""}{technical}</TechnicalDetails>}

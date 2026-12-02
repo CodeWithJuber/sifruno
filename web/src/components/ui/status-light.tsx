@@ -4,7 +4,11 @@ import { formatDateTime } from "@/lib/format"
 // Sifruno: the status light, the panel's signature for a live state (a
 // service, a Website, a certificate): a small dot in the state's tone, then
 // the state in words, then " · checked 16:26" in the mono stack when `at` is
-// set. The words carry the state; the dot only repeats it, so it is hidden
+// set. `lead` is the word before the time, chosen by the caller for the
+// event the time belongs to ("checked", "since", "last backup"); "checked"
+// when left out. The time is on the reader's clock, with its date when it
+// is not today ("checked 24 Nov 2026, 16:26"), so an old time never passes
+// for today's. The words carry the state; the dot only repeats it, so it is hidden
 // from assistive technology. Each dot stands 3:1 or more against the card
 // and the page in both themes; in Windows high contrast it takes the text
 // colour. Neutral (off or unknown) is a ring, not a filled dot: in dark the
@@ -20,7 +24,7 @@ const dotTone: Record<StatusTone, string> = {
   neutral: "border-2 border-muted-foreground forced-colors:border-[CanvasText]",
 }
 
-function StatusLight({ tone, label, at, className }: { tone: StatusTone; label: string; at?: string | Date; className?: string }) {
+function StatusLight({ tone, label, at, lead = "checked", className }: { tone: StatusTone; label: string; at?: string | Date; lead?: string; className?: string }) {
   const when = at === undefined ? undefined : at instanceof Date ? at : new Date(at)
   const known = when !== undefined && !Number.isNaN(when.getTime())
   return (
@@ -28,7 +32,7 @@ function StatusLight({ tone, label, at, className }: { tone: StatusTone; label: 
       <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotTone[tone])} />
       <span className="min-w-0">
         {label}
-        {known && <span className="font-mono text-xs text-muted-foreground"> · checked <time dateTime={when.toISOString()}>{formatDateTime(when, "time")}</time></span>}
+        {known && <span className="font-mono text-xs text-muted-foreground tabular-nums"> · {lead} <time dateTime={when.toISOString()}>{formatDateTime(when, "auto")}</time></span>}
       </span>
     </span>
   )

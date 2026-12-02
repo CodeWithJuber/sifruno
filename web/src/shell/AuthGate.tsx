@@ -63,11 +63,15 @@ function useSubmit() {
   return { busy, error, run };
 }
 
-// A form's field checks: a field says what is wrong once it has been left or
-// the form was sent, the first wrong field takes focus on sending, and a
-// refusal from the server can land on the field it is about.
+// A form's field checks: a field says what is wrong once the person has
+// typed in it and left it, or sent the form; the first wrong field takes
+// focus on sending, and a refusal from the server can land on the field it
+// is about. Leaving a field nobody typed in says nothing: the username field
+// has focus on load, and a problem shown when it lost focus to a click moved
+// the link under the pointer, so the click missed.
 function useChecks<F extends string>(ids: Record<F, string>, check: (field: F) => string) {
   const [errors, setErrors] = useState<Partial<Record<F, string>>>({});
+  const used = useRef(new Set<F>());
   const fields = Object.keys(ids) as F[];
   const focus = (field: F) => window.requestAnimationFrame(() => document.getElementById(ids[field])?.focus());
   return {
@@ -76,11 +80,14 @@ function useChecks<F extends string>(ids: Record<F, string>, check: (field: F) =
       id: ids[field],
       "aria-invalid": errors[field] ? true : undefined,
       "aria-describedby": [hint, errors[field] ? `${ids[field]}-problem` : ""].filter(Boolean).join(" ") || undefined,
-      onBlur: () => setErrors((current) => ({ ...current, [field]: check(field) || undefined })),
+      onBlur: () => { if (used.current.has(field)) setErrors((current) => ({ ...current, [field]: check(field) || undefined })); },
     }),
     // Called as the value changes: a shown problem goes while the person
     // types, and is checked again when they leave the field or send.
-    edited: (field: F) => setErrors((current) => current[field] ? { ...current, [field]: undefined } : current),
+    edited: (field: F) => {
+      used.current.add(field);
+      setErrors((current) => current[field] ? { ...current, [field]: undefined } : current);
+    },
     passes: (): boolean => {
       const found = Object.fromEntries(fields.map((f) => [f, check(f) || undefined])) as Partial<Record<F, string>>;
       setErrors(found);

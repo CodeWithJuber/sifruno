@@ -107,9 +107,19 @@ export function pathTrail(path: string): { name: string; path: string }[] {
 // Kept for the screens that still call it; new code calls lib/format.
 export const sizeLabel = formatBytes;
 
+// Building an Intl.DateTimeFormat costs far more than using one, and a folder
+// can list thousands of names: keep one formatter per locale.
+const modifiedFormats = new Map<string, Intl.DateTimeFormat>();
 export function modifiedLabel(modified: string, locale?: string): string {
   const when = new Date(modified);
-  return Number.isNaN(when.getTime()) ? "Unknown" : new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(when);
+  if (Number.isNaN(when.getTime())) return "Unknown";
+  const key = locale ?? "";
+  let format = modifiedFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+    modifiedFormats.set(key, format);
+  }
+  return format.format(when);
 }
 
 export interface Permissions { owner: Triple; group: Triple; others: Triple }

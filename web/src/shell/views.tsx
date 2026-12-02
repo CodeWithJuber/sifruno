@@ -137,7 +137,7 @@ export function SettingsView() {
     <nav aria-labelledby="other-settings-heading" className="flex flex-col gap-2">
       <h2 id="other-settings-heading">Other settings</h2>
       <ul role="list" className="flex flex-col">
-        {([["account", "Your password, authenticator app and passkeys"], ["security", "Signed-in sessions and API tokens"], ["backup-storage", "Where backups go, and when"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
+        {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, API tokens"], ["backup-storage", "Backup storage and schedule"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
           <Link to={pageById(id).path} className="flex items-center gap-3 py-3 text-sm hover:text-primary">
             <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">{pageById(id).label}</span><span className="text-muted-foreground">{what}</span></span>
             <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />

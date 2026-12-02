@@ -84,7 +84,6 @@ export function Budget({ report }: { report: BudgetReport }) {
           <dd className="font-mono text-lg font-semibold tabular-nums wrap-anywhere text-foreground">{usd(value)}</dd>
         </div>)}
       </dl>
-      <div className="text-xs text-muted-foreground">Read-only: nothing on this page calls an AI model.</div>
     </section>
   </div>;
 }

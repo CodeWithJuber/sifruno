@@ -203,12 +203,55 @@ export function validServices(v: unknown): v is ServicesReport {
       ["automatic", "manual", "disabled", "unknown"].includes(String(s.start_type)));
 }
 
+// error is in the panel's words: what happened, why and what to do, so a
+// screen shows it as it is. technical keeps the request and the browser's
+// or server's own words for "Technical details".
 export interface Resource<T> {
   data?: T;
   loading: boolean;
   error?: string;
+  technical?: string;
   loadedAt?: Date;
 }
+
+// Why a reading failed: the request did not reach the server, no answer came
+// within 10 seconds, the server answered with an HTTP error, or its answer
+// was not one the panel can read.
+export type ReadFailure =
+  | { kind: "network"; detail: string }
+  | { kind: "timeout" }
+  | { kind: "status"; status: number }
+  | { kind: "contract" };
+
+export function readProblem(url: string, failure: ReadFailure): { error: string; technical: string } {
+  const where = `GET ${url}`;
+  switch (failure.kind) {
+    case "network":
+      return {
+        error: "The panel could not reach the server. This computer may be offline, or Sifruno may have stopped. Check the connection, then try again.",
+        technical: `${where}: ${failure.detail || "the request did not reach the server"}`,
+      };
+    case "timeout":
+      return { error: "The server did not answer within 10 seconds. It may be busy. Try again in a moment.", technical: `${where}: no answer within 10 s` };
+    case "contract":
+      return {
+        error: "The server's answer was not in the form the panel expects. Reload the page; if it happens again, the panel and the server may be different versions.",
+        technical: `${where}: the answer did not match the data contract`,
+      };
+    case "status": {
+      const technical = `${where}: HTTP ${failure.status}`;
+      if (failure.status === 401) return { error: "Your sign-in has ended. Sign in again to see this page.", technical };
+      if (failure.status === 403) return { error: "The server refused this request. Reload the page, and sign in again if asked.", technical };
+      return { error: `The server answered with an error (HTTP ${failure.status}). Try again in a moment; if it keeps failing, check that the Sifruno service is running.`, technical };
+    }
+  }
+}
+
+// A thrown ReadFailure, so the one catch below can tell the kinds apart.
+class ReadError extends Error {
+  constructor(public failure: ReadFailure) { super(failure.kind); }
+}
+
 export function useResource<T>(
   url: string | null,
   validate: (data: unknown) => data is T,
@@ -238,29 +281,20 @@ export function useResource<T>(
       cache: "no-store",
     })
       .then(async (response) => {
-        if (!response.ok)
-          throw new Error(
-            `The server service returned HTTP ${response.status}.`,
-          );
-        const data: unknown = await response.json();
-        if (!validate(data))
-          throw new Error(
-            "The service response did not match the expected data contract.",
-          );
+        if (!response.ok) throw new ReadError({ kind: "status", status: response.status });
+        const data: unknown = await response.json().catch(() => { throw new ReadError({ kind: "contract" }); });
+        if (!validate(data)) throw new ReadError({ kind: "contract" });
         if (live && !request.signal.aborted)
           setResource({ data, loading: false, loadedAt: new Date() });
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         if (!live || (request.signal.aborted && !timedOut)) return;
-        setResource((previous) => ({
-          ...previous,
-          loading: false,
-          error: timedOut
-            ? "The server service did not respond within 10 seconds."
-            : error instanceof Error
-              ? error.message
-              : "The server service could not be reached.",
-        }));
+        // fetch rejects only when the request did not get through; its own
+        // words ("Failed to fetch") go under Technical details.
+        const failure: ReadFailure = timedOut ? { kind: "timeout" }
+          : error instanceof ReadError ? error.failure
+          : { kind: "network", detail: error instanceof Error ? `${error.name}: ${error.message}` : "" };
+        setResource((previous) => ({ ...previous, loading: false, ...readProblem(url, failure) }));
       })
       .finally(() => { clearTimeout(timeout); pending = false; });
     };

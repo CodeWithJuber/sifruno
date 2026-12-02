@@ -40,9 +40,7 @@ export function LoadingState({ label }: { label: string }) {
 
 export function DataState({ resource, retry, children }: { resource: Resource<unknown>; retry: () => void; children: ReactNode }) {
   if (resource.loading && !resource.data) return <LoadingState label="Loading server readings" />;
-  // The reading's error can be the browser's own words ("Failed to fetch"),
-  // so it sits under Technical details and the panel says why in its own.
-  if (resource.error && !resource.data) return <ProblemAlert problem={{ what: "The server's readings did not load", why: "The panel's service did not answer this page.", next: "Check that the Sifruno service is running, then try again.", technical: resource.error, status: 0 }} onRetry={retry} testId="data-problem" />;
+  if (resource.error && !resource.data) return <ProblemAlert problem={{ what: "The server's readings did not load", why: resource.error, next: "", technical: resource.technical ?? "", status: 0 }} onRetry={retry} testId="data-problem" />;
   return <>
     {resource.error && <Alert variant="warning" role="status" className="mb-4">
       <TriangleAlert aria-hidden="true" />

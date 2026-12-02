@@ -304,9 +304,12 @@ export function AppShell() {
             <ArrowLeft className="rtl:rotate-180" aria-hidden="true" />Back to Home without signing in
           </Button>}
         </div>
-        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={toggleTheme}>
+        {/* Not while the sign-in check runs: on the server itself the full
+            panel replaces this page when it answers, and a control focused
+            here would vanish under the keyboard. */}
+        {auth.checked && <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={toggleTheme}>
           {theme === "light" ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}{theme === "light" ? "Dark theme" : "Light theme"}
-        </Button>
+        </Button>}
       </main>
     </TooltipProvider>
   </ShellContext.Provider>;

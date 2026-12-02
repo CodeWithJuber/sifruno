@@ -77,3 +77,53 @@ test("durations: singular and plural values, the two largest units", () => {
   assert.equal(format.formatDuration(-5), "Unknown");
   assert.equal(format.formatDuration(Number.NaN), "Unknown");
 });
+
+test("a 2000-row list builds a few formatters, not one per figure", () => {
+  // Count every Intl formatter built while 2000 rows are formatted.
+  const built = { number: 0, date: 0, relative: 0 };
+  const counted = (Base, kind) => new Proxy(Base, { construct(target, args) { built[kind] += 1; return Reflect.construct(target, args); } });
+  const saved = { NumberFormat: Intl.NumberFormat, DateTimeFormat: Intl.DateTimeFormat, RelativeTimeFormat: Intl.RelativeTimeFormat };
+  Intl.NumberFormat = counted(saved.NumberFormat, "number");
+  Intl.DateTimeFormat = counted(saved.DateTimeFormat, "date");
+  Intl.RelativeTimeFormat = counted(saved.RelativeTimeFormat, "relative");
+  try {
+    const now = new Date("2026-12-02T08:00:00Z");
+    for (let i = 0; i < 2000; i++) {
+      const when = new Date(now.getTime() - i * 3_600_000);
+      format.formatBytes(i * 8_191_000);
+      format.formatNumber(i);
+      format.formatPercent(i / 2000, 1);
+      format.formatDateTime(when);
+      format.formatDateTime(when, "date");
+      format.formatDateTime(when, "time", "Asia/Dubai");
+      format.formatDateTime(when, "datetime", "Local");
+      format.formatRelative(when, now);
+      format.formatDuration(i * 37);
+    }
+  } finally {
+    Object.assign(Intl, saved);
+  }
+  assert.ok(built.number <= 4, `${built.number} number formatters for 2000 rows`);
+  assert.ok(built.date <= 6, `${built.date} date formatters for 2000 rows`);
+  assert.ok(built.relative <= 1, `${built.relative} relative-time formatters for 2000 rows`);
+});
+
+test("cached formatters follow the browser's zone and a named zone, each kept apart", () => {
+  const instant = "2026-11-23T22:31:04Z";
+  const zone = process.env.TZ;
+  try {
+    // The same calls in turn, so a formatter kept for one zone would show
+    // in the other's answer.
+    for (let round = 0; round < 2; round++) {
+      process.env.TZ = "Asia/Dubai";
+      assert.match(format.formatDateTime(instant), /24.*\b0?2[:.]31\b/);
+      process.env.TZ = "UTC";
+      assert.match(format.formatDateTime(instant), /23.*\b(22[:.]31|10[:.]31\s?PM)\b/);
+      assert.match(format.formatDateTime(instant, "time", "Asia/Dubai"), /\b0?2[:.]31\b.*\(Asia\/Dubai\)$/);
+      assert.match(format.formatDateTime(instant, "time", "UTC"), /\b(22[:.]31|10[:.]31\s?PM)\b.*\(UTC\)$/);
+      assert.match(format.formatDateTime(instant, "time", "Local"), /\(this browser's time\)$/);
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
+});

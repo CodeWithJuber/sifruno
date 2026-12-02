@@ -330,16 +330,19 @@ export function AppShell() {
           <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:px-6">
             <MobileMenuButton />
             <img className="h-7 w-auto md:hidden" src={`/brand/logos/sifruno-logo-${theme === "dark" ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="100" height="28" />
-            {/* One row: a long domain is cut short, with its full name in
-                the title, so the bar never grows a second line. */}
-            {parent && <Breadcrumb className="hidden min-w-0 md:block">
+            {/* One row: a long name is cut short, with its full name in the
+                title, so the bar never grows a second line, and the controls
+                at the end keep their size. Below 1024 px wide, beside the
+                menu, the controls leave the breadcrumb no room, and the
+                page's own heading names the page. */}
+            {parent && <Breadcrumb className="hidden min-w-0 lg:block">
               <BreadcrumbList className="flex-nowrap">
                 <BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />
                 {crumb && <><BreadcrumbItem className="min-w-0"><BreadcrumbLink render={<Link to={crumb.to} />} className="block truncate" translate="no" title={crumb.label} data-testid="breadcrumb-crumb">{crumb.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
-                <BreadcrumbItem className="shrink-0"><BreadcrumbPage>{page ? page.label : "Page not found"}</BreadcrumbPage></BreadcrumbItem>
+                <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="block truncate">{page ? page.label : "Page not found"}</BreadcrumbPage></BreadcrumbItem>
               </BreadcrumbList>
             </Breadcrumb>}
-            <div className="ms-auto flex items-center gap-2">
+            <div className="ms-auto flex shrink-0 items-center gap-2">
               <Freshness resource={active} tour={page?.id === "tour"} />
               <Button variant="outline" className="px-3 text-muted-foreground sm:w-56 sm:justify-start" onClick={() => setPaletteOpen(true)} aria-label="Search pages, websites and actions" data-testid="open-search">
                 <Search aria-hidden="true" /><span className="hidden sm:inline">Search…</span><Kbd className="ms-auto hidden sm:inline-flex">{shortcutLabel}</Kbd>

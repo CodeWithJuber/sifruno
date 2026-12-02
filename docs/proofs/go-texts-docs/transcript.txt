@@ -1,0 +1,454 @@
+Go texts a person reads, and the stale move key: proof on real servers
+=====================================================================
+
+Date: 2026-12-02 (UTC). Server addresses are written SERVER_IP (the new
+server) and OLD_SERVER (the old one). Times are the servers', UTC.
+
+Servers
+-------
+- Two throwaway Linodes (g6-standard-2, AlmaLinux 9.8, /home on its own
+  XFS disk), made with scripts/ci/nightly-fresh-install.sh and kept for the
+  proof (SIFRUNO_NIGHTLY_KEEP=1), both deleted afterwards (see the end):
+    new server  sifruno-owner-test-gtda  Linode 112441386, firewall 233553885
+    old server  sifruno-owner-test-gtdb  Linode 112441395, firewall 233553879
+- The new server's fresh-install test passed its 23 checks with the release
+  of main's 8947eae (built from `git archive 8947eae`, SHA-256
+  1aa8b237b89d7c083c25a4be6956cbb69f4cda5ec6dab1dfbb6c1a757e904d4f).
+- The old server only has to answer SSH from the new one: its firewall
+  was opened on port 22 to the new server's address through the Linode
+  API. It got the same release from the same script; its fresh-install
+  verdict is not used here (both runs wrote one transcript file of the same
+  name at the same second, so its count was read from a mixed file).
+- After: the release of this branch at 5f5f241 (SHA-256
+  f922984cbec0ed61b0f8141cb9e444ce5e7abc3a60daf6b920a683c49966d383),
+  installed over the new server with its own install.sh (exit 0):
+    installed sifruno d5fcb7a2ea2b69e3, release d5fcb7a2ea2b69e3
+    installed hostbroker 840ed9fcea1311b1, release 840ed9fcea1311b1
+    sifruno and sifruno-broker active
+- Parts 1 to 6 below ran as root on the new server with
+  docs/proofs/go-texts-docs/go-texts.guest.sh, against the panel the
+  installer set up on 127.0.0.1:8080, signed in with the server's access key
+  from its 0600 file (never printed). Each answer is printed as the API gave
+  it. Part 7 is scripts/devvm/proof.sh migrate-cpanel on the same server
+  (a Podman cPanel stand-in, not cPanel; the proof builds the branch head's
+  programs and runs its own panel and broker).
+
+What was not run
+----------------
+- No browser: the reworded texts are shown as the API answers them, which
+  is what the panel prints (it shows a job's why and next, and an API
+  problem's detail, as they come).
+- The texts for a failed web server configuration test (New website, Move,
+  Delete), a busy account at Delete, an account service that did not answer
+  or holds an unfinished change, and the backup and restore failures other
+  than "no storage" were not made to happen on the server: unit tests pin
+  them (internal/wizard, internal/sitebackups, internal/api).
+- The full go test ./... ran on the build machine, not on the server.
+
+The texts changed, before -> after
+----------------------------------
+Each line names where the text is shown and the Go file it comes from.
+
+A move (job page: why, next), internal/hostaccounts and internal/wizard
+ 1. A database with views or triggers, from another server (migrate_linux.go)
+    before: why "A database could not be copied. The database shop_wp on
+            the old server has trigger. This version copies tables and rows
+            only, because those objects run as a named MariaDB user."
+            next "Fix what the message names, and check that MariaDB runs
+            on both servers (Technical details has its own message), then
+            move the website again."
+    after:  why "A database could not be copied. The database shop_wp on
+            the old server has views and triggers. This version does not
+            copy them: they run as a named MariaDB user, and it copies
+            tables and rows only."
+            next "Leave the website on the old server for now. If the
+            website does not use those objects, remove them on the old
+            server, then move the website again."
+            (its own step, database_objects; the job's step stays database)
+ 2. The same from a cPanel backup file (migrate_archive_linux.go)
+    before: "... The database shop_wp in the backup file has trigger. ..."
+    after:  "... The database shop_wp in the backup file has triggers. This
+            version does not copy them: ..." with the next of 1.
+ 3. A database the old server's MariaDB does not have (migrate_linux.go)
+    before: "The database shop_wp on the old server has missing. This
+            version copies tables and rows only, ..."
+    after:  "The old server's MariaDB has no database shop_wp."
+            (and in a backup file's move: "This server's MariaDB has no
+            database shop_wp after loading the backup file's dump.")
+ 4. A site whose .htaccess has an access rule this server cannot convert
+    (wizard/migrate.go, tierRefusal)
+    before: next "Leave this website on the old server for now: it needs
+            the Apache tier, which this server does not offer yet. ..."
+    after:  next "Leave this website on the old server for now: it needs
+            the Compat tier (Apache with PHP-FPM), which this server does
+            not offer yet. ..."
+ 5. A site whose .htaccess has lines OpenLiteSpeed does not act on (same)
+    before: next "... If the website needs those lines, leave it on the
+            old server for now: it needs the Apache tier, which this server
+            does not offer yet."
+    after:  next "... it needs the Compat tier (Apache with PHP-FPM), which
+            this server does not offer yet."
+ 6. .htaccess rules refused during the copy (wizard/migrate.go, step tier)
+    before: why "The site's .htaccess rules need a web server this server
+            does not run yet. <the broker's words>"
+            next "Leave the website on the old server for now, then move
+            the website again."
+    after:  why "The site's .htaccess rules cannot be moved to this server
+            as they are. <the broker's words>"
+            next "Leave the website on the old server for now. If you can
+            change what the message names there, change it, then move the
+            website again."
+ 7. Stop on a move from another Linux server before its SSH key is
+    confirmed (hostaccounts/store_migrate.go): the answer, and the list of
+    key lines to remove
+    before: "The old server's host key was never confirmed, so Sifruno
+            never signed in there. If the key line was added there, it is
+            still there. Remove the line ending in sifruno-migration-<id>
+            from /root/.ssh/authorized_keys on OLD_SERVER (SSH port 22)."
+            and that line listed under "Remove a move's key from old
+            servers"
+    after:  "The old server's host key was never confirmed, and a move
+            from another Linux server adds its key line there only after
+            that, so there is no line to remove." and nothing listed.
+
+New website, Move and Delete (job page and Websites), internal/wizard
+ 8. The web server's configuration test failed (runner.go, migrate.go)
+    before: next "Ask whoever runs this server to check the web server,
+            then create the website again." (Move: "... move ...")
+    after:  next "As root on this server, run
+            /usr/local/lsws/bin/openlitespeed -t: it names what the web
+            server refuses. Put that right, then create the website again."
+            (Move: "... move the website again.")
+ 9. The same at Delete (remove.go)
+    before: "... and the hosting account was not deleted. Ask whoever runs
+            this server to check the web server."
+    after:  "... and the hosting account was not deleted. As root on this
+            server, run /usr/local/lsws/bin/openlitespeed -t: it names what
+            the web server refuses. Put that right, then delete the website
+            again."
+10. An account still busy after the suspend, at Delete (remove.go)
+    before: "... if it is refused again, ask whoever runs this server to
+            check what runs as the user shop."
+    after:  "... if it is refused again, check on this server what still
+            runs as the user shop (ps -u shop) and stop it first."
+11. The account service did not answer at the account step (runner.go,
+    migrate.go)
+    before: "Open Accounts. If an account for shop.example.com is listed,
+            remove it, then create the website again." (also in a Move)
+    after:  "Open Hosting accounts (under More). If an account for
+            shop.example.com is listed, remove it, then create the website
+            again." (Move: "... then move the website again.")
+12. The account service holds an unfinished change (runner.go, twice)
+    before: "Open Accounts and review the account for shop.example.com
+            before you try again." / "Open Accounts and review the account
+            before you try again."
+    after:  "Open Hosting accounts (under More) to see the account it
+            stopped on, and the account service's log (journalctl -u
+            sifruno-broker) for why. Put it right, then create the website
+            again." (Move: "... move the website again.")
+13. Other account service answers in a Move (runner.go, brokerFailure)
+    before: "Wait a minute, then create the website again." / "Create the
+            website again." / "Check the details you entered, then create
+            the website again." / "Check that the account service is
+            running, then create the website again."
+    after:  the same with "move the website again" in a Move, and "the
+            account service (sifruno-broker)" in the last.
+
+Backups and the export (the Backups tab, the export), internal/hostaccounts,
+internal/sitebackups and internal/api
+14. Back up now with no backup storage (api/backups.go)
+    before: "Backup storage is not set up, so nothing was started. Set it
+            up on the Backup storage page first."
+    after:  "Backup storage is not set up, so nothing was started. Set it
+            up under Backups first."
+15. A backup that failed for the same reason (sitebackups/explain.go)
+    before: "... Set it up on the Backup storage page, then try again."
+    after:  "... Set it up under Backups, then try again."
+16. A backup of a database with views or triggers (backup_linux.go, and the
+    order in explain.go)
+    before: "The database shop_wp has views, triggers, stored routines or
+            events (trigger, view). Backups cover tables and their rows
+            only, so this database cannot be backed up yet. Nothing was
+            backed up."
+    after:  "Nothing was backed up. The database shop_wp has views and
+            triggers, which run as a named MariaDB user. Backups cover
+            tables and their rows only, so this database cannot be backed
+            up yet. If the website does not use them, remove them, then back
+            up again."
+17. The export of such a database (export_linux.go)
+    before: "The database shop_wp has views, triggers, stored routines or
+            events (trigger, view). The export carries tables and their
+            rows only, as backups do, so this database cannot be exported
+            yet."
+    after:  "The database shop_wp has views and triggers, which run as a
+            named MariaDB user. The export carries tables and their rows
+            only, as backups do, so this database cannot be exported yet. If
+            the website does not use them, remove them, then export again."
+18. A restore into a database that is gone (explain.go, order only)
+    before: "The database shop_wp does not exist on this server, so it
+            cannot be restored into. Create it again ..., then restore it.
+            The site was not changed."
+    after:  "The site was not changed. The database shop_wp does not exist
+            on this server, so it cannot be restored into. Create it again
+            ..., then restore it."
+19. The site's hosting account was not found (explain.go)
+    before: "... so nothing changed. It may have been deleted."
+    after:  "... so nothing changed. It may have been deleted: reload the
+            page to see the websites as they are now."
+20. The account service holds an unfinished change (explain.go)
+    before: "... until someone has checked it. Nothing changed."
+    after:  "... until someone has checked it. Nothing changed. Check its
+            log (journalctl -u sifruno-broker), put it right, then try
+            again."
+
+"has trigger" was still there (1, 2): the database objects' raw words were
+joined as they came, so one trigger read "has trigger" and a database
+MariaDB did not have read "has missing" (3).
+
+Texts in files outside this slice, left as they are (for root):
+- internal/api/websites.go: "Ask whoever runs this server to check the web
+  server." after a refused suspend, resume and re-suspend (3 texts); and
+  websiteRecovery ("... until someone has checked it. Nothing changed.")
+  names no next step. The export shows websiteRecovery too.
+- internal/api/websites_domains.go: "Ask whoever runs this server to check
+  the web server." twice; customers can make these changes, so the words
+  depend on who reads them (as web/src/lib/site-domains-api.ts does).
+- web/src/lib/site-domains-api.ts: "Open Hosting accounts, under Advanced
+  in the menu": the menu calls it More.
+- 11: the Hosting accounts screen has no way to remove an account, so
+  "remove it" still points at nothing in the panel.
+
+
+========== Item 3 first: the failing test, before the fix (044c592)
+$ go test ./internal/hostaccounts/ -run TestUnconfirmedServerMigrationLeavesNoStaleLine
+--- FAIL: TestUnconfirmedServerMigrationLeavesNoStaleLine (0.02s)
+    store_migrate_test.go:699: stop before the host key: {RemovedFromSource:false Detail:The old server's host key was never confirmed, so Sifruno never signed in there. If the key line was added there, it is still there. Remove the line ending in sifruno-migration-3072e06fa3eef1be530fede8dd7e2a2b from /root/.ssh/authorized_keys on source.example.test (SSH port 22).} <nil>
+FAIL
+FAIL	sifruno/internal/hostaccounts	0.080s
+FAIL
+After the fix the same test passes, with the whole package:
+  ok  	sifruno/internal/hostaccounts
+
+========== Parts 1 to 6, before: main's 8947eae release
+# go-texts-docs proof, phase before, 2026-12-02T12:01:44Z
+# AlmaLinux release 9.8 (Olive Jaguar); panel bd2f7acde936223c, broker cb18c37964a50df3
+PASS  sifruno and sifruno-broker are active
+
+## 1. Sign in with the server's access key
+PASS  the panel signs in with the access key
+
+## 2. Another Linux server: connect, then stop before its SSH key is confirmed
+  GET stale-keys -> 200
+{"$schema":"http://127.0.0.1:8080/StaleKeysOutputBody.json","keys":[]}
+
+PASS  no key line is listed before
+  POST sources (via server) -> 200, source 2db1f51f2034a20be0082a15ca7d4b3b, 3 host key(s) read, confirmed: ''
+PASS  the source is open, its host key not confirmed
+  POST cancel (Stop and remove the key) -> 200
+{"$schema":"http://127.0.0.1:8080/MigrationFinishResult.json","removed_from_source":false,"detail":"The old server's host key was never confirmed, so Sifruno never signed in there. If the key line was added there, it is still there. Remove the line ending in sifruno-migration-2db1f51f2034a20be0082a15ca7d4b3b from /root/.ssh/authorized_keys on OLD_SERVER (SSH port 22)."}
+
+PASS  Stop answers 200
+  GET stale-keys -> 200
+{"$schema":"http://127.0.0.1:8080/StaleKeysOutputBody.json","keys":[{"id":"2db1f51f2034a20be0082a15ca7d4b3b","host":"OLD_SERVER","port":22,"line":"sifruno-migration-2db1f51f2034a20be0082a15ca7d4b3b","detail":"The old server's host key was never confirmed, so Sifruno never signed in there. If the key line was added there, it is still there. Remove the line ending in sifruno-migration-2db1f51f2034a20be0082a15ca7d4b3b from /root/.ssh/authorized_keys on OLD_SERVER (SSH port 22).","since":"2026-12-02T12:01:45.083016764Z"}]}
+
+  key lines listed for this source: 1
+  POST stale-keys/2db1f51f2034a20be0082a15ca7d4b3b/cleared (Done) -> 200
+PASS  the move's key is gone from this server
+
+## 3. The cPanel SSH path, the same stop (unchanged: its page shows the key line before the confirmation)
+  POST sources (cPanel over SSH) -> 200, source aafd12fee8185e71f7e88f503d31624d
+  POST cancel -> 200
+{"$schema":"http://127.0.0.1:8080/MigrationFinishResult.json","removed_from_source":false,"detail":"The old server's host key was never confirmed, so Sifruno never signed in there. If the key line was added there, it is still there. Remove the line ending in sifruno-migration-aafd12fee8185e71f7e88f503d31624d from /root/.ssh/authorized_keys on OLD_SERVER (SSH port 22)."}
+
+  GET stale-keys -> 200
+{"$schema":"http://127.0.0.1:8080/StaleKeysOutputBody.json","keys":[{"id":"aafd12fee8185e71f7e88f503d31624d","host":"OLD_SERVER","port":22,"line":"sifruno-migration-aafd12fee8185e71f7e88f503d31624d","detail":"The old server's host key was never confirmed, so Sifruno never signed in there. If the key line was added there, it is still there. Remove the line ending in sifruno-migration-aafd12fee8185e71f7e88f503d31624d from /root/.ssh/authorized_keys on OLD_SERVER (SSH port 22).","since":"2026-12-02T12:01:45.238762865Z"}]}
+
+PASS  its key line is listed, as the admin may have added it
+  POST stale-keys/aafd12fee8185e71f7e88f503d31624d/cleared (Done) -> 200
+PASS  Done takes it off the list
+
+## 4. A website to try the texts on: a PHP site with a database
+  POST /api/v1/websites/php (texts120145.example.com, PHP 8.3, a database) -> 202, job a780bf8d3524addd065bb8cd04e5156f
+  job succeeded, account f9a4737a2a50e6f5ed34f843f7647307, hosting account texts120145
+PASS  the website is made
+
+## 5. Back up now, with no backup storage set up
+  POST backups -> 409
+{"$schema":"http://127.0.0.1:8080/ErrorModel.json","title":"Conflict","status":409,"detail":"Backup storage is not set up, so nothing was started. Set it up on the Backup storage page first."}
+
+PASS  Back up now is refused (409)
+
+## 6. Export a website whose database has a trigger and a view
+  as root: CREATE TABLE items, item_log; CREATE VIEW item_names; CREATE TRIGGER items_log, in texts120145_wp
+  POST backups/export -> 202
+  GET backups/export -> 200
+{"$schema":"http://127.0.0.1:8080/SiteExport.json","state":"failed","step":"","bytes":0,"name":"","databases":[],"certificate":false,"has_certificate":false,"problem":{"message":"The database texts120145_wp has views, triggers, stored routines or events (trigger, view). The export carries tables and their rows only, as backups do, so this database cannot be exported yet.","step":"database","detail":"The database texts120145_wp has views, triggers, stored routines or events (trigger, view). The export carries tables and their rows only, as backups do, so this database cannot be exported yet."}}
+
+PASS  the export failed
+
+# all checks passed (before)
+
+========== The branch's release installed over it
+sifruno-linux-amd64.tar.gz: OK
+install exit 0
+       rm /etc/my.cnf.d/sifruno.cnf
+       systemctl restart mariadb
+  8. OpenLiteSpeed's WebAdmin console on loopback only: /usr/local/lsws/admin/conf/admin_config.conf
+       cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-20261202-1157 /usr/local/lsws/admin/conf/admin_config.conf
+     then stop and start OpenLiteSpeed (a restart keeps the console where it is):
+       systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
+  9. firewalld: http and https in zone public (unchanged in this run)
+       firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https
+       firewall-cmd --reload
+     Leave out any of them you had open before Sifruno.
+  Packages, the sifpanel and sifpma users, websites and databases
+  stay. Remove them by hand if you want them gone.
+installed sifruno d5fcb7a2ea2b69e3, release d5fcb7a2ea2b69e3
+installed hostbroker 840ed9fcea1311b1, release 840ed9fcea1311b1
+active
+active
+
+========== Parts 1 to 6, after: the branch's release (5f5f241)
+# go-texts-docs proof, phase after, 2026-12-02T12:02:39Z
+# AlmaLinux release 9.8 (Olive Jaguar); panel d5fcb7a2ea2b69e3, broker 840ed9fcea1311b1
+PASS  sifruno and sifruno-broker are active
+
+## 1. Sign in with the server's access key
+PASS  the panel signs in with the access key
+
+## 2. Another Linux server: connect, then stop before its SSH key is confirmed
+  GET stale-keys -> 200
+{"$schema":"http://127.0.0.1:8080/StaleKeysOutputBody.json","keys":[]}
+
+PASS  no key line is listed before
+  POST sources (via server) -> 200, source 90d1e0aca060c15e14df238b0b97c28b, 3 host key(s) read, confirmed: ''
+PASS  the source is open, its host key not confirmed
+  POST cancel (Stop and remove the key) -> 200
+{"$schema":"http://127.0.0.1:8080/MigrationFinishResult.json","removed_from_source":false,"detail":"The old server's host key was never confirmed, and a move from another Linux server adds its key line there only after that, so there is no line to remove."}
+
+PASS  Stop answers 200
+  GET stale-keys -> 200
+{"$schema":"http://127.0.0.1:8080/StaleKeysOutputBody.json","keys":[]}
+
+  key lines listed for this source: 0
+PASS  no key line is listed for a key that never reached the old server
+PASS  Stop says there is no line to remove
+PASS  the move's key is gone from this server
+
+## 3. The cPanel SSH path, the same stop (unchanged: its page shows the key line before the confirmation)
+  POST sources (cPanel over SSH) -> 200, source 37bd8d989cffab3b03262691ae2af1ec
+  POST cancel -> 200
+{"$schema":"http://127.0.0.1:8080/MigrationFinishResult.json","removed_from_source":false,"detail":"The old server's host key was never confirmed, so Sifruno never signed in there. If the key line was added there, it is still there. Remove the line ending in sifruno-migration-37bd8d989cffab3b03262691ae2af1ec from /root/.ssh/authorized_keys on OLD_SERVER (SSH port 22)."}
+
+  GET stale-keys -> 200
+{"$schema":"http://127.0.0.1:8080/StaleKeysOutputBody.json","keys":[{"id":"37bd8d989cffab3b03262691ae2af1ec","host":"OLD_SERVER","port":22,"line":"sifruno-migration-37bd8d989cffab3b03262691ae2af1ec","detail":"The old server's host key was never confirmed, so Sifruno never signed in there. If the key line was added there, it is still there. Remove the line ending in sifruno-migration-37bd8d989cffab3b03262691ae2af1ec from /root/.ssh/authorized_keys on OLD_SERVER (SSH port 22).","since":"2026-12-02T12:02:39.487293981Z"}]}
+
+PASS  its key line is listed, as the admin may have added it
+  POST stale-keys/37bd8d989cffab3b03262691ae2af1ec/cleared (Done) -> 200
+PASS  Done takes it off the list
+
+## 4. A website to try the texts on: a PHP site with a database
+  POST /api/v1/websites/php (texts120239.example.com, PHP 8.3, a database) -> 202, job 0febbe09a1a3a7e1b1bf7870fd31d6d8
+  job succeeded, account 87be7b2bc355514e6468d005025dc5eb, hosting account texts120239
+PASS  the website is made
+
+## 5. Back up now, with no backup storage set up
+  POST backups -> 409
+{"$schema":"http://127.0.0.1:8080/ErrorModel.json","title":"Conflict","status":409,"detail":"Backup storage is not set up, so nothing was started. Set it up under Backups first."}
+
+PASS  Back up now is refused (409)
+PASS  409 says where to set backup storage up
+
+## 6. Export a website whose database has a trigger and a view
+  as root: CREATE TABLE items, item_log; CREATE VIEW item_names; CREATE TRIGGER items_log, in texts120239_wp
+  POST backups/export -> 202
+  GET backups/export -> 200
+{"$schema":"http://127.0.0.1:8080/SiteExport.json","state":"failed","step":"","bytes":0,"name":"","databases":[],"certificate":false,"has_certificate":false,"problem":{"message":"The database texts120239_wp has views and triggers, which run as a named MariaDB user. The export carries tables and their rows only, as backups do, so this database cannot be exported yet. If the website does not use them, remove them, then export again.","step":"database","detail":"The database texts120239_wp has views and triggers, which run as a named MariaDB user. The export carries tables and their rows only, as backups do, so this database cannot be exported yet. If the website does not use them, remove them, then export again."}}
+
+PASS  the export failed
+PASS  the export names the view and trigger in words and says what to do
+
+# all checks passed (after)
+
+========== Part 7: scripts/devvm/proof.sh migrate-cpanel on the same server
+# 197 checks passed, 0 failed; RESULT: every check passed
+# The whole transcript is long; these are its first lines and the two
+# sections whose texts changed.
+# Migration v1: one website account from a cPanel stand-in over root SSH
+# 2026-12-02T12:03:46Z  openlitespeed-1.9.5-2.el9.x86_64 mariadb-server-10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64 podman-5.8.5-5.el9_9.x86_64 rsync-3.2.7-4.el9_9.x86_64 openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
+# accounts shop13026, staff13026, odd13026, trig13026, race13026, hard13026; container sifruno-cpanel-standin-13026 from docker.io/library/almalinux@sha256:1d06c00a6025b4faf042d3827d9ea8dc6b7a75278cacc1c1399dcc7a89c07a01
+
+## 5b. odd13026.proof.test: a directive the converter does not know is refused
+  job b8f398452de19260f6880988311013ac: failed
+    source   failed   The site's .htaccess files have directives this panel does not know. Moving the website as it is would change what it does. Nothing was created here.
+    php      skipped
+    account  skipped
+    web      skipped
+    files    skipped
+    database skipped
+    cron     skipped
+    ssl      skipped
+    verify   skipped
+    key      done     The old server removed the migration key: root's authorized_keys there no longer holds it. This server deleted its own copy of the key.
+  why: The site's .htaccess files have directives this panel does not know. Moving the website as it is would change what it does. Nothing was created here.
+  next: On the old server, remove or change tools/.htaccess line 2 (SifrunoProofUnknown On) (Technical details says why for each), then move the website again. If the website needs those lines, leave it on the old server for now: it needs the Compat tier (Apache with PHP-FPM), which this server does not offer yet.
+  technical: tier compat; causes access_control,unknown; tools/.htaccess line 2 (SifrunoProofUnknown On): a directive this panel does not know
+PASS  the move stops at the old server's site, before anything is created
+PASS  the reason names the directives this panel does not know
+PASS  Technical details names the file, line and directive (tools/.htaccess line 2 (SifrunoProofUnknown On))
+PASS  the next step names that line to remove or change on the old server
+PASS  the reason does not claim a protected folder would open: the unknown line is the cause
+PASS  no account odd13026 was created
+PASS  the key is removed after the refusal too
+PASS  no staging folder or migration folder is left
+
+## 6. trig13026.proof.test: a database with a trigger fails the copy, which is undone
+  job 6037bfe20ae4eb82eb90c33ea687cce0: failed
+    source   done     Found trig13026.proof.test: 1 database(s), 0 scheduled job(s), PHP 8.3 (ea-php83), .htaccess rules OpenLiteSpeed acts on.
+    php      done     PHP 8.3 is already installed on this server.
+    account  undone   Removed after a later step failed.
+    web      undone   Removed after a later step failed.
+    files    undone   Removed with the hosting account after a later step failed.
+    database failed   A database could not be copied. The database trig13026_app on the old server has triggers. This version does not copy them: they run as a named MariaD
+    cron     skipped
+    ssl      skipped
+    verify   skipped
+    key      done     The old server removed the migration key: root's authorized_keys there no longer holds it. This server deleted its own copy of the key.
+  why: A database could not be copied. The database trig13026_app on the old server has triggers. This version does not copy them: they run as a named MariaDB user, and it copies tables and rows only.
+PASS  the move fails at the database step
+PASS  the account step is marked undone
+PASS  the created account trig13026 is gone
+PASS  the created database and user are gone
+PASS  the key is removed after the failure too
+
+The proof prints the trigger move's why only. Its job, as the proof's panel
+saved it (state/wizard/jobs.json on the server, read with python3 after the
+run):
+{
+ "id": "6037bfe20ae4eb82eb90c33ea687cce0",
+ "state": "failed",
+ "error": {
+  "step": "database",
+  "what": "The databases could not be copied.",
+  "why": "A database could not be copied. The database trig13026_app on the old server has triggers. This version does not copy them: they run as a named MariaDB user, and it copies tables and rows only.",
+  "next": "Leave the website on the old server for now. If the website does not use those objects, remove them on the old server, then move the website again.",
+  "technical": "step database_objects"
+ }
+}
+
+========== Clean-up
+SIFRUNO_NIGHTLY_KEEP=1 SIFRUNO_NIGHTLY_ID=gtda (then gtdb) scripts/ci/nightly-fresh-install.sh cleanup
+== 2026-12-02T12:07:45Z Delete this run's Linode and firewall (sifruno-owner-test-gtda)
+== 2026-12-02T12:08:02Z deleted: Linode 112441386 (sifruno-owner-test-gtda)
+== 2026-12-02T12:08:19Z deleted: firewall 233553885 (sifruno-owner-test-gtda)
+== 2026-12-02T12:08:20Z checked through the API: no Linode and no firewall named sifruno-owner-test-gtda is left
+== 2026-12-02T12:08:20Z Delete this run's Linode and firewall (sifruno-owner-test-gtdb)
+== 2026-12-02T12:08:37Z deleted: Linode 112441395 (sifruno-owner-test-gtdb)
+== 2026-12-02T12:08:53Z deleted: firewall 233553879 (sifruno-owner-test-gtdb)
+== 2026-12-02T12:08:54Z checked through the API: no Linode and no firewall named sifruno-owner-test-gtdb is left
+Then each one by its ID (scratch script gone-check.sh, token from the
+environment through a curl config on a pipe):
+2026-12-02T12:09:04Z GET /v4/linode/instances/112441386 -> HTTP 404
+2026-12-02T12:09:04Z GET /v4/networking/firewalls/233553885 -> HTTP 404
+2026-12-02T12:09:05Z GET /v4/linode/instances/112441395 -> HTTP 404
+2026-12-02T12:09:05Z GET /v4/networking/firewalls/233553879 -> HTTP 404

@@ -20,6 +20,10 @@
 # (sha256 028d8aa5...) was measured again for the server task and the Cutover screen, and carries the
 # after gates, the journeys and the pressure run.
 #
+# The server's address is written SERVER_IP in the text and screenshots. In three pressure
+# screenshots (pressure/time-Asia-Dubai, time-UTC and rtl-route-1440) the DNS records still showed it,
+# so those cells are painted black. STANDIN_IP and 10.88.0.2 are the stand-in's private address.
+#
 # Data: the stand-in's hosting accounts staff, race, hard, trig and odd (names end in a run number).
 #  - Task 1, cPanel server with WHM: staff, typed in a real browser to "Ready for Cutover".
 #  - Task 2, cPanel backup file: the proof's pkgacct stand-in (mkcpmove.sh) made a backup file of race,

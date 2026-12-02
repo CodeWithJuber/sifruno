@@ -540,7 +540,7 @@ func (e *resticEngine) Backup(ctx context.Context, t BackupTarget, r record, dbs
 			if kinds[0] == "missing" {
 				return Snapshot{}, &BackupError{Step: "database", Detail: "The database " + db + " does not exist."}
 			}
-			return Snapshot{}, &BackupError{Step: "database", Detail: "The database " + db + " has views, triggers, stored routines or events (" + strings.Join(uniqueWords(kinds), ", ") + "). Backups cover tables and their rows only, so this database cannot be backed up yet."}
+			return Snapshot{}, &BackupError{Step: "database", Detail: "The database " + db + " has " + objectWords(kinds) + ", which run as a named MariaDB user. Backups cover tables and their rows only, so this database cannot be backed up yet. If the website does not use them, remove them, then back up again."}
 		}
 	}
 	dumps, err := e.freshDumps(dir, r.Account.ID)

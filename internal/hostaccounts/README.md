@@ -1784,7 +1784,8 @@ root step. The design, with the owner's choices recorded from Jev on
   `expected_revision`, `reason`): the database must exist here (the panel
   made it, with the same name, and the user with the same hash, so
   wp-config.php needs no edit), be listed on the source under the account,
-  and hold no view, trigger, routine or event there. The dump streams over
+  and hold no view, trigger, routine or event there (one that does is
+  refused as `database_objects`, naming them). The dump streams over
   SSH into the staging folder under the same 32 GiB cap and disk margin as
   a backup, and loads as the site's user through the restore's temporary
   MariaDB user. Every table's rows are then counted on both sides (the
@@ -1845,7 +1846,8 @@ root step. The design, with the owner's choices recorded from Jev on
   with an error, `cpanel_output` is their answer not in its documented
   JSON, `account_missing` an account the old server does not have; then
   `host_key`, `source`, `tier`, `space`, `fetch`, `copy`, `reload`,
-  `database`, `dump`, `import`, `compare` and `remove_key`.
+  `database`, `database_objects`, `dump`, `import`, `compare` and
+  `remove_key`.
   Copies run one at a time with backups (they share the staging root and
   the temporary users), and their root-side leftovers go through the
   backup leftover list.

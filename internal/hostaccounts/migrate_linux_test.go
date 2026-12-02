@@ -1207,11 +1207,20 @@ func TestMigrateDatabaseDumpsOverSSHAndImportsAsTheSiteUser(t *testing.T) {
 	if got, err = m.Database(context.Background(), rec, "fixtureacct_wp", "fixtureacct_wp", r, l); err != nil || got.Tables[1] != (MigrationTable{Table: "wp_posts", Source: 3, Copy: 2}) {
 		t.Fatalf("a difference: %+v %v", got, err)
 	}
-	// A database with a trigger on the source is refused before the dump.
-	f.objects = "trigger\n"
+	// A database with triggers or views on the source is refused before the
+	// dump, in words: its own step, so the panel says what to do with them.
+	f.objects = "trigger\nview\ntrigger\n"
 	l.Op = strings.Repeat("8", 32)
 	var failed *MigrationError
-	if _, err = m.Database(context.Background(), rec, "fixtureacct_wp", "fixtureacct_wp", r, l); !errors.As(err, &failed) || failed.Step != "database" || !strings.Contains(failed.Detail, "trigger") {
-		t.Fatalf("a trigger: %v", err)
+	if _, err = m.Database(context.Background(), rec, "fixtureacct_wp", "fixtureacct_wp", r, l); !errors.As(err, &failed) || failed.Step != "database_objects" ||
+		failed.Detail != "The database fixtureacct_wp on the old server has views and triggers. This version does not copy them: they run as a named MariaDB user, and it copies tables and rows only." {
+		t.Fatalf("a trigger: %v %+v", err, failed)
+	}
+	// A database the old server's MariaDB does not have.
+	f.objects = "missing\n"
+	l.Op = strings.Repeat("9", 32)
+	if _, err = m.Database(context.Background(), rec, "fixtureacct_wp", "fixtureacct_wp", r, l); !errors.As(err, &failed) || failed.Step != "database" ||
+		failed.Detail != "The old server's MariaDB has no database fixtureacct_wp." {
+		t.Fatalf("a missing database: %v %+v", err, failed)
 	}
 }

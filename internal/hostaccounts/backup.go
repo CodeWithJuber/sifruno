@@ -520,6 +520,25 @@ func sqlString(s string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
 }
 
+// objectWords names, in plain plural words, the kinds dbObjectsSQL and
+// cpsource.ObjectsSQL found ("view", "trigger", "routine", "event"):
+// "views and triggers".
+func objectWords(kinds []string) string {
+	names := []string{}
+	for _, k := range []struct{ kind, words string }{{"view", "views"}, {"trigger", "triggers"}, {"routine", "stored routines"}, {"event", "events"}} {
+		if slices.Contains(kinds, k.kind) {
+			names = append(names, k.words)
+		}
+	}
+	if len(names) == 0 {
+		return "objects other than tables"
+	}
+	if len(names) == 1 {
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
 // dbObjectsSQL lists what a table-and-rows dump would leave out, and
 // whether the database exists at all.
 func dbObjectsSQL(db string) string {

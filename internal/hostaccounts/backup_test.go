@@ -203,6 +203,24 @@ func TestDatabaseToolArguments(t *testing.T) {
 	}
 }
 
+// The object check's words become plain plural words in a fixed order,
+// whatever order and repeats MariaDB answered with.
+func TestObjectWords(t *testing.T) {
+	for _, c := range []struct {
+		kinds []string
+		want  string
+	}{
+		{[]string{"trigger"}, "triggers"},
+		{[]string{"trigger", "view", "trigger"}, "views and triggers"},
+		{[]string{"event", "routine", "view", "trigger"}, "views, triggers, stored routines and events"},
+		{[]string{"something"}, "objects other than tables"},
+	} {
+		if got := objectWords(c.kinds); got != c.want {
+			t.Errorf("%q: %q", c.kinds, got)
+		}
+	}
+}
+
 func TestResticArguments(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	got := backupArgs("/home/fixtureacct", "/state/backup/dump/"+id, id, []string{"fixtureacct_wp"})

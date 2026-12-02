@@ -316,7 +316,7 @@ func (m *migrator) archiveDatabase(ctx context.Context, rec migrationRecord, db 
 		return MigrateDatabaseResult{}, err
 	}
 	if kinds := strings.Fields(string(found)); len(kinds) > 0 {
-		return MigrateDatabaseResult{}, &MigrationError{Step: "database", Detail: "The database " + db + " in the backup file has " + strings.Join(uniqueWords(kinds), ", ") + ". This version copies tables and rows only, because those objects run as a named MariaDB user."}
+		return MigrateDatabaseResult{}, databaseObjects(db, "in the backup file", "This server's MariaDB has no database "+db+" after loading the backup file's dump.", kinds)
 	}
 	copied, tables, err := m.count(ctx, db, m.localSQL(ctx))
 	if err != nil {

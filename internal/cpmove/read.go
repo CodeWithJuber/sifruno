@@ -112,7 +112,7 @@ func Read(ctx context.Context, r io.Reader, limits Limits, sink Sink) (*Archive,
 	if !limits.valid() {
 		return nil, ErrInvalid
 	}
-	return read(ctx, r, limits, sink, newHome(2*limits.MaxEntries, maxReadCost))
+	return read(ctx, r, limits, sink, NewHome(2*limits.MaxEntries, maxReadCost))
 }
 
 // read is Read with the home's model given, so a test can see its work.

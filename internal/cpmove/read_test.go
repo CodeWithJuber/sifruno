@@ -17,6 +17,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -579,7 +580,7 @@ func TestReadChargesEveryName(t *testing.T) {
 		},
 	} {
 		sink := newMemSink(t)
-		h := newHome(2*DefaultLimits().MaxEntries, budget)
+		h := NewHome(2*DefaultLimits().MaxEntries, budget)
 		_, err := read(context.Background(), streamOf(t, n, entry), DefaultLimits(), sink, h)
 		if !errors.Is(err, ErrLimit) {
 			t.Fatalf("%s: %v", name, err)
@@ -597,7 +598,7 @@ func TestReadChargesEveryName(t *testing.T) {
 	// bytes long and ten folders deep, half of them files and half links to
 	// those files, uses well under half of the budget.
 	folder := "public_html/wp-content/uploads/sites/2024/05/gallery/images/thumbs/"
-	h := newHome(2*DefaultLimits().MaxEntries, maxReadCost)
+	h := NewHome(2*DefaultLimits().MaxEntries, maxReadCost)
 	a, err := read(context.Background(), streamOf(t, n, func(i int) syntheticEntry {
 		at := p + folder + "set-" + strconv.Itoa(i/1000) + "/"
 		if i%2 == 1 {
@@ -612,6 +613,55 @@ func TestReadChargesEveryName(t *testing.T) {
 		t.Fatalf("a large home costs %d units of %d", h.cost, maxReadCost)
 	}
 	t.Logf("a large home: %d units of %d", h.cost, maxReadCost)
+}
+
+// A home built from another listing with Add follows its links as Read
+// does from a backup file's entries, and takes only clean names in an order
+// a real folder gives.
+func TestHomeFromAListing(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	a, _, err := readShop(t, shopArchive(t,
+		dir(p+"public_html/staff/"), file(p+"public_html/staff/.htaccess", "Require all denied\n"),
+		link(p+"public_html/team", "staff"), link(p+"public_html/etc", "/etc"), link(p+"data", "public_html/team/..")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewHome(1000, maxReadCost)
+	for _, e := range []struct {
+		name   string
+		kind   EntryKind
+		target string
+	}{
+		{"public_html", EntryFolder, ""}, {"public_html/index.php", EntryFile, ""}, {"public_html/.htaccess", EntryFile, ""},
+		{"public_html/run.sh", EntryFile, ""}, {"public_html/home.php", EntryLink, "index.php"},
+		{"public_html/staff", EntryFolder, ""}, {"public_html/staff/.htaccess", EntryFile, ""},
+		{"public_html/team", EntryLink, "staff"}, {"public_html/etc", EntryLink, "/etc"}, {"data", EntryLink, "public_html/team/.."},
+	} {
+		if err := h.Add(e.name, e.kind, e.target); err != nil {
+			t.Fatalf("%s: %v", e.name, err)
+		}
+	}
+	links, err := h.Links(context.Background())
+	if err != nil || !slices.Equal(links, a.Links) {
+		t.Fatalf("listing\n %+v\nbackup file\n %+v %v", links, a.Links, err)
+	}
+	for _, bad := range []string{"", ".", "/etc", "./x", "a//b", "a/../b", "a/", "public_html/team/x"} {
+		h := NewHome(1000, maxReadCost)
+		if h.Add("public_html/team", EntryLink, "staff") != nil {
+			t.Fatal("a link")
+		}
+		var below *LinkError
+		if err := h.Add(bad, EntryFile, ""); !errors.Is(err, ErrArchive) || (bad == "public_html/team/x") != errors.As(err, &below) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	h = NewHome(2, maxReadCost)
+	if err := h.Add("a", EntryFile, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Add("b", EntryFile, ""); !errors.Is(err, ErrLimit) {
+		t.Fatalf("past the names a home may hold: %v", err)
+	}
 }
 
 func TestReadBounds(t *testing.T) {

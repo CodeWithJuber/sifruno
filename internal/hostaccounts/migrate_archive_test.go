@@ -225,7 +225,7 @@ func linksOf(t *testing.T, extra, links map[string]string) (map[string]bool, err
 	if err != nil {
 		t.Fatal(err)
 	}
-	return archiveLinks(a, "/home/fixtureacct")
+	return archiveLinks(a.Links, "/home/fixtureacct", fromBackupFile)
 }
 
 // The move's one rule for a backup file's links, through the interface
@@ -309,6 +309,27 @@ func TestArchiveLinksRule(t *testing.T) {
 	_, err = linksOf(t, nil, many)
 	if !errors.As(err, &failed) || len(failed.Detail) > 512 || !strings.HasPrefix(failed.Detail, "The link public_html/ayyy") || !strings.Contains(failed.Detail, "write it relative") || !strings.Contains(failed.Detail, "3 more") {
 		t.Fatalf("longest: %d %q", len(failed.Detail), failed.Detail)
+	}
+	// From an old server the words say so, and fit as well.
+	a, err := cpmove.Read(context.Background(), bytes.NewReader(fixtureArchiveLinks(t, "cpmove-fixtureacct", nil, many)), cpmove.DefaultLimits(), discardArchive{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = archiveLinks(a.Links, "/home/fixtureacct", fromOldServer)
+	if !errors.As(err, &failed) || len(failed.Detail) > 512 || !strings.Contains(failed.Detail, "then move the website again.") || !strings.Contains(failed.Detail, "3 more") {
+		t.Fatalf("longest from an old server: %d %q", len(failed.Detail), failed.Detail)
+	}
+	many = map[string]string{"homedir/public_html/" + long + "/a": "/home/fixtureacct/" + long + "x"}
+	for i := range 40 {
+		many["homedir/public_html/"+long+"/b"+strconv.Itoa(i)] = "/etc"
+	}
+	a, err = cpmove.Read(context.Background(), bytes.NewReader(fixtureArchiveLinks(t, "cpmove-fixtureacct", nil, many)), cpmove.DefaultLimits(), discardArchive{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = archiveLinks(a.Links, "/home/fixtureacct", fromOldServer)
+	if !errors.As(err, &failed) || len(failed.Detail) > 512 || !strings.HasSuffix(failed.Detail, " The old server's home folder has 40 more links like it.") {
+		t.Fatalf("none named after the first: %d %q", len(failed.Detail), failed.Detail)
 	}
 }
 

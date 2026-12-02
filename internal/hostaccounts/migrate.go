@@ -8,12 +8,14 @@ import (
 	"io"
 	"net"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
 	"sifruno/internal/sitemodel"
 )
@@ -583,6 +585,165 @@ func htaccessArgs(rsh, host, home, dest string) ([]string, bool) {
 	return []string{"--rsh=" + rsh, "--rsync-path=" + sender, "-rlt", "--prune-empty-dirs", "--one-file-system", "--timeout=300",
 		"--include=/public_html/", "--include=/public_html/**/", "--include=.htaccess", "--include=/public_html/.user.ini", "--exclude=*",
 		"--", host + ":" + home + "/", dest + "/"}, true
+}
+
+// listArgs lists the source user's home as the copy reads it (fetchArgs):
+// the same sender as the account, the same filesystem and excludes, links
+// as links, and --list-only where the copy names its destination. -8
+// leaves bytes past ASCII as they are, so rsync escapes only a control
+// byte, and a backslash before "#", as "\#" and three octal digits: each
+// entry is one line (homeListing).
+func listArgs(rsh, host, home string) ([]string, bool) {
+	sender, ok := senderPath(home)
+	if !ok {
+		return nil, false
+	}
+	args := []string{"--rsh=" + rsh, "--rsync-path=" + sender, "-rl", "-8", "--list-only", "--one-file-system", "--timeout=300"}
+	for _, x := range migrateExcludes {
+		args = append(args, "--exclude="+x)
+	}
+	return append(args, "--", host+":"+home+"/"), true
+}
+
+// An old server's home, as its listing reads into a model for its links
+// (homeListing), is bounded as a backup file's is, scaled to what a home
+// on a live server may hold: at most a million entries, a listing of 128
+// MiB, and 2^30 units of the model's work, which a home of a million
+// entries some 100 bytes long, six folders deep, stays well under.
+const (
+	maxHomeEntries = 1_000_000
+	maxHomeListing = 128 << 20
+	maxHomeCost    = 1 << 30
+	// maxListedLine bounds one line: a 4,096-byte name and a link text as
+	// long, every byte escaped.
+	maxListedLine = 48 << 10
+)
+
+// errListing is a listing this does not read as rsync's.
+var errListing = errors.New("the home's listing could not be read")
+
+// listedEntry is one line of rsync's --list-only, as rsync 3 prints it
+// (list_file_entry): the entry's type and permissions, its size with
+// commas (a link's is its text's length in bytes), its time, then its
+// name, and for a link " -> " and its text.
+var listedEntry = regexp.MustCompile(`^([-dlpscbD])[^ ]{9} +([0-9,]+) +-?[0-9]+/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} (.*)$`)
+
+// homeListing reads rsync's listing of a home (listArgs) into a model of
+// it (cpmove.Home) as it arrives, within the bounds above. A line it
+// cannot read, or a bound passed, stops the write with the error, which it
+// keeps; rsync then stops too.
+type homeListing struct {
+	home *cpmove.Home
+	part []byte
+	read int
+	err  error
+}
+
+func newHomeListing() *homeListing {
+	return &homeListing{home: cpmove.NewHome(maxHomeEntries, maxHomeCost)}
+}
+
+func (l *homeListing) Write(p []byte) (int, error) {
+	if l.err != nil {
+		return 0, l.err
+	}
+	if l.read += len(p); l.read > maxHomeListing {
+		l.err = cpmove.ErrLimit
+		return 0, l.err
+	}
+	for rest := p; ; {
+		i := bytes.IndexByte(rest, '\n')
+		if i < 0 {
+			if l.part = append(l.part, rest...); len(l.part) > maxListedLine {
+				l.err = errListing
+				return 0, l.err
+			}
+			return len(p), nil
+		}
+		line := rest[:i]
+		if len(l.part) > 0 {
+			line = append(l.part, line...)
+			l.part = l.part[:0]
+		}
+		if len(line) > maxListedLine {
+			l.err = errListing
+		} else {
+			l.err = l.entry(string(line))
+		}
+		if l.err != nil {
+			return 0, l.err
+		}
+		rest = rest[i+1:]
+	}
+}
+
+// close is the listing's end: every line ended, and no error kept.
+func (l *homeListing) close() error {
+	if l.err == nil && len(l.part) > 0 {
+		l.err = errListing
+	}
+	return l.err
+}
+
+// entry reads one line into the model. The home itself (".") is the
+// model's root; a device, pipe or socket is one the copy leaves out (it
+// has no -D), so the model does not hold it.
+func (l *homeListing) entry(line string) error {
+	m := listedEntry.FindStringSubmatch(line)
+	if m == nil {
+		return errListing
+	}
+	kind, rest := m[1], m[3]
+	switch kind {
+	case "d", "-":
+		name, ok := unescapeListed(rest)
+		switch {
+		case !ok:
+			return errListing
+		case name == "." && kind == "d":
+			return nil
+		case kind == "d":
+			return l.home.Add(name, cpmove.EntryFolder, "")
+		}
+		return l.home.Add(name, cpmove.EntryFile, "")
+	case "l":
+		// " -> " may be in the name and in the text too, but the text is
+		// as many bytes as the size says: the last of what follows the
+		// time, once its escapes are undone.
+		size, err := strconv.Atoi(strings.ReplaceAll(m[2], ",", ""))
+		whole, ok := unescapeListed(rest)
+		if err != nil || !ok || size < 1 || len(whole) < size+len(" -> ") || whole[len(whole)-size-len(" -> "):len(whole)-size] != " -> " {
+			return errListing
+		}
+		return l.home.Add(whole[:len(whole)-size-len(" -> ")], cpmove.EntryLink, whole[len(whole)-size:])
+	}
+	return nil
+}
+
+// unescapeListed undoes rsync's escapes in a listed name or link text:
+// "\#" and three octal digits is that byte. rsync escapes every "\#" it
+// prints, so any other is not its listing.
+func unescapeListed(s string) (string, bool) {
+	if !strings.Contains(s, `\#`) {
+		return s, true
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 == len(s) || s[i+1] != '#' {
+			b.WriteByte(s[i])
+			continue
+		}
+		if i+5 > len(s) {
+			return "", false
+		}
+		c, err := strconv.ParseUint(s[i+2:i+5], 8, 8)
+		if err != nil {
+			return "", false
+		}
+		b.WriteByte(byte(c))
+		i += 4
+	}
+	return b.String(), true
 }
 
 // migrateKeyscanArgs reads the source's host keys.

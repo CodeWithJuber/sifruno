@@ -13,8 +13,11 @@ import (
 // taken from where the path really is, the home as the root. A link's text
 // alone can look inside the home and still lead out of it (a ".." after a
 // link to the home itself), so a caller judges links by Links, not by their
-// text. Read builds one from a backup file's entries; the model's keys
-// share the bytes of the names it is given.
+// text. Read builds one from a backup file's entries; a caller builds one
+// from another listing of a home with Add (the WHM and SSH moves list the
+// old server's home, and the copy they stage), so every Source's links are
+// followed by this one code. The model's keys share the bytes of the names
+// it is given.
 
 // LinkProblem says why a link leads nowhere a copy of the home can keep.
 type LinkProblem string
@@ -106,9 +109,36 @@ type Home struct {
 	maxCost  int
 }
 
-// newHome is an empty model of a home, with the bounds above.
-func newHome(maxNames, maxCost int) *Home {
+// NewHome is an empty model of a home, with the bounds above.
+func NewHome(maxNames, maxCost int) *Home {
 	return &Home{model: map[string]uint8{".": kindDir}, linkText: map[string]string{}, maxNames: maxNames, maxCost: maxCost}
+}
+
+// EntryKind is what a home entry is, for Add.
+type EntryKind uint8
+
+const (
+	EntryFolder = EntryKind(kindDir)
+	EntryFile   = EntryKind(kindFile)
+	EntryLink   = EntryKind(kindLink)
+)
+
+// Add records one entry of the home by its clean home-relative name (no
+// empty, "." or ".." part, never the home itself), with a link's text as
+// the link holds it. A folder may come after the entries inside it; an
+// entry it holds may not come after a link of the same name. A name that
+// is not clean or repeats, or an entry below a file, is ErrArchive; an
+// entry below a link is a *LinkError; past the bounds, ErrLimit. A link
+// whose text leaves the home is kept all the same: Links says so.
+func (h *Home) Add(name string, kind EntryKind, target string) error {
+	if err := h.charge(nameCost(name)); err != nil {
+		return err
+	}
+	if clean, ok := canonicalName(name, false); !ok || clean != name || kind < EntryFolder || kind > EntryLink {
+		return ErrArchive
+	}
+	_, err := h.add(name, uint8(kind), target)
+	return err
 }
 
 // charge counts n units of work; past the budget it is ErrLimit.

@@ -38,6 +38,7 @@
   "GET /api/v1/websites/migrations/sources/{id}/accounts": "adminOnly",
   "GET /api/v1/websites/migrations/sources/{id}/sites": "adminOnly",
   "GET /api/v1/websites/migrations/stale-keys": "adminOnly",
+  "GET /api/v1/websites/php-versions": "adminOnly",
   "GET /api/v1/websites/sites": "ownWebsites",
   "GET /api/v1/websites/sites/{account_id}": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/backups": "ownWebsite",

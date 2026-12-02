@@ -17,14 +17,20 @@ import (
 
 // The broker fakes' PHP versions. sitesBroker installs a version by
 // writing its lsphp where installedPHP looks (phpRoot), unless phpErr is
-// set; migrationSpy has every version.
+// set, and answers its status with phpInstalling running, or phpStatusErr;
+// migrationSpy has every version.
 var (
-	phpErr     error
-	phpInstall []string
+	phpErr        error
+	phpInstall    []string
+	phpInstalling string
+	phpStatusErr  error
 )
 
 func (b *sitesBroker) PHPStatus(context.Context) (hostaccounts.PHPStatus, error) {
-	return hostaccounts.PHPStatus{Installed: installedPHP(), Installable: olsweb.PHPVersions, Recent: []hostaccounts.PHPEvent{}}, nil
+	if phpStatusErr != nil {
+		return hostaccounts.PHPStatus{}, phpStatusErr
+	}
+	return hostaccounts.PHPStatus{Installed: installedPHP(), Installable: olsweb.PHPVersions, Installing: phpInstalling, Recent: []hostaccounts.PHPEvent{}}, nil
 }
 
 func (b *sitesBroker) InstallPHP(_ context.Context, in hostaccounts.PHPInstallInput, actor string) (hostaccounts.PHPInstallResult, error) {
@@ -116,6 +122,40 @@ func TestSiteSettingsListAndInstallPHPVersions(t *testing.T) {
 		}
 	}
 	phpErr = nil
+}
+
+// The New website form reads which PHP versions this server has, which it
+// can still install and which one an install is running for, before
+// anything is made. When the account service does not answer, the
+// installed versions are still listed and none is shown as installing.
+func TestNewWebsiteFormReadsThePHPVersions(t *testing.T) {
+	f, _, _, _, _ := actionsFixture(t)
+	cookie, _ := websiteSignIn(t, f)
+	t.Cleanup(func() { phpInstalling, phpStatusErr = "", nil })
+	for _, c := range []struct {
+		installing string
+		statusErr  error
+		want       string
+	}{
+		{"8.4", nil, `{"installable":["7.4","8.0","8.1","8.4"],"installed":["8.2","8.3"],"installing":"8.4"}`},
+		{"", nil, `{"installable":["7.4","8.0","8.1","8.4"],"installed":["8.2","8.3"],"installing":""}`},
+		{"8.4", hostaccounts.ErrUnavailable, `{"installable":["7.4","8.0","8.1","8.4"],"installed":["8.2","8.3"],"installing":""}`},
+	} {
+		phpInstalling, phpStatusErr = c.installing, c.statusErr
+		w := websiteRequest(f.handler, "GET", phpInstallPath, nil, cookie, "")
+		var got map[string]any
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+			t.Fatalf("%+v: %d %s", c, w.Code, w.Body.String())
+		}
+		delete(got, "$schema")
+		raw, _ := json.Marshal(got) // keys in name order
+		if string(raw) != c.want {
+			t.Fatalf("%+v: %s", c, raw)
+		}
+	}
+	if w := websiteRequest(f.handler, "GET", phpInstallPath, nil, nil, ""); w.Code == 200 {
+		t.Fatalf("signed out: %d %s", w.Code, w.Body.String())
+	}
 }
 
 func TestChangingToAPHPVersionNotInstalledSaysSo(t *testing.T) {

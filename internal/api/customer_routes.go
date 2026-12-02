@@ -142,7 +142,9 @@ var customerRoutes = map[string]customerAccess{
 	// The New website wizard and its jobs, which list every website.
 	"POST /api/v1/websites/wordpress": adminOnly,
 	"POST /api/v1/websites/php":       adminOnly,
-	// Installing a PHP version changes the server, not one website.
+	// Installing a PHP version changes the server, not one website; the
+	// list of versions is read by New website, which customers cannot use.
+	"GET /api/v1/websites/php-versions":  adminOnly,
 	"POST /api/v1/websites/php-versions": adminOnly,
 	"GET /api/v1/websites/jobs":          adminOnly,
 	"GET /api/v1/websites/jobs/{id}":     adminOnly,

@@ -39,7 +39,39 @@ type PHPInstalled struct {
 }
 type phpInstallOutput struct{ Body PHPInstalled }
 
+// PHPVersions is what the New website form reads before anything is made:
+// the versions installed, those this server can still install, and the
+// version an install is running for.
+type PHPVersions struct {
+	Installed   []string `json:"installed" doc:"The PHP versions installed on this server now."`
+	Installable []string `json:"installable" doc:"The PHP versions this server can still install."`
+	Installing  string   `json:"installing" doc:"The PHP version an install is running for; empty when none is, or when the account service did not answer."`
+}
+type phpVersionsOutput struct{ Body PHPVersions }
+
+// phpStatusWait bounds the account service's answer about a running
+// install; the installed versions do not need it.
+const phpStatusWait = 5 * time.Second
+
 func registerPHPVersions(a huma.API, o Options) {
+	huma.Register(a, huma.Operation{OperationID: "list-php-versions", Method: http.MethodGet, Path: phpInstallPath, SkipValidateParams: true,
+		Summary: "List PHP versions", Description: "The PHP versions installed on this server, those it can still install (7.4 to 8.4), and the one an install is running for. A new website asked for with a version that is not installed gets it installed first."},
+		func(ctx context.Context, _ *struct{}) (*phpVersionsOutput, error) {
+			out := &phpVersionsOutput{}
+			out.Body.Installed = installedPHP()
+			out.Body.Installable = slices.DeleteFunc(slices.Clone(websitePHP), func(v string) bool { return slices.Contains(out.Body.Installed, v) })
+			if php, ok := o.Accounts.(hostaccounts.PHPService); ok {
+				ctx, cancel := context.WithTimeout(ctx, phpStatusWait)
+				defer cancel()
+				// Only the list's own versions are passed on; an answer that
+				// cannot be read leaves the field empty, as with no install.
+				if status, err := php.PHPStatus(ctx); err == nil && slices.Contains(websitePHP, status.Installing) {
+					out.Body.Installing = status.Installing
+				}
+			}
+			return out, nil
+		})
+
 	op := huma.Operation{OperationID: "install-php-version", Method: http.MethodPost, Path: phpInstallPath, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary: "Install a PHP version", Description: "Installs one PHP version from the list this server can install (7.4 to 8.4), with its fixed packages, through the account service. It takes a few minutes; one install runs at a time."}
 	huma.Register(a, op, func(ctx context.Context, in *phpInstallInput) (*phpInstallOutput, error) {

@@ -121,12 +121,12 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   // link to SFTP access starts there instead.
   const domain = site?.domain;
   const hash = useLocation({ select: (location) => location.hash });
+  // Read on arrival only; following the link later is the section's concern.
+  const arrivedAtSftp = useRef(hash === sftpAnchor);
   useEffect(() => {
     if (!domain) return;
-    if (hash !== sftpAnchor) headingRef.current?.focus();
+    if (!arrivedAtSftp.current) headingRef.current?.focus();
     document.title = `Files · ${domain} · Sifruno`;
-    // Only on arrival; following the link later is the section's own concern.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [domain]);
 
   // A folder the platform keeps (OpenLiteSpeed's .lsns) is read-only here.
@@ -535,15 +535,25 @@ function SftpAccess({ site }: { site: Website }) {
     : data.state !== "active" ? { tone: "warning", label: "Paused: the hosting account needs a check" }
     : data.keys.length === 0 ? { tone: "neutral", label: "Off: no SSH keys yet" }
     : { tone: "success", label: `On: ${formatNumber(data.keys.length)} SSH ${data.keys.length === 1 ? "key" : "keys"}` };
-  const showUndo = sftp.last === "remove" && sftp.removed !== undefined && !sftp.busy;
+  // Undo stays offered after the removal, also while it runs and when it
+  // failed, so focus stays on it.
+  const showUndo = sftp.last === "remove" && sftp.removed !== undefined && (!sftp.busy || sftp.busy === "undo");
+  // After a removal the row's button is gone, so focus goes to Undo once it
+  // is drawn.
+  const focusUndo = useRef(false);
+  useEffect(() => {
+    if (!showUndo || !focusUndo.current) return;
+    undoRef.current?.focus();
+    focusUndo.current = false;
+  }, [showUndo]);
 
   const remove = async (index: number) => {
-    if (await sftp.remove(index)) undoRef.current?.focus();
+    focusUndo.current = true;
+    if (!await sftp.remove(index)) focusUndo.current = false;
   };
   const undo = async () => {
-    const line = sftp.removed?.line;
-    focusLine.current = line;
-    if (!await sftp.undo()) { focusLine.current = undefined; headingRef.current?.focus(); }
+    focusLine.current = sftp.removed?.line;
+    if (!await sftp.undo()) focusLine.current = undefined;
   };
 
   return <section id={sftpAnchor} className={`${panel} @container flex scroll-mt-20 flex-col gap-4 p-4 md:p-6`} aria-labelledby={`${ids}-heading`} data-testid="sftp-access" data-busy={sftp.busy ?? ""}>
@@ -590,9 +600,9 @@ function SftpAccess({ site }: { site: Website }) {
         </ul>}
       {sftp.full && <div className="text-sm text-muted-foreground" data-testid="sftp-full">{limitReached}</div>}
       {/* The outcome sits where the change was made, with Undo after a removal. */}
-      {!adding && sftp.notice && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      {!adding && (sftp.notice || showUndo) && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Outcome text={sftp.notice} testId="sftp-outcome" />
-        {showUndo && <Button ref={undoRef} variant="outline" size="sm" onClick={() => void undo()} data-testid="sftp-undo"><Undo2 data-icon="inline-start" className="rtl:-scale-x-100" aria-hidden="true" />Undo</Button>}
+        {showUndo && <BusyButton ref={undoRef} variant="outline" size="sm" busy={sftp.busy === "undo"} busyLabel="Putting it back…" onClick={() => void undo()} data-testid="sftp-undo"><Undo2 data-icon="inline-start" className="rtl:-scale-x-100" aria-hidden="true" />Undo</BusyButton>}
       </div>}
       <div role="status" className="text-sm text-muted-foreground empty:hidden" data-testid="sftp-busy">{sftp.busy === "remove" ? "Removing the key…" : sftp.busy === "undo" ? "Putting the key back…" : ""}</div>
       {!adding && sftp.failure && <ProblemAlert problem={sftp.failure.problem} testId="sftp-save-problem">

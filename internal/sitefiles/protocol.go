@@ -21,6 +21,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"sifruno/internal/htaccess"
 )
 
 // The operations, by the name the request carries.
@@ -34,6 +36,11 @@ const (
 	OpRename   = "rename"
 	OpDelete   = "delete"
 	OpMode     = "mode"
+	// OpAccess is not the file manager's: the broker asks it for the access
+	// rules of the .htaccess files in a site's folder, as a website applies
+	// them (htaccess.LiveRules), so that root reads none of the tenant's
+	// files for them.
+	OpAccess = "access"
 )
 
 // Bounds. A path is relative to the home, at most MaxPathBytes long and
@@ -93,13 +100,15 @@ type Entry struct {
 // Answer is the helper's reply. Error is empty on success, or one of the
 // codes below. A list fills Entries (sorted by name), Skipped (names the
 // file manager cannot show: not UTF-8, control characters, too long) and
-// Truncated (more than MaxEntries names). Every other success fills File.
+// Truncated (more than MaxEntries names). An access request fills Access.
+// Every other success fills File.
 type Answer struct {
-	Error     string  `json:"error,omitempty"`
-	Entries   []Entry `json:"entries,omitempty"`
-	Skipped   int     `json:"skipped,omitempty"`
-	Truncated bool    `json:"truncated,omitempty"`
-	File      *Entry  `json:"file,omitempty"`
+	Error     string                   `json:"error,omitempty"`
+	Entries   []Entry                  `json:"entries,omitempty"`
+	Skipped   int                      `json:"skipped,omitempty"`
+	Truncated bool                     `json:"truncated,omitempty"`
+	File      *Entry                   `json:"file,omitempty"`
+	Access    *htaccess.LiveConversion `json:"access,omitempty"`
 }
 
 // The error codes an answer can carry.
@@ -199,6 +208,8 @@ func Validate(r Request) error {
 	case OpMode:
 		_, valid := ParseMode(r.Mode)
 		ok = target && valid && r.To == "" && r.Size == 0 && !r.Overwrite && r.ExpectedVersion == ""
+	case OpAccess:
+		ok = plain && target
 	default:
 		ok = false
 	}
@@ -306,7 +317,16 @@ func ParseAnswer(r Request, line []byte) (Answer, error) {
 		return Answer{}, errInvalid
 	}
 	if a.Error != "" {
-		if !ErrorCode(a.Error) || a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil {
+		if !ErrorCode(a.Error) || a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil {
+			return Answer{}, errInvalid
+		}
+		return a, nil
+	}
+	if (r.Op == OpAccess) != (a.Access != nil) {
+		return Answer{}, errInvalid
+	}
+	if r.Op == OpAccess {
+		if a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || !validAccess(*a.Access) {
 			return Answer{}, errInvalid
 		}
 		return a, nil
@@ -360,6 +380,47 @@ func ParseAnswer(r Request, line []byte) (Answer, error) {
 		}
 	}
 	return a, nil
+}
+
+// validAccess bounds an access answer: its counts, and every word in it a
+// bounded text without control characters. What the rules mean is the
+// broker's to check (olsweb.CheckFolders) before any reaches the config.
+func validAccess(a htaccess.LiveConversion) bool {
+	word := func(s string, limit int) bool {
+		return len(s) <= limit && !strings.ContainsFunc(s, unicode.IsControl)
+	}
+	words := func(list []string, count, limit int) bool {
+		if len(list) > count {
+			return false
+		}
+		for _, s := range list {
+			if !word(s, limit) {
+				return false
+			}
+		}
+		return true
+	}
+	if a.Rules == nil || len(a.Rules) > htaccess.MaxLiveRules || len(a.Refused) > htaccess.MaxLiveRefused {
+		return false
+	}
+	for _, r := range a.Rules {
+		if !word(r.File, MaxPathBytes) || !word(r.Path, MaxPathBytes) || !word(string(r.Hosts.Kind), 16) ||
+			!words(r.Hosts.Networks, htaccess.MaxRuleNetworks, 64) || !words(r.Allow, htaccess.MaxRuleNames, MaxNameBytes) {
+			return false
+		}
+		if r.Realm != nil && (!word(r.Realm.Name, 128) || !word(r.Realm.UserFile, MaxPathBytes) || !words(r.Realm.Users, htaccess.MaxRealmUsers, 64)) {
+			return false
+		}
+		if r.Deny != nil && (!words(r.Deny.Exact, htaccess.MaxRuleNames, MaxNameBytes) || !words(r.Deny.Endings, htaccess.MaxRuleNames-len(r.Deny.Exact), MaxNameBytes)) {
+			return false
+		}
+	}
+	for _, r := range a.Refused {
+		if !word(r.File, MaxPathBytes) || r.Line < 0 || r.Line > 1<<24 || !word(r.Directive, 256) || !word(r.Cause, 64) || !word(r.Reason, 1024) {
+			return false
+		}
+	}
+	return true
 }
 
 func formatMode(m uint32) string {

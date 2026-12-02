@@ -129,9 +129,12 @@ type migrationWHMInput struct {
 }
 type migrationWHMOutput struct {
 	Body struct {
-		Source      MigrationSource       `json:"source"`
-		Accounts    []MigrationAccount    `json:"accounts"`
-		Certificate whmsource.Certificate `json:"certificate"`
+		// ConfirmCertificate is a step of the connection, not a failure:
+		// cPanel's own self-signed certificate is common.
+		ConfirmCertificate bool                  `json:"confirm_certificate" doc:"true: this server does not trust WHM's certificate, so nothing was sent to WHM and there is no source yet. Compare certificate.fingerprint with WHM's own certificate and, if it is the same, send the request again with it as tls_fingerprint."`
+		Source             *MigrationSource      `json:"source,omitempty" doc:"The connection to the old server. Left out while confirm_certificate is true."`
+		Accounts           []MigrationAccount    `json:"accounts" doc:"The hosting accounts WHM lists; empty while confirm_certificate is true."`
+		Certificate        whmsource.Certificate `json:"certificate" doc:"WHM's certificate as this server read it."`
 	}
 }
 
@@ -246,9 +249,6 @@ type migrationProblem struct {
 	huma.ErrorModel
 	Next      string `json:"next"`
 	Technical string `json:"technical,omitempty"`
-	// Certificate is WHM's certificate this server does not trust, for the
-	// admin to compare and confirm.
-	Certificate *whmsource.Certificate `json:"certificate,omitempty"`
 }
 
 func newMigrationProblem(status int, why, next, technical string) *migrationProblem {
@@ -445,9 +445,10 @@ func registerMigrations(a huma.API, o Options) {
 // reading for step 3): WHM's certificate checked, the accounts listed with
 // the login, the broker's migration opened (its key made, the old server's
 // SSH host keys read), and its public key added for root through WHM's
-// API. A certificate this server does not trust answers 409 with its
-// fingerprint before any login is sent; the admin confirms it and sends it
-// back as tls_fingerprint, and only that certificate is then accepted.
+// API. A certificate this server does not trust is answered with its
+// fingerprint and confirm_certificate before any login is sent (a step the
+// page expects, so 200, not an HTTP error); the admin confirms it and sends
+// it back as tls_fingerprint, and only that certificate is then accepted.
 // No documented WHM API 1 function returns the SSH host key, so the page
 // shows the one the broker read and the admin confirms it with one button.
 func connectWHM(ctx context.Context, b hostaccounts.MigrationService, logins *whmsource.Sessions, in *migrationWHMInput, actor string) (*migrationWHMOutput, error) {
@@ -479,9 +480,11 @@ func connectWHM(ctx context.Context, b hostaccounts.MigrationService, logins *wh
 	case cert.Trusted:
 		pinned = ""
 	case pinned == "":
-		p := newMigrationProblem(http.StatusConflict, "WHM's certificate at "+address.String()+" is not signed by an authority this server trusts. cPanel's own self-signed certificate looks like this; so would another machine pretending to be the old server.", "Compare this fingerprint with WHM's certificate on the old server (in WHM: Service Configuration, Manage Service SSL Certificates). If it is the same, press Trust this certificate. Your login was not sent.", "certificate "+cert.Subject+", issued by "+cert.Issuer)
-		p.Certificate = &cert
-		return nil, p
+		out := &migrationWHMOutput{}
+		out.Body.ConfirmCertificate = true
+		out.Body.Accounts = []MigrationAccount{}
+		out.Body.Certificate = cert
+		return out, nil
 	case pinned != cert.Fingerprint:
 		return nil, migrationBrokerError(&hostaccounts.MigrationError{Step: "whm_tls", Detail: "WHM at " + address.String() + " now presents another certificate than the one you confirmed. Your login was not sent."})
 	}
@@ -505,7 +508,8 @@ func connectWHM(ctx context.Context, b hostaccounts.MigrationService, logins *wh
 		return nil, migrationBrokerError(err)
 	}
 	out := &migrationWHMOutput{}
-	out.Body.Source = migrationSource(m)
+	source := migrationSource(m)
+	out.Body.Source = &source
 	out.Body.Accounts = migrationAccounts(items)
 	out.Body.Certificate = cert
 	return out, nil

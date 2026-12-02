@@ -334,14 +334,21 @@ func TestConnectWithTheWHMLogin(t *testing.T) {
 	if w := websiteRequest(f.handler, "POST", url, map[string]any{"address": address, "token": whm.Token, "user": "root"}, cookie, csrf); w.Code != 422 {
 		t.Fatalf("an unknown field: %d %s", w.Code, w.Body.String())
 	}
+	// An untrusted certificate is a step the page expects, not an HTTP
+	// error: 200 with the certificate to compare, and no source yet.
 	w := websiteRequest(f.handler, "POST", url, body, cookie, csrf)
 	var unconfirmed struct {
-		Detail      string                `json:"detail"`
-		Next        string                `json:"next"`
-		Certificate whmsource.Certificate `json:"certificate"`
+		ConfirmCertificate bool                  `json:"confirm_certificate"`
+		Source             *MigrationSource      `json:"source"`
+		Accounts           []MigrationAccount    `json:"accounts"`
+		Certificate        whmsource.Certificate `json:"certificate"`
 	}
-	if w.Code != 409 || json.Unmarshal(w.Body.Bytes(), &unconfirmed) != nil || unconfirmed.Certificate.Fingerprint != whm.Fingerprint() || unconfirmed.Certificate.Trusted || !strings.Contains(unconfirmed.Next, "Trust this certificate") {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &unconfirmed) != nil || !unconfirmed.ConfirmCertificate || unconfirmed.Source != nil || unconfirmed.Accounts == nil || len(unconfirmed.Accounts) != 0 ||
+		unconfirmed.Certificate.Fingerprint != whm.Fingerprint() || unconfirmed.Certificate.Trusted {
 		t.Fatalf("an untrusted certificate: %d %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), whm.Token) {
+		t.Fatal("the login was echoed")
 	}
 	if len(whm.Headers()) != 0 || spy.via != "" {
 		t.Fatal("the login was sent, or a migration opened, before the certificate was confirmed")
@@ -359,10 +366,11 @@ func TestConnectWithTheWHMLogin(t *testing.T) {
 	whm.Broken = ""
 	w = websiteRequest(f.handler, "POST", url, map[string]any{"address": address, "password": whm.Password, "ssh_port": 2222, "tls_fingerprint": whm.Fingerprint()}, cookie, csrf)
 	var connected struct {
-		Source   MigrationSource    `json:"source"`
-		Accounts []MigrationAccount `json:"accounts"`
+		ConfirmCertificate bool               `json:"confirm_certificate"`
+		Source             MigrationSource    `json:"source"`
+		Accounts           []MigrationAccount `json:"accounts"`
 	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &connected) != nil || connected.Source.Via != hostaccounts.ViaWHM || len(connected.Accounts) != 1 || connected.Accounts[0].User != whmtest.User {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &connected) != nil || connected.ConfirmCertificate || connected.Source.Via != hostaccounts.ViaWHM || len(connected.Accounts) != 1 || connected.Accounts[0].User != whmtest.User {
 		t.Fatalf("connect: %d %s", w.Code, w.Body.String())
 	}
 	if strings.Contains(w.Body.String(), whm.Password) || strings.Contains(w.Body.String(), whm.Token) {

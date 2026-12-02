@@ -965,8 +965,19 @@ func TestServerPlanJudgesTheHomesLinks(t *testing.T) {
 		delete(home, "public_html/etc")
 		delete(home, "public_html/team")
 		f.links = homeOf(t, home)
-		if plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", CPanel: answers, Reason: "x"}, "test operator"); err != nil || plan.Tier != "native" {
+		if plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", CPanel: answers, Reason: "x"}, "test operator"); err != nil || plan.Tier != "native" || len(plan.NotCarried) != 0 {
 			t.Fatalf("via %q: a safe folder link: %+v %v", via, plan, err)
+		}
+		// An app's links out of the home, outside public_html, are left
+		// out with one note the move shows.
+		home["virtualenv/app/3.9/lib/site.py"] = "x"
+		for name, target := range cloudLinuxLinks {
+			home[name] = "->" + target
+		}
+		f.links = homeOf(t, home)
+		plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", CPanel: answers, Reason: "x"}, "test operator")
+		if err != nil || len(plan.NotCarried) != 1 || !strings.HasPrefix(plan.NotCarried[0].Text, "The move leaves out 3 link(s) outside public_html: nodevenv/app/14/bin/node, virtualenv/app/3.9/bin/python, virtualenv/app/3.9/bin/python3.") {
+			t.Fatalf("via %q: app links: %+v %v", via, plan.NotCarried, err)
 		}
 		f.listErr = &MigrationError{Step: "fetch", Detail: "Some files or folders in the old home cannot be read by the account itself."}
 		if _, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", CPanel: answers, Reason: "x"}, "test operator"); !errors.As(err, &failed) || failed.Step != "fetch" {

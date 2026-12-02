@@ -412,11 +412,11 @@ func (m *migrator) Files(ctx context.Context, rec migrationRecord, home string, 
 		}
 		// The plan refused a link the move cannot carry; the same read's
 		// model says so again here, before anything reaches the home.
-		carried, err := archiveLinks(a.Links, home, fromBackupFile)
+		moved, err := archiveLinks(a.Links, home, fromBackupFile)
 		if err != nil {
 			return MigrateFilesResult{}, err
 		}
-		return m.placeFiles(ctx, stage, stagePath, home, r, protect, carried)
+		return m.placeMoved(ctx, stage, stagePath, home, r, protect, moved)
 	}
 	// The old server's figure may be wrong, so the disk is watched while
 	// rsync writes, and rsync is stopped before the margin is crossed.
@@ -466,11 +466,69 @@ func (m *migrator) Files(ctx context.Context, rec migrationRecord, home string, 
 	if err != nil {
 		return MigrateFilesResult{}, err
 	}
-	carried, err := archiveLinks(links, home, fromOldServer)
+	moved, err := archiveLinks(links, home, fromOldServer)
 	if err != nil {
 		return MigrateFilesResult{}, err
 	}
-	return m.placeFiles(ctx, stage, stagePath, home, r, protect, carried)
+	return m.placeMoved(ctx, stage, stagePath, home, r, protect, moved)
+}
+
+// placeMoved takes the links the link rule leaves out (movedLinks.leftOut)
+// out of the staged home, then places it (placeFiles) with the links it
+// carries set aside for the tier check. A left-out link the read never
+// made (one whose own text leaves the home, from a backup file) is not
+// there to take out.
+func (m *migrator) placeMoved(ctx context.Context, stage *os.File, stagePath, home string, r record, protect func(SiteProtection) error, moved movedLinks) (MigrateFilesResult, error) {
+	files, err := openDirectoryAt(int(stage.Fd()), "files")
+	if err != nil {
+		return MigrateFilesResult{}, ErrUnavailable
+	}
+	defer files.Close()
+	for _, name := range moved.leftOut {
+		if err := unlinkStagedLink(files, name); err != nil {
+			return MigrateFilesResult{}, ErrUnavailable
+		}
+	}
+	return m.placeFiles(ctx, stage, stagePath, home, r, protect, moved.carried)
+}
+
+// unlinkStagedLink removes the link at the home-relative name below the
+// staged home, reached one folder at a time without following a link; the
+// staging folder is root's alone while this runs. A name that is not
+// there is nothing to remove; one that is not a link is not this one.
+func unlinkStagedLink(files *os.File, name string) error {
+	parts := strings.Split(name, "/")
+	dir := int(files.Fd())
+	for _, part := range parts[:len(parts)-1] {
+		if part == "" || part == "." || part == ".." {
+			return ErrInvalid
+		}
+		next, err := unix.Openat(dir, part, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		if dir != int(files.Fd()) {
+			unix.Close(dir)
+		}
+		if errors.Is(err, unix.ENOENT) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		dir = next
+	}
+	if dir != int(files.Fd()) {
+		defer unix.Close(dir)
+	}
+	last := parts[len(parts)-1]
+	var st unix.Stat_t
+	switch err := unix.Fstatat(dir, last, &st, unix.AT_SYMLINK_NOFOLLOW); {
+	case errors.Is(err, unix.ENOENT):
+		return nil
+	case err != nil:
+		return err
+	case st.Mode&unix.S_IFMT != unix.S_IFLNK:
+		return ErrInvalid
+	}
+	return unix.Unlinkat(dir, last, 0)
 }
 
 // placeFiles takes a staged copy of the old home (stage/files) into the

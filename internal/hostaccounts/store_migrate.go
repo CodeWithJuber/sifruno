@@ -700,9 +700,11 @@ func (s *store) planMigration(ctx context.Context, id string, in MigrationPlanIn
 	if err != nil {
 		return MigrationPlan{}, err
 	}
-	if _, err = archiveLinks(links, site.HomeDir, fromOldServer); err != nil {
+	moved, err := archiveLinks(links, site.HomeDir, fromOldServer)
+	if err != nil {
 		return MigrationPlan{}, err
 	}
+	plan.NotCarried = moved.notCarried(plan.NotCarried)
 	if err = s.planTier(work, m, site.HomeDir, nil, &plan); err != nil {
 		return MigrationPlan{}, err
 	}

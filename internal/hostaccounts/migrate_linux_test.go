@@ -1094,6 +1094,28 @@ func TestMigrateFilesJudgesTheStagedLinks(t *testing.T) {
 	if !slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath }) {
 		t.Fatal("cp did not run")
 	}
+	// An app's links outside public_html that lead out of the home are
+	// taken out of the staged copy; the rest of the app moves.
+	m, f, _ = testMigrator(t)
+	rec = openedRecord(t, m)
+	f.home = map[string]string{"public_html/index.php": "x", "virtualenv/app/3.9/lib/site.py": "x"}
+	for name, target := range cloudLinuxLinks {
+		f.home[name] = "->" + target
+	}
+	l := backupLeftover{Op: strings.Repeat("6", 32)}
+	if _, err := m.Files(context.Background(), rec, "/home/fixtureacct", r, 1, l, noProtection(t)); err != nil {
+		t.Fatalf("app links: %v", err)
+	}
+	staged := filepath.Join(m.e.stage, l.Op, "files")
+	for _, name := range []string{"virtualenv/app/3.9/bin/python", "virtualenv/app/3.9/bin/python3", "nodevenv/app/14/bin/node"} {
+		if _, err := os.Lstat(filepath.Join(staged, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s was not taken out: %v", name, err)
+		}
+	}
+	if target, err := os.Readlink(filepath.Join(staged, "virtualenv/app/3.9/lib64")); err != nil || target != "lib" {
+		t.Errorf("lib64: %q %v", target, err)
+	}
+
 	m, f, _ = testMigrator(t)
 	rec = openedRecord(t, m)
 	f.home = map[string]string{"public_html/index.php": "x", "public_html/staff/.htaccess": "Require all denied\n", "public_html/team": "->staff"}

@@ -114,6 +114,11 @@ func (s *store) openArchiveMigration(ctx context.Context, in MigrationArchiveInp
 	for _, d := range a.Site.Databases {
 		archive.Databases = append(archive.Databases, d.Name)
 	}
+	// The summary names the links the move would leave out; one it would
+	// refuse stops the plan, which says why.
+	if moved, err := archiveLinks(a.Links, home, fromBackupFile); err == nil {
+		archive.NotCarried = moved.notCarried(archive.NotCarried)
+	}
 	if archive.NotCarried == nil {
 		archive.NotCarried = []sitemodel.Item{}
 	}
@@ -179,14 +184,15 @@ func (s *store) planArchive(ctx context.Context, m migrationRecord, in Migration
 	}
 	// A link the move cannot carry stops it here, before anything is made;
 	// the files step checks again.
-	if _, err := archiveLinks(a.Links, m.Archive.Home, fromBackupFile); err != nil {
+	moved, err := archiveLinks(a.Links, m.Archive.Home, fromBackupFile)
+	if err != nil {
 		return MigrationPlan{}, err
 	}
 	site := a.Site
 	plan := MigrationPlan{Username: site.Account, Domain: site.Domain, Aliases: slices.Clone(site.Aliases), WWW: site.WWW, PHPSource: site.PHP.Source,
 		DiskUsedMiB: site.DiskUsedMiB, DiskLimitMiB: site.DiskLimitMiB, Databases: []cpsource.Database{}, Users: slices.Clone(a.Users),
 		GrantsSkipped: []string{}, Cron: slices.Clone(site.Cron), CronSkipped: []string{}, Probes: []MigrationProbe{}, TierCauses: []string{},
-		Converted: []MigrationFolder{}, TierRefusals: []string{}, NotCarried: slices.Clone(site.NotCarried)}
+		Converted: []MigrationFolder{}, TierRefusals: []string{}, NotCarried: moved.notCarried(slices.Clone(site.NotCarried))}
 	for _, d := range site.Databases {
 		db := cpsource.Database{Name: d.Name, Users: []string{}}
 		for _, u := range a.Users {
@@ -246,23 +252,26 @@ var (
 // so no Source and no step can judge a link differently. A backup file's
 // links are those cpmove.Read found in it; a cPanel server's (WHM or SSH)
 // are those of rsync's listing of the old home at the plan, and of the
-// staged copy at the files step (homeLinks, stagedLinks).
+// staged copy at the files step (HomeLinks, stagedLinks).
 //
 // links are cpmove's: each link followed among the home's own entries as
 // the kernel will follow it once the home is copied (cpmove.Home, this
 // rule's internal seam). oldHome is the home's path on the old server;
-// from says where the links were read. archiveLinks returns the links in
-// public_html that move as links, relative to public_html, which the tier
-// check sets aside (htaccess SiteResult.WithoutLinks); or, when any link
-// cannot move, a *MigrationError (step "source") that explains the first,
-// says what to do on the old server, and names the others as far as the
-// panel shows a detail (its last 512 bytes, in ASCII). It reads and
-// changes nothing else. linkRefusal holds the rule itself.
-func archiveLinks(links []cpmove.Link, oldHome string, from linkSource) (carried map[string]bool, err error) {
-	carried = map[string]bool{}
+// from says where the links were read. archiveLinks returns what moves
+// and what the move leaves out (movedLinks); or, when any link cannot
+// move, a *MigrationError (step "source") that explains the first, says
+// what to do on the old server, and names the others as far as the panel
+// shows a detail (its last 512 bytes, in ASCII). It reads and changes
+// nothing else. leftOut and linkRefusal hold the rule itself.
+func archiveLinks(links []cpmove.Link, oldHome string, from linkSource) (movedLinks, error) {
+	moved := movedLinks{carried: map[string]bool{}}
 	var detail string
 	var refused []string
 	for _, l := range links {
+		if leftOut(l) {
+			moved.leftOut = append(moved.leftOut, l.Name)
+			continue
+		}
 		if why := linkRefusal(l, oldHome, from); why != "" {
 			if detail == "" {
 				detail = why
@@ -271,11 +280,11 @@ func archiveLinks(links []cpmove.Link, oldHome string, from linkSource) (carried
 			continue
 		}
 		if rel, ok := strings.CutPrefix(l.Name, "public_html/"); ok {
-			carried[rel] = true
+			moved.carried[rel] = true
 		}
 	}
 	if len(refused) == 0 {
-		return carried, nil
+		return moved, nil
 	}
 	if rest := refused[1:]; len(rest) > 0 {
 		var names []string
@@ -294,7 +303,55 @@ func archiveLinks(links []cpmove.Link, oldHome string, from linkSource) (carried
 			detail += " Also: " + strings.Join(names, ", ") + "."
 		}
 	}
-	return nil, &MigrationError{Step: "source", Detail: detail}
+	return movedLinks{}, &MigrationError{Step: "source", Detail: detail}
+}
+
+// movedLinks is what the link rule decided for a home it did not refuse.
+type movedLinks struct {
+	// carried are the links in public_html that move as links, relative
+	// to public_html, which the tier check sets aside (htaccess
+	// SiteResult.WithoutLinks).
+	carried map[string]bool
+	// leftOut are the links the move leaves out, by home-relative name,
+	// in name order: the files step takes them out of what it staged.
+	leftOut []string
+}
+
+// leftOut is a link outside public_html that leads out of the home: an
+// app's link to the old server's own programs, such as the many absolute
+// links to /opt/alt in the virtualenv/ and nodevenv/ folders CloudLinux's
+// Python and Node.js selectors make. The copy could not keep it working,
+// and the website does not serve it, so the move leaves it out and says so
+// (movedLinks.notCarried) instead of refusing the home. Inside public_html
+// the rule refuses such a link: the website would serve it.
+func leftOut(l cpmove.Link) bool {
+	return l.Problem == cpmove.LinkOutside && l.Name != "public_html" && !strings.HasPrefix(l.Name, "public_html/")
+}
+
+// notCarried adds to items one note that names the links left out, as
+// many as a note holds (1024 bytes), and says what to do: set the app
+// they belong to up again here. A full list (sitemodel.MaxNotCarried)
+// ends with sitemodel's own last item instead.
+func (m movedLinks) notCarried(items []sitemodel.Item) []sitemodel.Item {
+	if len(m.leftOut) == 0 {
+		return items
+	}
+	const why = ". They lead out of the account's home, to programs the old server keeps elsewhere, as an app set up with CloudLinux's Python or Node.js selector does (/opt/alt); a copy of them would not work here. Set that app up again on this server once the website is here."
+	text := "The move leaves out " + strconv.Itoa(len(m.leftOut)) + " link(s) outside public_html: "
+	var names []string
+	for _, name := range m.leftOut {
+		if len(text)+len(strings.Join(names, ", "))+len(", ")+len(linkWords(name))+len(" and 999999 more")+len(why) > 1024 {
+			break
+		}
+		names = append(names, linkWords(name))
+	}
+	text += strings.Join(names, ", ")
+	if more := len(m.leftOut) - len(names); more > 0 {
+		text += " and " + strconv.Itoa(more) + " more"
+	}
+	s := sitemodel.Site{NotCarried: items}
+	s.Skip("files", text+why, "")
+	return s.NotCarried
 }
 
 // linkRefusal is the rule for one link: "" when it moves as a link, else

@@ -1,0 +1,253 @@
+# New website: which PHP versions are installed, and install a missing one first
+# Proof on a real server, 2026-12-02 (times UTC)
+#
+# The bug, as an admin met it on a fresh server: the New website form offered
+# PHP 8.1 to 8.4 without saying which were installed. A fresh install has only
+# PHP 8.3 (the installer ships lsphp83). Three creates in two minutes,
+# WordPress with 8.4, a PHP site with 8.1 and a PHP site with 8.2, each failed
+# at "Put the site live with PHP": "The site's PHP version is not installed on
+# this server, so the site was not put live.", with a next step that sent the
+# admin to a website's Settings page, which a server with no website does not
+# have. (Reported; the before was not re-run here.)
+#
+# The server: a throwaway Linode (g6-standard-2, de-fra-2) that
+# scripts/ci/nightly-fresh-install.sh made, kept (SIFRUNO_NIGHTLY_KEEP=1) and
+# later deleted. It is called SERVER_IP below; no address of it appears here.
+# Its fresh-install test passed 23 checks, 0 failed, with release 6ad307f:
+#   AlmaLinux release 9.8 (Olive Jaguar), SELinux Enforcing,
+#   openlitespeed-1.9.5, lsphp83-8.3.37 only, mariadb-server-10.11.18.
+# Then the release of the branch head f4b3d30 was installed over it with its
+# own install.sh (release sha256 8a9d591c...dc672 matched its .sha256):
+#   installed sifruno ac5e1598d9cdae66, release ac5e1598d9cdae66
+#   installed hostbroker 813c9e6403d676cc, release 813c9e6403d676cc
+#   sifruno and sifruno-broker active
+#
+# The panel was reached as an admin does, through an SSH forward of its
+# loopback port 8080 to [::1]:8080 here, in Chrome (Playwright), signed in
+# with the server's access key (read into a 0600 file, never printed) and a
+# throwaway first-run admin. Passwords were random and never printed.
+# Domains are example.com names; nothing points at the server, so certificates
+# are skipped and the sites answer over http through the server's own web
+# server (curl with a Host header on the server).
+#
+# Screenshots, as WebP in this folder at 1440 and 390 px: form-default (the
+# PNG names below say form-php-default), form-options (the list drawn open as
+# a list box for the screenshot, since headless Chrome does not paint a native
+# select's popup), form-84, job-installing-84, job-install-failed (the PNG
+# job-install-failed-failed) and form-installing. Each was read with OCR for
+# addresses before it was saved; none was found.
+
+## 1. The form on the fresh server (proof.mjs form)
+PASS  the panel signs in with the server's access key (200)
+  GET /api/v1/websites/php-versions -> 200 {"installed":["8.3"],"installable":["7.4","8.0","8.1","8.2","8.4"],"installing":""}
+PASS  the server has only PHP 8.3 installed (fresh install)
+  PHP version field: value 8.3; options ["PHP 8.1 (installs first)","PHP 8.2 (installs first)","PHP 8.3","PHP 8.4 (installs first)"]; hint "8.3 suits most WordPress sites"
+PASS  the form starts on PHP 8.3, the installed version
+PASS  the form marks every other version as installs first
+PASS  the hint for 8.3 is the usual one
+PASS  form-php-default at 1440 px has no horizontal scroll
+  saved form-php-default-1440.png
+PASS  form-php-default at 390 px has no horizontal scroll
+  saved form-php-default-390.png
+PASS  form-php-options at 1440 px has no horizontal scroll
+  saved form-php-options-1440.png
+PASS  form-php-options at 390 px has no horizontal scroll
+  saved form-php-options-390.png
+  after choosing 8.4: hint "Not installed yet: the setup installs it first (a few minutes)."
+PASS  choosing 8.4 says it is installed first
+PASS  form-php-84 at 1440 px has no horizontal scroll
+  saved form-php-84-1440.png
+PASS  form-php-84 at 390 px has no horizontal scroll
+  saved form-php-84-390.png
+PASS  no page errors in the browser
+RESULT every check passed
+
+## 2. WordPress with PHP 8.3, the installed version (proof.mjs create wordpress wp83.example.com 8.3)
+PASS  the panel signs in with the server's access key (200)
+  PHP version field: value 8.3; options ["PHP 8.1 (installs first)","PHP 8.2 (installs first)","PHP 8.3","PHP 8.4 (installs first)"]; hint "8.3 suits most WordPress sites"
+  chose "PHP 8.3"
+  job 99067ed655e91b59c49bb2cdda02217b
+  job ended succeeded after 0.3 min
+PASS  the wordpress site with PHP 8.3 succeeded
+  facts: Domain wp83.example.com Website type WordPress Hosting account wp83 WordPress version 7.1.5
+  GET /api/v1/websites/php-versions -> 200 {"installed":["8.3"],"installable":["7.4","8.0","8.1","8.2","8.4"],"installing":""}
+PASS  no page errors in the browser
+RESULT every check passed
+PASS  the panel signs in with the server's access key (200)
+  job 99067ed655e91b59c49bb2cdda02217b record: kind wordpress, domain wp83.example.com, php_version 8.3, state succeeded, hosting account wp83
+  step account (Create the hosting account): done: Created the hosting account wp83.
+  step web (Put the site live with PHP): done: The site is live with PHP 8.3.
+  step ssl (Turn on https): skipped: Certificates are not set up on this server.
+  step database (Create the database): done: Created the database wp83_wp and its user.
+  step wordpress (Install WordPress): done: Installed WordPress 7.1.5 with the LiteSpeed Cache plugin 7.9.3.
+PASS  no page errors in the browser
+RESULT every check passed
+
+## 3. The admin's first attempt again: WordPress with PHP 8.4 (installs first)
+PASS  the panel signs in with the server's access key (200)
+  PHP version field: value 8.3; options ["PHP 8.1 (installs first)","PHP 8.2 (installs first)","PHP 8.3","PHP 8.4 (installs first)"]; hint "8.3 suits most WordPress sites"
+  chose "PHP 8.4 (installs first)"
+  job c44645d46cb8fab05021ff41d675e5f7
+  while running, the web step reads: Put the site live with PHP In progress Installing PHP 8.4 on this server first. This takes a few minutes.
+PASS  the running web step says PHP 8.4 is installed first
+PASS  job-installing-84 at 1440 px has no horizontal scroll
+  saved job-installing-84-1440.png
+PASS  job-installing-84 at 390 px has no horizontal scroll
+  saved job-installing-84-390.png
+  job record: kind wordpress, php_version 8.4, state succeeded, hosting account wp84
+  step account (Create the hosting account): done: Created the hosting account wp84.
+  step web (Put the site live with PHP): done: Installed PHP 8.4 on this server, then put the site live with it.
+  step ssl (Turn on https): skipped: Certificates are not set up on this server.
+  step database (Create the database): done: Created the database wp84_wp and its user.
+  step wordpress (Install WordPress): done: Installed WordPress 7.1.5 with the LiteSpeed Cache plugin 7.9.3.
+  job ended succeeded after 0.4 min
+PASS  the wordpress site with PHP 8.4 succeeded
+  facts: Domain wp84.example.com Website type WordPress Hosting account wp84 WordPress version 7.1.5
+  GET /api/v1/websites/php-versions -> 200 {"installed":["8.3","8.4"],"installable":["7.4","8.0","8.1","8.2"],"installing":""}
+PASS  no page errors in the browser
+RESULT every check passed
+
+## 4. The second attempt again: a PHP site with PHP 8.1 (installs first)
+PASS  the panel signs in with the server's access key (200)
+  PHP version field: value 8.3; options ["PHP 8.1 (installs first)","PHP 8.2 (installs first)","PHP 8.3","PHP 8.4"]; hint "8.3 suits most WordPress sites"
+  chose "PHP 8.1 (installs first)"
+  job dd823c499be80627d858a5f3f1d9ea07
+  job record: kind php, php_version 8.1, state succeeded, hosting account php81
+  step account (Create the hosting account): done: Created the hosting account php81.
+  step web (Put the site live with PHP): done: Installed PHP 8.1 on this server, then put the site live with it.
+  step ssl (Turn on https): skipped: Certificates are not set up on this server.
+  step database (Create the database): skipped: No database was asked for.
+  step placeholder (Add a placeholder page): done: Added a placeholder page, public_html/index.php. Replace it with your website's files.
+  job ended succeeded after 0.1 min
+PASS  the php site with PHP 8.1 succeeded
+  facts: Domain php81.example.com Website type PHP site Hosting account php81 PHP version 8.1 Database None
+  GET /api/v1/websites/php-versions -> 200 {"installed":["8.1","8.3","8.4"],"installable":["7.4","8.0","8.2"],"installing":""}
+PASS  no page errors in the browser
+RESULT every check passed
+
+# For the next part only, the LiteSpeed repository was turned off on this
+# throwaway server (litespeed.repo copied to litespeed.repo.bak-20261202-0810,
+# enabled=0), so the install of 8.2 fails the way an unreachable repository does.
+
+## 5. The third attempt with a failing install: a PHP site with PHP 8.2
+PASS  the panel signs in with the server's access key (200)
+  PHP version field: value 8.3; options ["PHP 8.1","PHP 8.2 (installs first)","PHP 8.3","PHP 8.4"]; hint "8.3 suits most WordPress sites"
+  chose "PHP 8.2 (installs first)"
+  job f60af0f702d002d6d0a0328f95006b47
+  while running, the web step reads: Put the site live with PHP In progress Installing PHP 8.2 on this server first. This takes a few minutes.
+PASS  the running web step says PHP 8.2 is installed first
+PASS  job-install-failed at 1440 px has no horizontal scroll
+  saved job-install-failed-1440.png
+PASS  job-install-failed at 390 px has no horizontal scroll
+  saved job-install-failed-390.png
+  job record: kind php, php_version 8.2, state failed, hosting account php82
+  step account (Create the hosting account): undone: Removed after a later step failed.
+  step web (Put the site live with PHP): failed: PHP 8.2 could not be installed on this server: its package manager (dnf) failed, so the site was not put live.
+  step ssl (Turn on https): skipped:
+  step database (Create the database): skipped:
+  step placeholder (Add a placeholder page): skipped:
+  error: step web; what: The site could not be put live.; why: PHP 8.2 could not be installed on this server: its package manager (dnf) failed, so the site was not put live.; next: Open Technical details for dnf's own words and put the cause right (often the server cannot reach its package repositories). Then press Back to the form and create the website again, or choose a version marked as installed.; technical: dnf: Error: Unable to find a match: lsphp82 lsphp82-common lsphp82-mysqlnd lsphp82-gd lsphp82-mbstring lsphp82-xml lsphp82-opcache lsphp82-intl lsphp82-zip lsphp82-process lsphp82-bcmath lsphp82-pdo
+  job ended failed after 0.6 min
+PASS  the php site with PHP 8.2 failed
+  failure heading: The site could not be put live.
+  failure page: The site could not be put live. PHP 8.2 could not be installed on this server: its package manager (dnf) failed, so the site was not put live. Next step: Open Technical details for dnf's own words and put the cause right (often the server cannot reach its package repositories). Then press Back to the form and create the website again, or choose a version marked as installed. Steps marked Undone were removed again. Steps Create the hosting account Undone Removed after a later step failed. Put the site live with PHP Failed PHP 8.2 could not be installed on this server: its package manager (dnf) failed, so the site was not put live. Turn on https Skipped Create the database Skipped Add a placeholder page Skipped Domain php82.example.com Website type PHP site Hosting account php82 Started Dec 2, 2026, 8:06 AM Technical details Back to the form Your entries are kept, except the password.
+PASS  job-install-failed-failed at 1440 px has no horizontal scroll
+  saved job-install-failed-failed-1440.png
+PASS  job-install-failed-failed at 390 px has no horizontal scroll
+  saved job-install-failed-failed-390.png
+PASS  Back to the form opens New website with the entries kept (php82.example.com 8.2)
+  GET /api/v1/websites/php-versions -> 200 {"installed":["8.1","8.3","8.4"],"installable":["7.4","8.0","8.2"],"installing":""}
+PASS  no page errors in the browser
+RESULT every check passed
+
+# The repository file was put back from its backup (enabled=1 again).
+
+## 6. The third attempt again: a PHP site with PHP 8.2 (installs first)
+PASS  the panel signs in with the server's access key (200)
+  PHP version field: value 8.3; options ["PHP 8.1","PHP 8.2 (installs first)","PHP 8.3","PHP 8.4"]; hint "8.3 suits most WordPress sites"
+  chose "PHP 8.2 (installs first)"
+  job 41bb8fe2c32050192943daa63a430dce
+  job record: kind php, php_version 8.2, state succeeded, hosting account php82
+  step account (Create the hosting account): done: Created the hosting account php82.
+  step web (Put the site live with PHP): done: Installed PHP 8.2 on this server, then put the site live with it.
+  step ssl (Turn on https): skipped: Certificates are not set up on this server.
+  step database (Create the database): skipped: No database was asked for.
+  step placeholder (Add a placeholder page): done: Added a placeholder page, public_html/index.php. Replace it with your website's files.
+  job ended succeeded after 0.2 min
+PASS  the php site with PHP 8.2 succeeded
+  facts: Domain php82.example.com Website type PHP site Hosting account php82 PHP version 8.2 Database None
+  GET /api/v1/websites/php-versions -> 200 {"installed":["8.1","8.2","8.3","8.4"],"installable":["7.4","8.0"],"installing":""}
+PASS  no page errors in the browser
+RESULT every check passed
+
+## 7. On the server: each site's own PHP, and the broker's journal of the installs
+wp83.example.com (account wp83): home page HTTP 200, PHP_VERSION 8.3.37
+wp84.example.com (account wp84): home page HTTP 200, PHP_VERSION 8.4.28
+php81.example.com (account php81): home page HTTP 200, PHP_VERSION 8.1.34
+php82.example.com (account php82): home page HTTP 200, PHP_VERSION 8.2.36
+LSPHP binaries now: lsphp81 lsphp82 lsphp83 lsphp84
+The broker's PHP journal (GET /v1/php on its socket, newest rows):
+  #1 intended PHP 8.4, actor local-operator, reason "New website wp84.example.com asked for PHP 8.4"
+  #2 succeeded PHP 8.4, actor local-operator, reason "New website wp84.example.com asked for PHP 8.4"
+  #3 intended PHP 8.1, actor local-operator, reason "New website php81.example.com asked for PHP 8.1"
+  #4 succeeded PHP 8.1, actor local-operator, reason "New website php81.example.com asked for PHP 8.1"
+  #5 intended PHP 8.2, actor local-operator, reason "New website php82.example.com asked for PHP 8.2"
+  #6 failed PHP 8.2, actor local-operator, reason "New website php82.example.com asked for PHP 8.2", detail: Error: Unable to find a match: lsphp82 lsphp82-common lsphp82-mysqlnd lsphp82-gd lsphp82-mbstring lsphp82-xml lsphp82-op
+  #7 intended PHP 8.2, actor local-operator, reason "New website php82.example.com asked for PHP 8.2"
+  #8 succeeded PHP 8.2, actor local-operator, reason "New website php82.example.com asked for PHP 8.2"
+
+# Next, to show a version being installed: php81.example.com was deleted
+# through the panel, then lsphp81 was removed with dnf on this throwaway
+# server and dnf's cache cleared, so the next install takes a little longer.
+
+## 8. Preparing (proof.mjs delete php81.example.com; dnf remove lsphp81*)
+PASS  the panel signs in with the server's access key (200)
+PASS  php81.example.com deleted through the panel (200)
+PASS  no page errors in the browser
+RESULT every check passed
+lsphp82 lsphp83 lsphp84
+
+# An install of 8.1 is started through the Settings page's route
+# (POST /api/v1/websites/php-versions) and, while it runs, the form is opened
+# and a PHP site with 8.1 is created.
+
+## 9. A version being installed (proof.mjs installing 8.1 php81b.example.com)
+PASS  the panel signs in with the server's access key (200)
+  GET /api/v1/websites/php-versions -> 200 {"installed":["8.2","8.3","8.4"],"installable":["7.4","8.0","8.1"],"installing":"8.1"}
+PASS  the server reports PHP 8.1 as installing
+  PHP version field: value 8.3; options ["PHP 8.1 (installing now)","PHP 8.2","PHP 8.3","PHP 8.4"]; hint "8.3 suits most WordPress sites"
+PASS  the form shows PHP 8.1 as installing now (PHP 8.1 (installing now))
+  after choosing 8.1: hint "Being installed now: the setup waits for it."
+PASS  the hint says the setup waits for it
+PASS  form-php-installing at 1440 px has no horizontal scroll
+  saved form-php-installing-1440.png
+PASS  form-php-installing at 390 px has no horizontal scroll
+  saved form-php-installing-390.png
+  job c72837c2f910eda23fec6c1f804eae0e
+  step account (Create the hosting account): done: Created the hosting account php81b.
+  step web (Put the site live with PHP): done: The site is live with PHP 8.1.
+  step ssl (Turn on https): skipped: Certificates are not set up on this server.
+  step database (Create the database): skipped: No database was asked for.
+  step placeholder (Add a placeholder page): done: Added a placeholder page, public_html/index.php. Replace it with your website's files.
+PASS  the new site waited for the running install, then went live with PHP 8.1 (succeeded)
+  while the other install ran, the web step read: "Waiting for PHP 8.1 to finish installing on this server."
+PASS  the running web step said it was waiting for the install (Waiting for PHP 8.1 to finish installing on this server.)
+  the Settings install answered 200 {"$schema":"https://[::1]:8080/PHPInstalled.json","version":"8.1","installed":["8.1","8.2","8.3","8.4"],"installable":["7.4","8.0"]}
+  PHP version field: value 8.3; options ["PHP 8.1","PHP 8.2","PHP 8.3","PHP 8.4"]; hint "8.3 suits most WordPress sites"
+PASS  no page errors in the browser
+RESULT every check passed
+
+## 10. On the server: the site that waited runs PHP 8.1; the Settings install in the journal
+php81b.example.com (account php81b): home page HTTP 200, PHP_VERSION 8.1.34
+LSPHP binaries now: lsphp81 lsphp82 lsphp83 lsphp84
+The broker's PHP journal (GET /v1/php on its socket, newest rows):
+  #1 intended PHP 8.4, actor local-operator, reason "New website wp84.example.com asked for PHP 8.4"
+  #2 succeeded PHP 8.4, actor local-operator, reason "New website wp84.example.com asked for PHP 8.4"
+  #3 intended PHP 8.1, actor local-operator, reason "New website php81.example.com asked for PHP 8.1"
+  #4 succeeded PHP 8.1, actor local-operator, reason "New website php81.example.com asked for PHP 8.1"
+  #5 intended PHP 8.2, actor local-operator, reason "New website php82.example.com asked for PHP 8.2"
+  #6 failed PHP 8.2, actor local-operator, reason "New website php82.example.com asked for PHP 8.2", detail: Error: Unable to find a match: lsphp82 lsphp82-common lsphp82-mysqlnd lsphp82-gd lsphp82-mbstring lsphp82-xml lsphp82-op
+  #7 intended PHP 8.2, actor local-operator, reason "New website php82.example.com asked for PHP 8.2"
+  #8 succeeded PHP 8.2, actor local-operator, reason "New website php82.example.com asked for PHP 8.2"
+  #9 intended PHP 8.1, actor local-operator, reason "PHP version installed on a website's Settings page"
+  #10 succeeded PHP 8.1, actor local-operator, reason "PHP version installed on a website's Settings page"

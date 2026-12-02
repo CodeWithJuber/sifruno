@@ -41,6 +41,12 @@
   danger button, and the menu has a visible close button. Sizes read in
   binary units (KiB, MiB, GiB) and backup times in your browser's own
   date format.
+- Customers, customer setup, Account, Security, API tokens, Backup storage
+  and the old Hosting accounts and static-site screens lead with their
+  state and one main action, with forms in dialogs: a new customer login
+  shows its setup link with Copy link, setup takes two steps, sessions
+  are named by when they signed in, a WHMCS token is one dialog, and
+  Backup storage shows the last restore test with "Test a restore now".
 - When firewalld runs, the installer opens `http` and `https` (TCP 80 and
   443) in its default zone, and with `--panel-host` the panel's port 8443,
   so websites, the panel and its Let's Encrypt certificate work from

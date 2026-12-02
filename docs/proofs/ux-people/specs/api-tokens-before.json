@@ -1,0 +1,44 @@
+{
+ "viewport": {
+  "width": 1440,
+  "height": 900
+ },
+ "timeoutMs": 15000,
+ "steps": [
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Skip to panel content",
+   "expect": "focused"
+  },
+  {
+   "key": "Enter",
+   "role": "main",
+   "name": "API tokens",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "textbox",
+   "name": "Name",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "combobox",
+   "name": "Expires after",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Create token",
+   "expect": "focused"
+  },
+  {
+   "role": "heading",
+   "name": "Your tokens",
+   "expect": "visible"
+  }
+ ]
+}

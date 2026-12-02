@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/security/api-tokens",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "link",
+      "name": "Skip to panel content",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Skip to panel content\":\n  - /url: \"#panel-main\"",
+      "screenshot": "step-1.png",
+      "sha256": "2649b7938e8a4bfd8c9c5bcc4e31f6ca8ccce21a9fa6f0fca29209968035f2b3"
+    },
+    {
+      "step": 2,
+      "role": "main",
+      "name": "API tokens",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- main \"API tokens\":\n  - heading \"API tokens\" [level=1]\n  - paragraph: Let a program, such as your billing system, use the panel API.\n  - region \"Tokens\":\n    - heading \"Tokens\" [level=2]\n    - text: 1 of 32\n    - button \"New API token\"\n    - group: What a token can do\n    - table \"Tokens\":\n      - rowgroup:\n        - row \"Name Starts with Last used Expires Action\":\n          - columnheader \"Name\"\n          - columnheader \"Starts with\"\n          - columnheader \"Last used\"\n          - columnheader \"Expires\"\n          - columnheader \"Action\"\n      - rowgroup:\n        - row \"Old billing sfr_XXXXXX never in 3 months Revoke the token Old billing\":\n          - rowheader \"Old billing\"\n          - cell \"sfr_XXXXXX\":\n            - code: sfr_XXXXXX\n          - cell \"never\"\n          - cell \"in 3 months\":\n            - time: in 3 months\n          - cell \"Revoke the token Old billing\":\n            - button \"Revoke the token Old billing\"\n  - text: Last checked 12:20:32 AM Sifruno",
+      "screenshot": "step-2.png",
+      "sha256": "97ced298c344e9dbb674aaf19ccc86074f8cd6043013982fe502a8c3463a0ca7"
+    },
+    {
+      "step": 3,
+      "role": "button",
+      "name": "New API token",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"New API token\"",
+      "screenshot": "step-3.png",
+      "sha256": "d67e35e1633da09b2f3d9f7a3d4bb139c642b5149eebef9366e7a5d31d4bdea7"
+    },
+    {
+      "step": 4,
+      "role": "textbox",
+      "name": "Name",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"Name\": WHMCS",
+      "screenshot": "step-4.png",
+      "sha256": "2378884866bd5447d554606beceabe6b75968d57402b2c5143a06e4fe7e01b01"
+    },
+    {
+      "step": 5,
+      "role": "combobox",
+      "name": "Works for",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- combobox \"Works for\":\n  - option \"7 days\"\n  - option \"30 days\"\n  - option \"90 days\" [selected]\n  - option \"180 days\"\n  - option \"1 year\"",
+      "screenshot": "step-5.png",
+      "sha256": "4b202a0e79eca318955a1344a89179eb0f86a69298602e9e1a2c2a4c73119757"
+    },
+    {
+      "step": 6,
+      "role": "button",
+      "name": "Cancel",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Cancel\"",
+      "screenshot": "step-6.png",
+      "sha256": "44280cded2a354ff954fafcc0141f0f9fe086ad1f4931bea53243cc73ccd1835"
+    },
+    {
+      "step": 7,
+      "role": "button",
+      "name": "Create token",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Create token\"",
+      "screenshot": "step-7.png",
+      "sha256": "828532175b9c7ebe1bd1f831622098d9547ad7a9f87f5d277a07e6d2d515200b"
+    },
+    {
+      "step": 8,
+      "role": "button",
+      "name": "New API token",
+      "key": "Escape",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"New API token\"",
+      "screenshot": "step-8.png",
+      "sha256": "d67e35e1633da09b2f3d9f7a3d4bb139c642b5149eebef9366e7a5d31d4bdea7"
+    },
+    {
+      "step": 9,
+      "role": "heading",
+      "name": "Tokens",
+      "key": null,
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- heading \"Tokens\" [level=2]",
+      "screenshot": "step-9.png",
+      "sha256": "c4471f56901fb3618fe975d9da55527203390e13e81ab0441755ec987b3b2c39"
+    }
+  ],
+  "detail": ""
+}

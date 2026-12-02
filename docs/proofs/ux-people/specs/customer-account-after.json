@@ -1,0 +1,39 @@
+{
+ "viewport": {
+  "width": 1440,
+  "height": 900
+ },
+ "timeoutMs": 15000,
+ "steps": [
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Skip to panel content",
+   "expect": "focused"
+  },
+  {
+   "key": "Enter",
+   "role": "main",
+   "name": "Account",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Add a passkey",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Change",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Move to a new phone",
+   "expect": "focused"
+  }
+ ]
+}

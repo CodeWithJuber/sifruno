@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/server/backups",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "link",
+      "name": "Skip to panel content",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Skip to panel content\":\n  - /url: \"#panel-main\"",
+      "screenshot": "step-1.png",
+      "sha256": "2649b7938e8a4bfd8c9c5bcc4e31f6ca8ccce21a9fa6f0fca29209968035f2b3"
+    },
+    {
+      "step": 2,
+      "role": "main",
+      "name": "Server",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- main \"Server\":\n  - heading \"Server\" [level=1]\n  - paragraph: Services, storage and network on this server.\n  - navigation \"Server sections\":\n    - link \"Services\":\n      - /url: /server\n    - link \"Storage\":\n      - /url: /server/storage\n    - link \"Network\":\n      - /url: /server/network\n    - link \"Backup storage\":\n      - /url: /server/backups\n  - region \"Storage\":\n    - heading \"Storage\" [level=2]\n    - button \"Change\"\n    - term: Goes to\n    - definition:\n      - code: backupbox@127.0.0.1:22/srv/backupbox/repo3\n    - term: Schedule\n    - definition: Every night at 2:30 AM, your time\n    - term: Kept\n    - definition: 7 daily and 4 weekly\n    - term: Password\n    - definition: Saved\n    - text: Old backups have not been cleaned up yet. The first clean-up runs after the first nightly backup.\n  - region \"Last restore test\":\n    - heading \"Last restore test\" [level=2]\n    - text: Passed · checked\n    - time: 12:16 AM\n    - text: blog.example.com · 4,625 files compared ·\n    - time: Dec 2, 2026\n    - group: Technical details\n    - text: Test a restore of\n    - combobox \"Test a restore of\":\n      - option \"bakery.example.com\"\n      - option \"shop.example.com\"\n      - option \"blog.example.com\" [selected]\n    - button \"Test a restore now\"\n    - text: Restores the newest backup into a private folder. The live website is not touched.\n    - status\n  - group: How backups work\n  - text: Last checked 12:20:45 AM Sifruno",
+      "screenshot": "step-2.png",
+      "sha256": "332cb209928f2fe5a97d11a95600f57d377df158c2c9a85790807fbec93c75f1"
+    },
+    {
+      "step": 3,
+      "role": "link",
+      "name": "Services",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Services\":\n  - /url: /server",
+      "screenshot": "step-3.png",
+      "sha256": "902a2352d63942257a2b96e6c362fd69320ea0f32c1597da07d087e0c18c6848"
+    },
+    {
+      "step": 4,
+      "role": "link",
+      "name": "Storage",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Storage\":\n  - /url: /server/storage",
+      "screenshot": "step-4.png",
+      "sha256": "6c88b5d77ee33f070cbf0bca06ee61cf467273635235d06b021a40e02a1efa21"
+    },
+    {
+      "step": 5,
+      "role": "link",
+      "name": "Network",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Network\":\n  - /url: /server/network",
+      "screenshot": "step-5.png",
+      "sha256": "b3b367307ae7115cf2bb07acfa4513a7466569eade6dfdc67a8593b9155d907c"
+    },
+    {
+      "step": 6,
+      "role": "link",
+      "name": "Backup storage",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Backup storage\":\n  - /url: /server/backups",
+      "screenshot": "step-6.png",
+      "sha256": "c8fd7e587dcb6e885ab600a36c516b31cfdef4700bc9f40cf5236b21ab577a8b"
+    },
+    {
+      "step": 7,
+      "role": "button",
+      "name": "Change",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Change\"",
+      "screenshot": "step-7.png",
+      "sha256": "09f389a723419ce51d105d33093c6a6d557005732b9721d6f6903aaf34565206"
+    },
+    {
+      "step": 8,
+      "role": "textbox",
+      "name": "Storage server",
+      "key": "Enter",
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- textbox \"Storage server\":\n  - /placeholder: backup.example.com…\n  - text: 127.0.0.1",
+      "screenshot": "step-8.png",
+      "sha256": "077c01c5211b131390a05be66e1a88f027fefae7ba79b7264f7768e426873079"
+    },
+    {
+      "step": 9,
+      "role": "button",
+      "name": "Change",
+      "key": "Escape",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Change\"",
+      "screenshot": "step-9.png",
+      "sha256": "09f389a723419ce51d105d33093c6a6d557005732b9721d6f6903aaf34565206"
+    },
+    {
+      "step": 10,
+      "role": "heading",
+      "name": "Last restore test",
+      "key": null,
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- heading \"Last restore test\" [level=2]",
+      "screenshot": "step-10.png",
+      "sha256": "e59a7c77d697fa16cb6c18f177af8f447af3e48497bb6de513fd74035e1521c8"
+    },
+    {
+      "step": 11,
+      "role": "button",
+      "name": "Test a restore now",
+      "key": null,
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- button \"Test a restore now\"",
+      "screenshot": "step-11.png",
+      "sha256": "8a0d02ad9cd90cf9a361bed62ff48bcadc253a03587d348857b4134e2cec82bb"
+    }
+  ],
+  "detail": ""
+}

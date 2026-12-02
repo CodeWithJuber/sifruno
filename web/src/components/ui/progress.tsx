@@ -54,7 +54,7 @@ function ProgressIndicator({
   return (
     <ProgressPrimitive.Indicator
       data-slot="progress-indicator"
-      className={cn("h-full origin-left bg-primary transition-transform rtl:origin-right forced-colors:bg-[Highlight]", className)}
+      className={cn("h-full origin-left bg-primary transition-transform motion-reduce:transition-none rtl:origin-right forced-colors:bg-[Highlight]", className)}
       style={scaled && typeof style !== "function" ? { ...style, ...scaled } : style}
       {...props}
     />

@@ -172,6 +172,18 @@
 .skip-link:focus { top: 12px; }
 /* The skip link sits above the sticky top bar (z-index 20), below dialogs (50). */
 
+/* Reduced motion is handled where the motion is, not with one duration for
+   every element: that rule gave each element a 0.01ms transition, so any
+   style change (a status dot's tone, a focus ring) became a running
+   transition, and it sped infinite animations up instead of stopping them.
+   Spinners and the skeleton animate only under motion-safe:, the wizard's
+   spinner slows to 6s (new-website.css), the website tabs drop their edge
+   fade (website-tabs.css), and the sheet, sidebar, switch and progress bar
+   take motion-reduce: variants. Here: a dialog or tooltip that enters or
+   leaves with tw-animate-css keeps its fade but does not grow or slide. */
 @media (prefers-reduced-motion: reduce) {
-  *,*::before,*::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  :where([class*="animate-in"], [class*="animate-out"]) {
+    --tw-enter-scale: 1 !important; --tw-enter-translate-x: 0 !important; --tw-enter-translate-y: 0 !important; --tw-enter-rotate: 0 !important;
+    --tw-exit-scale: 1 !important; --tw-exit-translate-x: 0 !important; --tw-exit-translate-y: 0 !important; --tw-exit-rotate: 0 !important;
+  }
 }

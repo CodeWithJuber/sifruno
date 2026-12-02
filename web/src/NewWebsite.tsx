@@ -18,7 +18,9 @@ import { dateLabel } from "@/lib/api";
 import { checkDatabasePassword, createPhpSite, createWordPressSite, defaultPhpVersion, fieldChecks, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, phpVersions, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
 import type { JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
 import { useLeaveGuard } from "@/lib/leave-guard";
+import { phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
 import { useShell } from "@/shell/context";
+import { useNewSitePhp } from "@/websites/use-new-site-php";
 import "./new-website.css";
 
 // The "New website" wizard: a form for a WordPress site or a PHP site, then
@@ -243,9 +245,24 @@ export function NewWebsite() {
 
   // The Site title follows the Domain until the person types their own.
   const [ownTitle, setOwnTitle] = useState(() => Boolean(retryDraft?.title));
+  // The PHP version follows the server's status until the person picks
+  // one; "Back to the form" brings back the one they picked.
+  const php = useNewSitePhp();
+  const [phpChosen, setPhpChosen] = useState(() => Boolean(retryDraft));
+  useEffect(() => {
+    if (!php.status) return;
+    const status = php.status;
+    setValues((current) => {
+      const version = settlePhp(current.php_version, phpChosen, phpVersions, status, defaultPhpVersion);
+      return version === current.php_version ? current : { ...current, php_version: version };
+    });
+  }, [php.status, phpChosen]);
+  const phpChoices = phpOptions(phpVersions, php.status);
+  const phpChoice = phpChoices.find((choice) => choice.version === values.php_version);
   const change = (name: FormField, value: string) => {
     markEdited(name);
     if (name === "title") setOwnTitle(true);
+    if (name === "php_version") setPhpChosen(true);
     setValues((current) => ({ ...current, [name]: value, ...(name === "domain" && !ownTitle ? { title: value } : {}) }));
   };
   // Leaving with entries asks first; a successful create leaves on purpose.
@@ -318,10 +335,11 @@ export function NewWebsite() {
             </Field>}
             <Field data-invalid={errors.php_version ? true : undefined}>
               <FieldLabel htmlFor={fieldId("php_version")}>{labels.php_version}</FieldLabel>
-              <Hint name="php_version">{wordpress ? "8.3 suits most WordPress sites" : "You can change it later"}</Hint>
-              <NativeSelect {...bind("php_version")} className="max-w-40" autoComplete="off" required
-                value={values.php_version} onChange={(e) => change("php_version", e.target.value)}>
-                {phpVersions.map((version) => <NativeSelectOption key={version} value={version}>PHP {version}</NativeSelectOption>)}
+              <Hint name="php_version"><span data-testid="php-version-hint">{phpHint(phpChoice, php.checkFailed, values.kind)}</span></Hint>
+              {/* Each option names its state, so the choice reads out complete. */}
+              <NativeSelect {...bind("php_version")} className="max-w-full" autoComplete="off" required
+                value={values.php_version} onChange={(e) => change("php_version", e.target.value)} data-testid="php-version-select">
+                {phpChoices.map((choice) => <NativeSelectOption key={choice.version} value={choice.version} disabled={choice.disabled} data-state={choice.state}>{choice.label}</NativeSelectOption>)}
               </NativeSelect>
               <FieldProblem name="php_version" message={errors.php_version} />
             </Field>

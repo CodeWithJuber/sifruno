@@ -594,3 +594,25 @@ test("accepting red lines sends the trimmed reason and expects the move back", a
     await assert.rejects(migrations.readyMigration(jobId), { status: 0 });
   });
 });
+
+test("New website reads the PHP versions: installed, still installable and installing", async () => {
+  const status = { installed: ["8.3"], installable: ["7.4", "8.0", "8.1", "8.2", "8.4"], installing: "" };
+  assert.deepEqual(api.parsePhpStatus({ ...status, $schema: "x" }), status);
+  assert.deepEqual(api.parsePhpStatus({ ...status, installing: "8.4" }), { ...status, installing: "8.4" });
+  assert.deepEqual(api.parsePhpStatus({ installed: [], installable: [] }), { installed: [], installable: [], installing: "" });
+  for (const bad of [{ ...status, installed: ["8"] }, { ...status, installable: "8.4" }, { ...status, installing: "latest" }, { ...status, installed: Array(21).fill("8.3") }, null, []]) {
+    assert.equal(api.parsePhpStatus(bad), undefined, JSON.stringify(bad));
+  }
+  const reads = [];
+  await withFetch(async (url, options) => { reads.push({ url, method: options.method }); return json(status); }, async () => {
+    assert.deepEqual(await api.getPhpStatus(), status);
+  });
+  assert.deepEqual(reads, [{ url: "/api/v1/websites/php-versions", method: "GET" }]);
+  // A server from before the read, or an answer the panel cannot use, is a problem the form can ignore.
+  await withFetch(async () => json({ title: "Method Not Allowed" }, 405), async () => {
+    await assert.rejects(api.getPhpStatus(), { status: 405, message: "The installed PHP versions could not be read." });
+  });
+  await withFetch(async () => json({ installed: "8.3" }), async () => {
+    await assert.rejects(api.getPhpStatus(), { status: 0, message: "The installed PHP versions could not be read." });
+  });
+});

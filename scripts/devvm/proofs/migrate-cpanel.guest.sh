@@ -797,7 +797,7 @@ print(json.dumps(b))" "$CIP" "$1" "$2" > "$WORK/whm.json"
   seen="$(in_ctr "wc -l < /var/log/whm-standin.log")"
   call POST /api/v1/websites/migrations/whm "$(whm_body "$WORK/whm.token" "")"
   echo "  first POST .../whm answered $code: certificate $(json "$WORK/answer.json" "d.get('certificate', {}).get('fingerprint')")"
-  check "an untrusted certificate is shown first (409), with its fingerprint" test "$code" = 409 -a "$(json "$WORK/answer.json" "d['certificate']['fingerprint']")" = "$STUB_FP"
+  check "an untrusted certificate is a step to confirm first (200, no source), with its fingerprint" test "$code" = 200 -a "$(json "$WORK/answer.json" "d.get('confirm_certificate') is True and 'source' not in d and d['certificate']['fingerprint']")" = "$STUB_FP"
   check "no request, so no login, reached WHM before the certificate was confirmed" test "$(in_ctr "wc -l < /var/log/whm-standin.log")" = "$seen"
   call POST /api/v1/websites/migrations/whm "$(whm_body "$WORK/whm.token" "$STUB_FP")"
   echo "  POST .../whm with a WHM that prints no JSON answered $code:"; explain

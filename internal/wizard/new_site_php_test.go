@@ -210,6 +210,31 @@ func TestPHPMissingNextNamesAPageThatExists(t *testing.T) {
 	}
 }
 
+// An install takes minutes and gets its own time past the web step's.
+// When it fails after the step's own time is up, or the web change after
+// it does, the job says why in their words, not that the step was slow.
+func TestNewWebsiteSlowPHPInstallKeepsItsOwnReason(t *testing.T) {
+	f, b := newPHPFixture(t, "8.3")
+	f.runner.limit = 50 * time.Millisecond
+	f.runner.waits = map[string]time.Duration{}
+	b.during = func() { time.Sleep(120 * time.Millisecond) }
+	b.installErr = &hostaccounts.PHPInstallError{Detail: "Error: Unable to find a match: lsphp84-intl"}
+	done := f.runJob(t, Input{Kind: KindPHP, Domain: "example.com", PHPVersion: "8.4"})
+	if e := done.Error; done.State != StateFailed || e.Step != StepWeb || !strings.HasPrefix(e.Why, "PHP 8.4 could not be installed") || !strings.HasPrefix(e.Next, "Open Technical details for dnf's own words") {
+		t.Fatalf("slow failed install: %+v", done.Error)
+	}
+
+	f, b = newPHPFixture(t, "8.3")
+	f.runner.limit = 50 * time.Millisecond
+	f.runner.waits = map[string]time.Duration{StepWeb: time.Second}
+	b.during = func() { time.Sleep(120 * time.Millisecond) }
+	f.acc.webErr = hostaccounts.ErrWebRejected
+	done = f.runJob(t, Input{Kind: KindPHP, Domain: "example.com", PHPVersion: "8.4"})
+	if e := done.Error; done.State != StateFailed || e.Step != StepWeb || !strings.HasPrefix(e.Why, "The web server's configuration test failed") {
+		t.Fatalf("web change refused after a slow install: %+v", done.Error)
+	}
+}
+
 // Running out of time while another install holds the broker stops the
 // step like any slow step, and nothing is installed.
 func TestNewWebsiteStopsWaitingForAPHPInstallAtItsLimit(t *testing.T) {

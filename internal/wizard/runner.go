@@ -286,6 +286,10 @@ type run struct {
 // stepError is a failed step in plain words.
 type stepError struct {
 	why, next, technical string
+	// ownTime: the call that failed had a deadline of its own past the
+	// step's (a PHP install, and the web change after it) and did not reach
+	// it, so the step's time running out does not explain the failure.
+	ownTime bool
 }
 
 func (j *run) execute(ctx context.Context) {
@@ -307,7 +311,7 @@ func (j *run) execute(ctx context.Context) {
 		expired := stepCtx.Err() != nil
 		cancel()
 		if failure != nil {
-			if expired {
+			if expired && !failure.ownTime {
 				failure.why = "It took longer than the panel waits for this step, so it stopped waiting."
 				failure.next = "Try again. If it is slow again, check the server's load and its connection to wordpress.org."
 				if j.in.Kind == KindPHP {
@@ -490,9 +494,12 @@ func (j *run) web(ctx context.Context) (string, *stepError) {
 	res, err := j.runner.accounts.SetWeb(webCtx, j.accountID, hostaccounts.WebInput{PHPVersion: j.in.PHPVersion, QuotaMiB: quotaMiB, ExpectedRevision: j.revision, Reason: reason}, j.actor)
 	if err != nil {
 		if errors.Is(err, hostaccounts.ErrWebRejected) {
-			return "", &stepError{why: "The web server's configuration test failed with the new site, so the server kept its old configuration.", next: "Ask whoever runs this server to check the web server, then create the website again.", technical: j.technical(err)}
+			failure = &stepError{why: "The web server's configuration test failed with the new site, so the server kept its old configuration.", next: "Ask whoever runs this server to check the web server, then create the website again.", technical: j.technical(err)}
+		} else {
+			failure = j.brokerFailure(err)
 		}
-		return "", j.brokerFailure(err)
+		failure.ownTime = installed && webCtx.Err() == nil
+		return "", failure
 	}
 	j.revision = res.Account.Revision
 	if installed {
@@ -524,11 +531,13 @@ func (j *run) ensurePHP(ctx context.Context) (bool, *stepError) {
 			j.progress(i, "Installing PHP "+version+" on this server first. This takes a few minutes.")
 			installCtx, cancel := stepContext(ctx, phpInstallWait)
 			_, err = php.InstallPHP(installCtx, hostaccounts.PHPInstallInput{Version: version, Reason: clip("New website " + j.in.Domain + " asked for PHP " + version)}, j.actor)
+			ownTime := installCtx.Err() == nil
 			cancel()
 			if err == nil {
 				return true, nil
 			}
 			if f := phpInstallFailure(version, err, j.technical(err)); f != nil {
+				f.ownTime = ownTime
 				return false, f
 			}
 			// Another install started first; wait for it like any other.

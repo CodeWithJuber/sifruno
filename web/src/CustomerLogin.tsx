@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { cn } from "cn";
 import { Check, CircleAlert, CircleCheck, Copy, ExternalLink, Eye, EyeOff, FingerprintPattern, Globe, KeyRound, LoaderCircle, Plus, ShieldCheck, Smartphone, Trash2, UserRound } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -72,9 +73,10 @@ function AddToApp({ entry, username, qrTestId, keyTestId }: { entry: SetupSecret
   return <div className="flex flex-col gap-3">
     <div className="flex flex-wrap items-center gap-4">
       <AuthenticatorQr uri={entry.otpauth_uri} username={username} testId={qrTestId} />
-      <div className="flex min-w-0 flex-1 basis-40 flex-col items-start gap-2">
+      {/* Sized by its button, so it goes under the code when both do not fit. */}
+      <div className="flex grow flex-col items-start gap-2">
         <span className="text-sm text-muted-foreground">On this phone?</span>
-        <a className={buttonVariants({ variant: "outline" })} href={entry.otpauth_uri}><Smartphone aria-hidden="true" data-icon="inline-start" />Open in authenticator app</a>
+        <a className={cn(buttonVariants({ variant: "outline" }))} href={entry.otpauth_uri}><Smartphone aria-hidden="true" data-icon="inline-start" />Open in authenticator app</a>
       </div>
     </div>
     <KeyDisclosure entry={entry} username={username} testId={keyTestId} />

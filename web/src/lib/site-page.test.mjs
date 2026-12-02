@@ -175,3 +175,22 @@ test("recent activity lists what the API records for this site, newest first", (
   const other = page.recentActivity(site(), backups({ last_drill: { account_id: "f".repeat(32), domain: "other.example", passed: false, checked_at: "2026-11-23T03:00:00Z", files: 0, message: "x" } }));
   assert.deepEqual(other.map((i) => i.id), ["created"], "another site's drill is not this site's activity");
 });
+
+test("recent activity says which .htaccess access rules apply, and why others do not", () => {
+  const rule = (file) => ({ file: `public_html/${file}/.htaccess`, path: `/${file}/`, rule: "closed to everyone (403)" });
+  const applied = page.recentActivity(site({ access_rules: { changed_at: "2026-11-25T10:00:00Z", applied: [rule("a"), rule("b")], not_applied: [] } }));
+  assert.deepEqual(applied.map((i) => [i.id, i.ok, i.title]), [["access", true, "Applied the access rules of 2 .htaccess files"], ["created", true, "Website created"]]);
+  const notes = [
+    { file: "public_html/odd/.htaccess", line: 2, directive: "Frobnicate on", reason: "a directive this panel does not know" },
+    { file: "public_html/odd/.htaccess", line: 5, directive: "Frobnicate off", reason: "a directive this panel does not know" },
+    { file: "public_html/big/.htaccess", line: 0, directive: "", reason: "the file larger than 1 MiB" },
+    { file: "", line: 0, directive: "", reason: "more files or folders than the check reads" },
+    { file: "public_html/c/.htaccess", line: 1, directive: "", reason: "x" },
+  ];
+  const items = page.recentActivity(site({ access_rules: { changed_at: "2026-11-25T10:00:00Z", applied: [rule("a")], not_applied: notes } }));
+  const problem = items.find((i) => i.id === "access-not-applied");
+  assert.equal(problem.ok, false);
+  assert.equal(problem.title, "Some .htaccess access rules are not applied");
+  assert.equal(problem.detail, "public_html/odd/.htaccess, line 2: a directive this panel does not know. public_html/big/.htaccess: the file larger than 1 MiB. Part of the site was not checked: more files or folders than the check reads. And 1 more. The web server ignores these rules, as it did before. Change or remove what is named; the panel checks the site again after each .htaccess change.");
+  assert.equal(items.find((i) => i.id === "access").title, "Applied the access rules of 1 .htaccess file");
+});

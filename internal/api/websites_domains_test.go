@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -498,6 +499,57 @@ func TestWebsiteAlwaysHTTPS(t *testing.T) {
 	broker.changeErr = hostaccounts.ErrConflict
 	if w := set(map[string]any{"always_https": false, "expected_revision": site.Revision}); w.Code != 409 || problemDetail(t, w) != websiteBusy {
 		t.Fatalf("busy: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// accessBroker adds the access-rules read to domainsBroker.
+type accessBroker struct {
+	*domainsBroker
+	rules hostaccounts.SiteAccessRules
+	err   error
+}
+
+func (b *accessBroker) SiteAccessRules(_ context.Context, id string) (hostaccounts.SiteAccessRules, error) {
+	return b.rules, b.err
+}
+
+// TestWebsiteReadShowsItsAccessRules: the site's page reads the access
+// rules its .htaccess files give it, and leaves them out when the account
+// service has not checked the site or does not answer; a change's answer
+// carries them too.
+func TestWebsiteReadShowsItsAccessRules(t *testing.T) {
+	f, runner, broker, _, site := actionsFixture(t)
+	b := &accessBroker{domainsBroker: &domainsBroker{sitesBroker: broker}}
+	certs := &certificatesFake{waiting: map[string][]string{}, done: make(chan struct{}, 10)}
+	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, Certificates: certs, PanelHosts: []string{"panel.example.org"}, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	cookie, csrf := websiteSignIn(t, f)
+	read := func() WebsiteDetail {
+		return decodeDetail(t, websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+site.AccountID, nil, cookie, ""))
+	}
+	if got := read(); got.AccessRules != nil {
+		t.Fatalf("before a check %+v", got.AccessRules)
+	}
+	b.rules = hostaccounts.SiteAccessRules{
+		ChangedAt:  time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC),
+		Applied:    []hostaccounts.MigrationFolder{{File: "public_html/wp-content/plugins/akismet/.htaccess", Path: "/wp-content/plugins/akismet/", Rule: "closed to everyone (403)"}},
+		NotApplied: []hostaccounts.AccessNote{{File: "public_html/wp-content/plugins/odd/.htaccess", Line: 2, Directive: "Frobnicate on", Reason: "a directive this panel does not know"}},
+	}
+	got := read()
+	want := &WebsiteAccessRules{
+		ChangedAt:  "2026-12-02T10:00:00Z",
+		Applied:    []WebsiteAccessRule{{File: "public_html/wp-content/plugins/akismet/.htaccess", Path: "/wp-content/plugins/akismet/", Rule: "closed to everyone (403)"}},
+		NotApplied: []WebsiteAccessNote{{File: "public_html/wp-content/plugins/odd/.htaccess", Line: 2, Directive: "Frobnicate on", Reason: "a directive this panel does not know"}},
+	}
+	if !reflect.DeepEqual(got.AccessRules, want) {
+		t.Fatalf("read %+v", got.AccessRules)
+	}
+	changed := decodeDetail(t, websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": "www.example.com", "expected_revision": site.Revision}, cookie, csrf))
+	if !reflect.DeepEqual(changed.AccessRules, want) {
+		t.Fatalf("change %+v", changed.AccessRules)
+	}
+	b.err = hostaccounts.ErrUnavailable
+	if got := read(); got.AccessRules != nil {
+		t.Fatalf("without an answer %+v", got.AccessRules)
 	}
 }
 

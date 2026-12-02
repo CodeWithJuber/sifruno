@@ -205,6 +205,15 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 		}
 		delete(item, "limits")
 	}
+	// access_rules are there in a site's read once the account service has
+	// checked its .htaccess files, with exactly their three keys.
+	if raw, ok := item["access_rules"]; ok {
+		var access map[string]json.RawMessage
+		if json.Unmarshal(raw, &access) != nil || len(access) != 3 || access["changed_at"] == nil || access["applied"] == nil || access["not_applied"] == nil {
+			t.Fatalf("access_rules %s", raw)
+		}
+		delete(item, "access_rules")
+	}
 	keys := slices.Sorted(func(yield func(string) bool) {
 		for k := range item {
 			if !yield(k) {

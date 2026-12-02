@@ -259,6 +259,7 @@ export function WebsiteOverviewTab() {
         <ol className="m-0 flex list-none flex-col gap-2 p-0">
           {recentActivity(site, backups).map((item) => <li key={item.id} className="flex flex-col gap-1" data-testid="activity-item" data-kind={item.id} data-ok={String(item.ok)}>
             <StatusLight fact={{ tone: item.ok ? "ok" : "problem", text: item.title, when: formatWhen(item.at, backups?.timezone ?? "") }} />
+            {item.id === "access-not-applied" && <span className="ps-4 text-sm break-words text-muted-foreground" data-testid="activity-detail">{item.detail}</span>}
           </li>)}
         </ol>
         {backupsReading && <div className="text-sm text-muted-foreground" aria-busy="true" data-testid="activity-reading">Reading the backup history…</div>}

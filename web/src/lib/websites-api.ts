@@ -83,12 +83,22 @@ export function parseWebsiteUsage(v: unknown): WebsiteUsage | undefined {
 // One of the site's other domains and what its HTTPS is: "on" (the
 // certificate covers it), "waiting_for_dns", "pending" or "off".
 export interface WebsiteAliasSummary { name: string; https: string }
+// What a site's .htaccess files give it. The web server does not read access
+// rules from .htaccess, so the server converts them into the site's
+// configuration: applied lists each rule in force with its file, and
+// not_applied each file whose access rules the web server still ignores
+// (file empty: a part of the site the check did not read).
+export interface WebsiteAccessRule { file: string; path: string; rule: string }
+export interface WebsiteAccessNote { file: string; line: number; directive: string; reason: string }
+export interface WebsiteAccessRules { changed_at: string; applied: WebsiteAccessRule[]; not_applied: WebsiteAccessNote[] }
 // One site as its own page reads it: with the PHP versions installed on the
 // server, which are the ones it can change to, and those an admin can
-// install (empty from a server before PHP versions).
+// install (empty from a server before PHP versions), and its access rules
+// once the server has checked them.
 export interface WebsiteDetail extends Website {
   php_versions: string[];
   php_installable: string[];
+  access_rules?: WebsiteAccessRules;
 }
 // A finished install: the version, and what is installed and installable
 // on the server now.
@@ -189,7 +199,26 @@ const versionList = (v: unknown): v is string[] => Array.isArray(v) && v.length 
 export function parseWebsiteDetail(v: unknown): WebsiteDetail | undefined {
   const site = parseWebsite(v);
   if (!site || !object(v) || !versionList(v.php_versions) || !(v.php_installable === undefined || versionList(v.php_installable))) return undefined;
-  return { ...site, php_versions: [...v.php_versions], php_installable: [...(v.php_installable ?? [])] };
+  const access = v.access_rules === undefined ? undefined : parseAccessRules(v.access_rules);
+  if (v.access_rules !== undefined && !access) return undefined;
+  return { ...site, php_versions: [...v.php_versions], php_installable: [...(v.php_installable ?? [])], ...(access ? { access_rules: access } : {}) };
+}
+
+// The server bounds what it sends: 32 rules, and the notes of LiveRules and
+// the rules it left out.
+function parseAccessRules(v: unknown): WebsiteAccessRules | undefined {
+  if (!object(v) || !date(v.changed_at) || !Array.isArray(v.applied) || v.applied.length > 32 || !Array.isArray(v.not_applied) || v.not_applied.length > 128) return undefined;
+  const applied: WebsiteAccessRule[] = [];
+  for (const r of v.applied) {
+    if (!object(r) || !shortText(r.file, 1100) || !r.file || !shortText(r.path, 1024) || !r.path.startsWith("/") || !shortText(r.rule, 8192) || !r.rule) return undefined;
+    applied.push({ file: r.file, path: r.path, rule: r.rule });
+  }
+  const notApplied: WebsiteAccessNote[] = [];
+  for (const n of v.not_applied) {
+    if (!object(n) || !(n.file === undefined || shortText(n.file, 1100)) || !(n.line === undefined || count(n.line)) || !(n.directive === undefined || shortText(n.directive, 256)) || !shortText(n.reason, 1024) || !n.reason) return undefined;
+    notApplied.push({ file: text(n.file) ? n.file : "", line: count(n.line) ? n.line : 0, directive: text(n.directive) ? n.directive : "", reason: n.reason });
+  }
+  return { changed_at: v.changed_at, applied, not_applied: notApplied };
 }
 
 export function parsePhpInstalled(v: unknown): PhpInstalled | undefined {

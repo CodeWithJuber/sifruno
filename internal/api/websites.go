@@ -71,6 +71,32 @@ type WebsiteDetail struct {
 	PHPVersions    []string          `json:"php_versions" doc:"The PHP versions installed on this server, which the site can change to."`
 	PHPInstallable []string          `json:"php_installable" doc:"The PHP versions this server can install (POST /api/v1/websites/php-versions) and does not have yet."`
 	Redirects      []WebsiteRedirect `json:"redirects" doc:"The website's redirects: whole domains first, then paths. Empty when the account service did not answer for them; redirect_count still says how many there are."`
+	// AccessRules come from the broker's access-rules read (access.go).
+	AccessRules *WebsiteAccessRules `json:"access_rules,omitempty" doc:"The access rules the website applies from the .htaccess files its plugins ship, and the files whose access rules it does not apply. Left out until the account service has checked the site's current public_html, or when it did not answer."`
+}
+
+// WebsiteAccessRules is what a website's .htaccess files give it: the
+// web server does not read access rules from .htaccess, so the account
+// service converts them into the site's configuration when it can.
+type WebsiteAccessRules struct {
+	ChangedAt  string              `json:"changed_at" doc:"When the rules or the files not applied last changed, RFC 3339."`
+	Applied    []WebsiteAccessRule `json:"applied" doc:"The rules in force, each with the .htaccess it came from."`
+	NotApplied []WebsiteAccessNote `json:"not_applied" doc:"The .htaccess files whose access rules are not applied, and parts of the site the check did not read: the web server ignores those rules, as it did before."`
+}
+
+// WebsiteAccessRule is one .htaccess's rule in force.
+type WebsiteAccessRule struct {
+	File string `json:"file" doc:"The .htaccess, from the hosting account's home."`
+	Path string `json:"path" doc:"The folder it protects, as a URL path."`
+	Rule string `json:"rule" doc:"What it does, in words."`
+}
+
+// WebsiteAccessNote is one .htaccess whose access rules are not applied.
+type WebsiteAccessNote struct {
+	File      string `json:"file,omitempty" doc:"The .htaccess, from the hosting account's home; left out for a part of the site the check did not read."`
+	Line      int    `json:"line,omitempty" doc:"The line that decided it, when one did."`
+	Directive string `json:"directive,omitempty" doc:"That line's directive."`
+	Reason    string `json:"reason" doc:"Why, in words."`
 }
 
 // WebsitePHPBody, WebsiteStateBody and WebsiteDeleteBody are the site page's
@@ -185,7 +211,7 @@ func websiteAction(path string) string {
 
 // websiteDetail is a site with the PHP versions installed here and those
 // this server can install.
-func websiteDetail(site Website, redirects []WebsiteRedirect) WebsiteDetail {
+func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAccessRules) WebsiteDetail {
 	installed := installedPHP()
 	installable := []string{}
 	for _, v := range websitePHP {
@@ -193,7 +219,30 @@ func websiteDetail(site Website, redirects []WebsiteRedirect) WebsiteDetail {
 			installable = append(installable, v)
 		}
 	}
-	return WebsiteDetail{Website: site, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects}
+	return WebsiteDetail{Website: site, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects, AccessRules: access}
+}
+
+// websiteAccessRules reads what the site's .htaccess files give it from
+// the account service, or nil when it does not say: a partly deleted site,
+// a service without the read, no answer, or no check yet of the site's
+// current public_html.
+func websiteAccessRules(ctx context.Context, o Options, site Website) *WebsiteAccessRules {
+	service, ok := o.Accounts.(hostaccounts.AccessRulesService)
+	if !ok || site.State == partlyDeleted {
+		return nil
+	}
+	read, err := service.SiteAccessRules(ctx, site.AccountID)
+	if err != nil || read.ChangedAt.IsZero() {
+		return nil
+	}
+	out := &WebsiteAccessRules{ChangedAt: read.ChangedAt.UTC().Format(time.RFC3339), Applied: []WebsiteAccessRule{}, NotApplied: []WebsiteAccessNote{}}
+	for _, r := range read.Applied {
+		out.Applied = append(out.Applied, WebsiteAccessRule{File: r.File, Path: r.Path, Rule: r.Rule})
+	}
+	for _, n := range read.NotApplied {
+		out.NotApplied = append(out.NotApplied, WebsiteAccessNote{File: n.File, Line: n.Line, Directive: n.Directive, Reason: n.Reason})
+	}
+	return out
 }
 
 // installedPHP lists the PHP versions whose lsphp binary is on this server,
@@ -221,7 +270,7 @@ func registerWebsites(a huma.API, o Options) {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/" + action, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
 	detail := func(ctx context.Context, site Website) *websiteOutput {
-		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site))}
+		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site))}
 	}
 	huma.Register(a, op("list-websites", "/api/v1/websites/sites"), func(ctx context.Context, _ *struct{}) (*websiteListOutput, error) {
 		p, admitted := requestPrincipal(ctx)

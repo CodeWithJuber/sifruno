@@ -1,5 +1,5 @@
 import { dayLabel, httpsState } from "./websites-api";
-import type { WebsiteDetail, WebsiteUsage } from "./websites-api";
+import type { WebsiteAccessNote, WebsiteDetail, WebsiteUsage } from "./websites-api";
 import { diskUse } from "./site-tools-api";
 import { actorLabel, formatWhen } from "./site-backups-api";
 import type { SiteBackups } from "./site-backups-api";
@@ -213,16 +213,39 @@ export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage
 
 // ---- Recent activity ------------------------------------------------------------
 
-export interface ActivityItem { id: "created" | "backup" | "restore" | "drill"; at: string; title: string; detail: string; ok: boolean }
+export interface ActivityItem { id: "created" | "backup" | "restore" | "drill" | "access" | "access-not-applied"; at: string; title: string; detail: string; ok: boolean }
 
 const restored: Record<string, string> = { files: "Restored the files from a backup", database: "Restored the database from a backup", both: "Restored the files and database from a backup" };
 const actorName = actorLabel;
 
+// Why the access rules of some .htaccess files are not applied: the first
+// three files, each with the line and reason, then what to do.
+export function accessNotAppliedDetail(notes: WebsiteAccessNote[]): string {
+  const files: string[] = [];
+  const lines: string[] = [];
+  for (const n of notes) {
+    if (files.includes(n.file)) continue;
+    files.push(n.file);
+    lines.push(n.file ? `${n.file}${n.line ? `, line ${n.line}` : ""}: ${n.reason}.` : `Part of the site was not checked: ${n.reason}.`);
+  }
+  const more = lines.length > 3 ? ` And ${lines.length - 3} more.` : "";
+  return `${lines.slice(0, 3).join(" ")}${more} The web server ignores these rules, as it did before. Change or remove what is named; the panel checks the site again after each .htaccess change.`;
+}
+
 // What the API records for one site: its last backup, restore and restore
-// drill, and when it was made, newest first. It is not a full change log.
-// The server's last drill may be of another site; then it is left out.
-export function recentActivity(site: Pick<WebsiteDetail, "account_id" | "created_at">, backups?: SiteBackups): ActivityItem[] {
+// drill, the access rules its .htaccess files give it, and when it was
+// made, newest first. It is not a full change log. The server's last drill
+// may be of another site; then it is left out.
+export function recentActivity(site: Pick<WebsiteDetail, "account_id" | "created_at" | "access_rules">, backups?: SiteBackups): ActivityItem[] {
   const items: ActivityItem[] = [{ id: "created", at: site.created_at, title: "Website created", detail: "", ok: true }];
+  const access = site.access_rules;
+  if (access && access.applied.length > 0) {
+    const n = new Set(access.applied.map((r) => r.file)).size;
+    items.push({ id: "access", at: access.changed_at, ok: true, title: `Applied the access rules of ${n} .htaccess ${n === 1 ? "file" : "files"}`, detail: "" });
+  }
+  if (access && access.not_applied.length > 0) {
+    items.push({ id: "access-not-applied", at: access.changed_at, ok: false, title: "Some .htaccess access rules are not applied", detail: accessNotAppliedDetail(access.not_applied) });
+  }
   const backup = backups?.last_backup;
   if (backup) items.push({ id: "backup", at: backup.finished_at, ok: backup.status === "succeeded", title: backup.status === "succeeded" ? "Backup made" : "Backup failed", detail: `Started by ${actorName(backup.actor)}.${backup.status === "failed" && backup.message ? ` ${backup.message}` : ""}` });
   const restore = backups?.last_restore;

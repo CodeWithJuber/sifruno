@@ -1,0 +1,66 @@
+[
+  {
+    "query": "new website",
+    "first": "New website Action",
+    "count": 2,
+    "landed": "/websites/new",
+    "ok": true,
+    "keys": 13
+  },
+  {
+    "query": "move a website",
+    "first": "Move a website here Action",
+    "count": 2,
+    "landed": "/websites/move",
+    "ok": true,
+    "keys": 16
+  },
+  {
+    "query": "backup",
+    "first": "Set up or check backups Action",
+    "count": 3,
+    "landed": "/server/backups",
+    "ok": true,
+    "keys": 8
+  },
+  {
+    "query": "blog",
+    "first": "blog.example.com Website",
+    "count": 3,
+    "landed": "/websites/sites/ID",
+    "ok": true,
+    "keys": 6
+  },
+  {
+    "query": "customer login",
+    "first": "Give a customer a login Action",
+    "count": 2,
+    "landed": "/customers",
+    "ok": true,
+    "keys": 16
+  },
+  {
+    "query": "api token",
+    "first": "Create an API token Action",
+    "count": 2,
+    "landed": "/security/api-tokens",
+    "ok": true,
+    "keys": 11
+  },
+  {
+    "query": "disk",
+    "first": "Server › Storage Page",
+    "count": 1,
+    "landed": "/server/storage",
+    "ok": true,
+    "keys": 6
+  },
+  {
+    "query": "settings",
+    "first": "Settings Page",
+    "count": 1,
+    "landed": "/settings",
+    "ok": true,
+    "keys": 10
+  }
+]

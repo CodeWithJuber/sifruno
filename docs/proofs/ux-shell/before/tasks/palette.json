@@ -1,0 +1,66 @@
+[
+  {
+    "query": "new website",
+    "first": "Websites › New website Page",
+    "count": 1,
+    "landed": "/websites/new",
+    "ok": true,
+    "keys": 13
+  },
+  {
+    "query": "move a website",
+    "first": "Websites › Move a website here Page",
+    "count": 1,
+    "landed": "/websites/move",
+    "ok": true,
+    "keys": 16
+  },
+  {
+    "query": "backup",
+    "first": "Static site backups (old) Page",
+    "count": 2,
+    "landed": "/websites/backups",
+    "ok": false,
+    "keys": 8
+  },
+  {
+    "query": "blog",
+    "first": "",
+    "count": 0,
+    "landed": "/server",
+    "ok": false,
+    "keys": 6
+  },
+  {
+    "query": "customer login",
+    "first": "",
+    "count": 0,
+    "landed": "/server",
+    "ok": false,
+    "keys": 16
+  },
+  {
+    "query": "api token",
+    "first": "Security › API tokens Page",
+    "count": 1,
+    "landed": "/security/api-tokens",
+    "ok": true,
+    "keys": 11
+  },
+  {
+    "query": "disk",
+    "first": "Commit a transient machine-id on disk Service",
+    "count": 2,
+    "landed": "/server",
+    "ok": false,
+    "keys": 6
+  },
+  {
+    "query": "settings",
+    "first": "Settings Page",
+    "count": 2,
+    "landed": "/settings",
+    "ok": true,
+    "keys": 10
+  }
+]

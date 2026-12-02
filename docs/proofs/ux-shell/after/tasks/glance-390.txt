@@ -1,0 +1,32 @@
+Home
+This server
+Live
+· checked
+4:10 AM
+Websites up
+2/2
+All running
+Certificates
+0/2
+2 websites have none
+Backups
+Off
+No backup storage
+Disk in use
+90%
+Volume 1 · 2.8 GiB free
+Needs attention
+4
+Problem:
+Creating news.example.com failed
+The WordPress installer stopped at its "download" step.
+See what happened
+Problem:
+No website is backed up
+Backup storage is not set up.
+Set up backups
+Warning:
+Volume 1 is 90% full
+2.8 GiB free
+Open Storage
+x

@@ -1,0 +1,29 @@
+websites empty @1440: rows 0, overflow false, dialogs 0, 2690 ms, card says: Websites New website No websites yet.
+websites empty @390: rows 0, overflow false, dialogs 0, 2450 ms, card says: Websites New website No websites yet.
+websites one @1440: rows 1, overflow false, dialogs 0, 2452 ms, card says: Websites 1 New website one.example.com WordPress HTTPS until Feb 1, 2027
+websites one @390: rows 1, overflow false, dialogs 0, 2540 ms, card says: Websites 1 New website one.example.com WordPress HTTPS until Feb 1, 2027
+websites names @1440: rows 4, overflow false, dialogs 0, 2716 ms, card says: Websites 4 New website <img src=x onerror=alert(1)> WordPress HTTPS until Feb 1, 2027 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbb
+  hostile name shown as text: true; IDN shown: true; 63-character label shown: true; 253-char domain shown whole: true
+websites names @390: rows 4, overflow false, dialogs 0, 2481 ms, card says: Websites 4 New website <img src=x onerror=alert(1)> WordPress HTTPS until Feb 1, 2027 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbb
+  hostile name shown as text: true; IDN shown: true; 63-character label shown: true; 253-char domain shown whole: true
+websites max-2000 @1440: rows 6, overflow false, dialogs 0, 2929 ms, card says: Websites 2000 New website bücher.example WordPress No certificate site1002.example.com PHP No certificate site1005.example.com WordPress No certificate site1008
+  Ctrl+K with 2000 websites: "bücher" first result "bücher.example Website" in 838 ms (typing included)
+websites max-2000 @390: rows 6, overflow false, dialogs 0, 2976 ms, card says: Websites 2000 New website bücher.example WordPress No certificate site1002.example.com PHP No certificate site1005.example.com WordPress No certificate site1008
+storage @1440: 1.5 TiB shown true, 0 B shown true, hostile label as text true, overflow false
+storage @390: 1.5 TiB shown true, 0 B shown true, hostile label as text true, overflow false
+services: hostile name as text true, search kept in the address ?q=hostile
+dialogs opened by hostile text: 0
+activity: Unicode path shown true, hostile as text true, dialogs 0
+Asia/Dubai: backups "Backups Nightly At 6:30 AM · restore test passed Dec 1, 2026", top bar "Live · checked 9:49 AM", raw 02:30 left: false
+UTC: backups "Backups Nightly At 2:30 AM · restore test passed Dec 1, 2026", top bar "Live · checked 5:50 AM", raw 02:30 left: false
+rtl home @1440: dir rtl, sidebar side right, main starts at x=0, sideways overflow false
+rtl server @1440: dir rtl, sidebar side right, main starts at x=0, sideways overflow false
+rtl sign-in @1440: dir rtl, sidebar side none, main starts at x=0, sideways overflow false
+rtl home @390: dir rtl, sidebar side none, main starts at x=0, sideways overflow false
+rtl server @390: dir rtl, sidebar side none, main starts at x=0, sideways overflow false
+rtl sign-in @390: dir rtl, sidebar side none, main starts at x=0, sideways overflow false
+slow 3G: 33716 ms to load event + 3 s; first screen says: Skip to panel content Home Websites Files Customers Backups Server Security Settings More Signed in as owner Account Dark theme Sign out Live · checked 5:51 AM Search… Ctrl K Home This server Websites
+slow 3G: websites listed after 33735 ms
+dropped websites request: Home shows "Your websites did not load Your websites could not be loaded. Next step: Try again. If it keeps failing, check the Panel and Panel helper services on the Server"
+Try again: websites listed again (2 rows)
+dropped server readings on Storage: "The server's readings did not load The panel's service did not answer this page. Next step: Check that the Sifruno service is running, then try again. Technical"

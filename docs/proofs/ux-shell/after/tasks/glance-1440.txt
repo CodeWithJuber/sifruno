@@ -1,0 +1,56 @@
+Home
+This server
+Websites up
+2/2
+All running
+Certificates
+0/2
+2 websites have none
+Backups
+Off
+No backup storage
+Disk in use
+90%
+Volume 1 · 2.8 GiB free
+Needs attention
+4
+Problem:
+Creating news.example.com failed
+The WordPress installer stopped at its "download" step.
+See what happened
+Problem:
+No website is backed up
+Backup storage is not set up.
+Set up backups
+Warning:
+Volume 1 is 90% full
+2.8 GiB free
+Open Storage
+Warning:
+2 websites have no certificate
+It comes once the domain points here.
+Open Websites
+Websites
+2
+New website
+blog.example.com
+WordPress
+No certificate
+shop.example.com
+PHP
+No certificate
+Get started
+Ready for customers
+2
+of
+5
+done
+x
+Give the panel its own address
+Done
+:
+The panel answers at panel.SERVER_IP.sslip.io:8443 with a certificate browsers trust.
+Create your first website
+Done
+:
+2 websites on this server.

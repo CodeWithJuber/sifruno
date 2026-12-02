@@ -1,0 +1,33 @@
+{"name":"setup-0-remote","width":1440,"theme":"light","words":45,"buttons":1,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":900,"overflow":false}
+{"name":"setup-0-remote","width":390,"theme":"light","words":45,"buttons":1,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":844,"overflow":false}
+{"name":"setup-0-remote","width":1440,"theme":"light","words":45,"buttons":1,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":900,"overflow":false}
+{"name":"setup-0-remote","width":390,"theme":"light","words":45,"buttons":1,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":844,"overflow":false}
+{"name":"setup-1-key","width":1440,"theme":"light","words":67,"buttons":2,"primaries":1,"primaryVisible":true,"primaryLabel":"Continue","height":900,"overflow":false}
+{"name":"setup-1-key","width":390,"theme":"light","words":67,"buttons":2,"primaries":1,"primaryVisible":true,"primaryLabel":"Continue","height":844,"overflow":false}
+{"name":"setup-2-account","width":1440,"theme":"light","words":52,"buttons":2,"primaries":1,"primaryVisible":true,"primaryLabel":"Continue","height":900,"overflow":false}
+{"name":"setup-2-account","width":390,"theme":"light","words":52,"buttons":2,"primaries":1,"primaryVisible":true,"primaryLabel":"Continue","height":844,"overflow":false}
+{"name":"setup-3-code","width":1440,"theme":"light","words":106,"buttons":5,"primaries":1,"primaryVisible":true,"primaryLabel":"Create admin account","height":1019,"overflow":false}
+{"name":"setup-3-code","width":390,"theme":"light","words":106,"buttons":5,"primaries":1,"primaryVisible":false,"primaryLabel":"Create admin account","height":1095,"overflow":false}
+{"name":"home-first","width":1440,"theme":"light","words":496,"buttons":17,"primaries":1,"primaryVisible":true,"primaryLabel":"Open panel.SERVER_IP.sslip.io:8443\n(open","height":2398,"overflow":false}
+{"name":"home-first","width":390,"theme":"light","words":483,"buttons":17,"primaries":1,"primaryVisible":true,"primaryLabel":"Open panel.SERVER_IP.sslip.io:8443\n(open","height":3980,"overflow":false}
+{"name":"home","width":1440,"theme":"light","words":489,"buttons":14,"primaries":1,"primaryVisible":true,"primaryLabel":"Set up backup storage","height":2378,"overflow":false}
+{"name":"home","width":390,"theme":"light","words":476,"buttons":14,"primaries":1,"primaryVisible":false,"primaryLabel":"Set up backup storage","height":3876,"overflow":false}
+{"name":"server","width":1440,"theme":"light","words":288,"buttons":27,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":1701,"overflow":false}
+{"name":"server","width":390,"theme":"light","words":261,"buttons":27,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":2241,"overflow":false}
+{"name":"server-storage","width":1440,"theme":"light","words":123,"buttons":2,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":900,"overflow":false}
+{"name":"server-storage","width":390,"theme":"light","words":108,"buttons":2,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":1025,"overflow":false}
+{"name":"server-network","width":1440,"theme":"light","words":121,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":900,"overflow":false}
+{"name":"server-network","width":390,"theme":"light","words":121,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":1294,"overflow":false}
+{"name":"activity","width":1440,"theme":"light","words":119,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":900,"overflow":false}
+{"name":"activity","width":390,"theme":"light","words":119,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":1036,"overflow":false}
+{"name":"settings","width":1440,"theme":"light","words":90,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":900,"overflow":false}
+{"name":"settings","width":390,"theme":"light","words":90,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":844,"overflow":false}
+{"name":"not-found","width":1440,"theme":"light","words":26,"buttons":1,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":900,"overflow":false}
+{"name":"not-found","width":390,"theme":"light","words":26,"buttons":1,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":844,"overflow":false}
+{"name":"search","width":1440,"theme":"light","words":489,"buttons":14,"primaries":1,"primaryVisible":true,"primaryLabel":"Set up backup storage","height":2378,"overflow":false}
+{"name":"search","width":390,"theme":"light","words":476,"buttons":14,"primaries":1,"primaryVisible":false,"primaryLabel":"Set up backup storage","height":3876,"overflow":false}
+{"name":"menu","width":390,"theme":"light","words":476,"buttons":14,"primaries":1,"primaryVisible":false,"primaryLabel":"Set up backup storage","height":3876,"overflow":false}
+{"name":"sign-in","width":1440,"theme":"light","words":85,"buttons":4,"primaries":1,"primaryVisible":true,"primaryLabel":"Sign in","height":900,"overflow":false}
+{"name":"sign-in","width":390,"theme":"light","words":85,"buttons":4,"primaries":1,"primaryVisible":true,"primaryLabel":"Sign in","height":934,"overflow":false}
+{"name":"home-local-signed-out","width":1440,"theme":"light","words":259,"buttons":12,"primaries":1,"primaryVisible":true,"primaryLabel":"Sign in","height":1675,"overflow":false}
+{"name":"home-local-signed-out","width":390,"theme":"light","words":246,"buttons":12,"primaries":1,"primaryVisible":true,"primaryLabel":"Sign in","height":2689,"overflow":false}

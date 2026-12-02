@@ -1,0 +1,45 @@
+Home
+Your websites and this server at a glance.
+Get started
+What makes this server ready for customers. Each step ticks itself when the panel sees it done.
+Ready for customers
+2
+of
+5
+steps done
+x
+Give the panel its own address
+You and your customers sign in at a name with a padlock, not at an IP address that browsers warn about.
+Done
+:
+The panel answers at panel.SERVER_IP.sslip.io:8443 with a certificate browsers trust.
+Create your first website
+A website is what your customers pay for. The wizard sets up the hosting account, the database and WordPress.
+Done
+:
+2 websites on this server.
+Open Websites
+Move a website from another server
+Optional
+Bring a site over from your cPanel server. It keeps running there until you change its DNS.
+To do
+:
+Skip this if you have no other server.
+Move a website
+Set up backups and test a restore
+Nightly copies on another server save your customers' sites if this one fails. A backup counts once you have seen it restore.
+To do
+:
+No website is backed up: the panel does not know where to keep backups yet.
+Set up backup storage
+Give a customer their own login
+Customers manage their own site's files, databases and domains, so small jobs stop coming to you.
+Waiting
+:
+Waiting for client1 to open the setup link and choose a password.
+Open Customers
+Always use HTTPS
+Visitors always get the padlock, and browsers and search engines stop marking the sites as not secure.
+Open Domains and SSL
+x
+x

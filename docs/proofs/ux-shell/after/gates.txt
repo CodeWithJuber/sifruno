@@ -1,0 +1,227 @@
+## scroll http://127.0.0.1:5173/
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  screenshots: 10 in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review
+exit 0
+## interact http://127.0.0.1:5173/
+  driven:        http://127.0.0.1:5173/ (headless, prefers-reduced-motion)
+  ✗ console-clean: 1 console error(s); first: Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓ keyboard-reachable: Tab reached <a>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✗ FAIL
+exit 1
+## visual http://127.0.0.1:5173/
+  rendered:      http://127.0.0.1:5173/ (133 visible element style(s))
+  screenshots:   .forge/ui/127-0-0-1-1280x800.png, .forge/ui/127-0-0-1-390x844.png
+  slop distance: 0.364  (need ≥ 0.25 — farther from generic is better)
+  conformance:   0.404  (need ≤ 0.5 — closer to the project system is better)
+
+  ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 6 distinct color(s) (max 8)
+
+  ✓ PASS
+exit 0
+## scroll http://127.0.0.1:5173/server
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  screenshots: 10 in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review
+exit 0
+## interact http://127.0.0.1:5173/server
+  driven:        http://127.0.0.1:5173/server (headless, prefers-reduced-motion)
+  ✗ console-clean: 1 console error(s); first: Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓ keyboard-reachable: Tab reached <a>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✗ FAIL
+exit 1
+## visual http://127.0.0.1:5173/server
+  rendered:      http://127.0.0.1:5173/server (1033 visible element style(s))
+  screenshots:   .forge/ui/127-0-0-1-server-1280x800.png, .forge/ui/127-0-0-1-server-390x844.png
+  slop distance: 0.346  (need ≥ 0.25 — farther from generic is better)
+  conformance:   0.298  (need ≤ 0.5 — closer to the project system is better)
+
+  ✗ spacing-scale: 86% of 7 spacing value(s) on the 4px base (ε 0.5px)
+    fix: move 1px onto the 4px scale
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 1 distinct shadow level(s) (max 3)
+  ✓ palette-size: 8 distinct color(s) (max 8)
+
+  ✗ FAIL
+exit 1
+## scroll http://127.0.0.1:5173/server/storage
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  screenshots: 10 in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review
+exit 0
+## interact http://127.0.0.1:5173/server/storage
+  driven:        http://127.0.0.1:5173/server/storage (headless, prefers-reduced-motion)
+  ✗ console-clean: 1 console error(s); first: Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓ keyboard-reachable: Tab reached <a>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✗ FAIL
+exit 1
+## visual http://127.0.0.1:5173/server/storage
+  rendered:      http://127.0.0.1:5173/server/storage (142 visible element style(s))
+  screenshots:   .forge/ui/127-0-0-1-server-storage-1280x800.png, .forge/ui/127-0-0-1-server-storage-390x844.png
+  slop distance: 0.364  (need ≥ 0.25 — farther from generic is better)
+  conformance:   0.404  (need ≤ 0.5 — closer to the project system is better)
+
+  ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 6 distinct color(s) (max 8)
+
+  ✓ PASS
+exit 0
+## scroll http://127.0.0.1:5173/server/network
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  screenshots: 10 in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review
+exit 0
+## interact http://127.0.0.1:5173/server/network
+  driven:        http://127.0.0.1:5173/server/network (headless, prefers-reduced-motion)
+  ✗ console-clean: 1 console error(s); first: Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓ keyboard-reachable: Tab reached <a>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✗ FAIL
+exit 1
+## visual http://127.0.0.1:5173/server/network
+  rendered:      http://127.0.0.1:5173/server/network (142 visible element style(s))
+  screenshots:   .forge/ui/127-0-0-1-server-network-1280x800.png, .forge/ui/127-0-0-1-server-network-390x844.png
+  slop distance: 0.364  (need ≥ 0.25 — farther from generic is better)
+  conformance:   0.404  (need ≤ 0.5 — closer to the project system is better)
+
+  ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 6 distinct color(s) (max 8)
+
+  ✓ PASS
+exit 0
+## scroll http://127.0.0.1:5173/activity
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  screenshots: 10 in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review
+exit 0
+## interact http://127.0.0.1:5173/activity
+  driven:        http://127.0.0.1:5173/activity (headless, prefers-reduced-motion)
+  ✗ console-clean: 1 console error(s); first: Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓ keyboard-reachable: Tab reached <button>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✗ FAIL
+exit 1
+## visual http://127.0.0.1:5173/activity
+  rendered:      http://127.0.0.1:5173/activity (88 visible element style(s))
+  screenshots:   .forge/ui/127-0-0-1-activity-1280x800.png, .forge/ui/127-0-0-1-activity-390x844.png
+  slop distance: 0.284  (need ≥ 0.25 — farther from generic is better)
+  conformance:   0.385  (need ≤ 0.5 — closer to the project system is better)
+
+  ✗ spacing-scale: 86% of 7 spacing value(s) on the 4px base (ε 0.5px)
+    fix: move 1px onto the 4px scale
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 5 distinct color(s) (max 8)
+
+  ✗ FAIL
+exit 1
+## scroll http://127.0.0.1:5173/no-such-page
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  screenshots: 10 in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review
+exit 0
+## interact http://127.0.0.1:5173/no-such-page
+  driven:        http://127.0.0.1:5173/no-such-page (headless, prefers-reduced-motion)
+  ✗ console-clean: 1 console error(s); first: Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓ keyboard-reachable: Tab reached <a>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+  ✗ FAIL
+exit 1
+## visual http://127.0.0.1:5173/no-such-page
+  rendered:      http://127.0.0.1:5173/no-such-page (145 visible element style(s))
+  screenshots:   .forge/ui/127-0-0-1-no-such-page-1280x800.png, .forge/ui/127-0-0-1-no-such-page-390x844.png
+  slop distance: 0.334  (need ≥ 0.25 — farther from generic is better)
+  conformance:   0.422  (need ≤ 0.5 — closer to the project system is better)
+
+  ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+  ✓ radius-levels: 1 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 6 distinct color(s) (max 8)
+
+  ✓ PASS
+exit 0
+## scroll https://panel.SERVER_IP.sslip.io:8443/
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  screenshots: 10 in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review
+exit 0
+## interact https://panel.SERVER_IP.sslip.io:8443/
+  driven:        https://panel.SERVER_IP.sslip.io:8443/ (headless, prefers-reduced-motion)
+  ✗ console-clean: 1 console error(s); first: Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓ keyboard-reachable: Tab reached <button>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✗ reduced-motion: 1 animation(s) still running under prefers-reduced-motion
+
+  ✗ FAIL
+exit 1
+## visual https://panel.SERVER_IP.sslip.io:8443/
+  rendered:      https://panel.SERVER_IP.sslip.io:8443/ (116 visible element style(s))
+  screenshots:   .forge/ui/panel-SERVER_IP-sslip-io-1280x800.png, .forge/ui/panel-SERVER_IP-sslip-io-390x844.png
+  slop distance: 0.288  (need ≥ 0.25 — farther from generic is better)
+  conformance:   0.385  (need ≤ 0.5 — closer to the project system is better)
+
+  ✗ spacing-scale: 86% of 7 spacing value(s) on the 4px base (ε 0.5px)
+    fix: move 1px onto the 4px scale
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 6 distinct color(s) (max 8)
+
+  ✗ FAIL
+exit 1
+## scroll https://panel.SERVER_IP.sslip.io:8443/settings
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  screenshots: 10 in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review
+exit 0
+## interact https://panel.SERVER_IP.sslip.io:8443/settings
+  driven:        https://panel.SERVER_IP.sslip.io:8443/settings (headless, prefers-reduced-motion)
+  ✗ console-clean: 1 console error(s); first: Failed to load resource: the server responded with a status of 401 (Unauthorized)
+  ✓ keyboard-reachable: Tab reached <button>
+  ✓ focus-visible: the focused control shows a visible focus indicator
+  ✗ reduced-motion: 1 animation(s) still running under prefers-reduced-motion
+
+  ✗ FAIL
+exit 1
+## visual https://panel.SERVER_IP.sslip.io:8443/settings
+  rendered:      https://panel.SERVER_IP.sslip.io:8443/settings (116 visible element style(s))
+  screenshots:   .forge/ui/panel-SERVER_IP-sslip-io-settings-1280x800.png, .forge/ui/panel-SERVER_IP-sslip-io-settings-390x844.png
+  slop distance: 0.288  (need ≥ 0.25 — farther from generic is better)
+  conformance:   0.385  (need ≤ 0.5 — closer to the project system is better)
+
+  ✗ spacing-scale: 86% of 7 spacing value(s) on the 4px base (ε 0.5px)
+    fix: move 1px onto the 4px scale
+  ✓ radius-levels: 2 distinct radius level(s) (max 3)
+  ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+  ✓ palette-size: 6 distinct color(s) (max 8)
+
+  ✗ FAIL
+exit 1
+## rtl
+## scroll http://127.0.0.1:5174/
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  screenshots: 10 in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review
+exit 0
+## rtl
+## scroll http://127.0.0.1:5174/server
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  screenshots: 10 in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review
+exit 0
+## rtl
+## scroll http://127.0.0.1:5174/server/storage
+  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  screenshots: 10 in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review
+exit 0

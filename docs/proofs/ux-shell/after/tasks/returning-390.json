@@ -1,0 +1,34 @@
+{
+  "task": "returning",
+  "width": 390,
+  "clicks": 9,
+  "fields": 3,
+  "typed": 55,
+  "pastes": 0,
+  "keys": 0,
+  "screens": 5,
+  "screenList": [
+    "/ | Sign in",
+    "/ | Home",
+    "/websites/sites/15c29896b1563f1583c57e81e711569b | blog.example.com",
+    "/server | Server",
+    "/settings | Settings"
+  ],
+  "outside": [],
+  "log": [
+    "address https://panel.NAME:8443/",
+    "type username (5)",
+    "type password (20)",
+    "type 6-digit code (6)",
+    "click Sign in",
+    "click blog.example.com on Home",
+    "click Open navigation",
+    "click Server",
+    "click Open navigation",
+    "click Settings"
+  ],
+  "homeHasSite": true,
+  "atSite": true,
+  "atServer": true,
+  "atSettings": true
+}

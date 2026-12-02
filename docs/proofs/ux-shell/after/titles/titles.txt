@@ -1,0 +1,8 @@
+job-succeeded @1440: h1 "New website"; subtitle ""; first h2 "shop.example.com is ready"; tab "New website · Sifruno"
+job-succeeded @390: h1 "New website"; subtitle ""; first h2 "shop.example.com is ready"; tab "New website · Sifruno"
+job-failed @1440: h1 "New website"; subtitle ""; first h2 "WordPress could not be installed."; tab "New website · Sifruno"
+job-failed @390: h1 "New website"; subtitle ""; first h2 "WordPress could not be installed."; tab "New website · Sifruno"
+move-chooser @1440: h1 "Move a website here"; subtitle "From a cPanel server, a cPanel backup file or another Linux server."; first h2 "Where is the website now?"; tab "Move a website here · Sifruno"
+move-chooser @390: h1 "Move a website here"; subtitle "From a cPanel server, a cPanel backup file or another Linux server."; first h2 "Where is the website now?"; tab "Move a website here · Sifruno"
+move-job-unknown @1440: h1 "Move"; subtitle ""; first h2 ""; tab "Move · Sifruno"
+move-job-unknown @390: h1 "Move"; subtitle ""; first h2 ""; tab "Move · Sifruno"

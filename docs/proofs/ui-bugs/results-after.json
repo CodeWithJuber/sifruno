@@ -1,0 +1,117 @@
+{
+ "firstClick": [
+  {
+   "width": 1440,
+   "way": "untouched (Username has focus)",
+   "opened": true,
+   "moved": 0
+  },
+  {
+   "width": 1440,
+   "way": "a letter typed in Username, then deleted",
+   "opened": true,
+   "moved": 0
+  },
+  {
+   "width": 1440,
+   "way": "2 digits typed in the 6-digit code",
+   "opened": true,
+   "moved": 0
+  },
+  {
+   "width": 390,
+   "way": "untouched (Username has focus)",
+   "opened": true,
+   "moved": 0
+  },
+  {
+   "width": 390,
+   "way": "a letter typed in Username, then deleted",
+   "opened": true,
+   "moved": 0
+  },
+  {
+   "width": 390,
+   "way": "2 digits typed in the 6-digit code",
+   "opened": true,
+   "moved": 0
+  }
+ ],
+ "firstTap": true,
+ "domains": [
+  {
+   "view": "Remove dialog, 390",
+   "page": 390,
+   "viewport": 390,
+   "past": 0
+  },
+  {
+   "view": "after Remove, 390",
+   "page": 390,
+   "viewport": 390,
+   "past": 0
+  },
+  {
+   "view": "after Add, 390",
+   "page": 390,
+   "viewport": 390,
+   "past": 0
+  },
+  {
+   "view": "after Add, 1440",
+   "page": 1440,
+   "viewport": 1440,
+   "past": 0
+  },
+  {
+   "view": "ltr 1440 tab",
+   "page": 1440,
+   "viewport": 1440,
+   "past": 0
+  },
+  {
+   "view": "ltr 1440 Add domain dialog",
+   "page": 1440,
+   "viewport": 1440,
+   "past": 0
+  },
+  {
+   "view": "ltr 390 tab",
+   "page": 390,
+   "viewport": 390,
+   "past": 0
+  },
+  {
+   "view": "ltr 390 Add domain dialog",
+   "page": 390,
+   "viewport": 390,
+   "past": 0
+  },
+  {
+   "view": "rtl 1440 tab",
+   "page": 1440,
+   "viewport": 1440,
+   "past": 0
+  },
+  {
+   "view": "rtl 1440 Add domain dialog",
+   "page": 1440,
+   "viewport": 1440,
+   "past": 0
+  },
+  {
+   "view": "rtl 390 tab",
+   "page": 390,
+   "viewport": 390,
+   "past": 0
+  },
+  {
+   "view": "rtl 390 Add domain dialog",
+   "page": 390,
+   "viewport": 390,
+   "past": 0
+  }
+ ],
+ "whmConsole": [],
+ "archiveError": "This is not a cPanel backup file. Choose the file cPanel's Backup page downloaded; its name ends in .tar.gz."
+}

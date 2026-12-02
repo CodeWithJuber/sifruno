@@ -381,6 +381,14 @@
 
 ### Fixed
 
+- The first click on "Sign in with the server's access key instead" works
+  after typing in a sign-in field; a 253-character domain no longer pushes
+  the Domains tab or its dialogs sideways; connecting Move to a WHM whose
+  certificate is self-signed no longer logs a 409 in the browser; a status
+  light shows the date of a time that is not today, with a word chosen for
+  the event; every time from the server is on your own clock, naming your
+  zone where the server's differs; and choosing the wrong file for a move
+  says "This is not a cPanel backup file".
 - New website says which PHP versions the server has, and a version it
   does not have is installed first instead of failing the setup. A fresh
   server has only PHP 8.3: choosing 8.1, 8.2 or 8.4 failed at "Put the site

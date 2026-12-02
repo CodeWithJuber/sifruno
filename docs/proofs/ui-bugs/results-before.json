@@ -1,0 +1,108 @@
+{
+ "firstClick": [
+  {
+   "width": 1440,
+   "way": "untouched (Username has focus)",
+   "opened": true,
+   "moved": 0
+  },
+  {
+   "width": 1440,
+   "way": "a letter typed in Username, then deleted",
+   "opened": false,
+   "moved": 28
+  },
+  {
+   "width": 1440,
+   "way": "2 digits typed in the 6-digit code",
+   "opened": false,
+   "moved": 28
+  },
+  {
+   "width": 390,
+   "way": "untouched (Username has focus)",
+   "opened": true,
+   "moved": 0
+  },
+  {
+   "width": 390,
+   "way": "a letter typed in Username, then deleted",
+   "opened": false,
+   "moved": 28
+  },
+  {
+   "width": 390,
+   "way": "2 digits typed in the 6-digit code",
+   "opened": false,
+   "moved": 48
+  }
+ ],
+ "firstTap": false,
+ "domains": [
+  {
+   "view": "after Add, 390",
+   "page": 1953,
+   "viewport": 390,
+   "past": 0
+  },
+  {
+   "view": "after Add, 1440",
+   "page": 2225,
+   "viewport": 1440,
+   "past": 0
+  },
+  {
+   "view": "ltr 1440 tab",
+   "page": 1440,
+   "viewport": 1440,
+   "past": 0
+  },
+  {
+   "view": "ltr 1440 Add domain dialog",
+   "page": 1440,
+   "viewport": 1440,
+   "past": 14
+  },
+  {
+   "view": "ltr 390 tab",
+   "page": 390,
+   "viewport": 390,
+   "past": 0
+  },
+  {
+   "view": "ltr 390 Add domain dialog",
+   "page": 390,
+   "viewport": 390,
+   "past": 14
+  },
+  {
+   "view": "rtl 1440 tab",
+   "page": 1440,
+   "viewport": 1440,
+   "past": 0
+  },
+  {
+   "view": "rtl 1440 Add domain dialog",
+   "page": 1440,
+   "viewport": 1440,
+   "past": 14
+  },
+  {
+   "view": "rtl 390 tab",
+   "page": 390,
+   "viewport": 390,
+   "past": 0
+  },
+  {
+   "view": "rtl 390 Add domain dialog",
+   "page": 390,
+   "viewport": 390,
+   "past": 14
+  }
+ ],
+ "whmConsole": [
+  "POST /api/v1/websites/migrations/whm 409",
+  "console: Failed to load resource: the server responded with a status of 409 (Conflict)"
+ ],
+ "archiveError": "Choose the .tar.gz file cPanel's backup made, such as cpmove-name.tar.gz or backup-…_name.tar.gz."
+}

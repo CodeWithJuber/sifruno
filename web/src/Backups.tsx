@@ -395,7 +395,6 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
   }
 
   return <div className="@container flex w-full max-w-[90rem] min-w-0 flex-col gap-4" data-testid="backups-page">
-    <div className="flex items-start gap-2 text-sm text-muted-foreground"><Info className="translate-y-0.5 size-4 shrink-0" aria-hidden="true" /><span>Native Sifruno ZIP snapshots of app-owned static site files only. These archives do not contain server, database, mail or cPanel backups.</span></div>
     {error && <ProblemAlert problem={problemFor(error)} testId="backup-handoff-error" />}
     {notice && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {!session ? <section className={`${panel} max-w-xl p-5`} aria-label="Your session"><div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : "Your session could not be checked."}</div>{error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={refreshRecords}><RefreshCw aria-hidden="true" />Try again</Button>}</section> : !authenticated ? <section className={`${panel} max-w-xl p-5`} aria-labelledby="backups-sign-in-heading">
@@ -414,20 +413,14 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
           <Button variant="outline" disabled={Boolean(busy)} onClick={refreshRecords}><RefreshCw aria-hidden="true" />Refresh backup records</Button>
           <Button variant="outline" disabled={!active || !fresh || Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || !session?.authenticated || Date.parse(session.expires_at) <= Date.now()} onClick={() => { if (!activeRef.current || actionPending.current || busy || restore || uploadTarget || removal || !fresh || !sessionRef.current?.authenticated || Date.parse(sessionRef.current.expires_at) <= Date.now()) return; clearRestore(); onImportZIP(); }}><Upload aria-hidden="true" />Import native ZIP</Button>
         </div>
-        <div className="basis-full text-xs text-muted-foreground">Import creates a new website. Restore from an uploaded native ZIP below replaces static files in the selected existing website. Your schedule draft stays here while you navigate.</div>
       </section>
       {selected ? <>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground"><span className="flex min-w-0 items-center gap-2 wrap-anywhere"><Globe className="size-4 shrink-0" aria-hidden="true" />{selected.domain}</span><span>Current revision {selected.revision} · {selected.state.replaceAll("_", " ")}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground"><span className="flex min-w-0 items-center gap-2 wrap-anywhere"><Globe className="size-4 shrink-0" aria-hidden="true" />{selected.domain}</span><span className="tabular-nums">{selected.state.replaceAll("_", " ")} · {backups.length === 1 ? "1 ZIP backup" : `${backups.length} ZIP backups`} · {bytes(backups.reduce((sum, backup) => sum + backup.bytes, 0))}{backups.length > 0 && <> · latest {dateLabel([...backups].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0].created_at)}</>}</span></div>
         {!fresh && !busy && <div className="text-sm text-foreground" role="status">Records need to be refreshed before another backup or restore.</div>}
         {selected.state === "recovery_required" && <Alert variant="destructive"><TriangleAlert aria-hidden="true" /><AlertTitle className="wrap-anywhere">This website requires recovery. Backup creation and restore are disabled until its recovery is resolved.</AlertTitle></Alert>}
-        <dl className="grid grid-cols-2 gap-3 @3xl:grid-cols-3">
-          <div className={`${panel} flex min-w-0 flex-col gap-2 p-4`}><dt className="text-xs text-muted-foreground">Recorded snapshots</dt><dd className="text-2xl font-semibold tabular-nums text-foreground">{backups.length}</dd></div>
-          <div className={`${panel} flex min-w-0 flex-col gap-2 p-4`}><dt className="text-xs text-muted-foreground">Archive storage</dt><dd className="text-2xl font-semibold tabular-nums wrap-anywhere text-foreground">{bytes(backups.reduce((sum, backup) => sum + backup.bytes, 0))}</dd></div>
-          <div className={`${panel} col-span-2 flex min-w-0 flex-col gap-2 p-4 @3xl:col-span-1`}><dt className="text-xs text-muted-foreground">Latest snapshot</dt><dd className="text-base font-semibold wrap-anywhere text-foreground">{backups.length ? dateLabel([...backups].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0].created_at) : "No backups yet"}</dd></div>
-        </dl>
         <section className={`${panel} min-w-0`} aria-labelledby="backups-inventory-heading" data-testid="backups-inventory" data-site-id={selected.id} data-revision={selected.revision} data-fresh={fresh}>
           <div className="flex flex-wrap items-start justify-between gap-3 p-4">
-            <div className="min-w-0 flex-1 basis-64"><h2 id="backups-inventory-heading" className="text-base wrap-anywhere">ZIP backups · {selected.name}</h2><div className="mt-1 text-sm text-muted-foreground">Saved site files only. Unsaved Websites editor drafts stay in the editor.</div></div>
+            <div className="min-w-0 flex-1 basis-64"><h2 id="backups-inventory-heading" className="text-base wrap-anywhere">ZIP backups · {selected.name}</h2></div>
             <Button disabled={!canChange || Boolean(restore) || backups.length >= 8} onClick={() => void createBackup()}>{busy === "Creating ZIP backup" ? <Busy when /> : <Archive aria-hidden="true" />}Create ZIP backup</Button>
           </div>
           {backups.length ? <ul className="m-0 list-none p-0" aria-label={`ZIP backups of ${selected.name}`}>{[...backups].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).map((backup) => <li key={backup.id} className="flex flex-wrap items-start gap-x-4 gap-y-3 border-t border-border p-4" data-testid="backup-row" data-backup-id={backup.id}>

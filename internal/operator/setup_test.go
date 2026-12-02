@@ -144,7 +144,7 @@ func TestAdminLoginPasswordCodeReplayAndRestart(t *testing.T) {
 
 	// The code used to finish setup cannot sign in again.
 	if w := opRequest(h, "POST", "/api/v1/session/login", adminLoginBody("admin", "a long enough password", codeAt(t, secret, now)), nil, ""); w.Code != 401 {
-		t.Fatalf("setup code replayed: %d", w.Code)
+		t.Fatalf("setup code at login: want 401, got %d %s", w.Code, w.Body.String())
 	}
 	now = now.Add(totpPeriod * time.Second)
 	for _, body := range []string{
@@ -162,7 +162,7 @@ func TestAdminLoginPasswordCodeReplayAndRestart(t *testing.T) {
 		t.Fatalf("admin login: %d %s", w.Code, w.Body.String())
 	}
 	if w := opRequest(h, "POST", "/api/v1/session/login", adminLoginBody("admin", "a long enough password", codeAt(t, secret, now)), nil, ""); w.Code != 401 {
-		t.Fatal("same code accepted twice")
+		t.Fatalf("same code a second time: want 401, got %d %s", w.Code, w.Body.String())
 	}
 	mixed := `{"access_key":"` + key + `","username":"admin","password":"a long enough password","totp_code":"123456"}`
 	if w := opRequest(h, "POST", "/api/v1/session/login", mixed, nil, ""); w.Code != 400 {
@@ -181,7 +181,7 @@ func TestAdminLoginPasswordCodeReplayAndRestart(t *testing.T) {
 	h2 := http.NewServeMux()
 	m2.Register(h2)
 	if w := opRequest(h2, "POST", "/api/v1/session/login", adminLoginBody("admin", "a long enough password", codeAt(t, secret, now)), nil, ""); w.Code != 401 {
-		t.Fatal("code replayed after restart")
+		t.Fatalf("same code after restart: want 401, got %d %s", w.Code, w.Body.String())
 	}
 	now = now.Add(totpPeriod * time.Second)
 	if w := opRequest(h2, "POST", "/api/v1/session/login", adminLoginBody("admin", "a long enough password", codeAt(t, secret, now)), nil, ""); w.Code != 200 {

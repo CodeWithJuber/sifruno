@@ -712,7 +712,8 @@ func (l *homeListing) entry(line string) error {
 		// time, once its escapes are undone.
 		size, err := strconv.Atoi(strings.ReplaceAll(m[2], ",", ""))
 		whole, ok := unescapeListed(rest)
-		if err != nil || !ok || size < 1 || len(whole) < size+len(" -> ") || whole[len(whole)-size-len(" -> "):len(whole)-size] != " -> " {
+		// The size is compared, never added to: the digits may be any.
+		if err != nil || !ok || size < 1 || size > len(whole)-len(" -> ") || whole[len(whole)-size-len(" -> "):len(whole)-size] != " -> " {
 			return errListing
 		}
 		return l.home.Add(whole[:len(whole)-size-len(" -> ")], cpmove.EntryLink, whole[len(whole)-size:])
@@ -721,20 +722,20 @@ func (l *homeListing) entry(line string) error {
 }
 
 // unescapeListed undoes rsync's escapes in a listed name or link text:
-// "\#" and three octal digits is that byte. rsync escapes every "\#" it
-// prints, so any other is not its listing.
+// "\#" and three octal digits is that byte. rsync escapes a backslash that
+// "#" and three digits follow (as "\#134"), so "\#" and three digits is
+// always an escape, and one that is no byte is not rsync's; a "\#" that no
+// three digits follow is the name's own.
 func unescapeListed(s string) (string, bool) {
 	if !strings.Contains(s, `\#`) {
 		return s, true
 	}
+	digit := func(c byte) bool { return c >= '0' && c <= '9' }
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
-		if s[i] != '\\' || i+1 == len(s) || s[i+1] != '#' {
+		if s[i] != '\\' || i+4 >= len(s) || s[i+1] != '#' || !digit(s[i+2]) || !digit(s[i+3]) || !digit(s[i+4]) {
 			b.WriteByte(s[i])
 			continue
-		}
-		if i+5 > len(s) {
-			return "", false
 		}
 		c, err := strconv.ParseUint(s[i+2:i+5], 8, 8)
 		if err != nil {

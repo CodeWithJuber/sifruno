@@ -976,6 +976,8 @@ func TestHomeListingReadsWhatTheStagedWalkReads(t *testing.T) {
 		"public_html/staff/.htaccess":   "Require all denied\n",
 		"public_html/new\nline":         "x",
 		"public_html/back\\#012slash":   "",
+		"public_html/a\\#zz":            "",
+		"public_html/b\\#12":            "",
 		"public_html/caf\xc3\xa9.txt":   "",
 		"public_html/odd \xff name.txt": "",
 	} {
@@ -990,6 +992,7 @@ func TestHomeListingReadsWhatTheStagedWalkReads(t *testing.T) {
 		"public_html/tab":                "tab\there",
 		"public_html/esc\x1b[31m":        "/etc",
 		"public_html/caf\xc3\xa9":        "caf\xc3\xa9.txt",
+		"public_html/hash":               "a\\#zz",
 		"virtualenv/app/3.9/bin/python":  "/opt/alt/python39/bin/python3.9",
 		"virtualenv/app/3.9/bin/python3": "python",
 		"data/shared":                    "../public_html/assets",
@@ -1024,7 +1027,7 @@ func TestHomeListingReadsWhatTheStagedWalkReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(listed, staged) || len(listed) != 9 {
+	if !reflect.DeepEqual(listed, staged) || len(listed) != 10 {
 		t.Fatalf("listed\n %+v\nstaged\n %+v", listed, staged)
 	}
 	for _, want := range []cpmove.Link{
@@ -1034,6 +1037,8 @@ func TestHomeListingReadsWhatTheStagedWalkReads(t *testing.T) {
 		{Name: "public_html/tab", Target: "tab\there", Problem: cpmove.LinkMissing},
 		{Name: "public_html/esc\x1b[31m", Target: "/etc", Problem: cpmove.LinkOutside},
 		{Name: "public_html/caf\xc3\xa9", Target: "caf\xc3\xa9.txt", To: "public_html/caf\xc3\xa9.txt"},
+		// A backslash in a link's text is a form the model never follows.
+		{Name: "public_html/hash", Target: "a\\#zz", Problem: cpmove.LinkOutside},
 		{Name: "virtualenv/app/3.9/bin/python3", Target: "python", Problem: cpmove.LinkOutside},
 	} {
 		if !slices.Contains(listed, want) {
@@ -1058,14 +1063,17 @@ func TestHomeListingReadsOnlyRsyncsLines(t *testing.T) {
 		t.Fatalf("links: %+v %v", links, err)
 	}
 	for name, listing := range map[string]string{
-		"another form":  "rsync: some warning\n",
-		"a size off":    "lrwxrwxrwx              4 2026/12/01 12:00:00 public_html/a -> b\n",
-		"no arrow":      "lrwxrwxrwx              1 2026/12/01 12:00:00 public_html/a\n",
-		"an escape cut": "-rw-r--r--              1 2026/12/01 12:00:00 public_html/a\\#01\n",
-		"not octal":     "-rw-r--r--              1 2026/12/01 12:00:00 public_html/a\\#019\n",
-		"a cut line":    "-rw-r--r--              1 2026/12/01 12:00:00 public_html/a",
-		"a long line":   "-rw-r--r--              1 2026/12/01 12:00:00 public_html/" + strings.Repeat("a", maxListedLine) + "\n",
-		"a dot part":    "-rw-r--r--              1 2026/12/01 12:00:00 public_html/../a\n",
+		"another form":          "rsync: some warning\n",
+		"a size off":            "lrwxrwxrwx              4 2026/12/01 12:00:00 public_html/a -> b\n",
+		"the largest size":      "lrwxrwxrwx 9,223,372,036,854,775,807 2026/12/01 12:00:00 public_html/a -> b\n",
+		"a size past it":        "lrwxrwxrwx 99999999999999999999 2026/12/01 12:00:00 public_html/a -> b\n",
+		"a size that wraps":     "lrwxrwxrwx 9223372036854775805 2026/12/01 12:00:00 public_html/a -> b\n",
+		"an escape past a byte": "-rw-r--r--              1 2026/12/01 12:00:00 public_html/a\\#400\n",
+		"no arrow":              "lrwxrwxrwx              1 2026/12/01 12:00:00 public_html/a\n",
+		"not octal":             "-rw-r--r--              1 2026/12/01 12:00:00 public_html/a\\#019\n",
+		"a cut line":            "-rw-r--r--              1 2026/12/01 12:00:00 public_html/a",
+		"a long line":           "-rw-r--r--              1 2026/12/01 12:00:00 public_html/" + strings.Repeat("a", maxListedLine) + "\n",
+		"a dot part":            "-rw-r--r--              1 2026/12/01 12:00:00 public_html/../a\n",
 	} {
 		l := newHomeListing()
 		_, err := l.Write([]byte(listing))

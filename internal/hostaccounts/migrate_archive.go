@@ -336,7 +336,7 @@ func (m movedLinks) notCarried(items []sitemodel.Item) []sitemodel.Item {
 	if len(m.leftOut) == 0 {
 		return items
 	}
-	const why = ". They lead out of the account's home, to programs the old server keeps elsewhere, as an app set up with CloudLinux's Python or Node.js selector does (/opt/alt); a copy of them would not work here. Set that app up again on this server once the website is here."
+	const why = ". Each names a place outside the account's home, or the old home by its full path, as the links of an app set up with CloudLinux's Python or Node.js selector do (to /opt/alt); a copy would not keep working here. Set that app up again on this server once the website is here."
 	text := "The move leaves out " + strconv.Itoa(len(m.leftOut)) + " link(s) outside public_html: "
 	var names []string
 	for _, name := range m.leftOut {

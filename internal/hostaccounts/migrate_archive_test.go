@@ -369,7 +369,7 @@ func TestLinkRuleLeavesOutAppLinks(t *testing.T) {
 		}
 		items := moved.notCarried([]sitemodel.Item{})
 		if len(items) != 1 || items[0].Part != "files" || items[0].Text != "The move leaves out 3 link(s) outside public_html: nodevenv/app/14/bin/node, virtualenv/app/3.9/bin/python, virtualenv/app/3.9/bin/python3. "+
-			"They lead out of the account's home, to programs the old server keeps elsewhere, as an app set up with CloudLinux's Python or Node.js selector does (/opt/alt); a copy of them would not work here. Set that app up again on this server once the website is here." {
+			"Each names a place outside the account's home, or the old home by its full path, as the links of an app set up with CloudLinux's Python or Node.js selector do (to /opt/alt); a copy would not keep working here. Set that app up again on this server once the website is here." {
 			t.Fatalf("%s: note %+v", from.holds, items)
 		}
 	}
@@ -383,7 +383,7 @@ func TestLinkRuleLeavesOutAppLinks(t *testing.T) {
 		moved.leftOut = append(moved.leftOut, "nodevenv/"+strings.Repeat("n", 70)+"/"+strconv.Itoa(i))
 	}
 	items := moved.notCarried(nil)
-	if len(items) != 1 || len(items[0].Text) > 1024 || !strings.Contains(items[0].Text, "nodevenv/nnn") || !strings.Contains(items[0].Text, " more. They lead out") {
+	if len(items) != 1 || len(items[0].Text) > 1024 || !strings.Contains(items[0].Text, "nodevenv/nnn") || !strings.Contains(items[0].Text, " more. Each names a place outside") {
 		t.Fatalf("many: %d %q", len(items[0].Text), items[0].Text)
 	}
 	// A full list of what does not move keeps its bound.
@@ -405,7 +405,7 @@ func TestArchiveSummaryNamesTheLinksLeftOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const note = "files: The move leaves out 3 link(s) outside public_html: nodevenv/app/14/bin/node, virtualenv/app/3.9/bin/python, virtualenv/app/3.9/bin/python3. They lead out of the account's home"
+	const note = "files: The move leaves out 3 link(s) outside public_html: nodevenv/app/14/bin/node, virtualenv/app/3.9/bin/python, virtualenv/app/3.9/bin/python3. Each names a place outside the account's home"
 	if !strings.Contains(notCarried(m), note) {
 		t.Fatalf("summary: %s", notCarried(m))
 	}

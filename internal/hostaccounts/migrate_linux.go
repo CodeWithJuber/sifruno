@@ -251,9 +251,11 @@ func (m *migrator) HomeLinks(ctx context.Context, rec migrationRecord, home stri
 // stagedLinks reads a staged copy of the old home (a root-only folder no
 // tenant can enter) into a model and follows its links, as the plan did
 // from the old server's listing, so what the copy holds is what the rule
-// judges. The walk follows no link.
+// judges. The walk follows no link, and its names and link texts are held
+// to the listing's bound (maxHomeListing), as the listing's are.
 func stagedLinks(ctx context.Context, dir string) ([]cpmove.Link, error) {
 	h := cpmove.NewHome(maxHomeEntries, maxHomeCost)
+	read := 0
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -265,6 +267,9 @@ func stagedLinks(ctx context.Context, dir string) ([]cpmove.Link, error) {
 			return nil
 		}
 		rel := p[len(dir)+1:]
+		if read += len(rel); read > maxHomeListing {
+			return cpmove.ErrLimit
+		}
 		switch t := d.Type(); {
 		case t.IsDir():
 			return h.Add(rel, cpmove.EntryFolder, "")
@@ -274,6 +279,9 @@ func stagedLinks(ctx context.Context, dir string) ([]cpmove.Link, error) {
 			target, err := os.Readlink(p)
 			if err != nil {
 				return err
+			}
+			if read += len(target); read > maxHomeListing {
+				return cpmove.ErrLimit
 			}
 			return h.Add(rel, cpmove.EntryLink, target)
 		}
@@ -498,11 +506,11 @@ func (m *migrator) placeMoved(ctx context.Context, stage *os.File, stagePath, ho
 // there is nothing to remove; one that is not a link is not this one.
 func unlinkStagedLink(files *os.File, name string) error {
 	parts := strings.Split(name, "/")
+	if slices.ContainsFunc(parts, func(p string) bool { return p == "" || p == "." || p == ".." }) {
+		return ErrInvalid
+	}
 	dir := int(files.Fd())
 	for _, part := range parts[:len(parts)-1] {
-		if part == "" || part == "." || part == ".." {
-			return ErrInvalid
-		}
 		next, err := unix.Openat(dir, part, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 		if dir != int(files.Fd()) {
 			unix.Close(dir)

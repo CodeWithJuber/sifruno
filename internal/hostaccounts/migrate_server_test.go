@@ -387,7 +387,7 @@ func TestServerPlanJudgesTheSitesLinks(t *testing.T) {
 	f.links = homeOf(t, site)
 	_, err := s.planMigration(ctx, m.ID, in, "test operator")
 	var failed *MigrationError
-	if !errors.As(err, &failed) || failed.Step != "source" || !strings.HasPrefix(failed.Detail, "The link public_html/etc leads to /etc, outside the account's home") ||
+	if !errors.As(err, &failed) || failed.Step != "source" || !strings.HasPrefix(failed.Detail, "The link public_html/etc leads to /etc, outside the website's folder; a link moves only when it stays inside that folder.") ||
 		!strings.Contains(failed.Detail, "then move the website again. Also: public_html/team.") || strings.Contains(failed.Detail, "images") {
 		t.Fatalf("refused: %v %+v", err, failed)
 	}
@@ -397,10 +397,10 @@ func TestServerPlanJudgesTheSitesLinks(t *testing.T) {
 	if slices.ContainsFunc(f.files, func(x string) bool { return strings.HasPrefix(x, "preflight ") }) {
 		t.Fatalf("staged before the links were judged: %q", f.files)
 	}
-	f.links = homeOf(t, map[string]string{"public_html/index.php": "x", "public_html/data": "->../data"})
+	f.links = homeOf(t, map[string]string{"public_html/index.php": "x", "public_html/gone": "->old-photos"})
 	if _, err = s.planMigration(ctx, m.ID, in, "test operator"); !errors.As(err, &failed) || failed.Step != "source" ||
-		!strings.HasPrefix(failed.Detail, "The link public_html/data leads to ../data, which the website's folder on the old server does not hold") {
-		t.Fatalf("beside the folder: %v", err)
+		!strings.HasPrefix(failed.Detail, "The link public_html/gone leads to old-photos, which the website's folder does not hold") {
+		t.Fatalf("a name the folder does not hold: %v", err)
 	}
 	delete(site, "public_html/etc")
 	delete(site, "public_html/team")

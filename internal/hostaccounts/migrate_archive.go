@@ -238,16 +238,18 @@ func (s *store) archiveCertificate(ctx context.Context, m migrationRecord) (cpso
 }
 
 // linkSource is where a move read a home's links, for a refusal's words:
-// what holds the copy, what to do once a link is put right there, and
-// what an old server listed (homeFailure).
-type linkSource struct{ holds, again, listed string }
+// what holds the copy, what to do once a link is put right there, what an
+// old server listed (homeFailure), and what a link must stay inside, as
+// "outside ..." and then "inside ..." name it.
+type linkSource struct{ holds, again, listed, outside, inside string }
 
 var (
-	fromBackupFile = linkSource{holds: "the backup file", again: "make a new backup file"}
-	fromOldServer  = linkSource{holds: "the old server's home folder", again: "move the website again", listed: "the account's home folder"}
+	fromBackupFile = linkSource{holds: "the backup file", again: "make a new backup file", outside: "the account's home", inside: "the home"}
+	fromOldServer  = linkSource{holds: "the old server's home folder", again: "move the website again", listed: "the account's home folder", outside: "the account's home", inside: "the home"}
 	// fromServerSite is another Linux server's: its copy is the website's
-	// folder alone, staged as the home's public_html.
-	fromServerSite = linkSource{holds: "the website's folder on the old server", again: "move the website again", listed: "the website's folder"}
+	// folder alone, staged as the home's public_html, so a link must stay
+	// inside that folder.
+	fromServerSite = linkSource{holds: "the website's folder", again: "move the website again", listed: "the website's folder", outside: "the website's folder", inside: "that folder"}
 )
 
 // archiveLinks is the move's one rule for the links of a website's home,
@@ -257,8 +259,9 @@ var (
 // links are those cpmove.Read found in it; a cPanel server's (WHM or SSH)
 // are those of rsync's listing of the old home at the plan, and of the
 // staged copy at the files step (HomeLinks, stagedLinks); another Linux
-// server's are those of its website's folder, listed and staged as the
-// home's public_html (ServerLinks, stagedLinks).
+// server's are those of its website's folder, followed in that folder
+// alone and named as the copy stages it, below public_html (ServerLinks,
+// stagedLinks, inPublicHTML).
 //
 // links are cpmove's: each link followed among the home's own entries as
 // the kernel will follow it once the home is copied (cpmove.Home, this
@@ -375,9 +378,9 @@ func linkRefusal(l cpmove.Link, oldHome string, from linkSource) string {
 	case l.Name == "public_html":
 		return "public_html is itself a link (to " + target + "); this version moves a website whose public_html is a real folder. On the old server, put the site's files in public_html itself, then " + from.again + "."
 	case l.Problem == cpmove.LinkOutside:
-		why := "The link " + name + " leads to " + target + ", outside the account's home; a link moves only when it stays inside the home."
+		why := "The link " + name + " leads to " + target + ", outside " + from.outside + "; a link moves only when it stays inside " + from.inside + "."
 		if l.Target == oldHome || strings.HasPrefix(l.Target, oldHome+"/") {
-			why += " It names the home by its full path: write it relative to the link's own folder."
+			why += " It names " + from.inside + " by its full path: write it relative to the link's own folder."
 		}
 		return why + fix
 	case l.Problem == cpmove.LinkLoop:
@@ -396,8 +399,8 @@ func linkRefusal(l cpmove.Link, oldHome string, from linkSource) string {
 // linkWords is a name or link text from a home as a refusal shows it:
 // printable ASCII (the panel keeps no other byte), at most 80 bytes, so
 // the longest first refusal (two of these, the full-path hint and what to
-// do: 440 bytes) and the count of the others (at most 70, with
-// fromServerSite's words and six digits) fit the panel's 512.
+// do: at most 446 bytes, with fromServerSite's words) and the count of the
+// others (at most 60, with six digits) fit the panel's 512.
 func linkWords(s string) string {
 	b := []byte(s)
 	for i, c := range b {

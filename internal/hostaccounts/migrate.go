@@ -634,33 +634,13 @@ var listedEntry = regexp.MustCompile(`^([-dlpscbD])[^ ]{9} +([0-9,]+) +-?[0-9]+/
 // keeps; rsync then stops too.
 type homeListing struct {
 	home *cpmove.Home
-	// under is the folder of the model the listed folder is, as the copy
-	// stages it: "" for a home, "public_html" for another Linux server's
-	// document root (serverListArgs).
-	under string
-	part  []byte
-	read  int
-	err   error
+	part []byte
+	read int
+	err  error
 }
 
 func newHomeListing() *homeListing {
 	return &homeListing{home: cpmove.NewHome(maxHomeEntries, maxHomeCost)}
-}
-
-// newSiteListing reads a document root's listing into a model of the home
-// the copy stages it in: the folder as its public_html, and nothing else.
-func newSiteListing() *homeListing {
-	l := newHomeListing()
-	l.under = "public_html"
-	return l
-}
-
-// name is a listed name as the model holds it.
-func (l *homeListing) name(listed string) string {
-	if l.under == "" {
-		return listed
-	}
-	return l.under + "/" + listed
 }
 
 func (l *homeListing) Write(p []byte) (int, error) {
@@ -705,10 +685,9 @@ func (l *homeListing) close() error {
 	return l.err
 }
 
-// entry reads one line into the model. The listed folder itself (".") is
-// the model's root, or its public_html for a document root; a device, pipe
-// or socket is one the copy leaves out (it has no -D), so the model does
-// not hold it.
+// entry reads one line into the model. The home itself (".") is the
+// model's root; a device, pipe or socket is one the copy leaves out (it
+// has no -D), so the model does not hold it.
 func (l *homeListing) entry(line string) error {
 	m := listedEntry.FindStringSubmatch(line)
 	if m == nil {
@@ -721,14 +700,12 @@ func (l *homeListing) entry(line string) error {
 		switch {
 		case !ok:
 			return errListing
-		case name == "." && kind == "d" && l.under == "":
-			return nil
 		case name == "." && kind == "d":
-			return l.home.Add(l.under, cpmove.EntryFolder, "")
+			return nil
 		case kind == "d":
-			return l.home.Add(l.name(name), cpmove.EntryFolder, "")
+			return l.home.Add(name, cpmove.EntryFolder, "")
 		}
-		return l.home.Add(l.name(name), cpmove.EntryFile, "")
+		return l.home.Add(name, cpmove.EntryFile, "")
 	case "l":
 		// " -> " may be in the name and in the text too, but the text is
 		// as many bytes as the size says: the last of what follows the
@@ -739,7 +716,7 @@ func (l *homeListing) entry(line string) error {
 		if err != nil || !ok || size < 1 || size > len(whole)-len(" -> ") || whole[len(whole)-size-len(" -> "):len(whole)-size] != " -> " {
 			return errListing
 		}
-		return l.home.Add(l.name(whole[:len(whole)-size-len(" -> ")]), cpmove.EntryLink, whole[len(whole)-size:])
+		return l.home.Add(whole[:len(whole)-size-len(" -> ")], cpmove.EntryLink, whole[len(whole)-size:])
 	}
 	return nil
 }

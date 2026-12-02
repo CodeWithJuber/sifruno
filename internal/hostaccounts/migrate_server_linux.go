@@ -85,17 +85,17 @@ func serverListArgs(rsh, host string, src serverSource) ([]string, bool) {
 }
 
 // ServerLinks lists the document root as the copy reads it
-// (serverListArgs) into a model of the home the copy stages it in, the
-// folder as its public_html, adds the .htaccess files nginx's converted
-// rules become where the copy writes them (writeConverted), and follows
-// its links, for the plan's link rule (archiveLinks), so the plan judges
-// what the files step will judge. Nothing is staged: the listing is read
-// as it arrives.
+// (serverListArgs) into a model of that folder alone, adds the .htaccess
+// files nginx's converted rules become where the copy writes them
+// (writeConverted), follows its links and names them as the copy stages
+// the folder (inPublicHTML), for the plan's link rule (archiveLinks), so
+// the plan judges what the files step will judge. Nothing is staged: the
+// listing is read as it arrives.
 func (m *migrator) ServerLinks(ctx context.Context, rec migrationRecord, src serverSource) ([]cpmove.Link, error) {
 	if m.tools() != nil || rec.Via != ViaServer || !sitesource.ValidDocRoot(src.site.DocRoot) {
 		return nil, ErrUnavailable
 	}
-	listing := newSiteListing()
+	listing := newHomeListing()
 	out, code, err := m.rsyncTo(ctx, rec, func(rsh string) ([]string, bool) { return serverListArgs(rsh, rec.Host, src) }, 10*time.Minute, listing)
 	switch {
 	case listing.err != nil:
@@ -118,7 +118,26 @@ func (m *migrator) ServerLinks(ctx context.Context, rec migrationRecord, src ser
 	if err != nil {
 		return nil, homeFailure(err, fromServerSite)
 	}
-	return links, nil
+	return inPublicHTML(links), nil
+}
+
+// inPublicHTML names the links of a website's folder, followed in a model
+// of that folder alone, as the copy stages the folder: below public_html.
+// The copy holds nothing beside the folder, so the model has nothing
+// there: a link that climbs out of it is outside (cpmove.LinkOutside),
+// wherever it would lead on the old server or come back to.
+func inPublicHTML(links []cpmove.Link) []cpmove.Link {
+	for i := range links {
+		links[i].Name = "public_html/" + links[i].Name
+		switch links[i].To {
+		case "":
+		case ".":
+			links[i].To = "public_html"
+		default:
+			links[i].To = "public_html/" + links[i].To
+		}
+	}
+	return links
 }
 
 // addConverted adds to a document root's model the .htaccess files the
@@ -132,9 +151,9 @@ func addConverted(h *cpmove.Home, files map[string]string) error {
 	}
 	sort.Strings(folders)
 	for _, folder := range folders {
-		name := "public_html/.htaccess"
+		name := ".htaccess"
 		if folder != "" {
-			name = "public_html/" + folder + "/.htaccess"
+			name = folder + "/.htaccess"
 		}
 		switch err := h.Add(name, cpmove.EntryFile, ""); {
 		case errors.Is(err, cpmove.ErrLimit):
@@ -380,12 +399,13 @@ func (m *migrator) ServerFiles(ctx context.Context, rec migrationRecord, src ser
 	// The plan judged the folder's links by the rule every Source's links
 	// meet, from the old server's listing; the folder may have changed
 	// since, so what was staged, nginx's rules included, is judged again,
-	// by the same rule, before it reaches the home.
-	links, err := stagedLinks(ctx, stagePath+"/files", fromServerSite)
+	// by the same rule and in the same model of the folder alone, before
+	// it reaches the home.
+	links, err := stagedLinks(ctx, stagePath+"/files/public_html", fromServerSite)
 	if err != nil {
 		return MigrateFilesResult{}, err
 	}
-	moved, err := archiveLinks(links, src.site.DocRoot, fromServerSite)
+	moved, err := archiveLinks(inPublicHTML(links), src.site.DocRoot, fromServerSite)
 	if err != nil {
 		return MigrateFilesResult{}, err
 	}

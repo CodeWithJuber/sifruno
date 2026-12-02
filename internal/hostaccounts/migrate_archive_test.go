@@ -352,7 +352,7 @@ func TestArchiveLinksRule(t *testing.T) {
 		links = append(links, cpmove.Link{Name: "public_html/" + long + "/b", Target: "/etc", Problem: cpmove.LinkOutside})
 	}
 	_, err = archiveLinks(links, "/var/www/blog", fromServerSite)
-	if !errors.As(err, &failed) || len(failed.Detail) > 512 || !strings.Contains(failed.Detail, "write it relative") || !strings.HasSuffix(failed.Detail, " The website's folder on the old server has 100000 more links like it.") {
+	if !errors.As(err, &failed) || len(failed.Detail) > 512 || !strings.Contains(failed.Detail, "It names that folder by its full path") || !strings.HasSuffix(failed.Detail, " The website's folder has 100000 more links like it.") {
 		t.Fatalf("from another Linux server: %d %q", len(failed.Detail), failed.Detail)
 	}
 }

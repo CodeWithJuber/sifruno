@@ -90,9 +90,10 @@ type migrateEngine interface {
 	// read and the copy leaves out.
 	ServerPreflight(ctx context.Context, m migrationRecord, src serverSource, l backupLeftover) (site htaccess.SiteResult, leftOut []string, err error)
 	// ServerLinks is HomeLinks for a site on another Linux server: its
-	// document root listed as the copy reads it, as the staged home's
-	// public_html, with nginx's converted rules where the copy writes
-	// them, and its links followed, for the plan's link rule.
+	// document root listed as the copy reads it, with nginx's converted
+	// rules where the copy writes them, its links followed in that folder
+	// alone and named below public_html, as the copy stages it, for the
+	// plan's link rule.
 	ServerLinks(ctx context.Context, m migrationRecord, src serverSource) ([]cpmove.Link, error)
 	// ServerFiles is Files for a site on another Linux server: rsync of
 	// the document root, as its owner, into the staged public_html, nginx's

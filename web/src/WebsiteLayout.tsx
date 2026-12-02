@@ -249,7 +249,7 @@ export function WebsiteOverviewTab() {
       <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-activity`} data-testid="site-activity">
         <h3 id={`${ids}-activity`}>Recent activity</h3>
         <ol className="m-0 flex list-none flex-col gap-2 p-0">
-          {recentActivity(site, backups).map((item) => <li key={item.id} className="flex flex-col gap-0.5" data-testid="activity-item" data-kind={item.id} data-ok={String(item.ok)}>
+          {recentActivity(site, backups).map((item) => <li key={item.id} className="flex flex-col gap-1" data-testid="activity-item" data-kind={item.id} data-ok={String(item.ok)}>
             <StatusLight fact={{ tone: item.ok ? "ok" : "problem", text: item.title, when: formatWhen(item.at, backups?.timezone ?? "") }} />
           </li>)}
         </ol>

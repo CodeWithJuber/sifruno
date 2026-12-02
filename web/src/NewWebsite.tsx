@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -12,11 +13,11 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { checkDatabasePassword, createPhpSite, createWordPressSite, defaultPhpVersion, fieldChecks, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, phpVersions, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
 import type { JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { useShell } from "@/shell/context";
 import "./new-website.css";
 
@@ -114,12 +115,12 @@ const fieldId = (name: FormField) => `nw-${name.replace("_", "-")}`;
 type Control = HTMLInputElement | HTMLSelectElement;
 
 const kindChoices: { value: WebsiteKind; title: string; description: string }[] = [
-  { value: "wordpress", title: "WordPress", description: "A WordPress site with its database and page cache, ready to sign in to." },
-  { value: "php", title: "PHP site", description: "An empty site with its own PHP version, for your own code. You upload the files." },
+  { value: "wordpress", title: "WordPress", description: "Installed and ready to sign in to" },
+  { value: "php", title: "PHP site", description: "Empty, for your own code" },
 ];
 const databaseChoices: { value: FormValues["database"]; title: string; description: string }[] = [
-  { value: "none", title: "No database", description: "You can add one later on the site's Databases page." },
-  { value: "create", title: "Create a database", description: "A database and its user, both named after the hosting account with _wp at the end, such as example_wp." },
+  { value: "none", title: "No database", description: "You can add one later" },
+  { value: "create", title: "Create a database", description: "Named after the hosting account, such as example_wp" },
 ];
 
 // One choice of a radio group, drawn as a card: the radio first, then its
@@ -217,7 +218,7 @@ function useUserValidity(values: FormValues) {
 // reads an error once, after the person has left the field.
 function FieldProblem({ name, message }: { name: FormField; message?: string }) {
   if (!message) return null;
-  return <FieldError role={undefined} id={`${fieldId(name)}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
+  return <FieldError id={`${fieldId(name)}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
 }
 
 function Hint({ name, children }: { name: FormField; children: ReactNode }) {
@@ -234,19 +235,23 @@ export function NewWebsite() {
   const [showDatabasePassword, setShowDatabasePassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const { errors, announcement, bind, markEdited } = useUserValidity(values);
   const wordpress = values.kind === "wordpress";
   const withDatabase = !wordpress && values.database === "create";
 
   useEffect(() => { retryDraft = undefined; }, []);
-  // The view changed (from the menu, or back from a failed setup): start at its heading.
-  useEffect(() => { headingRef.current?.focus(); }, []);
 
+  // The Site title follows the Domain until the person types their own.
+  const [ownTitle, setOwnTitle] = useState(() => Boolean(retryDraft?.title));
   const change = (name: FormField, value: string) => {
     markEdited(name);
-    setValues((current) => ({ ...current, [name]: value }));
+    if (name === "title") setOwnTitle(true);
+    setValues((current) => ({ ...current, [name]: value, ...(name === "domain" && !ownTitle ? { title: value } : {}) }));
   };
+  // Leaving with entries asks first; a successful create leaves on purpose.
+  const entered = Boolean(values.domain || values.admin_user || values.admin_email || values.admin_password || values.database_password);
+  const [created, setCreated] = useState(false);
+  useLeaveGuard(entered && !created, "Leave without creating the website? Your entries are lost.");
   // Choosing a type or the database keeps every entry, so switching back
   // and forth loses nothing; only the fields of the chosen type are sent.
   const choose = (name: "kind" | "database", value: unknown) => {
@@ -257,6 +262,9 @@ export function NewWebsite() {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
+    // checkValidity marks each wrong field (its error shows under it) with no
+    // browser bubble; focus goes to the first.
+    if (!event.currentTarget.checkValidity()) { event.currentTarget.querySelector<HTMLElement>(":invalid")?.focus(); return; }
     setBusy(true);
     setProblem(undefined);
     const input = { ...values };
@@ -266,29 +274,26 @@ export function NewWebsite() {
         : await createWordPressSite(input);
       // saveDraft copies the non-secret fields only.
       saveDraft(job.id, input);
+      flushSync(() => setCreated(true));
       setValues((current) => ({ ...current, admin_password: "", database_password: "" }));
       await navigate({ to: "/websites/jobs/$jobId", params: { jobId: job.id } });
     } catch (error) {
+      setCreated(false);
       setProblem(problemFrom(error, "The website was not created."));
       setBusy(false);
     }
   };
 
-  return <div className="flex w-full max-w-2xl flex-col gap-4" data-testid="new-website">
-    {restored && <Alert variant="info" role={undefined}>
+  return <div className="flex w-full max-w-4xl flex-col gap-4" data-testid="new-website">
+    {restored && <Alert variant="info">
       <Info aria-hidden="true" />
       <AlertTitle>Your entries are back, except the passwords</AlertTitle>
-      <AlertDescription>Enter the password again, fix what the setup reported, then press Create website.</AlertDescription>
     </Alert>}
-    <section className={panel}>
-      <div className="flex flex-col gap-1">
-        <h2 id="nw-form-heading" ref={headingRef} tabIndex={-1} className="outline-none">Website details</h2>
-        <p className="text-sm" data-testid="new-website-intro">{wordpress
-          ? "The panel creates the hosting account, the database and WordPress for you. All fields are required."
-          : "The panel creates the hosting account and puts the site live with its own PHP version. Then you upload your files."}</p>
-      </div>
-      <form method="post" onSubmit={(event) => void submit(event)} className="mt-6" data-testid="new-website-form">
+    <section className={`${panel} @container pb-0 md:pb-0`}>
+      <h2 id="nw-form-heading" className="sr-only">Website details</h2>
+      <form method="post" onSubmit={(event) => void submit(event)} noValidate data-testid="new-website-form">
         <FieldGroup className="gap-6">
+          <div className={`grid gap-6 ${wordpress ? "@3xl:grid-cols-2 @3xl:gap-10" : ""}`}>
           <FieldSet>
             <FieldLegend>Website</FieldLegend>
             <FieldSet data-testid="website-type">
@@ -299,21 +304,21 @@ export function NewWebsite() {
             </FieldSet>
             <Field data-invalid={errors.domain ? true : undefined}>
               <FieldLabel htmlFor={fieldId("domain")}>{labels.domain}</FieldLabel>
-              <Hint name="domain">For example example.com. Lowercase, without http:// or a slash.</Hint>
+              <Hint name="domain">Without http://, such as example.com</Hint>
               <Input {...bind("domain")} className="user-invalid:border-destructive" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253} required
                 value={values.domain} onChange={(e) => change("domain", e.target.value.trim().toLowerCase())} />
               <FieldProblem name="domain" message={errors.domain} />
             </Field>
             {wordpress && <Field data-invalid={errors.title ? true : undefined}>
               <FieldLabel htmlFor={fieldId("title")}>{labels.title}</FieldLabel>
-              <Hint name="title">Shown at the top of the site. Up to 200 characters, or fewer with accented letters or other scripts, which count as 2 to 4. You can change it later in WordPress.</Hint>
+              <Hint name="title">Shown at the top of the site; change it later in WordPress</Hint>
               <Input {...bind("title")} className="user-invalid:border-destructive" type="text" autoComplete="off" required
                 value={values.title} onChange={(e) => change("title", e.target.value)} />
               <FieldProblem name="title" message={errors.title} />
             </Field>}
             <Field data-invalid={errors.php_version ? true : undefined}>
               <FieldLabel htmlFor={fieldId("php_version")}>{labels.php_version}</FieldLabel>
-              <Hint name="php_version">{wordpress ? "8.3 suits most WordPress sites." : "Choose the version your code needs. You can change it later on the site's page."}</Hint>
+              <Hint name="php_version">{wordpress ? "8.3 suits most WordPress sites" : "You can change it later"}</Hint>
               <NativeSelect {...bind("php_version")} className="max-w-40" autoComplete="off" required
                 value={values.php_version} onChange={(e) => change("php_version", e.target.value)}>
                 {phpVersions.map((version) => <NativeSelectOption key={version} value={version}>PHP {version}</NativeSelectOption>)}
@@ -321,7 +326,6 @@ export function NewWebsite() {
               <FieldProblem name="php_version" message={errors.php_version} />
             </Field>
           </FieldSet>
-          <Separator />
           {!wordpress && <FieldSet data-testid="database-choice">
             <FieldLegend id="nw-database-legend">Database</FieldLegend>
             <RadioGroup name="database" aria-labelledby="nw-database-legend" value={values.database} onValueChange={(value) => choose("database", value)}>
@@ -329,7 +333,7 @@ export function NewWebsite() {
             </RadioGroup>
             {withDatabase && <Field data-invalid={errors.database_password ? true : undefined}>
               <FieldLabel htmlFor={fieldId("database_password")}>{labels.database_password}</FieldLabel>
-              <Hint name="database_password">For the database user. 12 to 128 characters, with no space at the start or end. Keep it: the panel does not store it. You can set a new one later on the site's Databases page.</Hint>
+              <Hint name="database_password">12 to 128 characters. Keep it: the panel does not.</Hint>
               <div className="flex gap-2">
                 <Input {...bind("database_password")} className="min-w-0 flex-1 user-invalid:border-destructive" type={showDatabasePassword ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
                   value={values.database_password} onChange={(e) => change("database_password", e.target.value)} />
@@ -342,25 +346,24 @@ export function NewWebsite() {
             </Field>}
           </FieldSet>}
           {wordpress && <FieldSet>
-            <FieldLegend>WordPress admin account</FieldLegend>
-            <FieldDescription className="text-start">You sign in to WordPress with these.</FieldDescription>
+            <FieldLegend>WordPress sign-in</FieldLegend>
             <Field data-invalid={errors.admin_user ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_user")}>{labels.admin_user}</FieldLabel>
-              <Hint name="admin_user">Up to 60 letters, digits and . _ @ -</Hint>
+              <Hint name="admin_user">Letters, digits and . _ @ -</Hint>
               <Input {...bind("admin_user")} className="user-invalid:border-destructive" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} required
                 value={values.admin_user} onChange={(e) => change("admin_user", e.target.value)} />
               <FieldProblem name="admin_user" message={errors.admin_user} />
             </Field>
             <Field data-invalid={errors.admin_email ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_email")}>{labels.admin_email}</FieldLabel>
-              <Hint name="admin_email">WordPress sends password resets and site notices here.</Hint>
+              <Hint name="admin_email">For password resets</Hint>
               <Input {...bind("admin_email")} className="user-invalid:border-destructive" type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={100} required
                 value={values.admin_email} onChange={(e) => change("admin_email", e.target.value)} />
               <FieldProblem name="admin_email" message={errors.admin_email} />
             </Field>
             <Field data-invalid={errors.admin_password ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_password")}>{labels.admin_password}</FieldLabel>
-              <Hint name="admin_password">12 to 128 characters, with no space at the start or end. Your password manager can suggest one. The panel does not keep it.</Hint>
+              <Hint name="admin_password">12 to 128 characters. The panel does not keep it.</Hint>
               <div className="flex gap-2">
                 <Input {...bind("admin_password")} className="min-w-0 flex-1 user-invalid:border-destructive" type={showPassword ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
                   value={values.admin_password} onChange={(e) => change("admin_password", e.target.value)} />
@@ -372,6 +375,7 @@ export function NewWebsite() {
               <FieldProblem name="admin_password" message={errors.admin_password} />
             </Field>
           </FieldSet>}
+          </div>
           {problem && <Alert variant="destructive" className="text-start" data-testid="new-website-problem">
             <CircleAlert aria-hidden="true" />
             <AlertTitle>{problem.what}</AlertTitle>
@@ -380,7 +384,8 @@ export function NewWebsite() {
               <TechnicalDetails className="mt-3">{problem.technical}</TechnicalDetails>
             </AlertDescription>
           </Alert>}
-          <div className="flex flex-wrap items-center gap-3">
+          {/* The action row stays in view at the foot of the screen while the form scrolls. */}
+          <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-3 rounded-b-lg border-t border-border bg-card px-4 py-3 md:-mx-6 md:px-6">
             {/* Stays focusable while busy, so focus is not lost and a second press does nothing. */}
             <Button type="submit" size="lg" disabled={busy} focusableWhenDisabled data-testid="create-website">
               {busy && <progress className="wizard-spinner" aria-hidden="true" />}
@@ -459,14 +464,13 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
 // for SFTP keys yet, so the website's Files tab (Upload files) is the way in.
 function UploadFiles({ job }: { job: WebsiteJob }) {
   const placeholder = job.steps.find((step) => step.name === "placeholder");
-  return <div className="flex flex-col gap-3" data-testid="upload-files">
-    <h3>Upload your files</h3>
+  return <div className="flex flex-col gap-2 text-sm" data-testid="upload-files">
+    <div className="text-foreground">Put your files in <code translate="no">public_html</code>; <code translate="no">index.php</code> or <code translate="no">index.html</code> is the start page.</div>
     {placeholder?.message && <p className="text-sm" data-testid="placeholder-message">{placeholder.message}</p>}
-    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
-      <dt className="text-muted-foreground">Folder</dt><dd className="text-foreground"><code>public_html</code>, in the account's home folder. <code>index.php</code> or <code>index.html</code> there is the start page.</dd>
-      <dt className="text-muted-foreground">In the panel</dt><dd className="text-foreground">The website's Files tab uploads files up to 64 MB each, and makes folders and text files.</dd>
-      <dt className="text-muted-foreground">With SFTP</dt><dd className="text-foreground">To this server, port 22, as <code data-testid="sftp-username">{job.username}</code>. SFTP signs in with an SSH key, not a password, and the panel cannot add keys yet, so use the Files tab for now.</dd>
-    </dl>
+    <details>
+      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Upload with SFTP</summary>
+      <div className="mt-2 text-muted-foreground">To this server, port 22, as <code translate="no" data-testid="sftp-username">{job.username}</code>, with an SSH key. The panel cannot add keys yet, so the Files tab (up to 64&nbsp;MB a file) is the way in for now.</div>
+    </details>
   </div>;
 }
 
@@ -481,7 +485,6 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   const [loading, setLoading] = useState(!badId);
   const [loadedAt, setLoadedAt] = useState<Date>();
   const [attempt, setAttempt] = useState(0);
-  const [dnsOpen, setDnsOpen] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Poll every 2 s while the job runs and stop once it has ended. A failed
@@ -523,10 +526,10 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   // Each change of view (progress, result, failure) starts at its heading.
   useEffect(() => { if (view !== "loading") headingRef.current?.focus(); }, [view]);
 
-  const backToForm = () => {
+  // "Back to the form" is a link; on the way it hands the form the entries.
+  const keepEntries = () => {
     if (!job) return;
     retryDraft = loadDraft(job.id) ?? { ...emptyDraft, kind: job.kind === "migration" ? "wordpress" : job.kind, domain: job.domain };
-    void navigate({ to: "/websites/new" });
   };
   const retry = () => setAttempt((value) => value + 1);
   const heading = (children: ReactNode) => <h2 id="job-heading" ref={headingRef} tabIndex={-1} className="break-words outline-none">{children}</h2>;
@@ -570,7 +573,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   if (job.state === "running") return <section className={`${panel} flex w-full max-w-2xl flex-col gap-6`} data-testid="job-running">
     <div className="flex flex-col gap-1">
       {heading(<>Creating {job.domain}</>)}
-      <p className="text-sm">This can take a few minutes. You can leave this page: the setup keeps running on the server, and this address shows its progress.</p>
+      <p className="text-sm">This takes a few minutes. You can leave; it keeps running.</p>
     </div>
     <Progress value={done} max={total} getAriaValueText={() => `${done} of ${total} steps done`} data-testid="job-progress">
       <ProgressLabel>Setup progress</ProgressLabel>
@@ -586,46 +589,39 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   if (job.state === "succeeded" && job.result) {
     const result = job.result;
     const secure = usesHttps(result);
-    // Why the site has no certificate yet, as the "ssl" step said it.
+    // Why the website has no certificate yet, as the "ssl" step said it.
     const reason = secure ? "" : httpReason(job);
     const reasonDetail = secure ? "" : httpReasonDetail(job);
     const php = job.kind === "php";
-    const what = php ? "The PHP site is live." : "WordPress is installed.";
-    return <section className={`${panel} flex w-full max-w-2xl flex-col gap-6`} data-testid="job-succeeded" data-kind={job.kind}>
+    return <section className={`${panel} flex w-full max-w-2xl flex-col gap-5`} data-testid="job-succeeded" data-kind={job.kind}>
       <div className="flex items-start gap-3">
         <CircleCheck className="size-6 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />
         <div className="flex min-w-0 flex-col gap-1">
-          {heading(<>{job.domain} is ready</>)}
-          <p className="text-sm" data-testid="site-protocol">{secure ? `${what} The site uses https with its own certificate.` : `${what} The site uses http for now.`}</p>
+          {heading(<><bdi translate="no">{job.domain}</bdi> is ready</>)}
+          <p className="text-sm" data-testid="site-protocol">{php ? "The PHP site is live" : "WordPress is installed"}, {secure ? "with HTTPS." : "on http for now."}</p>
           {reason && <p className="text-sm text-muted-foreground" data-testid="http-reason">{reason}</p>}
           {reasonDetail && <TechnicalDetails className="mt-1">{reasonDetail}</TechnicalDetails>}
         </div>
       </div>
-      <JobFacts job={job} result={result} />
-      {php && <UploadFiles job={job} />}
       <div className="flex flex-wrap gap-2">
+        {result.account_id
+          ? <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton("default")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
+          : <Link to="/websites" className={linkButton("default")} data-testid="go-to-websites">Go to Websites<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>}
         <a href={result.url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-site">
           Open site<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>
         {!php && <a href={result.admin_url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-admin">
-          Open WordPress admin<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
+          WordPress admin<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>}
-        {php && result.account_id && <Link to="/websites/sites/$accountId/files" params={{ accountId: result.account_id }} className={linkButton("outline")} data-testid="open-files">Upload files</Link>}
-        {php && result.database && result.account_id && <Link to="/websites/sites/$accountId/databases" params={{ accountId: result.account_id }} className={linkButton("outline")} data-testid="open-databases">Databases</Link>}
-        <Button variant="outline" aria-expanded={dnsOpen} aria-controls="dns-help" onClick={() => setDnsOpen((value) => !value)} data-testid="set-up-dns">Set up DNS</Button>
+        {php && result.account_id && <Link to="/websites/sites/$accountId/files" params={{ accountId: result.account_id }} search={{ path: "public_html" }} className={linkButton("outline")} data-testid="open-files">Upload files</Link>}
       </div>
-      <DnsHelp id="dns-help" domain={job.domain} hidden={!dnsOpen} />
-      <Separator />
-      {result.account_id ? <div className="flex flex-col gap-3">
-        <div className="text-sm"><span className="font-medium text-foreground">Next:</span> on the website's own page you check its certificate, set up backups and give your customer a login.</div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton("default", "lg")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
-          <Link to="/websites" className={linkButton("ghost", "lg")} data-testid="go-to-websites">All websites</Link>
-        </div>
-      </div> : <div className="flex flex-wrap items-center gap-3">
-        <Link to="/websites" className={linkButton("default", "lg")} data-testid="go-to-websites">Go to Websites<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
-        <p className="text-sm">The new site is listed there with your other websites.</p>
-      </div>}
+      <JobFacts job={job} result={result} />
+      {php && <UploadFiles job={job} />}
+      {/* With HTTPS working, the domain already points here. */}
+      {!secure && <details className="text-sm">
+        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="set-up-dns">Point <bdi translate="no">{job.domain}</bdi> at this server</summary>
+        <DnsHelp id="dns-help" domain={job.domain} hidden={false} />
+      </details>}
     </section>;
   }
 
@@ -652,7 +648,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
       </dl>
     </TechnicalDetails>
     <div className="flex flex-wrap items-center gap-3">
-      <Button size="lg" onClick={backToForm} data-testid="back-to-form"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" />Back to the form</Button>
+      <Link to="/websites/new" onClick={keepEntries} className={linkButton("default", "lg")} data-testid="back-to-form"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" />Back to the form</Link>
       <p className="text-sm">Your entries are kept, except the password.</p>
     </div>
   </section>;

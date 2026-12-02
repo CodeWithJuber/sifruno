@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/websites/move",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "heading",
+      "name": "Where is the website now?",
+      "key": null,
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Where is the website now?\" [level=2]",
+      "screenshot": "step-1.png",
+      "sha256": "00395644e35d74cc4951ac1504c340139819b416ed3ebf695458c03e3f10196a"
+    },
+    {
+      "step": 2,
+      "role": "button",
+      "name": "cPanel server Sign in with WHM, or run one line as root.",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"cPanel server Sign in with WHM, or run one line as root.\"",
+      "screenshot": "step-2.png",
+      "sha256": "feb0833ec064993ff6449e26c129f28b3c1a3d38bccb721bf3d0fa1e91f1d6aa"
+    },
+    {
+      "step": 3,
+      "role": "button",
+      "name": "cPanel backup file Upload the full backup file from cPanel.",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"cPanel backup file Upload the full backup file from cPanel.\"",
+      "screenshot": "step-3.png",
+      "sha256": "1b6354ac6b7410fa0e81d162bd3c1aee4c268d1281732d7dd4c9b4952f6461dd"
+    },
+    {
+      "step": 4,
+      "role": "heading",
+      "name": "Upload the cPanel backup file",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Upload the cPanel backup file\" [level=2]",
+      "screenshot": "step-4.png",
+      "sha256": "f4a08ea9b7c1681a3cff841077818ace7675d90de3b18451904260bee05303c7"
+    },
+    {
+      "step": 5,
+      "role": "button",
+      "name": "Backup file (.tar.gz)",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Backup file (.tar.gz)\"",
+      "screenshot": "step-5.png",
+      "sha256": "139fbb2ea4b925ef45ef35aab11cd0692798878b25e910a9d0c134d94eb0b2f6"
+    },
+    {
+      "step": 6,
+      "role": "button",
+      "name": "Upload",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Upload\"",
+      "screenshot": "step-6.png",
+      "sha256": "b81e90e52fc3ef09785bc1d6ef82c3a2a55a8fab5380848be0b523f6ba705d8a"
+    },
+    {
+      "step": 7,
+      "role": "button",
+      "name": "Back",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Back\"",
+      "screenshot": "step-7.png",
+      "sha256": "2701192de752efad43be0a4a7e2488f2fde0b937ba4daad9f08c9bf90611c904"
+    },
+    {
+      "step": 8,
+      "role": "heading",
+      "name": "Where is the website now?",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Where is the website now?\" [level=2]",
+      "screenshot": "step-8.png",
+      "sha256": "00395644e35d74cc4951ac1504c340139819b416ed3ebf695458c03e3f10196a"
+    }
+  ],
+  "detail": ""
+}

@@ -1,0 +1,173 @@
+{
+  "1-wordpress": {
+    "ok": true,
+    "outcome": "WordPress is installed. The site uses https with its own certificate.",
+    "clicks": 2,
+    "fields": 5,
+    "keystrokes": 86,
+    "screens": 3,
+    "screenList": [
+      "/websites",
+      "/websites/new",
+      "/websites/jobs/:id"
+    ],
+    "steps": [
+      "click New website",
+      "type domain (28)",
+      "type title (12)",
+      "type username (9)",
+      "type email (17)",
+      "type password (20)",
+      "click Create website"
+    ],
+    "seconds": 39,
+    "console": []
+  },
+  "1-php": {
+    "ok": true,
+    "outcome": "The PHP site is live. The site uses https with its own certificate.",
+    "clicks": 3,
+    "fields": 1,
+    "keystrokes": 29,
+    "screens": 3,
+    "screenList": [
+      "/websites",
+      "/websites/new",
+      "/websites/jobs/:id"
+    ],
+    "steps": [
+      "click New website",
+      "click PHP site",
+      "type domain (29)",
+      "click Create website"
+    ],
+    "seconds": 24,
+    "console": []
+  },
+  "2-domains": {
+    "ok": true,
+    "outcome": "certificate on; Always use HTTPS already on",
+    "clicks": 3,
+    "fields": 1,
+    "keystrokes": 32,
+    "screens": 3,
+    "screenList": [
+      "/websites",
+      "/websites/sites/:id",
+      "/websites/sites/:id/domains"
+    ],
+    "steps": [
+      "click the website's name",
+      "click Domains and SSL",
+      "type alias (32)",
+      "click Add domain"
+    ],
+    "seconds": 23,
+    "console": []
+  },
+  "3-files": {
+    "ok": true,
+    "outcome": "uploaded hello.txt and saved an edit",
+    "clicks": 10,
+    "fields": 1,
+    "keystrokes": 8,
+    "screens": 4,
+    "screenList": [
+      "/",
+      "/websites/files",
+      "/websites/sites/:id/files",
+      "/websites/sites/:id/files?path=public_html"
+    ],
+    "steps": [
+      "click Files in the menu",
+      "click Open files",
+      "click public_html",
+      "click Upload files",
+      "pick the file in the browser's file dialog (2 clicks)",
+      "click Edit hello.txt",
+      "click into the text",
+      "key End + ' edited'",
+      "click Save",
+      "click Close"
+    ],
+    "seconds": 38,
+    "console": []
+  },
+  "4-databases": {
+    "ok": false,
+    "error": "page.waitForTimeout: Target page, context or browser has been closed",
+    "clicks": 7,
+    "fields": 4,
+    "keystrokes": 27,
+    "screens": 3,
+    "screenList": [
+      "/websites",
+      "/websites/sites/:id",
+      "/websites/sites/:id/databases"
+    ],
+    "steps": [
+      "click the website's name",
+      "click Databases",
+      "type database name (4)",
+      "click Create database",
+      "type user name (3)",
+      "type password (20)",
+      "choose database",
+      "click Create user",
+      "click Open phpMyAdmin"
+    ],
+    "console": [
+      "error: Failed to load resource: the server responded with a status of 429 (Too Many Requests)"
+    ]
+  },
+  "6-tools": {
+    "ok": true,
+    "outcome": "usage: 8 KB of 1 GB (0%)",
+    "clicks": 5,
+    "fields": 1,
+    "keystrokes": 27,
+    "screens": 4,
+    "screenList": [
+      "/websites",
+      "/websites/sites/:id",
+      "/websites/sites/:id/settings",
+      "/websites/sites/:id"
+    ],
+    "steps": [
+      "click the website's name",
+      "click Settings",
+      "type command (27)",
+      "click Add job",
+      "click Error log",
+      "click Overview"
+    ],
+    "seconds": 8,
+    "console": []
+  },
+  "5-backups": {
+    "ok": true,
+    "outcome": "restore: Restore (files and database) finished 1 Dec 2026, 16:42 (UTC); download: cpmove-USER.tar.gz",
+    "clicks": 7,
+    "fields": 1,
+    "keystrokes": 28,
+    "screens": 4,
+    "screenList": [
+      "/websites",
+      "/websites/sites/:id",
+      "/websites/sites/:id/backups",
+      "dialog: Restore"
+    ],
+    "steps": [
+      "click the website's name",
+      "click Backups",
+      "click Back up now",
+      "click Restore",
+      "type confirm domain (28)",
+      "click Restore files and database",
+      "click Download as a cPanel backup",
+      "click Download the file"
+    ],
+    "seconds": 39,
+    "console": []
+  }
+}

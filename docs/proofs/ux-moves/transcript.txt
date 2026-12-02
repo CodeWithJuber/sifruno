@@ -1,0 +1,448 @@
+# Move a website here, UX overhaul: before and after on a real server, 2026-12-01/02
+#
+# Server: one throwaway Linode (g6-standard-2, AlmaLinux 9, /home on its own XFS disk with quota) made by
+# scripts/ci/nightly-fresh-install.sh with SIFRUNO_NIGHTLY_KEEP=1, label sifruno-owner-test-uxmove, behind its
+# own Cloud Firewall (SSH and the panel from the runner only, 80/443 open). The fresh-install test passed
+# (# 0 check(s) failed). Then installed with --panel-host panel.SERVER_IP.sslip.io, and
+# scripts/devvm/proof.sh migrate-cpanel whm with KEEP_STANDIN=1 left the cPanel stand-in (a Podman
+# container with sshd, Apache, PHP-FPM, MariaDB and a WHM API stub; not cPanel) at STANDIN_IP:
+# "RESULT: every check passed". The first admin was made through first-run setup.
+#
+# Two changes to this test server only, not to the release:
+#  - rpms.remirepo.net and cdn.remirepo.net refused connections on 2026-12-01, so the installer's Remi step
+#    failed; remi-release came from the mirror.23m.com Remi mirror and the Remi repos pointed there.
+#  - The installed panel unit has no --dns-ip, so "Mark ready for cutover" was refused (503, "This
+#    server's public address is not set") and the hosts-file line said 127.0.0.1. A systemd drop-in added
+#    --dns-ip with the server's own address so Cutover could be measured. Both are reported to root.
+#
+# Releases (scripts/install/build-release.sh): before = main 813afa3; after = the branch head, installed
+# over it with the same panel name. The task measures ran on release dab3c9e; the final release 4ed2245
+# (sha256 028d8aa5...) was measured again for the server task and the Cutover screen, and carries the
+# after gates, the journeys and the pressure run.
+#
+# The server's address is written SERVER_IP in the text and screenshots. In three pressure
+# screenshots (pressure/time-Asia-Dubai, time-UTC and rtl-route-1440) the DNS records still showed it,
+# so those cells are painted black. STANDIN_IP and 10.88.0.2 are the stand-in's private address.
+#
+# Data: the stand-in's hosting accounts staff, race, hard, trig and odd (names end in a run number).
+#  - Task 1, cPanel server with WHM: staff, typed in a real browser to "Ready for Cutover".
+#  - Task 2, cPanel backup file: the proof's pkgacct stand-in (mkcpmove.sh) made a backup file of race,
+#    uploaded through the page. Its comparison passes but the move's notes keep Cutover locked.
+#  - Task 3, another Linux server over SSH: the stand-in's Apache served as a plain Linux server; the key
+#    line was run as root in the container; hard is refused at the files step (a hard link to a root-only
+#    file), so this task ends on a stopped move.
+#  - Task 4: trig (failed: a database trigger) and odd (refused: an .htaccess directive the converter
+#    does not know), moved through the API.
+#  - Task 5: Cutover on the staff move.
+# Between the before and after runs the moved websites were deleted through the panel's own delete, so
+# the same hosting accounts moved again.
+#
+# Measures: bin/tasks.mjs types each task in Chrome (Playwright) and counts clicks (focusing a field
+# counts), fields, keystrokes, commands run outside the panel and screens; on every screen, at 1440x900
+# and 390x844, the words in <main> (innerText), the buttons and primary-styled buttons, and whether the
+# screen's main action is wholly in view at the top without scrolling. Console errors and HTTP >= 400
+# are logged. Screenshots: before/ and after/ (WebP; light at both widths, dark for the question, the
+# WHM move's page and the failed move).
+
+Before -> after: key tasks and every screen (b = main at 813afa3, a = the branch's final release)
+--------------------------------------------------------------------------------------------------
+Key tasks (typed in a real browser; clicks include focusing a field)
+task      | clicks b→a | fields b→a | keystrokes b→a | outside the panel b→a | screens b→a
+whm           | 9 → 8 | 2 → 2 | 42 → 42 | 0 → 0 | 8 → 8
+backup        | 5 → 4 | 1 → 1 | 0 → 0 | 0 → 0 | 5 → 5
+server        | 10 → 9 | 2 → 2 | 17 → 17 | 1 → 1 | 7 → 7
+failed-fa6061 | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 1 → 1
+failed-cbc5da | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 1 → 1
+
+Screens: words in <main> 1440/390, buttons, primary-styled buttons, main action in view 1440/390
+chooser             | before 128/128 w, 1 btn, 1 primary, in view true/true | after 74/74 w, 3 btn, 0 primary, in view true/true
+backup-upload       | before 174/174 w, 2 btn, 1 primary, in view true/false | after 70/66 w, 2 btn, 1 primary, in view true/true
+backup-check        | before 225/225 w, 2 btn, 1 primary, in view true/false | after 94/90 w, 2 btn, 1 primary, in view true/true
+backup-job-running  | before 152/152 w, 0 btn, 0 primary, in view null/null | after 87/87 w, 0 btn, 0 primary, in view null/null
+backup-job-copied   | before 393/393 w, 4 btn, 0 primary, in view true/false | after 159/159 w, 4 btn, 1 primary, in view true/true
+refused             | before 238/238 w, 1 btn, 1 primary, in view true/false | after 153/153 w, 1 btn, 1 primary, in view true/true
+failed              | before 262/262 w, 1 btn, 1 primary, in view true/false | after 127/127 w, 1 btn, 1 primary, in view true/true
+server-connect      | before 217/217 w, 2 btn, 1 primary, in view false/false | after 76/64 w, 2 btn, 1 primary, in view true/true
+server-confirm-key  | before 257/257 w, 2 btn, 1 primary, in view false/false | after 100/90 w, 2 btn, 1 primary, in view true/true
+server-letin        | before 309/309 w, 3 btn, 1 primary, in view false/false | after 114/104 w, 3 btn, 1 primary, in view true/true
+server-choose       | before 362/362 w, 3 btn, 1 primary, in view false/false | after 108/96 w, 3 btn, 1 primary, in view true/true
+server-job-running  | before 116/156 w, 0 btn, 0 primary, in view null/null | after 84/83 w, 0 btn, 0 primary, in view null/null
+server-job-copied   | before 296/296 w, 1 btn, 1 primary, in view false/false | after 146/146 w, 1 btn, 1 primary, in view true/true
+whm-connect         | before 245/245 w, 4 btn, 1 primary, in view false/false | after 110/102 w, 4 btn, 1 primary, in view true/true
+whm-certificate     | before 315/315 w, 5 btn, 1 primary, in view false/false | after 164/156 w, 5 btn, 1 primary, in view true/true
+whm-confirm-key     | before 214/214 w, 2 btn, 1 primary, in view true/false | after 79/73 w, 2 btn, 1 primary, in view true/true
+whm-choose          | before 210/210 w, 8 btn, 0 primary, in view true/false | after 113/98 w, 8 btn, 0 primary, in view true/true
+whm-job-running     | before 116/188 w, 0 btn, 0 primary, in view null/null | after 83/81 w, 0 btn, 0 primary, in view null/null
+whm-job-copied      | before 432/432 w, 4 btn, 1 primary, in view true/true | after 103/103 w, 4 btn, 1 primary, in view true/true
+whm-job-ready       | before 516/516 w, 2 btn, 0 primary, in view true/false | after 207/209 w, 3 btn, 0 primary, in view true/true
+
+median words at 1440 over screens measured on both sides: 241.5 → 105.5 (56% fewer), 20 screens
+
+Notes on the table:
+- Before, 'in view' on the failed and refused pages at 1440 found the sidebar's own "Move a website here"
+  link; the page's link sat at y=1332 and y=1256 (app-evaluator before, B6), so it was not in view.
+- whm-choose before at 390 measured the hidden table's Move button; after measures the visible one.
+- server-job-copied is the stopped move of hard (refused at the files step) on both sides.
+- Clicks fall by one on each source (one press instead of a choice and Continue); fields and screens
+  stay the same because every remaining step is a decision the person must make (trust the certificate,
+  confirm the SSH key, pick the website); keystrokes on the server task vary with the typed name's length.
+- The after measures ran on release dab3c9e; the final release adds the foundation merge (shared
+  formatter, leave guard and status light), the polling fix after Compare again and the numbered first
+  DNS step. The Cutover screen and the server task were captured again on the final release.
+
+forge uicheck scroll, interact and visual, before (813afa3)
+-----------------------------------------------------------
+  $ forge uicheck scroll /websites/move --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  $ forge uicheck interact /websites/move --remote
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <span>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+    ✓ PASS  (advisory)
+  $ forge uicheck visual /websites/move --remote
+    ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 7 distinct color(s) (max 8)
+    ✓ PASS
+  $ forge uicheck scroll /websites/move/e9dbe9d98a0484d92bff8ff4760fadc5 --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  $ forge uicheck interact /websites/move/e9dbe9d98a0484d92bff8ff4760fadc5 --remote
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <button>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+    ✓ PASS  (advisory)
+  $ forge uicheck visual /websites/move/e9dbe9d98a0484d92bff8ff4760fadc5 --remote
+    ✗ spacing-scale: 83% of 6 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 8 distinct color(s) (max 8)
+    ✗ FAIL
+  $ forge uicheck scroll /websites/move/fa60615d0a576c1e56451fe3e0080261 --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  $ forge uicheck interact /websites/move/fa60615d0a576c1e56451fe3e0080261 --remote
+    ✓ console-clean: no console errors on load
+    ✗ keyboard-reachable: Tab did not reach an interactive control (keyboard trap or no focusable UI)
+    ✗ focus-visible: no visible focus ring on the focused control (WCAG 2.4.7)
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+    ✗ FAIL  (advisory)
+  $ forge uicheck visual /websites/move/fa60615d0a576c1e56451fe3e0080261 --remote
+    ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✗ palette-size: 9 distinct color(s) (max 8)
+    ✗ FAIL
+  $ forge uicheck scroll /websites/move/cbc5daad4386b72837b24a146db89fea --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  $ forge uicheck interact /websites/move/cbc5daad4386b72837b24a146db89fea --remote
+    ✓ console-clean: no console errors on load
+    ✗ keyboard-reachable: Tab did not reach an interactive control (keyboard trap or no focusable UI)
+    ✗ focus-visible: no visible focus ring on the focused control (WCAG 2.4.7)
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+    ✗ FAIL  (advisory)
+  $ forge uicheck visual /websites/move/cbc5daad4386b72837b24a146db89fea --remote
+    ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✗ palette-size: 9 distinct color(s) (max 8)
+    ✗ FAIL
+  $ forge uicheck scroll /websites/move/67820583bef1fb22381628d25bc7ea50 --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  $ forge uicheck interact /websites/move/67820583bef1fb22381628d25bc7ea50 --remote
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <button>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+    ✓ PASS  (advisory)
+  $ forge uicheck visual /websites/move/67820583bef1fb22381628d25bc7ea50 --remote
+    ✗ spacing-scale: 83% of 6 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 8 distinct color(s) (max 8)
+    ✗ FAIL
+
+forge uicheck scroll, interact and visual, after (final release)
+-----------------------------------------------------------------
+  $ forge uicheck scroll /websites/move --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  $ forge uicheck interact /websites/move --remote
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <h2>
+    ✗ focus-visible: no visible focus ring on the focused control (WCAG 2.4.7)
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+    ✗ FAIL  (advisory)
+  $ forge uicheck visual /websites/move --remote
+    ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 7 distinct color(s) (max 8)
+    ✓ PASS
+  $ forge uicheck scroll /websites/move/38de6e6473a957dbe2a5f45d17c41dfb --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  $ forge uicheck interact /websites/move/38de6e6473a957dbe2a5f45d17c41dfb --remote
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <button>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+    ✓ PASS  (advisory)
+  $ forge uicheck visual /websites/move/38de6e6473a957dbe2a5f45d17c41dfb --remote
+    ✗ spacing-scale: 83% of 6 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 7 distinct color(s) (max 8)
+    ✗ FAIL
+  $ forge uicheck scroll /websites/move/fa60615d0a576c1e56451fe3e0080261 --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  $ forge uicheck interact /websites/move/fa60615d0a576c1e56451fe3e0080261 --remote
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <a>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+    ✓ PASS  (advisory)
+  $ forge uicheck visual /websites/move/fa60615d0a576c1e56451fe3e0080261 --remote
+    ✗ spacing-scale: 83% of 6 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 8 distinct color(s) (max 8)
+    ✗ FAIL
+  $ forge uicheck scroll /websites/move/cbc5daad4386b72837b24a146db89fea --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  $ forge uicheck interact /websites/move/cbc5daad4386b72837b24a146db89fea --remote
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <a>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+    ✓ PASS  (advisory)
+  $ forge uicheck visual /websites/move/cbc5daad4386b72837b24a146db89fea --remote
+    ✗ spacing-scale: 83% of 6 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 8 distinct color(s) (max 8)
+    ✗ FAIL
+  $ forge uicheck scroll /websites/move/a6058a007feb2a653b081bbd93518824 --remote --widths 1440,390
+    every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  $ forge uicheck interact /websites/move/a6058a007feb2a653b081bbd93518824 --remote
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <button>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+    ✓ PASS  (advisory)
+  $ forge uicheck visual /websites/move/a6058a007feb2a653b081bbd93518824 --remote
+    ✗ spacing-scale: 83% of 6 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 8 distinct color(s) (max 8)
+    ✗ FAIL
+  $ forge uicheck interact /websites/move --remote   (run again 3 times)
+    ✓ keyboard-reachable: Tab reached <button>   ✓ focus-visible   (3 of 3)
+  (visual's spacing-scale on a move's page counts the 2 px translate-y-0.5 optical nudge on step icons,
+  which docs/design-system.md allows; it is the same before and after.)
+
+forge uicheck design on the four screen files
+---------------------------------------------
+  ### before (813afa3)
+    slop distance: 0.384  (need ≥ 0.25 — farther from generic is better)
+    conformance:   (no project fingerprint claim — slop-only; mint one: `forge uicheck fingerprint <ui files> --mint`)
+    ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 1 distinct color(s) (max 8)
+    ✓ PASS
+  ### after (branch head)
+    slop distance: 0.403  (need ≥ 0.25 — farther from generic is better)
+    conformance:   (no project fingerprint claim — slop-only; mint one: `forge uicheck fingerprint <ui files> --mint`)
+    ✓ spacing-scale: 100% of 5 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 2 distinct color(s) (max 8)
+    ✓ PASS
+
+forge uicheck journey (keyboard only; specs and receipts in journeys/)
+----------------------------------------------------------------------
+  before-cpanel: 23 of 23 steps matched
+  after-cpanel: 23 of 23 steps matched
+  after-backup: 8 of 8 steps matched
+  after-failed: 3 of 3 steps matched
+  after-ready: 3 of 3 steps matched
+  (before on main 813afa3; after on the final release)
+
+Test under pressure (bin pressure script; the old server's answers are fixtures where noted)
+--------------------------------------------------------------------------------------------
+  Lists and the server's website: the browser answered the panel's WHM connect, SSH key and website
+  requests with fixture data (no hosting accounts, one, six with a 0 B, a 1.5 TiB, an IDN, a 63-character
+  label, a 253-character domain and a hostile label, then 5000; a website whose folder has spaces and
+  Unicode). Right to left, times, Slow 3G (2 s latency, 500 kbit/s) and the dropped request ran on real data.
+  PASS  accounts-empty at 1440: no sideways scroll (0 px)
+  PASS  accounts-empty: says there are no hosting accounts and what to do
+  PASS  accounts-empty at 390: no sideways scroll (0 px)
+  PASS  accounts-empty: says there are no hosting accounts and what to do
+  PASS  accounts-one at 1440: no sideways scroll (0 px)
+  PASS  accounts-one at 390: no sideways scroll (0 px)
+  PASS  accounts-extremes at 1440: no sideways scroll (0 px)
+  PASS  accounts-extremes at 1440: the IDN domain shows as Unicode
+  PASS  accounts-extremes at 1440: 0 B and 1.5 TiB
+  PASS  accounts-extremes at 1440: the hostile label renders as text and runs nothing
+  PASS  accounts-extremes at 1440: the 253-character domain wraps inside the page
+  PASS  accounts-extremes at 390: no sideways scroll (0 px)
+  PASS  accounts-extremes at 390: the IDN domain shows as Unicode
+  PASS  accounts-extremes at 390: 0 B and 1.5 TiB
+  PASS  accounts-extremes at 390: the hostile label renders as text and runs nothing
+  PASS  accounts-extremes at 390: the 253-character domain wraps inside the page
+  PASS  accounts-5000: all 5000 rows listed, the screen ready in 14303 ms (connect, confirm and list)
+  PASS  server site at 1440: the path with spaces and Unicode shows whole
+  PASS  server site at 1440: no sideways scroll
+  PASS  server site at 390: the path with spaces and Unicode shows whole
+  PASS  server site at 390: no sideways scroll
+  PASS  rtl-chooser at 1440: page is right to left (dir=rtl) with no sideways scroll
+  PASS  rtl-whm-form at 1440: page is right to left (dir=rtl) with no sideways scroll
+  PASS  rtl-route at 1440: page is right to left (dir=rtl) with no sideways scroll
+  PASS  rtl-route at 1440: the route runs from the right (old server first)
+  PASS  rtl-chooser at 390: page is right to left (dir=rtl) with no sideways scroll
+  PASS  rtl-whm-form at 390: page is right to left (dir=rtl) with no sideways scroll
+  PASS  rtl-route at 390: page is right to left (dir=rtl) with no sideways scroll
+  PASS  rtl-route at 390: the route runs from the right (old server first)
+  time in Asia/Dubai: status light "The copy matches the old website. · checked 03:17"; Activity (3)
+  PASS  time in Asia/Dubai: hours and minutes, no seconds, no AM/PM forced
+  time in UTC: status light "The copy matches the old website. · checked 23:17"; Activity (3)
+  PASS  time in UTC: hours and minutes, no seconds, no AM/PM forced
+  slow 3G: loading shows a placeholder while it waits: false
+  slow 3G: the move's page drew after 32401 ms
+  slow 3G: "Comparing…" showed 5900 ms after the press
+  PASS  slow 3G: the comparison's progress showed, then its result (The copy matches the old website. · checked 00:49)
+  PASS  dropped request: the problem alert shows with Try again
+  PASS  dropped request: Try again loads the move
+  # 0 check(s) failed
+  forge uicheck scroll, right to left (dir=rtl set once each page settled), 1440 and 390:
+  rtl scroll /websites/move:  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  rtl scroll /websites/move/38de6e6473a957dbe2a5f45d17c41dfb:  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+  rtl scroll /websites/move/fa60615d0a576c1e56451fe3e0080261:  every animated element changed between checkpoints; no sideways overflow; reduced motion respected
+
+app-evaluator (forgekit agent; full reports in evaluator/)
+----------------------------------------------------------
+  before: depth 7, functionality 7, design 5, code None
+    B1 high: DNS records table is clipped: 'Points to' shows 'SERVER_IP (cut)' instead of SERVER_IP, no visible scroll cue. The one thing the owner must type into
+    B2 high: Badge says 'Cutover locked' while the text below says 'CUTOVER ALLOWED: every compared page ... matches' in capitals. Contradictory; the user cannot t
+    B3 medium: After stopping, the form comes back blank with red errors already showing ('Enter WHM's address...', 'Paste the WHM API token...'), and the green/Stop
+    B4 medium: Says 'If the key line was added there, it is still there. Remove the line ending in sifruno-migration-... from /root/.ssh/authorized_keys' even though
+    B5 medium: A 5-6 step explainer card sits above the form. At 1440x900 the WHM Connect button is at y=972 (below fold) and the token field at the fold edge; at 39
+    B6 medium: No button to act. The only way forward is a 'Move a website here' link at the very bottom (y=1332 / 1256; 1652 on phone), below 9 'Skipped/Undone' ste
+    B7 low: Grammar and jargon: 'has trigger', 'tables and rows only, because those objects run as a named MariaDB user', 'Fix what the message names'. A trigger
+    B8 low: ALL-CAPS 'CUTOVER ALLOWED' and jargon 'cutover', 'hosts file', 'Closed URLs', 'Accept the red lines on purpose', 'open the gate'. Only the hosts line
+    B9 low: Browser console shows 'Failed to load resource: 409 Conflict' at the expected certificate check and again at Stop; noise for a normal path.
+    B10 low: Technical text shown in the main flow: 'root's authorized_keys', '/root/.ssh/sifruno-migration-<hash>.pub', 'WHM's API also deleted the key's file'. C
+  after: depth 8, functionality 8, design 7, code None
+    B1 medium: Stopping before the host key is confirmed leaves a warning 'Remove 2 move keys from old servers' telling the owner to delete lines from /root/.ssh/aut
+    B2 low: Copy error reads 'The database trig43178_app on the old server has trigger.' Ungrammatical and does not say what to do with the trigger (drop it? expo
+    B3 low: Long key line wraps mid-word ('Remov / e the line') and the same sentence is repeated twice per entry.
+    B4 low: DNS table breaks the IP and domain names mid-token (SERVER_IP), hard to read and copy; only the separate Copy button gives the clean address, and copi
+    B5 low: Console error 'Failed to load resource: 409 (Conflict)' every time the certificate prompt appears; expected state, but logs as an error.
+    B6 low: Terms 'Ready for Cutover', 'Cutover locked', 'Compare', 'Accept the differences' are still internal vocabulary; the refused page tells the owner to ed
+    B7 low: Tab order on the chooser starts at the cards before the skip link; programmatic focus on Connect showed no visible ring in a screenshot (outline 2px a
+  What each finding became:
+    before B1 (DNS value cut on a phone)      fixed: values wrap, the address has Copy, a phone shows a card per record
+    before B2 (locked beside "ALLOWED")       fixed: "The pages match, but Cutover waits for the notes below"
+    before B3 (red errors after Stop)         fixed: the notice takes focus, the form shows no errors until used
+    before B4, B7, B10 (Go texts)             not in this area: the stopped-key, trigger and refusal texts come
+                                              from the server; reported to root
+    before B5 (form below the fold)           fixed: every connect form's action is in view at 390 and 1440
+    before B6 (no action on failed pages)     fixed: Start a new move under the status line
+    before B8 (capitals, jargon)              capitals fixed; "Cutover" is GLOSSARY.md's word and stays
+    before B9, after B5 (409 in the console)  the API answers 409 to ask for the certificate; not in this area
+    after B1 (key notice after an SSH stop)   the server records the key as left behind even when it was never
+                                              added (Go); reported to root
+    after B2, B6 (Go texts, Apache tier)      not in this area; reported
+    after B3 (notice wraps mid-word)          fixed in dab3c9e
+    after B4 (DNS table mid-token at 390)     fixed in a9ed31d (a card per record)
+    after B7 (skip link order)                the shell's; the heading has focus on load, as on every panel page
+  The after run was on release a419be6; what it found was fixed in a9ed31d and dab3c9e and is in the final
+  release's measures above.
+
+frontend-verifier (forgekit agent, independent; report in evaluator/)
+-------------------------------------------------------------------
+  Asserted: folded-help toggles under 24 px (fixed: py-1); DNS table broke a domain and an address mid-word at
+  390 (fixed: a card per record); no sideways scroll anywhere, light and right to left; contrast passes (muted
+  text 6.05:1 on white, white on teal 4.91:1); focus is a 2 px teal outline; the route is a labelled list with
+  words for each state; right to left mirrors the route, arrows and the aside.
+  Advisory, done: one checked time per page, Open the website's page as an outline button, the route's line
+  teal after a done point. Advisory, left: the native-looking file input (ui-followups' file variant is on
+  main; the backup form keeps the plain Input for now), the empty area under the aside at 1440.
+
+Nielsen's ten heuristics (my count of problems on the move screens, from the screenshots, the measures and
+both evaluations; a judgement, not a tool's number)
+------------------------------------------------------------------------------------------------------------
+ #  heuristic                     before  after  what changed, or what is left
+ 1  visibility of system status      2      0    a move ending while its key step ran showed it "Stopped" (polling stopped); the
+                                                 live status line announced the failure title at every step's start; a comparison
+                                                 started by Compare again stayed "Comparing…" until a reload. Now: route + status
+                                                 light, the running step announced, polling restarts.
+ 2  match with the real world        3      1    tool verdict in capitals, "migration key", "red lines", "open the gate". Left:
+                                                 "closed URLs" and the hosts file in folded help; Go's own failure texts.
+ 3  user control and freedom         2      1    a reload lost the move; leaving cut a 32 GiB upload silently. Left: a backup
+                                                 file's check step does not survive a reload (getSource does not read archives).
+ 4  consistency and standards        2      0    "Cutover locked" beside "CUTOVER ALLOWED"; account vs hosting account.
+ 5  error prevention                 2      0    errors only at submit, focus not moved; stale errors after Stop.
+ 6  recognition rather than recall   1      0    the DNS value cut off on a phone.
+ 7  flexibility and efficiency       1      0    the source question took a choice and Continue.
+ 8  aesthetic, minimalist design     2      0    five or six "What happens" paragraphs before every form; a wall of step cards.
+ 9  recognise and recover errors     1      1    a failed move's action sat under 9 step cards. Left: Go's texts for a trigger or
+                                                 an unknown .htaccess directive name no concrete fix (not in this area).
+10  help and documentation           0      0    help is now on demand under How this works.
+    total                           16      3
+
+Unslop checks (tools/briefs/unslop.md)
+--------------------------------------
+- One moment per screen: the Move's route on a move's page (old server, copy, compare with its numbers, Cutover,
+  the current point lit, the line teal after a done point); the rest is quiet. Forms have none.
+- Signature: the status light (dot, state, "checked HH:MM") for the move's live state and the comparison only.
+- No all-caps: the verdict is a sentence; the tool's line is under Technical details.
+- One accent per screen, on the primary action or the lit point.
+- Copy: no trailing periods on labels and buttons, no exclamation marks, sizes through Intl with a
+  non-breaking space, times without seconds.
+- Template check: swap the name and the move page still says what is particular here (the route with its
+  numbers, Cutover, the DNS records to change). Forms are plain by design.
+
+Notes on the final checks
+-------------------------
+- forge uicheck interact on the question page failed once on the final release ("Tab reached <h2>", no
+  focus ring): it pressed Tab before the question's heading took focus on load. Run again three times it
+  passed each time (Tab reached the cPanel server button, focus ring visible), and a real browser run of
+  the same page (bin/probe.mjs) shows the heading focused on load and Tab on the first source.
+- The first right-to-left scroll run left the page left to right (the app sets the direction as it draws);
+  the run above sets right to left again once the page has settled, and its screenshots show the route
+  running from the right.
+- Slow 3G: the info line "a placeholder while it waits: false" was read at DOMContentLoaded, before the
+  panel's scripts had arrived; the move page's own placeholder (aria-busy, "Loading the move…") was not
+  caught on screen, so it is not proven by this run.
+
+What was not run
+----------------
+- Real cPanel: the old server was the proof's stand-in (a Podman container with a WHM API stub), not cPanel.
+- The DNS change itself: Cutover stops at "Ready for Cutover" and the records to change; the test domains
+  have no registrar to change them at.
+- A large backup file: the stand-in's backup file uploads in under a second, so the leave guard during an
+  upload was not tried on the server (the guard is the shared useLeaveGuard, checked in ui-followups/).
+- Resuming a backup file's move after a reload: the API's source lookup does not read archives, so a
+  reload during the check step starts again at the upload. Not built; reported.
+- A keyboard journey for the SSH source: its key line runs as root outside the panel; tasks 1, 2, 4 and 5
+  have after journeys, and the before journey covers task 1 only.
+- axe-core: not an approved dependency. Contrast, focus and names were checked by frontend-verifier and
+  the forge gates instead.
+- A screen reader: the live status line was read from the DOM, not heard in NVDA or VoiceOver.
+- app-evaluator after ran on release a419be6 and frontend-verifier on the same build; what they found
+  was fixed in a9ed31d and dab3c9e, and the final release's measures, gates, journeys and pressure run
+  above are the check of those fixes. Neither agent ran again on the final release.
+- Slow 3G on a whole copy: the copy takes seconds on the stand-in, so Slow 3G followed a comparison.
+
+The server afterwards
+---------------------
+SIFRUNO_NIGHTLY_ID=uxmove scripts/ci/nightly-fresh-install.sh cleanup (token from the environment by
+variable name):
+  deleted: Linode 112369639 (sifruno-owner-test-uxmove)
+  deleted: firewall 233529984 (sifruno-owner-test-uxmove)
+  checked through the API: no Linode and no firewall named sifruno-owner-test-uxmove is left
+Asked again by ID through the Linode API:
+  GET /linode/instances/112369639: Not found
+  GET /networking/firewalls/233529984: Not found
+  Linodes labelled *uxmove*: 0; firewalls labelled *uxmove*: 0

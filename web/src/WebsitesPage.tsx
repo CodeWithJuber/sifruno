@@ -1,32 +1,40 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { ComponentProps, FormEvent, ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import type { ComponentProps, ReactNode } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Menu } from "@base-ui/react/menu";
 import { cn } from "cn";
-import { ArrowRightLeft, CircleAlert, CircleCheck, CirclePause, ExternalLink, Globe, Lock, LockOpen, Plus, RefreshCw, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, CircleAlert, CircleCheck, ExternalLink, Globe, MoreHorizontal, Plus, RefreshCw, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusLight as SharedStatusLight } from "@/components/ui/status-light";
+import type { StatusTone } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { adoptCurrentFolder, changePhpVersion, dayLabel, deleteWebsite, folderNotice, httpsState, installPhpVersion, listWebsites, phpChange, phpInstall, setWebsiteState, siteStatus, WebsitesApiError } from "@/lib/websites-api";
+import { listWebsites } from "@/lib/websites-api";
 import type { Website, WebsiteDeleted, WebsiteDetail } from "@/lib/websites-api";
+import { certificateFact, stateFact } from "@/lib/website-view";
+import type { Fact, Tone } from "@/lib/website-view";
 import { useShell } from "@/shell/context";
-import type { PageId } from "@/shell/pages";
+import { useSiteActions } from "@/websites/use-site-actions";
+import type { SiteAction } from "@/websites/use-site-actions";
+import { problemFrom, useRead } from "@/websites/state";
+import type { Announcer, Problem } from "@/websites/state";
 import { DiskMeter, trafficText } from "./SiteTools";
 // The busy ring a working button shows, as on the wizard's screens.
 import "./new-website.css";
 
-// Websites: the WordPress and PHP sites the New website wizard made, and the
-// parts one site's page (WebsiteLayout) shares with the list: badges, links,
-// reads, problems and the site's actions. Sizes, colours and corners are the
-// design system's (docs/design-system.md): controls size themselves, also on
-// touch screens.
+// Websites: the list of WordPress and PHP websites, and the parts a
+// website's page (WebsiteLayout) shares with it: status lights, the row
+// action menu, problems and the Settings tab's actions. Sizes, colours and
+// corners are the design system's (docs/design-system.md).
+
+export { problemFrom, useRead };
+export type { Problem };
 
 export const panel = "rounded-lg border border-border bg-card";
 // A link drawn as a button. cn() merges the variant's classes the way the
@@ -34,110 +42,91 @@ export const panel = "rounded-lg border border-border bg-card";
 export const linkButton = (variant: "default" | "secondary" | "outline" | "ghost", className = "", size: "sm" | "default" = "default") =>
   cn(buttonVariants({ variant, size, className }));
 
-export interface Problem { what: string; why: string; next: string; technical: string; status: number }
-
-export function problemFrom(error: unknown, what: string): Problem {
-  if (error instanceof WebsitesApiError) return { what: error.message, why: error.why, next: error.next, technical: error.technical, status: error.status };
-  return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
-}
-
-// One read of the server, again on the header's refresh and on Try again.
-// It reports to the shell, which drives the refresh button and the footer;
-// without a page id it does not report (another read on the page does).
-export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSignal) => Promise<T>, what: string) {
-  const { revision, setPageResource } = useShell();
-  const [data, setData] = useState<T>();
-  const [problem, setProblem] = useState<Problem>();
-  const [loading, setLoading] = useState(true);
-  const [loadedAt, setLoadedAt] = useState<Date>();
-  const [attempt, setAttempt] = useState(0);
-  const loader = useRef(load);
-  loader.current = load;
-  useEffect(() => {
-    let live = true;
-    const controller = new AbortController();
-    setLoading(true);
-    loader.current(controller.signal).then(
-      (value) => { if (live) { setData(value); setProblem(undefined); setLoadedAt(new Date()); setLoading(false); } },
-      (error) => { if (live) { setProblem(problemFrom(error, what)); setLoading(false); } },
-    );
-    return () => { live = false; controller.abort(); };
-  }, [revision, attempt, what]);
-  useEffect(() => {
-    if (pageId) setPageResource(pageId, { data, loading, error: problem?.what, loadedAt });
-  }, [pageId, data, loading, problem, loadedAt, setPageResource]);
-  // replace takes the server's answer to a change as the newest read.
-  const replace = (value: T) => { setData(value); setProblem(undefined); setLoadedAt(new Date()); };
-  return { data, problem, loading, retry: () => setAttempt((value) => value + 1), replace };
-}
-
 // ---- Shared parts -------------------------------------------------------------
 
 // What happened (the title), why, what to do next, and the request under
-// Technical details, closed, as the shared ProblemAlert
-// (components/problem-alert) shows it; this one can also name its retry
-// button. role="alert": a failed read or change is announced at once.
-export function ProblemAlert({ problem, onRetry, retryLabel = "Try again", testId = "websites-problem" }: { problem: Problem; onRetry?: () => void; retryLabel?: string; testId?: string }) {
+// Technical details, closed. It can name its retry button and carry its own
+// actions. role="alert": a failed read or change is announced at once.
+export function ProblemAlert({ problem, onRetry, retryLabel = "Try again", testId = "websites-problem", children }: { problem: Problem; onRetry?: () => void; retryLabel?: string; testId?: string; children?: ReactNode }) {
   return <Alert variant="destructive" data-testid={testId}>
     <CircleAlert aria-hidden="true" />
     <AlertTitle>{problem.what}</AlertTitle>
     <AlertDescription className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
         <div>{problem.why}</div>
-        <div><span className="font-medium">Next step:</span> {problem.next}</div>
+        {problem.next && <div><span className="font-medium">Next step:</span> {problem.next}</div>}
       </div>
       {problem.technical && <details>
         <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
         <div className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{problem.technical}</div>
       </details>}
-      {onRetry && <Button variant="outline" size="sm" className="w-fit" onClick={onRetry}><RefreshCw aria-hidden="true" />{retryLabel}</Button>}
+      {(onRetry || children) && <div className="flex flex-wrap gap-2">
+        {onRetry && <Button variant="outline" size="sm" className="w-fit" onClick={onRetry}><RefreshCw aria-hidden="true" />{retryLabel}</Button>}
+        {children}
+      </div>}
     </AlertDescription>
   </Alert>;
 }
 
-// The state in words, in its status tone, with an icon that only repeats it.
+// A change that worked: one line with a check, where the change was made.
+export function Outcome({ text, testId }: { text: string; testId: string }) {
+  if (!text) return null;
+  return <div className="flex items-start gap-2 text-sm text-foreground" data-testid={testId}><CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />{text}</div>;
+}
+
+const tones: Record<Tone, StatusTone> = { ok: "success", attention: "warning", problem: "danger", neutral: "neutral" };
+
+// A Fact as the panel's status light (components/ui/status-light), with
+// the time of the event it reports in mono after it, isolated so a
+// right-to-left page does not reorder it. The light's own `at` means
+// "checked at", which is not what a backup's time is.
+export function StatusLight({ fact, testId, className = "" }: { fact: Pick<Fact, "tone" | "text" | "when">; testId?: string; className?: string }) {
+  return <span className={cn("inline-flex min-w-0 flex-wrap items-baseline gap-x-2", className)} data-testid={testId} data-tone={fact.tone}>
+    <SharedStatusLight tone={tones[fact.tone]} label={fact.text} />
+    {fact.when && <bdi className="font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums">{fact.when}</bdi>}
+  </span>;
+}
+
+// The website's state, as the list and the page's header show it.
 export function StatusBadge({ state }: { state: string }) {
-  const { label, tone } = siteStatus(state);
-  const Icon = tone === "live" ? CircleCheck : tone === "suspended" ? CirclePause : TriangleAlert;
-  return <Badge variant={tone === "live" ? "success" : tone === "suspended" ? "outline" : "destructive"} data-testid="website-status" data-state={state}>
-    <Icon data-icon="inline-start" aria-hidden="true" />{label}
-  </Badge>;
+  return <span data-testid="website-status" data-state={state}><StatusLight fact={stateFact(state)} /></span>;
 }
 
-export function HttpsBadge({ site }: { site: Website }) {
-  const https = httpsState(site.https);
-  if (https.kind === "off") return <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-    <Badge variant="outline" data-testid="website-https" data-https="off"><LockOpen data-icon="inline-start" aria-hidden="true" />http</Badge>
-    <span className="text-xs text-muted-foreground">No certificate yet</span>
-  </span>;
-  if (https.kind === "expired") return <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-    <Badge variant="destructive" data-testid="website-https" data-https="expired"><TriangleAlert data-icon="inline-start" aria-hidden="true" />https expired</Badge>
-    <span className="text-xs text-muted-foreground">on {dayLabel(https.since)}</span>
-  </span>;
-  return <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-    <Badge variant="success" data-testid="website-https" data-https="on"><Lock data-icon="inline-start" aria-hidden="true" />https</Badge>
-    {https.until && <span className="text-xs text-muted-foreground" data-testid="website-https-until">until {dayLabel(https.until)}</span>}
-  </span>;
-}
-
-// The site's other domains and redirects under its name in the list, when it
-// has any. An alias without https says so.
-function OtherDomains({ site }: { site: Website }) {
-  if (site.aliases.length === 0 && site.redirect_count === 0) return null;
-  const httpOnly = site.aliases.filter((alias) => alias.https !== "on").length;
-  return <span className="mt-1 block text-xs font-normal text-muted-foreground" data-testid="website-other-domains">
-    {site.aliases.length > 0 && <span className="wrap-anywhere">Also {site.aliases.map((alias) => alias.name).join(", ")}</span>}
-    {httpOnly > 0 && <span> · {httpOnly === 1 ? "1 on http only" : `${httpOnly} on http only`}</span>}
-    {site.redirect_count > 0 && <span>{site.aliases.length > 0 ? " · " : ""}{site.redirect_count === 1 ? "1 redirect" : `${site.redirect_count} redirects`}</span>}
-  </span>;
-}
-
-// External links name the site, so each is distinct for a screen reader, and
-// say that they open a new tab.
+// External links name the website, so each is distinct for a screen reader,
+// and say that they open a new tab.
 export function SiteLink({ href, label, domain, variant, testId, size = "default" }: { href: string; label: string; domain: string; variant: "default" | "outline" | "ghost"; testId: string; size?: "sm" | "default" }) {
   return <a href={href} target="_blank" rel="noopener noreferrer" className={linkButton(variant, "", size)} data-testid={testId}>
     {label}<span className="sr-only"> {domain} (opens in a new tab)</span><ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" />
   </a>;
+}
+
+// One row's actions behind one button, so a list shows one control a row.
+// An item opens a page of the panel (to, with params), opens an address in a
+// new tab (href) or runs an action (onClick).
+export interface MenuAction { label: string; to?: string; params?: Record<string, string>; search?: Record<string, string>; href?: string; onClick?: () => void; danger?: boolean; testId?: string }
+
+export function ActionMenu({ label, actions, testId }: { label: string; actions: MenuAction[]; testId?: string }) {
+  const navigate = useNavigate();
+  const item = "flex min-h-9 cursor-default items-center gap-2 rounded-lg px-3 text-sm outline-none select-none data-[highlighted]:bg-muted pointer-coarse:min-h-11";
+  return <Menu.Root>
+    <Menu.Trigger render={<Button variant="ghost" size="icon-sm" />} data-testid={testId}>
+      <MoreHorizontal aria-hidden="true" /><span className="sr-only">{label}</span>
+    </Menu.Trigger>
+    <Menu.Portal>
+      <Menu.Positioner className="isolate z-50 outline-none" align="end" sideOffset={4}>
+        <Menu.Popup className="min-w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none">
+          {actions.map((action) => action.href
+            ? <Menu.LinkItem key={action.label} href={action.href} target="_blank" rel="noopener noreferrer" className={item} data-testid={action.testId}>
+              {action.label}<span className="sr-only"> (opens in a new tab)</span><ExternalLink className="ms-auto size-4 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
+            </Menu.LinkItem>
+            : <Menu.Item key={action.label} className={cn(item, action.danger && "text-destructive")} data-testid={action.testId}
+              onClick={() => { if (action.to) void navigate({ to: action.to, params: action.params, search: action.search }); else action.onClick?.(); }}>
+              {action.label}
+            </Menu.Item>)}
+        </Menu.Popup>
+      </Menu.Positioner>
+    </Menu.Portal>
+  </Menu.Root>;
 }
 
 // ---- Websites list ------------------------------------------------------------
@@ -150,27 +139,25 @@ export function WebsitesList() {
   const canCreate = viewer.can("POST /api/v1/websites/wordpress");
   const canMove = viewer.can("POST /api/v1/websites/migrations/whm");
   const canStatic = viewer.can("GET /api/v1/sites");
-  // With no websites the empty state offers the move, so it is not offered
-  // twice; New website stays the page's one primary action.
   const empty = sites?.length === 0;
   return <div className="flex w-full flex-col gap-4" data-testid="websites-page">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="text-sm text-muted-foreground" data-testid="websites-count">
+      <div className="text-sm text-muted-foreground tabular-nums" data-testid="websites-count">
         {sites?.length ? (sites.length === 1 ? "1 website" : `${sites.length} websites`) : ""}
       </div>
-      {(canMove || canCreate) && <div className="flex flex-wrap items-center gap-2">
-        {canMove && !empty && <Link to="/websites/move" className={linkButton("outline")} data-testid="move-website-link"><ArrowRightLeft aria-hidden="true" />Move a website here</Link>}
+      {(canMove || canCreate) && !empty && <div className="flex flex-wrap items-center gap-2">
+        {canMove && <Link to="/websites/move" className={linkButton("outline")} data-testid="move-website-link"><ArrowRightLeft aria-hidden="true" />Move a website here</Link>}
         {canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>}
       </div>}
     </div>
     {problem && (sites
-      ? <ProblemAlert problem={{ ...problem, next: `${problem.next} The list below is from the last successful read.` }} onRetry={retry} />
+      ? <ProblemAlert problem={{ ...problem, next: `${problem.next} The list is from the last successful read.` }} onRetry={retry} />
       : <ProblemAlert problem={problem} onRetry={retry} />)}
     {!sites && loading && <ListLoading />}
     {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} />}
     {sites && sites.length > 0 && <SiteTable sites={sites} />}
     {canStatic && <div className="text-sm text-muted-foreground">
-      Websites made with the older static-file model are under <Link to="/websites/static" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="static-sites-link">Static sites (old)</Link>.
+      Older static sites: <Link to="/websites/static" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="static-sites-link">Static sites (old)</Link>
     </div>}
   </div>;
 }
@@ -189,67 +176,72 @@ function NoWebsites({ canCreate, canMove }: { canCreate: boolean; canMove: boole
     <EmptyHeader>
       <EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia>
       <EmptyTitle><h2 className="text-sm font-medium">No websites yet</h2></EmptyTitle>
-      <EmptyDescription>{canCreate
-        ? `Press New website to create a WordPress website or a PHP site: the panel sets up the hosting account and the site, and lists it here.${canMove ? " Or move one from your cPanel server: it keeps running there until you change its DNS." : ""}`
-        : "Your login has no websites at the moment. Ask whoever gave you the login to add yours; they then show here."}</EmptyDescription>
+      <EmptyDescription>{canCreate ? "Create a WordPress or PHP website, or move one here." : "Ask whoever gave you this login to add your websites."}</EmptyDescription>
     </EmptyHeader>
-    {canMove && <EmptyContent>
-      <Link to="/websites/move" className={linkButton("outline")} data-testid="empty-move-website"><ArrowRightLeft aria-hidden="true" />Move a website here</Link>
+    {(canCreate || canMove) && <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+      {canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>}
+      {canMove && <Link to="/websites/move" className={linkButton("outline")} data-testid="empty-move-website"><ArrowRightLeft aria-hidden="true" />Move a website here</Link>}
     </EmptyContent>}
   </Empty>;
+}
+
+// The website's other domains and redirects under its name, when it has any.
+function OtherDomains({ site }: { site: Website }) {
+  if (site.aliases.length === 0 && site.redirect_count === 0) return null;
+  const parts = [
+    ...(site.aliases.length ? [`Also ${site.aliases.map((alias) => alias.name).join(", ")}`] : []),
+    ...(site.redirect_count ? [site.redirect_count === 1 ? "1 redirect" : `${site.redirect_count} redirects`] : []),
+  ];
+  return <span className="mt-1 block text-xs font-normal wrap-anywhere text-muted-foreground" data-testid="website-other-domains">{parts.join(" · ")}</span>;
 }
 
 // A table while there is room for its columns. In a narrower container each
 // row becomes a card: the header row is hidden and each cell shows its column
 // name from data-label.
 const stacked = "@max-[62rem]:block";
-const stackedCell = `${stacked} @max-[62rem]:grid @max-[62rem]:grid-cols-[7rem_minmax(0,1fr)] @max-[62rem]:items-center @max-[62rem]:gap-x-3 @max-[62rem]:px-0 @max-[62rem]:py-1 @max-[62rem]:before:content-[attr(data-label)] @max-[62rem]:before:text-muted-foreground`;
+const stackedCell = `${stacked} @max-[62rem]:grid @max-[62rem]:grid-cols-[6rem_minmax(0,1fr)] @max-[62rem]:items-center @max-[62rem]:gap-x-3 @max-[62rem]:px-0 @max-[62rem]:py-1 @max-[62rem]:before:content-[attr(data-label)] @max-[62rem]:before:text-muted-foreground`;
 
 function SiteTable({ sites }: { sites: Website[] }) {
   return <div className={`${panel} @container`}>
-    <div className="flex items-baseline justify-between gap-3 px-4 pt-4 pb-3">
-      <h2 id="websites-heading">Your websites</h2>
-    </div>
     {/* Focusable so a keyboard can scroll it if the table is ever wider than the panel. */}
-    <div className="overflow-x-auto px-2 pb-2 @max-[62rem]:px-4 @max-[62rem]:pb-4" role="region" aria-labelledby="websites-heading" tabIndex={0}>
+    <div className="overflow-x-auto p-2 @max-[62rem]:p-3" role="region" aria-label="Your websites" tabIndex={0}>
       <table className={`w-full caption-bottom text-sm ${stacked}`} data-testid="websites-table">
         <caption className="sr-only">Your websites, newest first</caption>
         <TableHeader className="@max-[62rem]:hidden">
           <TableRow className="hover:bg-transparent">
             <TableHead scope="col">Website</TableHead>
             <TableHead scope="col">Status</TableHead>
-            <TableHead scope="col">HTTPS</TableHead>
+            <TableHead scope="col">Certificate</TableHead>
             <TableHead scope="col">PHP</TableHead>
             <TableHead scope="col">Type</TableHead>
-            <TableHead scope="col">Usage</TableHead>
+            <TableHead scope="col">Disk</TableHead>
             <TableHead scope="col" className="text-end"><span className="sr-only">Actions</span></TableHead>
           </TableRow>
         </TableHeader>
         <tbody className={`${stacked} @max-[62rem]:flex @max-[62rem]:flex-col @max-[62rem]:gap-3`}>
           {sites.map((site) => <TableRow key={site.account_id} data-testid="website-row" data-domain={site.domain} data-account-id={site.account_id}
-            className={`${stacked} @max-[62rem]:rounded-lg @max-[62rem]:border @max-[62rem]:border-border @max-[62rem]:p-3 @max-[62rem]:hover:bg-transparent`}>
-            <th scope="row" className={`px-3 py-2 text-start align-middle font-medium text-foreground ${stacked} @max-[62rem]:px-0 @max-[62rem]:pt-0 @max-[62rem]:pb-2`}>
-              <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="wrap-anywhere underline-offset-4 hover:text-primary hover:underline" data-testid="website-name-link">{site.domain}</Link>
+            className={`${stacked} @max-[62rem]:relative @max-[62rem]:rounded-lg @max-[62rem]:border @max-[62rem]:border-border @max-[62rem]:p-3 @max-[62rem]:hover:bg-transparent`}>
+            <th scope="row" className={`px-3 py-2 text-start align-middle font-medium text-foreground ${stacked} @max-[62rem]:px-0 @max-[62rem]:pt-0 @max-[62rem]:pe-10 @max-[62rem]:pb-2`}>
+              <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="wrap-anywhere text-primary underline-offset-4 hover:underline" translate="no" data-testid="website-name-link">{site.domain}</Link>
               <OtherDomains site={site} />
             </th>
             <TableCell data-label="Status" className={stackedCell}><StatusBadge state={site.state} /></TableCell>
-            <TableCell data-label="HTTPS" className={`${stackedCell} whitespace-normal`}><HttpsBadge site={site} /></TableCell>
-            <TableCell data-label="PHP" className={stackedCell} data-testid="website-php">{site.php_version || <span className="text-muted-foreground">Not reported</span>}</TableCell>
+            <TableCell data-label="Certificate" className={`${stackedCell} whitespace-normal`} data-testid="website-https" data-https={site.https.on ? "on" : "off"}>
+              {site.state === "partly_deleted" ? <span className="text-muted-foreground">None</span> : <StatusLight fact={certificateFact(site.https)} />}
+            </TableCell>
+            <TableCell data-label="PHP" className={`${stackedCell} tabular-nums`} data-testid="website-php">{site.php_version || <span className="text-muted-foreground">Not reported</span>}</TableCell>
             <TableCell data-label="Type" className={stackedCell} data-testid="website-type">{site.kind === "php" ? "PHP site"
-              : <span>WordPress <span className="text-muted-foreground" data-testid="website-wordpress">{site.wordpress_version}</span></span>}</TableCell>
-            <TableCell data-label="Usage" className={`${stackedCell} whitespace-normal`} data-testid="website-usage">{site.usage
-              ? <span className="flex flex-col gap-1"><DiskMeter usage={site.usage} /><span className="text-xs text-muted-foreground">Traffic: {trafficText(site.usage)}</span></span>
+              : <span>WordPress <span className="text-muted-foreground tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></span>}</TableCell>
+            <TableCell data-label="Disk" className={`${stackedCell} whitespace-normal`} data-testid="website-usage">{site.usage
+              ? <span className="flex flex-col gap-1" title={`Traffic: ${trafficText(site.usage)}`}><DiskMeter usage={site.usage} /></span>
               : <span className="text-muted-foreground">Not reported</span>}</TableCell>
-            <TableCell className={`text-end ${stacked} @max-[62rem]:px-0 @max-[62rem]:pt-3 @max-[62rem]:text-start`}>
-              <div className="inline-flex flex-nowrap gap-2 @max-[62rem]:flex @max-[62rem]:flex-wrap">
-                <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className={linkButton("outline", "", "sm")} data-testid="website-details-link">
-                  Manage<span className="sr-only"> {site.domain}</span>
-                </Link>
-                {site.state !== "partly_deleted" && <>
-                  <SiteLink href={site.url} label="Open site" domain={site.domain} variant="ghost" size="sm" testId="open-site" />
-                  {site.kind === "wordpress" && <SiteLink href={site.admin_url} label="WordPress admin" domain={site.domain} variant="ghost" size="sm" testId="open-admin" />}
-                </>}
-              </div>
+            <TableCell className={`text-end ${stacked} @max-[62rem]:absolute @max-[62rem]:end-2 @max-[62rem]:top-2 @max-[62rem]:p-0`}>
+              <ActionMenu label={`Actions for ${site.domain}`} testId="website-actions" actions={[
+                { label: "Manage website", to: "/websites/sites/$accountId", params: { accountId: site.account_id }, testId: "website-details-link" },
+                ...(site.state !== "partly_deleted" ? [{ label: "Open site", href: site.url, testId: "open-site" }] : []),
+                ...(site.state !== "partly_deleted" && site.kind === "wordpress" ? [{ label: "WordPress admin", href: site.admin_url, testId: "open-admin" }] : []),
+                ...(site.state !== "partly_deleted" ? [{ label: "Files", to: "/websites/sites/$accountId/files", params: { accountId: site.account_id } }, { label: "Backups", to: "/websites/sites/$accountId/backups", params: { accountId: site.account_id } }] : []),
+              ]} />
             </TableCell>
           </TableRow>)}
         </tbody>
@@ -258,255 +250,166 @@ function SiteTable({ sites }: { sites: Website[] }) {
   </div>;
 }
 
-
-// ---- The site's actions -------------------------------------------------------
-
-type ActionName = "folder" | "php" | "install" | "state" | "resuspend" | "delete";
+// ---- The website's Settings ---------------------------------------------------
 
 // A button that says it is working and cannot be pressed twice. It stays
 // focusable while busy, so focus is not lost.
-function ActionButton({ busy, busyLabel, children, className = "", disabled, ...props }: ComponentProps<typeof Button> & { busy: boolean; busyLabel: string }) {
+export function BusyButton({ busy, busyLabel, children, className = "", disabled, ...props }: ComponentProps<typeof Button> & { busy: boolean; busyLabel: string }) {
   return <Button {...props} className={className} disabled={busy || disabled} focusableWhenDisabled={busy}>
     {busy && <progress className="wizard-spinner" aria-hidden="true" />}
     {busy ? busyLabel : children}
   </Button>;
 }
 
-// The changes, one at a time: each sends the revision the page has, and the
-// server's answer becomes the page's newest read. The outcome is said in the
-// page's polite live region; a failure is an alert where the person is.
-// Two sections on the site's Settings tab, PHP version first and Suspend or
-// delete last, with between (cron jobs and logs in Simple view) in the
-// middle. repair shows "Apply suspension again", which Advanced view adds.
-export function SiteActions({ site, repair, between, onChanged, onDeleted, onReload, announce }: {
-  site: WebsiteDetail; repair: boolean; between?: ReactNode; onChanged: (site: WebsiteDetail) => void; onDeleted: (done: WebsiteDeleted) => void; onReload: () => void; announce: (text: string) => void;
-}) {
-  // Each part shows only when the viewer may use its route: a customer's
-  // login keeps the site's cron jobs and logs (between) and nothing here.
-  const { viewer } = useShell();
-  const canFolder = viewer.can("POST /api/v1/websites/sites/{account_id}/folder");
-  const canPhp = viewer.can("POST /api/v1/websites/sites/{account_id}/php");
-  // Installing a PHP version changes the server: admins only.
-  const canInstall = viewer.can("POST /api/v1/websites/php-versions");
-  const canState = viewer.can("POST /api/v1/websites/sites/{account_id}/state");
-  const canDelete = viewer.can("POST /api/v1/websites/sites/{account_id}/delete");
-  const [busy, setBusy] = useState<ActionName>();
-  const [failure, setFailure] = useState<{ action: ActionName; problem: Problem }>();
-  const [outcome, setOutcome] = useState<{ action: ActionName; text: string }>();
-  const [version, setVersion] = useState("");
-  const [installVersion, setInstallVersion] = useState("");
-  const [confirming, setConfirming] = useState(false);
-  const [typed, setTyped] = useState("");
-  const confirmRef = useRef<HTMLInputElement>(null);
-  const ids = useId();
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+// One setting: what it is and its state on the start side, its control on
+// the end side; they stack on a phone.
+function SettingRow({ title, state, children, testId }: { title: string; state: ReactNode; children?: ReactNode; testId?: string }) {
+  return <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4 first:pt-0 last:pb-0" data-testid={testId}>
+    <div className="flex min-w-0 grow basis-64 flex-col gap-1">
+      <h3>{title}</h3>
+      <div className="text-sm text-muted-foreground">{state}</div>
+    </div>
+    {children && <div className="flex flex-wrap items-end gap-2">{children}</div>}
+  </div>;
+}
 
-  const php = phpChange(site);
-  const folder = folderNotice(site);
+// The Settings tab: PHP version, then Suspend and Delete. The folder notice
+// shows only when the website's folder was changed from inside the hosting
+// account.
+export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }: {
+  site: WebsiteDetail; onChanged: (site: WebsiteDetail) => void; onDeleted: (done: WebsiteDeleted) => void; onReload: () => void; announcer: Announcer;
+}) {
+  const s = useSiteActions({ site, onChanged, onDeleted, onReload, announcer });
+  const { viewer } = useShell();
+  // Each part shows only when the viewer may use its route.
+  const can = {
+    folder: viewer.can("POST /api/v1/websites/sites/{account_id}/folder"),
+    php: viewer.can("POST /api/v1/websites/sites/{account_id}/php"),
+    // Installing a PHP version changes the server: admins only.
+    install: viewer.can("POST /api/v1/websites/php-versions"),
+    state: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
+    delete: viewer.can("POST /api/v1/websites/sites/{account_id}/delete"),
+  };
+  const ids = useId();
+  const confirmRef = useRef<HTMLInputElement>(null);
+  const [suspending, setSuspending] = useState(false);
   const folderRef = useRef<HTMLDivElement>(null);
   // The button that was pressed is gone once the folder is used.
-  useEffect(() => { if (outcome?.action === "folder" && !folder) folderRef.current?.focus(); }, [outcome, folder]);
-  const chosen = php.kind === "ready" ? (php.versions.includes(version) ? version : php.versions[0]) : "";
-  const install = phpInstall(site);
-  const toInstall = install.kind === "ready" ? (install.versions.includes(installVersion) ? installVersion : install.versions[0]) : "";
-  const suspended = site.state === "suspended";
-  const canChangeState = site.state === "active" || suspended;
-  // A delete removed the hosting account but not yet the database.
-  const partly = site.state === "partly_deleted";
-  const matches = typed === site.domain;
-
-  // run does one change: done takes the server's answer and gives the
-  // sentence that says what happened.
-  async function run<T>(action: ActionName, what: string, work: () => Promise<T>, done: (value: T) => string) {
-    if (busy) return;
-    setBusy(action); setFailure(undefined); setOutcome(undefined); announce("");
-    try {
-      const value = await work();
-      if (!mounted.current) return;
-      const text = done(value);
-      setOutcome({ action, text }); announce(text);
-    } catch (error) {
-      if (mounted.current) setFailure({ action, problem: problemFrom(error, what) });
-    } finally {
-      if (mounted.current) setBusy(undefined);
-    }
-  }
-
-  const changePhp = () => run("php", "The PHP version was not changed.", () => changePhpVersion(site, chosen),
-    (next) => { onChanged(next); return `${next.domain} now runs PHP ${next.php_version}.`; });
-  // The answer says what is installed now; the site itself did not change.
-  const installPhp = () => run("install", "The PHP version was not installed.", () => installPhpVersion(toInstall),
-    (done) => { onChanged({ ...site, php_versions: done.installed, php_installable: done.installable }); return `PHP ${done.version} is installed on this server. A website can change to it under Change to.`; });
-  const changeState = () => run("state", suspended ? "The website was not resumed." : "The website was not suspended.", () => setWebsiteState(site, suspended ? "active" : "suspended"),
-    (next) => { onChanged(next); return next.state === "suspended" ? `${next.domain} is suspended. Visitors now get an error page.` : `${next.domain} is live again.`; });
-  const reapplySuspension = () => run("resuspend", "The suspension was not applied again.", () => setWebsiteState(site, "suspended"),
-    (next) => { onChanged(next); return `${next.domain} stays suspended. Its suspended web server settings were applied again.`; });
-  const adoptFolder = () => run("folder", "The current public_html was not used.", () => adoptCurrentFolder(site),
-    (next) => { onChanged(next); return `${next.domain} now uses the public_html that is in its hosting account.`; });
-  const removeSite = (event: FormEvent) => {
-    event.preventDefault();
-    if (!matches) return;
-    // The deleted view announces the outcome once the dialog is gone.
-    void run("delete", "The website was not deleted.", () => deleteWebsite(site, typed), (done) => { onDeleted(done); return ""; });
+  useEffect(() => { if (s.last === "folder" && !s.folder) folderRef.current?.focus(); }, [s.last, s.folder]);
+  const busy = Boolean(s.busy);
+  const outcome = (name: SiteAction) => <Outcome text={s.said(name)} testId="site-action-outcome" />;
+  const failed = (name: SiteAction) => {
+    const problem = s.failed(name);
+    return problem ? <ProblemAlert problem={problem} testId="site-action-problem" retryLabel="Reload this website" onRetry={() => { s.reset(); onReload(); }} /> : null;
   };
-  // Closing the dialog after a failed delete reads the site again: part of
-  // it may be gone. A delete in progress keeps the dialog open.
-  const setDialog = (open: boolean) => {
-    if (busy === "delete") return;
-    setConfirming(open);
-    if (open) { setTyped(""); setFailure(undefined); setOutcome(undefined); return; }
-    if (failure?.action === "delete") { setFailure(undefined); onReload(); }
-  };
-  const failed = (action: ActionName) => failure?.action === action
-    ? <ProblemAlert problem={failure.problem} testId="site-action-problem" retryLabel="Reload this website" onRetry={() => { setFailure(undefined); onReload(); }} />
-    : null;
-  const succeeded = (action: ActionName) => outcome?.action === action
-    ? <div className="flex items-start gap-2 text-sm text-foreground" data-testid="site-action-outcome"><CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />{outcome.text}</div>
-    : null;
+  const sectionClass = `${panel} flex flex-col p-4 md:p-6`;
+  const canChangeState = site.state === "active" || s.suspended;
 
-  const sectionClass = `${panel} flex flex-col gap-6 p-4 md:p-6`;
   return <>
-    {/* Part of the page from the start, so a named region rather than an alert that interrupts.
-        Once the folder is used the notice and its button go; the outcome stays and takes focus. */}
-    {canFolder && (folder || outcome?.action === "folder") && <section className={sectionClass} data-busy={busy ?? ""}>
-      <div ref={folderRef} tabIndex={-1} className="flex flex-col gap-3 outline-none" data-testid="site-action-folder" data-kind={folder?.kind ?? "done"}>
-        {folder && <>
-          <Alert variant="warning" role="region" aria-labelledby={`${ids}-folder-title`} data-testid="site-folder-notice">
-            <TriangleAlert aria-hidden="true" />
-            <AlertTitle id={`${ids}-folder-title`}>{folder.what}</AlertTitle>
-            <AlertDescription className="flex flex-col gap-1">
-              <div>{folder.why}</div>
-              <div><span className="font-medium">Next step:</span> {folder.next}</div>
-            </AlertDescription>
-          </Alert>
-          <div className="flex flex-col gap-2">
-            <ActionButton variant="outline" className="w-fit" busy={busy === "folder"} busyLabel="Using the folder…" disabled={Boolean(busy)} aria-describedby={`${ids}-folder-hint`} onClick={adoptFolder} data-testid="use-current-folder">
-              Use current public_html
-            </ActionButton>
-            <div className="text-sm text-muted-foreground" id={`${ids}-folder-hint`}>Records the public_html that is in the hosting account now as this site's folder, sets its permissions back and lets the web server read it.</div>
-          </div>
-        </>}
-        {succeeded("folder")}
+    {can.folder && (s.folder || s.last === "folder") && <section className={`${sectionClass} gap-3`} data-busy={s.busy ?? ""}>
+      <div ref={folderRef} tabIndex={-1} className="flex flex-col gap-3 outline-none" data-testid="site-action-folder" data-kind={s.folder?.kind ?? "done"}>
+        {s.folder && <Alert variant="warning" role="region" aria-labelledby={`${ids}-folder-title`} data-testid="site-folder-notice">
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle id={`${ids}-folder-title`}>{s.folder.what}</AlertTitle>
+          <AlertDescription className="flex flex-col gap-3">
+            <div>{s.folder.why} <span className="font-medium">Next step:</span> {s.folder.next}</div>
+            <BusyButton variant="outline" className="w-fit" busy={s.busy === "folder"} busyLabel="Using the folder…" disabled={busy} onClick={s.adoptFolder} data-testid="use-current-folder">Use current public_html</BusyButton>
+          </AlertDescription>
+        </Alert>}
+        {outcome("folder")}
         {failed("folder")}
       </div>
     </section>}
 
-    {canPhp && <section className={sectionClass} aria-labelledby={`${ids}-php-heading`} data-testid="site-actions" data-busy={busy ?? ""}>
-      <div className="flex flex-col gap-3" data-testid="site-action-php">
-        <div className="flex flex-col gap-1">
-          <h2 id={`${ids}-php-heading`} tabIndex={-1} className="outline-none">PHP version</h2>
-          <div className="text-sm text-muted-foreground" id={`${ids}-php-hint`}>
-            {php.kind === "ready"
-              ? `${site.php_version ? `The site runs PHP ${site.php_version}. ` : ""}Changing it restarts PHP for this site; its files, database and disk quota stay as they are.`
-              : php.why}
-          </div>
-        </div>
-        {php.kind === "ready" && <div className="flex flex-wrap items-end gap-2">
+    {can.php && <section className={sectionClass} aria-labelledby={`${ids}-php-heading`} data-testid="site-actions" data-busy={s.busy ?? ""}>
+      <h2 id={`${ids}-php-heading`} tabIndex={-1} className="sr-only outline-none">PHP version</h2>
+      <SettingRow title="PHP version" testId="site-action-php" state={<span data-testid="php-installed">
+        {site.php_version ? `PHP ${site.php_version}` : "Not reported"}{s.php.kind === "ready" ? "" : `. ${s.php.why}`}
+      </span>}>
+        {s.php.kind === "ready" && <>
           <div className="flex flex-col gap-2">
             <FieldLabel htmlFor={`${ids}-php`}>Change to</FieldLabel>
-            <NativeSelect id={`${ids}-php`} className="min-w-32" aria-describedby={`${ids}-php-hint`} value={chosen} disabled={Boolean(busy)}
-              onChange={(event) => setVersion(event.target.value)} data-testid="php-version-select">
-              {php.versions.map((option) => <NativeSelectOption key={option} value={option}>PHP {option}</NativeSelectOption>)}
+            <NativeSelect id={`${ids}-php`} className="min-w-32" value={s.chosen} disabled={busy} onChange={(event) => s.setVersion(event.target.value)} data-testid="php-version-select">
+              {s.php.versions.map((option) => <NativeSelectOption key={option} value={option}>PHP {option}</NativeSelectOption>)}
             </NativeSelect>
           </div>
-          <ActionButton variant="outline" busy={busy === "php"} busyLabel="Changing PHP…" disabled={Boolean(busy)} onClick={changePhp} data-testid="change-php">Change PHP version</ActionButton>
-        </div>}
-        {succeeded("php")}
-        {failed("php")}
-        <div className="text-sm text-muted-foreground" data-testid="php-installed">
-          {site.php_versions.length ? `Installed on this server: ${site.php_versions.map((v) => `PHP ${v}`).join(", ")}.` : "The panel found no PHP versions installed on this server."}
-        </div>
-      </div>
-      {canInstall && <>
-        <Separator />
-        <div className="flex flex-col gap-3" data-testid="site-action-install-php">
-          <div className="flex flex-col gap-1">
-            <h3>Install another PHP version</h3>
-            <div className="text-sm text-muted-foreground" id={`${ids}-install-hint`}>
-              {install.kind === "ready"
-                ? "Installs LiteSpeed's packages for that version on this server through the account service. It takes a few minutes, and every website here can then change to it. Nothing changes for this website until you change its version."
-                : install.why}
-            </div>
-          </div>
-          {install.kind === "ready" && <div className="flex flex-wrap items-end gap-2">
+          <BusyButton variant="outline" busy={s.busy === "php"} busyLabel="Changing PHP…" disabled={busy} onClick={s.changePhp} data-testid="change-php">Change PHP version</BusyButton>
+        </>}
+      </SettingRow>
+      {outcome("php")}
+      {failed("php")}
+      {can.install && s.install.kind === "ready" && <details className="mt-3 text-sm" data-testid="site-action-install-php">
+        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Install another PHP version on this server</summary>
+        <div className="mt-3 flex flex-col gap-3">
+          <div className="text-muted-foreground">Takes a few minutes. This website keeps its version until you change it.</div>
+          <div className="flex flex-wrap items-end gap-2">
             <div className="flex flex-col gap-2">
               <FieldLabel htmlFor={`${ids}-install`}>Version</FieldLabel>
-              <NativeSelect id={`${ids}-install`} className="min-w-32" aria-describedby={`${ids}-install-hint`} value={toInstall} disabled={Boolean(busy)}
-                onChange={(event) => setInstallVersion(event.target.value)} data-testid="php-install-select">
-                {install.versions.map((option) => <NativeSelectOption key={option} value={option}>PHP {option}</NativeSelectOption>)}
+              <NativeSelect id={`${ids}-install`} className="min-w-32" value={s.toInstall} disabled={busy} onChange={(event) => s.setInstallVersion(event.target.value)} data-testid="php-install-select">
+                {s.install.versions.map((option) => <NativeSelectOption key={option} value={option}>PHP {option}</NativeSelectOption>)}
               </NativeSelect>
             </div>
-            <ActionButton variant="outline" busy={busy === "install"} busyLabel="Installing PHP…" disabled={Boolean(busy)} onClick={installPhp} data-testid="install-php">Install PHP {toInstall}</ActionButton>
-          </div>}
-          {succeeded("install")}
+            <BusyButton variant="outline" busy={s.busy === "install"} busyLabel="Installing PHP…" disabled={busy} onClick={s.installPhp} data-testid="install-php">Install PHP {s.toInstall}</BusyButton>
+          </div>
+          {outcome("install")}
           {failed("install")}
         </div>
-      </>}
+      </details>}
     </section>}
 
-    {between}
-
-    {(canState || canDelete) && <section className={sectionClass} aria-labelledby={`${ids}-manage-heading`} data-testid="site-manage" data-busy={busy ?? ""}>
-      <h2 id={`${ids}-manage-heading`}>{canState && canDelete ? "Suspend or delete" : canState ? "Suspend" : "Delete"}</h2>
-      {canState && <div className="flex flex-col gap-3" data-testid="site-action-state">
-        <div className="flex flex-col gap-1">
-          <h3>{suspended ? "Resume website" : "Suspend website"}</h3>
-          <div className="text-sm text-muted-foreground">
-            {suspended ? "The site serves visitors again, and the hosting account can sign in again."
-              : canChangeState ? "Visitors get an error page (403) instead of the site, and the hosting account cannot sign in. Nothing is deleted, and you can resume it at any time."
-              : partly ? "The hosting account is already deleted, so the website cannot be suspended or resumed."
-              : "The hosting account needs a check by whoever runs this server before it can be suspended or resumed."}
-          </div>
-        </div>
-        {canChangeState && <div className="flex flex-wrap gap-2">
-          <ActionButton variant="outline" className="w-fit" busy={busy === "state"} busyLabel={suspended ? "Resuming…" : "Suspending…"} disabled={Boolean(busy)} onClick={changeState} data-testid="change-state">
-            {suspended ? "Resume website" : "Suspend website"}
-          </ActionButton>
-          {suspended && repair && <ActionButton variant="ghost" className="w-fit" busy={busy === "resuspend"} busyLabel="Applying…" disabled={Boolean(busy)} aria-describedby={`${ids}-resuspend-hint`} onClick={reapplySuspension} data-testid="reapply-suspension">
-            Apply suspension again
-          </ActionButton>}
-        </div>}
-        {suspended && repair && <div className="text-sm text-muted-foreground" id={`${ids}-resuspend-hint`}>Apply suspension again writes the suspended site's web server settings again, for a site that still answers visitors. It stays suspended.</div>}
-        {succeeded("state")}
-        {failed("state")}
-        {succeeded("resuspend")}
-        {failed("resuspend")}
+    {(can.state || can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
+      {can.state && <div data-testid="site-action-state">
+        <SettingRow title={s.suspended ? "Resume website" : "Suspend website"} state={s.suspended ? "Suspended: visitors see an error page."
+          : canChangeState ? "Visitors see an error page. Nothing is deleted."
+          : s.partly ? "The hosting account is already deleted."
+          : "The hosting account needs a check by whoever runs this server first."}>
+          {canChangeState && <BusyButton variant="outline" busy={s.busy === "state"} busyLabel={s.suspended ? "Resuming…" : "Suspending…"} disabled={busy} onClick={s.suspended ? s.toggleState : () => setSuspending(true)} data-testid="change-state">
+            {s.suspended ? "Resume website" : "Suspend website"}
+          </BusyButton>}
+          {s.suspended && <BusyButton variant="ghost" busy={s.busy === "resuspend"} busyLabel="Applying…" disabled={busy} title="For a suspended website that still answers visitors" onClick={s.reapplySuspension} data-testid="reapply-suspension">Apply suspension again</BusyButton>}
+        </SettingRow>
+        <div className="flex flex-col gap-3 empty:hidden">{outcome("state")}{failed("state")}{outcome("resuspend")}{failed("resuspend")}</div>
+      </div>}
+      {can.delete && <div data-testid="site-action-delete">
+        <SettingRow title="Delete website" state={<span data-testid="delete-website-hint">{s.partly ? "Its database is still on this server. Delete again to remove it." : "Removes its files, databases and hosting account. Cannot be undone."}</span>}>
+          <Button variant="destructive" disabled={busy} onClick={() => s.setDialog(true)} data-testid="delete-website">Delete website…</Button>
+        </SettingRow>
       </div>}
 
-      {canState && canDelete && <Separator />}
+      {/* Suspending takes the website offline at once, so it asks first; Resume undoes it. */}
+      <Dialog open={suspending} onOpenChange={setSuspending}>
+        <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="suspend-website-dialog">
+          <DialogHeader>
+            <DialogTitle className="wrap-anywhere leading-snug">Suspend <bdi translate="no">{site.domain}</bdi>?</DialogTitle>
+            <DialogDescription className="text-start">Visitors see an error page and the hosting account cannot sign in. Nothing is deleted; Resume brings it back.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="outline" />} data-testid="cancel-suspend">Keep it live</DialogClose>
+            <Button type="button" variant="destructive" onClick={() => { setSuspending(false); s.toggleState(); }} data-testid="confirm-suspend">Suspend website</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      {canDelete && <div className="flex flex-col gap-3" data-testid="site-action-delete">
-        <div className="flex flex-col gap-1">
-          <h3>Delete website</h3>
-          <div className="text-sm text-muted-foreground" data-testid="delete-website-hint">
-            {partly ? "The hosting account and the site's files are already deleted, but the site's database is still on this server. Delete the website again to remove it. This cannot be undone."
-              : "Removes the site's files, its database and its hosting account from this server. This cannot be undone."}
-          </div>
-        </div>
-        <Button variant="destructive" className="w-fit" disabled={Boolean(busy)} onClick={() => setDialog(true)} data-testid="delete-website">Delete website…</Button>
-      </div>}
-
-      <Dialog open={confirming} onOpenChange={setDialog}>
+      <Dialog open={s.confirming} onOpenChange={s.setDialog}>
         <DialogContent className="sm:max-w-md" showCloseButton={false} initialFocus={confirmRef} data-testid="delete-website-dialog">
-          <form className="contents" onSubmit={removeSite} noValidate>
+          <form className="contents" onSubmit={s.removeSite} noValidate>
             <DialogHeader>
               <DialogTitle className="wrap-anywhere leading-snug">Delete {site.domain}?</DialogTitle>
               <DialogDescription className="text-start">
-                {partly ? "This removes what is left of the website: its database. It cannot be undone."
-                  : <>This removes the website's files, its database and the hosting account <code>{site.username}</code> from this server. It cannot be undone.</>}
+                {s.partly ? "This removes its database. It cannot be undone."
+                  : <>This removes its files, its databases and the hosting account <code>{site.username}</code>. It cannot be undone.</>}
               </DialogDescription>
             </DialogHeader>
             <Field>
               <FieldLabel htmlFor={`${ids}-confirm`} className="flex-wrap gap-x-1">Type <span className="font-mono wrap-anywhere">{site.domain}</span> to confirm</FieldLabel>
               <Input id={`${ids}-confirm`} ref={confirmRef} type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253}
-                aria-describedby={`${ids}-confirm-hint`} value={typed} readOnly={busy === "delete"} onChange={(event) => setTyped(event.target.value.trim().toLowerCase())} data-testid="confirm-domain" />
-              <FieldDescription id={`${ids}-confirm-hint`}>The Delete website button works once the domain matches.</FieldDescription>
+                aria-describedby={`${ids}-confirm-hint`} value={s.typed} readOnly={s.busy === "delete"} onChange={(event) => s.setTyped(event.target.value.trim().toLowerCase())} data-testid="confirm-domain" />
+              <FieldDescription id={`${ids}-confirm-hint`}>Delete works once the domain matches.</FieldDescription>
             </Field>
-            {failure?.action === "delete" && <ProblemAlert problem={failure.problem} testId="site-action-problem" />}
+            {s.failed("delete") && <ProblemAlert problem={s.failed("delete")!} testId="site-action-problem" />}
             <DialogFooter>
-              <DialogClose render={<Button type="button" variant="outline" />} disabled={busy === "delete"} data-testid="cancel-delete">Keep the website</DialogClose>
-              <ActionButton type="submit" variant="destructive" busy={busy === "delete"} busyLabel="Deleting…" disabled={!matches} data-testid="confirm-delete">Delete website</ActionButton>
+              <DialogClose render={<Button type="button" variant="outline" />} disabled={s.busy === "delete"} data-testid="cancel-delete">Keep the website</DialogClose>
+              <BusyButton type="submit" variant="destructive" busy={s.busy === "delete"} busyLabel="Deleting…" disabled={!s.matches} data-testid="confirm-delete">Delete website</BusyButton>
             </DialogFooter>
           </form>
         </DialogContent>

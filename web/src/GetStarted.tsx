@@ -27,7 +27,7 @@ function StepAction({ step, primary, howId, howOpen, onHow }: { step: Step; prim
   const action = step.action;
   // A done step needs no button: its screen is in the menu.
   if (!action || step.state === "done") return null;
-  const variant = primary ? "default" : "outline";
+  const variant = primary ? "default" : "secondary";
   const testId = `get-started-${step.id}-action`;
   if (action.kind === "page") return <Link to={action.to} className={linkButton(variant, "shrink-0", "sm")} data-testid={testId}>{action.label}</Link>;
   if (action.kind === "address") return <a href={action.href} target="_blank" rel="noopener noreferrer" className={linkButton(variant, "shrink-0", "sm")} data-testid={testId} translate="no">

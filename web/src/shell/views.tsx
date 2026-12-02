@@ -1,7 +1,7 @@
 import { lazy, useCallback, useEffect } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { CircleHelp, RefreshCw, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleHelp, RefreshCw, TriangleAlert } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -134,12 +134,13 @@ export function SettingsView() {
       <DataState resource={budget} retry={shell.refresh}>{budget.data && <Budget report={budget.data} />}</DataState>
     </section>
     {/* Where the other settings an admin looks for live. */}
-    <nav aria-labelledby="other-settings-heading" className="flex max-w-4xl flex-col gap-2">
+    <nav aria-labelledby="other-settings-heading" className="flex flex-col gap-2">
       <h2 id="other-settings-heading">Other settings</h2>
       <ul role="list" className="flex flex-col">
         {([["account", "Your password, authenticator app and passkeys"], ["security", "Signed-in sessions and API tokens"], ["backup-storage", "Where backups go, and when"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
-          <Link to={pageById(id).path} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm hover:text-primary">
-            <span className="font-medium">{pageById(id).label}</span><span className="text-muted-foreground">{what}</span>
+          <Link to={pageById(id).path} className="flex items-center gap-3 py-3 text-sm hover:text-primary">
+            <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">{pageById(id).label}</span><span className="text-muted-foreground">{what}</span></span>
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
           </Link>
         </li>)}
       </ul>

@@ -31,7 +31,7 @@ function DiskRow({ disk, index, sampledAt, open, onToggle }: { disk: Disk; index
         {used !== null && <Progress value={used} aria-label={`${name} in use`} />}
         <span className="font-mono text-xs text-muted-foreground tabular-nums">{used === null ? disk.reason || "Not measured" : `${percent(used)} of ${bytes(reading(disk.available, disk.total_bytes))} · ${bytes(reading(disk.available, disk.free_bytes))} free`}</span>
       </span>
-      <StatusLight tone={state.tone} label={state.word} className="text-xs" />
+      <StatusLight tone={state.tone} label={state.word} />
       <ChevronDown className={`hidden size-4 text-muted-foreground transition-transform md:block ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
     <div id={detailId} hidden={!open} className="px-4 pb-3" data-testid="volume-details">

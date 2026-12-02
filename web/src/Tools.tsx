@@ -13,7 +13,7 @@ import { panel, TechnicalDetails } from "@/Dashboard";
 const card = `${panel} flex min-w-0 flex-col gap-4 p-4 md:p-6`;
 
 export function Trail({ report }: { report: TrailReport }) {
-  return <div className="flex w-full max-w-4xl min-w-0 flex-col gap-4">
+  return <div className="flex w-full min-w-0 flex-col gap-4">
     <section className={card} aria-labelledby="trail-heading">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="trail-heading">Recorded changes</h2>
@@ -57,7 +57,7 @@ function monthName(month: string): string {
 export function Budget({ report }: { report: BudgetReport }) {
   const allocated = report.spent_usd_micros + report.reserved_usd_micros;
   const ratio = report.cap_usd_micros > 0 ? Math.min(100, (allocated / report.cap_usd_micros) * 100) : 0;
-  return <div className="flex w-full max-w-4xl min-w-0 flex-col gap-4">
+  return <div className="flex w-full min-w-0 flex-col gap-4">
     {(report.over_cap || report.reconciliation_required) && <Alert variant="destructive">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>Paid AI work is stopped</AlertTitle>

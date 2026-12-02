@@ -73,7 +73,7 @@ export function FigureRow({ figures, label, testId, sampledAt }: { figures: read
         const body = <>
           <span className="text-xs text-muted-foreground">{f.label}</span>
           <strong className={metricValue} data-testid={f.testId} data-metric-value={f.raw === undefined ? undefined : f.raw ?? "null"} translate="no">{f.value}</strong>
-          {f.tone ? <StatusLight tone={f.tone} label={f.word} className="mt-auto text-xs text-muted-foreground" /> : <span className="mt-auto text-xs text-muted-foreground">{f.word}</span>}
+          {f.tone ? <StatusLight tone={f.tone} label={f.word} className="mt-auto text-muted-foreground" /> : <span className="mt-auto text-sm text-muted-foreground">{f.word}</span>}
         </>;
         const box = "flex h-full min-h-28 min-w-0 flex-col gap-2 bg-card p-4";
         return <li key={f.label} className="min-w-0">
@@ -218,7 +218,7 @@ function ServiceRow({ item, title, software, hosting, open, onToggle, sampledAt,
         <span className="block font-medium wrap-break-word text-foreground">{hosting ? title : breakable(title)}</span>
         {software && <span className="block text-xs text-muted-foreground" translate="no">{software}</span>}
       </span>
-      <StatusLight tone={state.tone} label={state.word} className="text-xs" />
+      <StatusLight tone={state.tone} label={state.word} />
       <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
     <div id={detailId} hidden={!open} className="px-4 pb-3">

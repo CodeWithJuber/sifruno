@@ -36,7 +36,7 @@ function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primar
   return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="home-websites-heading" data-testid="home-websites">
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 pb-3 md:px-6">
       <h2 id="home-websites-heading">Websites {sites.total > 0 && <span className="font-normal text-muted-foreground tabular-nums">{sites.total}</span>}</h2>
-      <Link to="/websites/new" className={buttonVariants({ variant: primary ? "default" : "outline", size: "sm" })} data-testid="home-new-website"><Plus aria-hidden="true" />New website</Link>
+      <Link to="/websites/new" className={buttonVariants({ variant: primary ? "default" : "secondary", size: "sm" })} data-testid="home-new-website"><Plus aria-hidden="true" />New website</Link>
     </div>
     {sites.loading ? <div className="flex flex-col gap-2 border-t border-border p-4" role="status" aria-label="Loading websites…"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-2/3" /></div>
       : sites.error ? <div className="border-t border-border p-4"><ProblemAlert problem={{ what: "Your websites did not load", why: sites.error, next: "Try again. If it keeps failing, check the Panel and Panel helper services on the Server page.", technical: "", status: 0 }} onRetry={retry} testId="home-websites-problem" /></div>
@@ -49,10 +49,7 @@ function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primar
               <span className="block text-xs text-muted-foreground md:hidden">{site.kind}</span>
             </span>
             <span className="hidden text-xs text-muted-foreground md:block">{site.kind}</span>
-            <span className="flex flex-col items-end gap-1">
-              <StatusLight tone={site.state.tone} label={site.state.word} className="text-xs" />
-              <StatusLight tone={site.https.tone} label={site.https.word} className="text-xs text-muted-foreground" />
-            </span>
+            {site.state.tone === "success" ? <StatusLight tone={site.https.tone} label={site.https.word} /> : <StatusLight tone={site.state.tone} label={site.state.word} />}
           </Link>
         </li>)}
       </ul>}
@@ -69,14 +66,15 @@ function AdminHome() {
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h2 id="this-server-heading">This server</h2>
         {quiet && !home.setup.shown && <span className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="all-clear"><CircleCheck className="size-4 text-success" aria-hidden="true" />Nothing needs attention</span>}
+        {shell.server.loadedAt && <StatusLight tone={shell.server.error ? "danger" : "success"} label={shell.server.error ? "Not updating" : "Live"} at={shell.server.loadedAt} className="text-xs md:hidden" />}
       </div>
       <FigureRow label="This server" testId="server-overview" sampledAt={shell.server.data?.sampled_at}
         figures={home.strip.map((f) => ({ label: f.label, value: f.value, tone: f.tone, word: f.detail, to: f.to, testId: `strip-${f.id}` }))} />
     </section>
     {!quiet && <AttentionList items={home.attention} primary={home.primary.source === "attention"} />}
-    <div className={`grid min-w-0 gap-6 ${home.setup.shown ? "@container xl:grid-cols-2" : ""}`}>
-      <GetStarted setup={home.setup} primaryFromSetup={home.primary.source === "setup"} onHide={home.hideSetup} />
+    <div className={`grid min-w-0 items-start gap-6 ${home.setup.shown ? "xl:grid-cols-2" : ""}`}>
       <Websites sites={home.sites} primary={home.primary.source === "default"} retry={shell.refresh} />
+      <GetStarted setup={home.setup} primaryFromSetup={home.primary.source === "setup"} onHide={home.hideSetup} />
     </div>
   </div>;
 }

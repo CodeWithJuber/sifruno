@@ -57,7 +57,7 @@ export function CommandPalette({ open, onOpenChange, groups, query, onQueryChang
               </Autocomplete.List>
             </div>
             <div className="flex items-center gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground">
-              <span id={helpId}>Press <Kbd>Enter</Kbd> to open the highlighted item, <Kbd>Esc</Kbd> to close.</span>
+              <span id={helpId} className="max-sm:sr-only">Press <Kbd>Enter</Kbd> to open the highlighted item, <Kbd>Esc</Kbd> to close.</span>
             </div>
           </Autocomplete.Root>
         </Dialog.Popup>

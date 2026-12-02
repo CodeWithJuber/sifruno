@@ -958,3 +958,17 @@ func TestMovedWebsiteKeepsItsWWWForm(t *testing.T) {
 		t.Fatalf("refused: %s gate %s notes %q", job.State, job.Migration.Gate, job.Migration.Notes)
 	}
 }
+
+// A move onto a server without the old site's PHP version must name a way on
+// that exists on a fresh server: the move form's own choice to install the
+// version first, not a website's Settings page, which a server with no
+// website does not have.
+func TestPHPGoneNamesTheMoveFormsInstallChoice(t *testing.T) {
+	e := phpGone("8.1", "installed: 8.3")
+	if strings.Contains(e.next, "Settings page") {
+		t.Fatalf("next points to a page a fresh server lacks: %q", e.next)
+	}
+	if !strings.Contains(e.next, "choose to install PHP 8.1") {
+		t.Fatalf("next does not name the move's install choice: %q", e.next)
+	}
+}

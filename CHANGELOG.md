@@ -374,6 +374,13 @@
 
 ### Fixed
 
+- New website says which PHP versions the server has, and a version it
+  does not have is installed first instead of failing the setup. A fresh
+  server has only PHP 8.3: choosing 8.1, 8.2 or 8.4 failed at "Put the site
+  live" and sent you to a Settings page that a server with no website does
+  not have. Now 8.3 is the default, the others read "(installs first)",
+  one being installed reads "(installing now)", and the setup installs the
+  chosen version before the site goes live.
 - A moved website keeps `www.<domain>` in its Domains whenever the old site
   answered for it, from every kind of old server and from a backup file, so
   the certificate this server gets names it and `https://www.<domain>` works

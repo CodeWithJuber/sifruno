@@ -846,7 +846,7 @@ func (j *run) migratePHP(ctx context.Context) (string, *stepError) {
 // installed (any more): checked before the change, and the broker's own
 // refusal reads the same.
 func phpGone(version string, technical string) *stepError {
-	return &stepError{why: "PHP " + version + " is not installed on this server, so the site was not put live.", next: "Install PHP " + version + " on any website's Settings page (Install another PHP version), then move the website again.", technical: technical}
+	return &stepError{why: "PHP " + version + " is not installed on this server, so the site was not put live.", next: "Move the website again and choose to install PHP " + version + " first: the move installs it before the site goes live.", technical: technical}
 }
 
 func (j *run) migrateWeb(ctx context.Context) (string, *stepError) {

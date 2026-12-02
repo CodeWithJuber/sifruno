@@ -453,6 +453,27 @@ export async function getWebsiteJob(id: string, options: { signal?: AbortSignal 
   return job;
 }
 
+// The PHP versions this server has, those it can still install, and the
+// one an install is running for ("" when none, or when its account
+// service did not say).
+export interface PhpStatus { installed: string[]; installable: string[]; installing: string }
+
+const versionList = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 20 && v.every(phpVersion);
+
+export function parsePhpStatus(v: unknown): PhpStatus | undefined {
+  if (!object(v) || !versionList(v.installed) || !versionList(v.installable) || !(v.installing === undefined || v.installing === "" || phpVersion(v.installing))) return undefined;
+  return { installed: [...v.installed], installable: [...v.installable], installing: (v.installing as string | undefined) ?? "" };
+}
+
+const phpStatusUnread = "The installed PHP versions could not be read.";
+
+export async function getPhpStatus(options: { signal?: AbortSignal } = {}): Promise<PhpStatus> {
+  const url = "/api/v1/websites/php-versions";
+  const status = parsePhpStatus(await request("read", url, { timeoutMs: readTimeoutMs, signal: options.signal, what: phpStatusUnread }));
+  if (!status) throw new WordPressApiError(0, phpStatusUnread, "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `GET ${url}: response did not match the PHP versions contract`);
+  return status;
+}
+
 export async function listWebsiteJobs(options: { signal?: AbortSignal } = {}): Promise<WebsiteJob[]> {
   const url = "/api/v1/websites/jobs";
   const jobs = parseJobList(await request("list", url, { timeoutMs: readTimeoutMs, signal: options.signal }));

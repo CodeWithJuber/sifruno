@@ -1,0 +1,176 @@
+Small follow-ups the UX slices reported: proof on a real server
+================================================================
+
+Date: 2026-12-02 (UTC). Server addresses are written SERVER_IP.
+
+Server
+------
+- A throwaway Linode (g6-standard-2, AlmaLinux 9.8, /home on its own XFS
+  disk) made with scripts/ci/nightly-fresh-install.sh, kept for the proof
+  and deleted after it. The fresh-install test passed 23 checks.
+- Before: release from main 2ff837c
+  (SHA-256 02aa84d6b1df2b760633da8150ed2518ad1323dfb4fb5c650a08cbaa9ad0b69e).
+- After: release from this branch at 8f35830
+  (SHA-256 0dee778abd6a92ac211e03bf086ab2bb2ef68a3393497ca935f0f1089e50f0b7),
+  installed over it with its own install.sh. The panel's index.html on the
+  server matched the local build's (sha256 d1fa75f1...).
+- The browser (Chrome 158, Playwright, headless, en-US) reached the panel on
+  the server's own loopback address through an SSH tunnel, so the access
+  key sign-in shows, as on the server itself.
+- Data made through the panel: the first admin "owner" (first-run setup with
+  an authenticator code), a PHP website shop.example.com (New website, job
+  succeeded), 2000 small files in its public_html/many folder (made over
+  SSH as the website's own user), and an old static site notes.example.com
+  (Static sites (old), Create static site).
+
+Each item, before -> after
+--------------------------
+
+1. The breadcrumb names the website (a85ab1f, 8f35830)
+   On a website's Domains and SSL tab at 1440 px:
+     before: "Websites > Domains and SSL"
+     after:  "Websites > shop.example.com > Domains and SSL"; the domain is a
+             link to the website's Overview with translate="no".
+   A 253-character Main domain (the website's answer rewritten in the
+   browser): the top bar stays 56 px high at 1440, 1024 and 768 px; the
+   domain is cut short (529 px wide at 1440, 135 px at 1024) with its full
+   name in the title.
+   On the first after build the breadcrumb got 110 px at 768 px and its
+   last step ran over the status light, squeezed onto three lines (51 px).
+   8f35830 keeps the bar's controls whole and shows the breadcrumb from
+   1024 px: at 768 px it is hidden and the status light is one line
+   (17 px); at 1024 px the breadcrumb box is 263 x 20 px; at 1280 px
+   362 x 20 px. Right to left (dir="rtl", lang="ar") the crumb reads from
+   the start side with the chevrons turned.
+   A phone (390 px) shows no breadcrumb, before or after; the website's
+   heading names it.
+   Screenshots: breadcrumb-1440-before/after, breadcrumb-390-before/after,
+   breadcrumb-long-domain-1440-after, breadcrumb-rtl-1440-after,
+   topbar-768-after, topbar-1024-after.
+
+2. The signed-out panel logs no console errors (5c2652d, needs human review)
+   A new browser opens /websites with nobody signed in and waits on the
+   sign-in form for 1.5 s.
+     before: console errors: 2 x "Failed to load resource: the server
+             responded with a status of 401 (Unauthorized)"; failed
+             responses: GET /api/v1/session 401, twice. The answer:
+             401 {"type":"about:blank","title":"Unauthorized","status":401,
+             "detail":"Operator session required","error":"unauthorized",
+             "authenticated":false}
+     after:  console errors: none; failed responses: none. The answer:
+             200 {"authenticated":false}
+   Signed in, the panel worked as before through every step below.
+
+3. A dropped request in the panel's words (696afce)
+   Server > Storage with every /api/v1/server request aborted in the
+   browser (a network failure):
+     before: "The server's readings did not load. The panel's service did
+             not answer this page. Next step: Check that the Sifruno service
+             is running, then try again." Technical details: "Failed to
+             fetch".
+     after:  "The server's readings did not load. The panel could not reach
+             the server. This computer may be offline, or Sifruno may have
+             stopped. Check the connection, then try again." Technical
+             details: "GET /api/v1/server?range_seconds=60: TypeError:
+             Failed to fetch".
+   Screenshots: dropped-request-1440/390-before/after.
+
+4. The formatter cache, 2000 rows (9d6a9a5)
+   lib/format.ts alone, 2000 rows of five figures each (size, date and
+   time, relative time, count, duration), median of 15 runs after a warm-up:
+     Chrome 158 (this runner):  before 646.7 / 649.6 ms -> after 36.7 / 41.8 ms
+     Node 24.22 (this runner):  before 820.7 / 745.2 / 747.5 ms
+                                -> after 38.8 / 38.2 / 32.9 ms
+   The runner was shared with other work (load average 4 to 15), so the
+   times move; the ratio held in every round. The answers were the same
+   ("Dec 2, 2026, 11:00 AM" in Asia/Dubai, both builds).
+   On the live panel, Files on public_html/many (2000 files), Show all, with
+   the Intl constructors counted in the page:
+     before: NumberFormat built 4000 times, DateTimeFormat 4000 times;
+             4395, 4081, 3186 ms to the 2000th row
+     after (5c2652d, same load): NumberFormat 0, DateTimeFormat 4000;
+             4006, 3312, 3426 ms
+     after (8f35830, while the Go suite ran beside it): NumberFormat 0,
+             DateTimeFormat 4000; 5506, 8499, 5293 ms
+   The 4000 date formats left are Files' own modified-time label
+   (lib/files-api.ts modifiedLabel, not lib/format.ts), and drawing 2000
+   table rows dominates the time: the Files screen does not get faster
+   until that label uses formatDateTime. Reported to root.
+   Screenshot: files-2000-rows-1440-after.
+
+5. Websites list: refused versus not answering - NOT CHANGED
+   The words come from the server: internal/api/websites.go answers 503
+   "The account service did not answer, so the panel cannot show the
+   websites." for every error the account service returns, and the panel
+   shows that text as it comes. The change belongs in internal/api, outside
+   this slice's files, so it was stopped and reported. What the list says
+   on the release from main:
+     a stray file in /home (the account service refuses):
+       "Your websites could not be loaded. The account service did not
+       answer, so the panel cannot show the websites."
+     the account service stopped (it does not answer): the same words.
+   Screenshots: websites-refused-1440-before,
+   websites-not-answering-1440-before.
+
+6. Sign-in Tab order (5b88ef6, needs human review)
+   Focus in Username, then Tab three times:
+     before: Username -> Show password -> Password -> 6-digit code
+     after:  Username -> Password -> Show password -> 6-digit code
+   The form looks the same: Show password still sits beside the Password
+   label (signin-1440/390-before/after). After two Tabs the focus ring is
+   on Show password (signin-second-tab-1440-after); before, two Tabs landed
+   on the password field (signin-second-tab-1440-before).
+
+7. The old Static sites leave guard (011aeb1)
+   Signed in, Static sites (old), Add text file, a path and some text (an
+   unsaved draft), then Websites in the menu, back through More, and then
+   the tab closed:
+     before: "Leave Static sites? ..." asked on the menu link (a confirm);
+             cancelling it kept the page; the draft was there; closing the
+             tab asked the browser's own question (beforeunload).
+     after:  the menu link went to /websites with no question; back on
+             Static sites the draft was still there ("An unsaved draft.");
+             closing the tab asked the browser's own question.
+   Screenshots: static-sites-draft-1440-before/after.
+
+8. The first click on "Sign in with the server's access key instead"
+   (d2377e3, needs human review; added by root from the qa-scripts worker)
+   A new browser, /websites, a mouse (Username has focus on load), one
+   Playwright click on the link; 3 runs at 390 px and 3 at 1440 px:
+     before: the access-key form opened 0 times out of 6; "Enter your
+             username." appeared each time and moved the link down.
+     after:  the access-key form opened 6 times out of 6; no field problem
+             appeared.
+   The form still checks: sent empty, it shows "Enter your username.",
+   "Enter your password." and "Enter the 6 digits your authenticator app
+   shows now." with focus on Username; typing in Username, emptying it and
+   pressing Tab shows "Enter your username.".
+   Screenshots: first-click-390/1440-before/after.
+
+Checks run on this branch
+-------------------------
+- npm run panel:typecheck, npm run panel:build: pass.
+- node --test web/src/lib/*.test.mjs scripts/*.test.mjs lab/*/*.test.mjs:
+  414 tests, 414 pass.
+- npm run brand:check: pass.
+- forge uicheck design over every screen (web/src/*.tsx web/src/shell/*.tsx
+  web/src/components/ui/*.tsx, theme web/src/index.css): PASS.
+- gofmt (changed files), go vet ./...: clean.
+- go build -trimpath ./cmd/sifruno, then go test ./... -count=1 under
+  umask 022: every package ok.
+- Screenshots: OCR (tesseract) of every PNG and WebP found no server
+  address.
+
+Not run
+-------
+- Item 5 (outside this slice's files).
+- The breadcrumb on a real 253-character domain: the long domain was the
+  server's answer rewritten in the browser; making such a website was not
+  tried.
+- Slow 3G and the dark theme were not part of these items.
+
+Clean-up
+--------
+- Linode 112419567 and its Cloud Firewall 233547145 were deleted with
+  nightly-fresh-install.sh cleanup at 09:33Z, and GET /v4/linode/instances/
+  112419567 and GET /v4/networking/firewalls/233547145 then answered 404.

@@ -1,0 +1,53 @@
+{
+  "set": "before",
+  "at": "2026-12-02T09:02:24.175Z",
+  "signInConsole": {
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+      "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    ],
+    "failedResponses": [
+      "GET /api/v1/session 401",
+      "GET /api/v1/session 401"
+    ],
+    "sessionAnswer": {
+      "status": 401,
+      "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"Operator session required\",\"error\":\"unauthorized\",\"authenticated\":false}\n"
+    }
+  },
+  "tabOrder": [
+    "input \"Username\"",
+    "button[button] \"Show password\"",
+    "input[password] \"Password\"",
+    "input \"6-digit code\""
+  ],
+  "breadcrumb": "Websites Domains and SSL",
+  "breadcrumbCrumbTranslate": "(no crumb)",
+  "droppedRequest": "The server's readings did not load The panel's service did not answer this page. Next step: Check that the Sifruno service is running, then try again. Technical details Failed to fetch Try again",
+  "filesShowAll2000": {
+    "ms": [
+      4422,
+      4250,
+      12501
+    ],
+    "median": 4422
+  },
+  "leaveGuard": {
+    "menuLink": {
+      "leftTo": "/websites/static",
+      "dialogs": [
+        {
+          "type": "confirm",
+          "message": "Leave Static sites? Your unsaved file draft is kept while the panel stays open, but closing or reloading the tab loses it."
+        }
+      ],
+      "draftAfterReturn": "An unsaved draft.",
+      "onCloseTab": [
+        {
+          "type": "beforeunload",
+          "message": ""
+        }
+      ]
+    }
+  }
+}

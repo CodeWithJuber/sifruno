@@ -385,6 +385,16 @@
   `wordpress-wizard` and `phpmyadmin` follow the redesigned menu, words and
   dialogs again and pass every check on a real server
   (`docs/proofs/qa-scripts/`).
+- Small follow-ups: the top bar's breadcrumb names the website you are in
+  (Websites › its domain › the section); the sign-in page no longer leaves
+  failed requests in the browser's console, because "nobody signed in" is
+  now an answer (HTTP 200) rather than an error; on the sign-in form Tab
+  goes Username, Password, then Show password, and the first click on
+  "Sign in with the server's access key instead" always lands; a reading
+  that cannot reach the server says so in plain words; the panel's shared
+  formatter turns 2000 rows of sizes and dates into text in about 40 ms
+  instead of 650 ms; and the old Static sites screen asks before you leave
+  only when closing the tab would lose a draft.
 - A moved website keeps `www.<domain>` in its Domains whenever the old site
   answered for it, from every kind of old server and from a backup file, so
   the certificate this server gets names it and `https://www.<domain>` works

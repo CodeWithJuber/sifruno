@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func doWHM(t *testing.T, srv *Server, token, fn string) map[string]any {
@@ -125,7 +126,15 @@ func TestProcRunningReadsProcWithoutShell(t *testing.T) {
 		_ = child.Process.Kill()
 		_ = child.Wait()
 	}()
-	if !procRunning("sleep " + marker) {
+	// Start returns once the kernel has closed the child's close-on-exec pipe,
+	// which happens before it writes the new program's arguments: for a moment
+	// /proc/<pid>/cmdline still reads empty. Give the exec a short while to finish.
+	found := procRunning("sleep " + marker)
+	for deadline := time.Now().Add(5 * time.Second); !found && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		found = procRunning("sleep " + marker)
+	}
+	if !found {
 		t.Fatal("live child not found by command line")
 	}
 	if procRunning("no-such-process-" + marker + "; echo hit") {

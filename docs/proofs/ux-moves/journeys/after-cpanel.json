@@ -1,0 +1,30 @@
+{
+  "viewport": { "width": 1440, "height": 900 },
+  "timeoutMs": 15000,
+  "note": "Move a website here by keyboard only: one press picks the cPanel server, an empty Connect puts focus on the first field with an error, the SSH way and Back return to the question.",
+  "steps": [
+    { "role": "heading", "name": "Where is the website now?", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "cPanel server Sign in with WHM, or run one line as root.", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Connect to the old server's WHM", "expect": "focused" },
+    { "key": "Tab", "role": "textbox", "name": "WHM address", "expect": "focused" },
+    { "key": "Tab", "role": "radio", "name": "An API token (recommended)", "expect": "focused" },
+    { "key": "Tab", "role": "textbox", "name": "WHM API token", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Show", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Connect", "expect": "visible" },
+    { "key": "Tab", "role": "button", "name": "Connect", "expect": "focused" },
+    { "key": "Enter", "role": "textbox", "name": "WHM address", "expect": "focused" },
+    { "key": "Tab", "role": "radio", "name": "An API token (recommended)", "expect": "focused" },
+    { "key": "Tab", "role": "textbox", "name": "WHM API token", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Show", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Connect", "expect": "visible" },
+    { "key": "Tab", "role": "button", "name": "Connect", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "No WHM login? Use SSH", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Connect to the old server over SSH", "expect": "focused" },
+    { "key": "Tab", "role": "textbox", "name": "Old server", "expect": "focused" },
+    { "key": "Tab", "role": "textbox", "name": "SSH port", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Connect", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Use the WHM login instead", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Back", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Where is the website now?", "expect": "focused" }
+  ]
+}

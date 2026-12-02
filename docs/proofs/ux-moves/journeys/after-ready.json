@@ -1,0 +1,10 @@
+{
+  "viewport": { "width": 390, "height": 844 },
+  "timeoutMs": 15000,
+  "note": "A move ready for Cutover by keyboard on a phone: the title has focus, the DNS step is on the page, and the first Tab reaches Copy for the address the records point to.",
+  "steps": [
+    { "role": "heading", "name": "staff43178.proof.test is copied", "expect": "focused" },
+    { "role": "heading", "name": "Point staff43178.proof.test at this server", "expect": "visible" },
+    { "key": "Tab", "role": "button", "name": "Copy", "expect": "focused" }
+  ]
+}

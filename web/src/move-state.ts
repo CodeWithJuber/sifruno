@@ -1,0 +1,383 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { acceptMigration, cancelSource, certificateToConfirm, clearStaleKey, confirmFingerprint, connectWHM, getMigrationJob, getSource, installKey, listSites, listSourceAccounts, listStaleKeys, openSource, preferredHostKey, readyMigration, startMigration, uploadArchive, verifyMigration } from "@/lib/migration-api";
+import type { MigrationSource, RootLogin, SourceAccount, StaleKey, WHMCertificate, WHMLogin } from "@/lib/migration-api";
+import type { ArchiveSource } from "@/lib/migration-archive";
+import { phpChoiceFor } from "@/lib/migration-php";
+import type { PhpChoice } from "@/lib/migration-php";
+import type { ServerSite } from "@/lib/migration-server";
+import { stoppedMessage } from "@/lib/move-page";
+import type { WebsiteJob } from "@/lib/wordpress-api";
+import { problemFrom } from "@/NewWebsite";
+import type { Problem } from "@/NewWebsite";
+import { useShell } from "@/shell/context";
+
+// The behaviour of "Move a website here", one hook per screen: what each
+// screen loads, polls and sends, and its busy, problem and result state.
+// The screens (MoveWebsite, MoveFromBackup, MoveFromServer) hold layout and
+// what the person is typing; the API calls and the life of a secret live
+// here, so a reviewer reads them in one place.
+
+// Each step the person starts: what the status line announces while it
+// runs, and the title of the problem when it fails. Never the other way
+// round: a screen reader hears the step, not a failure, when it starts.
+export interface MoveAct { doing: string; failed: string }
+export const acts = {
+  whm: { doing: "Connecting to WHM…", failed: "Sifruno could not connect to the old server's WHM." },
+  ssh: { doing: "Connecting to the old server…", failed: "Sifruno could not connect to the old server." },
+  confirm: { doing: "Confirming the SSH key…", failed: "The fingerprint was not confirmed." },
+  accounts: { doing: "Listing the hosting accounts…", failed: "The old server's hosting accounts could not be listed." },
+  sites: { doing: "Reading the websites…", failed: "The old server's websites could not be listed." },
+  addKey: { doing: "Adding the key…", failed: "Sifruno could not add its key on the old server." },
+  start: { doing: "Starting the move…", failed: "The move was not started." },
+  stop: { doing: "Removing the key…", failed: "The move's key was not removed." },
+  resume: { doing: "Opening the move…", failed: "This move could not be opened again." },
+} satisfies Record<string, MoveAct>;
+
+// One step at a time: busy names it, a failure becomes the panel's problem
+// (what, why, next) and retry runs the same step again.
+function useMoveRun() {
+  const [busy, setBusy] = useState("");
+  const [problem, setProblem] = useState<Problem>();
+  const [retry, setRetry] = useState<() => void>();
+  const run = useCallback(async function step(act: MoveAct, work: () => Promise<void>) {
+    setBusy(act.doing); setProblem(undefined); setRetry(undefined);
+    try { await work(); } catch (error) { setProblem(problemFrom(error, act.failed)); setRetry(() => () => void step(act, work)); } finally { setBusy(""); }
+  }, []);
+  const clear = useCallback(() => { setProblem(undefined); setRetry(undefined); }, []);
+  return { busy, problem, retry, run, clear };
+}
+
+// ---- Where the move is, in the address ------------------------------------------
+
+// The kind of move and its open Source live in the address (?from=cpanel
+// &source=ID), so a reload or the browser's Back comes back to the same
+// step. A secret never does: after a reload the person types it again.
+export type MoveFrom = "cpanel" | "archive" | "server";
+const froms: readonly string[] = ["cpanel", "archive", "server"];
+export function useMoveAddress() {
+  const navigate = useNavigate();
+  const search = useRouterState({ select: (s) => s.location.search as Record<string, unknown> });
+  const from = typeof search.from === "string" && froms.includes(search.from) ? search.from as MoveFrom : undefined;
+  const source = typeof search.source === "string" && /^[a-f0-9]{32}$/.test(search.source) ? search.source : undefined;
+  const go = (next: { from?: MoveFrom; source?: string }, replace = false) => {
+    const query: Record<string, string> = {};
+    if (next.from) query.from = next.from;
+    if (next.from && next.source) query.source = next.source;
+    void navigate({ to: "/websites/move", search: query, replace });
+  };
+  return { from, source, go };
+}
+
+// ---- A cPanel server, with the WHM login or over SSH --------------------------
+
+export type CPanelWay = "whm" | "ssh";
+export type CPanelStage = "connect" | "confirm" | "choose";
+
+// The steps of a move from a cPanel server. The WHM login is not kept
+// here: the screen holds it until it is sent and clears it once the
+// connection is made (sent), as before; the panel's server holds it in
+// memory for this move only (D-0005). Without WHM, the admin adds the key
+// line on the old server themselves. resumeId opens a Source this browser
+// had open before a reload.
+export function useCPanelMove(resumeId: string | undefined) {
+  const navigate = useNavigate();
+  const { busy, problem, retry, run, clear } = useMoveRun();
+  const [way, setWay] = useState<CPanelWay>("whm");
+  const [stage, setStage] = useState<CPanelStage>("connect");
+  const [certificate, setCertificate] = useState<WHMCertificate>();
+  const [source, setSource] = useState<MigrationSource>();
+  const [fingerprint, setFingerprint] = useState("");
+  const [accounts, setAccounts] = useState<SourceAccount[]>();
+  // The hosting account whose PHP version is not installed here, shown
+  // with the choice before its move starts.
+  const [review, setReview] = useState<SourceAccount>();
+  const [php, setPhp] = useState<PhpChoice>("install");
+  const [ended, setEnded] = useState("");
+
+  // Back to the step the Source had reached: confirmed sources list their
+  // hosting accounts; others ask for the SSH key again.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!resumeId || resumed.current) return;
+    resumed.current = true;
+    void run(acts.resume, async () => {
+      const opened = await getSource(resumeId);
+      if (opened.via === "server") throw new Error("not a cPanel move");
+      setSource(opened); setWay(opened.via === "whm" ? "whm" : "ssh");
+      if (opened.pinned_fingerprint) { setFingerprint(opened.pinned_fingerprint); setAccounts(await listSourceAccounts(opened.id)); setStage("choose"); return; }
+      setFingerprint(opened.via === "whm" ? preferredHostKey(opened.host_keys)?.fingerprint ?? "" : ""); setStage("confirm");
+    });
+  }, [resumeId, run]);
+
+  const startMove = (account: SourceAccount) => {
+    if (!source) return;
+    void run(acts.start, async () => {
+      const job = await startMigration(source.id, account.user, { php: phpChoiceFor(account.php_plan, php) });
+      void navigate({ to: "/websites/move/$jobId", params: { jobId: job.id } });
+    });
+  };
+  return {
+    way, stage, certificate, source, fingerprint, accounts, review, php, ended, busy, problem, retry,
+    setFingerprint, setPhp,
+    switchWay: (next: CPanelWay) => { setWay(next); clear(); setCertificate(undefined); },
+    // Sends the WHM login once. A certificate this server does not trust
+    // is not an error to fix: it is shown for the person to compare and
+    // trust, and the login was not sent.
+    connectWHM: (login: WHMLogin, kind: Parameters<typeof connectWHM>[1], sent: () => void) => {
+      setCertificate(undefined);
+      void run(acts.whm, async () => {
+        try {
+          const connected = await connectWHM(login, kind);
+          sent(); setCertificate(undefined);
+          setSource(connected.source); setAccounts(connected.accounts);
+          setFingerprint(preferredHostKey(connected.source.host_keys)?.fingerprint ?? ""); setStage("confirm");
+        } catch (error) {
+          const unconfirmed = certificateToConfirm(error);
+          if (!unconfirmed) throw error;
+          setCertificate(unconfirmed);
+        }
+      });
+    },
+    dismissCertificate: () => setCertificate(undefined),
+    connectSSH: (host: string, port: number) => void run(acts.ssh, async () => {
+      setSource(await openSource(host, port)); setFingerprint(""); setStage("confirm");
+    }),
+    confirm: () => {
+      if (!source || !fingerprint) return;
+      void run(acts.confirm, async () => {
+        const pinned = await confirmFingerprint(source.id, fingerprint);
+        setSource(pinned);
+        // The WHM path listed the hosting accounts already, through WHM.
+        if (!accounts) setAccounts(await listSourceAccounts(pinned.id));
+        setStage("choose");
+      });
+    },
+    reload: () => { if (source) void run(acts.accounts, async () => { setReview(undefined); setAccounts(await listSourceAccounts(source.id)); }); },
+    // A hosting account whose PHP version this server does not have is
+    // shown with the choice first; any other moves at once.
+    choose: (account: SourceAccount) => {
+      if (account.php_plan && !account.php_plan.php_installed) { setReview(account); setPhp("install"); clear(); return; }
+      startMove(account);
+    },
+    start: startMove,
+    backToAccounts: () => { setReview(undefined); clear(); },
+    cancel: () => {
+      if (!source) return;
+      void run(acts.stop, async () => {
+        setEnded(stoppedMessage(await cancelSource(source.id)));
+        setSource(undefined); setAccounts(undefined); setReview(undefined); setStage("connect");
+      });
+    },
+  };
+}
+
+// ---- Another Linux server -------------------------------------------------------
+
+export type ServerStage = "connect" | "confirm" | "letin" | "choose";
+
+// The steps of a move from another Linux server. Root's password or
+// private key is not kept here: the screen holds it until it is sent and
+// clears it once it was used, right or wrong (forget), as before. resumeId
+// opens a Source this browser had open before a reload, at its SSH key or
+// at adding the key.
+export function useServerMove(resumeId: string | undefined) {
+  const navigate = useNavigate();
+  const { busy, problem, retry, run } = useMoveRun();
+  const [stage, setStage] = useState<ServerStage>("connect");
+  const [source, setSource] = useState<MigrationSource>();
+  const [fingerprint, setFingerprint] = useState("");
+  const [sites, setSites] = useState<ServerSite[]>();
+  const [picked, setPicked] = useState("");
+  const [account, setAccount] = useState("");
+  const [php, setPhp] = useState<PhpChoice>("install");
+  const [ended, setEnded] = useState("");
+  const pick = (domain: string, list = sites) => { setPicked(domain); setPhp("install"); setAccount(list?.find((s) => s.domain === domain)?.account ?? ""); };
+  const readSites = async (id: string) => {
+    const list = await listSites(id);
+    setSites(list);
+    pick(list.find((s) => s.movable)?.domain ?? list[0]?.domain ?? "", list);
+    setStage("choose");
+  };
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!resumeId || resumed.current) return;
+    resumed.current = true;
+    void run(acts.resume, async () => {
+      const opened = await getSource(resumeId);
+      if (opened.via !== "server") throw new Error("not a move from another Linux server");
+      setSource(opened); setFingerprint(opened.pinned_fingerprint); setStage(opened.pinned_fingerprint ? "letin" : "confirm");
+    });
+  }, [resumeId, run]);
+  const site = sites?.find((s) => s.domain === picked);
+  return {
+    stage, source, fingerprint, sites, picked, site, account, php, ended, busy, problem, retry,
+    setFingerprint, setAccount, setPhp, pick,
+    connect: (host: string, port: number) => void run(acts.ssh, async () => {
+      setSource(await openSource(host, port, { via: "server" })); setFingerprint(""); setStage("confirm");
+    }),
+    confirm: () => {
+      if (!source || !fingerprint) return;
+      void run(acts.confirm, async () => { setSource(await confirmFingerprint(source.id, fingerprint)); setStage("letin"); });
+    },
+    // With no login the admin ran the key line there; with one, the panel
+    // adds the key with it once.
+    letIn: (login: RootLogin | undefined, forget: () => void) => {
+      if (!source) return;
+      if (!login) { void run(acts.sites, () => readSites(source.id)); return; }
+      void run(acts.addKey, async () => {
+        try {
+          await installKey(source.id, login);
+        } finally {
+          forget();
+        }
+        await readSites(source.id);
+      });
+    },
+    reread: () => { if (source) void run(acts.sites, () => readSites(source.id)); },
+    start: () => {
+      if (!source || !site || !site.movable) return;
+      void run(acts.start, async () => {
+        const job = await startMigration(source.id, account, { site: site.domain, php: phpChoiceFor(site.php_plan, php) });
+        void navigate({ to: "/websites/move/$jobId", params: { jobId: job.id } });
+      });
+    },
+    cancel: (forget: () => void) => {
+      if (!source) return;
+      void run(acts.stop, async () => {
+        setEnded(stoppedMessage(await cancelSource(source.id)));
+        setSource(undefined); setSites(undefined); forget(); setStage("connect");
+      });
+    },
+  };
+}
+
+// ---- A cPanel backup file -------------------------------------------------------
+
+// The file stays on this server, root's only, until the move ends or 24
+// hours pass; stopping deletes it. An upload in progress is the one thing
+// on these pages that leaving would lose, so the screen guards it.
+export function useBackupMove() {
+  const navigate = useNavigate();
+  const [progress, setProgress] = useState<{ sent: number; total: number }>();
+  const [source, setSource] = useState<ArchiveSource>();
+  const [busy, setBusy] = useState("");
+  const [problem, setProblem] = useState<Problem>();
+  const [ended, setEnded] = useState("");
+  const [php, setPhp] = useState<PhpChoice>("install");
+  const controller = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => controller.current?.abort(), []);
+  return {
+    progress, source, busy, problem, ended, php, setPhp,
+    uploading: Boolean(progress),
+    clearProblem: () => setProblem(undefined),
+    upload: (file: File) => {
+      controller.current = new AbortController();
+      setBusy("Uploading the backup file…"); setProblem(undefined); setEnded(""); setProgress({ sent: 0, total: file.size });
+      return uploadArchive(file, (sent, total) => setProgress({ sent, total }), { signal: controller.current.signal })
+        .then((s) => { setSource(s); setPhp("install"); return true; },
+          (error: unknown) => { setProblem(problemFrom(error, "The backup file was not taken.")); return false; })
+        .finally(() => { setBusy(""); setProgress(undefined); });
+    },
+    stopUpload: () => controller.current?.abort(),
+    start: () => {
+      if (!source) return;
+      setBusy(acts.start.doing); setProblem(undefined);
+      startMigration(source.id, source.archive.user, { php: phpChoiceFor(source.php_plan, php) }).then(
+        (job) => void navigate({ to: "/websites/move/$jobId", params: { jobId: job.id } }),
+        (error: unknown) => { setProblem(problemFrom(error, acts.start.failed)); setBusy(""); });
+    },
+    discard: () => {
+      if (!source) return;
+      setBusy("Deleting the file…"); setProblem(undefined);
+      cancelSource(source.id).then(
+        () => { setSource(undefined); setEnded("Stopped. The uploaded backup file was deleted from this server."); },
+        (error: unknown) => setProblem(problemFrom(error, "The uploaded file was not deleted."))).finally(() => setBusy(""));
+    },
+  };
+}
+
+// ---- A move's page --------------------------------------------------------------
+
+// The move's job, polled every 2 seconds while the copy, a comparison or
+// any step still runs (a move can end while its key step finishes), and
+// every 5 while the panel cannot reach the server. An answer from a button
+// (Compare again) that says a comparison now runs starts the polling again:
+// before, the page said "Comparing…" until it was reloaded.
+const busyJob = (job: WebsiteJob) => job.state === "running" || Boolean(job.migration?.verify?.running) || job.steps.some((s) => s.state === "running");
+export function useMoveJob(jobId: string, enabled: boolean) {
+  const { revision } = useShell();
+  const [job, setJob] = useState<WebsiteJob>();
+  const [problem, setProblem] = useState<Problem>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    let timer: number | undefined;
+    const controller = new AbortController();
+    const poll = async () => {
+      try {
+        const next = await getMigrationJob(jobId, { signal: controller.signal });
+        if (!live) return;
+        setJob(next); setProblem(undefined);
+        if (busyJob(next)) timer = window.setTimeout(() => void poll(), 2000);
+      } catch (error) {
+        if (!live) return;
+        const found = problemFrom(error, "The move's progress could not be loaded.");
+        setProblem(found);
+        if (found.status === 0 || found.status >= 500) timer = window.setTimeout(() => void poll(), 5000);
+      }
+    };
+    void poll();
+    return () => { live = false; window.clearTimeout(timer); controller.abort(); };
+  }, [enabled, jobId, revision, attempt]);
+  return {
+    job, problem,
+    reload: () => setAttempt((n) => n + 1),
+    setJob: (next: WebsiteJob) => { setJob(next); if (busyJob(next)) setAttempt((n) => n + 1); },
+  };
+}
+
+// The comparison and Cutover's buttons: compare again, accept the
+// differences with a reason, mark ready. Each answer is the new job.
+export const cutoverActs = {
+  compare: { doing: "Starting the comparison…", failed: "The comparison was not started." },
+  accept: { doing: "Accepting the differences…", failed: "The differences were not accepted." },
+  ready: { doing: "Marking it ready…", failed: "The website was not marked ready." },
+} satisfies Record<string, MoveAct>;
+export function useCutover(jobId: string, onChanged: (job: WebsiteJob) => void) {
+  const [busy, setBusy] = useState("");
+  const [problem, setProblem] = useState<Problem>();
+  const act = (step: MoveAct, work: () => Promise<WebsiteJob>) => {
+    setBusy(step.doing); setProblem(undefined);
+    return work().then((job) => { onChanged(job); return true; }, (error: unknown) => { setProblem(problemFrom(error, step.failed)); return false; }).finally(() => setBusy(""));
+  };
+  return {
+    busy, problem,
+    compare: () => act(cutoverActs.compare, () => verifyMigration(jobId)),
+    accept: (reason: string) => act(cutoverActs.accept, () => acceptMigration(jobId, reason)),
+    markReady: () => act(cutoverActs.ready, () => readyMigration(jobId)),
+  };
+}
+
+// Key lines the panel could not prove removed from old servers, until the
+// admin says each is gone.
+export function useStaleKeys() {
+  const [keys, setKeys] = useState<StaleKey[]>([]);
+  const [problem, setProblem] = useState<Problem>();
+  const [busy, setBusy] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    listStaleKeys({ signal: controller.signal }).then(setKeys, (error: unknown) => {
+      if (!controller.signal.aborted) setProblem(problemFrom(error, "The key lines left on old servers could not be listed."));
+    });
+    return () => controller.abort();
+  }, []);
+  return {
+    keys, problem, busy,
+    cleared: (id: string) => {
+      setBusy(id); setProblem(undefined);
+      clearStaleKey(id).then(() => setKeys((list) => list.filter((k) => k.id !== id)), (error: unknown) => setProblem(problemFrom(error, "The key line was not taken off the list."))).finally(() => setBusy(""));
+    },
+  };
+}

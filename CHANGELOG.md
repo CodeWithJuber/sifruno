@@ -10,6 +10,18 @@
   phone. Adding a domain, redirect, database, user or cron job opens a
   dialog instead of a form under the list, rows keep one action menu,
   Create website stays in view, and suspending asks first.
+- Move a website here acts first: one press says where the website is
+  now; each step is one card with a step bar, at most one short line and
+  How this works folded, so its main action is in view on a phone and a
+  desktop. A move's page draws the Move's route (old server, copy,
+  compare with its numbers, Cutover) with a status light, says the
+  comparison in a sentence instead of the tool's capitals, and once ready
+  lists the DNS records to change first, numbered, with a Copy button. A
+  stopped move puts Start a new move under its status line. Errors stay at
+  the field and take focus, the status line announces the step that runs,
+  a reload comes back to the open move, a comparison started with Compare
+  again is followed to its result, and leaving asks first while a backup
+  file uploads.
 - The panel uses one design system: 8px corners on every control and card,
   three elevations, one type scale on Inter, a visible focus outline on
   every control, tinted surfaces for success, warning and danger, larger

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/websites/move/fa60615d0a576c1e56451fe3e0080261",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "heading",
+      "name": "The move of trig43178.proof.test stopped",
+      "key": null,
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"The move of trig43178.proof.test stopped\" [level=2]",
+      "screenshot": "step-1.png",
+      "sha256": "ddba1004ec09d58b608950e6921f179f5d1f21ec6cee9676a99a3a740089757d"
+    },
+    {
+      "step": 2,
+      "role": "link",
+      "name": "Start a new move",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Start a new move\":\n  - /url: /websites/move",
+      "screenshot": "step-2.png",
+      "sha256": "2cddbc8a5e39f1153a6baea8e21efb8e38f0a149dd011888a807e812a3ef6be6"
+    },
+    {
+      "step": 3,
+      "role": "heading",
+      "name": "Where is the website now?",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Where is the website now?\" [level=2]",
+      "screenshot": "step-3.png",
+      "sha256": "00395644e35d74cc4951ac1504c340139819b416ed3ebf695458c03e3f10196a"
+    }
+  ],
+  "detail": ""
+}

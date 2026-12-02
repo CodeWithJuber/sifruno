@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/websites/move/38de6e6473a957dbe2a5f45d17c41dfb",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "heading",
+      "name": "staff43178.proof.test is copied",
+      "key": null,
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"staff43178.proof.test is copied\" [level=2]",
+      "screenshot": "step-1.png",
+      "sha256": "297fe46669faf10d9f534f54366e237d2f029ba08052894bbca07b83547deaca"
+    },
+    {
+      "step": 2,
+      "role": "heading",
+      "name": "Point staff43178.proof.test at this server",
+      "key": null,
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- heading \"Point staff43178.proof.test at this server\" [level=3]",
+      "screenshot": "step-2.png",
+      "sha256": "11fa1285b26b5271bfa39b14e8bb896c76dc4f941c310ffaac8cba5093657718"
+    },
+    {
+      "step": 3,
+      "role": "button",
+      "name": "Copy",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Copy\"",
+      "screenshot": "step-3.png",
+      "sha256": "41e55c405d0e5e70b5cb49fcf6bffa89e35965d3a07a683163929a35f22c2bed"
+    }
+  ],
+  "detail": ""
+}

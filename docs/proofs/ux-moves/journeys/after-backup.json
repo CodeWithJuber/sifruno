@@ -1,0 +1,15 @@
+{
+  "viewport": { "width": 390, "height": 844 },
+  "timeoutMs": 15000,
+  "note": "A cPanel backup file by keyboard on a phone: Tab twice and Enter opens the upload step; the file field, Upload and Back follow in order; Back returns to the question.",
+  "steps": [
+    { "role": "heading", "name": "Where is the website now?", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "cPanel server Sign in with WHM, or run one line as root.", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "cPanel backup file Upload the full backup file from cPanel.", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Upload the cPanel backup file", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Backup file (.tar.gz)", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Upload", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Back", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Where is the website now?", "expect": "focused" }
+  ]
+}

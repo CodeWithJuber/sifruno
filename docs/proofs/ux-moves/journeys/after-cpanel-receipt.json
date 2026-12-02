@@ -1,0 +1,265 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/websites/move",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "heading",
+      "name": "Where is the website now?",
+      "key": null,
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Where is the website now?\" [level=2]",
+      "screenshot": "step-1.png",
+      "sha256": "0eb47af98404386318ea6b2be1c435a078b226714f22affb56bc1e8480a1803c"
+    },
+    {
+      "step": 2,
+      "role": "button",
+      "name": "cPanel server Sign in with WHM, or run one line as root.",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"cPanel server Sign in with WHM, or run one line as root.\"",
+      "screenshot": "step-2.png",
+      "sha256": "e7f9d1ff3c8ed0487280a8bb723bdbf84dc35afc4757b024565d7190cdfbc98f"
+    },
+    {
+      "step": 3,
+      "role": "heading",
+      "name": "Connect to the old server's WHM",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Connect to the old server's WHM\" [level=2]",
+      "screenshot": "step-3.png",
+      "sha256": "35006ca3f06d31738c3e7d30c14b2254b9ad7cabc86491ce32be4ada938d58c0"
+    },
+    {
+      "step": 4,
+      "role": "textbox",
+      "name": "WHM address",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"WHM address\"",
+      "screenshot": "step-4.png",
+      "sha256": "a827d6af5b175533537780f30348312075645c64438a919ca4a67b1f90e8c7ad"
+    },
+    {
+      "step": 5,
+      "role": "radio",
+      "name": "An API token (recommended)",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- radio \"An API token (recommended)\" [checked]",
+      "screenshot": "step-5.png",
+      "sha256": "1ddbca287259aa5df0752056a41696bbf5fe50d40e45a8a2328d91ff75669d7e"
+    },
+    {
+      "step": 6,
+      "role": "textbox",
+      "name": "WHM API token",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"WHM API token\"",
+      "screenshot": "step-6.png",
+      "sha256": "7f34059924aac597ee7c2dc8da948c7f384971490e929cd999812db21d52d6f4"
+    },
+    {
+      "step": 7,
+      "role": "button",
+      "name": "Show",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Show\"",
+      "screenshot": "step-7.png",
+      "sha256": "f1d91f3e93bbbc3a84bd6df7037f6593d56199bca36910e58dd99dd196d2f2f3"
+    },
+    {
+      "step": 8,
+      "role": "button",
+      "name": "Connect",
+      "key": "Tab",
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- button \"Connect\"",
+      "screenshot": "step-8.png",
+      "sha256": "152c437929169748db3076ddebd48bbc580aabcb027f9c402da6a65c5024ceb7"
+    },
+    {
+      "step": 9,
+      "role": "button",
+      "name": "Connect",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Connect\"",
+      "screenshot": "step-9.png",
+      "sha256": "366f3d792756e52394b73543e4cb1c4303e0f5a4d091754e2ae6b86dd764811c"
+    },
+    {
+      "step": 10,
+      "role": "textbox",
+      "name": "WHM address",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"WHM address\" [invalid]",
+      "screenshot": "step-10.png",
+      "sha256": "296118a95323816f7f2ad6801325437c4b77d8e106106e3308c45fca3e109e41"
+    },
+    {
+      "step": 11,
+      "role": "radio",
+      "name": "An API token (recommended)",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- radio \"An API token (recommended)\" [checked]",
+      "screenshot": "step-11.png",
+      "sha256": "1ddbca287259aa5df0752056a41696bbf5fe50d40e45a8a2328d91ff75669d7e"
+    },
+    {
+      "step": 12,
+      "role": "textbox",
+      "name": "WHM API token",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"WHM API token\" [invalid]",
+      "screenshot": "step-12.png",
+      "sha256": "51b32732d13577bc92e4c5f29b821d60288e62e0bbf9141985165e8dc260d365"
+    },
+    {
+      "step": 13,
+      "role": "button",
+      "name": "Show",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Show\"",
+      "screenshot": "step-13.png",
+      "sha256": "f1d91f3e93bbbc3a84bd6df7037f6593d56199bca36910e58dd99dd196d2f2f3"
+    },
+    {
+      "step": 14,
+      "role": "button",
+      "name": "Connect",
+      "key": "Tab",
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- button \"Connect\"",
+      "screenshot": "step-14.png",
+      "sha256": "152c437929169748db3076ddebd48bbc580aabcb027f9c402da6a65c5024ceb7"
+    },
+    {
+      "step": 15,
+      "role": "button",
+      "name": "Connect",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Connect\"",
+      "screenshot": "step-15.png",
+      "sha256": "366f3d792756e52394b73543e4cb1c4303e0f5a4d091754e2ae6b86dd764811c"
+    },
+    {
+      "step": 16,
+      "role": "button",
+      "name": "No WHM login? Use SSH",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"No WHM login? Use SSH\"",
+      "screenshot": "step-16.png",
+      "sha256": "924c7550e7e69748dcc3fc59dfb8db0761412963f276040bb2f830f39ed99bfa"
+    },
+    {
+      "step": 17,
+      "role": "heading",
+      "name": "Connect to the old server over SSH",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Connect to the old server over SSH\" [level=2]",
+      "screenshot": "step-17.png",
+      "sha256": "065eb87013d847a0c456907e7620cfa6f946c7d0cae1291098516f073e5fb096"
+    },
+    {
+      "step": 18,
+      "role": "textbox",
+      "name": "Old server",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"Old server\"",
+      "screenshot": "step-18.png",
+      "sha256": "2e491c0e9842fdb59a82e03a6b7e4c5fd6b902e24df89014b37daf9265a896fd"
+    },
+    {
+      "step": 19,
+      "role": "textbox",
+      "name": "SSH port",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"SSH port\": \"22\"",
+      "screenshot": "step-19.png",
+      "sha256": "3ae67d7ec9b42c6eb6ab5ce49ce6ed29a32ddd290d60de6a14d785e2f06a95d2"
+    },
+    {
+      "step": 20,
+      "role": "button",
+      "name": "Connect",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Connect\"",
+      "screenshot": "step-20.png",
+      "sha256": "95b3bb09ae215e226ebab1cdeb39251a0922865b9745f1a6dd6b8b50d2dfc19a"
+    },
+    {
+      "step": 21,
+      "role": "button",
+      "name": "Use the WHM login instead",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Use the WHM login instead\"",
+      "screenshot": "step-21.png",
+      "sha256": "c2b0700448e6e433f6d31c687098db7928ebad5a5c82ce3cd7b25c7c91bc7580"
+    },
+    {
+      "step": 22,
+      "role": "button",
+      "name": "Back",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Back\"",
+      "screenshot": "step-22.png",
+      "sha256": "7657be33fcfbdeb9e85eae16db8e36f38132923500901a0b169d45d5474cf9c7"
+    },
+    {
+      "step": 23,
+      "role": "heading",
+      "name": "Where is the website now?",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Where is the website now?\" [level=2]",
+      "screenshot": "step-23.png",
+      "sha256": "0eb47af98404386318ea6b2be1c435a078b226714f22affb56bc1e8480a1803c"
+    }
+  ],
+  "detail": ""
+}

@@ -313,7 +313,7 @@ func TestCustomerSeesOnlyItsOwnWebsitesOverHTTPS(t *testing.T) {
 			t.Fatalf("%s for a customer over HTTPS: %d", path, w.Code)
 		}
 	}
-	if w := request("GET", "/api/v1/session", nil, cookie, ""); w.Code != 200 {
+	if w := request("GET", "/api/v1/session", nil, cookie, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"authenticated":true`) {
 		t.Fatalf("own session: %d", w.Code)
 	}
 	// The access key still works only on the server.

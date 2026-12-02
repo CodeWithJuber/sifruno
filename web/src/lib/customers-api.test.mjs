@@ -87,6 +87,16 @@ test("changes send the session's CSRF token and only their own fields", async ()
   for (const call of calls) assert.equal(call.headers["X-CSRF-Token"], session.csrf_token);
 });
 
+test("a change with nobody signed in says the sign-in ended and sends nothing", async () => {
+  for (const signedOut of [json({ authenticated: false }), json({ error: "unauthorized", authenticated: false }, 401)]) {
+    let sent = 0;
+    await withFetch(async (url) => { if (url === "/api/v1/session") return signedOut.clone(); sent += 1; return json({}); }, async () => {
+      await assert.rejects(api.createCustomer("alice", [siteA]), (error) => error.status === 401 && error.why === "Your sign-in has ended." && /Sign in again/.test(error.next));
+    });
+    assert.equal(sent, 0);
+  }
+});
+
 test("a refused change says what, why and what next, without the link", async () => {
   const { mock } = server(() => json({ error: "username_taken", detail: "Someone already signs in with this username. Choose another one." }, 409));
   await withFetch(mock, async () => {

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -49,15 +50,26 @@ func TestOpenAPIDiscoversNativeSessionAndWebsiteAdmission(t *testing.T) {
 		path, method, success string
 		mutation              bool
 	}{
-		{"/api/v1/session/login", "post", "OperatorSession", true}, {"/api/v1/session", "get", "OperatorSession", false}, {"/api/v1/session/logout", "post", "OperatorSignedOut", true},
+		{"/api/v1/session/login", "post", "OperatorSession", true}, {"/api/v1/session", "get", "OperatorSession|OperatorSignedOut", false}, {"/api/v1/session/logout", "post", "OperatorSignedOut", true},
 		{"/api/v1/session/setup/totp", "post", "OperatorSetupSecret", true}, {"/api/v1/session/setup/admin", "post", "OperatorSession", true},
 	} {
 		op, ok := spec.Paths[route.path][route.method]
 		if !ok {
 			t.Fatal("native session route missing from OpenAPI")
 		}
-		if op.Responses["200"].Content["application/json"].Schema["$ref"] != "#/components/schemas/"+route.success {
-			t.Fatal("session result DTO not discoverable")
+		// "A|B" is a result that is one of two DTOs.
+		schema, refs := op.Responses["200"].Content["application/json"].Schema, []string{}
+		if one, ok := schema["oneOf"].([]any); ok {
+			for _, s := range one {
+				if m, ok := s.(map[string]any); ok {
+					refs = append(refs, strings.TrimPrefix(fmt.Sprint(m["$ref"]), "#/components/schemas/"))
+				}
+			}
+		} else {
+			refs = append(refs, strings.TrimPrefix(fmt.Sprint(schema["$ref"]), "#/components/schemas/"))
+		}
+		if strings.Join(refs, "|") != route.success {
+			t.Fatalf("session result DTO not discoverable: %s %v", route.path, refs)
 		}
 		if route.mutation {
 			found := false
@@ -128,7 +140,11 @@ func TestOpenAPIDiscoversNativeSessionAndWebsiteAdmission(t *testing.T) {
 	// Spec-only operations must leave the native Manager response and error
 	// behavior intact. No duplicate runtime routing is installed.
 	c, _ := websiteSignIn(t, f)
-	if w := websiteRequest(f.handler, "GET", "/api/v1/session", nil, c, ""); w.Code != 200 {
+	if w := websiteRequest(f.handler, "GET", "/api/v1/session", nil, c, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"authenticated":true`) {
 		t.Fatal("spec documentation altered native session route")
+	}
+	// Nobody signed in, through the whole API handler: an answer, not an error.
+	if w := websiteRequest(f.handler, "GET", "/api/v1/session", nil, nil, ""); w.Code != 200 || w.Body.String() != "{\"authenticated\":false}\n" {
+		t.Fatalf("signed-out session answer: %d %q", w.Code, w.Body.String())
 	}
 }

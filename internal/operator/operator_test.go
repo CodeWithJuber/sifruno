@@ -3,6 +3,7 @@ package operator
 import (
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -52,6 +53,31 @@ func opRequest(h http.Handler, method, path, body string, cookie *http.Cookie, c
 	return w
 }
 
+// What GET /api/v1/session says of a cookie: signedIn for a live session,
+// signedOut when nobody is signed in (200 with exactly authenticated=false),
+// and otherwise the HTTP status and problem code, such as "401 login_disabled".
+const (
+	signedIn  = "signed in"
+	signedOut = "signed out"
+)
+
+func sessionState(h http.Handler, cookie *http.Cookie) string {
+	w := opRequest(h, "GET", "/api/v1/session", "", cookie, "")
+	var answer struct {
+		Authenticated bool   `json:"authenticated"`
+		Error         string `json:"error"`
+	}
+	// A body that is not JSON leaves answer empty and falls to the status below.
+	_ = json.Unmarshal(w.Body.Bytes(), &answer)
+	switch {
+	case w.Code == 200 && answer.Authenticated:
+		return signedIn
+	case w.Code == 200 && w.Body.String() == "{\"authenticated\":false}\n":
+		return signedOut
+	}
+	return fmt.Sprintf("%d %s", w.Code, answer.Error)
+}
+
 func signIn(t *testing.T, h http.Handler, key string, old *http.Cookie) (*http.Cookie, Session) {
 	t.Helper()
 	b, _ := json.Marshal(map[string]string{"access_key": key})
@@ -92,7 +118,7 @@ func TestCredentialPersistencePrivateBoundsAndCookie(t *testing.T) {
 	if d := time.Until(s.ExpiresAt); d <= sessionMax-time.Minute || d > sessionMax {
 		t.Fatal("incorrect session hard limit")
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", c, ""); w.Code != 200 {
+	if got := sessionState(h, c); got != signedIn {
 		t.Fatal("active session unavailable")
 	}
 	// A newly opened manager shares persistent crypto keys but never resurrects
@@ -107,7 +133,7 @@ func TestCredentialPersistencePrivateBoundsAndCookie(t *testing.T) {
 	}
 	mux2 := http.NewServeMux()
 	m2.Register(mux2)
-	if w := opRequest(mux2, "GET", "/api/v1/session", "", c, ""); w.Code != 401 {
+	if got := sessionState(mux2, c); got != signedOut {
 		t.Fatal("restart resurrected session")
 	}
 	if runtime.GOOS != "windows" {
@@ -123,14 +149,14 @@ func TestCookieForgeryRotationLogoutReplayAndExpiry(t *testing.T) {
 	c, s := signIn(t, h, key, nil)
 	forged := *c
 	forged.Value = c.Value[:len(c.Value)-1] + "!"
-	if w := opRequest(h, "GET", "/api/v1/session", "", &forged, ""); w.Code != 401 {
+	if got := sessionState(h, &forged); got != signedOut {
 		t.Fatal("forged cookie accepted")
 	}
 	next, ns := signIn(t, h, key, c)
 	if ns.CSRFToken == s.CSRFToken {
 		t.Fatal("login did not rotate CSRF")
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", c, ""); w.Code != 401 {
+	if got := sessionState(h, c); got != signedOut {
 		t.Fatal("rotated cookie still active")
 	}
 	if w := opRequest(h, "POST", "/api/v1/session/logout", "{}", next, s.CSRFToken); w.Code != 403 {
@@ -139,14 +165,50 @@ func TestCookieForgeryRotationLogoutReplayAndExpiry(t *testing.T) {
 	if w := opRequest(h, "POST", "/api/v1/session/logout", "{}", next, ns.CSRFToken); w.Code != 200 || !strings.Contains(w.Body.String(), `"authenticated":false`) {
 		t.Fatal("logout failed")
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", next, ""); w.Code != 401 {
+	if got := sessionState(h, next); got != signedOut {
 		t.Fatal("logged-out cookie replay accepted")
 	}
 	c, _ = signIn(t, h, key, nil)
 	current := m.now()
 	m.now = func() time.Time { return current.Add(sessionIdle + time.Second) }
-	if w := opRequest(h, "GET", "/api/v1/session", "", c, ""); w.Code != 401 {
+	if got := sessionState(h, c); got != signedOut {
 		t.Fatal("expired session accepted")
+	}
+}
+
+// Nobody signed in is an answer, not an error: with no session cookie, a
+// forged one or an ended one, GET /api/v1/session answers 200 with exactly
+// {"authenticated":false}, uncached and setting no cookie, so the sign-in
+// page leaves no failed request in the browser's console. A live session's
+// answer is unchanged, and a request from outside stays refused.
+func TestSessionAnswersSignedOutWithoutAnError(t *testing.T) {
+	_, h, key := fixture(t)
+	c, s := signIn(t, h, key, nil)
+	forged := *c
+	forged.Value = c.Value[:len(c.Value)-1] + "!"
+	ended, es := signIn(t, h, key, nil)
+	if w := opRequest(h, "POST", "/api/v1/session/logout", "{}", ended, es.CSRFToken); w.Code != 200 {
+		t.Fatalf("logout: %d", w.Code)
+	}
+	for name, cookie := range map[string]*http.Cookie{"no cookie": nil, "forged": &forged, "signed out": ended} {
+		w := opRequest(h, "GET", "/api/v1/session", "", cookie, "")
+		if w.Code != 200 || w.Body.String() != "{\"authenticated\":false}\n" {
+			t.Fatalf("%s: %d %q", name, w.Code, w.Body.String())
+		}
+		if w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != "no-store" || len(w.Result().Cookies()) != 0 {
+			t.Fatalf("%s: headers %v", name, w.Header())
+		}
+	}
+	w := opRequest(h, "GET", "/api/v1/session", "", c, "")
+	if got := decodeBody[Session](t, w.Body.Bytes()); w.Code != 200 || !got.Authenticated || got.CSRFToken != s.CSRFToken {
+		t.Fatalf("live session: %d %s", w.Code, w.Body.String())
+	}
+	r := httptest.NewRequest("GET", "http://127.0.0.1:8080/api/v1/session", nil)
+	r.RemoteAddr = "192.0.2.1:1000"
+	outside := httptest.NewRecorder()
+	h.ServeHTTP(outside, r)
+	if outside.Code != 403 {
+		t.Fatalf("request from outside: %d", outside.Code)
 	}
 }
 
@@ -182,7 +244,7 @@ func TestAdmissionOriginRemoteAndSensitiveMalformedInput(t *testing.T) {
 			t.Fatal("nonlocal or foreign origin login accepted")
 		}
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", nil, ""); w.Code != 401 {
+	if got := sessionState(h, nil); got != signedOut {
 		t.Fatal("unauthenticated session accepted")
 	}
 	if w := opRequest(h, "POST", "/api/v1/session/logout", "{}", nil, ""); w.Code != 401 {

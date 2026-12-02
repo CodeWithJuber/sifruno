@@ -236,8 +236,8 @@ func TestCustomerSetsUpSignsInAndIsTurnedOffResetAndRemoved(t *testing.T) {
 	if w.Code != 200 || !decodeBody[CustomerLogin](t, w.Body.Bytes()).Disabled {
 		t.Fatalf("disable: %d %s", w.Code, w.Body.String())
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", cookie, ""); w.Code != 401 {
-		t.Fatalf("session of a turned-off login: %d", w.Code)
+	if got := sessionState(h, cookie); got != signedOut {
+		t.Fatalf("session of a turned-off login: %s", got)
 	}
 	clock.now = clock.now.Add(time.Minute)
 	if w := customerSignIn(h, "alice", customerPassword, codeAt(t, secret, clock.now)); w.Code != 401 || problemCode(t, w.Body.Bytes()) != "invalid_credentials" {
@@ -263,8 +263,8 @@ func TestCustomerSetsUpSignsInAndIsTurnedOffResetAndRemoved(t *testing.T) {
 	if reset.Setup != "pending" || linkToken(t, reset.SetupLink) == token {
 		t.Fatalf("reset: %+v", reset)
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", cookie, ""); w.Code != 401 {
-		t.Fatalf("session after reset: %d", w.Code)
+	if got := sessionState(h, cookie); got != signedOut {
+		t.Fatalf("session after reset: %s", got)
 	}
 	clock.now = clock.now.Add(time.Minute)
 	if w := customerSignIn(h, "alice", customerPassword, codeAt(t, secret, clock.now)); w.Code != 401 {
@@ -277,8 +277,8 @@ func TestCustomerSetsUpSignsInAndIsTurnedOffResetAndRemoved(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("delete: %d", w.Code)
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", cookie, ""); w.Code != 401 {
-		t.Fatalf("session after delete: %d", w.Code)
+	if got := sessionState(h, cookie); got != signedOut {
+		t.Fatalf("session after delete: %s", got)
 	}
 	if w := opRequest(h, "POST", "/api/v1/session/customers/alice/delete", `{}`, adminCookie, csrf); w.Code != 404 || problemCode(t, w.Body.Bytes()) != "customer_not_found" {
 		t.Fatalf("second delete: %d", w.Code)
@@ -445,8 +445,8 @@ func TestCustomerLoginsNeedAnAdmin(t *testing.T) {
 	if w := opRequest(h, "POST", "/api/v1/session/revoke-others", `{}`, adminCookie, csrf); w.Code != 200 {
 		t.Fatalf("revoke others: %d", w.Code)
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", cookie, ""); w.Code != 200 {
-		t.Fatalf("customer session after the admin's revoke-others: %d", w.Code)
+	if got := sessionState(h, cookie); got != signedIn {
+		t.Fatalf("customer session after the admin's revoke-others: %s", got)
 	}
 	// The customer can sign itself out.
 	if w := opRequest(h, "POST", "/api/v1/session/logout", `{}`, cookie, session.CSRFToken); w.Code != 200 {
@@ -637,12 +637,12 @@ func TestCustomerSessionsAreBounded(t *testing.T) {
 		}
 		cookies = append(cookies, w.Result().Cookies()[0])
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", first, ""); w.Code != 401 {
-		t.Fatalf("a customer's fifth session must end its oldest: %d", w.Code)
+	if got := sessionState(h, first); got != signedOut {
+		t.Fatalf("a customer's fifth session must end its oldest: %s", got)
 	}
 	for _, c := range cookies {
-		if w := opRequest(h, "GET", "/api/v1/session", "", c, ""); w.Code != 200 {
-			t.Fatalf("a newer session ended: %d", w.Code)
+		if got := sessionState(h, c); got != signedIn {
+			t.Fatalf("a newer session ended: %s", got)
 		}
 	}
 

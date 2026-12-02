@@ -35,10 +35,6 @@ func signInAs(t *testing.T, h http.Handler, username, password, code string) (*h
 	return w.Result().Cookies()[0], decodeBody[Session](t, w.Body.Bytes()).CSRFToken
 }
 
-func sessionStatus(h http.Handler, cookie *http.Cookie) int {
-	return opRequest(h, "GET", "/api/v1/session", "", cookie, "").Code
-}
-
 // An admin changes its password with the current one and a current code.
 // Its other sessions end; this one, and the access key's, stay. The old
 // password stops working, the code cannot be used again, and the change
@@ -85,7 +81,7 @@ func TestAdminChangesItsPassword(t *testing.T) {
 	if w.Code != 200 || decodeBody[passwordChanged](t, w.Body.Bytes()).OtherSessionsEnded != 2 {
 		t.Fatalf("change: %d %s", w.Code, w.Body.String())
 	}
-	if sessionStatus(h, other) != 401 || sessionStatus(h, setupCookie) != 401 || sessionStatus(h, cookie) != 200 || sessionStatus(h, keyCookie) != 200 {
+	if sessionState(h, other) != signedOut || sessionState(h, setupCookie) != signedOut || sessionState(h, cookie) != signedIn || sessionState(h, keyCookie) != signedIn {
 		t.Fatal("only the admin's other sessions may end")
 	}
 	refillLoginBuckets(m)
@@ -127,7 +123,7 @@ func TestCustomerChangesItsPassword(t *testing.T) {
 		t.Fatalf("change: %d %s", w.Code, w.Body.String())
 	}
 	// The admin's session, viewing as alice, is not alice's and stays.
-	if sessionStatus(h, other) != 401 || sessionStatus(h, cookie) != 200 || sessionStatus(h, adminCookie) != 200 {
+	if sessionState(h, other) != signedOut || sessionState(h, cookie) != signedIn || sessionState(h, adminCookie) != signedIn {
 		t.Fatal("only the customer's other session may end")
 	}
 	refillLoginBuckets(m)
@@ -218,7 +214,7 @@ func TestAuthenticatorChange(t *testing.T) {
 	if w := opRequest(h, "POST", authDonePath, jsonBody(map[string]string{"totp_code": codeAt(t, issued.Secret, now)}), cookie, csrf); w.Code != 200 || !decodeBody[authenticatorChanged](t, w.Body.Bytes()).Changed {
 		t.Fatalf("finish: %d %s", w.Code, w.Body.String())
 	}
-	if sessionStatus(h, other) != 200 || sessionStatus(h, cookie) != 200 {
+	if sessionState(h, other) != signedIn || sessionState(h, cookie) != signedIn {
 		t.Fatal("other sessions stay after an authenticator change")
 	}
 	refillLoginBuckets(m)

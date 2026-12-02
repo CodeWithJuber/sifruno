@@ -58,10 +58,10 @@ func TestPasswordSessionsSurviveARestart(t *testing.T) {
 	lastActivity := clock
 
 	m2, h2 := restart(t, m)
-	if sessionStatus(h2, normal) != 200 || sessionStatus(h2, kept) != 200 {
+	if sessionState(h2, normal) != signedIn || sessionState(h2, kept) != signedIn {
 		t.Fatal("a password session did not survive the restart")
 	}
-	if sessionStatus(h2, keyCookie) != 401 {
+	if sessionState(h2, keyCookie) != signedOut {
 		t.Fatal("an access-key session survived the restart")
 	}
 	if s := decodeBody[Session](t, opRequest(h2, "GET", "/api/v1/session", "", kept, "").Body.Bytes()); !s.KeptSignedIn || s.Username != "admin" || s.Role != "admin" {
@@ -83,11 +83,11 @@ func TestPasswordSessionsSurviveARestart(t *testing.T) {
 
 	// The idle time counts from the last activity before the restart.
 	clock = lastActivity.Add(sessionIdle - time.Minute)
-	if sessionStatus(h2, normal) != 200 {
+	if sessionState(h2, normal) != signedIn {
 		t.Fatal("the session ended before its idle limit")
 	}
 	clock = lastActivity.Add(sessionIdle + time.Second)
-	if sessionStatus(h2, normal) != 401 || sessionStatus(h2, kept) != 200 {
+	if sessionState(h2, normal) != signedOut || sessionState(h2, kept) != signedIn {
 		t.Fatal("the saved last activity was not kept")
 	}
 	// The CSRF token still guards and admits a change.
@@ -203,7 +203,7 @@ func TestDamagedSavedSessionsDoNotStopThePanel(t *testing.T) {
 			m2.now = m.now
 			h2 := http.NewServeMux()
 			m2.Register(h2)
-			if sessionStatus(h2, cookie) != 401 || len(m2.active) != 0 {
+			if sessionState(h2, cookie) != signedOut || len(m2.active) != 0 {
 				t.Fatal("sessions came back from a damaged file")
 			}
 			var lines []string
@@ -331,7 +331,7 @@ func TestEndedSessionsStayEndedAfterARestart(t *testing.T) {
 			t.Fatal(w.Code)
 		}
 		_, h2 := restart(t, f.m)
-		if sessionStatus(h2, f.one) != 401 || sessionStatus(h2, f.two) != 200 {
+		if sessionState(h2, f.one) != signedOut || sessionState(h2, f.two) != signedIn {
 			t.Fatal("a signed-out session came back")
 		}
 	})
@@ -341,7 +341,7 @@ func TestEndedSessionsStayEndedAfterARestart(t *testing.T) {
 			t.Fatal(w.Code)
 		}
 		_, h2 := restart(t, f.m)
-		if sessionStatus(h2, f.two) != 401 || sessionStatus(h2, f.one) != 200 {
+		if sessionState(h2, f.two) != signedOut || sessionState(h2, f.one) != signedIn {
 			t.Fatal("a revoked session came back")
 		}
 	})
@@ -351,7 +351,7 @@ func TestEndedSessionsStayEndedAfterARestart(t *testing.T) {
 			t.Fatal(w.Code)
 		}
 		_, h2 := restart(t, f.m)
-		if sessionStatus(h2, f.two) != 401 || sessionStatus(h2, f.one) != 200 || sessionStatus(h2, f.customer) != 200 {
+		if sessionState(h2, f.two) != signedOut || sessionState(h2, f.one) != signedIn || sessionState(h2, f.customer) != signedIn {
 			t.Fatal("sign out everywhere else did not last")
 		}
 	})
@@ -362,7 +362,7 @@ func TestEndedSessionsStayEndedAfterARestart(t *testing.T) {
 			t.Fatal(w.Code, w.Body.String())
 		}
 		_, h2 := restart(t, f.m)
-		if sessionStatus(h2, f.two) != 401 || sessionStatus(h2, f.one) != 200 {
+		if sessionState(h2, f.two) != signedOut || sessionState(h2, f.one) != signedIn {
 			t.Fatal("a session the password change ended came back")
 		}
 	})
@@ -374,7 +374,7 @@ func TestEndedSessionsStayEndedAfterARestart(t *testing.T) {
 			}
 		}
 		_, h2 := restart(t, f.m)
-		if sessionStatus(h2, f.customer) != 401 {
+		if sessionState(h2, f.customer) != signedOut {
 			t.Fatal("turning the login off did not end its session for good")
 		}
 	})
@@ -387,7 +387,7 @@ func TestEndedSessionsStayEndedAfterARestart(t *testing.T) {
 		f.clock.now = f.clock.now.Add(30 * time.Second)
 		setUpCustomer(t, f.h, linkToken(t, decodeBody[CustomerSetupLink](t, w.Body.Bytes()).SetupLink), f.clock.now)
 		_, h2 := restart(t, f.m)
-		if sessionStatus(h2, f.customer) != 401 {
+		if sessionState(h2, f.customer) != signedOut {
 			t.Fatal("a session the new setup link ended came back once the login was set up again")
 		}
 	})
@@ -435,7 +435,7 @@ func TestEndingASessionIsSavedSoon(t *testing.T) {
 		m2.now = m.now
 		h2 := http.NewServeMux()
 		m2.Register(h2)
-		if sessionStatus(h2, one) == 401 {
+		if sessionState(h2, one) == signedOut {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)

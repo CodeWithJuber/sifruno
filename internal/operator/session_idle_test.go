@@ -24,11 +24,11 @@ func TestSessionEndsWhenIdleAndActivityKeepsItOpen(t *testing.T) {
 		t.Fatalf("a request 20 minutes in: %d", w.Code)
 	}
 	clock = base.Add(45 * time.Minute)
-	if sessionStatus(h, c) != 200 {
+	if sessionState(h, c) != signedIn {
 		t.Fatal("a request 25 minutes ago must keep the session open")
 	}
 	clock = base.Add(20*time.Minute + sessionIdle + time.Second)
-	if sessionStatus(h, c) != 401 {
+	if sessionState(h, c) != signedOut {
 		t.Fatal("30 minutes without a request must end the session")
 	}
 }
@@ -41,12 +41,12 @@ func TestSessionCheckIsNotActivity(t *testing.T) {
 	c, _ := signIn(t, h, key, nil)
 	for _, at := range []time.Duration{10 * time.Minute, 20 * time.Minute, 29 * time.Minute} {
 		clock = base.Add(at)
-		if sessionStatus(h, c) != 200 {
+		if sessionState(h, c) != signedIn {
 			t.Fatalf("session check at %s", at)
 		}
 	}
 	clock = base.Add(sessionIdle + time.Second)
-	if sessionStatus(h, c) != 401 {
+	if sessionState(h, c) != signedOut {
 		t.Fatal("the panel's session check kept an idle session open")
 	}
 }
@@ -67,7 +67,7 @@ func TestSessionEndsAtItsHardLimitDespiteActivity(t *testing.T) {
 		}
 	}
 	clock = base.Add(sessionMax + time.Second)
-	if sessionStatus(h, c) != 401 {
+	if sessionState(h, c) != signedOut {
 		t.Fatal("activity must not carry a session past 12 hours")
 	}
 }
@@ -110,11 +110,11 @@ func TestKeepMeSignedInLastsLongerAndKeepsTheCookie(t *testing.T) {
 
 	start := clock
 	clock = start.Add(23 * time.Hour)
-	if sessionStatus(h, kept) != 200 || sessionStatus(h, normal) != 401 {
+	if sessionState(h, kept) != signedIn || sessionState(h, normal) != signedOut {
 		t.Fatal("after 23 idle hours only the kept session may stay")
 	}
 	clock = start.Add(keptIdle + time.Second)
-	if sessionStatus(h, kept) != 401 {
+	if sessionState(h, kept) != signedOut {
 		t.Fatal("24 hours without a request must end a kept session")
 	}
 
@@ -132,7 +132,7 @@ func TestKeepMeSignedInLastsLongerAndKeepsTheCookie(t *testing.T) {
 		}
 	}
 	clock = start.Add(keptMax + time.Second)
-	if sessionStatus(h, again) != 401 {
+	if sessionState(h, again) != signedOut {
 		t.Fatal("activity must not carry a kept session past 7 days")
 	}
 }

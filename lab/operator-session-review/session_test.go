@@ -80,6 +80,18 @@ func expect(t *testing.T, w *httptest.ResponseRecorder, status int) {
 		t.Fatalf("HTTP status got %d, want %d (body withheld)", w.Code, status)
 	}
 }
+
+// GET /api/v1/session answers 200 either way: a live session's details, or
+// exactly authenticated=false when nobody is signed in.
+func expectSession(t *testing.T, w *httptest.ResponseRecorder, live bool) {
+	t.Helper()
+	var answer struct {
+		Authenticated bool `json:"authenticated"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &answer) != nil || answer.Authenticated != live || (!live && w.Body.String() != "{\"authenticated\":false}\n") {
+		t.Fatalf("session answer: HTTP %d, want 200 with authenticated=%v (body withheld)", w.Code, live)
+	}
+}
 func decode(t *testing.T, w *httptest.ResponseRecorder, dst any) {
 	t.Helper()
 	d := json.NewDecoder(bytes.NewReader(w.Body.Bytes()))
@@ -222,16 +234,16 @@ func TestIndependentInventoryAndRevocationFlow(t *testing.T) {
 	}
 	expect(t, request(f.handler, "POST", "/api/v1/session/sessions/"+unknown+"/revoke", "{}", a, nil), 404)
 	count(t, request(f.handler, "POST", "/api/v1/session/sessions/"+current(bv)+"/revoke", "{}", a, nil), 1)
-	expect(t, request(f.handler, "GET", "/api/v1/session", "", b, nil), 401)
+	expectSession(t, request(f.handler, "GET", "/api/v1/session", "", b, nil), false)
 	count(t, request(f.handler, "POST", "/api/v1/session/revoke-others", "{}", a, nil), 1)
-	expect(t, request(f.handler, "GET", "/api/v1/session", "", c, nil), 401)
+	expectSession(t, request(f.handler, "GET", "/api/v1/session", "", c, nil), false)
 	if len(list(t, f, a).Items) != 1 {
 		t.Fatal("revoke-others did not retain only current")
 	}
 	count(t, request(f.handler, "POST", "/api/v1/session/revoke-others", "{}", a, nil), 0)
-	expect(t, request(f.handler, "GET", "/api/v1/session", "", a, nil), 200)
+	expectSession(t, request(f.handler, "GET", "/api/v1/session", "", a, nil), true)
 	rotated := login(t, f, a)
-	expect(t, request(f.handler, "GET", "/api/v1/session", "", a, nil), 401)
+	expectSession(t, request(f.handler, "GET", "/api/v1/session", "", a, nil), false)
 	if len(list(t, f, rotated).Items) != 1 || current(list(t, f, rotated)) == current(av) {
 		t.Fatal("login rotation retained old metadata")
 	}
@@ -285,7 +297,7 @@ func TestIndependentStrictMutationAndAdmission(t *testing.T) {
 	if len(list(t, f, a, b).Items) != 2 {
 		t.Fatal("rejected mutation changed inventory")
 	}
-	expect(t, request(f.handler, "GET", "/api/v1/session", "", b, nil), 200)
+	expectSession(t, request(f.handler, "GET", "/api/v1/session", "", b, nil), true)
 }
 
 type gatedBody struct {
@@ -343,7 +355,7 @@ func TestIndependentRevokedAuthorizerCannotMutate(t *testing.T) {
 			if len(list(t, f, b, c).Items) != 2 {
 				t.Fatal("revoked authorizer deleted another admission")
 			}
-			expect(t, request(f.handler, "GET", "/api/v1/session", "", c, nil), 200)
+			expectSession(t, request(f.handler, "GET", "/api/v1/session", "", c, nil), true)
 		})
 	}
 }

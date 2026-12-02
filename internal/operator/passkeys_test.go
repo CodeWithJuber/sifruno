@@ -341,7 +341,7 @@ func TestAdminAddsAPasskeyAndSignsInWithItAlone(t *testing.T) {
 	m2.SetPasskeySites([]string{passkeyOrigin}, func() bool { return true })
 	mux := http.NewServeMux()
 	m2.Register(mux)
-	if w := remoteAt(Remote(mux, []string{"panel.example.com"}), passkeyHost, "GET", "/api/v1/session", "", pkCookie, ""); w.Code != 200 {
+	if w := remoteAt(Remote(mux, []string{"panel.example.com"}), passkeyHost, "GET", "/api/v1/session", "", pkCookie, ""); w.Code != 200 || !decodeBody[Session](t, w.Body.Bytes()).Authenticated {
 		t.Fatalf("passkey session after a restart: %d", w.Code)
 	}
 }

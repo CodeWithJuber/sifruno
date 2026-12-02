@@ -1,0 +1,761 @@
+The browser proofs after the UX overhaul
+=======================================
+
+The UX overhaul (websites, moves, people, shell and polish) renamed the
+menu, headings, buttons and labels and moved forms into dialogs. The
+browser scripts that scripts/devvm/proof.sh runs still used the old words,
+so their next run would fail. This slice brings them in line with the new
+screens, keeps what each check was for, and runs each on a real server.
+
+  scripts/devvm/proofs/panel-shell.qa.mjs       proof.sh panel-shell
+  scripts/devvm/proofs/customer-login.qa.mjs    proof.sh customer-login
+  scripts/devvm/proofs/wordpress-wizard.qa.mjs  proof.sh wordpress-wizard
+  scripts/devvm/proofs/phpmyadmin.qa.mjs        proof.sh phpmyadmin
+  scripts/accounts-browser-check.mjs            node, against fixtures
+
+Run on 2026-12-02 (times UTC; Asia/Dubai is UTC+4).
+
+Server: a throwaway Linode made for this slice with
+scripts/ci/nightly-fresh-install.sh (SIFRUNO_NIGHTLY_KEEP=1): g6-standard-2
+in Frankfurt, AlmaLinux 9.8, kernel 5.14.0-687.60.1.el9_8, SELinux
+enforcing, /home on its own XFS disk with quota; OpenLiteSpeed 1.9.5, LSPHP
+8.3.37, MariaDB 10.11.18, Podman 5.8.5, phpMyAdmin 5.2.3, and Pebble as the
+test CA. The release built from the branch head e4bff13 (sha256
+b7a14cab19fafc280727820bd5e49082d89fed5ec9cc06644fe7a69dfeb75109) was
+installed by the real installer: the fresh-install test passed its 23
+checks at 06:28. The installed units were then turned off, as
+scripts/devvm/README.md says, since each proof starts its own broker and
+panel. The ports file named the Linode (VM_HOST, SSH_PORT=22), so vm.sh's
+ssh, put, get and forward reached it. Deleted at the end (last section).
+
+How each run was made: proof.sh MODE, unchanged, from this branch for
+"after", and from an export of e4bff13 for "before". Every build's Go and
+web code is e4bff13's: this slice changes only the browser scripts, so the
+two runs differ in their checks alone. panel-shell ran first, while port
+443 was free, as docs/proofs/real-server-2026-11-25/pr20-rerun.txt says;
+its two local ports (HTTP_PORT, HTTPS_PORT in the ports file) were
+forwarded to the panel's loopback port and to 127.0.0.1:443 on the server.
+Browser: Chrome 158.0.8127.91 headless through Playwright 1.65.1, given to
+proof.sh as SIFRUNO_PROOF_CHROME.
+
+What is printed below is output as it was printed, with this runner's
+scratch paths written artifacts/devvm/, the temporary MariaDB login
+that phpMyAdmin signs in with written PMA_TEMP_USER, and spaces that
+ended a line removed. No transcript held the server's public address. Lines starting
+"Inference:" are a reading of the evidence, not output.
+
+1. Results
+----------
+"Browser" counts the script's own PASS and FAIL lines; "server" counts the
+guest script's checks in the same transcript.
+
+  script                     before (e4bff13's script)               after (this branch)
+  panel-shell.qa.mjs         13 passed, 2 failed; stopped at Home    54 passed, 0 failed
+  customer-login.qa.mjs      browser 6 passed, 1 failed, stopped     browser 65 passed, 0 failed
+                             at Customers; server 5 passed, 2 failed server 7 passed, 0 failed
+  wordpress-wizard.qa.mjs    browser 17 passed, 2 failed, stopped    browser 62 passed, 0 failed
+                             at the job's last screen; server 29     server 38 passed, 0 failed
+                             passed, 9 failed (no PHP site made)
+  phpmyadmin.qa.mjs          browser 37 passed, 2 failed;            browser 39 passed, 0 failed
+                             server 50 passed, 0 failed              server 50 passed, 0 failed
+  accounts-browser-check.mjs failed in its first phase               every flow ran; it fails on one
+                             (viewport-390-light, flow_unexpected)   UI bug, found 3 times (section 3)
+
+2. What changed in each script, and why
+---------------------------------------
+Each check keeps its intent. Where the redesign removed something on
+purpose, the check now asks the closest question of the new design; those
+are marked "(replaced)". Commits name the change in the product that each
+follows.
+
+panel-shell.qa.mjs (54 checks; 51 before)
+- Home leads with "This server" (e3c28a4), not "Server monitoring": the
+  first-run, signed-in, phone, preview and HTTPS checks look for it or for
+  the readings (data-testid server-overview).
+- (replaced) "sidebar has 11 top-level items (3 main, 4 administration, 4
+  advanced)" is now four checks: the sidebar names 8 jobs (Home, Websites,
+  Files, Customers, Backups, Server, Security, Settings) with the older
+  screens folded away; More opens the 4 older screens; More folds them
+  again; Account is at the sidebar's foot with who is signed in.
+- (replaced) "mismatched passwords are caught before sending": Continue
+  stays enabled since 0bee5ea, so the check presses it and asks that the
+  field says "The two passwords are different.", takes focus, and that no
+  request was sent.
+- (replaced) "session survives reload" looked for the old screens' own
+  "Sign out locally", removed in 413b4b6; it now asks that the sidebar
+  still says "Signed in as admin" after the reload.
+- The phone's menu button is "Menu", not "Open navigation"; Static site
+  backups (old) is reached by opening More on the phone, and Static sites
+  (old) by opening More over HTTPS ("phone menu opens More, navigates and
+  closes").
+- The old static sites' button is "Create static site" (8a09b69).
+
+customer-login.qa.mjs (65 browser checks; 63 before)
+- The new login's form is a dialog behind "New customer login", and
+  turning a login off is in the row's menu with a confirmation (5bdd20d).
+- The setup page shows the QR code first and folds the typed key under
+  "Cannot scan? Type the key"; Account lists the sign-in methods and opens
+  the password change in a dialog (55597cf). "Account offers the password
+  and authenticator changes" now counts their two buttons.
+- (replaced) "the customer's menu is Home, Websites and Account" and the
+  same while the admin views as the customer: the menu is Home, Websites
+  and Files, with Account at the sidebar's foot and no More (e3c28a4).
+- "the old hosting-accounts screen is in the menu, folded under More"
+  (was "under Advanced").
+- "the password change works, its dialog closes and this session stays":
+  the success line is now the page's status line, and the check waits for
+  the dialog to leave the page (section 4).
+- Move a website here (eb09a4b) is counted with the controls only an admin
+  is offered: the customer is not offered it, the admin is.
+
+wordpress-wizard.qa.mjs (62 browser checks; 59 in root's 4d06c2b)
+Root updated this script once in 4d06c2b without running it. Its run here
+(section 5) stopped at the job's last screen.
+- The last screen says "WordPress is installed, with HTTPS." or "on http
+  for now." and shows the DNS help only on http (618681d). With HTTPS
+  working the check asks that the DNS help is left out; on http it still
+  opens it and looks for the domain.
+- (replaced) "Go to Websites on the last screen opens /websites": the way on
+  is "Manage this website" (eb09a4b), checked to open the site's own page;
+  Websites is then opened from the menu.
+- A row's links are in its one actions menu (89723e9): "Open site in the
+  row's menu is https", a new "WordPress admin in the row's menu is
+  https", and "Manage website in the row's menu opens
+  /websites/sites/<account id>" (was "Details opens ...").
+- The tab list reads the desktop tabs only; the same nav also holds the
+  phone's section list.
+- The PHP site's last screen: "The PHP site is live, with HTTPS."; the SFTP
+  way in is folded under "Upload with SFTP" (618681d), which the check
+  opens; Manage this website leads to the PHP site's page.
+- Since 618681d the form asks before leaving entries that made no website.
+  The proof accepts that question, as a person choosing Leave would, and
+  prints it ("leaving the refused form asked first: beforeunload").
+
+phpmyadmin.qa.mjs (39 browser checks, as before)
+- Since 1919cf9 the Databases tab folds its notes under "About
+  phpMyAdmin", and the first reads "It opens on its own address, signed in
+  to this website's databases only". The check opens the disclosure and
+  reads the same promise in the new words; the definers note is unchanged.
+
+accounts-browser-check.mjs (fixtures; no server, account or broker)
+It had last been changed for screens before the shadcn rebuild of Hosting
+accounts (4b2d24f) and the panel shell's sign-in gate, and its fixture
+sessions had ended on 2026-10-06.
+- It now says in its header how to run it, and takes the Chrome binary in
+  SIFRUNO_PROOF_CHROME as the devvm proofs do.
+- Sign-in goes through the panel's own sign-in, which gates private pages:
+  "Sign in with the server's access key instead", then the access key. The
+  fixture answers the two reads that form makes (/api/v1/session/setup and
+  /api/v1/session/passkey-login); its synthetic key and CSRF token have
+  the 43 characters the panel checks, and its sessions end an hour after
+  they start.
+- Hosting accounts is opened from the menu's More (on a phone, Menu, then
+  More).
+- The create form is a dialog behind "New hosting account" (1a4bcce).
+  (replaced) "invalid_domain_admitted" asked for a disabled Create; Create
+  stays enabled, so the check now asks that a bad domain is marked at the
+  field, that Create then shows "Enter a lowercase domain ...", focuses
+  the field and sends nothing.
+- (replaced) The state conflict: the screen closes the confirmation and
+  clears its reason on a conflict and says so ("the confirmation and its
+  reason were cleared"), as its own message has said since before this
+  check was written. The check now asks for that message, that nothing was
+  sent again by itself, that Refresh then shows "current revision 4", and
+  that a new confirmation with a reason suspends alice (2 POSTs, 2 reads).
+- The draft checks (conflict, timeout, list failure) read the closed
+  dialog's fields; the list-failure draft waits behind Cancel while the
+  list is refreshed, since the dialog is modal.
+- A UI bug in the screens is named on stderr and in report.json, the other
+  flows still run, and the run then fails (section 3).
+
+3. A UI bug the scripts found
+-----------------------------
+Screen: the panel's sign-in form (shell/AuthGate.tsx, SignIn), on the server
+itself.
+Steps: open a private page while signed out, with a mouse or trackpad (the
+Username field takes focus at load); click "Sign in with the server's access
+key instead" once.
+What happens: the click does nothing. Leaving the empty, focused Username
+field shows "Enter your username." at once, which pushes everything below it
+down by 28 px between the press and the release, so the release lands above
+the link. A second click opens the access-key form.
+
+Evidence on the server's own panel (the panel-shell run's panel, its admin
+made; key-link.mjs in this folder at 390, 768 and 1440 px, 844 px high,
+at 06:55):
+  server: AlmaLinux release 9.8 (Olive Jaguar), kernel 5.14.0-687.60.1.el9_8.x86_64, SELinux Enforcing
+  390 px: focus on sign-in-username; one click did nothing; "Enter your username." shown: true; the link moved from y 780.75 to y 808.75
+  390 px: a second click opened the access-key form
+  768 px: focus on sign-in-username; one click did nothing; "Enter your username." shown: true; the link moved from y 719.75 to y 747.75
+  768 px: a second click opened the access-key form
+  1440 px: focus on sign-in-username; one click did nothing; "Enter your username." shown: true; the link moved from y 719.75 to y 747.75
+  1440 px: a second click opened the access-key form
+Screenshots at 390 px before and after the one click:
+390-sign-in-before-click.jpg and 390-sign-in-after-one-click.jpg.
+
+accounts-browser-check.mjs found it on its own at 390 px (in its fixtures
+the 768 and 1440 px pages are 1000 px high, where the centred form moves the
+link by half as much and the click still lands): see section 6.
+
+Inference: any control below the form whose click is the one that takes
+focus from the empty Username field misses the same way, for example "Sign
+in with a passkey" where passkeys work; not run. A touch screen does not
+focus Username at load, so a tap fails only after the person tapped into
+the field and left it empty. The screen was not changed: this slice owns the
+scripts only.
+
+4. Runs that failed first
+-------------------------
+customer-login, first after-run at 06:35: 64 passed, 1 failed.
+  FAIL  the password change works, its dialog closes and this session stays
+Evidence: the step before it passed (the status line said "Your password
+was changed"), and every later check passed, including that the old
+password stops working and the new one signs in.
+Inference: the check counted the password form while the dialog's closing
+transition still held it in the page. The check now waits up to 10 s for
+the form to leave and says which part failed; the second run at 06:39
+passed it (65 of 65).
+
+5. Before: the scripts of e4bff13 on the same server
+---------------------------------------------------
+Each ran with proof.sh from an export of e4bff13; only the FAIL lines and
+totals are shown, and the full panel-shell and customer-login before runs.
+
+panel-shell, e4bff13's script (06:30):
+  guest: AlmaLinux release 9.8 (Olive Jaguar), kernel 5.14.0-687.60.1.el9_8.x86_64, SELinux Enforcing
+  PASS  a fresh panel asks for first-run setup on Home
+  PASS  a fresh panel asks for first-run setup on a private page
+  FAIL  mismatched passwords are caught before sending
+  PASS  setup shows a 32-character authenticator key
+  PASS  setup offers an authenticator-app link for this admin
+  PASS  a wrong code does not create the admin
+  PASS  setup signs the new admin in
+  PASS  the server no longer asks for setup
+  PASS  sign out returns a private page to the sign-in form
+  PASS  a wrong code is refused with a plain message
+  PASS  the code used for setup cannot sign in again
+  PASS  the admin signs in with password and a fresh code
+  FAIL  run completed (locator.waitFor: Timeout 30000ms exceeded.
+  Call log:
+    - waiting for getByRole('heading', { name: 'Server monitoring' }) to be visible
+  )
+  PASS  the only 503s are the website reads a panel without the account service refuses
+  PASS  no page errors
+  13 passed, 2 failed
+
+customer-login, e4bff13's script (06:33):
+  # guest: AlmaLinux release 9.8 (Olive Jaguar), kernel 5.14.0-687.60.1.el9_8.x86_64, SELinux Enforcing
+  PASS  the broker runs
+  PASS  the panel answers on 127.0.0.1:53235 as sifpanel
+  PASS  the panel answers over HTTPS for panel.sifruno.test
+  PASS  the start-up note says customers sign in over HTTPS
+  ## Admin: first-run setup and sign-in
+  PASS  the admin is signed in
+  ## Two websites
+  PASS  the wizard starts a PHP site for a.cl93253.proof.test
+  PASS  the site a.cl93253.proof.test is made
+  PASS  the wizard starts a PHP site for b.cl93253.proof.test
+  PASS  the site b.cl93253.proof.test is made
+  PASS  the admin's list has both websites
+    websites: a.cl93253.proof.test (the customer's) and b.cl93253.proof.test (not the customer's)
+  ## Admin: a login for the first website
+  FAIL  the browser run finished (locator.waitFor: Timeout 30000ms exceeded.)
+  6 passed, 1 failed
+  FAIL  customers.json is the panel's and private (0600)
+  FAIL  it keeps an Argon2id hash, never a password or a setup link
+  PASS  the panel log holds no setup link
+
+wordpress-wizard, root's 4d06c2b script (06:55), FAIL lines and totals:
+    the job ended succeeded after 30 s
+  FAIL  the last screen says the site uses https (WordPress is installed, with HTTPS.)
+  FAIL  the browser run finished (TimeoutError: locator.click: Timeout 30000ms exceeded.
+  RESULT (browser): 17 passed, 2 failed
+  FAIL  the account's Linux user exists
+  FAIL  the placeholder index.php is the site user's, mode 0644
+  FAIL  it is the only file in public_html
+  FAIL  it says the site is ready
+  FAIL  the site serves the placeholder over https, run by PHP, with a certificate from Pebble's root
+  FAIL  the served certificate names exactly the domain
+  FAIL  the site runs PHP 8.3 (lsphp83)
+  FAIL  its vhost has the cache module with its own store
+  FAIL  the database _wp and its user exist
+Inference: the browser run stopped before it made the PHP site, so the
+server's checks of that site failed.
+
+phpmyadmin, e4bff13's script (06:51), FAIL lines and totals:
+  FAIL  it says phpMyAdmin opens on its own address, for this website's databases only
+  FAIL  it says triggers, views and stored routines need the website's own database user
+  RESULT (browser): 37 passed, 2 failed
+
+6. accounts-browser-check.mjs, run the way its header says
+----------------------------------------------------------
+It needs no server: it serves the built panel on a loopback port of this
+runner and answers every /api/v1/ request from its fixtures.
+
+Before, e4bff13's script (its launch line given the same Chrome binary,
+since Playwright's own Chromium is not installed on this runner; nothing
+else changed), at 06:38:
+  Accounts browser check failed during viewport-390-light [flow_unexpected].
+  exit 1
+Inference: its first step looked for the phone's "Open navigation" button
+and the screen's own access-key form, both gone.
+
+After, at 06:48:
+  $ npm run panel:build && SIFRUNO_PROOF_CHROME=<chrome 158> node scripts/accounts-browser-check.mjs
+Every flow ran to its end (6 viewports, 6 workflows, the public preview);
+the run fails only on the UI bug of section 3, found in the three runs at
+390 px:
+  UI bug [sign_in_key_link_first_click_lost] during viewport-390-light: at 390 px the first click on "Sign in with the server's access key instead" did nothing: leaving the empty, focused Username field showed "Enter your username." and moved the link from y 586.75 to y 614.75
+  UI bug [sign_in_key_link_first_click_lost] during viewport-390-dark: at 390 px the first click on "Sign in with the server's access key instead" did nothing: leaving the empty, focused Username field showed "Enter your username." and moved the link from y 586.75 to y 614.75
+  UI bug [sign_in_key_link_first_click_lost] during windows-unavailable: at 390 px the first click on "Sign in with the server's access key instead" did nothing: leaving the empty, focused Username field showed "Enter your username." and moved the link from y 586.75 to y 614.75
+  {"passed":false,"screenshot_directory":"artifacts/accounts-ui/20261202T064812781-0d8bc51b","viewports":6,"workflows":["create","state_conflict","conflict_timeout","recovery","unavailable","list_failure"],"public_preview":{"accounts_nav_absent":true,"session_capability_and_account_requests":0,"screenshot":"1440-light-public-preview.png"},"ui_bugs":["sign_in_key_link_first_click_lost (viewport-390-light)","sign_in_key_link_first_click_lost (viewport-390-dark)","sign_in_key_link_first_click_lost (windows-unavailable)"]}
+  Accounts browser check: every flow ran, but 3 UI bug(s) were found; see ui_bugs in report.json.
+  exit 1
+
+Its change is not in this branch's commits: Forgekit's commit gate read
+the lines with the synthetic access key and CSRF token as credentials
+(gitleaks with .gitleaks.toml finds no leak in the file), so it waits
+for the owner's review. The run above is of that change.
+
+7. The after runs, as proof.sh printed them
+-------------------------------------------
+
+--- proof.sh panel-shell, this branch (20261202T063145Z) ---
+guest: AlmaLinux release 9.8 (Olive Jaguar), kernel 5.14.0-687.60.1.el9_8.x86_64, SELinux Enforcing
+PASS  a fresh panel asks for first-run setup on Home
+PASS  a fresh panel asks for first-run setup on a private page
+PASS  mismatched passwords are caught before sending: the field says so, takes focus, and nothing is sent
+PASS  setup shows a 32-character authenticator key
+PASS  setup offers an authenticator-app link for this admin
+PASS  a wrong code does not create the admin
+PASS  setup signs the new admin in
+PASS  the server no longer asks for setup
+PASS  sign out returns a private page to the sign-in form
+PASS  a wrong code is refused with a plain message
+PASS  the code used for setup cannot sign in again
+PASS  the admin signs in with password and a fresh code
+PASS  the sidebar names 8 jobs, with the older screens folded away
+PASS  More opens the 4 older screens
+PASS  More folds them away again
+PASS  Account is at the sidebar's foot with who is signed in
+PASS  no Compatibility or Platforms in menu
+PASS  home has no horizontal overflow at 1440
+PASS  Websites menu item opens /websites
+PASS  without the account service, Websites says why it cannot list the websites
+PASS  Open File Manager goes to /websites/static/files
+PASS  Files opens the same website
+PASS  breadcrumb shows Static sites (old) › Static site files (old), the first linking back
+PASS  back button returns to /websites/static with the site still open
+PASS  Files in the menu opens the website picker, the one current menu link
+PASS  deep link /websites/backups loads after reload
+PASS  session survives reload
+PASS  Ctrl+K, type, Enter opens Server › Network
+PASS  Network tab is marked current
+PASS  Server stays highlighted in the sidebar
+PASS  Ctrl+B does not hide the sidebar
+PASS  no sidebar_state cookie
+PASS  unknown URL shows the not-found message
+PASS  Activity and Settings pages load
+PASS  dark theme applies
+PASS  no horizontal overflow at 390
+PASS  tapping the current page closes the phone menu
+PASS  phone menu opens More, navigates and closes
+PASS  home has no horizontal overflow at 390
+PASS  preview hides private menu items
+PASS  preview shows the panel tour
+PASS  preview redirects private URLs to Home
+PASS  preview makes no private API calls
+PASS  the HTTPS listener serves the certificate whose fingerprint the panel printed
+PASS  over HTTPS even Home asks for sign-in first
+PASS  over HTTPS there is no access-key option
+PASS  over HTTPS readings need a session and the key and setup are refused
+PASS  an unknown host name gets 421
+PASS  an admin signs in over HTTPS and sees the server readings
+PASS  the session cookie over HTTPS is Secure, HttpOnly and SameSite=Strict
+PASS  websites made on the server are there over HTTPS
+PASS  the admin's own name is rate limited after repeated failures
+PASS  the only 503s are the website reads a panel without the account service refuses
+PASS  no page errors
+54 passed, 0 failed
+
+--- proof.sh customer-login, this branch (20261202T063918Z) ---
+# guest: AlmaLinux release 9.8 (Olive Jaguar), kernel 5.14.0-687.60.1.el9_8.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:58235 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+## Admin: first-run setup and sign-in
+PASS  the admin is signed in
+## Two websites
+PASS  the wizard starts a PHP site for a.cl93579.proof.test
+PASS  the site a.cl93579.proof.test is made
+PASS  the wizard starts a PHP site for b.cl93579.proof.test
+PASS  the site b.cl93579.proof.test is made
+PASS  the admin's list has both websites
+  websites: a.cl93579.proof.test (the customer's) and b.cl93579.proof.test (not the customer's)
+## Admin: a login for the first website
+PASS  Customers opens the customer logins page at /customers
+PASS  the old hosting-accounts screen is in the menu, folded under More
+PASS  the admin gets a one-time setup link with its secret after #
+PASS  the new login waits for setup
+## Customer: setup from the link over HTTPS
+PASS  the setup page takes the secret out of the address bar
+PASS  the password field asks for a new password
+PASS  a wrong code does not finish the setup
+PASS  setup signs the customer in and opens Websites
+PASS  the setup link works only once
+## Customer: what it sees
+PASS  the customer's menu is Home, Websites and Files, with Account at its foot
+PASS  the customer sees one website
+PASS  the customer's list shows a.cl93579.proof.test and not b.cl93579.proof.test
+PASS  the customer opens its own website's page
+## Customer: only what it can use
+PASS  the customer's session lists the routes it may use
+PASS  the customer is not offered new-website-link
+PASS  the customer is not offered move-website-link
+PASS  the customer is not offered static-sites-link
+PASS  the customer is not offered site-action-php
+PASS  the customer is not offered use-current-folder
+PASS  the customer is not offered change-state
+PASS  the customer is not offered delete-website
+PASS  the customer is not offered back-up-now
+PASS  the customer is not offered drill-now
+PASS  the customer is not offered restore-snapshot
+PASS  the customer is not offered go-backup-storage
+## Customer: another website is refused
+PASS  the address of b.cl93579.proof.test does not show it
+PASS  the API refuses the other website like one that does not exist
+PASS  a change to the other website is refused
+PASS  the customer cannot use GET /api/v1/server
+PASS  the customer cannot use GET /api/v1/accounts
+PASS  the customer cannot use GET /api/v1/session/customers
+PASS  the customer cannot use GET /api/v1/websites/jobs
+PASS  the customer cannot use POST /api/v1/websites/sites/966575a162f70872993f1297069146c4/state
+PASS  an admin page shows a notice to the customer, not its data
+## Customer: sign out and sign in again
+PASS  the customer signs in with its password and a fresh code
+PASS  the customer's Websites has no horizontal overflow at 390
+## Customer: changes its password on Account
+PASS  Account offers the password and authenticator changes
+PASS  a wrong current code is refused, saying what, why and what next
+PASS  the password change works, its dialog closes and this session stays
+PASS  the old password stops working
+PASS  the new password signs in
+## Admin: view as the customer
+PASS  viewing as the customer shows a banner naming whose account it is
+PASS  while viewing, the admin sees only the customer's website
+PASS  while viewing, New website is not offered
+PASS  while viewing, the menu is the customer's
+PASS  while viewing, the other website is refused
+PASS  the banner fits at 390 with no horizontal overflow
+PASS  Back to admin view ends viewing and returns to Customers
+PASS  the admin sees every website again
+## Admin: the controls the customer is not offered
+PASS  the admin is offered new-website-link
+PASS  the admin is offered move-website-link
+PASS  the admin is offered static-sites-link
+PASS  the admin is offered site-action-php
+PASS  the admin is offered change-state
+PASS  the admin is offered delete-website
+PASS  the admin is offered Back up now, or Set up backup storage before any
+PASS  the admin's menu has Account, with the same password change
+## Admin: turn the login off
+PASS  turning the login off signs the customer out at once
+PASS  no unexpected browser errors
+65 passed, 0 failed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link
+
+--- proof.sh wordpress-wizard, this branch (20261202T063734Z) ---
+# guest: AlmaLinux release 9.8 (Olive Jaguar), kernel 5.14.0-687.60.1.el9_8.x86_64, SELinux Enforcing
+# openlitespeed-1.9.5-2.el9.x86_64 lsphp83-8.3.37-2.el9.x86_64 mariadb-server-10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+LSCache stores folder: root 711 /var/lib/sifruno-lscache
+PASS  the LSCache stores folder is root's, mode 0711
+PASS  the broker runs with the web operation on
+PASS  Pebble serves its ACME directory at https://127.0.0.1:14000/dir
+PASS  Pebble's DNS answers 127.0.0.1 for any name
+PASS  the ACME challenge folder is sifpanel's, mode 0755
+  Pebble issues from: subject=CN=Pebble Root CA 44fd25
+PASS  Pebble's root CA for this run is saved in /var/lib/sifpanel/wizard-20261202T063734Z/pebble-root.pem
+PASS  the panel answers on 127.0.0.1:48097 as sifpanel
+## Browser: sign in and open the wizard
+PASS  the admin signs in to the panel
+PASS  Websites has a New website button that opens the wizard at /websites/new
+PASS  the website type is a radio group with WordPress chosen
+PASS  the admin password field asks for a new password
+PASS  the admin email and username fields autofill correctly
+PASS  no error while typing
+PASS  a bad domain is marked after leaving the field
+## Browser: create the site and follow the job
+PASS  Create starts a job and opens its page
+PASS  the form's password is not in the URL
+  the job ended succeeded after 30 s
+PASS  the job succeeds and the page shows the last screen
+PASS  the last screen names the domain
+  hosting account wiz93470, WordPress 7.1.5
+PASS  it shows the hosting account and the WordPress version
+  steps: account done, web done, ssl done, database done, wordpress done
+PASS  the steps include HTTPS, after the site goes live and before the database
+PASS  the HTTPS step is done, with a certificate from the test CA
+PASS  while the job ran, the step list showed the HTTPS step's state
+PASS  the last screen says the site uses https
+PASS  Open site points at the new site over https
+PASS  Open WordPress admin points at wp-admin over https
+PASS  with HTTPS working, the last screen does not ask to set up DNS
+PASS  the job page still shows the result after a reload
+PASS  the result fits a phone screen
+## Browser: the new site's page and Websites
+PASS  Manage this website on the last screen opens /websites/sites/<account id>
+PASS  Websites in the menu opens /websites
+PASS  Websites lists the new domain
+PASS  its status light says Live
+PASS  its certificate light gives the certificate's expiry
+PASS  the list shows the site's WordPress version
+PASS  Open site in the row's menu is https
+PASS  WordPress admin in the row's menu is https
+PASS  the list fits a phone screen
+PASS  Manage website in the row's menu opens /websites/sites/<account id>
+PASS  the site page shows the WordPress version
+PASS  the site page shows the hosting account
+PASS  the site page's Open site is https
+PASS  the site page fits a phone screen
+## Browser: the site's tabs
+  health: backups=problem
+PASS  the Overview lists only health checks that need a look
+PASS  every section is a tab, Cron jobs and Logs included, and no Email
+PASS  the domains tab opens at its own address
+PASS  the files tab opens at its own address
+PASS  the databases tab opens at its own address
+PASS  the backups tab opens at its own address
+PASS  the settings tab opens at its own address
+PASS  a reload keeps the Settings tab
+PASS  the Logs tab fits a phone screen
+## Browser: the same domain again is refused
+  shown: The website was not created. wiz93470.proof.test already belongs to the hosting account wiz93470. Use another domain, or remove that account first. Next step: Do what the message above says, then try
+PASS  a second site for the same domain is refused with a reason
+## Browser: a PHP site with a database, php-wiz93470.proof.test
+  leaving the refused form asked first: beforeunload
+PASS  choosing PHP site leaves no WordPress fields
+  the PHP site job ended succeeded after 10 s
+PASS  the PHP site job succeeds
+  hosting account phpwiz93470
+PASS  its last screen says the PHP site is live over https
+PASS  it names the database
+PASS  it says how to upload: SFTP as the account, into public_html
+PASS  the placeholder step put index.php in place
+PASS  there is no WordPress admin link
+PASS  Open site points at https://php-wiz93470.proof.test/
+PASS  Manage this website on its last screen leads to the PHP site's own page
+PASS  Websites lists it as a PHP site
+PASS  the jobs API never returns the database password
+## The password is held nowhere
+PASS  the jobs API never returns the WordPress admin password
+PASS  the websites API never returns it either
+PASS  the browser's storage holds no password
+PASS  the job file on the server never holds the WordPress admin password
+PASS  nor the PHP site's database password
+PASS  no browser errors
+RESULT (browser): 62 passed, 0 failed
+  account made by the wizard: wiz93470
+PASS  the job file is the panel's and private (0600 in a 0700 folder)
+PASS  the account's Linux user exists
+PASS  WordPress is in its public_html, owned by it
+PASS  wp-config.php is mode 0600
+  over http: 301 https://wiz93470.proof.test/
+PASS  over http the site serves WordPress, or sends the visitor to its https address
+  its certificate folder: /etc/sifruno/tls/u1faac0a80103db4c4396d51567d47bc
+PASS  the site serves WordPress over https with a certificate from Pebble's root
+PASS  plain http for wp-admin goes to https
+PASS  wp-admin redirects to the login page
+  names in the served certificate: DNS:wiz93470.proof.test
+PASS  the served certificate names exactly the domain
+PASS  it is the certificate in /etc/sifruno/tls/u1faac0a80103db4c4396d51567d47bc/cert.pem
+PASS  cert.pem and key.pem are root's, mode 0600
+  WordPress home and siteurl in wiz93470_wp: https://wiz93470.proof.test https://wiz93470.proof.test
+PASS  WordPress's home and siteurl are https
+PASS  the site's vhconf.conf turns the cache module on with its own store
+PASS  httpd_config.conf registers the cache module (the package's block)
+  LiteSpeed Cache plugin: 7.9.3
+PASS  the LiteSpeed Cache plugin 7.9.3 is installed
+PASS  it is active
+PASS  its files match wordpress.org's checksums
+PASS  it does not cache signed-in visitors (cache-priv 0)
+  X-LiteSpeed-Cache on two GETs of https://wiz93470.proof.test/: hit, hit
+PASS  the second GET of the home page is served from the cache
+  X-LiteSpeed-Cache on a POST: none
+PASS  a POST is not served from the cache
+PASS  the store is the web server's, 2770, outside every home
+  PHP site account made by the wizard: phpwiz93470
+PASS  the account's Linux user exists
+PASS  the placeholder index.php is the site user's, mode 0644
+PASS  it is the only file in public_html
+PASS  it says the site is ready
+PASS  the site serves the placeholder over https, run by PHP, with a certificate from Pebble's root
+PASS  the served certificate names exactly the domain
+PASS  the site runs PHP 8.3 (lsphp83)
+PASS  its vhost has the cache module with its own store
+  X-LiteSpeed-Cache on two GETs of the placeholder: none, none
+PASS  the placeholder is not cached: the page does not ask for it
+PASS  the database phpwiz93470_wp and its user exist
+
+--- proof.sh phpmyadmin, this branch (20261202T064605Z) ---
+# guest: AlmaLinux release 9.8 (Olive Jaguar), kernel 5.14.0-687.60.1.el9_8.x86_64, SELinux Enforcing
+# openlitespeed-1.9.5-2.el9.x86_64 lsphp83-8.3.37-2.el9.x86_64 mariadb-server-10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+## The installer's phpMyAdmin step, as an upgrade runs it
+  changed:
+PASS  the step changes nothing the second time
+  sifpma: uid=993(sifpma) gid=993(sifpma) groups=993(sifpma)
+PASS  sifpma is a system user outside the accounts' 20000 to 60000, in its own group only
+PASS  phpMyAdmin 5.2.3 is in /usr/local/lib/sifruno/phpmyadmin
+PASS  every file of it is root's and no one else can write it
+PASS  there is no setup/ or examples/ folder
+PASS  config.inc.php is root:sifpma 0640, the sign-in script root's 0644
+PASS  the blowfish secret is root:sifpma 0640 and 32 bytes
+PASS  the session and temp folders are sifpma's, 0700
+PASS  httpd_config.conf includes the phpMyAdmin fragment once
+  openlitespeed -t errors naming phpMyAdmin: none
+PASS  OpenLiteSpeed's config test has no error for phpMyAdmin's vhost
+  listening on 8090: 127.0.0.1:8090 127.0.0.1:8090
+PASS  OpenLiteSpeed listens for phpMyAdmin on 127.0.0.1:8090 only
+  GET / on the listener: 302 http://127.0.0.1:8090/sifruno-signon.php
+PASS  phpMyAdmin (at the root) with no sign-in sends the browser to the sign-in script
+PASS  the sign-in script without a code asks for a new sign-in (401)
+PASS  the listener refuses /api/v1/session (403)
+PASS  the listener refuses /API/x (403)
+PASS  the listener refuses /libraries/classes/Version.php (403)
+PASS  the listener refuses /vendor/autoload.php (403)
+PASS  the listener refuses /templates/login/form.twig (403)
+PASS  the listener refuses /config.inc.php (403)
+PASS  the listener refuses /composer.json (403)
+PASS  the listener refuses /.rtlcssrc.json (403)
+PASS  the broker runs
+PASS  the audit log records every program started from now on
+PASS  the panel answers on 127.0.0.1:48567 as sifpanel
+PASS  the panel says phpMyAdmin has its own origin, with 2-minute proof sign-ins
+PASS  its sign-in socket is in /run/sifruno-panel
+PASS  phpMyAdmin's origin serves the panel's certificate
+PASS  phpMyAdmin's origin answers 404 for the panel's API
+PASS  it answers 401 to a browser with no code and no admission
+PASS  it answers only for the panel's host name (421)
+## Browser: phpMyAdmin's origin without a code or an admission
+PASS  phpMyAdmin's origin answers 401 with a page that says to open phpMyAdmin from the panel
+## Browser: first-run setup on the server's loopback address, then the admin over HTTPS
+PASS  the admin account is made on the server
+PASS  the admin signs in over HTTPS
+## Two PHP sites, each with its own database
+PASS  the wizard starts a-pma93995.proof.test
+  a-pma93995.proof.test: succeeded after 5 s, account apma93995
+PASS  a-pma93995.proof.test is made, with the database apma93995_wp
+PASS  the wizard starts b-pma93995.proof.test
+  b-pma93995.proof.test: succeeded after 5 s, account bpma93995
+PASS  b-pma93995.proof.test is made, with the database bpma93995_wp
+PASS  the admin signs in again
+## The panel's origin no longer serves phpMyAdmin
+PASS  the panel answers 404 for /api/v1/phpmyadmin/ to a signed-in admin
+## Browser: Open phpMyAdmin on a-pma93995.proof.test's Databases tab
+PASS  the Databases tab has an Open phpMyAdmin button
+PASS  it says phpMyAdmin opens on its own address, for this website's databases only
+PASS  it says triggers, views and stored routines need the website's own database user
+PASS  one click lands in phpMyAdmin on its own origin, signed in (its database tree, no login form)
+PASS  the new tab has no opener
+PASS  the sign-in link was on phpMyAdmin's origin, opened once, with a code
+  phpMyAdmin's database tree: Recent Favorites apma93995_wp information_schema
+PASS  it lists apma93995_wp
+PASS  it does not list bpma93995_wp, the other website's
+PASS  phpMyAdmin's pages may connect and post only to their own origin
+PASS  no script or style was blocked on phpMyAdmin's page
+PASS  the admission cookie is __Host-, HttpOnly, Secure, SameSite=Strict, Path=/, ending within the hour
+PASS  the panel's session cookie stays on /api/v1
+PASS  phpMyAdmin's own session cookie reaches the browser (__Secure-phpMyAdmin_https, Secure, HttpOnly)
+PASS  phpMyAdmin's first page shows no error
+PASS  none of phpMyAdmin's own POSTs on that page answered Token mismatch
+## phpMyAdmin's origin cannot use the panel's API
+PASS  a fetch from a phpMyAdmin page to the panel's API gets nothing
+PASS  the panel refuses its API to a request from phpMyAdmin's origin, cookie and all (403)
+PASS  and refuses a change from there too
+PASS  there are no CORS headers on the panel's answer
+PASS  phpMyAdmin's origin answers 404 for the panel's API path
+## Browser: the same link again, and the admission cookie alone
+PASS  a used code is refused (403, and says to open phpMyAdmin again)
+PASS  the admission cookie alone, with no code, lets the browser back in
+## VM: the temporary user and its password
+  temporary users: PMA_TEMP_USER
+PASS  there is exactly one temporary user
+  its grants: GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES, LOCK TABLES, EXECUTE, SHOW VIEW ON `apma93995\_wp`.* TO `PMA_TEMP_USER`@`localhost`
+PASS  it has one grant, on exactly apma93995_wp
+PASS  it may read and change tables (SELECT to ALTER)
+PASS  it has no privilege that records a definer (no ALL, TRIGGER, CREATE VIEW, routines or EVENT)
+PASS  nothing of bpma93995's is in its grants
+PASS  the panel's record holds it, with apma93995 as the owner
+PASS  the record is the panel's, 0600
+PASS  phpMyAdmin's signon session holds the login, sifpma's 0600
+PASS  the session's password is 43 characters
+PASS  with it the temporary user signs in to MariaDB and sees apma93995's database only
+  process-argument samples taken while phpMyAdmin opened: 309; programs started, from the audit log: 1156
+PASS  no process argument held the temporary user's password
+PASS  the panel ran the mysql client meanwhile (audit log)
+PASS  with it the temporary user makes a table but no view or trigger
+PASS  phpMyAdmin's PHP error log folder is sifpma's, 0700
+PASS  neither the panel's log nor OpenLiteSpeed's logs hold the password
+PASS  no OpenLiteSpeed log holds a sign-in link's code
+PASS  sifpma cannot open apma93995's or bpma93995's home
+  phpMyAdmin's PHP: sifpma   lsphp
+PASS  phpMyAdmin's PHP runs as sifpma
+PASS  the VM's checks of the temporary user pass
+## At most 3 open sign-ins per website and person
+  three more clicks answered 201, 201, 429
+PASS  the second and third sign-in open, the fourth is refused with 429 and says why
+PASS  another website still opens
+## VM: the temporary users expire (proof build: 2 minutes)
+  waiting for the sweeper (2-minute sign-ins, a sweep every minute)
+PASS  the sweeper dropped the temporary user within 5 minutes
+PASS  no connection of a temporary user is left
+PASS  the VM sees the sweeper drop it
+PASS  then the admission cookie no longer lets the browser in (401)
+PASS  the open phpMyAdmin tab asks for a new sign-in too
+PASS  the Databases tab fits a phone screen
+PASS  no browser errors on the panel's pages
+RESULT (browser): 39 passed, 0 failed
+
+8. Checks on the branch
+-----------------------
+- node --check on each changed script: no error.
+- npm run check:workflows (scripts/ci/public-repo-guard.sh): exit 0.
+- node --test web/src/lib/*.test.mjs scripts/*.test.mjs lab/*/*.test.mjs
+  (CI's Node step): 407 tests, 407 passed.
+- git diff --check: clean.
+- forge precommit before each commit: allowed, with its warning that a
+  script changed with no doc in the same commit (the doc is this commit);
+  it refused accounts-browser-check.mjs as above, and refused this
+  transcript while it held the temporary phpMyAdmin login's name (now
+  PMA_TEMP_USER; earlier phpMyAdmin transcripts in docs/proofs print it).
+- gitleaks (8.16.0, .gitleaks.toml) over this branch's commits,
+  and over the files of the last one before it was made: no leaks.
+- forge verify: NOT VERIFIED, INCOMPLETE. The tree changed while its
+  suite ran (this commit's CHANGELOG and README lines were written then),
+  and cmd/sifruno's TestOptInScheduleRunnerProcess failed: "owned
+  entrypoint build failed" at its 40 s limit with a cold build cache.
+  Run alone with the cache warm it passed (ok sifruno/cmd/sifruno 39.2 s).
+  This slice changes no Go code. Every other package passed.
+
+9. What was not run
+-------------------
+- Playwright's own Chromium: every browser run used Chrome 158 headless.
+- The QEMU dev VM: the proofs ran on a Linode through the ports file, as
+  in docs/proofs/real-server-2026-11-25/pr20-rerun.txt.
+- panel-shell's port-80 relay: OpenLiteSpeed holds port 80 on an installed
+  server, and the proof does not need it there.
+- A real phone, a touch screen, a screen reader or a right-to-left
+  language: the phone widths are Chrome's 390 px viewport with a mouse.
+- The sign-in bug with a passkey button or by touch (section 3); and a fix,
+  which is not this slice's.
+- The other proof.sh modes, which use no browser script.
+
+10. The server is gone
+----------------------
+After the runs, the Linode and its Cloud Firewall were deleted with
+scripts/ci/nightly-fresh-install.sh cleanup at 09:01, which checked through
+the API that no Linode and no firewall with this run's label is left; a GET
+of each by its ID then answered 404 "Not found" (09:01:58 UTC, 13:01
+Asia/Dubai).

@@ -59,7 +59,9 @@ test("a chosen file is checked before it is sent", () => {
   assert.equal(archive.checkArchiveFile({ name: "backup-11.26.2026_10-00-00_shopone.tar.gz", size: 10 }), undefined);
   assert.equal(archive.checkArchiveFile({ name: "shopone.TGZ", size: 10 }), undefined);
   assert.match(archive.checkArchiveFile(undefined), /Choose the backup file/);
-  assert.match(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /\.tar\.gz file cPanel's backup made/);
+  assert.match(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /^This is not a cPanel backup file\. .*\.tar\.gz\.$/);
+  // The glossary's words, not cPanel's file prefix.
+  assert.doesNotMatch(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /cpmove/);
   assert.match(archive.checkArchiveFile({ name: "cpmove-shopone.tar.gz", size: 0 }), /empty/);
   assert.match(archive.checkArchiveFile({ name: "cpmove-shopone.tar.gz", size: archive.maxArchiveBytes + 1 }), /32 GiB/);
 });

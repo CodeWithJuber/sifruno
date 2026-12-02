@@ -164,7 +164,11 @@
   :where(button, a, input, select, textarea, label, summary, [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"]) { touch-action: manipulation; }
   /* One focus ring for everything a keyboard reaches: 2px in the ring colour
      (teal on light, mint on dark, both 3:1 or more against every surface),
-     2px away from the element. An outline, so Windows high contrast keeps it. */
+     2px away from the element. An outline, so Windows high contrast keeps it.
+     Every element has the ring colour before it is focused, so focus only
+     turns the outline on: a control with transition-colors would otherwise
+     fade its ring in from the text colour. */
+  * { outline-color: var(--ring); }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 }
 

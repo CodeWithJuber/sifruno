@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/server/backups",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "link",
+      "name": "Skip to panel content",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Skip to panel content\":\n  - /url: \"#panel-main\"",
+      "screenshot": "step-1.png",
+      "sha256": "2649b7938e8a4bfd8c9c5bcc4e31f6ca8ccce21a9fa6f0fca29209968035f2b3"
+    },
+    {
+      "step": 2,
+      "role": "main",
+      "name": "Server",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- main \"Server\":\n  - heading \"Server\" [level=1]\n  - paragraph: Services, storage and network on this server.\n  - navigation \"Server sections\":\n    - link \"Services\":\n      - /url: /server\n    - link \"Storage\":\n      - /url: /server/storage\n    - link \"Network\":\n      - /url: /server/network\n    - link \"Backup storage\":\n      - /url: /server/backups\n  - region \"Backup storage\":\n    - heading \"Backup storage\" [level=2]\n    - paragraph: Every night the panel copies each website's files and databases to a storage server you choose, encrypted with a password only this server holds. Set the storage server once; then every website is backed up, and you can put a site back from any of its backups.\n    - text: Backup program ready Storage set\n    - term: Schedule\n    - definition: \"Every night at 02:30, UTC. Kept: 7 daily and 4 weekly.\"\n    - term: Goes to\n    - definition:\n      - code: backupbox@127.0.0.1:22\n      - text: \", folder\"\n      - code: /srv/backupbox/repo\n  - region \"This server's backup key\":\n    - heading \"This server's backup key\" [level=3]\n    - paragraph:\n      - text: \"Install this public key for the backup user on the storage server: in\"\n      - code: /etc/sifruno/ssh/authorized_keys/USER\n      - text: on a Sifruno server, or in that user's\n      - code: ~/.ssh/authorized_keys\n      - text: elsewhere.\n    - code: ssh-ed25519 [REDACTED] sifruno-backup\n    - button \"Copy key\"\n    - status\n    - separator\n    - form \"Change the storage server\":\n      - heading \"Change the storage server\" [level=3]\n      - paragraph: \"Another server you can sign in to over SSH, such as a storage box or a second Sifruno server: if this server fails, the backups must not fail with it. Make a user there for the backups and install this server's backup key for it first.\"\n      - group:\n        - text: Storage server\n        - textbox \"Storage server\":\n          - /placeholder: backup.example.com\n          - text: 127.0.0.1\n        - paragraph: A DNS name or IP address.\n      - group:\n        - text: SSH port\n        - textbox \"SSH port\": \"22\"\n        - paragraph: Usually 22.\n      - group:\n        - text: User\n        - textbox \"User\": backupbox\n        - paragraph: The user on the storage server that the backups sign in as.\n      - group:\n        - text: Folder\n        - textbox \"Folder\":\n          - /placeholder: /srv/backups/this-server\n          - text: /srv/backupbox/repo\n        - paragraph: An absolute folder on the storage server. Use an empty folder, or the one this server's backups are already in.\n      - group:\n        - text: Host key\n        - textbox \"Host key\": ssh-ed25519 [REDACTED]\n        - paragraph:\n          - text: Run\n          - code: ssh-keyscan -p 22 127.0.0.1\n          - text: on a trusted machine and paste the output. Backups trust only these keys.\n      - button \"Save and check\"\n      - status\n  - region \"Checks\":\n    - heading \"Checks\" [level=3]\n    - paragraph: \"Each week the panel tests a restore: one website's newest backup is put back into a private folder and compared with its file list. Old backups beyond 7 daily and 4 weekly are removed.\"\n    - text: \"Last restore test: Passed, 1 Dec 2026, 18:01 (UTC), blog.example.com. The latest backup restored completely and matched its file list, and the checked part of the stored data was sound.\"\n    - group: Technical details\n    - text: Old backups have not been cleaned up yet. The first clean-up runs after the first nightly backup.\n  - text: Last checked 6:31:06 PM Sifruno",
+      "screenshot": "step-2.png",
+      "sha256": "2233e21104b27d45f19e8400d46e4b2ca4714bf9d6c25c32319bcf49b132e086"
+    },
+    {
+      "step": 3,
+      "role": "link",
+      "name": "Services",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Services\":\n  - /url: /server",
+      "screenshot": "step-3.png",
+      "sha256": "902a2352d63942257a2b96e6c362fd69320ea0f32c1597da07d087e0c18c6848"
+    },
+    {
+      "step": 4,
+      "role": "link",
+      "name": "Storage",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Storage\":\n  - /url: /server/storage",
+      "screenshot": "step-4.png",
+      "sha256": "6c88b5d77ee33f070cbf0bca06ee61cf467273635235d06b021a40e02a1efa21"
+    },
+    {
+      "step": 5,
+      "role": "link",
+      "name": "Network",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Network\":\n  - /url: /server/network",
+      "screenshot": "step-5.png",
+      "sha256": "b3b367307ae7115cf2bb07acfa4513a7466569eade6dfdc67a8593b9155d907c"
+    },
+    {
+      "step": 6,
+      "role": "link",
+      "name": "Backup storage",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Backup storage\":\n  - /url: /server/backups",
+      "screenshot": "step-6.png",
+      "sha256": "c8fd7e587dcb6e885ab600a36c516b31cfdef4700bc9f40cf5236b21ab577a8b"
+    },
+    {
+      "step": 7,
+      "role": "button",
+      "name": "Copy key",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Copy key\"",
+      "screenshot": "step-7.png",
+      "sha256": "631e9c8f6d5377a3842dc0a3ae7bd25f9cecade216091d56d6562356ea475a5d"
+    },
+    {
+      "step": 8,
+      "role": "textbox",
+      "name": "Storage server",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"Storage server\":\n  - /placeholder: backup.example.com\n  - text: 127.0.0.1",
+      "screenshot": "step-8.png",
+      "sha256": "bbf69e5c1ea063c1f61796a7567621692bde240d74af6f188a712ff306ddf766"
+    },
+    {
+      "step": 9,
+      "role": "textbox",
+      "name": "SSH port",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"SSH port\": \"22\"",
+      "screenshot": "step-9.png",
+      "sha256": "3ae67d7ec9b42c6eb6ab5ce49ce6ed29a32ddd290d60de6a14d785e2f06a95d2"
+    },
+    {
+      "step": 10,
+      "role": "textbox",
+      "name": "User",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"User\": backupbox",
+      "screenshot": "step-10.png",
+      "sha256": "0a785da9b674f20c355f00d9c8468dc3dfa47b00f88e908e7e79cbe59185df5d"
+    },
+    {
+      "step": 11,
+      "role": "textbox",
+      "name": "Folder",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"Folder\":\n  - /placeholder: /srv/backups/this-server\n  - text: /srv/backupbox/repo",
+      "screenshot": "step-11.png",
+      "sha256": "ed7d78ac492c6d742e639114307117478ef775782b3120c540322a11a02e147a"
+    },
+    {
+      "step": 12,
+      "role": "textbox",
+      "name": "Host key",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"Host key\": ssh-ed25519 [REDACTED]",
+      "screenshot": "step-12.png",
+      "sha256": "c694b354c1ecb65cbe8e5f98d66487f499d958c1eaa03a48848c6b08a7d01015"
+    },
+    {
+      "step": 13,
+      "role": "button",
+      "name": "Save and check",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Save and check\"",
+      "screenshot": "step-13.png",
+      "sha256": "32f2e019d6d6cd7601d4772f19bf8d76748c9ac23ef3f6afb8b0cecba0b5fea7"
+    }
+  ],
+  "detail": ""
+}

@@ -1,0 +1,39 @@
+{
+ "viewport": {
+  "width": 1440,
+  "height": 900
+ },
+ "timeoutMs": 15000,
+ "steps": [
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Skip to panel content",
+   "expect": "focused"
+  },
+  {
+   "key": "Enter",
+   "role": "main",
+   "name": "Home",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "region",
+   "name": "Your websites",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "bakery.example.com",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Manage bakery.example.com",
+   "expect": "focused"
+  }
+ ]
+}

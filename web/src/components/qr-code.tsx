@@ -20,7 +20,7 @@ export function AuthenticatorQr({ uri, username, testId }: { uri: string; userna
   const side = code.size + 8;
   return <figure className="m-0 flex shrink-0 flex-col items-center gap-2" data-testid={testId} data-version={code.version}>
     <svg role="img" aria-label={`QR code that adds ${username} to an authenticator app`} viewBox={`0 0 ${side} ${side}`} shapeRendering="crispEdges"
-      className="size-44 rounded-lg border border-border">
+      className="size-36 rounded-lg border border-border sm:size-44">
       <rect width={side} height={side} fill="#fff" />
       <path d={qrPath(code)} fill="#000" />
     </svg>

@@ -19,9 +19,9 @@ type Props = {
   onUnauthorized: (failure: unknown) => void;
   onDirtyChange: (dirty: boolean) => void;
 };
-const intervalLabel = { hourly: "Hourly · every 1 hour", daily: "Daily · every 24 hours", weekly: "Weekly · every 168 hours" };
+const intervalLabel = { hourly: "Hourly", daily: "Daily", weekly: "Weekly" };
 const statusLabel = { never: "No scheduled run yet", completed: "Completed", failed: "Failed", interrupted: "Interrupted" };
-const runError = { "": "", archive_capacity: "Archive limit reached. No archive was removed.", backup_failed: "The backup could not be completed.", interrupted: "The previous run was interrupted. Review the current backup records." };
+const runError = { "": "", archive_capacity: "The last run made no ZIP backup: the limit of 8 was reached. Remove an old one, then save the schedule again.", backup_failed: "The last run did not finish its ZIP backup. Refresh, then check the newest ZIP backup below.", interrupted: "The last run was interrupted. Refresh, then save the schedule again." };
 
 // An error on the Backups page as the panel shows it: what happened (the
 // action that failed), why (the message the page already had), what to do
@@ -29,7 +29,7 @@ const runError = { "": "", archive_capacity: "Archive limit reached. No archive 
 // client's messages stay as they are; the next step follows from the status.
 // The Backups page uses these too.
 export function siteNextStep(status: number, code: string): string {
-  if (status === 401) return "Sign in again with the operator access key.";
+  if (status === 401) return "Sign in again.";
   if (status === 403) return "Reload the page, sign in again, then try again.";
   if (status === 404) return "Use Refresh backup records and choose the website again.";
   if (status === 409) return "Use Refresh backup records, review the current revision, then try again.";
@@ -141,7 +141,7 @@ export default function BackupSchedule({ site, session, active, fresh: siteFresh
   return <section className={`${panel} flex min-w-0 flex-col gap-4 p-4`} aria-labelledby="backup-schedule-heading" data-testid="backup-schedule" data-fresh={fresh}>
     <div className="flex flex-wrap items-start gap-3">
       <CalendarClock className="translate-y-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <div className="min-w-0 flex-1 basis-56"><h2 id="backup-schedule-heading" className="text-base wrap-anywhere">Scheduled ZIP backups</h2><div className="mt-1 text-sm text-muted-foreground">Saved static website files only. Scheduling uses this server’s opt-in runner.</div></div>
+      <div className="min-w-0 flex-1 basis-56"><h2 id="backup-schedule-heading" className="text-base wrap-anywhere">Scheduled ZIP backups</h2><div className="mt-1 text-sm text-muted-foreground">ZIP backups of this site's saved files.</div></div>
       <Button variant="ghost" size="sm" className="ms-auto" disabled={parentBusy || saving || loading} onClick={onRefresh}><RefreshCw aria-hidden="true" />Refresh schedule<span className="sr-only"> and website records</span></Button>
     </div>
     {error && <ProblemAlert problem={problems.current.get(error) ?? { what: "The backup schedule did not update.", why: error, next: "Use Refresh backup records and try again.", technical: "", status: 0 }} testId="backup-schedule-problem" />}
@@ -155,8 +155,8 @@ export default function BackupSchedule({ site, session, active, fresh: siteFresh
         <div className="flex min-w-0 flex-col gap-1"><dt className="text-xs text-muted-foreground">Archive capacity</dt><dd className="text-sm text-foreground">{archives} / {records.max_archives} snapshots</dd></div>
       </dl>
       {schedule?.last_error && status(runError[schedule.last_error])}
-      {!records.runner_enabled && status("The server’s schedule runner is disabled. Enabling is unavailable; you can pause an existing schedule.")}
-      {recovery ? status("The interrupted run is paused with recovery evidence retained. Refresh both records, then explicitly review a save or resume. The server must verify the exact previous outcome; if recovery is unresolved, it keeps the marker and rejects the save. This page does not automatically retry or delete evidence.") : schedule?.pending && status("A scheduled backup is running. Refresh records after it finishes before changing this schedule.")}
+      {!records.runner_enabled && status("Scheduled backups are off on this server, so a schedule can only be saved paused.")}
+      {recovery ? status("The last scheduled run was interrupted. Refresh, then save to resume; the server checks what that run left first.") : schedule?.pending && status("A scheduled backup is running. Refresh records after it finishes before changing this schedule.")}
       {!fresh && !loading && status("Refresh website and schedule records before confirming a change. Your schedule draft is kept.")}
       <form className="flex flex-wrap items-end gap-x-4 gap-y-3" onSubmit={review} aria-labelledby="backup-schedule-heading">
         <div className="flex min-w-0 flex-1 basis-56 flex-col gap-2"><label htmlFor="backup-schedule-interval" className="text-sm font-medium text-foreground">Interval</label><NativeSelect id="backup-schedule-interval" className="w-full" value={interval} disabled={parentBusy || saving || loading || !fresh} onChange={(event) => { edited.current = true; setInterval(event.target.value as BackupInterval); setConfirmation(undefined); setNotice(undefined); }}>
@@ -164,19 +164,19 @@ export default function BackupSchedule({ site, session, active, fresh: siteFresh
         </NativeSelect></div>
         <label className="flex min-h-9 items-center gap-2 text-sm text-foreground pointer-coarse:min-h-11"><Checkbox checked={enabled} disabled={parentBusy || saving || loading || !fresh || (!enabled && !records.runner_enabled)} onCheckedChange={(checked) => { edited.current = true; setEnabled(checked); setConfirmation(undefined); setNotice(undefined); }} />Enable scheduled backups</label>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="outline" disabled={!canSave} data-testid="backup-schedule-review">{recovery ? "Review interrupted recovery" : !schedule ? "Review new schedule" : enabled ? "Review schedule change" : "Review schedule pause"}</Button>
-          <Button type="button" variant="ghost" disabled={!draftDirty || parentBusy || saving || loading || !fresh} onClick={() => { edited.current = false; setInterval(schedule?.interval ?? "daily"); setEnabled(schedule?.enabled ?? false); setConfirmation(undefined); setError(undefined); setNotice(undefined); }}>Discard schedule draft</Button>
+          <Button type="submit" variant="outline" disabled={!canSave} data-testid="backup-schedule-review">{recovery ? "Review the interrupted run" : "Save schedule…"}</Button>
+          <Button type="button" variant="ghost" disabled={!draftDirty || parentBusy || saving || loading || !fresh} onClick={() => { edited.current = false; setInterval(schedule?.interval ?? "daily"); setEnabled(schedule?.enabled ?? false); setConfirmation(undefined); setError(undefined); setNotice(undefined); }}>Undo changes</Button>
         </div>
       </form>
-      {fresh && !loading && !changed && !draftDirty && <div className="text-xs text-muted-foreground">Nothing to review yet: change the interval or the Enable box first.</div>}
-      <div className="text-xs text-muted-foreground">One schedule per website; up to 100 website schedules. Manual and scheduled snapshots share the 8-archive and 128 MiB storage limits. Existing archives are not automatically deleted. Scheduled backups do not include server, database, mail or cPanel backups.</div>
+      {fresh && !loading && !changed && !draftDirty && <div className="text-xs text-muted-foreground">Change the interval or Enable to save a new schedule.</div>}
+      <details className="text-xs text-muted-foreground"><summary className="w-fit cursor-pointer hover:text-foreground">Limits</summary><div className="mt-2">One schedule per website, up to 100. Manual and scheduled ZIP backups share the limit of 8 and 128 MiB; old ones are not deleted for you. Only the site's saved files are backed up: no server, database, email or cPanel data.</div></details>
     </> : !loading && <div className="text-sm text-muted-foreground">{error ? "Schedule records are unavailable. Refresh to retry." : "Waiting for current website records."}</div>}
     <dialog ref={dialog} className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-auto overscroll-contain rounded-lg border border-border bg-popover p-6 text-popover-foreground shadow-lg backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/30" data-testid="backup-schedule-confirm" aria-labelledby="backup-schedule-title" aria-describedby="backup-schedule-description" onCancel={(event) => { if (saving) event.preventDefault(); else setConfirmation(undefined); }}>{confirmation && <div className="flex flex-col gap-3">
-      <h2 id="backup-schedule-title">{confirmation.enabled ? "Save and enable backup schedule?" : schedule ? "Pause backup schedule?" : "Save a paused backup schedule?"}</h2>
-      <div id="backup-schedule-description" className="text-sm text-foreground wrap-anywhere">{confirmation.enabled ? <>Save a <strong className="font-semibold">{confirmation.interval}</strong> schedule for <strong className="font-semibold">{site.name}</strong>. The opted-in server runner will create native ZIP snapshots of saved static files.</> : <>Save a paused <strong className="font-semibold">{confirmation.interval}</strong> schedule for <strong className="font-semibold">{site.name}</strong>. Existing snapshots and manual backups are kept.</>}</div>
-      {recovery && <div className="text-sm text-muted-foreground">The server must verify the interrupted run’s exact outcome before accepting this save. Unresolved recovery keeps its evidence and returns no confirmed save; no archive is deleted by this action.</div>}
-      <div className="text-sm text-muted-foreground">Website revision {confirmation.expected_revision} · {confirmation.expected_schedule_revision ? `schedule revision ${confirmation.expected_schedule_revision}` : "new schedule"}. The archive limit remains 8.</div>
-      <div className="mt-2 flex flex-wrap justify-end gap-2"><Button type="button" variant="ghost" disabled={saving} onClick={() => setConfirmation(undefined)}>Cancel schedule change</Button><Button type="button" disabled={!canSave} onClick={() => void confirmSave()} data-testid="backup-schedule-save">{saving && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}Confirm backup schedule</Button></div>
+      <h2 id="backup-schedule-title">{confirmation.enabled ? "Save and enable backup schedule?" : schedule?.enabled ? "Pause backup schedule?" : "Save the paused schedule?"}</h2>
+      <div id="backup-schedule-description" className="text-sm text-foreground wrap-anywhere">{confirmation.enabled ? <>Save a <strong className="font-semibold">{confirmation.interval}</strong> schedule for <strong className="font-semibold">{site.name}</strong>. The server makes a ZIP backup of its saved files on this schedule.</> : <>Save a paused <strong className="font-semibold">{confirmation.interval}</strong> schedule for <strong className="font-semibold">{site.name}</strong>. Its ZIP backups are kept.</>}</div>
+      {recovery && <div className="text-sm text-muted-foreground">The server checks what the interrupted run left before it saves; nothing is deleted.</div>}
+      <div className="text-sm text-muted-foreground">Website revision {confirmation.expected_revision} · {confirmation.expected_schedule_revision ? `schedule revision ${confirmation.expected_schedule_revision}` : "new schedule"}.</div>
+      <div className="mt-2 flex flex-wrap justify-end gap-2"><Button type="button" variant="ghost" disabled={saving} onClick={() => setConfirmation(undefined)}>Cancel</Button><Button type="button" disabled={!canSave} onClick={() => void confirmSave()} data-testid="backup-schedule-save">{saving && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}Save schedule</Button></div>
     </div>}</dialog>
   </section>;
 }

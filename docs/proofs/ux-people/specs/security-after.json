@@ -1,0 +1,44 @@
+{
+ "viewport": {
+  "width": 1440,
+  "height": 900
+ },
+ "timeoutMs": 15000,
+ "steps": [
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Skip to panel content",
+   "expect": "focused"
+  },
+  {
+   "key": "Enter",
+   "role": "main",
+   "name": "Security",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Refresh the sessions",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Sign out other sessions",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Sign out of this browser",
+   "expect": "focused"
+  },
+  {
+   "role": "heading",
+   "name": "Signed-in sessions",
+   "expect": "visible"
+  }
+ ]
+}

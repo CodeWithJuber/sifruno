@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "link",
+      "name": "Skip to panel content",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Skip to panel content\":\n  - /url: \"#panel-main\"",
+      "screenshot": "step-1.png",
+      "sha256": "2649b7938e8a4bfd8c9c5bcc4e31f6ca8ccce21a9fa6f0fca29209968035f2b3"
+    },
+    {
+      "step": 2,
+      "role": "main",
+      "name": "Home",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- main \"Home\":\n  - heading \"Home\" [level=1]\n  - paragraph: Your websites and this server at a glance.\n  - text: 1 website\n  - heading \"Your websites\" [level=2]\n  - region \"Your websites\":\n    - table \"Your websites, newest first\":\n      - caption: Your websites, newest first\n      - rowgroup:\n        - row \"Website Status HTTPS PHP Type Usage Actions\":\n          - columnheader \"Website\"\n          - columnheader \"Status\"\n          - columnheader \"HTTPS\"\n          - columnheader \"PHP\"\n          - columnheader \"Type\"\n          - columnheader \"Usage\"\n          - columnheader \"Actions\"\n      - rowgroup:\n        - 'row \"bakery.example.com Live http No certificate yet 8.3 PHP site 4096 4 KiB of 1 GiB (0%) Traffic: 0 B in December 2026 Manage bakery.example.com Open site bakery.example.com (opens in a new tab)\"':\n          - rowheader \"bakery.example.com\":\n            - link \"bakery.example.com\":\n              - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c\n          - cell \"Live\"\n          - cell \"http No certificate yet\"\n          - cell \"8.3\"\n          - cell \"PHP site\"\n          - 'cell \"4096 4 KiB of 1 GiB (0%) Traffic: 0 B in December 2026\"':\n            - meter\n            - text: \"4 KiB of 1 GiB (0%) Traffic: 0 B in December 2026\"\n          - cell \"Manage bakery.example.com Open site bakery.example.com (opens in a new tab)\":\n            - link \"Manage bakery.example.com\":\n              - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c\n            - link \"Open site bakery.example.com (opens in a new tab)\":\n              - /url: http://bakery.example.com/\n  - text: Waiting for server data Sifruno",
+      "screenshot": "step-2.png",
+      "sha256": "20d80d64332559f129fa3b60f686b1229ed2677e6ecd28d408687caa3dd4eebd"
+    },
+    {
+      "step": 3,
+      "role": "region",
+      "name": "Your websites",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- region \"Your websites\":\n  - table \"Your websites, newest first\":\n    - caption: Your websites, newest first\n    - rowgroup:\n      - row \"Website Status HTTPS PHP Type Usage Actions\":\n        - columnheader \"Website\"\n        - columnheader \"Status\"\n        - columnheader \"HTTPS\"\n        - columnheader \"PHP\"\n        - columnheader \"Type\"\n        - columnheader \"Usage\"\n        - columnheader \"Actions\"\n    - rowgroup:\n      - 'row \"bakery.example.com Live http No certificate yet 8.3 PHP site 4096 4 KiB of 1 GiB (0%) Traffic: 0 B in December 2026 Manage bakery.example.com Open site bakery.example.com (opens in a new tab)\"':\n        - rowheader \"bakery.example.com\":\n          - link \"bakery.example.com\":\n            - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c\n        - cell \"Live\"\n        - cell \"http No certificate yet\"\n        - cell \"8.3\"\n        - cell \"PHP site\"\n        - 'cell \"4096 4 KiB of 1 GiB (0%) Traffic: 0 B in December 2026\"':\n          - meter\n          - text: \"4 KiB of 1 GiB (0%) Traffic: 0 B in December 2026\"\n        - cell \"Manage bakery.example.com Open site bakery.example.com (opens in a new tab)\":\n          - link \"Manage bakery.example.com\":\n            - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c\n          - link \"Open site bakery.example.com (opens in a new tab)\":\n            - /url: http://bakery.example.com/",
+      "screenshot": "step-3.png",
+      "sha256": "5126b2672fe241493c7368480a6bfdbf5c6b071eea1cf99f24df07cb9f5df9db"
+    },
+    {
+      "step": 4,
+      "role": "link",
+      "name": "bakery.example.com",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"bakery.example.com\":\n  - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c",
+      "screenshot": "step-4.png",
+      "sha256": "8d4d236772f076440d5350a495a45f53371edad445919c1c9cf9f9dd81b089da"
+    },
+    {
+      "step": 5,
+      "role": "link",
+      "name": "Manage bakery.example.com",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Manage bakery.example.com\":\n  - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c",
+      "screenshot": "step-5.png",
+      "sha256": "630154ca4c0c8ed2343d35da333c03c454b14ad5a758d1b96256114a4192b071"
+    }
+  ],
+  "detail": ""
+}

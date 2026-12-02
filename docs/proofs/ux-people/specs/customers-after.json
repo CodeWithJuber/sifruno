@@ -1,0 +1,80 @@
+{
+ "viewport": {
+  "width": 1440,
+  "height": 900
+ },
+ "timeoutMs": 15000,
+ "steps": [
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Skip to panel content",
+   "expect": "focused"
+  },
+  {
+   "key": "Enter",
+   "role": "main",
+   "name": "Customers",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "New customer login",
+   "expect": "focused"
+  },
+  {
+   "key": "Enter",
+   "role": "textbox",
+   "name": "Username",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "checkbox",
+   "name": "bakery.example.com",
+   "expect": "focused"
+  },
+  {
+   "key": "Space",
+   "role": "checkbox",
+   "name": "bakery.example.com",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "checkbox",
+   "name": "shop.example.com",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "checkbox",
+   "name": "blog.example.com",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Cancel",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Create login",
+   "expect": "focused"
+  },
+  {
+   "key": "Escape",
+   "role": "button",
+   "name": "New customer login",
+   "expect": "focused"
+  },
+  {
+   "role": "heading",
+   "name": "Customer logins",
+   "expect": "visible"
+  }
+ ]
+}

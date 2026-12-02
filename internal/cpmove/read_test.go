@@ -513,6 +513,107 @@ func TestReadBoundsLinkWork(t *testing.T) {
 	}
 }
 
+// streamOf writes a backup file of the shop account whose home holds n
+// entries that entry makes (nil: none), as a tar stream, while Read reads
+// it: a file of the largest size Read takes is never held whole.
+func streamOf(t *testing.T, n int, entry func(i int) syntheticEntry) io.Reader {
+	t.Helper()
+	pr, pw := io.Pipe()
+	go func() {
+		tw := tar.NewWriter(pw)
+		write := func(e syntheticEntry) error {
+			if e.h.Typeflag == 0 {
+				e.h.Typeflag = tar.TypeReg
+			}
+			if e.h.Typeflag == tar.TypeReg {
+				e.h.Size = int64(len(e.payload))
+			}
+			if err := tw.WriteHeader(&e.h); err != nil {
+				return err
+			}
+			_, err := io.WriteString(tw, e.payload)
+			return err
+		}
+		p := "cpmove-shop/"
+		for _, e := range []syntheticEntry{dir(p), file(p+"cp/shop", "DNS=example.com\nUSER=shop\n"), dir(p + "homedir/")} {
+			if err := write(e); err != nil {
+				pw.CloseWithError(err)
+				return
+			}
+		}
+		for i := range n {
+			if err := write(entry(i)); err != nil {
+				// Read stopped early: the rest is not wanted.
+				pw.CloseWithError(err)
+				return
+			}
+		}
+		pw.CloseWithError(tw.Close())
+	}()
+	t.Cleanup(func() { pr.Close() })
+	return pr
+}
+
+// Every name in a backup file costs work for each of its bytes and parts:
+// the read checks it, keeps it and places it in the home's model, and
+// follows each link. All of it is charged to the model's budget, so a
+// file of the most entries with the longest or deepest names stops after a
+// bounded amount of work (before, 100,000 names 2,000 folders deep took
+// some 25 seconds of CPU), while a large real home fits with room to
+// spare. This measures the model's units, not time.
+func TestReadChargesEveryName(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	deep := strings.Repeat("a/", 2000)
+	n := DefaultLimits().MaxEntries - 3
+	// Each of these names is charged at least its bytes, in the read's
+	// check and again where the model places it, so a budget of B units
+	// reads fewer than B/8,000 of them; a smaller budget shows it as well
+	// as maxReadCost does, in less time.
+	const budget = 1 << 22
+	for name, entry := range map[string]func(int) syntheticEntry{
+		"2,000 folders deep": func(i int) syntheticEntry { return file(p+deep+"x"+strconv.Itoa(i), "") },
+		"4 KiB in one part":  func(i int) syntheticEntry { return file(p+strings.Repeat("b", 4000)+strconv.Itoa(i), "") },
+		"new deep folders":   func(i int) syntheticEntry { return file(p+"u"+strconv.Itoa(i)+"/"+deep[:3980]+"x", "") },
+		"long link texts": func(i int) syntheticEntry {
+			return link(p+deep[:3000]+"l"+strconv.Itoa(i), strings.Repeat("../", 1300)+"x")
+		},
+	} {
+		sink := newMemSink(t)
+		h := newHome(2*DefaultLimits().MaxEntries, budget)
+		_, err := read(context.Background(), streamOf(t, n, entry), DefaultLimits(), sink, h)
+		if !errors.Is(err, ErrLimit) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// One name's charge past the budget at most: the read stops there.
+		if h.cost > budget+nameCost(strings.Repeat("a/", 2048)) {
+			t.Errorf("%s: %d units for a budget of %d", name, h.cost, budget)
+		}
+		if got := len(sink.files) + len(sink.links); got > budget/8000 {
+			t.Errorf("%s: %d entries read before the budget ran out", name, got)
+		}
+	}
+
+	// A large real home: the most entries a file may hold, names some 150
+	// bytes long and ten folders deep, half of them files and half links to
+	// those files, uses well under half of the budget.
+	folder := "public_html/wp-content/uploads/sites/2024/05/gallery/images/thumbs/"
+	h := newHome(2*DefaultLimits().MaxEntries, maxReadCost)
+	a, err := read(context.Background(), streamOf(t, n, func(i int) syntheticEntry {
+		at := p + folder + "set-" + strconv.Itoa(i/1000) + "/"
+		if i%2 == 1 {
+			return link(at+"photo-"+strconv.Itoa(i)+"-latest.jpg", "photo-"+strconv.Itoa(i-1)+"-1024x768.jpg")
+		}
+		return file(at+"photo-"+strconv.Itoa(i)+"-1024x768.jpg", "")
+	}), DefaultLimits(), newMemSink(t), h)
+	if err != nil || len(a.Links) != n/2 {
+		t.Fatalf("a large home: %v", err)
+	}
+	if h.cost > maxReadCost/2 {
+		t.Fatalf("a large home costs %d units of %d", h.cost, maxReadCost)
+	}
+	t.Logf("a large home: %d units of %d", h.cost, maxReadCost)
+}
+
 func TestReadBounds(t *testing.T) {
 	small := DefaultLimits()
 	small.MaxFileBytes = 1 << 10

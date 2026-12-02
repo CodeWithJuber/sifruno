@@ -731,10 +731,13 @@ restarts OpenLiteSpeed itself when that happens (`htaccess_watch.go`,
   event queue overflows, costs every account one restart per window and no
   memory: the kernel's queue is limited, and the broker reads into one
   buffer and adds to two counters.
-- A restart is a web change that changes nothing: under the store lock, so
+- A restart first checks every live website's `.htaccess` files for the
+  access rules it applies (next section), outside the store lock. Then it
+  is a web change that changes no account: under the store lock, so
   it never runs inside a web operation; refused while any operation is
   unfinished (logged as `an unfinished operation holds up every change`,
-  naming no account); the site list installed again from the records (normally the
+  naming no account), before any check; the site list installed again from
+  the records and the checks (normally the
   same bytes, so nothing is written), the config test, then `systemctl
   reload lsws`, under the web operation's four-minute limit. It changes no
   account and is not journaled. Each restart logs `sifruno broker:
@@ -768,6 +771,66 @@ Limits for now:
   run against Linux 6.8 with a non-root directory mark. The filesystem mark
   on AlmaLinux 9 (`TestRootOnlyHtaccessWatchRestartsOnceForAWrite` and
   `scripts/devvm/proofs/htaccess-reload.guest.sh`) has not been run yet.
+
+### Access rules from .htaccess
+
+Every website applies the access rules its plugins ship in `.htaccess`, as
+moved websites already did (Migration, protected folders). OpenLiteSpeed
+takes only rewrite rules from `.htaccess`, so without this only a moved
+website applies the access rules a plugin's `.htaccess` ships (Akismet's,
+for one). `access.go` (needs human review):
+
+- Root reads none of the tenant's files for it. The file helper
+  (`internal/sitefiles`, the `access` request) runs as the website's user in
+  the account's slice, opens `public_html` without following a link, scans
+  it with `htaccess.Scan` (no link followed; at most 200 `.htaccess` files
+  of at most 1 MiB, 500,000 names, 40 folders deep) and answers
+  `htaccess.LiveRules`: the move's converter, `ConvertSite`, run once, and
+  again without the files it refused. Each file whose rules convert gives
+  its rule; a file whose rules do not keeps today's behaviour (OpenLiteSpeed
+  ignores its access rules) and is reported. A live site leaves out password
+  folders (their user file changes without any `.htaccess` changing), a
+  folder above another `.htaccess` (its context would stop that file's
+  rewriting) and rules past 32.
+- The answer is the tenant's data. The broker bounds it, maps each rule to
+  the folder `olsweb` renders and keeps it only while `olsweb.CheckFolders`
+  accepts it beside the ones before; anything else becomes a note. A check
+  that fails or takes over 30 seconds keeps the rules the site had.
+- The rules go into the site's vhost after a moved site's own folders,
+  which stay exactly as the move made them: a rule at the path of a moved
+  folder is left out, and one that would change a moved folder (nest with
+  it, or move a password folder's place, which names its user file) is
+  reported instead. A rule applies only while the site uses the
+  `public_html` it was read from, and only in that site's vhost.
+- When: every `.htaccess` watcher restart checks every live, active website
+  one at a time, then installs the list once; the first restart, 5 seconds
+  after the broker starts, checks the websites made before this release.
+  A WordPress install checks its website again when it ends, and its
+  answer waits for that at most 45 seconds, so a website New website makes
+  has its plugins' rules before the wizard reports it done. A site that
+  starts using another `public_html` (the folder action) asks the watcher
+  for a restart, which checks the new folder.
+- What each check found is kept in the `hostbroker-access-v1` bucket, so
+  the config rendered at a start keeps the rules in force before it. A kept
+  entry is used only if its rules pass the same checks again. Nothing is
+  journaled and no revision changes: it is the state of the tenant's files.
+- If the config test refuses the list with new rules, the rules in force
+  before stay, the restart is installed with them, and the broker logs
+  `the web server's config test refused the site list with the .htaccess
+  access rules`, naming no site.
+- `GET /v1/accounts/{id}/access-rules` answers the rules a website applies
+  (file, folder and rule in words, as a move reports them), the files whose
+  access rules it does not apply with the line and reason, and when that
+  last changed. The panel shows the latter in the website's Recent
+  activity.
+
+Limits for now:
+
+- Every restart checks every live website, one helper run each, whatever
+  changed: the watcher does not know which site a change was in. Each
+  check's time is its own account's; the restart waits for all of them.
+- Password folders from `.htaccess` are applied only when a website moves
+  here.
 
 ## PHP versions
 

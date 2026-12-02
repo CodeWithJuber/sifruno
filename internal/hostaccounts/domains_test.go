@@ -516,7 +516,7 @@ func TestWebSitesRedirectOnlyWhileTheCertificateIsValid(t *testing.T) {
 	}
 	redirects := func(r record) bool {
 		t.Helper()
-		sites := webSites([]record{r}, "")
+		sites := webSites([]record{r}, "", nil)
 		if _, err := olsweb.Render(webServer(sites)); err != nil {
 			t.Fatal(err)
 		}

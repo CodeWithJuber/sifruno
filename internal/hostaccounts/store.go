@@ -275,6 +275,14 @@ type store struct {
 	// httpsWake tells the "Always use HTTPS" expiry loop that a record
 	// changed (nil: none, as in tests); it never waits (https_expiry.go).
 	httpsWake func()
+	// access is what the last check of each website's .htaccess files
+	// found, by account ID, as every render includes it (access.go); kept
+	// in accessBucket. Changed only under mu.
+	access map[string]siteAccess
+	// htaccessWake asks the .htaccess watcher for a restart, which checks
+	// every website's access rules again (nil: no watcher, as in tests); it
+	// never waits.
+	htaccessWake func()
 }
 
 // auditBatch is how many accounts each refresh verifies in full (identity
@@ -347,6 +355,9 @@ func openStore(ctx context.Context, opts BrokerOptions, system nativeSystem) (*s
 		if _, e = tx.CreateBucketIfNotExists(historyBucket); e != nil {
 			return e
 		}
+		if _, e = tx.CreateBucketIfNotExists(accessBucket); e != nil {
+			return e
+		}
 		want, _ := json.Marshal(opts)
 		if old := cfg.Get([]byte("options")); old != nil {
 			var actual BrokerOptions
@@ -367,6 +378,11 @@ func openStore(ctx context.Context, opts BrokerOptions, system nativeSystem) (*s
 		return nil, ErrRecovery
 	}
 	if system.GuardState(dir) != nil {
+		return nil, ErrUnavailable
+	}
+	// The access rules the last checks found go into every render from the
+	// first, a recovery's at start among them.
+	if err = db.View(func(tx *bolt.Tx) error { s.access = loadAccess(tx); return nil }); err != nil {
 		return nil, ErrUnavailable
 	}
 	if err = s.refresh(ctx, true); err != nil {
@@ -541,7 +557,7 @@ func (s *store) refresh(ctx context.Context, reconcile bool) error {
 				// any other failure stays pending for the next start.
 				operation := *r.Pending
 				applyCtx, cancel := webContext(ctx)
-				e := s.native.ApplyWeb(applyCtx, r, r.Web, r.WebNext, webSites(items, ""), s.tenantBroken(items, r.Account.ID))
+				e := s.native.ApplyWeb(applyCtx, r, r.Web, r.WebNext, webSites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
 				cancel()
 				switch {
 				case errors.Is(e, ErrWebRejected):
@@ -571,7 +587,7 @@ func (s *store) refresh(ctx context.Context, reconcile bool) error {
 				// included, stays pending for the next start.
 				operation := *r.Pending
 				applyCtx, cancel := webContext(ctx)
-				e := s.native.ApplyCertificate(applyCtx, r, r.TLSNext, webSites(items, ""), s.tenantBroken(items, r.Account.ID))
+				e := s.native.ApplyCertificate(applyCtx, r, r.TLSNext, webSites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
 				cancel()
 				switch {
 				case errors.Is(e, ErrWebRejected):

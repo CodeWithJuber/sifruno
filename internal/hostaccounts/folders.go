@@ -27,7 +27,9 @@ import (
 // realm's user file, read from the root-only staging copy, into a root-owned
 // file in olsweb.RealmRoot that only the web server user may read (Jev:
 // root_copy, 0.91). A later change to the tenant's .htaccess or user file
-// changes none of this.
+// changes none of this. The access rules a website's .htaccess files hold
+// now, every website's, are checked again at each .htaccess change and
+// rendered after these (access.go), which they never change.
 
 // siteFolders is a record's protected folders and the SHA-256 of each realm
 // user file, keyed by its path, so a stored record names the exact files it
@@ -392,7 +394,7 @@ func (s *store) setSiteFolders(ctx context.Context, id string, p SiteProtection,
 	r.FoldersNext = encoded
 	next := append([]record(nil), items...)
 	next[index] = r
-	sites := webSites(next, "")
+	sites := webSites(next, "", s.access)
 	operationID, e := randomID()
 	if e != nil {
 		return e
@@ -438,7 +440,7 @@ func (s *store) setSiteFolders(ctx context.Context, id string, p SiteProtection,
 func (s *store) finishFolders(ctx context.Context, items []record, r record) error {
 	operation := *r.Pending
 	applyCtx, cancel := webContext(ctx)
-	e := s.native.ApplySites(applyCtx, webSites(items, ""), s.tenantBroken(items, r.Account.ID))
+	e := s.native.ApplySites(applyCtx, webSites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
 	cancel()
 	switch {
 	case errors.Is(e, ErrWebRejected):

@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // installWordPress installs WordPress into an account's live site with
@@ -20,11 +21,17 @@ func (s *store) installWordPress(ctx context.Context, id string, in WordPressInp
 		return WordPressResult{}, err
 	}
 	defer s.endInstall(id)
+	started := time.Now()
 	installCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wordpressTimeout)
 	defer cancel()
 	result, err := s.native.InstallWordPress(installCtx, r, in)
 	if errors.Is(err, ErrRecovery) {
 		logRecovery("wordpress", r, "install", err)
+	}
+	if err == nil {
+		// WordPress's plugins ship .htaccess files that close their
+		// folders: the new site has their rules before the install answers.
+		s.refreshAfterInstall(r, started)
 	}
 	return result, err
 }

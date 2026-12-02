@@ -135,7 +135,7 @@ func TestBrokenTenantDoesNotRejectOtherAccountsWebChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.ApplySites(ctx, webSites(items, ""), nil); !errors.Is(err, ErrWebRejected) {
+	if err := f.ApplySites(ctx, webSites(items, "", nil), nil); !errors.Is(err, ErrWebRejected) {
 		t.Fatalf("the fake's model does not reject a broken tenant's vhost: %v", err)
 	}
 

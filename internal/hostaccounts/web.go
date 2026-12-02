@@ -127,7 +127,9 @@ func httpsUntil(r record) int64 {
 // unless the account's PlainHTTP says otherwise. A suspended
 // account's site stays in the list marked suspended, so OpenLiteSpeed
 // refuses every request for it; a state change in flight counts as done.
-func webSites(items []record, except string) []olsweb.Site {
+// access holds what the last check of each site's .htaccess files found
+// (access.go): the store's own, or nil where only the list's names matter.
+func webSites(items []record, except string, access map[string]siteAccess) []olsweb.Site {
 	sites := []olsweb.Site{}
 	for _, r := range items {
 		if r.Account.ID == except {
@@ -153,13 +155,20 @@ func webSites(items []record, except string) []olsweb.Site {
 		// The migration's converted .htaccess rules: folders, and the
 		// root .htaccess's redirects, error pages and PHP settings.
 		protection := recordProtection(r)
+		// Then the access rules the last check found in the site's
+		// .htaccess files, while it uses the public_html they came from
+		// (access.go).
+		folders := protection.Folders
+		if checked, ok := access[r.Account.ID]; ok && checked.Public == r.Ownership.Public {
+			folders, _, _ = accessFolders(siteName(r.Account.ID), folders, checked.Rules)
+		}
 		site := olsweb.Site{
 			Name:              siteName(r.Account.ID),
 			Username:          r.Account.Username,
 			Group:             r.Account.Username,
 			Domains:           append([]string{r.Account.Domain}, extra.Aliases...),
 			Redirects:         olswebRedirects(extra.Redirects),
-			Folders:           protection.Folders,
+			Folders:           folders,
 			HtaccessRedirects: protection.Redirects,
 			ErrorPages:        protection.ErrorPages,
 			PHPSettings:       sitePHP(protection.PHPSettings, limits.MemoryMiB),

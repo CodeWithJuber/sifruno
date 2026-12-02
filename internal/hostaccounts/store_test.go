@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sifruno/internal/olsweb"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -69,6 +70,12 @@ type fakeNative struct {
 	wpInstalls int
 	wpStarted  chan struct{}
 	wpGate     chan struct{}
+	// wpFiles are files an install writes into public_html, by path below
+	// it, as WordPress's plugins ship their .htaccess files.
+	wpFiles map[string]string
+	// rejectFolder makes ApplySites reject a site list in which a site has
+	// a folder at this path, as a config test would.
+	rejectFolder string
 	// placeholders counts InstallPlaceholder calls (placeholder_test.go).
 	placeholders int
 	// staged and live model each site's TLS directory by username: the
@@ -176,6 +183,12 @@ func (f *fakeNative) InstallWordPress(_ context.Context, r record, in WordPressI
 	case "wp-fail-installed":
 		return WordPressResult{}, &InstallError{Step: "cache setting", Detail: "Error: ID not exist [id] cache-priv", Installed: true}
 	}
+	for rel, content := range f.wpFiles {
+		path := filepath.Join(r.Account.PublicHTML, rel)
+		if os.MkdirAll(filepath.Dir(path), 0o755) != nil || os.WriteFile(path, []byte(content), 0o644) != nil {
+			return WordPressResult{}, ErrUnavailable
+		}
+	}
 	return WordPressResult{Version: "6.8.3"}, nil
 }
 
@@ -222,6 +235,11 @@ func (f *fakeNative) ApplySites(_ context.Context, sites []olsweb.Site, tenantBr
 	}
 	if f.namesMissingPath(sites, tenantBroken) {
 		return ErrWebRejected
+	}
+	for _, site := range sites {
+		if f.rejectFolder != "" && slices.ContainsFunc(site.Folders, func(folder olsweb.Folder) bool { return folder.Path == f.rejectFolder }) {
+			return ErrWebRejected
+		}
 	}
 	f.sites = append([]olsweb.Site(nil), sites...)
 	return nil

@@ -67,7 +67,9 @@ func listingOf(home map[string]string, args []string) string {
 		first, _, _ := strings.Cut(name, "/")
 		return slices.ContainsFunc(args, func(a string) bool {
 			x, ok := strings.CutPrefix(a, "--exclude=")
-			return ok && (x == "/"+first+"/" || x == "/"+first)
+			// A pattern without "/" is every entry of that name, and
+			// what is inside it.
+			return ok && (x == "/"+first+"/" || x == "/"+first || !strings.Contains(x, "/") && slices.Contains(strings.Split(name, "/"), x))
 		})
 	}
 	folders := map[string]bool{".": true}
@@ -1023,7 +1025,7 @@ func TestHomeListingReadsWhatTheStagedWalkReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	staged, err := stagedLinks(context.Background(), dir)
+	staged, err := stagedLinks(context.Background(), dir, fromOldServer)
 	if err != nil {
 		t.Fatal(err)
 	}

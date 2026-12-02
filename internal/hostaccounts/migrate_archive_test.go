@@ -344,6 +344,17 @@ func TestArchiveLinksRule(t *testing.T) {
 	if !errors.As(err, &failed) || len(failed.Detail) > 512 || !strings.HasSuffix(failed.Detail, " The old server's home folder has 40 more links like it.") {
 		t.Fatalf("none named after the first: %d %q", len(failed.Detail), failed.Detail)
 	}
+	// Another Linux server's words are longer, and a website's folder may
+	// hold a hundred thousand links and more: the longest first refusal
+	// and the count still fit.
+	links := []cpmove.Link{{Name: "public_html/" + long + "/a", Target: "/var/www/blog/" + long, Problem: cpmove.LinkOutside}}
+	for range 100_000 {
+		links = append(links, cpmove.Link{Name: "public_html/" + long + "/b", Target: "/etc", Problem: cpmove.LinkOutside})
+	}
+	_, err = archiveLinks(links, "/var/www/blog", fromServerSite)
+	if !errors.As(err, &failed) || len(failed.Detail) > 512 || !strings.Contains(failed.Detail, "It names that folder by its full path") || !strings.HasSuffix(failed.Detail, " The website's folder has 100000 more links like it.") {
+		t.Fatalf("from another Linux server: %d %q", len(failed.Detail), failed.Detail)
+	}
 }
 
 // An app's links outside public_html that lead out of the home (CloudLinux's

@@ -231,7 +231,7 @@ func (m *migrator) HomeLinks(ctx context.Context, rec migrationRecord, home stri
 	out, code, err := m.rsyncTo(ctx, rec, func(rsh string) ([]string, bool) { return listArgs(rsh, rec.Host, home) }, 10*time.Minute, listing)
 	switch {
 	case listing.err != nil:
-		return nil, homeFailure(listing.err)
+		return nil, homeFailure(listing.err, fromOldServer)
 	case err != nil:
 		return nil, err
 	case code == 23:
@@ -239,11 +239,11 @@ func (m *migrator) HomeLinks(ctx context.Context, rec migrationRecord, home stri
 	case code != 0 && code != 24:
 		return nil, sshFailure("fetch", out)
 	case listing.close() != nil:
-		return nil, homeFailure(listing.err)
+		return nil, homeFailure(listing.err, fromOldServer)
 	}
 	links, err := listing.home.Links(ctx)
 	if err != nil {
-		return nil, homeFailure(err)
+		return nil, homeFailure(err, fromOldServer)
 	}
 	return links, nil
 }
@@ -252,8 +252,9 @@ func (m *migrator) HomeLinks(ctx context.Context, rec migrationRecord, home stri
 // tenant can enter) into a model and follows its links, as the plan did
 // from the old server's listing, so what the copy holds is what the rule
 // judges. The walk follows no link, and its names and link texts are held
-// to the listing's bound (maxHomeListing), as the listing's are.
-func stagedLinks(ctx context.Context, dir string) ([]cpmove.Link, error) {
+// to the listing's bound (maxHomeListing), as the listing's are. from
+// says where the copy came from, for the words of a bound passed.
+func stagedLinks(ctx context.Context, dir string, from linkSource) ([]cpmove.Link, error) {
 	h := cpmove.NewHome(maxHomeEntries, maxHomeCost)
 	read := 0
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -294,21 +295,22 @@ func stagedLinks(ctx context.Context, dir string) ([]cpmove.Link, error) {
 		}
 	}
 	if errors.Is(err, cpmove.ErrLimit) {
-		return nil, homeFailure(err)
+		return nil, homeFailure(err, from)
 	}
 	return nil, ErrUnavailable
 }
 
-// homeFailure says why an old server's home could not be checked for its
-// links: past the bounds above, or a listing that is not rsync's.
-func homeFailure(err error) error {
+// homeFailure says why an old server's home, or the website's folder
+// (from), could not be checked for its links: past the bounds above, or a
+// listing that is not rsync's.
+func homeFailure(err error, from linkSource) error {
 	if errors.Is(err, cpmove.ErrLimit) {
-		return &MigrationError{Step: "source", Detail: "The old server's home folder holds more than this move checks: more than 1,000,000 files, folders and links, names that add up to more than 128 MiB, or links that take too long to follow. On the old server, remove what the website does not need (old backups, caches), then move the website again."}
+		return &MigrationError{Step: "source", Detail: strings.ToUpper(from.holds[:1]) + from.holds[1:] + " holds more than this move checks: more than 1,000,000 files, folders and links, names that add up to more than 128 MiB, or links that take too long to follow. On the old server, remove what the website does not need (old backups, caches), then move the website again."}
 	}
 	if errors.Is(err, cpmove.ErrCanceled) {
 		return ErrUnavailable
 	}
-	return &MigrationError{Step: "source", Detail: "The old server's list of the account's home folder (rsync --list-only) could not be read, so its links could not be checked; nothing was made. Check that rsync works on the old server, then move the website again."}
+	return &MigrationError{Step: "source", Detail: "The old server's list of " + from.listed + " (rsync --list-only) could not be read, so its links could not be checked; nothing was made. Check that rsync works on the old server, then move the website again."}
 }
 
 // unreadable explains rsync's exit 23 on a copy whose sender runs as the
@@ -470,7 +472,7 @@ func (m *migrator) Files(ctx context.Context, rec migrationRecord, home string, 
 	// server's listing; the home may have changed since, so what was
 	// staged is judged again, by the same rule, before it reaches the
 	// home.
-	links, err := stagedLinks(ctx, stagePath+"/files")
+	links, err := stagedLinks(ctx, stagePath+"/files", fromOldServer)
 	if err != nil {
 		return MigrateFilesResult{}, err
 	}

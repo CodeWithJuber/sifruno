@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"sifruno/internal/cpsource"
+	"sifruno/internal/sitemodel"
 	"sifruno/internal/sitesource"
 )
 
@@ -367,5 +368,55 @@ func TestServerRefusesAPathAnotherUserCouldRedirect(t *testing.T) {
 	sites, err := s.migrationSites(context.Background(), m.ID)
 	if err != nil || !sites[1].Movable || sites[1].Owner != "root" || sites[1].Database != "wordpress" {
 		t.Fatalf("a root-owned root: %+v %v", sites, err)
+	}
+}
+
+// The plan of a move from another Linux server judges the website's links
+// by the rule every Source's links meet, before anything is made or
+// staged: a link out of the home, or to a folder with .htaccess rules
+// behind it, stops the move with its name, where it leads and what to do;
+// so does a link to what the website's folder does not hold. A link to a
+// folder with no rules behind it does not, and a link outside the site's
+// files that leads out of the home is left out with the note the other
+// Sources give. The folder is listed as its owner.
+func TestServerPlanJudgesTheSitesLinks(t *testing.T) {
+	s, f, m := serverMigrate(t)
+	ctx := context.Background()
+	in := MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}
+	site := map[string]string{"public_html/assets/img/logo.png": "png", "public_html/images": "->assets/img", "public_html/staff/.htaccess": "Require all denied\n", "public_html/team": "->staff", "public_html/etc": "->/etc"}
+	f.links = homeOf(t, site)
+	_, err := s.planMigration(ctx, m.ID, in, "test operator")
+	var failed *MigrationError
+	if !errors.As(err, &failed) || failed.Step != "source" || !strings.HasPrefix(failed.Detail, "The link public_html/etc leads to /etc, outside the website's folder; a link moves only when it stays inside that folder.") ||
+		!strings.Contains(failed.Detail, "then move the website again. Also: public_html/team.") || strings.Contains(failed.Detail, "images") {
+		t.Fatalf("refused: %v %+v", err, failed)
+	}
+	if !slices.Contains(f.commands, "list /var/www/blog as nginx") {
+		t.Fatalf("the folder was not listed as its owner: %q", f.commands)
+	}
+	if slices.ContainsFunc(f.files, func(x string) bool { return strings.HasPrefix(x, "preflight ") }) {
+		t.Fatalf("staged before the links were judged: %q", f.files)
+	}
+	f.links = homeOf(t, map[string]string{"public_html/index.php": "x", "public_html/gone": "->old-photos"})
+	if _, err = s.planMigration(ctx, m.ID, in, "test operator"); !errors.As(err, &failed) || failed.Step != "source" ||
+		!strings.HasPrefix(failed.Detail, "The link public_html/gone leads to old-photos, which the website's folder does not hold") {
+		t.Fatalf("a name the folder does not hold: %v", err)
+	}
+	delete(site, "public_html/etc")
+	delete(site, "public_html/team")
+	site["virtualenv/app/bin/python"] = "->/opt/alt/python39/bin/python3.9"
+	f.links = homeOf(t, site)
+	plan, err := s.planMigration(ctx, m.ID, in, "test operator")
+	if err != nil || plan.Tier != "native" {
+		t.Fatalf("a safe folder link: %+v %v", plan, err)
+	}
+	if !slices.ContainsFunc(plan.NotCarried, func(item sitemodel.Item) bool {
+		return strings.HasPrefix(item.Text, "The move leaves out 1 link(s) outside public_html: virtualenv/app/bin/python.")
+	}) {
+		t.Fatalf("not carried: %+v", plan.NotCarried)
+	}
+	f.listErr = &MigrationError{Step: "fetch", Detail: "Some files or folders in /var/www/blog cannot be read by their owner nginx."}
+	if _, err = s.planMigration(ctx, m.ID, in, "test operator"); !errors.As(err, &failed) || failed.Step != "fetch" {
+		t.Fatalf("a listing that failed: %v", err)
 	}
 }

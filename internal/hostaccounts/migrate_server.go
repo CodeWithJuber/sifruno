@@ -543,6 +543,18 @@ func (s *store) planServer(ctx context.Context, m migrationRecord, in MigrationP
 	}
 	plan.ClientAddress = s.sourceClient(ctx, m)
 	src := serverSource{site: x.site, owner: x.owner}
+	// A link the move cannot carry stops it here, before anything is made
+	// or staged, by the rule every Source's links meet; the files step
+	// checks again what it staged.
+	links, err := s.migrate.ServerLinks(ctx, m, src)
+	if err != nil {
+		return MigrationPlan{}, err
+	}
+	moved, err := archiveLinks(links, site.DocRoot, fromServerSite)
+	if err != nil {
+		return MigrationPlan{}, err
+	}
+	plan.NotCarried = moved.notCarried(plan.NotCarried)
 	if err := s.planTier(ctx, m, "", &src, &plan); err != nil {
 		return MigrationPlan{}, err
 	}

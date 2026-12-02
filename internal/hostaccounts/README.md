@@ -1897,7 +1897,18 @@ root over the migration's SSH with every path checked first:
   plainly, one on another server, or one the site does not prove is its
   own does not move, and the plan says why.
   The folder owner's crontab is read
-  (never root's). For the tier the document root's `.htaccess` files are
+  (never root's). The website's links meet the link rule every Source's
+  links meet (`archiveLinks`) before anything is made or staged: the
+  document root is listed with `rsync --list-only` as the copy reads it
+  (the sender as its owner, the copy's filesystem and nginx's `.htaccess`
+  exclude) into the model of a home a cPanel move builds (`cpmove.Home`),
+  with an nginx site's converted rules where the copy writes them. The
+  copy holds that folder alone, so the model is the folder alone: a link
+  that climbs out of it is refused, wherever it then leads, and the links
+  are named as the copy stages them, below `public_html`. The refusals are
+  the other Sources' own, with "the website's folder" where theirs name
+  the home.
+  For the tier the document root's `.htaccess` files are
   fetched as its owner and scanned, as for cPanel; for an nginx site its
   converted rules (`sitesource.ConvertNginx`) are written as the
   `.htaccess` files the scan converts instead, and the `.htaccess` files
@@ -1910,7 +1921,9 @@ root over the migration's SSH with every path checked first:
   server's read (D-0001). An nginx site's `.htaccess` files stay behind and
   its converted rules are written in their place, and a WordPress site's
   `wp-config.php` has its first `DB_NAME`, `DB_USER` and `DB_HOST`
-  pointed at the names here, on that staged copy, before `placeFiles`
+  pointed at the names here, on that staged copy. What was staged is
+  then walked into the model and judged by the link rule again, since
+  the folder may have changed since the plan, before `placeFiles`
   does what it does for cPanel: the scan and conversion again, protected
   folders first, `cp` as the site's user.
 - `migrate-database` takes the name here; the broker reads the site's

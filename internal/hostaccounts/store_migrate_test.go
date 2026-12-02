@@ -45,8 +45,9 @@ type fakeMigrate struct {
 	copied func()
 	// archives are the uploaded backup files, by migration.
 	archives map[string][]byte
-	// links is the old server's home as HomeLinks lists it (nil: no
-	// links), listErr its failure.
+	// links is the old server's home as HomeLinks lists it, or a
+	// website's folder as ServerLinks does (nil: no links), listErr its
+	// failure.
 	links   *cpmove.Home
 	listErr error
 	// reply answers a command from what it reads on standard input, before
@@ -148,6 +149,18 @@ func (f *fakeMigrate) HomeLinks(_ context.Context, m migrationRecord, home strin
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.commands = append(f.commands, "list "+home)
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	if f.links == nil {
+		return []cpmove.Link{}, nil
+	}
+	return f.links.Links(context.Background())
+}
+func (f *fakeMigrate) ServerLinks(_ context.Context, _ migrationRecord, src serverSource) ([]cpmove.Link, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.commands = append(f.commands, "list "+src.site.DocRoot+" as "+src.owner.Name)
 	if f.listErr != nil {
 		return nil, f.listErr
 	}

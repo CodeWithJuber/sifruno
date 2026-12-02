@@ -385,6 +385,14 @@
   with its name, where it leads and what to do; a link to a folder in
   public_html with no .htaccess rules behind it moves as a link. Before, a
   folder link stopped the move at the copy, after the account was made.
+- A move from another Linux server (Apache or nginx) now uses the same
+  link rule as the other kinds of old server: the website folder's links
+  are judged at its first step, before the hosting account is made, and
+  again at the copy, with the same plain refusal; a link to a folder
+  inside the website's folder moves as a link, and one that leads out of
+  that folder is refused. Before, its links came as they were,
+  and a link to a folder stopped the move at the copy with a note about
+  .htaccess rules, after the account was made.
 - An app's links outside public_html that lead out of the home, such as
   the links to /opt/alt in CloudLinux's virtualenv/ and nodevenv/ folders,
   no longer stop a move: they are left out, and one note names them and

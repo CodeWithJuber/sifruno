@@ -105,7 +105,14 @@ fixed, typed operations; adapters that run in the panel only read.
    get their database name and credentials typed by the person, held in
    memory for the copy only. Files come with rsync, run on the source as
    the document root's owner (never as root unless root owns it); databases
-   with `mysqldump` on the source, the password on standard input.
+   with `mysqldump` on the source, the password on standard input. Its
+   plan lists the document root as the copy reads it (`rsync --list-only`,
+   the sender as the owner) into the same model of a home (`cpmove.Home`),
+   with an nginx site's converted rules where the copy writes them, and
+   judges its links by the rule every Source's links meet (`archiveLinks`)
+   before anything is made; the files step judges what it staged again.
+   The copy holds that folder alone, so the model is the folder alone and
+   a link that climbs out of it is refused, wherever it then leads.
 4. **Panel APIs for discovery.** DirectAdmin's and CyberPanel's public APIs
    list the accounts and domains, so the person picks a website instead of
    typing it. They only list: the copy itself goes over SSH (3).

@@ -289,8 +289,13 @@ export function AppShell() {
   useEffect(() => {
     document.title = signedOut ? `${pageId === "setup" ? "Set up your login" : auth.adminRequired ? "Set up the panel" : "Sign in"} · Sifruno` : page ? `${page.label} · Sifruno` : "Page not found · Sifruno";
   }, [page, pageId, signedOut, auth.adminRequired]);
+  // The first Tab stop, and the same element in both layouts below: on the
+  // server itself the full panel replaces "Checking your sign-in" when the
+  // check answers, and a Tab pressed before that stays on this link.
+  const skipLink = !signedOut || !auth.checked ? <a href="#panel-main" className="skip-link">Skip to panel content</a> : null;
   if (signedOut) return <ShellContext.Provider value={shell}>
     <TooltipProvider>
+      {skipLink}
       <main id="panel-main" className="flex min-h-dvh flex-col items-center gap-6 bg-background px-4 py-12 sm:justify-center" data-testid="signed-out">
         <img className="h-9 w-auto" src={`/brand/logos/sifruno-logo-${theme === "dark" ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="131" height="36" />
         <h1 className="sr-only">{pageId === "setup" ? "Set up your login" : "Sign in to Sifruno"}</h1>
@@ -316,8 +321,8 @@ export function AppShell() {
 
   return <ShellContext.Provider value={shell}>
     <TooltipProvider>
+      {skipLink}
       <SidebarProvider>
-        <a href="#panel-main" className="skip-link">Skip to panel content</a>
         <PanelSidebar direction={direction} page={page} publicPreview={publicPreview} role={menuRole} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} />
         <div className="flex min-w-0 flex-1 flex-col bg-background">
           <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:px-6">

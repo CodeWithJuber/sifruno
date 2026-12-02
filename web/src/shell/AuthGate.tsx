@@ -89,16 +89,17 @@ function useAfterPress() {
     const lifted = () => { window.clearTimeout(timer); timer = window.setTimeout(settle, 500); };
     // After the click has reached its target's own handlers.
     const clicked = () => { window.clearTimeout(timer); timer = window.setTimeout(settle); };
-    window.addEventListener("pointerdown", down, true);
-    window.addEventListener("pointerup", lifted, true);
-    window.addEventListener("pointercancel", settle, true);
-    window.addEventListener("click", clicked, true);
+    // A press that makes no click at all (a right-click's menu, the window
+    // losing focus mid-press) ends there too, and a key press means the
+    // pointer is done, so a Tab out of a field is checked at once. A field's
+    // own blur reaches this capture listener as well; only the window's
+    // counts.
+    const left = (event: Event) => { if (event.target === window) settle(); };
+    const listeners: [string, (event: Event) => void][] = [["pointerdown", down], ["pointerup", lifted], ["pointercancel", settle], ["click", clicked], ["contextmenu", settle], ["keydown", settle], ["blur", left]];
+    for (const [event, listener] of listeners) window.addEventListener(event, listener, true);
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("pointerup", lifted, true);
-      window.removeEventListener("pointercancel", settle, true);
-      window.removeEventListener("click", clicked, true);
+      for (const [event, listener] of listeners) window.removeEventListener(event, listener, true);
     };
   }, []);
   return (check: () => void) => { if (pressing.current) waiting.current.push(check); else check(); };

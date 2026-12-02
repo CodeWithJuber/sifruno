@@ -100,10 +100,10 @@ function Busy({ busy, label, children }: { busy: boolean; label: string; childre
   return busy ? <><LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />{label}</> : <>{children}</>;
 }
 
-function Heading({ id, icon, title, children }: { id: string; icon: ReactNode; title: string; children: ReactNode }) {
+function Heading({ id, icon, title, children }: { id: string; icon: ReactNode; title: string; children?: ReactNode }) {
   return <div className="mb-6 flex gap-3">
     <span className="mt-1 text-primary [&_svg]:size-5" aria-hidden="true">{icon}</span>
-    <div><h2 id={id}>{title}</h2><div className="mt-1 text-sm text-muted-foreground">{children}</div></div>
+    <div><h2 id={id}>{title}</h2>{children && <div className="mt-1 text-sm text-muted-foreground">{children}</div>}</div>
   </div>;
 }
 
@@ -139,7 +139,7 @@ function KeyForm({ intro, submit: label, onSession }: { intro: ReactNode; submit
     {intro}
     <FieldGroup>
       <Field data-invalid={checks.errors.key ? true : undefined}><FieldLabel htmlFor="access-key">Access key</FieldLabel>
-        <FieldDescription id="access-key-hint" className="flex flex-col gap-2">Show it in an SSH session on the server, and paste it here. Keep it to yourself.
+        <FieldDescription id="access-key-hint" className="flex flex-col gap-2">Show it on the server and paste it here. Keep it to yourself.
           <Command text={command} />
           <CopyText text={command} label="Copy command" />
         </FieldDescription>
@@ -289,7 +289,7 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
     <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(false)}>Back to username and password</Button>
   </section>;
   return <section className={panel} aria-labelledby="sign-in-title" data-testid="admin-sign-in">
-    <Heading id="sign-in-title" icon={<LogIn />} title="Sign in">{passkey.usable ? "With a passkey, or your password and authenticator code." : "With your password and the code from your authenticator app."}</Heading>
+    <Heading id="sign-in-title" icon={<LogIn />} title="Sign in" />
     <form onSubmit={submit} noValidate>
       <FieldGroup>
         {/* "webauthn" lets the browser offer this panel's passkeys in the field's autofill. */}
@@ -323,7 +323,6 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
       <Button type="button" variant="outline" disabled={busy || passkey.busy} onClick={passkey.signIn} data-testid="passkey-sign-in">
         <Busy busy={passkey.busy} label="Waiting for your passkey…"><FingerprintPattern aria-hidden="true" />Sign in with a passkey</Busy>
       </Button>
-      <div className="text-xs text-muted-foreground">Your device asks for your fingerprint, face or PIN.</div>
     </div>}
     <PasskeyNote status={passkey.status} support={passkey.support} />
     <Problem error={error} what="You are not signed in" next="Check your username and password, enter the newest code from your authenticator app, then sign in again." />
@@ -371,7 +370,7 @@ function Setup({ keySession, onSession }: { keySession: AuthSession | null; onSe
   };
 
   if (!secret) return <section className={panel} aria-labelledby="setup-title" data-testid="setup-account">
-    <Heading id="setup-title" icon={<ShieldCheck />} title="Choose your admin login">Step 2 of 3: you sign in with these from now on.</Heading>
+    <Heading id="setup-title" icon={<ShieldCheck />} title="Choose your admin login">Step 2 of 3.</Heading>
     <form onSubmit={chooseAccount} noValidate>
       <FieldGroup>
         <Field data-invalid={account.errors.username ? true : undefined}><FieldLabel htmlFor="setup-username">Username</FieldLabel>

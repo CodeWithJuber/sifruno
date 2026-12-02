@@ -18,6 +18,13 @@
   sign-in and setup forms keep their button enabled, say what is missing
   at the field and move focus to it, and offer to copy the access key
   command and the authenticator key.
+- The panel loads faster on a slow line: its scripts, styles and icons go
+  out gzip-compressed and the browser keeps the hashed ones for a year, so
+  on Slow 3G the Websites list's first paint fell from 16.7 s to 5.8 s, and
+  to 0.7 s on the next visit. An unknown or off status light is now a ring,
+  told apart from Live in the dark theme; reduced motion no longer starts a
+  transition on every change, and a focus ring no longer fades in; outline
+  links show their border.
 - Websites act first: a website's page opens on a header with its state,
   certificate, last backup, PHP version and disk, and every section
   (Cron jobs and Logs included) is a tab, with one Section button on a

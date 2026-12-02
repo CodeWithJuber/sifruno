@@ -64,7 +64,7 @@ Charts use `--chart-primary` (teal lifted with mint) and `--chart-memory` (ink o
 
 ### Type
 
-Inter, from the local WOFF2 files. Only 400, 500 and 600 are loaded: use `font-normal`, `font-medium` and `font-semibold`, never `font-bold`. The system monospace stack (`font-mono`) is for code, paths, hashes, keys (`Kbd`) and Technical details, nothing else.
+Inter, from the local WOFF2 files. Only 400, 500 and 600 are loaded: use `font-normal`, `font-medium` and `font-semibold`, never `font-bold`. The system monospace stack (`font-mono`) is for code, paths, hashes, keys (`Kbd`), Technical details, and status figures with tabular digits (the status light's time, the "This server" strip on Home), nothing else.
 
 | Size | Utility | Line height | Use |
 | --- | --- | --- | --- |
@@ -90,7 +90,7 @@ Common rhythm: 8px between a label and its control, 24px between fields, 16px in
 - **Hover**: a fill moves a step towards the text colour (`bg-primary-hover`, `bg-secondary-hover`) or to `bg-muted`.
 - **Danger**: tinted red until pointed at, then solid red. Never the page's main action.
 - **Touch**: on a coarse pointer, buttons (except `xs`), inputs and selects grow to a 44px target on their own.
-- **Motion**: functional only (fades, a pressed button moving 1px). Animate `transform` and `opacity` only, and name them (`transition-transform`, `transition-opacity`, `transition-colors`), never `transition-all` or a layout property such as width, height, margin or left: the progress bar fills with `scaleX`, the sidebar slides with a translate. Skeletons pulse only with `motion-safe`; `prefers-reduced-motion` shortens every animation.
+- **Motion**: functional only (fades, a pressed button moving 1px). Animate `transform` and `opacity` only, and name them (`transition-transform`, `transition-opacity`, `transition-colors`), never `transition-all` or a layout property such as width, height, margin or left: the progress bar fills with `scaleX`, the sidebar slides with a translate. Under `prefers-reduced-motion` each motion is handled where it is: skeletons pulse only with `motion-safe`, transitions that move or slide use `motion-safe:` or `motion-reduce:transition-none`, and an essential spinner keeps a slow turn. There is no blanket rule that shortens every animation.
 - **Touch**: every control has `touch-action: manipulation` (set once in `index.css`), so a tap acts at once.
 
 ## Components
@@ -170,7 +170,7 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 
 ### Status light (`ui/status-light.tsx`)
 
-`StatusLight({ tone, label, at? })` is the panel's signature for a live state (a service, a Website, a certificate): a small dot in the tone (`success`, `warning`, `danger`, `info`, `neutral`), the state in words, and " · checked 16:26" in the mono stack when `at` is given. The words carry the state; the dot repeats it and is hidden from assistive technology. Use it only for states that change on their own; a fixed property is a `Badge`.
+`StatusLight({ tone, label, at? })` is the panel's signature for a live state (a service, a Website, a certificate): a small dot in the tone (`success`, `warning`, `danger`, `info`; `neutral`, for off or unknown, is a ring instead of a filled dot so it never looks like success in dark), the state in words, and " · checked 16:26" in the mono stack when `at` is given. The words carry the state; the dot repeats it and is hidden from assistive technology. Use it only for states that change on their own; a fixed property is a `Badge`.
 
 ## Shared modules (`web/src/lib/`)
 

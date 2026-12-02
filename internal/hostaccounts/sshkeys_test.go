@@ -426,3 +426,39 @@ func TestSSHKeysHTTPContract(t *testing.T) {
 		t.Fatal("key options leaked into the API")
 	}
 }
+
+// The set is replaced whole, so the lines the broker returns must be what a
+// caller sends back: the whole set unchanged is a no-op, and the set without
+// one line removes exactly that key. Over HTTP the line arrives as written.
+func TestSSHKeyLinesRoundTrip(t *testing.T) {
+	s, f, _, a := keysFixture(t)
+	h := handler(s)
+	ctx := context.Background()
+	one, two := testEd25519Line(t, "laptop"), keyLine("ssh-rsa", rsaBlob(t, 2048), "")
+	set, e := s.setSSHKeys(ctx, a.ID, SSHKeysInput{Keys: []string{one, two}, ExpectedRevision: 1, Reason: "Add keys"}, "test operator")
+	if e != nil || len(set.Keys) != 2 || set.Keys[0].Line != one || set.Keys[1].Line != two {
+		t.Fatalf("set keys: %+v %v", set, e)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "http://unix/v1/accounts/"+a.ID+"/ssh-keys", nil))
+	var read SSHKeysResult
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &read) != nil || len(read.Keys) != 2 {
+		t.Fatalf("get over HTTP: %d %s", rec.Code, rec.Body)
+	}
+	lines := []string{}
+	for i, k := range read.Keys {
+		if k.Line != set.Keys[i].Line || k.Fingerprint != set.Keys[i].Fingerprint {
+			t.Fatalf("key %d read back as %+v, set as %+v", i, k, set.Keys[i])
+		}
+		lines = append(lines, k.Line)
+	}
+	writes := f.keyWrites
+	same, e := s.setSSHKeys(ctx, a.ID, SSHKeysInput{Keys: lines, ExpectedRevision: read.Account.Revision, Reason: "Send back"}, "test operator")
+	if e != nil || same.Account.Revision != read.Account.Revision || f.keyWrites != writes {
+		t.Fatalf("the lines sent back changed the set: %+v %v writes=%d", same, e, f.keyWrites)
+	}
+	less, e := s.setSSHKeys(ctx, a.ID, SSHKeysInput{Keys: lines[1:], ExpectedRevision: same.Account.Revision, Reason: "Remove one"}, "test operator")
+	if e != nil || len(less.Keys) != 1 || less.Keys[0].Fingerprint != read.Keys[1].Fingerprint || len(f.keys[a.Username]) != 1 || f.keys[a.Username][0] != two {
+		t.Fatalf("removing one key: %+v %v native=%v", less, e, f.keys[a.Username])
+	}
+}

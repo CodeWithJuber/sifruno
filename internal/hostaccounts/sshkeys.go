@@ -17,12 +17,15 @@ const MaxSSHKeys = 10
 
 const maxSSHKeyLine = 1200
 
-// SSHKey is the public description of one admitted key. The key material is
-// public by nature, but the panel only needs to show which keys exist.
+// SSHKey is the public description of one admitted key, with its canonical
+// line. A key set is replaced whole (SSHKeysInput), so a caller that adds or
+// removes one key must send the others back exactly as they are; Line is
+// that text. It is public key material, never a secret.
 type SSHKey struct {
 	Type        string `json:"type"`
 	Fingerprint string `json:"fingerprint"`
 	Comment     string `json:"comment"`
+	Line        string `json:"line"`
 }
 
 // SSHKeysInput replaces the account's whole key set. An empty list removes
@@ -80,12 +83,12 @@ func normalizeSSHKey(line string) (string, SSHKey, bool) {
 	if comment != "" && (len(comment) > 80 || !sshCommentPattern.MatchString(comment)) {
 		return "", SSHKey{}, false
 	}
-	sum := sha256.Sum256(blob)
-	key := SSHKey{Type: kind, Fingerprint: "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:]), Comment: comment}
 	canonical := kind + " " + encoded
 	if comment != "" {
 		canonical += " " + comment
 	}
+	sum := sha256.Sum256(blob)
+	key := SSHKey{Type: kind, Fingerprint: "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:]), Comment: comment, Line: canonical}
 	return canonical, key, true
 }
 

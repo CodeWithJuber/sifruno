@@ -1,0 +1,287 @@
+# Every website applies the access rules its plugins ship in .htaccess, on a real server
+# 2026-12-02, one new server the nightly script made and kept for this run
+# (scripts/ci/nightly-fresh-install.sh with SIFRUNO_NIGHTLY_KEEP=1, label
+# sifruno-owner-test-plugrules1: Linode 112431654, firewall 233550610), AlmaLinux 9.8,
+# OpenLiteSpeed 1.9.5, LSPHP 8.3.37, MariaDB 10.11.18, SELinux enforcing.
+#   Before: the release built from main 2ff837c (sifruno-linux-amd64.tar.gz sha256
+#   84b9a773b338e6928bbdb348d2be72ec46a784b39858146b59a18071a16d07f6); the script's
+#   fresh-install test passed its 23 checks on it first.
+#   After: the release built from 6340e65 (sha256
+#   c25f6739f3e676170b43967ee56f22ed5ab8ed5b473f887e1b82c8228701518f), installed over it
+#   with its install.sh, as an upgrade is.
+# The server's address is written SERVER_IP (it appears nowhere below); times are the
+# server's, UTC. The server, its firewall and everything on it were deleted afterwards.
+# Where a request was answered before its .htaccess rule applied, its status is written
+# "rule not applied", in the summary and the sections below; trailing spaces are removed;
+# nothing else is changed.
+#
+# What this shows:
+#   - before: a WordPress site made with New website does not apply the access rules
+#     of Akismet's own .htaccess, while a moved copy of a site made the same way answers
+#     403 where they close the folder (the move converts the rules);
+#   - after the upgrade, without anyone touching the sites: the watcher's first restart,
+#     9 s after the broker started, gives the New website site the same three folder
+#     rules the moved site has, so the same requests answer 403, the files Akismet's
+#     .htaccess leaves open still answer 200, and the moved site answers every request
+#     and has every vhost context exactly as before;
+#   - BackWPup, a plugin that ships a .htaccess closing its *.php files, installed with
+#     WP-CLI as the site's user: its rule is in force 3.3 s after the install, inside the
+#     watcher's window; deleting the plugin removes the rule 29.3 s later (the window
+#     counts 30 s from the previous restart's end);
+#   - a .htaccess whose access rules do not convert keeps its old behaviour and is named,
+#     with its line and why, in the panel's API and in the website's Recent activity
+#     (screenshots activity-1440.png and activity-390.png);
+#   - a WordPress site made with New website on the new release has Akismet's folder
+#     closed at the first request after the wizard says it is done.
+#
+# How it ran: shell steps as root on the server through the panel's own API on its
+# loopback, signed in with the server's access key from its 0600 file; WordPress admin
+# and database passwords were made on the server and never printed. The site's own
+# steps (WP-CLI, writing a .htaccess) ran as the site's user with runuser. The browser
+# check used agent-browser (headless Chrome) through an SSH tunnel to the panel, with
+# an admin made through the first-run setup API on the server. The helper scripts are
+# not committed: each section shows what they ran and read.
+#
+# What this does not show: a site with more than a handful of websites (each restart
+# checks every live website, one file-helper run each); a server where fanotify cannot
+# start (the first restart then still runs, by the unit tests); password folders from
+# .htaccess on a live site (not applied, by design, and reported); Apache's own answer
+# for these requests (the plugins' .htaccess files say what they intend).
+
+# Server: AlmaLinux release 9.8 (Olive Jaguar), kernel 5.14.0-687.60.1.el9_8.x86_64, SELinux Enforcing
+# openlitespeed-1.9.5-2.el9.x86_64 lsphp83-8.3.37-2.el9.x86_64 mariadb-server-10.11.18-1.module_el9.8.0+315+b08bed7e.alma.1.x86_64
+# Installed: hostbroker sha256 f80f0087283e7e59, sifruno-files sha256 c024823658b69f6a
+PASS  the panel signs in with the server's access key (HTTP 200)
+
+## 1. A WordPress site made with New website: blog.example.com
+New website wizard, POST /api/v1/websites/wordpress {"domain":"blog.example.com","php_version":"8.3",...}: HTTP 202
+  job 1092ec9742e7f267b12f84c0803b6e96: succeeded
+    account done    Created the hosting account blog.
+    web done    The site is live with PHP 8.3.
+    ssl skipped Certificates are not set up on this server.
+    database    done    Created the database blog_wp and its user.
+    wordpress   done    Installed WordPress 7.1.5 with the LiteSpeed Cache plugin 7.9.3.
+PASS  the New website wizard made the WordPress site blog.example.com
+
+## 2. Another WordPress site, moved here: shop.example.com
+Made with New website, written as a cPanel backup file (Download as a cPanel backup), deleted,
+then moved back in through "Move a website here" from that file, as a moved site is.
+New website wizard, POST /api/v1/websites/wordpress {"domain":"shop.example.com","php_version":"8.3",...}: HTTP 202
+  job 4e53bc69b149bd6cdf3960f6a91e5bbc: succeeded
+    account done    Created the hosting account shop.
+    web done    The site is live with PHP 8.3.
+    ssl skipped Certificates are not set up on this server.
+    database    done    Created the database shop_wp and its user.
+    wordpress   done    Installed WordPress 7.1.5 with the LiteSpeed Cache plugin 7.9.3.
+PASS  the New website wizard made the WordPress site shop.example.com
+  export start: HTTP 202
+  download: HTTP 200, 36459162 bytes
+PASS  the shop's cPanel backup file downloaded
+  the file holds the account shop; its .htaccess files:
+    cpmove-shop/homedir/public_html/.htaccess
+    cpmove-shop/homedir/public_html/wp-content/litespeed/.htaccess
+    cpmove-shop/homedir/public_html/wp-content/litespeed/debug/.htaccess
+    cpmove-shop/homedir/public_html/wp-content/plugins/akismet/.htaccess
+    cpmove-shop/homedir/public_html/wp-content/plugins/litespeed-cache/data/.htaccess
+  delete: HTTP 200, removed: ["the hosting account shop with its files and its site on the web server","the database user shop_wp","the database shop_wp"]
+PASS  the shop was deleted
+  upload to POST /api/v1/websites/migrations/archive: HTTP 200
+  move start: HTTP 202
+  job 4079fdd52e7602e562ba6b6d00afbc58: succeeded
+    source  done    Found shop.example.com: 1 database(s), 0 scheduled job(s), PHP 8.3 (ea-php83), .htaccess rules OpenLiteSpeed acts on. 3 .htaccess rule(s) are converted into the web server's config: /wp-content/litespeed/debug/ (closed to everyone (403)); /wp-c
+    php done    PHP 8.3 is already installed on this server.
+    account done    Created the hosting account shop, the same name as on the old server.
+    web done    The site is on this server with PHP 8.3 and 1024 MiB of disk. It answers for www.shop.example.com too. Visitors still reach the old server: DNS has not changed.
+    files   done    Copied the home folder with public_html. It is a WordPress site. The converted .htaccess rules went into the web server's config before the files did: /wp-content/litespeed/debug/ (closed to everyone (403)); /wp-content/plugins/akismet/ (closed
+    database    done    Loaded 1 database(s) from the backup file with the same names and users (same passwords): 14 tables, 343 rows.
+    cron    skipped No scheduled jobs to copy.
+    ssl skipped The backup file has no certificate for shop.example.com. The site uses http on this server: certificates are not set up here.
+    verify  done    CUTOVER LOCKED: 11 failed check(s)
+    key done    Deleted the uploaded backup file from this server.
+PASS  the shop moved in from its backup file
+
+## 3. Before: the plugin folders on both sites
+The plugins' .htaccess files on the New website site (account blog):
+  .htaccess
+  wp-content/litespeed/debug/.htaccess
+  wp-content/litespeed/.htaccess
+  wp-content/plugins/akismet/.htaccess
+  wp-content/plugins/litespeed-cache/data/.htaccess
+  Akismet's: sha256 63553e7f320285fe…, Akismet
+
+Plain-http answers (curl to this server's port 80, --resolve DOMAIN:80:127.0.0.1), before:
+  blog.example.com  /wp-content/plugins/akismet/                               rule not applied
+  blog.example.com  /wp-content/plugins/akismet/readme.txt                     rule not applied
+  blog.example.com  /wp-content/plugins/akismet/akismet.php                    rule not applied
+  blog.example.com  /wp-content/plugins/akismet/_inc/akismet.css               200
+  blog.example.com  /wp-content/plugins/litespeed-cache/data/const.default.json 403
+  shop.example.com  /wp-content/plugins/akismet/                               403
+  shop.example.com  /wp-content/plugins/akismet/readme.txt                     403
+  shop.example.com  /wp-content/plugins/akismet/akismet.php                    403
+  shop.example.com  /wp-content/plugins/akismet/_inc/akismet.css               200
+  shop.example.com  /wp-content/plugins/litespeed-cache/data/const.default.json 403
+
+Regex contexts in each site's vhconf.conf, before (olsweb renders a converted folder as one):
+  blog.example.com (made with New website):
+    (none)
+  shop.example.com (moved here):
+    context exp:(?s)^/wp-content/litespeed/debug/.* {
+    context exp:(?s)^/wp-content/plugins/akismet/(?!(?:[^/.]+/)*(?:akismet-activation-banner-elements[.]png|akismet-admin-rtl[.]css|akismet-admin[.]css|akismet-admin[.]js|akismet-frontend[.]js|akismet-refresh-logo[.]svg|akismet-refresh-logo@2x[.]png|akismet-rtl[.]css|akismet[.]css|akismet[.]js|arrow-left[.]svg|copy[.]svg|form[.]js|inter[.]css|logo-a-2x[.]png)(?!.)).* {
+    context exp:(?s)^/wp-content/plugins/litespeed-cache/data/.* {
+
+# phase before: 0 check(s) failed
+## 4. The release built from this branch, installed over it
+  sifruno-linux-amd64.tar.gz: OK
+  install.sh exit status 0; what it changed:
+  | Changed in this run:
+  |   - program /usr/local/lib/sifruno/bin/sifruno installed
+  |   - program /usr/local/lib/sifruno/bin/hostbroker installed
+  |   - program /usr/local/lib/sifruno/bin/hostsetup installed
+  |   - program /usr/local/lib/sifruno/bin/panelctl installed
+  |   - program /usr/local/lib/sifruno/bin/sifruno-files installed
+  |   - panel UI installed in /usr/local/lib/sifruno/ui
+  |   - sifruno-broker.service restarted with the new files
+  |   - sifruno.service restarted with the new files
+  |
+PASS  the install over the earlier release succeeds
+PASS  the broker runs the new hostbroker
+PASS  the new file helper is installed
+  The broker's .htaccess lines since the install (journalctl -u sifruno-broker):
+  | 2026-12-02T09:33:38+0000 localhost systemd[1]: Stopped Sifruno account broker (root; the panel's only way to change the host).
+  | 2026-12-02T09:33:38+0000 localhost systemd[1]: Started Sifruno account broker (root; the panel's only way to change the host).
+  | 2026-12-02T09:33:47+0000 localhost hostbroker[20864]: sifruno broker: htaccess: OpenLiteSpeed restarted gracefully for 0 .htaccess changes and 1 times changes may have gone unseen (the watcher started, or its event queue was full)
+PASS  the watcher's first restart after the start ran
+
+## 5. The same requests after the upgrade
+The plugins' .htaccess files on the New website site (account blog):
+  .htaccess
+  wp-content/litespeed/debug/.htaccess
+  wp-content/litespeed/.htaccess
+  wp-content/plugins/akismet/.htaccess
+  wp-content/plugins/litespeed-cache/data/.htaccess
+  Akismet's: sha256 63553e7f320285fe…, Akismet 5.7.2
+
+Plain-http answers (curl to this server's port 80, --resolve DOMAIN:80:127.0.0.1), after:
+  blog.example.com  /wp-content/plugins/akismet/                               403
+  blog.example.com  /wp-content/plugins/akismet/readme.txt                     403
+  blog.example.com  /wp-content/plugins/akismet/akismet.php                    403
+  blog.example.com  /wp-content/plugins/akismet/_inc/akismet.css               200
+  blog.example.com  /wp-content/plugins/litespeed-cache/data/const.default.json 403
+  shop.example.com  /wp-content/plugins/akismet/                               403
+  shop.example.com  /wp-content/plugins/akismet/readme.txt                     403
+  shop.example.com  /wp-content/plugins/akismet/akismet.php                    403
+  shop.example.com  /wp-content/plugins/akismet/_inc/akismet.css               200
+  shop.example.com  /wp-content/plugins/litespeed-cache/data/const.default.json 403
+
+Regex contexts in each site's vhconf.conf, after (olsweb renders a converted folder as one):
+  blog.example.com (made with New website):
+    context exp:(?s)^/wp-content/litespeed/debug/.* {
+    context exp:(?s)^/wp-content/plugins/akismet/(?!(?:[^/.]+/)*(?:akismet-activation-banner-elements[.]png|akismet-admin-rtl[.]css|akismet-admin[.]css|akismet-admin[.]js|akismet-frontend[.]js|akismet-refresh-logo[.]svg|akismet-refresh-logo@2x[.]png|akismet-rtl[.]css|akismet[.]css|akismet[.]js|arrow-left[.]svg|copy[.]svg|form[.]js|inter[.]css|logo-a-2x[.]png)(?!.)).* {
+    context exp:(?s)^/wp-content/plugins/litespeed-cache/data/.* {
+  shop.example.com (moved here):
+    context exp:(?s)^/wp-content/litespeed/debug/.* {
+    context exp:(?s)^/wp-content/plugins/akismet/(?!(?:[^/.]+/)*(?:akismet-activation-banner-elements[.]png|akismet-admin-rtl[.]css|akismet-admin[.]css|akismet-admin[.]js|akismet-frontend[.]js|akismet-refresh-logo[.]svg|akismet-refresh-logo@2x[.]png|akismet-rtl[.]css|akismet[.]css|akismet[.]js|arrow-left[.]svg|copy[.]svg|form[.]js|inter[.]css|logo-a-2x[.]png)(?!.)).* {
+    context exp:(?s)^/wp-content/plugins/litespeed-cache/data/.* {
+
+Before and after, side by side (status codes):
+  blog.example.com  /wp-content/plugins/akismet/                               rule not applied -> 403
+  blog.example.com  /wp-content/plugins/akismet/readme.txt                     rule not applied -> 403
+  blog.example.com  /wp-content/plugins/akismet/akismet.php                    rule not applied -> 403
+  blog.example.com  /wp-content/plugins/akismet/_inc/akismet.css               200 -> 200
+  blog.example.com  /wp-content/plugins/litespeed-cache/data/const.default.json 403 -> 403
+  shop.example.com  /wp-content/plugins/akismet/                               403 -> 403
+  shop.example.com  /wp-content/plugins/akismet/readme.txt                     403 -> 403
+  shop.example.com  /wp-content/plugins/akismet/akismet.php                    403 -> 403
+  shop.example.com  /wp-content/plugins/akismet/_inc/akismet.css               200 -> 200
+  shop.example.com  /wp-content/plugins/litespeed-cache/data/const.default.json 403 -> 403
+PASS  on the New website site, Akismet's readme.txt and akismet.php now answer 403, as its .htaccess intends
+PASS  and a file its .htaccess leaves open still answers 200
+PASS  LiteSpeed Cache's data folder still answers 403 (its own rewrite rule, which OpenLiteSpeed applies, did before)
+PASS  the moved site answers every request as before
+PASS  the moved site's vhost contexts are the same as before
+
+What the panel's API says (GET /api/v1/websites/sites/{id}, access_rules):
+  blog.example.com: {"changed_at":"2026-12-02T09:33:44Z","applied":[{"file":"public_html/wp-content/litespeed/debug/.htaccess","path":"/wp-content/litespeed/debug/","rule":"closed to everyone (403)"},{"file":"public_html/wp-content/plugins/akismet/.htaccess","path":"/wp-content/plugins/akismet/","rule":"closed to everyone (403); except 15 named files open to everyone (akismet-activation-banner-elements.png, akismet-admin-rtl.css, akismet-admin.css, akismet-admin.js, akismet-frontend.js, akismet-refresh-logo.svg, akismet-refresh-logo@2x.png, akismet-rtl.css, akismet.css, akismet.js, arrow-left.svg, copy.svg, form.js, inter.css, logo-a-2x.png)"},{"file":"public_html/wp-content/plugins/litespeed-cache/data/.htaccess","path":"/wp-content/plugins/litespeed-cache/data/","rule":"closed to everyone (403)"}],"not_applied":[]}
+  shop.example.com: {"changed_at":"2026-12-02T09:33:44Z","applied":[],"not_applied":[]}
+PASS  the New website site lists Akismet's rule as applied
+
+# phase after: 0 check(s) failed
+## 6. A second plugin that ships a .htaccess: BackWPup, installed, then deleted
+With WP-CLI as the site's user (runuser -u blog, the server's WP-CLI and PHP 8.3), as a site
+owner or WordPress's own plugin screen would.
+  before the install: /wp-content/plugins/backwpup/backwpup.php answers 404
+  | Plugin installed successfully.
+  | Success: Installed 1 of 1 plugins.
+  BackWPup 5.7.9 is in place; its own .htaccess:
+  |   <Files *.php>
+  |       <IfModule mod_authz_core.c>
+  |           Require all denied
+  |       </IfModule>
+  |       <IfModule !mod_authz_core.c>
+  |           Order allow,deny
+  |           Deny from all
+  |       </IfModule>
+  |   </Files>
+  right after the install: /wp-content/plugins/backwpup/backwpup.php rule not applied
+  /wp-content/plugins/backwpup/backwpup.php answers 403 3.3 s after the install ended; /wp-content/plugins/backwpup/readme.txt answers 200
+PASS  BackWPup's rule is in force 3.3 s after the install, within the watcher's window (quiet 5 s, at most 30 s, 30 s after the last restart)
+PASS  a file its .htaccess leaves open still answers 200
+    context exp:(?s)^/wp-content/plugins/backwpup/(?:(?:.*/)?(?:[^/]*[.]php)(?:/.*)?|(?:.*/)?)[[:cntrl:]]?(?!.) {
+PASS  the site's vhost has BackWPup's names context
+  applied now: /wp-content/litespeed/debug/ /wp-content/plugins/akismet/ /wp-content/plugins/backwpup/ /wp-content/plugins/litespeed-cache/data/
+PASS  the panel lists BackWPup's rule as applied
+
+  | Success: Deleted 1 of 1 plugins.
+  after the delete: /wp-content/plugins/backwpup/backwpup.php answers 404; the vhost lost BackWPup's context 29.3 s after it
+  | 2026-12-02T09:34:48+0000 localhost hostbroker[20864]: sifruno broker: htaccess: OpenLiteSpeed restarted gracefully for 2 .htaccess changes
+PASS  deleting BackWPup removed its rule from the vhost within the watcher's window (29.3 s)
+  applied now: /wp-content/litespeed/debug/ /wp-content/plugins/akismet/ /wp-content/plugins/litespeed-cache/data/
+PASS  the panel no longer lists BackWPup's rule
+PASS  Akismet's rule is still applied
+
+## 7. A .htaccess whose access rules do not convert keeps today's behaviour and is reported
+  wrote, as the site's user, wp-content/plugins/oddtool/.htaccess:
+  |   Deny from all
+  |   Frobnicate on
+  | 2026-12-02T09:35:21+0000 localhost hostbroker[20864]: sifruno broker: htaccess: OpenLiteSpeed restarted gracefully for 1 .htaccess changes
+  | 2026-12-02T09:35:55+0000 localhost hostbroker[20864]: sifruno broker: htaccess: OpenLiteSpeed restarted gracefully for 1 .htaccess changes
+  not applied: [{"file":"public_html/wp-content/plugins/oddtool/.htaccess","line":2,"directive":"Frobnicate on","reason":"a directive this panel does not know"}]
+PASS  the panel names the file, its line and why
+PASS  its folder answers as before the change: notes.txt rule not applied
+PASS  the other plugins' rules still apply: Akismet's readme.txt 403
+
+## 8. A WordPress site made with New website on this release
+New website wizard, POST /api/v1/websites/wordpress {"domain":"news.example.com","php_version":"8.3",...}: HTTP 202
+  job b81c932341e229af46c03878bf301c13: succeeded
+    account done    Created the hosting account news02.
+    web done    The site is live with PHP 8.3.
+    ssl skipped Certificates are not set up on this server.
+    database    done    Created the database news02_wp and its user.
+    wordpress   done    Installed WordPress 7.1.5 with the LiteSpeed Cache plugin 7.9.3.
+PASS  the New website wizard made news.example.com
+  the first request after the wizard said done: /wp-content/plugins/akismet/readme.txt answers 403;
+  akismet.php 403, _inc/akismet.css 200
+  | 2026-12-02T09:35:55+0000 localhost hostbroker[20864]: sifruno broker: htaccess: OpenLiteSpeed restarted gracefully for 1 .htaccess changes
+PASS  Akismet's folder is closed when the wizard reports the site done
+    context exp:(?s)^/wp-content/litespeed/debug/.* {
+    context exp:(?s)^/wp-content/plugins/akismet/(?!(?:[^/.]+/)*(?:akismet-activation-banner-elements[.]png|akismet-admin-rtl[.]css|akismet-admin[.]css|akismet-admin[.]js|akismet-frontend[.]js|akismet-refresh-logo[.]svg|akismet-refresh-logo@2x[.]png|akismet-rtl[.]css|akismet[.]css|akismet[.]js|arrow-left[.]svg|copy[.]svg|form[.]js|inter[.]css|logo-a-2x[.]png)(?!.)).* {
+    context exp:(?s)^/wp-content/plugins/litespeed-cache/data/.* {
+
+# phase plugins: 0 check(s) failed
+
+## 9. In the panel
+The website's Overview, signed in as the admin made for this check, at 1440 and 390 px:
+Recent activity says "Applied the access rules of 3 .htaccess files" and "Some .htaccess
+access rules are not applied", with the oddtool file, its line, why, and what to do
+(activity-1440.png, activity-390.png).
+
+A note on the broker's log lines above: each is written when its restart has ended, and
+journalctl --since counts whole seconds, so a line can show under the next section.
+Section 6's install restart is the line at 09:34:48 (listed under the delete); the
+delete's is at 09:35:21 and section 7's write is at 09:35:55 (both under section 7; the
+second shows under section 8 too). Section 8's site logged no restart of its own before
+its first request answered 403: its rules came from the check the broker runs when a
+WordPress install ends, which logs nothing when it succeeds (read from the code, not
+from a log line).
+
+# 28 passed, 0 failed (6 before, 10 after the upgrade, 12 with the plugins)

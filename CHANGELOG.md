@@ -395,6 +395,13 @@
   formatter turns 2000 rows of sizes and dates into text in about 40 ms
   instead of 650 ms; and the old Static sites screen asks before you leave
   only when closing the tab would lose a draft.
+- Every website now applies the access rules its plugins ship in
+  `.htaccess`, as moved websites already did, a website made with New
+  website too. The rules are checked again whenever a `.htaccess` changes (a
+  plugin installed, updated or removed) and once when Sifruno starts, so
+  websites made before this release get them too. A `.htaccess` whose rules
+  cannot be converted, or that is too large, keeps its old behaviour and is
+  named, with the reason, in the website's Recent activity.
 - A moved website keeps `www.<domain>` in its Domains whenever the old site
   answered for it, from every kind of old server and from a backup file, so
   the certificate this server gets names it and `https://www.<domain>` works

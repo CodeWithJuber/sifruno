@@ -170,7 +170,7 @@ function SectionNav({ accountId, tabs, current }: { accountId: string; tabs: Sit
         <button type="button" aria-expanded={open} aria-controls={`${id}-list`} onClick={() => setOpen((value) => !value)} data-testid="site-sections-button"
           className="flex h-11 w-full items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted">
           <span><span className="text-muted-foreground">Section: </span>{label}</span>
-          <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+          <ChevronDown className={`size-4 text-muted-foreground motion-safe:transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
         </button>
         <ul id={`${id}-list`} hidden={!open} className="m-0 mt-2 list-none divide-y divide-border rounded-lg border border-border bg-card p-0" data-testid="site-sections-list">
           {tabs.map((t) => <li key={t.id}>

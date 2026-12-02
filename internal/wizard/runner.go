@@ -77,6 +77,8 @@ const (
 	refreshLimit   = 30 * time.Second // reading the account's revision after the certificate step
 	installWait    = 12 * time.Minute // the least InstallWordPress gets: the broker allows the install 10
 	pageWait       = 2 * time.Minute  // the least InstallPlaceholder gets: the broker allows it 1
+	phpInstallWait = 12 * time.Minute // the least a PHP install gets: the broker allows dnf 10
+	phpPollEvery   = 5 * time.Second  // how often the web step asks again while another PHP install runs
 	undoLimit      = 3 * time.Minute  // removing what a failed job created
 	quotaMiB       = 1024
 	brokerReason   = "WordPress wizard"
@@ -106,6 +108,9 @@ type Runner struct {
 	// past limit: giving up while the broker is still changing the account
 	// would fail a step that may yet succeed and leave undo racing it.
 	waits map[string]time.Duration
+	// phpPoll is how often the web step asks again while another PHP
+	// install holds the broker.
+	phpPoll time.Duration
 	// migrations is nil until EnableMigrations (migrate.go).
 	migrations *MigrationOptions
 }
@@ -114,7 +119,18 @@ type Runner struct {
 // the certificate service. certificates may be nil: the "ssl" step is then
 // skipped and sites use http.
 func New(accounts Accounts, databases Databases, store *Store, certificates Certificates) *Runner {
-	return &Runner{accounts: accounts, databases: databases, certificates: certificates, store: store, running: map[string]string{}, digits: randomDigits, limit: jobLimit, waits: map[string]time.Duration{StepWeb: webWait, StepSSL: sslWait, StepWordPress: installWait, StepPlaceholder: pageWait}}
+	return &Runner{accounts: accounts, databases: databases, certificates: certificates, store: store, running: map[string]string{}, digits: randomDigits, limit: jobLimit, waits: map[string]time.Duration{StepWeb: webWait, StepSSL: sslWait, StepWordPress: installWait, StepPlaceholder: pageWait}, phpPoll: phpPollEvery}
+}
+
+// phpVersions is the broker's typed PHP versions operations
+// (hostaccounts.PHPService), the ones the Settings page's install uses.
+// The panel hands them to the runner with the migration operations, from
+// the same broker client; nil before EnableMigrations.
+func (r *Runner) phpVersions() hostaccounts.PHPService {
+	if o := r.migrationOptions(); o != nil && o.Broker != nil {
+		return o.Broker
+	}
+	return nil
 }
 
 // stepContext is the job's context with its deadline moved, if need be, to
@@ -456,10 +472,22 @@ func (j *run) domainOwner(ctx context.Context) (string, bool) {
 	return "", false
 }
 
-// web puts the account's site live with the chosen PHP.
+// web puts the account's site live with the chosen PHP, installing that
+// version on the server first when it is missing.
 func (j *run) web(ctx context.Context) (string, *stepError) {
+	installed, failure := j.ensurePHP(ctx)
+	if failure != nil {
+		return "", failure
+	}
 	reason, _ := j.reasons()
-	res, err := j.runner.accounts.SetWeb(ctx, j.accountID, hostaccounts.WebInput{PHPVersion: j.in.PHPVersion, QuotaMiB: quotaMiB, ExpectedRevision: j.revision, Reason: reason}, j.actor)
+	webCtx := ctx
+	if installed {
+		// The install took minutes; the web change still gets its own.
+		var cancel context.CancelFunc
+		webCtx, cancel = stepContext(ctx, j.runner.waits[StepWeb])
+		defer cancel()
+	}
+	res, err := j.runner.accounts.SetWeb(webCtx, j.accountID, hostaccounts.WebInput{PHPVersion: j.in.PHPVersion, QuotaMiB: quotaMiB, ExpectedRevision: j.revision, Reason: reason}, j.actor)
 	if err != nil {
 		if errors.Is(err, hostaccounts.ErrWebRejected) {
 			return "", &stepError{why: "The web server's configuration test failed with the new site, so the server kept its old configuration.", next: "Ask whoever runs this server to check the web server, then create the website again.", technical: j.technical(err)}
@@ -467,7 +495,78 @@ func (j *run) web(ctx context.Context) (string, *stepError) {
 		return "", j.brokerFailure(err)
 	}
 	j.revision = res.Account.Revision
+	if installed {
+		return "Installed PHP " + j.in.PHPVersion + " on this server, then put the site live with it.", nil
+	}
 	return "The site is live with PHP " + j.in.PHPVersion + ".", nil
+}
+
+// ensurePHP installs the site's PHP version through the broker's typed
+// install, as the Settings page's "Install another PHP version" does, when
+// the server does not have it, and reports whether it did. While another
+// install holds the broker (one runs at a time) it asks again until that
+// one ends. When the broker cannot say what it has, nothing is installed
+// and the web change goes ahead: the broker refuses a missing version
+// itself (ErrPHPMissing), so that stays the safety net.
+func (j *run) ensurePHP(ctx context.Context) (bool, *stepError) {
+	php := j.runner.phpVersions()
+	if php == nil || j.in.PHPVersion == "" {
+		return false, nil
+	}
+	version := j.in.PHPVersion
+	i := j.index(StepWeb)
+	for {
+		status, err := php.PHPStatus(ctx)
+		if err != nil || slices.Contains(status.Installed, version) || (!slices.Contains(status.Installable, version) && status.Installing != version) {
+			return false, nil
+		}
+		if status.Installing == "" {
+			j.progress(i, "Installing PHP "+version+" on this server first. This takes a few minutes.")
+			installCtx, cancel := stepContext(ctx, phpInstallWait)
+			_, err = php.InstallPHP(installCtx, hostaccounts.PHPInstallInput{Version: version, Reason: clip("New website " + j.in.Domain + " asked for PHP " + version)}, j.actor)
+			cancel()
+			if err == nil {
+				return true, nil
+			}
+			if f := phpInstallFailure(version, err, j.technical(err)); f != nil {
+				return false, f
+			}
+			// Another install started first; wait for it like any other.
+		}
+		if status.Installing == version {
+			j.progress(i, "Waiting for PHP "+version+" to finish installing on this server.")
+		} else {
+			j.progress(i, "Waiting for another PHP install on this server to finish; one runs at a time.")
+		}
+		select {
+		case <-ctx.Done():
+			return false, &stepError{why: "Another PHP install on this server did not finish in time.", next: "Wait a few minutes, then create the website again.", technical: ctx.Err().Error()}
+		case <-time.After(j.runner.phpPoll):
+		}
+	}
+}
+
+// phpInstallFailure explains a PHP install the broker did not finish, or
+// nil when another install was running (ErrConflict), which is waited for.
+func phpInstallFailure(version string, err error, technical string) *stepError {
+	var failed *hostaccounts.PHPInstallError
+	switch {
+	case errors.Is(err, hostaccounts.ErrConflict):
+		return nil
+	case errors.As(err, &failed):
+		return &stepError{why: "PHP " + version + " could not be installed on this server: its package manager (dnf) failed, so the site was not put live.", next: "Open Technical details for dnf's own words and put the cause right (often the server cannot reach its package repositories). Then press Back to the form and create the website again, or choose a version marked as installed.", technical: clip("dnf: " + failed.Detail)}
+	default:
+		return &stepError{why: "The account service did not install PHP " + version + ", so the site was not put live.", next: "Check that the account service (sifruno-broker) is running, then create the website again.", technical: technical}
+	}
+}
+
+// progress says what a running step is doing, on the job page.
+func (j *run) progress(i int, message string) {
+	if i < 0 || j.job.Steps[i].Message == message {
+		return
+	}
+	j.job.Steps[i].Message = message
+	j.touch()
 }
 
 const sslNotSetUp = "Certificates are not set up on this server."
@@ -652,7 +751,9 @@ func (j *run) wordpress(ctx context.Context) (string, *stepError) {
 func (j *run) brokerFailure(err error) *stepError {
 	switch {
 	case errors.Is(err, hostaccounts.ErrPHPMissing):
-		return &stepError{why: "The site's PHP version is not installed on this server, so the site was not put live.", next: "Install it on any website's Settings page (Install another PHP version), or choose an installed version, then create the website again.", technical: j.technical(err)}
+		// A server with no website has no Settings page, so the way on is
+		// the form itself, which installs a missing version first.
+		return &stepError{why: "The site's PHP version is not installed on this server, so the site was not put live.", next: "Press Back to the form and create the website again: New website installs a missing PHP version first. Or choose a version marked as installed there.", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return &stepError{why: "The hosting account changed or was busy while this step ran.", next: "Wait a minute, then create the website again.", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrNotFound):

@@ -60,6 +60,14 @@ _Avoid_: DB, schema
 A command a **Website** runs on a repeating schedule.
 _Avoid_: scheduled job, scheduled task
 
+**SFTP access**:
+Opening a **Website**'s files from an SFTP app, such as FileZilla, with one of its **SSH keys**. It reaches the files only, never a shell. The Files tab says where to connect.
+_Avoid_: FTP, SSH access, shell access
+
+**SSH key**:
+A key pair made on a person's own computer. Its public half, added to a **Website**, gives that person **SFTP access**; the private half never leaves the computer.
+_Avoid_: SFTP key, public key, authorized key
+
 ## Moving websites in
 
 **Move**:

@@ -405,7 +405,7 @@ func TestCompatSiteIsRefusedBeforeAnythingIsMade(t *testing.T) {
 	f.broker.plan.TierAccess, f.broker.plan.TierFix = true, []string{"staff/.htaccess line 2 (Satisfy Any)"}
 	job := f.migrate(t)
 	if job.State != StateFailed || job.Error.Step != StepSource || !strings.Contains(job.Error.Why, "access rules this server cannot convert yet: staff/.htaccess line 2 (Satisfy Any)") ||
-		!strings.Contains(job.Error.Why, "would open to everyone") || !strings.Contains(job.Error.Next, "Apache tier") || !strings.Contains(job.Error.Technical, "staff/.htaccess line 2 (Satisfy Any): Satisfy") {
+		!strings.Contains(job.Error.Why, "would open to everyone") || !strings.Contains(job.Error.Next, "it needs the Compat tier (Apache with PHP-FPM), which this server does not offer yet") || !strings.Contains(job.Error.Technical, "staff/.htaccess line 2 (Satisfy Any): Satisfy") {
 		t.Fatalf("job: %+v %+v", job.State, job.Error)
 	}
 	for _, call := range f.order.all {
@@ -434,7 +434,7 @@ func TestNotConvertedLinesNameWhatToChange(t *testing.T) {
 	if job.State != StateFailed || e.Step != StepSource || strings.Contains(e.Why, "protect") || strings.Contains(e.Why, "open to everyone") ||
 		!strings.Contains(e.Why, "directives this panel does not know") || !strings.Contains(e.Why, "lines OpenLiteSpeed does not act on that this server does not convert") ||
 		!strings.Contains(e.Next, "On the old server, remove or change .htaccess line 40 (Header set X-Robots-Tag noindex), tools/.htaccess line 2 (SifrunoUnknown On)") ||
-		!strings.Contains(e.Next, "Apache tier") || !strings.Contains(e.Technical, "tools/.htaccess line 2 (SifrunoUnknown On): a directive this panel does not know") {
+		!strings.Contains(e.Next, "it needs the Compat tier (Apache with PHP-FPM), which this server does not offer yet") || !strings.Contains(e.Technical, "tools/.htaccess line 2 (SifrunoUnknown On): a directive this panel does not know") {
 		t.Fatalf("job: %+v %+v", job.State, e)
 	}
 	if slices.ContainsFunc(f.order.all, func(call string) bool { return strings.HasPrefix(call, "create") }) {
@@ -658,6 +658,12 @@ func TestMigrationFailuresSayWhatToDo(t *testing.T) {
 			why: "This server does not have room for the copy. The copy needs about 3.0 GiB", next: "Free space on this server", tech: "step space"},
 		{name: "database", db: &hostaccounts.MigrationError{Step: "dump", Output: "mysqldump: Got error: 1045: Access denied for user 'root'@'localhost'"},
 			why: "A database could not be copied: the old server's dump tool stopped.", next: "Check the database on the old server", tech: "Access denied for user"},
+		{name: "database objects", db: &hostaccounts.MigrationError{Step: "database_objects", Detail: "The database shopone_wp on the old server has views and triggers. This version does not copy them: they run as a named MariaDB user, and it copies tables and rows only."},
+			why:  "A database could not be copied. The database shopone_wp on the old server has views and triggers.",
+			next: "Leave the website on the old server for now. If the website does not use those objects, remove them on the old server, then move the website again.", tech: "step database_objects"},
+		{name: "rules", files: &hostaccounts.MigrationError{Step: "tier", Detail: "The site's .htaccess files could not be scanned."},
+			why:  "The site's .htaccess rules cannot be moved to this server as they are. The site's .htaccess files could not be scanned.",
+			next: "Leave the website on the old server for now. If you can change what the message names there, change it, then move the website again.", tech: "step tier"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newMigrationFixture(t)
@@ -677,6 +683,26 @@ func TestMigrationFailuresSayWhatToDo(t *testing.T) {
 				t.Fatalf("a generic text: %+v", e)
 			}
 		})
+	}
+}
+
+// A move's failures say to move the website again, never to create it, and
+// name the menu as it is.
+func TestMoveFailuresSayToMoveAgain(t *testing.T) {
+	for _, c := range []struct {
+		answer error
+		next   string
+	}{
+		{hostaccounts.ErrUnavailable, "Open Hosting accounts (under More). If an account for shop.example.test is listed, remove it, then move the website again."},
+		{hostaccounts.ErrRecovery, "Open Hosting accounts (under More) to see the account it stopped on, and the account service's log (journalctl -u sifruno-broker) for why. Put it right, then move the website again."},
+		{hostaccounts.ErrInvalid, "Check the details you entered, then move the website again."},
+	} {
+		f := newMigrationFixture(t)
+		f.acc.createFn = func(context.Context) error { return c.answer }
+		e := f.migrate(t).Error
+		if e == nil || e.Next != c.next {
+			t.Fatalf("%v: %+v", c.answer, e)
+		}
 	}
 }
 

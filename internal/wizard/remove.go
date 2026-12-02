@@ -203,7 +203,7 @@ func (r *Runner) RemoveSite(ctx context.Context, accountID, confirmDomain string
 			suspendedFirst = true
 			err = r.deleteAccount(ctx, accountID, next, actor)
 			if errors.Is(err, hostaccounts.ErrDeleteBusy) {
-				return &busyRefusal{why: busyNothingRemoved + " The panel then suspended the site (that stops its processes and keeps the site off) and asked again, but processes were still running, so the site stays suspended. Delete it again in a few minutes; if it is refused again, ask whoever runs this server to check what runs as the user " + owner + ".", err: err}
+				return &busyRefusal{why: busyNothingRemoved + " The panel then suspended the site (that stops its processes and keeps the site off) and asked again, but processes were still running, so the site stays suspended. Delete it again in a few minutes; if it is refused again, check on this server what still runs as the user " + owner + " (ps -u " + owner + ") and stop it first.", err: err}
 			}
 			return err
 		}, accountNotDeleted, true})
@@ -339,7 +339,7 @@ func accountNotDeleted(err error) (why string, unsure bool, reason error) {
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return "The hosting account changed or was busy, so the account service did not delete it.", false, ErrConflict
 	case errors.Is(err, hostaccounts.ErrWebRejected):
-		return "The web server's configuration test failed without this site, so the server kept its old configuration and the hosting account was not deleted. Ask whoever runs this server to check the web server.", false, ErrUnavailable
+		return "The web server's configuration test failed without this site, so the server kept its old configuration and the hosting account was not deleted. " + checkWebServer + ", then delete the website again.", false, ErrUnavailable
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return "The account service refused the delete as invalid.", false, ErrInvalid
 	case errors.Is(err, hostaccounts.ErrRecovery):

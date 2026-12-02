@@ -297,10 +297,13 @@ func TestExplain(t *testing.T) {
 		kind string
 		want string
 	}{
-		{&hostaccounts.BackupError{Step: "target"}, "backup", "Backup storage is not set up, so nothing was backed up."},
-		{&hostaccounts.BackupError{Step: "database", Detail: "The database alpha_wp has views, triggers, stored routines or events (trigger)."}, "backup", "The database alpha_wp has views"},
+		{&hostaccounts.BackupError{Step: "target"}, "backup", "Backup storage is not set up, so nothing was backed up. Set it up under Backups, then try again."},
+		{&hostaccounts.BackupError{Step: "database", Detail: "The database alpha_wp has triggers, which run as a named MariaDB user. Backups cover tables and their rows only, so this database cannot be backed up yet. If the website does not use them, remove them, then back up again."}, "backup",
+			"Nothing was backed up. The database alpha_wp has triggers, which run as a named MariaDB user. Backups cover tables and their rows only, so this database cannot be backed up yet. If the website does not use them, remove them, then back up again."},
 		{&hostaccounts.BackupError{Step: "database", Detail: "ERROR 2002 (HY000): Can't connect"}, "backup", "MariaDB did not answer"},
-		{&hostaccounts.BackupError{Step: "database", Detail: "The database alpha_wp does not exist on this server, so it cannot be restored into."}, "restore", "cannot be restored into. The site was not changed."},
+		{&hostaccounts.BackupError{Step: "database", Detail: "The database alpha_wp does not exist on this server, so it cannot be restored into."}, "restore", "The site was not changed. The database alpha_wp does not exist on this server, so it cannot be restored into."},
+		{hostaccounts.ErrRecovery, "backup", "Nothing changed. Check its log (journalctl -u sifruno-broker), put it right, then try again."},
+		{hostaccounts.ErrNotFound, "restore", "It may have been deleted: reload the page to see the websites as they are now."},
 		{&hostaccounts.BackupError{Step: "space", Detail: "The backup needs up to 3.0 GiB of disk to restore."}, "restore", "There is not enough free disk space on this server, so the site was not changed. The backup needs up to 3.0 GiB"},
 		{&hostaccounts.BackupError{Step: "space"}, "drill", "so the drill could not finish. Free up disk space"},
 		{&hostaccounts.BackupError{Step: "compare"}, "drill", "did not match the backup's own file list"},

@@ -412,7 +412,7 @@ func TestWebsiteDeleteSuspendsABusySiteFirst(t *testing.T) {
 			}
 			continue
 		}
-		want := "The account still had running processes after 3 attempts, so nothing was removed. The panel then suspended the site (that stops its processes and keeps the site off) and asked again, but processes were still running, so the site stays suspended. Delete it again in a few minutes; if it is refused again, ask whoever runs this server to check what runs as the user example."
+		want := "The account still had running processes after 3 attempts, so nothing was removed. The panel then suspended the site (that stops its processes and keeps the site off) and asked again, but processes were still running, so the site stays suspended. Delete it again in a few minutes; if it is refused again, check on this server what still runs as the user example (ps -u example) and stop it first."
 		if w.Code != 409 || problemDetail(t, w) != want || len(databases.drops) != 0 {
 			t.Fatalf("refused twice %d: %s", w.Code, w.Body.String())
 		}

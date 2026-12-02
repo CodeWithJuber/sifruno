@@ -536,12 +536,13 @@ var migrationCases = map[string]migrationCase{
 	"cpanel_output":    cpanelTools,
 	"account_missing":  {why: "The old server has no account by that name: it may have been renamed or removed since its accounts were listed.", next: "List the old server's accounts again and choose one that is there", detail: true},
 	"source":           {why: "The old server's account cannot be moved as it is.", next: "Fix what the message names on the old server", detail: true},
-	"tier":             {why: "The site's .htaccess rules need a web server this server does not run yet.", next: "Leave the website on the old server for now", detail: true},
+	"tier":             {why: "The site's .htaccess rules cannot be moved to this server as they are.", next: "Leave the website on the old server for now. If you can change what the message names there, change it, then move the website again.", detail: true, whole: true},
 	"space":            {why: "This server does not have room for the copy.", next: "Free space on this server, or move a smaller website first", detail: true},
 	"fetch":            {why: "The website's files could not be copied from the old server.", next: "Fix what the message names, or open Technical details to see what rsync said", detail: true},
 	"copy":             {why: "The website's files could not be put into the new account.", next: "Open Technical details to see why and fix the cause", detail: true},
 	"reload":           {why: "The web server did not reload after the copy.", next: "Check that OpenLiteSpeed runs on this server (systemctl status lsws) and read its error log", detail: true},
 	"database":         {why: "A database could not be copied.", next: "Fix what the message names, and check that MariaDB runs on both servers (Technical details has its own message)", detail: true},
+	"database_objects": {why: "A database could not be copied.", next: "Leave the website on the old server for now. If the website does not use those objects, remove them on the old server", detail: true},
 	"dump":             {why: "A database could not be copied: the old server's dump tool stopped.", next: "Check the database on the old server (Technical details has the dump tool's message)", detail: true},
 	"import":           {why: "A database could not be copied: this server could not load the old server's dump.", next: "Open Technical details for MariaDB's message and check that MariaDB runs on this server", detail: true},
 	"compare":          {why: "A database could not be copied: its rows could not be counted afterwards.", next: "Check that MariaDB runs on both servers", detail: true},
@@ -602,7 +603,7 @@ const tierLinesShown = 5
 
 // tierRefusal explains a site that is not Native. Only an access rule this
 // server cannot convert would leave a folder open on OpenLiteSpeed, so only
-// then does the message say so, and the next step is the Apache tier. Any
+// then does the message say so, and the next step is the Compat tier. Any
 // other cause names the lines to change on the old server; Technical
 // details holds each refused line with its reason.
 func tierRefusal(plan hostaccounts.MigrationPlan) *stepError {
@@ -618,7 +619,7 @@ func tierRefusal(plan hostaccounts.MigrationPlan) *stepError {
 		}
 		return &stepError{
 			why:       why + ". This server's web server, OpenLiteSpeed, ignores access rules in .htaccess, so the folder such a rule protects would open to everyone. Nothing was created here.",
-			next:      "Leave this website on the old server for now: it needs the Apache tier, which this server does not offer yet. Technical details says why each rule cannot be converted.",
+			next:      "Leave this website on the old server for now: it needs the Compat tier (Apache with PHP-FPM), which this server does not offer yet. Technical details says why each rule cannot be converted.",
 			technical: technical}
 	}
 	causes := []string{}
@@ -636,7 +637,7 @@ func tierRefusal(plan hostaccounts.MigrationPlan) *stepError {
 	}
 	return &stepError{
 		why:       "The site's .htaccess files have " + strings.Join(causes, ", ") + ". Moving the website as it is would change what it does. Nothing was created here.",
-		next:      next + ". If the website needs those lines, leave it on the old server for now: it needs the Apache tier, which this server does not offer yet.",
+		next:      next + ". If the website needs those lines, leave it on the old server for now: it needs the Compat tier (Apache with PHP-FPM), which this server does not offer yet.",
 		technical: technical}
 }
 
@@ -766,7 +767,7 @@ func (j *run) migrateAccount(ctx context.Context) (string, *stepError) {
 			return "", &stepError{why: "This server already has an account named " + j.job.Username + " or one for " + j.job.Domain + ".", next: "Remove it first, or move another website.", technical: j.technical(err)}
 		}
 		if errors.Is(err, hostaccounts.ErrUnavailable) {
-			return "", &stepError{why: "The account service did not answer, so the panel cannot tell whether the account was made.", next: checkAccounts(j.job.Domain), technical: j.technical(err)}
+			return "", &stepError{why: "The account service did not answer, so the panel cannot tell whether the account was made.", next: checkAccounts(j.job.Domain, j.again()), technical: j.technical(err)}
 		}
 		return "", j.brokerFailure(err)
 	}
@@ -867,7 +868,7 @@ func (j *run) migrateWeb(ctx context.Context) (string, *stepError) {
 			return "", phpGone(j.migration.php, j.technical(err))
 		}
 		if errors.Is(err, hostaccounts.ErrWebRejected) {
-			return "", &stepError{why: "The web server's configuration test failed with the new site, so the server kept its old configuration.", next: "Ask whoever runs this server to check the web server, then move the website again.", technical: j.technical(err)}
+			return "", &stepError{why: "The web server's configuration test failed with the new site, so the server kept its old configuration.", next: checkWebServer + ", then move the website again.", technical: j.technical(err)}
 		}
 		return "", j.brokerFailure(err)
 	}

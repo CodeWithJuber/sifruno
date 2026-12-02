@@ -328,7 +328,7 @@ func (j *run) execute(ctx context.Context) {
 					// stopped waiting; the job never learnt its ID, so undo
 					// cannot remove it.
 					failure.why = "It took longer than the panel waits for this step, so it stopped waiting and cannot tell whether the account was made."
-					failure.next = checkAccounts(j.in.Domain)
+					failure.next = checkAccounts(j.in.Domain, j.again())
 				}
 			}
 			j.fail(i, failure)
@@ -425,18 +425,38 @@ func (j *run) account(ctx context.Context) (string, *stepError) {
 	case errors.Is(last, hostaccounts.ErrConflict) || errors.Is(last, errNameInUse):
 		return "", &stepError{why: fmt.Sprintf("The %d account names tried (starting with %s) are already in use on this server.", usernameTries, base), next: "Try again; the panel picks new names each time.", technical: j.technical(last)}
 	case errors.Is(last, hostaccounts.ErrRecovery):
-		return "", &stepError{why: "The account service stopped part-way and needs a check before anything else changes.", next: "Open Accounts and review the account for " + j.in.Domain + " before you try again.", technical: j.technical(last)}
+		return "", &stepError{why: "The account service stopped part-way and needs a check before anything else changes.", next: recoveryNext(j.again()), technical: j.technical(last)}
 	case errors.Is(last, hostaccounts.ErrUnavailable):
-		return "", &stepError{why: "The account service did not answer, so the panel cannot tell whether the account was made.", next: checkAccounts(j.in.Domain), technical: j.technical(last)}
+		return "", &stepError{why: "The account service did not answer, so the panel cannot tell whether the account was made.", next: checkAccounts(j.in.Domain, j.again()), technical: j.technical(last)}
 	default:
 		return "", j.brokerFailure(last)
 	}
 }
 
 // checkAccounts is the advice when the broker may have made an account the
-// job does not know about, so undo cannot remove it.
-func checkAccounts(domain string) string {
-	return "Open Accounts. If an account for " + domain + " is listed, remove it, then create the website again."
+// job does not know about, so undo cannot remove it. The menu folds the
+// Hosting accounts screen under More.
+func checkAccounts(domain, again string) string {
+	return "Open Hosting accounts (under More). If an account for " + domain + " is listed, remove it, then " + again + "."
+}
+
+// recoveryNext is the advice when the account service holds an unfinished
+// change: it refuses every other change until that is put right, and its
+// log says what it stopped on.
+func recoveryNext(again string) string {
+	return "Open Hosting accounts (under More) to see the account it stopped on, and the account service's log (journalctl -u sifruno-broker) for why. Put it right, then " + again + "."
+}
+
+// checkWebServer is the advice when the web server's configuration test
+// refused a change. The person who sees it runs the server.
+const checkWebServer = "As root on this server, run /usr/local/lsws/bin/openlitespeed -t: it names what the web server refuses. Put that right"
+
+// again is how the person tries the job again.
+func (j *run) again() string {
+	if j.migration != nil {
+		return "move the website again"
+	}
+	return "create the website again"
 }
 
 var errNameInUse = errors.New("account name or its database name already in use")
@@ -494,7 +514,7 @@ func (j *run) web(ctx context.Context) (string, *stepError) {
 	res, err := j.runner.accounts.SetWeb(webCtx, j.accountID, hostaccounts.WebInput{PHPVersion: j.in.PHPVersion, QuotaMiB: quotaMiB, ExpectedRevision: j.revision, Reason: reason}, j.actor)
 	if err != nil {
 		if errors.Is(err, hostaccounts.ErrWebRejected) {
-			failure = &stepError{why: "The web server's configuration test failed with the new site, so the server kept its old configuration.", next: "Ask whoever runs this server to check the web server, then create the website again.", technical: j.technical(err)}
+			failure = &stepError{why: "The web server's configuration test failed with the new site, so the server kept its old configuration.", next: checkWebServer + ", then create the website again.", technical: j.technical(err)}
 		} else {
 			failure = j.brokerFailure(err)
 		}
@@ -764,15 +784,15 @@ func (j *run) brokerFailure(err error) *stepError {
 		// the form itself, which installs a missing version first.
 		return &stepError{why: "The site's PHP version is not installed on this server, so the site was not put live.", next: "Press Back to the form and create the website again: New website installs a missing PHP version first. Or choose a version marked as installed there.", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrConflict):
-		return &stepError{why: "The hosting account changed or was busy while this step ran.", next: "Wait a minute, then create the website again.", technical: j.technical(err)}
+		return &stepError{why: "The hosting account changed or was busy while this step ran.", next: "Wait a minute, then " + j.again() + ".", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrNotFound):
-		return &stepError{why: "The hosting account was removed while the website was being set up.", next: "Create the website again.", technical: j.technical(err)}
+		return &stepError{why: "The hosting account was removed while the website was being set up.", next: strings.ToUpper(j.again()[:1]) + j.again()[1:] + ".", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return &stepError{why: "The account service refused the request as invalid.", next: "Check the details you entered, then create the website again.", technical: j.technical(err)}
+		return &stepError{why: "The account service refused the request as invalid.", next: "Check the details you entered, then " + j.again() + ".", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrRecovery):
-		return &stepError{why: "The account service stopped part-way and needs a check before anything else changes.", next: "Open Accounts and review the account before you try again.", technical: j.technical(err)}
+		return &stepError{why: "The account service stopped part-way and needs a check before anything else changes.", next: recoveryNext(j.again()), technical: j.technical(err)}
 	default:
-		return &stepError{why: "The account service did not answer.", next: "Check that the account service is running, then create the website again.", technical: j.technical(err)}
+		return &stepError{why: "The account service did not answer.", next: "Check that the account service (sifruno-broker) is running, then " + j.again() + ".", technical: j.technical(err)}
 	}
 }
 
@@ -837,11 +857,7 @@ func (j *run) fail(i int, f *stepError) {
 	j.touch()
 	left, notes := j.undo()
 	if len(left) > 0 {
-		again := "create the website again"
-		if j.migration != nil {
-			again = "move the website again"
-		}
-		j.job.Error.Next = "These could not be removed and are still on the server: " + strings.Join(left, ", ") + ". Remove them by hand, then " + again + "."
+		j.job.Error.Next = "These could not be removed and are still on the server: " + strings.Join(left, ", ") + ". Remove them by hand, then " + j.again() + "."
 	}
 	if len(notes) > 0 {
 		j.job.Error.Technical = clip(strings.TrimPrefix(j.job.Error.Technical+"; "+strings.Join(notes, "; "), "; "))

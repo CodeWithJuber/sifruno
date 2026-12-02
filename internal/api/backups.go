@@ -102,7 +102,7 @@ type websiteBackupStartedOutput struct{ Body websiteBackupStartedBody }
 
 const (
 	backupsNotSetUp   = "Backups are not set up on this server. The panel needs the account service and the database service for them."
-	backupsNoStorage  = "Backup storage is not set up, so nothing was started. Set it up on the Backup storage page first."
+	backupsNoStorage  = "Backup storage is not set up, so nothing was started. Set it up under Backups first."
 	backupsBusy       = "This site already has a backup, restore or drill running. Wait for it to finish, then try again."
 	backupsNoAnswer   = "The account service did not answer, so the panel cannot show the backups. Reload the page to try again."
 	backupStorageBusy = "A backup, restore or drill is running, so the backup storage was not changed. Try again when it has finished."

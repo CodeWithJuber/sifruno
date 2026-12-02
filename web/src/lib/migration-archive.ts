@@ -45,7 +45,7 @@ export function parseArchiveSource(v: unknown): ArchiveSource | undefined {
 // this server takes, or undefined.
 export function checkArchiveFile(file: { name: string; size: number } | undefined): string | undefined {
   if (!file) return "Choose the backup file first.";
-  if (!/\.(tar\.gz|tgz|tar)$/i.test(file.name)) return "Choose the .tar.gz file cPanel's backup made, such as cpmove-name.tar.gz or backup-…_name.tar.gz.";
+  if (!/\.(tar\.gz|tgz|tar)$/i.test(file.name)) return "This is not a cPanel backup file. Choose the file cPanel's Backup page downloaded; its name ends in .tar.gz.";
   if (file.size <= 0) return "This file is empty.";
   if (file.size > maxArchiveBytes) return "This file is larger than 32 GiB, the most one move takes. Move the website from its server instead.";
   return undefined;

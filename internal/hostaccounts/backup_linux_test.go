@@ -371,7 +371,8 @@ func TestBackupDumpsAndNoSecretInAnyArgument(t *testing.T) {
 	}
 	_, err = e.Backup(ctx, engineTarget(t), r, []string{"fixtureacct_wp"})
 	var failed *BackupError
-	if !errors.As(err, &failed) || failed.Step != "database" || !strings.Contains(failed.Detail, "(trigger, view)") || len(tools.ran) != 0 {
+	if !errors.As(err, &failed) || failed.Step != "database" || !strings.Contains(failed.Detail, "The database fixtureacct_wp has views and triggers, which run as a named MariaDB user.") ||
+		!strings.HasSuffix(failed.Detail, "If the website does not use them, remove them, then back up again.") || len(tools.ran) != 0 {
 		t.Fatalf("a database with a trigger: %v %+v", err, tools.ran)
 	}
 }

@@ -381,6 +381,23 @@
 
 ### Fixed
 
+- The first click on "Sign in with the server's access key instead" works
+  after typing in a sign-in field; a 253-character domain no longer pushes
+  the Domains tab or its dialogs sideways; connecting Move to a WHM whose
+  certificate is self-signed no longer logs a 409 in the browser; a status
+  light shows the date of a time that is not today, with a word chosen for
+  the event; every time from the server is on your own clock, naming your
+  zone where the server's differs; and choosing the wrong file for a move
+  says "This is not a cPanel backup file".
+- Failure texts say what to do next: a database with views or triggers
+  names them in words ("has views and triggers", was "has trigger") and
+  says what to do in a move, a backup and an export; a site that needs
+  Apache says it needs the Compat tier (Apache with PHP-FPM); New website,
+  Move and Delete name the check on the server instead of "ask whoever
+  runs this server", and Hosting accounts under More instead of a menu
+  that is gone. Stopping a move from another Linux server before its SSH
+  key is confirmed no longer lists a key line to remove that was never
+  added there.
 - New website says which PHP versions the server has, and a version it
   does not have is installed first instead of failing the setup. A fresh
   server has only PHP 8.3: choosing 8.1, 8.2 or 8.4 failed at "Put the site

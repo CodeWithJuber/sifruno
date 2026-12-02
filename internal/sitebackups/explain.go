@@ -31,9 +31,9 @@ func Explain(err error, kind string) (message, step, detail string) {
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return "The account service refused the request as invalid, so nothing changed. Reload the page and try again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrNotFound):
-		return "The site's hosting account was not found, so nothing changed. It may have been deleted.", "", "account service: " + err.Error()
+		return "The site's hosting account was not found, so nothing changed. It may have been deleted: reload the page to see the websites as they are now.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrRecovery):
-		return "The account service has an unfinished change and refuses every other change until someone has checked it. Nothing changed.", "", "account service: " + err.Error()
+		return "The account service has an unfinished change and refuses every other change until someone has checked it. Nothing changed. Check its log (journalctl -u sifruno-broker), put it right, then try again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrUnavailable):
 		return "The account service could not run the backup tools, so nothing changed. restic, ssh or the MariaDB tools may be missing, or restic is not the version the panel was built for. Run the installer again, then try again.", "", "account service: " + err.Error()
 	default:
@@ -49,7 +49,7 @@ func stepMessage(step, detail, kind string) string {
 	human := strings.HasPrefix(detail, "The ") || strings.HasPrefix(detail, "That ") || strings.HasPrefix(detail, "This ")
 	switch step {
 	case "target":
-		return "Backup storage is not set up, so " + done + ". Set it up on the Backup storage page, then try again."
+		return "Backup storage is not set up, so " + done + ". Set it up under Backups, then try again."
 	case "connect":
 		return "The panel could not reach the backup storage server, so " + done + ". Check its address, user and host key, and that this server's backup key is installed for that user, then try again."
 	case "password":
@@ -57,8 +57,9 @@ func stepMessage(step, detail, kind string) string {
 	case "repository":
 		return "The storage server answered, but the backup repository there could not be opened, so " + done + ". Open Technical details for restic's message."
 	case "database":
+		// What happened first: the broker's words end with what to do.
 		if human {
-			return detail + " " + strings.ToUpper(done[:1]) + done[1:] + "."
+			return strings.ToUpper(done[:1]) + done[1:] + ". " + detail
 		}
 		return "MariaDB did not answer the check of this site's databases, so " + done + ". Check that MariaDB is running, then try again."
 	case "space":

@@ -63,15 +63,57 @@ function useSubmit() {
   return { busy, error, run };
 }
 
+// Focus leaves a field as a press of the mouse, a pen or a finger starts,
+// but the click comes as the press ends. A problem shown in between pushes
+// everything below it down, so the click lands on empty space: the first
+// click on "Sign in with the server's access key instead" did nothing after
+// a field was typed in. A field left by a press is therefore checked once
+// that press is over and its click has been handled; a field left with the
+// keyboard is checked at once.
+function useAfterPress() {
+  const pressing = useRef(false);
+  const waiting = useRef<(() => void)[]>([]);
+  useEffect(() => {
+    let timer: number | undefined;
+    const settle = () => {
+      window.clearTimeout(timer);
+      pressing.current = false;
+      const run = waiting.current;
+      waiting.current = [];
+      for (const check of run) check();
+    };
+    const down = () => { window.clearTimeout(timer); pressing.current = true; };
+    // A tap's click comes a moment after the finger lifts, and a press that
+    // ends away from where it started may make none, so lifting also settles
+    // a little later.
+    const lifted = () => { window.clearTimeout(timer); timer = window.setTimeout(settle, 500); };
+    // After the click has reached its target's own handlers.
+    const clicked = () => { window.clearTimeout(timer); timer = window.setTimeout(settle); };
+    // A press that makes no click at all (a right-click's menu, the window
+    // losing focus mid-press) ends there too, and a key press means the
+    // pointer is done, so a Tab out of a field is checked at once. A field's
+    // own blur reaches this capture listener as well; only the window's
+    // counts.
+    const left = (event: Event) => { if (event.target === window) settle(); };
+    const listeners: [string, (event: Event) => void][] = [["pointerdown", down], ["pointerup", lifted], ["pointercancel", settle], ["click", clicked], ["contextmenu", settle], ["keydown", settle], ["blur", left]];
+    for (const [event, listener] of listeners) window.addEventListener(event, listener, true);
+    return () => {
+      window.clearTimeout(timer);
+      for (const [event, listener] of listeners) window.removeEventListener(event, listener, true);
+    };
+  }, []);
+  return (check: () => void) => { if (pressing.current) waiting.current.push(check); else check(); };
+}
+
 // A form's field checks: a field says what is wrong once the person has
 // typed in it and left it, or sent the form; the first wrong field takes
 // focus on sending, and a refusal from the server can land on the field it
-// is about. Leaving a field nobody typed in says nothing: the username field
-// has focus on load, and a problem shown when it lost focus to a click moved
-// the link under the pointer, so the click missed.
+// is about. Leaving a field nobody typed in says nothing, and a field left
+// by a press is checked after the press's click (useAfterPress).
 function useChecks<F extends string>(ids: Record<F, string>, check: (field: F) => string) {
   const [errors, setErrors] = useState<Partial<Record<F, string>>>({});
   const used = useRef(new Set<F>());
+  const afterPress = useAfterPress();
   const fields = Object.keys(ids) as F[];
   const focus = (field: F) => window.requestAnimationFrame(() => document.getElementById(ids[field])?.focus());
   return {
@@ -80,7 +122,11 @@ function useChecks<F extends string>(ids: Record<F, string>, check: (field: F) =
       id: ids[field],
       "aria-invalid": errors[field] ? true : undefined,
       "aria-describedby": [hint, errors[field] ? `${ids[field]}-problem` : ""].filter(Boolean).join(" ") || undefined,
-      onBlur: () => { if (used.current.has(field)) setErrors((current) => ({ ...current, [field]: check(field) || undefined })); },
+      onBlur: () => {
+        if (!used.current.has(field)) return;
+        const problem = check(field) || undefined;
+        afterPress(() => setErrors((current) => ({ ...current, [field]: problem })));
+      },
     }),
     // Called as the value changes: a shown problem goes while the person
     // types, and is checked again when they leave the field or send.

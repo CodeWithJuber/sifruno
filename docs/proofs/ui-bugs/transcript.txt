@@ -1,0 +1,189 @@
+UI bugs: the sign-in link's first click, 253-character domains, a 409 at
+Move, the status light's time, one time rule, and the Move wording
+==========================================================================
+
+Date: 2026-12-02 (times UTC). Server addresses are written SERVER_IP.
+
+Server
+------
+- A throwaway Linode (g6-standard-2, de-fra-2, AlmaLinux 9.8, SELinux
+  enforcing, /home on its own XFS disk) made at 11:06 with
+  scripts/ci/nightly-fresh-install.sh (SIFRUNO_NIGHTLY_KEEP=1), kept for
+  the proof and deleted after it. Its fresh-install test passed 23 checks,
+  0 failed.
+- Before: the release of 8947eae (the branch this slice starts from),
+  SHA-256 2e1a20316064c7b10dfc2445261dc8c9ec1560bb8fb6bf6293e7ad09f4569040.
+- After: the release of c20e3c3 (this slice's code commits),
+  SHA-256 34221fb344ab378fc8881c68d94b1a0101c2014ca559b0c4406bb5ee5160af56,
+  installed over it at 11:59 with its own install.sh (sha256sum -c: OK).
+  The installed sifruno and hostbroker match the release's (sha256
+  baebf9c7... and cb18c379...), both units restarted at 11:59:22, and the
+  panel's index.html matches the local build (sha256 88da28a5...).
+- The browser (Chrome 158, Playwright, headless) reached the panel on the
+  server's own loopback port through an SSH forward to [::1]:8080, so the
+  sign-in page offers the access key, as on the server itself. The access
+  key went from the server to proof.mjs on stdin and was never printed or
+  written to a file.
+- Data made through the panel: the first admin (first-run setup), a PHP
+  website shop.example.com, and a PHP website whose Main domain is 253
+  characters long (labels of 63, 63, 63 and 49 characters, then
+  example.com), both with New website's own API in the signed-in browser.
+  An alias of the same length is added and removed through the Domains
+  tab's dialogs during each run.
+- A stand-in for WHM with a self-signed certificate: openssl s_server on
+  the server's port 2087, certificate CN=whm.example.com, and a line in the
+  server's /etc/hosts naming its own address whm.example.com, so Move
+  connects to whm.example.com:2087 and no address shows on screen.
+
+Commands, as run (proof.mjs is in this folder):
+  <print /var/lib/sifpanel/state/operator/access.key over SSH> |
+    node docs/proofs/ui-bugs/proof.mjs http://[::1]:8080 <out> before <chrome>
+  (the same with "after" once the after release was installed)
+
+Before: the release of 8947eae
+------------------------------
+## 1. One click on "Sign in with the server's access key instead" (before)
+PASS  1440 px, untouched (Username has focus): one click opens the access-key form
+FAIL  1440 px, a letter typed in Username, then deleted: one click opens the access-key form (the link moved 28 px down)
+FAIL  1440 px, 2 digits typed in the 6-digit code: one click opens the access-key form (the link moved 28 px down)
+PASS  390 px, untouched (Username has focus): one click opens the access-key form
+FAIL  390 px, a letter typed in Username, then deleted: one click opens the access-key form (the link moved 28 px down)
+FAIL  390 px, 2 digits typed in the 6-digit code: one click opens the access-key form (the link moved 48 px down)
+FAIL  390 px touch screen, 2 digits typed in the code: one tap opens the access-key form
+
+## Sign in with the access key (one click on the link)
+PASS  one click on the link, then the key, signs in
+
+## 2. The Domains tab with 253-character names
+PASS  the website with a 253-character Main domain is there
+FAIL  390 px, the tab with "Added ..." showing: page 1953 px in a 390 px viewport, 0 element(s) past its edge
+FAIL  1440 px, the tab with "Added ..." showing: page 2225 px in a 1440 px viewport, 0 element(s) past its edge
+PASS  ltr 1440 px, the tab: page 1440 px in a 1440 px viewport, 0 element(s) past its edge
+FAIL  ltr 1440 px, the Add domain dialog: page 1440 px in a 1440 px viewport, 14 element(s) past its edge
+PASS  ltr 390 px, the tab: page 390 px in a 390 px viewport, 0 element(s) past its edge
+FAIL  ltr 390 px, the Add domain dialog: page 390 px in a 390 px viewport, 14 element(s) past its edge
+PASS  rtl 1440 px, the tab: page 1440 px in a 1440 px viewport, 0 element(s) past its edge
+FAIL  rtl 1440 px, the Add domain dialog: page 1440 px in a 1440 px viewport, 14 element(s) past its edge
+PASS  rtl 390 px, the tab: page 390 px in a 390 px viewport, 0 element(s) past its edge
+FAIL  rtl 390 px, the Add domain dialog: page 390 px in a 390 px viewport, 14 element(s) past its edge
+PASS  both full names are on the page as text, to read and copy
+
+## 3. Move from a cPanel server whose WHM certificate is self-signed
+  failed answers and console errors at Connect: POST /api/v1/websites/migrations/whm 409 | console: Failed to load resource: the server responded with a status of 409 (Conflict)
+PASS  the certificate step shows its fingerprint
+FAIL  reading WHM's certificate logs no HTTP error in the console
+
+## 6. A file that is not a cPanel backup file
+PASS  the backup file picker is the Input's file variant
+  the field says: Choose the .tar.gz file cPanel's backup made, such as cpmove-name.tar.gz or backup-…_name.tar.gz.
+FAIL  it says what is wrong in the glossary's words, without cpmove
+
+11 passed, 13 failed
+
+(The alias did not exist yet in this run, so its Remove steps ran only in
+the after run. The 253-character alias's "Point ... here" line, which also
+stretched the page in a local run, shows only for an alias waiting for
+DNS; this server was installed without certificates (no --acme-email), so
+its aliases read "http only" and that line did not show here.)
+
+After: the release of c20e3c3
+-----------------------------
+## 1. One click on "Sign in with the server's access key instead" (after)
+PASS  1440 px, untouched (Username has focus): one click opens the access-key form
+PASS  1440 px, a letter typed in Username, then deleted: one click opens the access-key form
+PASS  1440 px, 2 digits typed in the 6-digit code: one click opens the access-key form
+PASS  390 px, untouched (Username has focus): one click opens the access-key form
+PASS  390 px, a letter typed in Username, then deleted: one click opens the access-key form
+PASS  390 px, 2 digits typed in the 6-digit code: one click opens the access-key form
+PASS  390 px touch screen, 2 digits typed in the code: one tap opens the access-key form
+
+## Sign in with the access key (one click on the link)
+PASS  one click on the link, then the key, signs in
+
+## 2. The Domains tab with 253-character names
+PASS  the website with a 253-character Main domain is there
+PASS  390 px, the Remove dialog for the long alias: page 390 px in a 390 px viewport, 0 element(s) past its edge
+PASS  390 px, the tab with "Removed ..." showing: page 390 px in a 390 px viewport, 0 element(s) past its edge
+PASS  390 px, the tab with "Added ..." showing: page 390 px in a 390 px viewport, 0 element(s) past its edge
+PASS  1440 px, the tab with "Added ..." showing: page 1440 px in a 1440 px viewport, 0 element(s) past its edge
+PASS  ltr 1440 px, the tab: page 1440 px in a 1440 px viewport, 0 element(s) past its edge
+PASS  ltr 1440 px, the Add domain dialog: page 1440 px in a 1440 px viewport, 0 element(s) past its edge
+PASS  ltr 390 px, the tab: page 390 px in a 390 px viewport, 0 element(s) past its edge
+PASS  ltr 390 px, the Add domain dialog: page 390 px in a 390 px viewport, 0 element(s) past its edge
+PASS  rtl 1440 px, the tab: page 1440 px in a 1440 px viewport, 0 element(s) past its edge
+PASS  rtl 1440 px, the Add domain dialog: page 1440 px in a 1440 px viewport, 0 element(s) past its edge
+PASS  rtl 390 px, the tab: page 390 px in a 390 px viewport, 0 element(s) past its edge
+PASS  rtl 390 px, the Add domain dialog: page 390 px in a 390 px viewport, 0 element(s) past its edge
+PASS  both full names are on the page as text, to read and copy
+
+## 3. Move from a cPanel server whose WHM certificate is self-signed
+  failed answers and console errors at Connect: none
+PASS  the certificate step shows its fingerprint
+PASS  reading WHM's certificate logs no HTTP error in the console
+
+## 6. A file that is not a cPanel backup file
+PASS  the backup file picker is the Input's file variant
+  the field says: This is not a cPanel backup file. Choose the file cPanel's Backup page downloaded; its name ends in .tar.gz.
+PASS  it says what is wrong in the glossary's words, without cpmove
+
+26 passed, 0 failed
+
+Then "Trust this certificate" on the after release (a separate run):
+  requests: address,token | answer 200 | address,tls_fingerprint,token | answer 422
+  page says: Sifruno could not connect to the old server's WHM. WHM on the
+  old server did not answer with the data cPanel documents. ...
+The first request sends no login on to WHM and answers the certificate
+step with 200; the second carries the confirmed fingerprint, and the
+stand-in, which is not WHM, is refused in the panel's words (422), as
+before the change.
+
+Which request answered 409 (item 3)
+-----------------------------------
+With the before release, every page of the panel was opened signed in
+(Home, Websites and each website tab, Move, Customers, Server, Security,
+Settings, Activity, the old Static sites screens, Account), with the PHP
+website shop.example.com in place. No read answered 409; the
+only other failed answer was GET /api/v1/session/passkeys 403 on Account
+for a session opened with the access key (outside this slice). The 409
+came from POST /api/v1/websites/migrations/whm, where the server reads
+WHM's certificate before it sends the login and answered a certificate it
+does not trust (cPanel's own self-signed one, an expected step) as an
+HTTP error.
+
+Without a server (local build, the API answered in the browser)
+---------------------------------------------------------------
+- Item 2 before the fix, with a 253-character alias waiting for DNS:
+  "Point ... here" stretched the page to 2348 px at 1440 and 2076 px at
+  390, left to right and right to left; the Add domain dialog grew to
+  2100 px; the Remove dialog to about 1450 px with a long redirect target.
+  After: all 16 views (the tab, every "Point ... here" open, the Add
+  domain and Remove dialogs; 1440 and 390 px; both directions) and the
+  same 16 without a certificate keep the page as wide as the viewport.
+- Item 4, a restore test three days old, the browser in Asia/Dubai and in
+  UTC (status-light-before/after.webp, Asia/Dubai):
+    before: Passed · checked 15:46 ... · 29 Nov 2026
+    after:  Passed · checked 29 Nov 2026, 15:46 ...
+  The top bar's "Live · checked 15:46" (today) is unchanged.
+- Item 5: node tests run the time rule with TZ=Asia/Dubai and TZ=UTC for
+  a server in each zone (format.test.mjs, site-backups-api.test.mjs,
+  website-view.test.mjs); the whole web suite passed under TZ=UTC,
+  TZ=Asia/Dubai and this runner's own zone.
+
+Screenshots (WebP, OCR-checked for addresses before saving)
+-----------------------------------------------------------
+sign-in-one-click-{1440,390}-{before,after}   the form after one click, 2 digits typed
+domains-long-added-{390,1440}-{before,after}  the Domains tab right after Add domain
+domains-long-add-ltr-{1440,390}-{before,after}, domains-long-add-rtl-390-{before,after}
+                                              the Add domain dialog, 253-character Main domain
+domains-long-rtl-{1440,390}-after             the tab right to left
+domains-long-remove-390-after                 the Remove dialog for the long alias
+move-certificate-{1440,390}-after             the WHM certificate step (looks the same before)
+move-backup-wrong-file-1440-{before,after}    a .zip chosen as the backup file
+status-light-{before,after}                   local build, item 4
+results-{before,after}.json                   the runs' measurements
+
+The Linode and its firewall
+---------------------------
+Deleted at 12:05 with nightly-fresh-install.sh cleanup ("checked through
+the API: no Linode and no firewall named sifruno-owner-test-uibugs is
+left"); a GET of each by its ID then answered 404 {"reason": "Not found"}.

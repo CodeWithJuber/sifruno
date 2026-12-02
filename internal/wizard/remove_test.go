@@ -194,7 +194,7 @@ func TestRemoveSiteAfterTheSuspendSaysWhatHappened(t *testing.T) {
 	f.acc.busyDeletes = 2
 	_, err := f.runner.RemoveSite(ctx, a.ID, "example.com", a.Revision, "local-operator")
 	failure := removeFailure(t, err, ErrConflict)
-	want := busy + "The panel then suspended the site (that stops its processes and keeps the site off) and asked again, but processes were still running, so the site stays suspended. Delete it again in a few minutes; if it is refused again, ask whoever runs this server to check what runs as the user example."
+	want := busy + "The panel then suspended the site (that stops its processes and keeps the site off) and asked again, but processes were still running, so the site stays suspended. Delete it again in a few minutes; if it is refused again, check on this server what still runs as the user example (ps -u example) and stop it first."
 	if failure.Why != want || len(failure.Removed) != 0 || len(f.dbs.calls) != 0 {
 		t.Fatalf("refused twice: %+v, database calls %q", failure, f.dbs.calls)
 	}
@@ -242,7 +242,7 @@ func TestRemoveSiteSaysWhatIsLeftAndCarriesOn(t *testing.T) {
 		why    string
 	}{
 		{hostaccounts.ErrConflict, ErrConflict, "The hosting account changed or was busy, so the account service did not delete it. Nothing was removed before that. Still on the server: " + siteAccount + ", " + siteUser + ", " + siteDB + "."},
-		{hostaccounts.ErrWebRejected, ErrUnavailable, "configuration test failed without this site, so the server kept its old configuration and the hosting account was not deleted. Ask whoever runs this server to check the web server. Nothing was removed before that. Still on the server: " + siteAccount + ", " + siteUser + ", " + siteDB + "."},
+		{hostaccounts.ErrWebRejected, ErrUnavailable, "configuration test failed without this site, so the server kept its old configuration and the hosting account was not deleted. As root on this server, run /usr/local/lsws/bin/openlitespeed -t: it names what the web server refuses. Put that right, then delete the website again. Nothing was removed before that. Still on the server: " + siteAccount + ", " + siteUser + ", " + siteDB + "."},
 		{hostaccounts.ErrUnavailable, ErrUnavailable, "cannot tell whether the hosting account was deleted. Nothing was removed before that. May still be on the server: " + siteAccount + ". Still on the server: " + siteUser + ", " + siteDB + "."},
 		{hostaccounts.ErrRecovery, ErrUnavailable, "stopped part-way through deleting the hosting account and needs a check before anything else changes. Nothing was removed before that. May still be on the server: " + siteAccount + ". Still on the server: " + siteUser + ", " + siteDB + "."},
 	} {

@@ -34,6 +34,9 @@ test("numbers and percentages in the locale", () => {
   assert.equal(format.formatPercent(Number.NaN), "Unknown");
 });
 
+// The browser's own zone's short name at a moment, as the panel names it.
+const zoneName = (instant) => new Intl.DateTimeFormat(undefined, { hour: "numeric", timeZoneName: "short" }).formatToParts(new Date(instant)).find((p) => p.type === "timeZoneName").value;
+
 test("a date and time in the browser's zone: Asia/Dubai and UTC", () => {
   const instant = "2026-11-23T22:31:04Z";
   const zone = process.env.TZ;
@@ -48,10 +51,53 @@ test("a date and time in the browser's zone: Asia/Dubai and UTC", () => {
   } finally {
     if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
   }
-  // A named zone wins over the browser's and is named; an unknown one says so.
-  assert.match(format.formatDateTime(instant, "datetime", "Asia/Dubai"), /24.*\b0?2[:.]31\b.*\(Asia\/Dubai\)$/);
-  assert.match(format.formatDateTime(instant, "datetime", "Local"), /\(this browser's time\)$/);
   assert.equal(format.formatDateTime("not a date"), "Unknown time");
+  assert.equal(format.formatDateTime("not a date", "auto", "UTC"), "Unknown time");
+});
+
+test("a server time is shown on the browser's clock; the zone is named where the server's clock differs", () => {
+  const instant = "2026-11-23T22:31:04Z";
+  const zone = process.env.TZ;
+  try {
+    // The browser and the server in Dubai: one clock, so no zone is named.
+    process.env.TZ = "Asia/Dubai";
+    const dubai = format.formatDateTime(instant, "datetime", "Asia/Dubai");
+    assert.equal(dubai, format.formatDateTime(instant));
+    assert.match(dubai, /24.*\b0?2[:.]31\b/);
+    // The browser in Dubai, the server on UTC: Dubai's time, named.
+    const named = format.formatDateTime(instant, "datetime", "UTC");
+    assert.equal(named, `${format.formatDateTime(instant)} ${zoneName(instant)}`);
+    assert.match(named, /24.*\b0?2[:.]31\b.+\S$/);
+    // The browser on UTC, the server in Dubai: the browser's time, named UTC.
+    process.env.TZ = "UTC";
+    const utc = format.formatDateTime(instant, "datetime", "Asia/Dubai");
+    assert.match(utc, /23.*\b(22[:.]31|10[:.]31\s?PM)\b/);
+    assert.equal(utc, `${format.formatDateTime(instant)} ${zoneName(instant)}`);
+    assert.match(format.formatDateTime(instant, "time", "Asia/Dubai"), /^(22[:.]31|10[:.]31\sPM) \S+$/u);
+    assert.equal(format.formatDateTime(instant, "time", "UTC"), format.formatDateTime(instant, "time"));
+    // A server zone that is empty or unknown here: the browser's, named.
+    assert.equal(format.formatDateTime(instant, "datetime", ""), utc);
+    assert.equal(format.formatDateTime(instant, "datetime", "Local"), utc);
+    // No raw clock and no hour12 override: the locale's own formatter.
+    assert.equal(format.formatDateTime(instant, "time"), new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(instant)));
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
+});
+
+test("auto: the time alone today, the date as well on another day", () => {
+  const now = new Date();
+  const zone = process.env.TZ;
+  try {
+    for (const tz of ["Asia/Dubai", "UTC"]) {
+      process.env.TZ = tz;
+      assert.equal(format.formatDateTime(now, "auto"), format.formatDateTime(now, "time"), tz);
+      const before = new Date(now.getTime() - 3 * 86_400_000);
+      assert.equal(format.formatDateTime(before, "auto"), format.formatDateTime(before, "datetime"), tz);
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
 });
 
 test("relative times: ago, in, now", () => {
@@ -104,7 +150,9 @@ test("a 2000-row list builds a few formatters, not one per figure", () => {
     Object.assign(Intl, saved);
   }
   assert.ok(built.number <= 4, `${built.number} number formatters for 2000 rows`);
-  assert.ok(built.date <= 6, `${built.date} date formatters for 2000 rows`);
+  // Three styles, the wall clock here and in two server zones (one this
+  // runtime does not know), and the zone's name.
+  assert.ok(built.date <= 7, `${built.date} date formatters for 2000 rows`);
   assert.ok(built.relative <= 1, `${built.relative} relative-time formatters for 2000 rows`);
 });
 
@@ -117,11 +165,12 @@ test("cached formatters follow the browser's zone and a named zone, each kept ap
     for (let round = 0; round < 2; round++) {
       process.env.TZ = "Asia/Dubai";
       assert.match(format.formatDateTime(instant), /24.*\b0?2[:.]31\b/);
+      assert.equal(format.formatDateTime(instant, "time", "Asia/Dubai"), format.formatDateTime(instant, "time"));
       process.env.TZ = "UTC";
       assert.match(format.formatDateTime(instant), /23.*\b(22[:.]31|10[:.]31\s?PM)\b/);
-      assert.match(format.formatDateTime(instant, "time", "Asia/Dubai"), /\b0?2[:.]31\b.*\(Asia\/Dubai\)$/);
-      assert.match(format.formatDateTime(instant, "time", "UTC"), /\b(22[:.]31|10[:.]31\s?PM)\b.*\(UTC\)$/);
-      assert.match(format.formatDateTime(instant, "time", "Local"), /\(this browser's time\)$/);
+      assert.match(format.formatDateTime(instant, "time", "Asia/Dubai"), /\b(22[:.]31|10[:.]31\s?PM)\b \S+$/);
+      assert.equal(format.formatDateTime(instant, "time", "UTC"), format.formatDateTime(instant, "time"));
+      assert.match(format.formatDateTime(instant, "time", "Local"), /\b(22[:.]31|10[:.]31\s?PM)\b \S+$/);
     }
   } finally {
     if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;

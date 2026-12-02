@@ -71,11 +71,24 @@ func (e *MigrationError) Is(target error) bool { return target == ErrMigrationFa
 // failed (cpanel_tool) or printed what is not its documented JSON
 // (cpanel_output); an account the old server does not have
 // (account_missing); a WHM answer the panel did not send (whm_output);
-// and the copy's own steps.
-var migrationSteps = []string{"unreachable", "key_refused", "host_key_changed", "connect", "host_key", "cpanel_tool", "cpanel_output", "whm_output", "account_missing", "source", "tier", "space", "fetch", "copy", "reload", "database", "dump", "import", "compare", "remove_key", "archive"}
+// and the copy's own steps, among them a database holding what a copy of
+// tables and rows leaves out (database_objects).
+var migrationSteps = []string{"unreachable", "key_refused", "host_key_changed", "connect", "host_key", "cpanel_tool", "cpanel_output", "whm_output", "account_missing", "source", "tier", "space", "fetch", "copy", "reload", "database", "database_objects", "dump", "import", "compare", "remove_key", "archive"}
 
 func migrationFailed(step string, out []byte) error {
 	return &MigrationError{Step: step, Output: installDetail(out)}
+}
+
+// databaseObjects refuses a database for what cpsource.ObjectsSQL found in
+// it: missing (MariaDB has no such database) or its views, triggers,
+// stored routines and events, which run as a named MariaDB user, so a copy
+// of tables and rows leaves them out. where is "on the old server" or "in
+// the backup file"; missing says in words which server lacks it.
+func databaseObjects(db, where, missing string, kinds []string) error {
+	if slices.Contains(kinds, "missing") {
+		return &MigrationError{Step: "database", Detail: missing}
+	}
+	return &MigrationError{Step: "database_objects", Detail: "The database " + db + " " + where + " has " + objectWords(kinds) + ". This version does not copy them: they run as a named MariaDB user, and it copies tables and rows only."}
 }
 
 // sshFailures are ssh's own messages (OpenSSH, run with LANG=C.UTF-8) for

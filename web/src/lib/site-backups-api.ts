@@ -166,7 +166,8 @@ export const canClosePassword = (confirmed: boolean) => confirmed;
 // ---- Words and numbers --------------------------------------------------------
 
 // Kept for the screens that still call them; new code calls lib/format.
-// A backup time is shown in the backup schedule's zone, which it names.
+// A backup time is shown on the reader's clock; the schedule's zone decides
+// whether the reader's zone is named (lib/format's time rule).
 export { formatBytes };
 export const formatWhen = (iso: string, timezone: string): string => formatDateTime(iso, "datetime", timezone);
 

@@ -1784,7 +1784,8 @@ root step. The design, with the owner's choices recorded from Jev on
   `expected_revision`, `reason`): the database must exist here (the panel
   made it, with the same name, and the user with the same hash, so
   wp-config.php needs no edit), be listed on the source under the account,
-  and hold no view, trigger, routine or event there. The dump streams over
+  and hold no view, trigger, routine or event there (one that does is
+  refused as `database_objects`, naming them). The dump streams over
   SSH into the staging folder under the same 32 GiB cap and disk margin as
   a backup, and loads as the site's user through the restore's temporary
   MariaDB user. Every table's rows are then counted on both sides (the
@@ -1826,8 +1827,8 @@ root step. The design, with the owner's choices recorded from Jev on
   this server's address, so a source would refuse this panel for a while
   after a few moves. A line not proved removed (the source unreachable,
   the removal refused, a line the removal does not match that still holds
-  the key, a migration whose host key was never confirmed) is kept as a
-  stale line before the migration is forgotten: its server, SSH port and the exact
+  the key, a cPanel or WHM migration whose host key was never confirmed) is
+  kept as a stale line before the migration is forgotten: its server, SSH port and the exact
   line to remove. `GET /v1/migrations/stale` lists them; `POST
   /v1/migrations/{id}/stale-cleared` (`reason`) drops one once the admin
   removed it by hand. A finish of a migration already ended answers its
@@ -1845,7 +1846,8 @@ root step. The design, with the owner's choices recorded from Jev on
   with an error, `cpanel_output` is their answer not in its documented
   JSON, `account_missing` an account the old server does not have; then
   `host_key`, `source`, `tier`, `space`, `fetch`, `copy`, `reload`,
-  `database`, `dump`, `import`, `compare` and `remove_key`.
+  `database`, `database_objects`, `dump`, `import`, `compare` and
+  `remove_key`.
   Copies run one at a time with backups (they share the staging root and
   the temporary users), and their root-side leftovers go through the
   backup leftover list.
@@ -1917,7 +1919,9 @@ command runs on any other server.
 that is not cPanel (Plesk, DirectAdmin, HestiaCP, a plain Apache or nginx
 server with PHP-FPM) exactly as the SSH path does: its own key, the host
 keys read and one confirmed before any command runs, the same lifetime,
-finish and stale lines. What it reads is the web server's own view of its
+finish and stale lines. Its key line goes onto the server only after the
+host key is confirmed, so one stopped or expired before then records no
+stale line: there is none to remove. What it reads is the web server's own view of its
 configuration, through `internal/sitesource`'s fixed commands, each run as
 root over the migration's SSH with every path checked first:
 

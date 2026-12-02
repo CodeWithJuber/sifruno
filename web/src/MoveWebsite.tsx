@@ -411,7 +411,7 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
       <h3 id="move-compare">Comparison with the old website</h3>
       <div className="flex flex-col gap-1">
         <div role={v?.running ? "status" : undefined} data-testid={v?.running ? "move-verify-running" : "move-verdict"}>
-          <StatusLight tone={v?.running ? "info" : result.tone === "muted" ? "neutral" : result.tone} label={result.title} at={v && !v.running && v.finished_at ? v.finished_at : undefined} />
+          <StatusLight tone={v?.running ? "info" : result.tone === "muted" ? "neutral" : result.tone} label={result.title} at={v && !v.running && v.finished_at ? v.finished_at : undefined} lead="finished" />
         </div>
         {result.counts && <div className="ps-4 text-sm text-muted-foreground">{result.counts}</div>}
       </div>
@@ -540,7 +540,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
           {job.state === "succeeded" ? <CircleCheck className="size-6 shrink-0 text-success" aria-hidden="true" /> : job.state === "failed" ? <CircleX className="size-6 shrink-0 text-destructive" aria-hidden="true" /> : <LoaderCircle className="size-6 shrink-0 text-primary motion-safe:animate-spin" aria-hidden="true" />}
           <h2 id="move-job-heading" ref={headingRef} tabIndex={-1} className="min-w-0 break-words outline-none">{title}</h2>
         </div>
-        <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={job.state === "running" ? job.updated_at : undefined} /></span>
+        <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={job.state === "running" ? job.updated_at : undefined} lead="updated" /></span>
         <p className="text-foreground" data-testid="move-status">{moveStatus(job, m.gate)}</p>
         {job.state === "failed" && <div><Link to="/websites/move" className={buttonVariants()} data-testid="move-start-new">Start a new move</Link></div>}
       </div>

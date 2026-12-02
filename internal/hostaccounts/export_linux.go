@@ -128,7 +128,7 @@ func (x *exporter) Dumps(ctx context.Context, job exportJob, l backupLeftover, p
 			if kinds[0] == "missing" {
 				return nil, &BackupError{Step: "database", Detail: "The database " + db + " does not exist."}
 			}
-			return nil, &BackupError{Step: "database", Detail: "The database " + db + " has views, triggers, stored routines or events (" + strings.Join(uniqueWords(kinds), ", ") + "). The export carries tables and their rows only, as backups do, so this database cannot be exported yet."}
+			return nil, &BackupError{Step: "database", Detail: "The database " + db + " has " + objectWords(kinds) + ", which run as a named MariaDB user. The export carries tables and their rows only, as backups do, so this database cannot be exported yet. If the website does not use them, remove them, then export again."}
 		}
 	}
 	out, code, err := x.e.rootSQL(ctx, exportUsersSQL(r.Account.Username))

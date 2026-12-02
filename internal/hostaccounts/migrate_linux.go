@@ -1022,7 +1022,7 @@ func (m *migrator) Database(ctx context.Context, rec migrationRecord, source, db
 		return MigrateDatabaseResult{}, err
 	}
 	if kinds := strings.Fields(string(found)); len(kinds) > 0 {
-		return MigrateDatabaseResult{}, &MigrationError{Step: "database", Detail: "The database " + source + " on the old server has " + strings.Join(uniqueWords(kinds), ", ") + ". This version copies tables and rows only, because those objects run as a named MariaDB user."}
+		return MigrateDatabaseResult{}, databaseObjects(source, "on the old server", "The old server's MariaDB has no database "+source+".", kinds)
 	}
 	stage, err := m.e.newStage(l.Op)
 	if err != nil {

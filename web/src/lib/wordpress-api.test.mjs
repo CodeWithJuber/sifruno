@@ -468,7 +468,7 @@ test("a move's failure shows the server's reason and next step, and the old serv
   assert.equal(api.parseJob(migrationJob({ migration: migrationRecord({ verify: { ...migrationRecord().verify, why: 7 } }) })), undefined);
 });
 
-test("the WHM login is sent once, only the chosen secret, and a certificate to confirm is read from the 409", async () => {
+test("the WHM login is sent once, only the chosen secret, and a certificate to confirm is a step, not an HTTP error", async () => {
   const fingerprint = Array(32).fill("AB").join(":");
   const source = { id: sourceId, host: "old.example.test", port: 22, key_line: `restrict ssh-ed25519 AAAA sifruno-migration-${sourceId}`, install_command: "x", host_keys: [{ type: "ssh-rsa", fingerprint: "SHA256:rsa" }, { type: "ssh-ed25519", fingerprint: "SHA256:ed" }], pinned_fingerprint: "", via: "whm", expires_at: "2026-11-25T10:00:00Z" };
   const certificate = { fingerprint, trusted: false, subject: "CN=old.example.test", issuer: "CN=old.example.test", not_after: "2027-11-25T10:00:00Z" };
@@ -477,10 +477,11 @@ test("the WHM login is sent once, only the chosen secret, and a certificate to c
   await withFetch(async (url, options) => {
     if (url === "/api/v1/session") return json(session);
     posts.push({ url, body: JSON.parse(options.body) });
-    return posts.length === 1 ? json({ status: 409, detail: "Not trusted.", next: "Compare it.", certificate }, 409) : json({ source, accounts: [{ user: "shopone", domain: "shop.example.test", disk_used_mib: 40, disk_limit_mib: 0, suspended: false }], certificate });
+    return posts.length === 1 ? json({ confirm_certificate: true, accounts: [], certificate }) : json({ confirm_certificate: false, source, accounts: [{ user: "shopone", domain: "shop.example.test", disk_used_mib: 40, disk_limit_mib: 0, suspended: false }], certificate });
   }, async () => {
     const error = await migrations.connectWHM(login, "token").catch((e) => e);
     assert.deepEqual(migrations.certificateToConfirm(error), certificate);
+    assert.equal(migrations.certificateToConfirm(new Error("other")), undefined);
     const connected = await migrations.connectWHM({ ...login, tls_fingerprint: fingerprint }, "token");
     assert.equal(connected.source.via, "whm");
     assert.equal(connected.accounts[0].user, "shopone");
@@ -495,6 +496,14 @@ test("the WHM login is sent once, only the chosen secret, and a certificate to c
     return json({ source, accounts: [], certificate: { ...certificate, trusted: true } });
   }, async () => { await migrations.connectWHM({ ...login, ssh_port: "2222" }, "password"); });
   assert.deepEqual(posts[2].body, { address: "https://old.example.test:2087", password: "typed then switched", ssh_port: 2222 });
+  // A certificate to confirm comes with no source, and is not one this server trusts.
+  for (const odd of [{ confirm_certificate: true, accounts: [], certificate: { ...certificate, trusted: true } }, { confirm_certificate: true, source, accounts: [], certificate }, { confirm_certificate: true, accounts: [] }]) {
+    await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json(odd), async () => {
+      const error = await migrations.connectWHM(login, "token").catch((e) => e);
+      assert.equal(migrations.certificateToConfirm(error), undefined);
+      assert.equal(error.status, 0);
+    });
+  }
   // An SSH source is not taken as a WHM connection.
   await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ source: { ...source, via: "" }, accounts: [], certificate }), async () => {
     await assert.rejects(migrations.connectWHM(login, "token"), { status: 0 });

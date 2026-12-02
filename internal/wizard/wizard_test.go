@@ -677,7 +677,7 @@ func TestTimeLimitAtTheAccountStepSaysToCheckAccounts(t *testing.T) {
 		if e == nil || e.Step != StepAccount || !strings.Contains(e.Why, "longer than the panel waits") || !strings.Contains(e.Why, "cannot tell whether the account was made") {
 			t.Fatalf("%v: %+v", answer, e)
 		}
-		if e.Next != "Open Accounts. If an account for example.com is listed, remove it, then create the website again." {
+		if e.Next != "Open Hosting accounts (under More). If an account for example.com is listed, remove it, then create the website again." {
 			t.Fatalf("%v: next %q", answer, e.Next)
 		}
 	}

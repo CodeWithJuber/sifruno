@@ -87,13 +87,23 @@ test("numbers, times and lines read plainly", () => {
   assert.equal(api.formatBytes(1536), `${point}\u00a0KiB`);
   assert.equal(api.formatBytes(52428800), "50\u00a0MiB");
   assert.equal(api.formatBytes(-1), "Unknown size");
-  // 22:31 UTC is 02:31 the next day in Dubai (UTC+4), in either clock.
-  assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Asia/Dubai"), /24.*\b0?2[:.]31\b.*\(Asia\/Dubai\)$/);
-  assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Local"), /\(this browser's time\)$/);
+  // A server time on the browser's clock (lib/format's rule): 22:31 UTC is
+  // 02:31 the next day in Dubai (UTC+4), in either clock. The browser's
+  // zone is named only when the server's clock shows another time.
+  const zone = process.env.TZ;
+  try {
+    process.env.TZ = "Asia/Dubai";
+    assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Asia/Dubai"), /24.*\b0?2[:.]31\b(\s?AM)?$/);
+    assert.match(api.drillLine(storage().last_drill, "Asia/Dubai"), /^Passed, .*24.*\b0?3[:.]10\b(\s?AM)?, example\.test\.$/);
+    process.env.TZ = "UTC";
+    assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Asia/Dubai"), /23.*\b(22[:.]31|10[:.]31\s?PM) UTC$/);
+    assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Local"), /23.*\b(22[:.]31|10[:.]31\s?PM) UTC$/);
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
   assert.equal(api.formatWhen("not a date", "UTC"), "Unknown time");
   assert.equal(api.scheduleLine("02:30", "Asia/Dubai"), "Every night at 02:30, Asia/Dubai. Kept: 7 daily and 4 weekly.");
   assert.equal(api.drillLine(storage().last_drill, "Asia/Dubai"), `Passed, ${api.formatWhen(storage().last_drill.checked_at, "Asia/Dubai")}, example.test.`);
-  assert.match(api.drillLine(storage().last_drill, "Asia/Dubai"), /^Passed, .*24.*\b0?3[:.]10\b.*\(Asia\/Dubai\), example\.test\.$/);
   assert.match(api.drillLine(null, "UTC"), /^No restore test has run yet\. .*test one now on a website's Backups tab\.$/);
   assert.match(api.runningLine({ kind: "backup", started_at: "2026-11-23T22:30:00Z", actor: "scheduler" }, "UTC"), /^A backup is running\. Started by the nightly schedule/);
   // The panel's own sessions are recorded as local-operator, which names no person.

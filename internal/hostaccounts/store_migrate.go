@@ -265,14 +265,28 @@ func manualRemoval(m migrationRecord) string {
 	return "Remove the line ending in " + cpsource.KeyComment(m.ID) + " from /root/.ssh/authorized_keys on " + m.Host + " (SSH port " + strconv.Itoa(m.Port) + ")."
 }
 
+// neverAdded is a move from another Linux server whose host key was never
+// confirmed. That path adds the key line only after the confirmation (the
+// page shows the install command, or sends root's login, at the step after
+// it), so the old server has no line to remove. Whatever happens, the
+// private key is deleted here, so a line added some other way opens
+// nothing.
+func neverAdded(m migrationRecord) bool {
+	return m.Via == ViaServer && m.Pinned == ""
+}
+
+// neverAddedDetail is a finish's answer for such a move.
+const neverAddedDetail = "The old server's host key was never confirmed, and a move from another Linux server adds its key line there only after that, so there is no line to remove."
+
 // expireMigration ends a migration whose day is over. With a confirmed host
 // key the source is asked to remove the line, with the key the broker still
 // holds; whatever is not proved removed is recorded as a stale line, with
 // the exact line and server, before the migration and its key are
-// forgotten. Callers hold migrateMu.
+// forgotten. A line never added (neverAdded) is not recorded. Callers hold
+// migrateMu.
 func (s *store) expireMigration(ctx context.Context, m migrationRecord) error {
-	if m.Via == ViaArchive {
-		// No server holds a key: the file goes with the folder.
+	if m.Via == ViaArchive || neverAdded(m) {
+		// No server holds a key: the file, or the key, goes with the folder.
 		return s.forgetMigration(m.ID)
 	}
 	result := MigrationFinishResult{Detail: "The old server's host key was never confirmed, so Sifruno never signed in there. If the key line was added there, it is still there. " + manualRemoval(m)}
@@ -1218,7 +1232,8 @@ func (s *store) sourceDatabase(ctx context.Context, m migrationRecord, r record,
 // finishMigration removes the key's line from the source's authorized_keys,
 // proves in the same sign-in that no line holds the key any more, and
 // removes the local key and the record whatever the source answered; a
-// line not proved removed is kept as a stale line. An expired migration is
+// line not proved removed is kept as a stale line, and a line never added
+// (neverAdded) is neither removed nor kept. An expired migration is
 // finished the same way with the key the broker still holds. A migration
 // already ended answers what is known of its line: a stale line, never
 // "removed".
@@ -1253,6 +1268,12 @@ func (s *store) finishMigration(ctx context.Context, id string, in MigrationFini
 			return MigrationFinishResult{}, err
 		}
 		return MigrationFinishResult{RemovedFromSource: true, Detail: "The uploaded backup file was deleted from this server."}, nil
+	}
+	if neverAdded(m) {
+		if err = s.forgetMigration(id); err != nil {
+			return MigrationFinishResult{}, err
+		}
+		return MigrationFinishResult{Detail: neverAddedDetail}, nil
 	}
 	result := MigrationFinishResult{Detail: "The old server's host key was never confirmed, so Sifruno never signed in there. If the key line was added there, it is still there. " + manualRemoval(m)}
 	if m.Pinned != "" {

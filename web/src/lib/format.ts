@@ -72,20 +72,43 @@ const dateStyles = {
   datetime: { dateStyle: "medium", timeStyle: "short" },
 } as const satisfies Record<string, Intl.DateTimeFormatOptions>;
 
-// A date and time in the browser's zone and locale, its 12- or 24-hour clock
-// as the locale has it. timeZone (an addition to the contract, for the
-// backup schedule's times) shows the time in that IANA zone and names it:
-// "24 Nov 2026, 02:31 (Asia/Dubai)"; a zone the browser does not know
-// falls back to the browser's own and says so.
-export function formatDateTime(value: string | Date, style: "date" | "time" | "datetime" = "datetime", timeZone?: string): string {
+// The wall clock at a moment, to tell whether two zones show the same time.
+const wallClock = { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23" } as const satisfies Intl.DateTimeFormatOptions;
+
+// The panel's one rule for times. A time from the server is a moment (RFC
+// 3339 with its offset), and the panel shows it on the reader's own clock:
+// the browser's time zone and locale, with the 12- or 24-hour clock the
+// locale has. The zone is not named, because it is the reader's own,
+// except where another clock is in view: the caller passes the server's
+// zone (backups run on the server's clock, "Every night at 02:30,
+// Asia/Dubai"), and when that zone shows another time at that moment, the
+// browser's zone is named after the time ("23 Nov 2026, 22:31 UTC"), so it
+// is not read as the server's. A server zone that is empty, or that this
+// browser does not know, names the browser's zone too.
+//
+// style "auto" is the time alone when the moment is today on the reader's
+// clock, and the date and the time otherwise: a time of another day never
+// passes for today's.
+export function formatDateTime(value: string | Date, style: "date" | "time" | "datetime" | "auto" = "datetime", serverZone?: string): string {
   const when = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(when.getTime())) return "Unknown time";
+  const shown = style === "auto" ? (sameDay(when, new Date()) ? "time" : "datetime") : style;
   // The browser's own zone needs no timeZone option, so its format is never null.
-  const own = dateFormat(dateStyles[style]) as Intl.DateTimeFormat;
-  if (timeZone === undefined) return own.format(when);
-  const zoned = timeZone ? dateFormat({ ...dateStyles[style], timeZone }) : null;
-  if (zoned) return `${zoned.format(when)} (${timeZone})`;
-  return `${own.format(when)} (this browser's time)`;
+  const text = (dateFormat(dateStyles[shown]) as Intl.DateTimeFormat).format(when);
+  if (serverZone === undefined || sameClock(when, serverZone)) return text;
+  const zone = (dateFormat({ hour: "numeric", timeZoneName: "short" }) as Intl.DateTimeFormat).formatToParts(when).find((part) => part.type === "timeZoneName")?.value;
+  return zone ? `${text} ${zone}` : text;
+}
+
+function sameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+// Whether the server's zone shows the same wall-clock time as the
+// browser's at this moment; false for an empty or unknown zone.
+function sameClock(when: Date, serverZone: string): boolean {
+  const there = serverZone ? dateFormat({ ...wallClock, timeZone: serverZone }) : null;
+  return there !== null && there.format(when) === (dateFormat(wallClock) as Intl.DateTimeFormat).format(when);
 }
 
 const relativeSteps: [Intl.RelativeTimeFormatUnit, number][] = [

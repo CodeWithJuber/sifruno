@@ -118,13 +118,13 @@ function AddDomainDialog({ site, open, onOpenChange, busy, problem, announcer, o
       <form method="post" className="contents" onSubmit={submit} noValidate data-testid="add-domain-form">
         <DialogHeader>
           <DialogTitle>Add a domain</DialogTitle>
-          <DialogDescription>It shows the same website as <bdi translate="no">{site.domain}</bdi>.</DialogDescription>
+          <DialogDescription className="wrap-anywhere">It shows the same website as <bdi translate="no">{site.domain}</bdi>.</DialogDescription>
         </DialogHeader>
         <Field data-invalid={field.error ? true : undefined}>
           <FieldLabel htmlFor="add-domain-name">Domain</FieldLabel>
           <Input {...field.props} ref={(node) => { field.props.ref(node); inputRef.current = node; }} name="domain" {...inputProps} inputMode="url" maxLength={253} required
             className="user-invalid:border-destructive" value={domain} onChange={(event) => { field.markEdited(); setDomain(event.target.value); }} data-testid="add-domain-input" />
-          <FieldDescription id="add-domain-name-hint">For example <span translate="no">{exampleOtherDomain(site.domain)}</span>. Point its DNS here too.</FieldDescription>
+          <FieldDescription id="add-domain-name-hint" className="wrap-anywhere">For example <span translate="no">{exampleOtherDomain(site.domain)}</span>. Point its DNS here too.</FieldDescription>
           <FieldProblem id="add-domain-name" message={field.error} />
         </Field>
         {problem && <ProblemAlert problem={problem} testId="domains-change-problem" />}
@@ -228,6 +228,10 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   const removingRedirect = removing ? site.redirects.find((r) => r.from === removing) : undefined;
   const finish = (list: HTMLElement | null) => (ok: boolean) => { if (ok) { after.current = list; setAdding(undefined); setRemoving(undefined); setRemovingRoute(undefined); window.requestAnimationFrame(() => list?.focus()); } };
   const open = (kind: "domain" | "redirect") => { d.reset(); setAdding(kind); };
+  // A domain in a notice is one unbroken word up to 253 characters long, so
+  // the notices may wrap it anywhere instead of pushing the page sideways.
+  const domainsSaid = d.said((name) => name === "add-domain" || name.startsWith("remove-domain"));
+  const redirectsSaid = d.said((name) => name === "add-redirect" || name.startsWith("remove-redirect"));
 
   return <div className="flex w-full flex-col gap-4" data-testid="site-domains" data-account-id={site.account_id}>
     <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="domains-heading">Domains and SSL</h2>
@@ -256,7 +260,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           <bdi translate="no" className="min-w-0 grow basis-48 font-medium wrap-anywhere text-foreground rtl:text-right">{site.domain}</bdi>
           <Badge variant="outline">Main domain</Badge>
           <span className="shrink-0" data-testid="domain-https" data-https={site.https.on ? "on" : "off"}><StatusLight fact={site.https.on ? { tone: "ok", text: "HTTPS" } : { tone: "attention", text: "No certificate yet" }} /></span>
-          {certificateOrigin(site) && <span className="basis-full text-sm text-muted-foreground" data-testid="domain-certificate-origin">{certificateOrigin(site)}</span>}
+          {certificateOrigin(site) && <span className="basis-full text-sm wrap-anywhere text-muted-foreground" data-testid="domain-certificate-origin">{certificateOrigin(site)}</span>}
         </li>
         {site.aliases.map((alias) => <li key={alias.name} className="flex flex-col gap-1 px-3 py-2" data-testid="domain-row" data-domain={alias.name} data-https={alias.https}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -269,13 +273,13 @@ export function SiteDomains({ accountId }: { accountId: string }) {
             </span>
           </div>
           {alias.https === "waiting_for_dns" && <details className="text-sm" data-testid="domain-https-note">
-            <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="show-dns">Point <bdi translate="no">{alias.name}</bdi> here</summary>
+            <summary className="w-fit max-w-full cursor-pointer wrap-anywhere text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="show-dns">Point <bdi translate="no">{alias.name}</bdi> here</summary>
             <DnsHelp id={`dns-${alias.name.replace(/[^a-z0-9-]/g, "-")}`} domain={alias.name} hidden={false} />
           </details>}
         </li>)}
       </ul>
       {d.stillPending && <div className="text-sm text-muted-foreground" data-testid="domains-still-pending">A certificate is still on its way. The server keeps asking; reload later to see it.</div>}
-      {!adding && !removing && <Outcome text={d.said((name) => name === "add-domain" || name.startsWith("remove-domain"))} testId="domains-notice" />}
+      {!adding && !removing && domainsSaid && <div className="wrap-anywhere"><Outcome text={domainsSaid} testId="domains-notice" /></div>}
     </section>
 
     <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="redirects-list-heading" data-testid="redirects-section">
@@ -304,7 +308,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
             </Button>}
           </li>)}
         </ul>}
-      {!adding && !removingRoute && <Outcome text={d.said((name) => name === "add-redirect" || name.startsWith("remove-redirect"))} testId="redirects-notice" />}
+      {!adding && !removingRoute && redirectsSaid && <div className="wrap-anywhere"><Outcome text={redirectsSaid} testId="redirects-notice" /></div>}
     </section>
 
     <AddDomainDialog site={site} open={adding === "domain"} onOpenChange={(next) => setAdding(next ? "domain" : undefined)} busy={d.busy === "add-domain"} problem={d.failed("add-domain")} announcer={d.announcer}
@@ -317,7 +321,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       <DialogContent className="sm:max-w-md" showCloseButton={false} finalFocus={() => after.current ?? true} data-testid="remove-domain-dialog">
         <DialogHeader>
           <DialogTitle className="wrap-anywhere leading-snug">Remove <bdi translate="no">{removing}</bdi>?</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="wrap-anywhere">
             It no longer shows this website. Files stay as they are.
             {removingRedirect && <> Its redirect to <bdi translate="no">{removingRedirect.to}</bdi> goes too.</>}
           </DialogDescription>
@@ -333,7 +337,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       <DialogContent className="sm:max-w-md" showCloseButton={false} finalFocus={() => after.current ?? true} data-testid="remove-redirect-dialog">
         <DialogHeader>
           <DialogTitle className="wrap-anywhere leading-snug">Remove the redirect from <bdi translate="no">{removingRoute?.from}</bdi>?</DialogTitle>
-          <DialogDescription>Visitors are no longer sent to <bdi translate="no">{removingRoute?.to}</bdi>.</DialogDescription>
+          <DialogDescription className="wrap-anywhere">Visitors are no longer sent to <bdi translate="no">{removingRoute?.to}</bdi>.</DialogDescription>
         </DialogHeader>
         {d.failed(`remove-redirect:${removingRoute?.from ?? ""}`) && <ProblemAlert problem={d.failed(`remove-redirect:${removingRoute?.from ?? ""}`)!} testId="redirects-change-problem" />}
         <DialogFooter>
@@ -377,10 +381,10 @@ function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onCh
       <progress className="wizard-spinner" aria-hidden="true" />{saving ? "Turning Always use HTTPS on…" : "Turning Always use HTTPS off…"}
     </div>}
     {status && <div id="always-https-status"><Outcome text={status} testId="always-https-status" /></div>}
-    {blocked && <div id="always-https-blocked" className="flex flex-col gap-2 text-sm" data-testid="always-https-blocked">
+    {blocked && <div id="always-https-blocked" className="flex flex-col gap-2 text-sm wrap-anywhere" data-testid="always-https-blocked">
       <span className="text-foreground">{state.why} <span className="text-muted-foreground">{state.next}</span></span>
       {(state.kind === "no-certificate" || state.kind === "expired") && <details>
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="always-https-show-dns">Point <bdi translate="no">{site.domain}</bdi> here</summary>
+        <summary className="w-fit max-w-full cursor-pointer wrap-anywhere text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="always-https-show-dns">Point <bdi translate="no">{site.domain}</bdi> here</summary>
         <DnsHelp id="dns-main-domain" domain={site.domain} hidden={false} />
       </details>}
     </div>}

@@ -10,6 +10,7 @@ import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { bytes } from "@/Dashboard";
 import { dateLabel } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
 import type { Resource } from "@/lib/api";
 import type { SiteHandoff } from "@/App";
 import { downloadSiteBackup, SiteApiError, siteRequest, siteURL, validBackup, validBackupList, validSession, validSite, validSiteList } from "@/lib/sites-api";
@@ -437,7 +438,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
               <Button variant="destructive" size="sm" data-testid="backup-remove-open" disabled={!canChange || Boolean(restore) || scheduleDirty || !canRemoveBackup(selected, backup)} onClick={event => openRemoval(backup, event.currentTarget)}>Remove ZIP<span className="sr-only"> backup {backup.id}</span></Button>
             </div>
           </li>)}</ul> : <Empty className="border-t border-border px-4 py-8"><EmptyHeader><EmptyMedia variant="icon"><Archive aria-hidden="true" /></EmptyMedia><EmptyTitle>No ZIP backups recorded</EmptyTitle><EmptyDescription>Create a snapshot of this website’s saved static files.</EmptyDescription></EmptyHeader></Empty>}
-          <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-border px-4 py-3 text-xs text-muted-foreground"><span>{backups.length} / 8 snapshots for this site</span><span>{loadedAt ? `Checked ${loadedAt.toLocaleTimeString()}` : "Waiting for backup records"}</span></div>
+          <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-border px-4 py-3 text-xs text-muted-foreground"><span>{backups.length} / 8 snapshots for this site</span><span>{loadedAt ? `Checked ${formatDateTime(loadedAt, "time")}` : "Waiting for backup records"}</span></div>
         </section>
         <BackupSchedule key={selected.id} site={selected} session={session} active={active} fresh={fresh} busy={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal)} archives={backups.length} onRefresh={refreshRecords} onAction={run} onUnauthorized={failSchedule} onDirtyChange={onScheduleDirty} />
         <section className={`${panel} flex min-w-0 flex-col items-start gap-3 p-4`} aria-labelledby="uploaded-restore-heading">

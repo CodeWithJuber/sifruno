@@ -194,8 +194,9 @@ func TestArchiveDatabaseLoadsTheBackupsDump(t *testing.T) {
 	// refuses one before its dump; the job's undo drops the database.
 	f.localObjects = "trigger\n"
 	var failed *MigrationError
-	if _, err := m.Database(context.Background(), rec, "fixtureacct_wp", "fixtureacct_wp", r, backupLeftover{Op: strings.Repeat("5", 32), Users: l.Users}); !errors.As(err, &failed) || failed.Step != "database" || !strings.Contains(failed.Detail, "trigger") {
-		t.Fatalf("a trigger in the dump: %v", err)
+	if _, err := m.Database(context.Background(), rec, "fixtureacct_wp", "fixtureacct_wp", r, backupLeftover{Op: strings.Repeat("5", 32), Users: l.Users}); !errors.As(err, &failed) || failed.Step != "database_objects" ||
+		failed.Detail != "The database fixtureacct_wp in the backup file has triggers. This version does not copy them: they run as a named MariaDB user, and it copies tables and rows only." {
+		t.Fatalf("a trigger in the dump: %v %+v", err, failed)
 	}
 	f.localObjects = ""
 	l.Op = strings.Repeat("7", 32)

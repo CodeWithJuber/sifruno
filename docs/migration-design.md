@@ -337,14 +337,59 @@ gets names it.
 
 ## UI
 
-"Move a website here" starts with one question: where is the website now?
+"Move a website here" (`/websites/move`) opens from the Websites page or
+the command palette (Ctrl+K) and starts with one question: where is the
+website now? Three cards answer it, and the choice goes into the address
+(`?from=cpanel`, `archive` or `server`, and for a server `&source=<id>`
+once it is connected), so a reload resumes the same step:
 
-- **cPanel server**: the existing guided path (WHM login or SSH key).
-- **cPanel backup file**: upload, see what the file holds and what will
-  not move, then the same copy, compare and cut over.
-- **Another Linux server (Plesk, DirectAdmin, CyberPanel, HestiaCP or
-  none)**: add the key over SSH, confirm the fingerprint, pick the website
-  the server's own config names, then the same copy.
+- **cPanel server** ("Sign in with WHM, or run one line as root"): either
+  the WHM login (address, then root's API token or password; a
+  certificate this server does not trust is shown with its SHA-256
+  fingerprint to compare and trust first), or "No WHM login? Use SSH"
+  (address and port, then one line to run as root there). Steps: Connect,
+  Confirm the key (WHM) or Add the key (SSH), Choose, Copy and compare,
+  Cutover.
+- **cPanel backup file** ("Upload the full backup file from cPanel"):
+  Upload (up to 32 GiB, with progress and Stop the upload), then Check
+  what the backup file holds (website, www. alias, hosting account,
+  databases, PHP, how long the file is kept, and what will not move).
+  Stop and delete the file removes it. Steps: Upload, Check, Copy and
+  compare, Cutover.
+- **Another Linux server** ("Apache or nginx with PHP-FPM, over SSH as
+  root"): Connect, then Confirm the key (nothing is sent before), then Add
+  the key one of three ways (run one line as root, root's password, or a
+  private key root accepts; a password or key is used once and not kept),
+  then Choose: each website the server's own config names, with its web
+  server, files, PHP, database and certificate, "This website cannot move
+  as it is" with each refused line, and what will not move. Steps:
+  Connect, Confirm the key, Add the key, Choose, Copy and compare,
+  Cutover.
+
+Each step is one card: a step bar (the current step and "Step 2 of 5" on
+a phone), a title, at most one line, the step's form, and "How this
+works" folded at the end. Where PHP is not installed here, the choice
+(install it, or run the nearest installed version) comes before the
+Move button. "Stop and remove the key" asks first, then deletes the
+move's key here and on the old server, and says which. Above the cards,
+"Remove N move keys from old servers" lists each key line the panel
+could not prove removed, with its server, port and line, and a Done
+button.
+
+A started move has its own page (`/websites/move/<job>`): a heading that
+says where it stands (Moving, is copied, stopped), a status light, one
+line with the next thing to do, and the move's route (Old server, Copy,
+Compare, Cutover) with the point it is at lit. Once copied, the page
+shows the comparison with the old website in plain words and counts,
+Compare again, "Mark ready for Cutover" while Cutover is allowed, and
+"Accept the differences" with a reason while it is locked; "Check before
+Cutover" lists the move's notes and tables whose rows differ, and "Look
+at the copy before Cutover" gives the hosts file line. Once ready, "Point
+the domain at this server" lists the DNS records to change, the address
+they point to, to leave email records as they are, and to keep the old
+server for 14 days. Beside it, Steps (folded) and the move's Activity.
+A stopped move shows what happened, why and the next step, with "Start a
+new move".
 
 Errors say what happened, why and what to do next; the old server's own
 output stays under Technical details.

@@ -242,10 +242,17 @@ export async function listSites(id: string, options: { signal?: AbortSignal } = 
 
 export interface WHMConnection { source: MigrationSource; accounts: SourceAccount[]; certificate: WHMCertificate }
 
-// The certificate the server asks the admin to confirm, from its 409.
+// WHM's certificate is one this server does not trust, so nothing was sent
+// to WHM. The server answers it as a step (confirm_certificate), not as an
+// HTTP error; connectWHM hands it on as this, for the page to show the
+// certificate to compare and trust.
+export class CertificateToConfirm extends Error {
+  constructor(readonly certificate: WHMCertificate) { super("WHM's certificate is waiting to be confirmed."); this.name = "CertificateToConfirm"; }
+}
+
+// The certificate the server asks the admin to confirm, or undefined.
 export function certificateToConfirm(error: unknown): WHMCertificate | undefined {
-  if (!(error instanceof WordPressApiError) || error.status !== 409) return undefined;
-  return parseCertificate(error.problem.certificate);
+  return error instanceof CertificateToConfirm ? error.certificate : undefined;
 }
 
 export async function connectWHM(login: WHMLogin, kind: "token" | "password", options: { signal?: AbortSignal } = {}): Promise<WHMConnection> {
@@ -258,7 +265,12 @@ export async function connectWHM(login: WHMLogin, kind: "token" | "password", op
   if (login.ssh_port) body.ssh_port = Number(login.ssh_port);
   if (login.tls_fingerprint) body.tls_fingerprint = login.tls_fingerprint;
   const value = await request("move", url, { method: "POST", body, csrf, timeoutMs: slowMs, signal: options.signal, what });
-  const source = parseSource(value), accounts = object(value) ? parseAccounts({ accounts: value.accounts }) : undefined, certificate = object(value) ? parseCertificate(value.certificate) : undefined;
+  const certificate = object(value) ? parseCertificate(value.certificate) : undefined;
+  if (object(value) && value.confirm_certificate === true) {
+    if (!certificate || certificate.trusted || value.source !== undefined) throw unexpected(what, `POST ${url}`);
+    throw new CertificateToConfirm(certificate);
+  }
+  const source = parseSource(value), accounts = object(value) ? parseAccounts({ accounts: value.accounts }) : undefined;
   if (!source || source.via !== "whm" || !accounts || !certificate) throw unexpected(what, `POST ${url}`);
   return { source, accounts, certificate };
 }

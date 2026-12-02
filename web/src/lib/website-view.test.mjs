@@ -55,7 +55,16 @@ test("the backup light says when the website was last backed up, or why not", ()
   const fresh = view.backupFact(backups({ snapshots: [snapshot("2026-11-24T02:30:00Z")] }), false, now);
   assert.equal(fresh.tone, "ok");
   assert.equal(fresh.text, "Backed up");
-  assert.match(fresh.when, /2026.*\(UTC\)$/);
+  // On the browser's clock; named only where the server's (UTC) differs.
+  const zone = process.env.TZ;
+  try {
+    process.env.TZ = "UTC";
+    assert.match(view.backupFact(backups({ snapshots: [snapshot("2026-11-24T02:30:00Z")] }), false, now).when, /24.*2026.*\b(0?2[:.]30)(\s?AM)?$/);
+    process.env.TZ = "Asia/Dubai";
+    assert.match(view.backupFact(backups({ snapshots: [snapshot("2026-11-24T02:30:00Z")] }), false, now).when, /24.*2026.*\b(0?6[:.]30)(\s?AM)? \S+$/);
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
   assert.equal(view.backupFact(backups({ snapshots: [snapshot("2026-11-20T02:30:00Z")] }), false, now).tone, "attention");
   const failed = view.backupFact(backups({ snapshots: [snapshot("2026-11-20T02:30:00Z")], last_backup: { kind: "backup", status: "failed", started_at: "2026-11-24T02:30:00Z", finished_at: "2026-11-24T02:31:00Z", actor: "scheduler", message: "no space" } }), false, now);
   assert.equal(failed.tone, "problem");

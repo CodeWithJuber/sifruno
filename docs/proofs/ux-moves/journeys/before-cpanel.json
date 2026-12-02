@@ -1,0 +1,29 @@
+{
+  "viewport": { "width": 1440, "height": 900 },
+  "timeoutMs": 15000,
+  "steps": [
+    { "role": "heading", "name": "Where is the website now?", "expect": "focused" },
+    { "key": "Tab", "role": "radio", "name": "cPanel server You can sign in to the old server's WHM, or run one command there as root.", "expect": "focused" },
+    { "key": "ArrowDown", "role": "radio", "name": "cPanel backup file You have the full account backup the old host's cPanel made (a cpmove or backup .tar.gz file).", "expect": "focused" },
+    { "key": "ArrowDown", "role": "radio", "name": "Another Linux server (Apache or nginx) Websites Apache or nginx serves with PHP-FPM: a plain server, DirectAdmin, or Plesk or HestiaCP running one web server. You can sign in to it as root over SSH.", "expect": "focused" },
+    { "key": "ArrowUp", "role": "radio", "name": "cPanel backup file You have the full account backup the old host's cPanel made (a cpmove or backup .tar.gz file).", "expect": "focused" },
+    { "key": "ArrowUp", "role": "radio", "name": "cPanel server You can sign in to the old server's WHM, or run one command there as root.", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Continue", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Connect with the old server's WHM login", "expect": "focused" },
+    { "key": "Tab", "role": "textbox", "name": "WHM address", "expect": "focused" },
+    { "key": "Tab", "role": "radio", "name": "An API token (recommended)", "expect": "focused" },
+    { "key": "Tab", "role": "textbox", "name": "WHM API token", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Show", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Connect", "expect": "visible" },
+    { "key": "Tab", "role": "button", "name": "Connect", "expect": "focused" },
+    { "key": "Enter", "role": "button", "name": "Connect", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Use SSH instead (no WHM access)", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Connect to the old server over SSH", "expect": "focused" },
+    { "key": "Tab", "role": "textbox", "name": "Old server", "expect": "focused" },
+    { "key": "Tab", "role": "textbox", "name": "SSH port", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Connect", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Connect with the WHM login instead", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Back", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Where is the website now?", "expect": "focused" }
+  ]
+}

@@ -1,0 +1,224 @@
+Websites, the everyday work: UX proof on a real server, 2026-12-01 and 02
+========================================================================
+
+What ran
+--------
+A throwaway Linode (g6-standard-2, AlmaLinux 9.8, SELinux enforcing, /home
+on its own XFS disk with quotas) made by scripts/ci/nightly-fresh-install.sh
+with SIFRUNO_NIGHTLY_KEEP=1 and the owner's admin key added, deleted at the
+end. Its address is written SERVER_IP everywhere here: page text was
+rewritten in the browser before every measure and screenshot, every
+screenshot was read back with tesseract (0 of 36 before and 0 of 38 after
+hold an address), and visitors' addresses in log lines read CLIENT_IP.
+Chrome 158 drove the panel at its own name over HTTPS on port 8443.
+
+Environment notes, not product changes:
+- rpms.remirepo.net refused connections from the server and from the runner
+  during the first install (an outage on Remi's side), so the installer
+  stopped at "Add the ... Remi repositories". remi-release 9.8 was installed
+  by hand from two mirrors whose files had the same SHA-256; the
+  fresh-install test then passed with 0 failed checks.
+- phpMyAdmin answers on 8444, which the installer leaves closed in firewalld
+  and says so ("phpMyAdmin's 8444 stays closed there until you open it").
+  Until it was opened as the installer says, Open phpMyAdmin led to "This
+  site can't be reached" (reported below for root).
+
+Releases
+--------
+before  813afa3 (main), sha256 dae5b5c4...; fresh-install test 0 failed;
+        then install.sh --panel-host panel.SERVER_IP.sslip.io
+        --acme-email admin@panel.SERVER_IP.sslip.io
+after   720b670 for the after evaluation and the pressure tests; 8cc4b73
+        (foundation 71a06c5 merged, the review and pressure fixes) for
+        the forge checks; f16cc89 and dad9a91 for the reruns named below
+        and the final measures and screenshots. Each was installed over
+        the running server with the same command ("panel UI installed",
+        both units active).
+
+Data, made through the panel
+----------------------------
+The typed task scripts (tasks-before.mjs, tasks-after.mjs) made it through
+the screens: wp-b and php-b with the old screens, wp-a and php-a with the
+new ones (WordPress and PHP sites by the wizard, an alias, an uploaded and
+edited file, a database and a user, a cron job, a backup, a restore and a
+cPanel backup file). Backup storage is a local SFTP user. The two
+evaluators added ev-a, ev-b, ev.* aliases, ev databases and cron jobs, and
+the pressure run a Unicode folder and two files on php-a, so the after
+screens show more data than the before ones; the counts below are
+therefore not in the new screens' favour. The Websites list and the Files
+menu were measured on both UIs with the same data (4 websites; 6 by the
+final run).
+
+1. Words, primary action, buttons, height (main region, light theme)
+--------------------------------------------------------------------
+Words: visible words in <main>, without log lines and file text. Primary:
+the action the screen is for, inside the viewport without scrolling.
+Buttons: visible button-styled controls in <main> (filled = primary).
+Tall: page height in viewport heights. Each cell is 1440 / 390.
+
+screen               words before -> after    primary before -> after   buttons before -> after    tall before -> after
+Websites list        232/225 -> 153/146 *     yes/yes -> yes/yes        14/14 -> 8/8 *             1/2.5 -> 1/2
+New website (WP)     188/188 -> 100/100       NO/NO -> yes/yes          3/3 -> 3/3                 1.5/1.9 -> 1/1.5
+New website (PHP+DB) 191/191 -> 96/96         NO/NO -> yes/yes          3/3 -> 3/3                 1.3/1.7 -> 1.1/1.3
+Setup done (WP)      83/83 -> 52/52           yes/yes -> yes/yes        5/5 -> 3/3                 1/1 -> 1/1
+Setup done (PHP)     164/164 -> 78/78         yes/NO -> yes/yes         5/5 -> 3/3                 1/1.4 -> 1/1
+Website Overview     206/206 -> 126/117       yes/yes -> yes/yes        5/5 -> 3/3                 1.7/2.1 -> 1/1.4
+Domains and SSL      270/270 -> 115/108       yes/NO -> yes/yes         7/7 -> 7/7                 2.1/2.7 -> 1/1.3
+Files menu picker    72/72 -> 62/62 *         yes/yes -> yes/yes        5/5 -> 6/6                 1/1 -> 1/1
+Files (public_html)  167/164 -> 176/166 **    yes/yes -> yes/yes        18/18 -> 17/17 **          1/1.3 -> 1/1.5
+File editor          49/49 -> 60/51           yes/yes -> yes/yes        5/5 -> 4/4                 1.2/1.5 -> 1.2/1.7
+Databases            324/324 -> 101/92        NO/NO -> yes/yes          13/13 -> 9/9               2.3/2.9 -> 1/1.3
+Backups              336/334 -> 157/146       yes/yes -> yes/yes        8/8 -> 8/8                 1.8/2.5 -> 1/1.4
+Settings             367/362 -> 99/90         n/a                       9/9 -> 5/5                 2.7/3.4 -> 1/1.2
+Cron jobs            (in Settings) -> 117/104 NO/NO -> yes/yes          9/9 -> 5/5                 2.7/3.4 -> 1/1.4
+Logs                 (in Settings) -> 67/58   n/a                       -> 3/3                     -> 1.2/1.5
+Static files (old)   74/74 -> 74/74           n/a                       2/2 -> 2/2                 1/1 -> 1/1
+*  same data on both UIs (4 websites before, 6 after: per website 58 -> 26 words, 3.5 -> 1.3 buttons)
+** 2 entries before, 6 after (the pressure run's Unicode folder and files): per row 5 -> 3 buttons
+Median words: 188 -> 99.5 at 1440 (-47%), 188 -> 94 at 390 (-50%).
+Primary action in view: 9 of 13 screens with one at 1440 and 7 of 13 at 390
+-> 13 of 13 at both widths.
+Exactly one filled button on every screen that has a primary action.
+
+2. Key tasks, typed and clicked in Chrome at 1440x900
+-----------------------------------------------------
+clicks / fields / keystrokes / screens (dialogs count as screens)
+
+task                                  before        after         why it changed
+1a WordPress site to its https setup  2/5/86/3      2/4/74/3      Site title follows the domain
+1b PHP site                           3/1/29/3      3/1/29/3      same
+2  alias, certificate, Always HTTPS   3/1/32/3      4/1/32/4      +1 click: Add domain opens a dialog, so the list is first
+3  files from the menu, upload, edit  10/1/8/4      9/1/8/3       Open files goes straight to public_html
+4  database, user, phpMyAdmin         7/4/27/3      7/3/27/5      one field fewer (the database is chosen); two dialogs
+5  back up, restore, cPanel backup    7/1/28/4      8/1/28/5      +1 click: the export dialog says what the file holds, then starts the job
+6  cron job, logs, usage              5/1/27/4      6/1/27/5      +1 click: Add cron job opens a dialog; Logs is a tab; usage is in the header
+Every task passed both times. Before, 6 needed scrolling 2.7 screens in
+Settings (the cron form sat about 1330 px down); after, no task scrolls.
+Before, 4 hit the closed 8444 port; it passed once the port was opened
+(phpMyAdmin 5.2.3 opened, signed in to the website's databases).
+
+3. Independent evaluations
+--------------------------
+forgekit:app-evaluator, all six tasks through the UI at 1440 and 390
+(evaluator-before.json, evaluator-after.json):
+            depth  functionality  design  code
+before      7      8              7       7     12 bugs (4 medium)
+after       8      8              8       7     9 bugs (1 medium)
+Every after bug is fixed (e1676f7, 8cc4b73) or explained in the report:
+the alias certificate poll now stops after about ten minutes and says the
+server keeps trying; forms check their own fields (no browser bubble over
+the inline error); Files names the folder once; a new website's missing
+first backup is no longer "a thing to look at". Cron defaults, the server's
+setup step names and the mixed time formats are outside these files.
+
+forgekit:frontend-verifier on the after screenshots: needs-fixes, fixed in
+78de418 (the light's dot on its own line, the header wider than its
+sections, website names not reading as links, log lines wrapping, a status
+block without a heading). Still open and reported: the dark theme's success
+dot (mint) is hard to tell from the neutral grey; the setup page's title
+"Website setup" after it finished (shell page title).
+
+4. Forge checks
+---------------
+design gate, the eleven files of this area against web/src/index.css:
+  before  PASS  slop distance 0.333, spacing 100% of 8 on 4px, 1 radius, 2 shadows, 3 colours
+  after   PASS  slop distance 0.336, spacing 90% of 10 on 4px, 1 radius, 2 shadows, 2 colours
+interact (keyboard reach, focus visible, reduced motion), per screen:
+  before  focus-visible fails on the wizard, Files, Databases and
+          Settings; reduced-motion on Backups, Databases, Domains, Files
+          and Settings
+  after   the setup page's focus lands on its heading with no ring (a
+          programmatic focus target, kept by root's ruling); the wizard's
+          hidden heading took focus: fixed in f16cc89, and on that release
+          the wizard passes all four checks (focus visible, no animation
+          under reduced motion); reduced-motion is left on Files, the Files
+          menu, the PHP setup page and Logs: one animation each, the
+          loading skeleton's pulse (components/ui, reported)
+scroll (1440 and 390): no sideways overflow on any screen, before or after.
+visual: fails on half steps (2px and 6px) on both, as the spacing check
+  above counts them; the gate itself passes.
+journeys (forge uicheck journey --remote, keyboard only, 1280x800):
+  journey-domains.json    PASS 12 steps (section tabs, Add domain dialog,
+                          Escape returns focus)
+  journey-databases.json  PASS 6 steps (New database dialog, New user,
+                          Open phpMyAdmin reached, not pressed)
+  journey-cron.json       PASS 15 steps (tabs to Cron jobs, Add cron job
+                          dialog, Escape returns focus)
+Forge ran signed in through a FORGE_PLAYWRIGHT adapter that gives each new
+browser context the test admin's session cookies from a 0600 file.
+
+5. Nielsen's heuristics: problems found in this area
+----------------------------------------------------
+heuristic                        before  after  what changed
+1 visibility of status             3      0     header lights; outcomes where the change was made; polling with a cap
+2 match with the real world        2      0     Cron job, Restore test, Alias, Certificate (GLOSSARY.md)
+3 user control and freedom         3      0     Suspend asks first; leave guards on the wizard and editor
+4 consistency and standards        4      1     one ProblemAlert and problemFrom; same tabs for everyone (dark dot open)
+5 error prevention                 2      0     submits stay enabled, errors at the field, typed confirms kept
+6 recognition rather than recall   2      0     Cron jobs and Logs no longer hidden behind Simple view
+7 flexibility and efficiency       2      1     folders are links in the address (log tab not yet in the URL)
+8 aesthetic and minimalist         6      1     -47% words; long help in details (Files at 5000 rows needs Show all)
+9 recover from errors              2      0     a failed export and an unlisted backup say what to do next
+10 help and documentation          1      0     "How cron jobs run", "Connect an app", "What the file holds"
+
+6. Tests under pressure (pressure/ in scratch; routed answers marked R)
+----------------------------------------------------------------------
+- Right to left (dir=rtl on the Website page, Domains and SSL, the list,
+  1440 and 390): no sideways scroll; everything mirrors. Found and fixed:
+  domain names kept left in their rows, and event times reordered; names
+  now follow the row and times are isolated.
+- Lists: Websites with 0, 1 and 100 (R); Domains with none and with 16
+  domains and 100 redirects (R); Files with 0 and 5000 names (R). No list
+  scrolls sideways. Found and fixed: at 5000 names the browser was blocked
+  for about 30 to 55 s (one long task); Files now draws 500 rows and Show
+  all. Rerun on f16cc89: the first row shows after 3.4 s at 1440 (was
+  55.8 s) and 2.2 s at 390 (was 30.4 s), settled at 4.3 s and 3.1 s. At the maximum, Add domain and Add redirect give way to a line.
+- A 253-character Main domain (R): the header and rows wrap; the
+  certificate line ran 1,800 px wide, fixed (rerun on f16cc89: no sideways
+  scroll at 390 or 1440, in the header or in Domains and SSL). bücher.example as an IDN (R):
+  the domains read refused it (lib/site-domains-api accepts ASCII only), so
+  the tab showed its read error; reported. The punycode form shows as is.
+- Unicode and spaces through the UI: the folder "Ünïcödé folder ✓" and the
+  file "naïve café notes.txt" show in the list, the breadcrumb and the
+  address. A hostile name, <img src=x onerror=alert(1)>.txt,
+  renders as text: no image element, no onerror attribute, no dialog.
+- Two time zones (browser UTC and Asia/Dubai): Backups and Overview keep
+  the server's zone and say "(UTC)"; Files' Modified times follow the
+  browser with no zone label. Reported for format.ts's one convention.
+- Slow 3G (400 ms, 400 kbit/s, cold, 1440): first paint 16.6 s, the
+  website's name 23.8 s, settled 25.3 s, 39 requests, about 1 MB; the page
+  is blank until first paint and JS and CSS are served uncompressed
+  (shell and server; reported).
+
+7. Unslop checks
+----------------
+- One moment per screen: the Website page's header (name, lights, PHP,
+  disk, Open site); every other block is quiet. One accent per screen, on
+  the primary action.
+- Status light only for live states: website state, certificate, backup,
+  restore, restore test, alias certificates.
+- One row action: the Websites list's three buttons per row became one
+  menu; database users and file rows likewise.
+- Copy: no trailing periods on labels or buttons, no exclamation marks,
+  figures in tabular-nums, times without seconds. "Search..." placeholders
+  kept as root ruled.
+
+Not run, or not shown here
+--------------------------
+- WordPress creation by the evaluators (slow), a real restore and export by
+  the after evaluator (the task script did both), dark theme beyond three
+  screens.
+- The IDN case cannot pass in this area alone: the domains read refuses
+  non-ASCII names in lib/site-domains-api.ts.
+
+Files in this folder
+--------------------
+before/, after/      every screen above, <screen>-<width>-<theme>.webp (light;
+                     dark for the Websites list, Domains and SSL, Backups);
+                     the wizard as viewport shots (its action row is sticky)
+pressure/            the tests under pressure: rtl-*, list-*, names-*,
+                     unicode-*, tz-*, slow3g-* (rtl-* and names-* rerun on
+                     the fixed releases; the rest from 720b670)
+journeys/            the three forge journey specs and their step results
+tasks-*.mjs, .json   the typed task scripts and what they counted
+evaluator-*.json     the app-evaluator's reports, before and after

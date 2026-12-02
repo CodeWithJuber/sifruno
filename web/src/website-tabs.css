@@ -62,3 +62,12 @@
 @keyframes site-tabs-hide-end {
   from { --site-tabs-fade-end: var(--fade-size); }
 }
+
+/* Under reduced motion the edges do not fade: the row simply scrolls. */
+@media (prefers-reduced-motion: reduce) {
+  .site-tabs {
+    animation: none;
+    mask: none;
+    scrollbar-width: thin;
+  }
+}

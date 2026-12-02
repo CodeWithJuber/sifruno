@@ -1,0 +1,18 @@
+{
+  "viewport": { "width": 1280, "height": 800 },
+  "timeoutMs": 15000,
+  "steps": [
+    { "role": "link", "name": "Domains and SSL", "expect": "visible" },
+    { "key": "Tab", "role": "link", "name": "Overview", "expect": "visible" },
+    { "key": "Tab", "role": "link", "name": "Overview", "expect": "visible" },
+    { "key": "Tab", "role": "link", "name": "Overview", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Domains and SSL", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Domains and SSL", "expect": "focused" },
+    { "key": "Tab", "role": "switch", "name": "Always use HTTPS", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Add domain", "expect": "focused" },
+    { "key": "Enter", "role": "textbox", "name": "Domain", "expect": "focused" },
+    { "key": "Escape", "role": "heading", "name": "Domains", "expect": "visible" },
+    { "role": "heading", "name": "Redirects", "expect": "visible" },
+    { "role": "button", "name": "Add domain", "expect": "focused" }
+  ]
+}

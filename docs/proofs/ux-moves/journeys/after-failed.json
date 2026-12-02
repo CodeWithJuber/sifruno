@@ -1,0 +1,10 @@
+{
+  "viewport": { "width": 390, "height": 844 },
+  "timeoutMs": 15000,
+  "note": "A stopped move by keyboard on a phone: the title has focus, the first Tab reaches Start a new move, which opens the question.",
+  "steps": [
+    { "role": "heading", "name": "The move of trig43178.proof.test stopped", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Start a new move", "expect": "focused" },
+    { "key": "Enter", "role": "heading", "name": "Where is the website now?", "expect": "focused" }
+  ]
+}

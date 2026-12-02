@@ -1,0 +1,9 @@
+journey databases: pass (exit 0)
+detail:
+viewport: {"width":1280,"height":800}
+step 1: key - -> button "New database" expect visible: matched [step-1.png]
+step 2: key Tab -> button "New database" expect focused: matched [step-2.png]
+step 3: key Enter -> textbox "Name" expect focused: matched [step-3.png]
+step 4: key Escape -> button "New database" expect focused: matched [step-4.png]
+step 5: key Tab -> button "New user" expect focused: matched [step-5.png]
+step 6: key Tab -> button "Open phpMyAdmin (opens in a new tab)" expect focused: matched [step-6.png]

@@ -1,0 +1,178 @@
+{
+  "1-php": {
+    "ok": true,
+    "outcome": "The PHP site is live, with HTTPS.",
+    "clicks": 3,
+    "fields": 1,
+    "keystrokes": 29,
+    "screens": 3,
+    "screenList": [
+      "/websites",
+      "/websites/new",
+      "/websites/jobs/:id"
+    ],
+    "steps": [
+      "click New website",
+      "click PHP site",
+      "type domain (29)",
+      "click Create website"
+    ],
+    "seconds": 29,
+    "console": []
+  },
+  "1-wordpress": {
+    "ok": true,
+    "outcome": "WordPress is installed, with HTTPS.",
+    "clicks": 2,
+    "fields": 4,
+    "keystrokes": 74,
+    "screens": 3,
+    "screenList": [
+      "/websites",
+      "/websites/new",
+      "/websites/jobs/:id"
+    ],
+    "steps": [
+      "click New website",
+      "type domain (28)",
+      "type username (9)",
+      "type email (17)",
+      "type password (20)",
+      "click Create website"
+    ],
+    "seconds": 47,
+    "console": []
+  },
+  "2-domains": {
+    "ok": true,
+    "outcome": "certificate on; Always use HTTPS already on",
+    "clicks": 4,
+    "fields": 1,
+    "keystrokes": 32,
+    "screens": 4,
+    "screenList": [
+      "/websites",
+      "/websites/sites/:id",
+      "/websites/sites/:id/domains",
+      "dialog: Add a domain"
+    ],
+    "steps": [
+      "click the website's name",
+      "click Domains and SSL",
+      "click Add domain",
+      "type alias (32)",
+      "click Add domain (in the dialog)"
+    ],
+    "seconds": 10,
+    "console": []
+  },
+  "3-files": {
+    "ok": true,
+    "outcome": "uploaded hello.txt and saved an edit",
+    "clicks": 9,
+    "fields": 1,
+    "keystrokes": 8,
+    "screens": 3,
+    "screenList": [
+      "/",
+      "/websites/files",
+      "/websites/sites/:id/files?path=public_html"
+    ],
+    "steps": [
+      "click Files in the menu",
+      "click Open files (opens public_html)",
+      "click Upload files",
+      "pick the file in the browser's file dialog (2 clicks)",
+      "click Edit hello.txt",
+      "click into the text",
+      "key End + ' edited'",
+      "click Save",
+      "click Close"
+    ],
+    "seconds": 8,
+    "console": []
+  },
+  "4-databases": {
+    "ok": true,
+    "outcome": "phpMyAdmin tab title: This server | phpMyAdmin 5.2.3",
+    "clicks": 7,
+    "fields": 3,
+    "keystrokes": 27,
+    "screens": 5,
+    "screenList": [
+      "/websites",
+      "/websites/sites/:id",
+      "/websites/sites/:id/databases",
+      "dialog: New database",
+      "dialog: New database user"
+    ],
+    "steps": [
+      "click the website's name",
+      "click Databases",
+      "click New database",
+      "type database name (4)",
+      "click Create database",
+      "click New user",
+      "type user name (3)",
+      "type password (20)",
+      "click Create user",
+      "click Open phpMyAdmin"
+    ],
+    "seconds": 13,
+    "console": []
+  },
+  "5-backups": {
+    "ok": true,
+    "outcome": "restore: Restore (files and database) finished; download: cpmove-USER.tar.gz",
+    "clicks": 8,
+    "fields": 1,
+    "keystrokes": 28,
+    "screens": 5,
+    "screenList": [
+      "/websites",
+      "/websites/sites/:id",
+      "/websites/sites/:id/backups",
+      "dialog: Restore",
+      "dialog: Download as a cPanel backup"
+    ],
+    "steps": [
+      "click the website's name",
+      "click Backups",
+      "click Back up now",
+      "click Restore",
+      "type confirm domain (28)",
+      "click Restore files and database",
+      "click Download as a cPanel backup",
+      "click Make the file",
+      "click Download the file"
+    ],
+    "seconds": 33,
+    "console": []
+  },
+  "6-tools": {
+    "ok": true,
+    "outcome": "usage: 8 KB of 1 GB",
+    "clicks": 6,
+    "fields": 1,
+    "keystrokes": 27,
+    "screens": 5,
+    "screenList": [
+      "/websites",
+      "/websites/sites/:id",
+      "/websites/sites/:id/cron",
+      "dialog: Add cron job",
+      "/websites/sites/:id/logs"
+    ],
+    "steps": [
+      "click the website's name",
+      "click Cron jobs",
+      "click Add cron job",
+      "type command (27)",
+      "click Add cron job (in the dialog)",
+      "click Logs",
+      "click Error log"
+    ],
+    "seconds": 8,
+    "console": []
+  }
+}

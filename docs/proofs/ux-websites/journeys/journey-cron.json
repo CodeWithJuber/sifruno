@@ -1,0 +1,21 @@
+{
+  "viewport": { "width": 1280, "height": 800 },
+  "timeoutMs": 15000,
+  "steps": [
+    { "role": "button", "name": "Add cron job", "expect": "visible" },
+    { "key": "Tab", "role": "link", "name": "Overview", "expect": "visible" },
+    { "key": "Tab", "role": "link", "name": "Overview", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Domains and SSL", "expect": "focused" },
+    { "key": "Tab", "role": "navigation", "name": "Website sections", "expect": "visible" },
+    { "key": "Tab", "role": "link", "name": "Databases", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Backups", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Cron jobs", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Logs", "expect": "focused" },
+    { "key": "Tab", "role": "navigation", "name": "Website sections", "expect": "visible" },
+    { "key": "Tab", "role": "button", "name": "Add cron job", "expect": "focused" },
+    { "key": "Enter", "role": "textbox", "name": "Command", "expect": "focused" },
+    { "key": "Escape", "role": "heading", "name": "Cron jobs", "expect": "visible" },
+    { "role": "link", "name": "Logs", "expect": "visible" },
+    { "role": "button", "name": "Add cron job", "expect": "focused" }
+  ]
+}

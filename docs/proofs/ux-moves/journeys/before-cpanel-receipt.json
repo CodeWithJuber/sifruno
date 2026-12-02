@@ -1,0 +1,265 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/websites/move",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "heading",
+      "name": "Where is the website now?",
+      "key": null,
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Where is the website now?\" [level=2]",
+      "screenshot": "step-1.png",
+      "sha256": "d235f5df34b5a6554b60395c5ac09569c728b517ecc5e257d41ccd3fd2b88a13"
+    },
+    {
+      "step": 2,
+      "role": "radio",
+      "name": "cPanel server You can sign in to the old server's WHM, or run one command there as root.",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- radio \"cPanel server You can sign in to the old server's WHM, or run one command there as root.\" [checked]",
+      "screenshot": "step-2.png",
+      "sha256": "34a78cbc91b189edff89d6613df9a95d8ce98057899715294d259c44400327c5"
+    },
+    {
+      "step": 3,
+      "role": "radio",
+      "name": "cPanel backup file You have the full account backup the old host's cPanel made (a cpmove or backup .tar.gz file).",
+      "key": "ArrowDown",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- radio \"cPanel backup file You have the full account backup the old host's cPanel made (a cpmove or backup .tar.gz file).\" [checked]",
+      "screenshot": "step-3.png",
+      "sha256": "34a78cbc91b189edff89d6613df9a95d8ce98057899715294d259c44400327c5"
+    },
+    {
+      "step": 4,
+      "role": "radio",
+      "name": "Another Linux server (Apache or nginx) Websites Apache or nginx serves with PHP-FPM: a plain server, DirectAdmin, or Plesk or HestiaCP running one web server. You can sign in to it as root over SSH.",
+      "key": "ArrowDown",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- 'radio \"Another Linux server (Apache or nginx) Websites Apache or nginx serves with PHP-FPM: a plain server, DirectAdmin, or Plesk or HestiaCP running one web server. You can sign in to it as root over SSH.\" [checked]'",
+      "screenshot": "step-4.png",
+      "sha256": "34a78cbc91b189edff89d6613df9a95d8ce98057899715294d259c44400327c5"
+    },
+    {
+      "step": 5,
+      "role": "radio",
+      "name": "cPanel backup file You have the full account backup the old host's cPanel made (a cpmove or backup .tar.gz file).",
+      "key": "ArrowUp",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- radio \"cPanel backup file You have the full account backup the old host's cPanel made (a cpmove or backup .tar.gz file).\" [checked]",
+      "screenshot": "step-5.png",
+      "sha256": "34a78cbc91b189edff89d6613df9a95d8ce98057899715294d259c44400327c5"
+    },
+    {
+      "step": 6,
+      "role": "radio",
+      "name": "cPanel server You can sign in to the old server's WHM, or run one command there as root.",
+      "key": "ArrowUp",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- radio \"cPanel server You can sign in to the old server's WHM, or run one command there as root.\" [checked]",
+      "screenshot": "step-6.png",
+      "sha256": "34a78cbc91b189edff89d6613df9a95d8ce98057899715294d259c44400327c5"
+    },
+    {
+      "step": 7,
+      "role": "button",
+      "name": "Continue",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Continue\"",
+      "screenshot": "step-7.png",
+      "sha256": "f2154efa4b8942c5599799a7307c93f6b15a62b0f73e964e2baae6b079302800"
+    },
+    {
+      "step": 8,
+      "role": "heading",
+      "name": "Connect with the old server's WHM login",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Connect with the old server's WHM login\" [level=2]",
+      "screenshot": "step-8.png",
+      "sha256": "73d6d65f0a8d66ebb02c39315e251550aa9571f2a7224ff8487516548edaf576"
+    },
+    {
+      "step": 9,
+      "role": "textbox",
+      "name": "WHM address",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"WHM address\"",
+      "screenshot": "step-9.png",
+      "sha256": "a827d6af5b175533537780f30348312075645c64438a919ca4a67b1f90e8c7ad"
+    },
+    {
+      "step": 10,
+      "role": "radio",
+      "name": "An API token (recommended)",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- radio \"An API token (recommended)\" [checked]",
+      "screenshot": "step-10.png",
+      "sha256": "455f0de364f9cc7f4aac84b53424d3f6332c2ac5abd9259f2f67aaf8f82d4879"
+    },
+    {
+      "step": 11,
+      "role": "textbox",
+      "name": "WHM API token",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"WHM API token\"",
+      "screenshot": "step-11.png",
+      "sha256": "7f34059924aac597ee7c2dc8da948c7f384971490e929cd999812db21d52d6f4"
+    },
+    {
+      "step": 12,
+      "role": "button",
+      "name": "Show",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Show\"",
+      "screenshot": "step-12.png",
+      "sha256": "f1d91f3e93bbbc3a84bd6df7037f6593d56199bca36910e58dd99dd196d2f2f3"
+    },
+    {
+      "step": 13,
+      "role": "button",
+      "name": "Connect",
+      "key": "Tab",
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- button \"Connect\"",
+      "screenshot": "step-13.png",
+      "sha256": "152c437929169748db3076ddebd48bbc580aabcb027f9c402da6a65c5024ceb7"
+    },
+    {
+      "step": 14,
+      "role": "button",
+      "name": "Connect",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Connect\"",
+      "screenshot": "step-14.png",
+      "sha256": "366f3d792756e52394b73543e4cb1c4303e0f5a4d091754e2ae6b86dd764811c"
+    },
+    {
+      "step": 15,
+      "role": "button",
+      "name": "Connect",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Connect\"",
+      "screenshot": "step-15.png",
+      "sha256": "366f3d792756e52394b73543e4cb1c4303e0f5a4d091754e2ae6b86dd764811c"
+    },
+    {
+      "step": 16,
+      "role": "button",
+      "name": "Use SSH instead (no WHM access)",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Use SSH instead (no WHM access)\"",
+      "screenshot": "step-16.png",
+      "sha256": "f7a37e0cc8e6e304bf4a524e0db836844b5432d67f4a94a4621924562dba7dc4"
+    },
+    {
+      "step": 17,
+      "role": "heading",
+      "name": "Connect to the old server over SSH",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Connect to the old server over SSH\" [level=2]",
+      "screenshot": "step-17.png",
+      "sha256": "065eb87013d847a0c456907e7620cfa6f946c7d0cae1291098516f073e5fb096"
+    },
+    {
+      "step": 18,
+      "role": "textbox",
+      "name": "Old server",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"Old server\"",
+      "screenshot": "step-18.png",
+      "sha256": "a827d6af5b175533537780f30348312075645c64438a919ca4a67b1f90e8c7ad"
+    },
+    {
+      "step": 19,
+      "role": "textbox",
+      "name": "SSH port",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"SSH port\": \"22\"",
+      "screenshot": "step-19.png",
+      "sha256": "73eff38dbd2a029d8879f7de99ddb96720bc13caa690237be787bdcd40a198a9"
+    },
+    {
+      "step": 20,
+      "role": "button",
+      "name": "Connect",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Connect\"",
+      "screenshot": "step-20.png",
+      "sha256": "95b3bb09ae215e226ebab1cdeb39251a0922865b9745f1a6dd6b8b50d2dfc19a"
+    },
+    {
+      "step": 21,
+      "role": "button",
+      "name": "Connect with the WHM login instead",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Connect with the WHM login instead\"",
+      "screenshot": "step-21.png",
+      "sha256": "4a473c4899e4c9a4bc9fd209db8c4ccac6090e2bd1db52408b0a63f6537ce460"
+    },
+    {
+      "step": 22,
+      "role": "button",
+      "name": "Back",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Back\"",
+      "screenshot": "step-22.png",
+      "sha256": "228d469b4c216490cd420dfdf7915fcffb72b69b13089529c5f851f5b5b7d1ad"
+    },
+    {
+      "step": 23,
+      "role": "heading",
+      "name": "Where is the website now?",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- heading \"Where is the website now?\" [level=2]",
+      "screenshot": "step-23.png",
+      "sha256": "d235f5df34b5a6554b60395c5ac09569c728b517ecc5e257d41ccd3fd2b88a13"
+    }
+  ],
+  "detail": ""
+}

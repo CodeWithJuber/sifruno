@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -17,12 +18,15 @@ const MaxSSHKeys = 10
 
 const maxSSHKeyLine = 1200
 
-// SSHKey is the public description of one admitted key. The key material is
-// public by nature, but the panel only needs to show which keys exist.
+// SSHKey is the public description of one admitted key, with its canonical
+// line. A key set is replaced whole (SSHKeysInput), so a caller that adds or
+// removes one key must send the others back exactly as they are; Line is
+// that text. It is public key material, never a secret.
 type SSHKey struct {
 	Type        string `json:"type"`
 	Fingerprint string `json:"fingerprint"`
 	Comment     string `json:"comment"`
+	Line        string `json:"line"`
 }
 
 // SSHKeysInput replaces the account's whole key set. An empty list removes
@@ -80,13 +84,112 @@ func normalizeSSHKey(line string) (string, SSHKey, bool) {
 	if comment != "" && (len(comment) > 80 || !sshCommentPattern.MatchString(comment)) {
 		return "", SSHKey{}, false
 	}
-	sum := sha256.Sum256(blob)
-	key := SSHKey{Type: kind, Fingerprint: "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:]), Comment: comment}
 	canonical := kind + " " + encoded
 	if comment != "" {
 		canonical += " " + comment
 	}
+	sum := sha256.Sum256(blob)
+	key := SSHKey{Type: kind, Fingerprint: "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:]), Comment: comment, Line: canonical}
 	return canonical, key, true
+}
+
+// SSHKeyProblem checks one public key line exactly as SetSSHKeys will: the
+// key's description when the line is admitted, else what is wrong in words
+// for the person who pasted it. The words never quote the line, because a
+// private key pasted by mistake must not be shown or stored again.
+func SSHKeyProblem(line string) (SSHKey, string) {
+	if _, key, ok := normalizeSSHKey(line); ok {
+		return key, ""
+	}
+	return SSHKey{}, sshKeyRefusal(line)
+}
+
+const sshKeyTypesAccepted = "The server accepts ed25519, ECDSA (nistp256, nistp384 or nistp521) and RSA keys of 2048 to 4096 bits."
+
+// sshKeyRefusal says why normalizeSSHKey refused a line. It only explains:
+// admission is normalizeSSHKey's alone, and a refusal it cannot name still
+// gets the last, general answer.
+func sshKeyRefusal(line string) string {
+	fields := strings.Fields(line)
+	switch {
+	case strings.Contains(line, "PRIVATE KEY") || strings.HasPrefix(strings.TrimSpace(line), "PuTTY-User-Key-File"):
+		return "This is a private key, so it was not saved. Keep it secret, and paste its public key instead: the .pub file next to it."
+	case strings.Contains(line, "BEGIN SSH2 PUBLIC KEY"):
+		return `This public key is in the SSH2 format that PuTTYgen saves. Paste its one-line OpenSSH form instead, which PuTTYgen shows under "Public key for pasting into OpenSSH authorized_keys file".`
+	case strings.ContainsAny(line, "\r\n"):
+		return "Paste one key per line."
+	case len(fields) == 0:
+		return "Paste a public key: one line that starts with ssh-ed25519, ecdsa-sha2- or ssh-rsa."
+	}
+	kind := fields[0]
+	if !sshKeyTypes[kind] {
+		for _, f := range fields[1:] {
+			if sshKeyTypes[f] {
+				return "Remove what comes before the key type (such as restrict or command=). The server puts its own options in front of every key."
+			}
+		}
+		switch {
+		case strings.ContainsAny(kind, "=,"):
+			return "Remove what comes before the key type (such as restrict or command=). The server puts its own options in front of every key."
+		case strings.HasSuffix(kind, "-cert-v01@openssh.com"):
+			return "SSH certificates are not accepted. Paste the plain public key. " + sshKeyTypesAccepted
+		case strings.HasPrefix(kind, "sk-"):
+			return "Security key (FIDO) keys are not accepted. " + sshKeyTypesAccepted
+		case kind == "ssh-dss":
+			return "DSA keys are not accepted. " + sshKeyTypesAccepted + " To make a new key: ssh-keygen -t ed25519."
+		}
+		return "This is not a public key line the server accepts: the line starts with the key's type. " + sshKeyTypesAccepted
+	}
+	if len(fields) < 2 {
+		return "The key text is missing: after the type comes a long run of letters and digits. Copy the whole line again."
+	}
+	blob, err := base64.StdEncoding.DecodeString(fields[1])
+	if err != nil || base64.StdEncoding.EncodeToString(blob) != fields[1] {
+		return "The key text is not valid: it is cut short or was changed. Copy the whole line again."
+	}
+	if !validSSHBlob(kind, blob) {
+		if name, _, ok := sshString(blob); ok && string(name) != kind {
+			return "The key text is not a valid " + kind + " key: it holds another type. Copy the whole line again."
+		}
+		if bits, ok := sshRSABits(kind, blob); ok && (bits < 2048 || bits > 4096) {
+			return fmt.Sprintf("This RSA key has %d bits. The server accepts RSA keys of 2048 to 4096 bits; a new ed25519 key is better: ssh-keygen -t ed25519.", bits)
+		}
+		return "The key text is not valid: it is cut short or was changed. Copy the whole line again."
+	}
+	comment := strings.Join(fields[2:], " ")
+	switch {
+	case len(line) > maxSSHKeyLine:
+		return "The line is longer than 1200 characters, which no accepted key needs. Shorten the comment after the key, or copy the line again."
+	case strings.ContainsAny(line, "\t"):
+		return "Separate the parts of the line with spaces, not tabs."
+	case comment != "" && (len(comment) > 80 || !sshCommentPattern.MatchString(comment)):
+		return "The comment after the key may have up to 80 characters: letters A to Z, digits, spaces and @ . _ + = : , / -. Change it or remove it."
+	}
+	return "This line is not a public key the server accepts. Copy the line from the .pub file again."
+}
+
+// sshRSABits is the modulus size of an RSA blob that is well formed apart
+// from its size.
+func sshRSABits(kind string, blob []byte) (int, bool) {
+	if kind != "ssh-rsa" {
+		return 0, false
+	}
+	_, rest, ok := sshString(blob)
+	if !ok {
+		return 0, false
+	}
+	e, rest, ok := sshString(rest)
+	if !ok {
+		return 0, false
+	}
+	n, rest, ok := sshString(rest)
+	if !ok || len(rest) != 0 {
+		return 0, false
+	}
+	if _, ok := sshPositiveInt(e); !ok {
+		return 0, false
+	}
+	return sshPositiveInt(n)
 }
 
 // normalizeSSHKeys admits a whole key set: bounded, no duplicates by

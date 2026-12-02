@@ -204,6 +204,13 @@
 
 ### Added
 
+- SFTP keys: a website's Files tab has an SFTP access section with the
+  server, username and website folder to copy, and its SSH keys (type,
+  comment, fingerprint). Add SSH key takes a pasted public key and says
+  what is wrong with it at the field; a private key pasted by mistake is
+  cleared and never sent or shown. Remove takes effect at once, with
+  Undo. The website's own customer manages its keys too; an API token
+  cannot.
 - Download as a cPanel backup: a website's Backups tab makes the whole
   website into one `cpmove-USER.tar.gz` (its files, databases with their
   users and rights, cron jobs, domain and other domains, PHP version, and

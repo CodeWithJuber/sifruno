@@ -18,9 +18,10 @@ import (
 // without a decision, or an entry names a route that does not exist.
 //
 // A customer may list and open its websites, change their domains,
-// redirects and Always use HTTPS, databases (phpMyAdmin included), files and
-// scheduled jobs, read their logs and usage, see their backups, and download
-// their website as a cPanel backup file. It may not create, suspend,
+// redirects and Always use HTTPS, databases (phpMyAdmin included), files,
+// the SSH keys that open those files over SFTP, and scheduled jobs, read
+// their logs and usage, see their backups, and download their website as a
+// cPanel backup file. It may not create, suspend,
 // resume or delete a website, change its PHP version, folder, plan or
 // limits, take or restore a backup, set up backup storage, see the server,
 // use API tokens, see other customers, run the New website wizard, move a
@@ -120,6 +121,8 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/files/delete":         ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/files/mode":           ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/files/upload":         ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/sftp-keys":             ownWebsite,
+	"PUT /api/v1/websites/sites/{account_id}/sftp-keys":             ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/cron":                  ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/cron":                 ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/logs/{kind}":           ownWebsite,

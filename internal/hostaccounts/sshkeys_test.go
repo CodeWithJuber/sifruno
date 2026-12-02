@@ -8,9 +8,11 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"encoding/pem"
 	"math/big"
 	"net/http/httptest"
 	"os"
@@ -424,5 +426,118 @@ func TestSSHKeysHTTPContract(t *testing.T) {
 	// The response describes keys; it is not a second copy of the key file.
 	if strings.Contains(rec.Body.String(), "internal-sftp") {
 		t.Fatal("key options leaked into the API")
+	}
+}
+
+// The set is replaced whole, so the lines the broker returns must be what a
+// caller sends back: the whole set unchanged is a no-op, and the set without
+// one line removes exactly that key. Over HTTP the line arrives as written.
+func TestSSHKeyLinesRoundTrip(t *testing.T) {
+	s, f, _, a := keysFixture(t)
+	h := handler(s)
+	ctx := context.Background()
+	one, two := testEd25519Line(t, "laptop"), keyLine("ssh-rsa", rsaBlob(t, 2048), "")
+	set, e := s.setSSHKeys(ctx, a.ID, SSHKeysInput{Keys: []string{one, two}, ExpectedRevision: 1, Reason: "Add keys"}, "test operator")
+	if e != nil || len(set.Keys) != 2 || set.Keys[0].Line != one || set.Keys[1].Line != two {
+		t.Fatalf("set keys: %+v %v", set, e)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "http://unix/v1/accounts/"+a.ID+"/ssh-keys", nil))
+	var read SSHKeysResult
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &read) != nil || len(read.Keys) != 2 {
+		t.Fatalf("get over HTTP: %d %s", rec.Code, rec.Body)
+	}
+	lines := []string{}
+	for i, k := range read.Keys {
+		if k.Line != set.Keys[i].Line || k.Fingerprint != set.Keys[i].Fingerprint {
+			t.Fatalf("key %d read back as %+v, set as %+v", i, k, set.Keys[i])
+		}
+		lines = append(lines, k.Line)
+	}
+	writes := f.keyWrites
+	same, e := s.setSSHKeys(ctx, a.ID, SSHKeysInput{Keys: lines, ExpectedRevision: read.Account.Revision, Reason: "Send back"}, "test operator")
+	if e != nil || same.Account.Revision != read.Account.Revision || f.keyWrites != writes {
+		t.Fatalf("the lines sent back changed the set: %+v %v writes=%d", same, e, f.keyWrites)
+	}
+	less, e := s.setSSHKeys(ctx, a.ID, SSHKeysInput{Keys: lines[1:], ExpectedRevision: same.Account.Revision, Reason: "Remove one"}, "test operator")
+	if e != nil || len(less.Keys) != 1 || less.Keys[0].Fingerprint != read.Keys[1].Fingerprint || len(f.keys[a.Username]) != 1 || f.keys[a.Username][0] != two {
+		t.Fatalf("removing one key: %+v %v native=%v", less, e, f.keys[a.Username])
+	}
+}
+
+// SSHKeyProblem admits exactly what SetSSHKeys admits, and says in words why
+// it refuses the rest, without ever quoting the line it was given.
+func TestSSHKeyProblemExplainsRefusals(t *testing.T) {
+	ed := ed25519Blob(t)
+	encoded := base64.StdEncoding.EncodeToString(ed)
+	for _, line := range []string{
+		keyLine("ssh-ed25519", ed, "dev@laptop"),
+		keyLine("ecdsa-sha2-nistp384", ecdsaBlob(t, elliptic.P384(), "nistp384"), ""),
+		keyLine("ssh-rsa", rsaBlob(t, 2048), "rsa 2048"),
+		keyLine("ssh-rsa", rsaBlob(t, 4096), ""),
+		"  ssh-ed25519  " + encoded + "  spaced  out ",
+	} {
+		canonical, want, ok := normalizeSSHKey(line)
+		key, problem := SSHKeyProblem(line)
+		if !ok || problem != "" || key != want || key.Line != canonical {
+			t.Fatalf("%q: %+v %q, broker %+v %v", line, key, problem, want, ok)
+		}
+	}
+
+	// Real private keys, made for this test and PEM-encoded as ssh-keygen and
+	// openssl write them. No part of one may come back in the words.
+	_, edPrivate, e := ed25519.GenerateKey(rand.Reader)
+	if e != nil {
+		t.Fatal(e)
+	}
+	der, e := x509.MarshalPKCS8PrivateKey(edPrivate)
+	if e != nil {
+		t.Fatal(e)
+	}
+	rsaPrivate, e := rsa.GenerateKey(rand.Reader, 2048)
+	if e != nil {
+		t.Fatal(e)
+	}
+	opensshPEM := string(pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: der}))
+	rsaPEM := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(rsaPrivate)}))
+	inside := strings.Split(opensshPEM, "\n")[1]
+	rsaPart := wireString([]byte("ssh-rsa"))
+	for name, c := range map[string]struct{ line, want string }{
+		"empty":            {"   ", "Paste a public key"},
+		"private key":      {opensshPEM, "This is a private key"},
+		"private key line": {strings.Join(strings.Fields(rsaPEM), " "), "This is a private key"},
+		"putty private":    {"PuTTY-User-Key-File-3: ssh-ed25519 " + inside, "This is a private key"},
+		"ssh2 public":      {"---- BEGIN SSH2 PUBLIC KEY ----\nComment: \"x\"\n" + encoded + "\n---- END SSH2 PUBLIC KEY ----", "This public key is in the SSH2 format"},
+		"two lines":        {keyLine("ssh-ed25519", ed, "") + "\n" + keyLine("ssh-ed25519", ed25519Blob(t), ""), "Paste one key per line"},
+		"options prefix":   {`command="/bin/sh" ssh-ed25519 ` + encoded, "Remove what comes before the key type"},
+		"restrict prefix":  {"restrict,no-pty ssh-ed25519 " + encoded, "Remove what comes before the key type"},
+		"dsa":              {keyLine("ssh-dss", append(wireString([]byte("ssh-dss")), wireString([]byte("x"))...), ""), "DSA keys are not accepted"},
+		"security key":     {"sk-ssh-ed25519@openssh.com " + encoded, "Security key (FIDO) keys are not accepted"},
+		"certificate":      {"ssh-ed25519-cert-v01@openssh.com " + encoded, "SSH certificates are not accepted"},
+		"unknown type":     {"ssh-foo " + encoded, "This is not a public key line the server accepts"},
+		"type only":        {"ssh-ed25519", "The key text is missing"},
+		"not base64":       {"ssh-ed25519 !!!!", "The key text is not valid"},
+		"cut short":        {"ssh-ed25519 " + encoded[:40], "The key text is not valid"},
+		"other type":       {keyLine("ssh-rsa", ed, ""), "The key text is not a valid ssh-rsa key"},
+		"rsa 1024":         {keyLine("ssh-rsa", rsaBlob(t, 1024), "weak"), "This RSA key has 1024 bits. The server accepts RSA keys of 2048 to 4096 bits"},
+		"rsa 8192 shape":   {keyLine("ssh-rsa", append(append(append([]byte{}, rsaPart...), wireInt(big.NewInt(65537))...), wireInt(new(big.Int).Lsh(big.NewInt(1), 8191))...), ""), "This RSA key has 8192 bits"},
+		"comment quote":    {"ssh-ed25519 " + encoded + ` a"b`, "The comment after the key"},
+		"comment long":     {"ssh-ed25519 " + encoded + " " + strings.Repeat("a", 81), "The comment after the key"},
+		"comment unicode":  {"ssh-ed25519 " + encoded + " café", "The comment after the key"},
+		"tab":              {"ssh-ed25519\t" + encoded, "Separate the parts of the line with spaces"},
+		"too long":         {"ssh-ed25519 " + encoded + " " + strings.Repeat("a ", 600), "The line is longer than 1200 characters"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, _, ok := normalizeSSHKey(c.line); ok {
+				t.Fatalf("the broker admits %q", c.line)
+			}
+			key, problem := SSHKeyProblem(c.line)
+			if key != (SSHKey{}) || !strings.HasPrefix(problem, c.want) {
+				t.Fatalf("got %+v %q, want %q…", key, problem, c.want)
+			}
+			if strings.Contains(problem, inside[:12]) || strings.Contains(problem, strings.Split(rsaPEM, "\n")[1][:12]) || strings.Contains(problem, encoded[:12]) || !strings.HasSuffix(problem, ".") {
+				t.Fatalf("the words quote the line or are not a sentence: %q", problem)
+			}
+		})
 	}
 }

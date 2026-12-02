@@ -1,0 +1,187 @@
+# SFTP keys on a website's Files tab: add, use, remove and undo
+# Proof on a real server, 2026-12-02 (times UTC)
+#
+# Before: a new PHP website's page said "The panel cannot add keys yet", so
+# SFTP, which signs in with a key only, could not be used from the panel.
+#
+# The server: a throwaway Linode (g6-standard-2, de-fra-2, AlmaLinux 9) that
+# scripts/ci/nightly-fresh-install.sh made at 10:13 with
+# SIFRUNO_NIGHTLY_KEEP=1, and later deleted. It is called SERVER_IP below;
+# no address of it appears here. Its fresh-install test passed 23 checks,
+# 0 failed, with the release of 68971ae:
+#   AlmaLinux release 9.8 (Olive Jaguar), openssh-server-9.9p1-17.el9_9.alma.1
+# Then the release of the branch head 1950431 was installed over it with its
+# own install.sh (sha256sum -c of the tarball: OK), 10:21:
+#   installed sifruno    748f7157438fd898, release 748f7157438fd898
+#   installed hostbroker fdc22d0e79f2de41, release fdc22d0e79f2de41
+#   sifruno and sifruno-broker active
+#
+# The panel was reached as an admin does, through an SSH forward of its
+# loopback port 8080 to [::1]:8080 here, in Chrome (Playwright), with
+# proof.mjs in this folder. Over the forward the panel's host is not a panel
+# host name, and the server was installed without --panel-host, so SFTP
+# access shows the website's own domain as the server; nothing points that
+# example.com name at the server, so sftp below connects to SERVER_IP with
+# the same username. The access key was read into a 0600 file and never
+# printed; the admin's and the customer's passwords and authenticator keys
+# lived only in the proof's process. The three SSH keys (ed25519, RSA 3072,
+# ECDSA P-256) were made with ssh-keygen on the runner for this run, kept in
+# a 0700 folder and deleted at its end; no private key was printed. The
+# sftp and ssh commands checked the server's host key against the
+# known_hosts the Linode run recorded (StrictHostKeyChecking=yes).
+#
+# Runs: the first run stopped at sign-in (the forward on another local port
+# got 403 for the panel's scripts; the panel serves them only to its own
+# address, so the forward moved to [::1]:8080). The second ran every step,
+# 69 passed and 1 failed: the proof counted its own direct API request
+# among the form's requests ("neither refusal sent anything"); fixed in the
+# proof. Runs three and four fixed the proof's sign-in (an admin already
+# existed, so it signs in with the access key; the first click on that link
+# can be lost, as the qa-scripts proof reported) and its screenshot order.
+# The fifth run, below, is the record: 70 passed, 0 failed.
+#
+# Screenshots, as WebP in this folder at 1440 and 390 px (full page, or the
+# screen as seen while a dialog is open): job-sftp-line (the new website's
+# page), sftp-empty, sftp-add-dialog, sftp-two-keys, sftp-removed-undo (with
+# Undo), sftp-private-refused, customer-sftp, sftp-rtl (dir="rtl",
+# lang="ar") and files-uploaded (1440 only). Each was read with OCR for an
+# address before it was saved; none was found. The keys they show are the
+# throwaway public keys of this run.
+
+## 1. The proof, run 5 (node proof.mjs), about 10:26 to 10:29
+## Admin: first-run setup and a PHP website
+PASS  the admin is signed in
+PASS  the wizard starts a PHP website for sftpzg6w3.example.com
+PASS  the website sftpzg6w3.example.com is made
+PASS  the wizard starts a PHP website for otherzg6w3.example.com
+PASS  the website otherzg6w3.example.com is made
+PASS  both websites are listed
+  websites: sftpzg6w3.example.com (user sftpzg6w3) and otherzg6w3.example.com (user otherzg6w3)
+## The new website's page points to SFTP access
+PASS  the SFTP line links to SFTP access on the Files tab
+PASS  the SFTP line no longer says the panel cannot add keys
+  line: To this server as sftpzg6w3, with an SSH key you add under SFTP access on the Files tab.
+PASS  job-sftp-line at 1440 px has no horizontal scroll
+PASS  job-sftp-line at 390 px has no horizontal scroll
+PASS  the link opens the Files tab at #sftp-access
+PASS  focus is on the SFTP access heading
+## SFTP access with no key
+PASS  it shows the server, the username and public_html
+  server: sftpzg6w3.example.com; username: sftpzg6w3; folder: public_html
+PASS  the status says off: no SSH keys yet
+PASS  the empty state shows
+PASS  no port is stated outside the help
+PASS  Copy puts the username on the clipboard
+PASS  sftp-empty at 1440 px has no horizontal scroll
+PASS  sftp-empty at 390 px has no horizontal scroll
+PASS  before any key, sftp with the key is refused
+  sftp: Connection closed
+## Add an ed25519 key in the panel
+PASS  the dialog opens with focus in the key field
+PASS  sftp-add-dialog at 1440 px has no horizontal scroll
+PASS  sftp-add-dialog at 390 px has no horizontal scroll
+PASS  the row shows the key's SHA256 fingerprint, as ssh-keygen -l prints it
+PASS  the row shows its type and comment
+PASS  the status says on: 1 SSH key
+  outcome: Added proof-k1. It can sign in with SFTP now.
+## sftp signs in with it and lists public_html
+PASS  sftp with the ed25519 key connects and lists public_html
+  | sftp> cd public_html
+  | sftp> ls -1
+  | index.php
+PASS  the same key gets no shell (a command is not run)
+## Upload a file over SFTP, then see it in the File manager
+PASS  sftp uploads hello-sftp.txt into public_html
+PASS  the File manager lists hello-sftp.txt in public_html
+PASS  files-uploaded at 1440 px has no horizontal scroll
+## A second key; the first still works
+PASS  the list has two keys, the RSA one marked RSA 3,072
+PASS  sftp with the first key still works
+PASS  sftp with the second key works
+PASS  sftp-two-keys at 1440 px has no horizontal scroll
+PASS  sftp-two-keys at 390 px has no horizontal scroll
+## Remove one of two, then Undo
+PASS  removing takes effect at once: one key left
+PASS  focus moves to Undo
+  outcome: Removed proof-k1. It can no longer sign in.
+PASS  the removed key can no longer sign in
+PASS  the other key still signs in
+PASS  sftp-removed-undo at 1440 px has no horizontal scroll
+PASS  sftp-removed-undo at 390 px has no horizontal scroll
+PASS  Undo puts the key back in its place
+PASS  focus moves to the key that came back
+  outcome: Put back proof-k1. It can sign in again.
+PASS  after Undo the key signs in again
+## A pasted private key is refused without being echoed
+PASS  the field is cleared at once
+PASS  the field says it was a private key and nothing was sent
+  error: Error: That was a private key, so the panel cleared it and sent nothing. Keep it secret, and paste its public key instead: the .pub file next to it.
+PASS  no part of the private key is on the page
+PASS  sftp-private-refused at 1440 px has no horizontal scroll
+PASS  sftp-private-refused at 390 px has no horizontal scroll
+PASS  pressing Add key sends nothing
+PASS  the API refuses a private key with 422 and does not quote it
+  API: HTTP 422 Key 2: This is a private key, so it was not saved. Keep it secret, and paste its public key instead: the .pub file next to it.
+## Two other refusals at the field
+  options: Error: Remove what comes before the key type (such as restrict or command=). The server puts its own options in front of every key.
+PASS  options in front of the key are refused at the field
+  duplicate: Error: This key is already on the list, as proof-k1. A key opens SFTP once.
+PASS  the same key again is refused at the field
+PASS  neither refusal sent anything
+## A change made meanwhile is a conflict, then the keys are read again
+PASS  a stale revision is refused with 409 and changes nothing
+## A customer manages its own website's keys and not another's
+PASS  the customer is signed in
+PASS  the customer sees its website's two keys
+PASS  the customer adds an ECDSA key
+PASS  sftp with the customer's key works
+PASS  customer-sftp at 1440 px has no horizontal scroll
+PASS  customer-sftp at 390 px has no horizontal scroll
+PASS  the customer cannot read another website's keys: the same 404 as a missing website
+PASS  the customer cannot change another website's keys (404)
+PASS  the other website's user does not accept the customer's key
+PASS  the other website's Files page shows no SFTP access to the customer
+PASS  the admin reads the other website's keys: none
+## Right to left
+PASS  sftp-rtl at 1440 px has no horizontal scroll
+PASS  sftp-rtl at 390 px has no horizontal scroll
+PASS  no page error or unexpected console error
+## 70 passed, 0 failed
+
+## 2. On the server after the run (as root, 10:29)
+$ ls -l /etc/sifruno/ssh/authorized_keys/
+-rw-r-----. 1 root sftpzaxqt 993 Dec  2 10:24 sftpzaxqt
+-rw-r-----. 1 root sftpzekgp 993 Dec  2 10:27 sftpzekgp
+-rw-r-----. 1 root sftpzg6w3 993 Dec  2 10:28 sftpzg6w3
+  (one file per website that has keys, one website per run; root owns
+  them, so a website's user can read its keys but not add one)
+$ awk '{print $1, $2, $4}' /etc/sifruno/ssh/authorized_keys/sftpzg6w3
+  (fields 1, 2 and 4: the key text is left out; the first line is the
+  file's "# Managed by Sifruno. ..." header, cut the same way)
+# Managed Sifruno.
+restrict,command="internal-sftp" ssh-ed25519 proof-k1
+restrict,command="internal-sftp" ssh-rsa proof-k2
+restrict,command="internal-sftp" ecdsa-sha2-nistp256 proof-k3
+$ awk '{print $1, $2, $4}' /etc/sifruno/ssh/authorized_keys/otherzg6w3
+awk: fatal: cannot open file `/etc/sifruno/ssh/authorized_keys/otherzg6w3' for reading: No such file or directory
+  (the other website never had a key)
+$ ls -l /home/sftpzg6w3/public_html/hello-sftp.txt
+-rw-------. 1 sftpzg6w3 sftpzg6w3 25 Dec  2 10:28 /home/sftpzg6w3/public_html/hello-sftp.txt
+  (sftp keeps the uploaded file's own mode, 0600 on the runner; the File
+  manager shows "others have no access")
+$ sshd -T -C user=sftpzg6w3,host=x,addr=192.0.2.1 | grep -E '^(forcecommand|authorizedkeysfile|passwordauthentication|permittty|port) '
+port 22
+passwordauthentication no
+permittty no
+forcecommand internal-sftp
+authorizedkeysfile /etc/sifruno/ssh/authorized_keys/%u
+  (port 22 here because the installer leaves sshd's port as it is; the
+  panel therefore says "22, unless it was changed" in its help and states
+  no port elsewhere)
+
+## 3. The Linode and its firewall, deleted (nightly-fresh-install.sh cleanup)
+== 2026-12-02T10:31:11Z deleted: Linode (sifruno-owner-test-sftpkeys)
+== 2026-12-02T10:31:28Z deleted: firewall (sifruno-owner-test-sftpkeys)
+== 2026-12-02T10:31:29Z checked through the API: no Linode and no firewall named sifruno-owner-test-sftpkeys is left
+GET of each by its ID through the API, 10:31:34: HTTP 404 {"errors": [{"reason": "Not found"}]} for both.
+The run's SSH key, its known_hosts and the access key file were deleted on the runner.

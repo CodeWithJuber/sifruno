@@ -1,5 +1,5 @@
 journey cron: pass (exit 0)
-detail: 
+detail:
 viewport: {"width":1280,"height":800}
 step 1: key - -> button "Add cron job" expect visible: matched [step-1.png]
 step 2: key Tab -> link "Overview" expect visible: matched [step-2.png]

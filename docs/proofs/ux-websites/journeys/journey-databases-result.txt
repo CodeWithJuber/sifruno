@@ -1,5 +1,5 @@
 journey databases: pass (exit 0)
-detail: 
+detail:
 viewport: {"width":1280,"height":800}
 step 1: key - -> button "New database" expect visible: matched [step-1.png]
 step 2: key Tab -> button "New database" expect focused: matched [step-2.png]

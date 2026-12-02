@@ -561,7 +561,7 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
               <Fact label="Updated">{dateLabel(selected.updated_at)}</Fact>
             </dl>
             <div className="flex flex-wrap items-center gap-2 px-4 pb-2">
-              {selected.state === "active" && previewPort && previewURL(selected) ? <a href={previewURL(selected)} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}><ArrowUpRight className="rtl:-scale-x-100" aria-hidden="true" />Local HTTP preview</a> : <Button variant="outline" size="sm" disabled><ArrowUpRight className="rtl:-scale-x-100" aria-hidden="true" />Local HTTP preview</Button>}
+              {selected.state === "active" && previewPort && previewURL(selected) ? <a href={previewURL(selected)} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}><ArrowUpRight className="rtl:-scale-x-100" aria-hidden="true" />Local HTTP preview</a> : <Button variant="outline" size="sm" disabled><ArrowUpRight className="rtl:-scale-x-100" aria-hidden="true" />Local HTTP preview</Button>}
               <Button variant="outline" size="sm" disabled={Boolean(busy) || !active || !authenticated} onClick={() => onOpenSiteTool("files", selected.id, selected.name)}><Folder aria-hidden="true" />Open File Manager</Button>
               <Button variant="outline" size="sm" disabled={Boolean(busy) || !active || !authenticated} onClick={() => onOpenSiteTool("backups", selected.id, selected.name)}><Archive aria-hidden="true" />Open Backups</Button>
             </div>

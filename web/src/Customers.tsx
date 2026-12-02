@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { Menu } from "@base-ui/react/menu";
 import { Check, CircleCheck, Copy, Ellipsis, Eye, Globe, Link2, LoaderCircle, Plus, Power, Trash2, UserRound, Users } from "lucide-react";
 import { Alert, AlertTitle } from "@/components/ui/alert";
@@ -131,7 +132,7 @@ function WebsitePicker({ sites, selected, onChange, error }: { sites: readonly W
   const id = useId();
   if (sites.length === 0) return <div className="flex flex-col items-start gap-2 text-sm text-foreground">
     <span>Make a website first, then give a login to it.</span>
-    <Link to="/websites/new" className={buttonVariants({ variant: "outline", size: "sm" })}><Plus aria-hidden="true" data-icon="inline-start" />New website</Link>
+    <Link to="/websites/new" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}><Plus aria-hidden="true" data-icon="inline-start" />New website</Link>
   </div>;
   return <FieldSet className="gap-2" aria-describedby={error ? `${id}-error` : undefined} aria-invalid={error ? true : undefined} data-invalid={error ? true : undefined}>
     <FieldLegend variant="label">Websites</FieldLegend>

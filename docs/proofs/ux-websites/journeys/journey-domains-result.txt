@@ -1,0 +1,15 @@
+journey domains: pass (exit 0)
+detail: 
+viewport: {"width":1280,"height":800}
+step 1: key - -> link "Domains and SSL" expect visible: matched [step-1.png]
+step 2: key Tab -> link "Overview" expect visible: matched [step-2.png]
+step 3: key Tab -> link "Overview" expect visible: matched [step-3.png]
+step 4: key Tab -> link "Overview" expect focused: matched [step-4.png]
+step 5: key Tab -> link "Domains and SSL" expect focused: matched [step-5.png]
+step 6: key Enter -> heading "Domains and SSL" expect focused: matched [step-6.png]
+step 7: key Tab -> switch "Always use HTTPS" expect focused: matched [step-7.png]
+step 8: key Tab -> button "Add domain" expect focused: matched [step-8.png]
+step 9: key Enter -> textbox "Domain" expect focused: matched [step-9.png]
+step 10: key Escape -> heading "Domains" expect visible: matched [step-10.png]
+step 11: key - -> heading "Redirects" expect visible: matched [step-11.png]
+step 12: key - -> button "Add domain" expect focused: matched [step-12.png]

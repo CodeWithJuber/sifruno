@@ -1,0 +1,18 @@
+journey cron: pass (exit 0)
+detail: 
+viewport: {"width":1280,"height":800}
+step 1: key - -> button "Add cron job" expect visible: matched [step-1.png]
+step 2: key Tab -> link "Overview" expect visible: matched [step-2.png]
+step 3: key Tab -> link "Overview" expect focused: matched [step-3.png]
+step 4: key Tab -> link "Domains and SSL" expect focused: matched [step-4.png]
+step 5: key Tab -> navigation "Website sections" expect visible: matched [step-5.png]
+step 6: key Tab -> link "Databases" expect focused: matched [step-6.png]
+step 7: key Tab -> link "Backups" expect focused: matched [step-7.png]
+step 8: key Tab -> link "Cron jobs" expect focused: matched [step-8.png]
+step 9: key Tab -> link "Logs" expect focused: matched [step-9.png]
+step 10: key Tab -> navigation "Website sections" expect visible: matched [step-10.png]
+step 11: key Tab -> button "Add cron job" expect focused: matched [step-11.png]
+step 12: key Enter -> textbox "Command" expect focused: matched [step-12.png]
+step 13: key Escape -> heading "Cron jobs" expect visible: matched [step-13.png]
+step 14: key - -> link "Logs" expect visible: matched [step-14.png]
+step 15: key - -> button "Add cron job" expect focused: matched [step-15.png]

@@ -125,21 +125,22 @@ const (
 )
 
 // startHtaccessWatch starts the watcher of the homes filesystem, whose
-// changes restart the web server through restart, until ctx ends. Without
-// fanotify it logs that once and returns nil. Its first restart comes one
-// quiet period after it starts, for changes made while no watcher ran.
-// wake asks for a restart as a change the watcher could not see does: a
-// site that starts using another public_html, whose .htaccess files came
-// in with the folder.
+// changes restart the web server through restart, until ctx ends. Its
+// first restart comes one quiet period after it starts, for changes made
+// while no watcher ran; that restart also checks every website's access
+// rules (access.go), so it comes even without fanotify, which is then
+// logged once. wake asks for a restart as a change the watcher could not
+// see does: a site that starts using another public_html, whose .htaccess
+// files came in with the folder.
 func startHtaccessWatch(ctx context.Context, homes string, restart func(context.Context) error) (wake func()) {
-	events, e := openHtaccessEvents(homes)
-	if e != nil {
-		logHtaccessOff("could not start", e)
-		return nil
-	}
 	h := newHtaccessReloader(restart)
 	go h.run(ctx)
 	h.lost(1)
+	events, e := openHtaccessEvents(homes)
+	if e != nil {
+		logHtaccessOff("could not start", e)
+		return func() { h.lost(1) }
+	}
 	go func() {
 		if e := h.read(ctx, events); e != nil {
 			// Whatever came before the stop gets its restart.

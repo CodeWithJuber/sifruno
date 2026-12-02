@@ -331,11 +331,80 @@ func TestRejectedRulesKeepTheConfigInForce(t *testing.T) {
 	if err := s.reloadForHtaccess(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := folderPaths(siteOf(t, f.sites, r.Account.ID).Folders); !slices.Equal(got, []string{shopFolder}) || f.siteApplies != before+2 {
+	// The whole list, the site's new rules alone, then the restart with the
+	// rules in force.
+	if got := folderPaths(siteOf(t, f.sites, r.Account.ID).Folders); !slices.Equal(got, []string{shopFolder}) || f.siteApplies != before+3 {
 		t.Fatalf("folders %v after %d installs", got, f.siteApplies-before)
 	}
 	if out := logged(logs); !strings.Contains(out, "access rules") || strings.Contains(out, r.Account.Username) {
 		t.Fatalf("log %q", out)
+	}
+}
+
+// TestOneSitesRefusedRulesHoldUpNoOther: when the config test refuses the
+// list with one website's new rules, another website's new rules still go
+// in, and the refused website keeps what it had.
+func TestOneSitesRefusedRulesHoldUpNoOther(t *testing.T) {
+	s, f := webStore(t)
+	ctx := context.Background()
+	a := liveFixture(t, s)
+	other := createFixtureNamed(t, s, "secondacct", "second.test")
+	if _, err := s.setWeb(ctx, other.ID, WebInput{PHPVersion: "8.3", QuotaMiB: 200, ExpectedRevision: other.Revision, Reason: "Go live"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	b := recordFor(t, s, other.ID)
+	writeSiteFile(t, a, shopPlugin, "Require all denied\n")
+	if err := s.reloadForHtaccess(ctx); err != nil {
+		t.Fatal(err)
+	}
+	captureRecoveryLog(t)
+	writeSiteFile(t, a, "wp-content/plugins/refused/.htaccess", "Require all denied\n")
+	writeSiteFile(t, b, "private/.htaccess", "Deny from all\n")
+	f.rejectFolder = "/wp-content/plugins/refused/"
+	if err := s.reloadForHtaccess(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := folderPaths(siteOf(t, f.sites, a.Account.ID).Folders); !slices.Equal(got, []string{shopFolder}) {
+		t.Fatalf("refused site %v", got)
+	}
+	if got := folderPaths(siteOf(t, f.sites, b.Account.ID).Folders); !slices.Equal(got, []string{"/private/"}) {
+		t.Fatalf("other site %v", got)
+	}
+	// What is kept is what is in force: a start renders the same.
+	if got := s.access[b.Account.ID].Rules; len(got) != 1 || got[0].Path != "/private/" {
+		t.Fatalf("kept %+v", got)
+	}
+	if got := s.access[a.Account.ID].Rules; len(got) != 1 {
+		t.Fatalf("kept for the refused site %+v", got)
+	}
+}
+
+// TestAnOlderCheckNeverReplacesANewerOne: a restart's check and an
+// install's can run at once; whichever started later stays.
+func TestAnOlderCheckNeverReplacesANewerOne(t *testing.T) {
+	s, f := webStore(t)
+	r := liveFixture(t, s)
+	ctx := context.Background()
+	writeSiteFile(t, r, shopPlugin, "Require all denied\n")
+	older, err := s.checkAccess(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeSiteFile(t, r, "wp-content/plugins/later/.htaccess", "Require all denied\n")
+	newer, err := s.checkAccess(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.installAccess(ctx, map[string]siteAccess{r.Account.ID: newer}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.installAccess(ctx, map[string]siteAccess{r.Account.ID: older}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := folderPaths(siteOf(t, f.sites, r.Account.ID).Folders); !slices.Equal(got, []string{"/wp-content/plugins/later/", shopFolder}) {
+		t.Fatalf("folders %v", got)
 	}
 }
 

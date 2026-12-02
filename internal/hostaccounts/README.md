@@ -752,9 +752,11 @@ restarts OpenLiteSpeed itself when that happens (`htaccess_watch.go`,
   fanotify, a homes filesystem that refuses the mark, a group or mark
   limit), the broker logs `the .htaccess watcher could not start` once and
   runs without it: a `.htaccess` change then takes effect at the next web
-  change or OpenLiteSpeed restart. It does not poll instead, because it
-  cannot tell whether a `.htaccess` changed without reading tenants'
-  folders.
+  change or OpenLiteSpeed restart. The restart 5 seconds after the start
+  still runs, as it checks every website's access rules (next section), and
+  so does one a site's new `public_html` asks for. It does not poll instead,
+  because it cannot tell whether a `.htaccess` changed without reading
+  tenants' folders.
 
 Limits for now:
 
@@ -814,10 +816,13 @@ for one). `access.go` (needs human review):
   the config rendered at a start keeps the rules in force before it. A kept
   entry is used only if its rules pass the same checks again. Nothing is
   journaled and no revision changes: it is the state of the tenant's files.
-- If the config test refuses the list with new rules, the rules in force
-  before stay, the restart is installed with them, and the broker logs
+- If the config test refuses the list with new rules, the broker logs
   `the web server's config test refused the site list with the .htaccess
-  access rules`, naming no site.
+  access rules`, naming no site, and tries each changed website's new rules
+  alone on top of the rules in force, so one website's refused rules hold
+  up no other's; a website whose rules stay refused keeps the rules it had.
+  A check that started before the one in force never replaces it (a
+  restart's and an install's can run at once).
 - `GET /v1/accounts/{id}/access-rules` answers the rules a website applies
   (file, folder and rule in words, as a move reports them), the files whose
   access rules it does not apply with the line and reason, and when that

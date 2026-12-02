@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -66,12 +67,15 @@ const maxAccessNotes = htaccess.MaxLiveRefused + htaccess.MaxLiveRules
 // siteAccess is what the last check of a website's .htaccess files found:
 // the rules it applies, each naming its file, and why other files' access
 // rules are not applied. Public is the public_html the check read;
-// ChangedAt is when the rules or the notes last changed.
+// ChangedAt is when the rules or the notes last changed. checked is when
+// the check started, so an older check never replaces a newer one (kept in
+// memory only: after a start any check is newer).
 type siteAccess struct {
 	Public    fileIdentity          `json:"public"`
 	Rules     []htaccess.FolderRule `json:"rules"`
 	Notes     []AccessNote          `json:"notes"`
 	ChangedAt time.Time             `json:"changed_at"`
+	checked   time.Time
 }
 
 // AccessNote is one .htaccess whose access rules the website does not
@@ -230,6 +234,7 @@ func (s *store) checkAccess(ctx context.Context, r record) (siteAccess, error) {
 	if err != nil {
 		return siteAccess{}, ErrInvalid
 	}
+	started := time.Now()
 	run, cancel := context.WithTimeout(ctx, accessCheckTimeout)
 	defer cancel()
 	out := &answerBuffer{limit: sitefiles.MaxAnswerLine + 1}
@@ -244,7 +249,9 @@ func (s *store) checkAccess(ctx context.Context, r record) (siteAccess, error) {
 	if err != nil || a.Error != "" {
 		return siteAccess{}, ErrUnavailable
 	}
-	return checkedAccess(siteName(r.Account.ID), r.Ownership.Public, *a.Access), nil
+	entry := checkedAccess(siteName(r.Account.ID), r.Ownership.Public, *a.Access)
+	entry.checked = started
+	return entry, nil
 }
 
 // accessTargets lists the websites a restart checks: every live, active
@@ -364,7 +371,9 @@ func (s *store) installAccess(ctx context.Context, found map[string]siteAccess, 
 		old, had := s.access[id]
 		entry, checked := found[id]
 		switch {
-		case checked && entry.Public == r.Ownership.Public:
+		// A check that started before the one in force came second: the
+		// two ran at once (a restart's and an install's).
+		case checked && entry.Public == r.Ownership.Public && !(had && old.checked.After(entry.checked)):
 			entry.ChangedAt = now
 			if had && sameAccess(old, entry) {
 				entry.ChangedAt = old.ChangedAt
@@ -389,10 +398,7 @@ func (s *store) installAccess(ctx context.Context, found map[string]siteAccess, 
 	err = s.applyAccess(ctx, items, next)
 	if errors.Is(err, ErrWebRejected) && len(changed) > 0 {
 		logAccessRefused()
-		if !restart {
-			return err
-		}
-		return s.applyAccess(ctx, items, s.access)
+		next, err = s.applyEach(ctx, items, next, changed, restart)
 	}
 	if err != nil {
 		return err
@@ -402,6 +408,44 @@ func (s *store) installAccess(ctx context.Context, found map[string]siteAccess, 
 		gone[id] = true
 	}
 	return s.keepAccess(next, gone)
+}
+
+// applyEach runs after the config test refused the site list with every
+// changed website's new rules (ApplySites put the old files back). It tries
+// each changed website's new rules alone on top of the rules in force, by
+// account ID, so that one website's refused rules hold up no other's. It
+// answers the rules it installed and drops from changed the websites whose
+// new rules stay refused, which keep the rules they had. With restart, the
+// list is installed at least once.
+func (s *store) applyEach(ctx context.Context, items []record, next map[string]siteAccess, changed map[string]bool, restart bool) (map[string]siteAccess, error) {
+	base := map[string]siteAccess{}
+	for id, entry := range next {
+		if !changed[id] {
+			base[id] = entry
+		} else if old, ok := s.access[id]; ok {
+			base[id] = old
+		}
+	}
+	installed := false
+	for _, id := range slices.Sorted(maps.Keys(changed)) {
+		try := maps.Clone(base)
+		try[id] = next[id]
+		switch err := s.applyAccess(ctx, items, try); {
+		case err == nil:
+			base, installed = try, true
+		case errors.Is(err, ErrWebRejected):
+			delete(changed, id)
+		default:
+			return nil, err
+		}
+	}
+	switch {
+	case installed:
+		return base, nil
+	case restart:
+		return base, s.applyAccess(ctx, items, base)
+	}
+	return nil, ErrWebRejected
 }
 
 // applyAccess installs every live site with the given rules.

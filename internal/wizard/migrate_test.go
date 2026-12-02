@@ -62,6 +62,34 @@ type fakeMigrationBroker struct {
 	phpFail      string
 	phpVanish    bool
 	phpReasons   []string
+	// domains are the sets SetSiteDomains was asked for, domainsErr its
+	// failure.
+	domains    []hostaccounts.SiteDomainsInput
+	domainsErr error
+}
+
+func (f *fakeMigrationBroker) SetSiteDomains(_ context.Context, id string, in hostaccounts.SiteDomainsInput, _ string) (hostaccounts.SiteDomainsResult, error) {
+	f.order.add(fmt.Sprintf("domains %s %s rev=%d", id[28:], strings.Join(in.Aliases, ","), in.ExpectedRevision))
+	f.mu.Lock()
+	f.domains = append(f.domains, in)
+	f.mu.Unlock()
+	if f.domainsErr != nil {
+		return hostaccounts.SiteDomainsResult{}, f.domainsErr
+	}
+	if in.Aliases == nil || in.Redirects == nil || in.Reason == "" {
+		return hostaccounts.SiteDomainsResult{}, hostaccounts.ErrInvalid
+	}
+	if err := f.revision(id, in.ExpectedRevision, true); err != nil {
+		return hostaccounts.SiteDomainsResult{}, err
+	}
+	f.accounts.mu.Lock()
+	defer f.accounts.mu.Unlock()
+	for _, a := range f.accounts.accounts {
+		if a.ID == id {
+			return hostaccounts.SiteDomainsResult{Account: a, Domains: hostaccounts.SiteDomains{Aliases: in.Aliases, Redirects: in.Redirects}}, nil
+		}
+	}
+	return hostaccounts.SiteDomainsResult{}, hostaccounts.ErrNotFound
 }
 
 func (f *fakeMigrationBroker) ClearStaleMigrationKey(context.Context, string, hostaccounts.MigrationFinishInput, string) error {
@@ -263,8 +291,9 @@ func TestMigrationCopiesInOrderAndOpensTheGate(t *testing.T) {
 		}
 	}
 	// StartMigration lists accounts, the source step lists them again for
-	// the domain, then every step in order, and the key goes last.
-	want := []string{"list", "plan shopone", "list", "create shopone", "web 0001 php=8.1 quota=1024 rev=1 reason=Website migration", "files 0001 rev=2", "create-db shopone shopone_wp", "create-user-hash shopone shopone_wpu", "grant shopone shopone_wpu shopone_wp", "copy-db shopone_wp", "cron 0001 1", "certificate 0001 rev=3", "finish"}
+	// the domain, then every step in order (the live site gets its www.
+	// form as an alias), and the key goes last.
+	want := []string{"list", "plan shopone", "list", "create shopone", "web 0001 php=8.1 quota=1024 rev=1 reason=Website migration", "domains 0001 www.shop.example.test rev=2", "files 0001 rev=3", "create-db shopone shopone_wp", "create-user-hash shopone shopone_wpu", "grant shopone shopone_wpu shopone_wp", "copy-db shopone_wp", "cron 0001 1", "certificate 0001 rev=4", "finish"}
 	if !slices.Equal(f.order.all, want) {
 		t.Fatalf("order\n got %q\nwant %q", f.order.all, want)
 	}
@@ -795,7 +824,7 @@ func TestMigrationCopiesTheOldSitesCertificate(t *testing.T) {
 	if job.Result.URL != "https://shop.example.test/" || job.Result.AdminURL != "https://shop.example.test/wp-admin/" {
 		t.Fatalf("result: %+v", job.Result)
 	}
-	if !slices.Contains(f.order.all, "certificate 0001 rev=3") {
+	if !slices.Contains(f.order.all, "certificate 0001 rev=4") {
 		t.Fatalf("order %q", f.order.all)
 	}
 	https := func(o migrateverify.Options) bool {
@@ -854,5 +883,78 @@ func TestMigrationGoesOnWithoutTheCertificate(t *testing.T) {
 		if c.log != "" && !slices.ContainsFunc(job.Migration.Activity, func(a Activity) bool { return strings.Contains(a.What, c.log) }) {
 			t.Errorf("%s: activity %+v", c.name, job.Migration.Activity)
 		}
+	}
+}
+
+// A moved website keeps www.<domain> in its Domains, as an Alias, whenever
+// the old site answered for it, from every Source: OpenLiteSpeed serves
+// www. from the site's own vhost, and Cutover names its DNS record, but the
+// Let's Encrypt certificate names only the Main domain and the Aliases.
+func TestMovedWebsiteKeepsItsWWWForm(t *testing.T) {
+	for _, via := range []string{"", hostaccounts.ViaWHM, hostaccounts.ViaArchive, hostaccounts.ViaServer} {
+		var f *migrationFixture
+		if via == hostaccounts.ViaWHM {
+			f, _, _ = whmFixture(t)
+		} else {
+			f = newMigrationFixture(t)
+		}
+		var job Job
+		switch via {
+		case hostaccounts.ViaServer:
+			var err error
+			if job, err = f.migrateServer(t, "blog.example.test"); err != nil {
+				t.Fatal(err)
+			}
+		case hostaccounts.ViaArchive:
+			f.broker.via, f.broker.pinned = hostaccounts.ViaArchive, false
+			job = f.migrate(t)
+		default:
+			job = f.migrate(t)
+		}
+		if job.State != StateSucceeded {
+			t.Fatalf("via %q: %+v %+v", via, job, job.Error)
+		}
+		www := "www." + job.Domain
+		if len(f.broker.domains) != 1 || !slices.Equal(f.broker.domains[0].Aliases, []string{www}) || len(f.broker.domains[0].Redirects) != 0 {
+			t.Fatalf("via %q: domains %+v", via, f.broker.domains)
+		}
+		// After the site is live with PHP, before its files arrive.
+		web := slices.IndexFunc(f.order.all, func(c string) bool { return strings.HasPrefix(c, "web 0001 ") })
+		domains := slices.Index(f.order.all, "domains 0001 "+www+" rev=2")
+		if web < 0 || domains != web+1 || f.order.all[domains+1] != "files 0001 rev=3" {
+			t.Fatalf("via %q: order %q", via, f.order.all)
+		}
+		var message string
+		for _, s := range job.Steps {
+			if s.Name == StepWeb {
+				message = s.Message
+			}
+		}
+		if !strings.Contains(message, "It answers for "+www+" too.") {
+			t.Fatalf("via %q: web step %q", via, message)
+		}
+	}
+	// Not for a site that did not answer for www., nor for a domain that
+	// is itself a www. name.
+	for _, c := range []struct {
+		domain string
+		www    bool
+	}{{"shop.example.test", false}, {"www.shop.example.test", true}} {
+		f := newMigrationFixture(t)
+		f.broker.plan.Domain, f.broker.plan.WWW = c.domain, c.www
+		if job := f.migrate(t); job.State != StateSucceeded || len(f.broker.domains) != 0 {
+			t.Errorf("%s www=%v: %s, domains %+v", c.domain, c.www, job.State, f.broker.domains)
+		}
+	}
+	// A refused change does not stop the move: a note says what to do
+	// before cutover, and keeps the gate closed until a person accepts it.
+	f := newMigrationFixture(t)
+	f.broker.domainsErr = hostaccounts.ErrDomainTaken
+	job := f.migrate(t)
+	if job.State != StateSucceeded || job.Migration.Gate != GateClosed ||
+		!slices.ContainsFunc(job.Migration.Notes, func(n string) bool {
+			return strings.Contains(n, "www.shop.example.test was not added to the website's Domains") && strings.Contains(n, "Domains and SSL tab")
+		}) {
+		t.Fatalf("refused: %s gate %s notes %q", job.State, job.Migration.Gate, job.Migration.Notes)
 	}
 }

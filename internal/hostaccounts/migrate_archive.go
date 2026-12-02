@@ -114,6 +114,11 @@ func (s *store) openArchiveMigration(ctx context.Context, in MigrationArchiveInp
 	for _, d := range a.Site.Databases {
 		archive.Databases = append(archive.Databases, d.Name)
 	}
+	// The summary names the links the move would leave out; one it would
+	// refuse stops the plan, which says why.
+	if moved, err := archiveLinks(a.Links, home, fromBackupFile); err == nil {
+		archive.NotCarried = moved.notCarried(archive.NotCarried)
+	}
 	if archive.NotCarried == nil {
 		archive.NotCarried = []sitemodel.Item{}
 	}
@@ -179,14 +184,15 @@ func (s *store) planArchive(ctx context.Context, m migrationRecord, in Migration
 	}
 	// A link the move cannot carry stops it here, before anything is made;
 	// the files step checks again.
-	if _, err := archiveLinks(a, m.Archive.Home); err != nil {
+	moved, err := archiveLinks(a.Links, m.Archive.Home, fromBackupFile)
+	if err != nil {
 		return MigrationPlan{}, err
 	}
 	site := a.Site
 	plan := MigrationPlan{Username: site.Account, Domain: site.Domain, Aliases: slices.Clone(site.Aliases), WWW: site.WWW, PHPSource: site.PHP.Source,
 		DiskUsedMiB: site.DiskUsedMiB, DiskLimitMiB: site.DiskLimitMiB, Databases: []cpsource.Database{}, Users: slices.Clone(a.Users),
 		GrantsSkipped: []string{}, Cron: slices.Clone(site.Cron), CronSkipped: []string{}, Probes: []MigrationProbe{}, TierCauses: []string{},
-		Converted: []MigrationFolder{}, TierRefusals: []string{}, NotCarried: slices.Clone(site.NotCarried)}
+		Converted: []MigrationFolder{}, TierRefusals: []string{}, NotCarried: moved.notCarried(slices.Clone(site.NotCarried))}
 	for _, d := range site.Databases {
 		db := cpsource.Database{Name: d.Name, Users: []string{}}
 		for _, u := range a.Users {
@@ -231,26 +237,42 @@ func (s *store) archiveCertificate(ctx context.Context, m migrationRecord) (cpso
 	return cpsource.VhostSSL{Certificate: string(a.CertificatePEM), Key: string(a.KeyPEM)}, nil
 }
 
-// archiveLinks is the move's one rule for the links of a backup file's
-// home, and the seam the plan and the files step both call with their read
-// of the same file, so the two cannot judge a link differently.
+// linkSource is where a move read a home's links, for a refusal's words:
+// what holds the home, and what to do once a link is put right there.
+type linkSource struct{ holds, again string }
+
+var (
+	fromBackupFile = linkSource{holds: "the backup file", again: "make a new backup file"}
+	fromOldServer  = linkSource{holds: "the old server's home folder", again: "move the website again"}
+)
+
+// archiveLinks is the move's one rule for the links of a website's home,
+// for every Source, and the seam each step calls that judges them: the
+// plan, before anything is made, and the files step, from what it staged,
+// so no Source and no step can judge a link differently. A backup file's
+// links are those cpmove.Read found in it; a cPanel server's (WHM or SSH)
+// are those of rsync's listing of the old home at the plan, and of the
+// staged copy at the files step (HomeLinks, stagedLinks).
 //
-// a is what cpmove.Read found: a.Links, each link followed among the
-// file's own entries as the kernel will follow it once the home is copied
-// (cpmove's links.go, this rule's internal seam). oldHome is the home's
-// path on the old server. archiveLinks returns the links in public_html
-// that move as links, relative to public_html, which the tier check sets
-// aside (htaccess SiteResult.WithoutLinks); or, when any link cannot move,
-// a *MigrationError (step "source") that explains the first, says what to
-// do on the old server, and names the others as far as the panel shows a
-// detail (its last 512 bytes, in ASCII). It reads and changes nothing
-// else. linkRefusal holds the rule itself.
-func archiveLinks(a *cpmove.Archive, oldHome string) (carried map[string]bool, err error) {
-	carried = map[string]bool{}
+// links are cpmove's: each link followed among the home's own entries as
+// the kernel will follow it once the home is copied (cpmove.Home, this
+// rule's internal seam). oldHome is the home's path on the old server;
+// from says where the links were read. archiveLinks returns what moves
+// and what the move leaves out (movedLinks); or, when any link cannot
+// move, a *MigrationError (step "source") that explains the first, says
+// what to do on the old server, and names the others as far as the panel
+// shows a detail (its last 512 bytes, in ASCII). It reads and changes
+// nothing else. leftOut and linkRefusal hold the rule itself.
+func archiveLinks(links []cpmove.Link, oldHome string, from linkSource) (movedLinks, error) {
+	moved := movedLinks{carried: map[string]bool{}}
 	var detail string
 	var refused []string
-	for _, l := range a.Links {
-		if why := linkRefusal(l, oldHome); why != "" {
+	for _, l := range links {
+		if leftOut(l) {
+			moved.leftOut = append(moved.leftOut, l.Name)
+			continue
+		}
+		if why := linkRefusal(l, oldHome, from); why != "" {
 			if detail == "" {
 				detail = why
 			}
@@ -258,11 +280,11 @@ func archiveLinks(a *cpmove.Archive, oldHome string) (carried map[string]bool, e
 			continue
 		}
 		if rel, ok := strings.CutPrefix(l.Name, "public_html/"); ok {
-			carried[rel] = true
+			moved.carried[rel] = true
 		}
 	}
 	if len(refused) == 0 {
-		return carried, nil
+		return moved, nil
 	}
 	if rest := refused[1:]; len(rest) > 0 {
 		var names []string
@@ -274,30 +296,77 @@ func archiveLinks(a *cpmove.Archive, oldHome string) (carried map[string]bool, e
 		}
 		switch more := len(rest) - len(names); {
 		case len(names) == 0:
-			detail += " The backup file has " + strconv.Itoa(more) + " more links like it."
+			detail += " " + strings.ToUpper(from.holds[:1]) + from.holds[1:] + " has " + strconv.Itoa(more) + " more links like it."
 		case more > 0:
 			detail += " Also: " + strings.Join(names, ", ") + " and " + strconv.Itoa(more) + " more."
 		default:
 			detail += " Also: " + strings.Join(names, ", ") + "."
 		}
 	}
-	return nil, &MigrationError{Step: "source", Detail: detail}
+	return movedLinks{}, &MigrationError{Step: "source", Detail: detail}
+}
+
+// movedLinks is what the link rule decided for a home it did not refuse.
+type movedLinks struct {
+	// carried are the links in public_html that move as links, relative
+	// to public_html, which the tier check sets aside (htaccess
+	// SiteResult.WithoutLinks).
+	carried map[string]bool
+	// leftOut are the links the move leaves out, by home-relative name,
+	// in name order: the files step takes them out of what it staged.
+	leftOut []string
+}
+
+// leftOut is a link outside public_html that leads out of the home: an
+// app's link to the old server's own programs, such as the many absolute
+// links to /opt/alt in the virtualenv/ and nodevenv/ folders CloudLinux's
+// Python and Node.js selectors make. The copy could not keep it working,
+// and the website does not serve it, so the move leaves it out and says so
+// (movedLinks.notCarried) instead of refusing the home. Inside public_html
+// the rule refuses such a link: the website would serve it.
+func leftOut(l cpmove.Link) bool {
+	return l.Problem == cpmove.LinkOutside && l.Name != "public_html" && !strings.HasPrefix(l.Name, "public_html/")
+}
+
+// notCarried adds to items one note that names the links left out, as
+// many as a note holds (1024 bytes), and says what to do: set the app
+// they belong to up again here. A full list (sitemodel.MaxNotCarried)
+// ends with sitemodel's own last item instead.
+func (m movedLinks) notCarried(items []sitemodel.Item) []sitemodel.Item {
+	if len(m.leftOut) == 0 {
+		return items
+	}
+	const why = ". Each names a place outside the account's home, or the old home by its full path, as the links of an app set up with CloudLinux's Python or Node.js selector do (to /opt/alt); a copy would not keep working here. Set that app up again on this server once the website is here."
+	text := "The move leaves out " + strconv.Itoa(len(m.leftOut)) + " link(s) outside public_html: "
+	var names []string
+	for _, name := range m.leftOut {
+		if len(text)+len(strings.Join(names, ", "))+len(", ")+len(linkWords(name))+len(" and 999999 more")+len(why) > 1024 {
+			break
+		}
+		names = append(names, linkWords(name))
+	}
+	text += strings.Join(names, ", ")
+	if more := len(m.leftOut) - len(names); more > 0 {
+		text += " and " + strconv.Itoa(more) + " more"
+	}
+	s := sitemodel.Site{NotCarried: items}
+	s.Skip("files", text+why, "")
+	return s.NotCarried
 }
 
 // linkRefusal is the rule for one link: "" when it moves as a link, else
 // why it cannot and what to do on the old server. A link moves when it
-// stays inside the home and leads to something the copy holds, as an SSH
-// copy carries links. Inside public_html, a link to a folder moves only
-// when that folder holds no .htaccess file and no link to a folder below
-// it: the tier check converts a folder's rules at the folder's own
-// address, and through the link they would not apply. public_html itself
-// must be a folder.
-func linkRefusal(l cpmove.Link, oldHome string) string {
+// stays inside the home and leads to something the copy holds. Inside
+// public_html, a link to a folder moves only when that folder holds no
+// .htaccess file and no link to a folder below it: the tier check converts
+// a folder's rules at the folder's own address, and through the link they
+// would not apply. public_html itself must be a folder.
+func linkRefusal(l cpmove.Link, oldHome string, from linkSource) string {
 	name, target := linkWords(l.Name), linkWords(l.Target)
-	const fix = " On the old server, replace the link with what it leads to or remove it, then make a new backup file."
+	fix := " On the old server, replace the link with what it leads to or remove it, then " + from.again + "."
 	switch {
 	case l.Name == "public_html":
-		return "public_html is itself a link (to " + target + "); this version moves a website whose public_html is a real folder. On the old server, put the site's files in public_html itself, then make a new backup file."
+		return "public_html is itself a link (to " + target + "); this version moves a website whose public_html is a real folder. On the old server, put the site's files in public_html itself, then " + from.again + "."
 	case l.Problem == cpmove.LinkOutside:
 		why := "The link " + name + " leads to " + target + ", outside the account's home; a link moves only when it stays inside the home."
 		if l.Target == oldHome || strings.HasPrefix(l.Target, oldHome+"/") {
@@ -307,7 +376,7 @@ func linkRefusal(l cpmove.Link, oldHome string) string {
 	case l.Problem == cpmove.LinkLoop:
 		return "The link " + name + " leads round a loop of links, or through more than 40." + fix
 	case l.Problem == cpmove.LinkMissing:
-		return "The link " + name + " leads to " + target + ", which the backup file does not hold or this move leaves out (mail, logs, tmp, ssl, .ssh and the like)." + fix
+		return "The link " + name + " leads to " + target + ", which " + from.holds + " does not hold or this move leaves out (mail, logs, tmp, ssl, .ssh and the like)." + fix
 	case l.Problem != "":
 		// A reason this rule does not know refuses too.
 		return "The link " + name + " leads to " + target + ", which this move cannot follow." + fix
@@ -317,10 +386,10 @@ func linkRefusal(l cpmove.Link, oldHome string) string {
 	return ""
 }
 
-// linkWords is a name or link text from a backup file as a refusal shows
-// it: printable ASCII (the panel keeps no other byte), at most 80 bytes, so
+// linkWords is a name or link text from a home as a refusal shows it:
+// printable ASCII (the panel keeps no other byte), at most 80 bytes, so
 // the longest first refusal (two of these, the full-path hint and what to
-// do: 440 bytes) and the count of the others (46) fit the panel's 512.
+// do: 440 bytes) and the count of the others (59) fit the panel's 512.
 func linkWords(s string) string {
 	b := []byte(s)
 	for i, c := range b {
@@ -345,7 +414,7 @@ func archiveFailure(err error) error {
 	case errors.Is(err, cpmove.ErrNotCPMove):
 		return &MigrationError{Step: "archive", Detail: "The file is not a cPanel account backup: it has no cp/USER file for the account its top folder names, or its main domain cannot be read."}
 	case errors.Is(err, cpmove.ErrLimit):
-		return &MigrationError{Step: "archive", Detail: "The backup file holds more than this server takes in one move: a file over 32 GiB, more than 100,000 entries (or 200,000 folders, counting those it does not list), a name longer than 4096 bytes, links that take too long to follow, more data than this server has free, or more than 64 times its own size once unpacked."}
+		return &MigrationError{Step: "archive", Detail: "The backup file holds more than this server takes in one move: a file over 32 GiB, more than 100,000 entries (or 200,000 folders, counting those it does not list), a name longer than 4096 bytes, names or links that take too long to read and follow, more data than this server has free, or more than 64 times its own size once unpacked."}
 	case errors.Is(err, sitemodel.ErrInvalid):
 		return &MigrationError{Step: "archive", Detail: installDetail([]byte(err.Error())) + "."}
 	case errors.Is(err, cpmove.ErrCanceled):

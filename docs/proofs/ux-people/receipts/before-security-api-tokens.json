@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/security/api-tokens",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "link",
+      "name": "Skip to panel content",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Skip to panel content\":\n  - /url: \"#panel-main\"",
+      "screenshot": "step-1.png",
+      "sha256": "2649b7938e8a4bfd8c9c5bcc4e31f6ca8ccce21a9fa6f0fca29209968035f2b3"
+    },
+    {
+      "step": 2,
+      "role": "main",
+      "name": "API tokens",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- main \"API tokens\":\n  - heading \"API tokens\" [level=1]\n  - paragraph: Let a program, such as your billing system, use the panel API.\n  - text: \"What a token can do A token lets a program, such as your billing system, use the panel's API with an admin's access: create, suspend and remove websites. It cannot sign in to the panel, see sessions or manage tokens. Send it only over HTTPS or on this server.\"\n  - form \"New token\":\n    - heading \"New token\" [level=2]\n    - group:\n      - text: Name\n      - textbox \"Name\"\n      - paragraph: Where the token is used, such as WHMCS.\n    - group:\n      - text: Expires after\n      - combobox \"Expires after\":\n        - option \"7 days\"\n        - option \"30 days\"\n        - option \"90 days\" [selected]\n        - option \"180 days\"\n        - option \"1 year\"\n      - paragraph: Until about Mar 1, 2027. A token cannot last longer than a year.\n    - button \"Create token\"\n  - region \"Your tokens\":\n    - heading \"Your tokens\" [level=2]\n    - text: 1 of 32\n    - list \"Your tokens\":\n      - listitem:\n        - text: Old billing\n        - button \"Revoke the token Old billing\"\n        - term: Starts with\n        - definition:\n          - code: sfr_XXXXXX\n        - term: Created\n        - definition:\n          - time: Dec 1, 2026, 4:39 PM\n        - term: Expires\n        - definition:\n          - time: Mar 1, 2027, 4:39 PM\n        - term: Last used\n        - definition: Never\n  - text: Last checked 6:30:38 PM Sifruno",
+      "screenshot": "step-2.png",
+      "sha256": "2b5b04876492fb61399a89878718c481a76d6fa97c4363d5f600c91340515e0f"
+    },
+    {
+      "step": 3,
+      "role": "textbox",
+      "name": "Name",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"Name\"",
+      "screenshot": "step-3.png",
+      "sha256": "a5133ed4f6ef6e37b0cbce6285e93f7e1de3b71b296cce2f8592f4ad71530290"
+    },
+    {
+      "step": 4,
+      "role": "combobox",
+      "name": "Expires after",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- combobox \"Expires after\":\n  - option \"7 days\"\n  - option \"30 days\"\n  - option \"90 days\" [selected]\n  - option \"180 days\"\n  - option \"1 year\"",
+      "screenshot": "step-4.png",
+      "sha256": "11c45d1daf9222db38d9a687712d54da59b532640d3cfd166f1dce03dc5cf630"
+    },
+    {
+      "step": 5,
+      "role": "button",
+      "name": "Create token",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Create token\"",
+      "screenshot": "step-5.png",
+      "sha256": "f70791c96a6e641e547bbade8c931e25908e43aee754c4c991763a50ea821da2"
+    },
+    {
+      "step": 6,
+      "role": "heading",
+      "name": "Your tokens",
+      "key": null,
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- heading \"Your tokens\" [level=2]",
+      "screenshot": "step-6.png",
+      "sha256": "1c9a247dbcf9b00b20fc28cf34e4c922faa070be837de1a56a48b6760bcf615f"
+    }
+  ],
+  "detail": ""
+}

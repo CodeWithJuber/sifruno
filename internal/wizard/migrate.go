@@ -235,6 +235,7 @@ type MigrationBroker interface {
 	FinishMigration(context.Context, string, hostaccounts.MigrationFinishInput, string) (hostaccounts.MigrationFinishResult, error)
 	ClearStaleMigrationKey(context.Context, string, hostaccounts.MigrationFinishInput, string) error
 	SetCron(context.Context, string, hostaccounts.CronInput, string) (hostaccounts.CronResult, error)
+	SetSiteDomains(context.Context, string, hostaccounts.SiteDomainsInput, string) (hostaccounts.SiteDomainsResult, error)
 }
 
 // MigrationDatabases makes a moved database user from its password hash.
@@ -871,7 +872,34 @@ func (j *run) migrateWeb(ctx context.Context) (string, *stepError) {
 		return "", j.brokerFailure(err)
 	}
 	j.revision = res.Account.Revision
-	return fmt.Sprintf("The site is on this server with PHP %s and %d MiB of disk. Visitors still reach the old server: DNS has not changed.", j.migration.php, quota), nil
+	return fmt.Sprintf("The site is on this server with PHP %s and %d MiB of disk.%s Visitors still reach the old server: DNS has not changed.", j.migration.php, quota, j.keepWWW(ctx)), nil
+}
+
+// keepWWW adds www.<domain> to the moved website's Domains, as an Alias,
+// when the old site answered for it (Migration.WWW, never for a domain
+// that is itself a www. name), and says so for the web step's message.
+// OpenLiteSpeed serves the www. name from the site's own vhost, and
+// cutover names its DNS record, but a certificate this server gets names
+// only the website's domain and its aliases. The site is live with PHP
+// first: the broker changes domains of a live site only. A refusal does
+// not stop the move; a note keeps the gate closed until a person adds it
+// or accepts that it is missing.
+func (j *run) keepWWW(ctx context.Context) string {
+	if !j.job.Migration.WWW {
+		return ""
+	}
+	www := "www." + j.job.Domain
+	res, err := j.migration.options.Broker.SetSiteDomains(ctx, j.accountID, hostaccounts.SiteDomainsInput{Aliases: []string{www}, Redirects: []hostaccounts.SiteRedirect{}, ExpectedRevision: j.revision, Reason: migrateReason}, j.actor)
+	if err != nil {
+		// The broker may have changed the account after the panel stopped
+		// waiting, which moves its revision.
+		j.refreshRevision(ctx)
+		j.activity(j.actor, clip(www+" was not added to the website's Domains ("+j.technical(err)+")."))
+		j.note(www + " was not added to the website's Domains, so the certificate this server gets for the website will not name it and https://" + www + " would show a warning. Add it on the website's Domains and SSL tab before cutover.")
+		return ""
+	}
+	j.revision = res.Account.Revision
+	return " It answers for " + www + " too."
 }
 
 func (j *run) migrateFiles(ctx context.Context) (string, *stepError) {

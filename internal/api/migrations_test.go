@@ -114,6 +114,9 @@ func (m *migrationSpy) ClearStaleMigrationKey(_ context.Context, id string, _ ho
 func (m *migrationSpy) SetCron(context.Context, string, hostaccounts.CronInput, string) (hostaccounts.CronResult, error) {
 	return hostaccounts.CronResult{}, nil
 }
+func (m *migrationSpy) SetSiteDomains(context.Context, string, hostaccounts.SiteDomainsInput, string) (hostaccounts.SiteDomainsResult, error) {
+	return hostaccounts.SiteDomainsResult{}, nil
+}
 
 type hashSpy struct{ wizardDatabaseSpy }
 

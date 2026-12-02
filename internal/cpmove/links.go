@@ -1,19 +1,23 @@
 package cpmove
 
 import (
-	"path"
+	"context"
 	"sort"
 	"strings"
 )
 
-// The home's links. Read keeps a small model of the home it hands the sink,
-// by home-relative name, so that once every entry is read it can follow
-// each link as the kernel will once the home is copied: one part at a time
+// The home's links. A Home is a small model of a website's home, by
+// home-relative name, so that once every entry is in it each link can be
+// followed as the kernel will once the home is copied: one part at a time
 // from the link's folder, each link on the way replaced by its text, ".."
 // taken from where the path really is, the home as the root. A link's text
 // alone can look inside the home and still lead out of it (a ".." after a
 // link to the home itself), so a caller judges links by Links, not by their
-// text. The model's keys share the bytes of the names Read already keeps.
+// text. Read builds one from a backup file's entries; a caller builds one
+// from another listing of a home with Add (the WHM and SSH moves list the
+// old server's home, and the copy they stage), so every Source's links are
+// followed by this one code. The model's keys share the bytes of the names
+// it is given.
 
 // LinkProblem says why a link leads nowhere a copy of the home can keep.
 type LinkProblem string
@@ -86,42 +90,129 @@ const (
 // maxLinkHops is the kernel's limit on links in one path (MAXSYMLINKS).
 const maxLinkHops = 40
 
-// maxLinkCost bounds the work of following every link together, so a file
-// of long chains costs a few seconds at most; past it Read stops with
-// ErrLimit. A split costs its text's bytes and splitCost for each part it
-// makes (the part's own string header, which outweighs a 1-byte part); a
-// lookup costs the name it builds. A home of 100,000 links, each with a
-// short text and a folder some 150 bytes deep, costs about 72 million.
-const maxLinkCost = 1 << 27
-
-// splitCost is what one part of a split link text costs (linkSplit).
+// splitCost is what one part of a name or a link's text costs when the
+// model splits or walks it: the part's own string header and call, which
+// outweigh a 1-byte part.
 const splitCost = 16
 
-// linkSplit splits a link's text into its parts and charges cost for them.
-func linkSplit(text string, cost *int) ([]string, error) {
-	parts := strings.Split(text, "/")
-	if *cost += len(text) + splitCost*len(parts); *cost > maxLinkCost {
-		return nil, ErrLimit
-	}
-	return parts, nil
+// Home is the model of one home. It is bounded: at most maxNames names,
+// counting the folders it implies above an entry, and maxCost units of
+// work for placing every name and following every link together. A unit
+// is a byte of a name the model looks at or builds, and splitCost for each
+// part it splits off; past either bound Add, Links and Read stop with
+// ErrLimit, so a hostile listing costs a bounded memory and time.
+type Home struct {
+	model    map[string]uint8
+	linkText map[string]string
+	maxNames int
+	cost     int
+	maxCost  int
 }
 
-// place records a home entry (never the home itself) before the sink gets
-// it. An entry below a link stops the read; folders above an entry that
-// the archive did not list are recorded as the folders the sink makes. The
-// model holds at most twice as many names as the archive may hold entries
-// (rd.maxModel), so deep names with unlisted folders cost a bounded memory.
-func (rd *reader) place(rel string, kind uint8) error {
-	if len(rd.model) >= rd.maxModel {
+// NewHome is an empty model of a home, with the bounds above.
+func NewHome(maxNames, maxCost int) *Home {
+	return &Home{model: map[string]uint8{".": kindDir}, linkText: map[string]string{}, maxNames: maxNames, maxCost: maxCost}
+}
+
+// EntryKind is what a home entry is, for Add.
+type EntryKind uint8
+
+const (
+	EntryFolder = EntryKind(kindDir)
+	EntryFile   = EntryKind(kindFile)
+	EntryLink   = EntryKind(kindLink)
+)
+
+// Add records one entry of the home by its clean home-relative name (no
+// empty, "." or ".." part, never the home itself), with a link's text as
+// the link holds it. A folder may come after the entries inside it; an
+// entry it holds may not come after a link of the same name. A name that
+// is not clean or repeats, or an entry below a file, is ErrArchive; an
+// entry below a link is a *LinkError; past the bounds, ErrLimit. A link
+// whose text leaves the home is kept all the same: Links says so.
+func (h *Home) Add(name string, kind EntryKind, target string) error {
+	if err := h.charge(nameCost(name)); err != nil {
+		return err
+	}
+	if clean, ok := canonicalName(name, false); !ok || clean != name || kind < EntryFolder || kind > EntryLink {
+		return ErrArchive
+	}
+	_, err := h.add(name, uint8(kind), target)
+	return err
+}
+
+// charge counts n units of work; past the budget it is ErrLimit.
+func (h *Home) charge(n int) error {
+	if h.cost += n; h.cost > h.maxCost {
 		return ErrLimit
 	}
-	for p := path.Dir(rel); p != "."; p = path.Dir(p) {
-		k, ok := rd.model[p]
+	return nil
+}
+
+// nameCost is what looking at a name part by part costs.
+func nameCost(name string) int {
+	return len(name) + splitCost*(strings.Count(name, "/")+1)
+}
+
+// split splits a link's text into its parts and charges them.
+func (h *Home) split(text string) ([]string, error) {
+	if err := h.charge(nameCost(text)); err != nil {
+		return nil, err
+	}
+	return strings.Split(text, "/"), nil
+}
+
+// parent is the folder a clean home-relative name is in: "." for the home.
+// It slices the name, so it builds nothing.
+func parent(name string) string {
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		return name[:i]
+	}
+	return "."
+}
+
+// add records one entry of the home, whose name Read has checked and
+// charged, and keeps a link's text. made says the link's text stays inside
+// the home, so a copy may make it; Read makes no other link.
+func (h *Home) add(rel string, kind uint8, target string) (made bool, err error) {
+	if err := h.place(rel, kind); err != nil {
+		return false, err
+	}
+	if kind != kindLink {
+		return false, nil
+	}
+	h.linkText[rel] = target
+	// linkTarget joins the link's folder and its text, then cleans that.
+	if err := h.charge(2 * (len(rel) + len(target))); err != nil {
+		return false, err
+	}
+	if _, inside := linkTarget(rel, target, false); !inside {
+		// Never made; Links names it, and the caller decides.
+		h.model[rel] |= markUnmade
+		return false, nil
+	}
+	return true, nil
+}
+
+// place records a home entry (never the home itself). An entry below a link
+// stops the read; folders above an entry that were not listed are recorded
+// as the folders the sink makes. The model holds at most maxNames names, so
+// deep names with unlisted folders cost a bounded memory, and each folder
+// it climbs through is charged, so they cost a bounded time.
+func (h *Home) place(rel string, kind uint8) error {
+	if len(h.model) >= h.maxNames {
+		return ErrLimit
+	}
+	for p := parent(rel); p != "."; p = parent(p) {
+		if err := h.charge(len(p) + splitCost); err != nil {
+			return err
+		}
+		k, ok := h.model[p]
 		if !ok {
-			if len(rd.model) >= rd.maxModel {
+			if len(h.model) >= h.maxNames {
 				return ErrLimit
 			}
-			rd.model[p] = kindDir | markImplied
+			h.model[p] = kindDir | markImplied
 			continue
 		}
 		switch k & kindMask {
@@ -133,7 +224,10 @@ func (rd *reader) place(rel string, kind uint8) error {
 		// A folder already placed had the folders above it checked.
 		break
 	}
-	if k, ok := rd.model[rel]; ok {
+	if err := h.charge(len(rel)); err != nil {
+		return err
+	}
+	if k, ok := h.model[rel]; ok {
 		// Read refuses a repeated name, so this is a folder the entries
 		// before it needed: the archive may list it now, as a folder.
 		switch {
@@ -142,77 +236,82 @@ func (rd *reader) place(rel string, kind uint8) error {
 		case k&markImplied == 0 || kind != kindDir:
 			return ErrArchive
 		}
-		rd.model[rel] = k &^ markImplied
+		h.model[rel] = k &^ markImplied
 		return nil
 	}
-	rd.model[rel] = kind
-	if path.Base(rel) == ".htaccess" {
-		rd.mark(rel, markHtaccess)
+	h.model[rel] = kind
+	if rel == ".htaccess" || strings.HasSuffix(rel, "/.htaccess") {
+		return h.mark(rel, markHtaccess)
 	}
 	return nil
 }
 
 // mark sets m on every folder above rel, the home included. A folder that
 // has it already has folders above it that have it too.
-func (rd *reader) mark(rel string, m uint8) {
+func (h *Home) mark(rel string, m uint8) error {
 	for p := rel; p != "."; {
-		p = path.Dir(p)
-		if rd.model[p]&m != 0 {
-			return
+		p = parent(p)
+		if err := h.charge(len(p) + splitCost); err != nil {
+			return err
 		}
-		rd.model[p] |= m
+		if h.model[p]&m != 0 {
+			return nil
+		}
+		h.model[p] |= m
 	}
+	return nil
 }
 
-// links follows every link of the home, in name order, then says of each
+// Links follows every link of the home, in name order, then says of each
 // link to a folder whether that folder holds a .htaccess or a link to a
 // folder below it.
-func (rd *reader) links() ([]Link, error) {
-	names := make([]string, 0, len(rd.linkText))
-	for n := range rd.linkText {
+func (h *Home) Links(ctx context.Context) ([]Link, error) {
+	names := make([]string, 0, len(h.linkText))
+	for n := range h.linkText {
 		names = append(names, n)
 	}
 	sort.Strings(names)
 	out := make([]Link, len(names))
-	cost := 0
 	for i, n := range names {
-		if rd.ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return nil, ErrCanceled
 		}
-		l, err := rd.follow(n, &cost)
+		l, err := h.follow(n)
 		if err != nil {
 			return nil, err
 		}
 		if l.Folder {
-			rd.mark(n, markFolderLink)
+			if err := h.mark(n, markFolderLink); err != nil {
+				return nil, err
+			}
 		}
 		out[i] = l
 	}
 	for i := range out {
 		if out[i].Folder {
-			out[i].Holds = rd.model[out[i].To]&(markHtaccess|markFolderLink) != 0
+			out[i].Holds = h.model[out[i].To]&(markHtaccess|markFolderLink) != 0
 		}
 	}
 	return out, nil
 }
 
-// follow resolves the link name among the model's entries. cost counts the
-// work of every link followed so far: each text split (linkSplit), and the
-// bytes of each name looked up or folder climbed out of. The parts still to follow
-// are a stack with the innermost link's text on top, so following a link
-// costs its own text, never a copy of what is left.
-func (rd *reader) follow(name string, cost *int) (Link, error) {
-	l := Link{Name: name, Target: rd.linkText[name]}
-	if rd.model[name]&markUnmade != 0 {
+// follow resolves the link name among the model's entries, charging each
+// text split and the bytes of each name looked up or folder climbed out of.
+// The parts still to follow are a stack with the innermost link's text on
+// top, so following a link costs its own text, never a copy of what is
+// left.
+func (h *Home) follow(name string) (Link, error) {
+	l := Link{Name: name, Target: h.linkText[name]}
+	if h.model[name]&markUnmade != 0 {
 		l.Problem = LinkOutside
 		return l, nil
 	}
-	at := path.Dir(name)
+	at := parent(name)
 	if at == "." {
 		at = ""
 	}
 	kind := kindDir
-	first, err := linkSplit(l.Target, cost)
+	first, err := h.split(l.Target)
 	if err != nil {
 		return Link{}, err
 	}
@@ -225,8 +324,8 @@ func (rd *reader) follow(name string, cost *int) (Link, error) {
 		}
 		part := top[0]
 		todo[len(todo)-1] = top[1:]
-		if *cost += 1 + len(at) + len(part); *cost > maxLinkCost {
-			return Link{}, ErrLimit
+		if err := h.charge(1 + len(at) + len(part)); err != nil {
+			return Link{}, err
 		}
 		if kind == kindFile {
 			// Nothing follows a file, not even "/" or ".".
@@ -241,7 +340,7 @@ func (rd *reader) follow(name string, cost *int) (Link, error) {
 				l.Problem = LinkOutside
 				return l, nil
 			}
-			if at = path.Dir(at); at == "." {
+			if at = parent(at); at == "." {
 				at = ""
 			}
 			continue
@@ -250,7 +349,7 @@ func (rd *reader) follow(name string, cost *int) (Link, error) {
 		if at != "" {
 			next = at + "/" + part
 		}
-		k, ok := rd.model[next]
+		k, ok := h.model[next]
 		switch {
 		case !ok:
 			l.Problem = LinkMissing
@@ -264,7 +363,7 @@ func (rd *reader) follow(name string, cost *int) (Link, error) {
 				l.Problem = LinkOutside
 				return l, nil
 			}
-			parts, err := linkSplit(rd.linkText[next], cost)
+			parts, err := h.split(h.linkText[next])
 			if err != nil {
 				return Link{}, err
 			}

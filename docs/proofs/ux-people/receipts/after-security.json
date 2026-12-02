@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/security",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "link",
+      "name": "Skip to panel content",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Skip to panel content\":\n  - /url: \"#panel-main\"",
+      "screenshot": "step-1.png",
+      "sha256": "2649b7938e8a4bfd8c9c5bcc4e31f6ca8ccce21a9fa6f0fca29209968035f2b3"
+    },
+    {
+      "step": 2,
+      "role": "main",
+      "name": "Security",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- main \"Security\":\n  - heading \"Security\" [level=1]\n  - paragraph: Sessions signed in to this panel.\n  - region \"Signed-in sessions\":\n    - heading \"Signed-in sessions\" [level=2]\n    - text: 4 of 128\n    - button \"Refresh the sessions\"\n    - button \"Sign out other sessions\"\n    - table \"Signed-in sessions\":\n      - rowgroup:\n        - row \"Session Ends Action\":\n          - columnheader \"Session\"\n          - columnheader \"Ends\"\n          - columnheader \"Action\"\n      - rowgroup:\n        - row \"This browser Kept signed in in 7 days Sign out of this browser\":\n          - rowheader \"This browser Kept signed in\"\n          - cell \"in 7 days\":\n            - time: in 7 days\n          - cell \"Sign out of this browser\":\n            - button \"Sign out of this browser\"\n        - row \"Signed in Dec 2, 2026, 12:16 AM in 12 hours Sign out the session signed in Dec 2, 2026, 12:16 AM\":\n          - rowheader \"Signed in Dec 2, 2026, 12:16 AM\"\n          - cell \"in 12 hours\":\n            - time: in 12 hours\n          - cell \"Sign out the session signed in Dec 2, 2026, 12:16 AM\":\n            - button \"Sign out the session signed in Dec 2, 2026, 12:16 AM\"\n        - row \"Signed in Dec 2, 2026, 12:11 AM (1) in 12 hours Sign out the session signed in Dec 2, 2026, 12:11 AM (1)\":\n          - rowheader \"Signed in Dec 2, 2026, 12:11 AM (1)\"\n          - cell \"in 12 hours\":\n            - time: in 12 hours\n          - cell \"Sign out the session signed in Dec 2, 2026, 12:11 AM (1)\":\n            - button \"Sign out the session signed in Dec 2, 2026, 12:11 AM (1)\"\n        - row \"Signed in Dec 2, 2026, 12:11 AM (2) in 12 hours Sign out the session signed in Dec 2, 2026, 12:11 AM (2)\":\n          - rowheader \"Signed in Dec 2, 2026, 12:11 AM (2)\"\n          - cell \"in 12 hours\":\n            - time: in 12 hours\n          - cell \"Sign out the session signed in Dec 2, 2026, 12:11 AM (2)\":\n            - button \"Sign out the session signed in Dec 2, 2026, 12:11 AM (2)\"\n    - group: How sessions end\n  - text: Last checked 12:20:18 AM Sifruno",
+      "screenshot": "step-2.png",
+      "sha256": "a2f5b17beba83dda6806c53ede85b9045494a9cba9e0e08b075e82a66e412c52"
+    },
+    {
+      "step": 3,
+      "role": "button",
+      "name": "Refresh the sessions",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Refresh the sessions\"",
+      "screenshot": "step-3.png",
+      "sha256": "6c81c7c0ede5305f55d50ef14e1dad0f0508269921b6c9152bc956588fb62a98"
+    },
+    {
+      "step": 4,
+      "role": "button",
+      "name": "Sign out other sessions",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Sign out other sessions\"",
+      "screenshot": "step-4.png",
+      "sha256": "c42fa69cb28fed2b959347e547fc64cd9eafd533df9a8bbab2303bb006fc6d89"
+    },
+    {
+      "step": 5,
+      "role": "button",
+      "name": "Sign out of this browser",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Sign out of this browser\"",
+      "screenshot": "step-5.png",
+      "sha256": "6ea352cccc5f0c3931a625b6358052017fd395b1f753d3d32949cbdb0e22edaa"
+    },
+    {
+      "step": 6,
+      "role": "heading",
+      "name": "Signed-in sessions",
+      "key": null,
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- heading \"Signed-in sessions\" [level=2]",
+      "screenshot": "step-6.png",
+      "sha256": "e2d811829fc004a3a6657230cc9db9325cff287a2fc83bfde982b294dd7dd7ce"
+    }
+  ],
+  "detail": ""
+}

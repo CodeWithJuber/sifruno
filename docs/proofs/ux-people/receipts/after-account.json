@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/account",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "link",
+      "name": "Skip to panel content",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Skip to panel content\":\n  - /url: \"#panel-main\"",
+      "screenshot": "step-1.png",
+      "sha256": "2649b7938e8a4bfd8c9c5bcc4e31f6ca8ccce21a9fa6f0fca29209968035f2b3"
+    },
+    {
+      "step": 2,
+      "role": "main",
+      "name": "Account",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- main \"Account\":\n  - heading \"Account\" [level=1]\n  - paragraph: Your login, its password and its authenticator app.\n  - status\n  - region \"bakeryowner\":\n    - heading \"bakeryowner\" [level=2]\n    - text: Customer Lost your phone or password? Ask whoever gave you this login for a new setup link.\n  - region \"How you sign in\":\n    - heading \"How you sign in\" [level=2]\n    - heading \"Passkeys\" [level=3]\n    - text: None yet\n    - button \"Add a passkey\"\n    - heading \"Password\" [level=3]\n    - text: Asked with a 6-digit code\n    - button \"Change\"\n    - heading \"Authenticator app\" [level=3]\n    - text: Gives the 6-digit code\n    - button \"Move to a new phone\"\n  - region \"Your websites\":\n    - heading \"Your websites\" [level=2]\n    - list:\n      - listitem:\n        - link \"bakery.example.com\":\n          - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c\n  - text: Sifruno",
+      "screenshot": "step-2.png",
+      "sha256": "a1e2a5bb74a2e967bdec64bdfa82460793a5f213f7aa4b685b60025997473ead"
+    },
+    {
+      "step": 3,
+      "role": "button",
+      "name": "Add a passkey",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Add a passkey\"",
+      "screenshot": "step-3.png",
+      "sha256": "412182bff0320935ccc94700283c5746e859b3311e025f24a2cf3d1d24d2c52d"
+    },
+    {
+      "step": 4,
+      "role": "button",
+      "name": "Change",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Change\"",
+      "screenshot": "step-4.png",
+      "sha256": "4c1eb933eec1bb2d16e68edc17f98cf9aad0e6205df14835926b09ed20a9ab88"
+    },
+    {
+      "step": 5,
+      "role": "button",
+      "name": "Move to a new phone",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Move to a new phone\"",
+      "screenshot": "step-5.png",
+      "sha256": "4a20e64a0355147f6858f9b91ed4841500710aa1a4ba3880129e01f8604ec9a7"
+    }
+  ],
+  "detail": ""
+}

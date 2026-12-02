@@ -43,7 +43,8 @@ func cpanelSite(plan hostaccounts.MigrationPlan, source, php string, exact bool)
 	for _, r := range plan.TierRefusals {
 		s.Skip("rule", r, "")
 	}
-	// A backup file's adapter says itself what does not move.
+	// The broker's plan says itself what else does not move: what a
+	// backup file holds, and links the move leaves out.
 	for _, item := range plan.NotCarried {
 		s.Skip(item.Part, item.Text, item.Where)
 	}

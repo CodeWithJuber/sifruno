@@ -73,10 +73,15 @@ type migrateEngine interface {
 	// staging folder and scans them; home is whether the home itself,
 	// above public_html, has one.
 	Preflight(ctx context.Context, m migrationRecord, sourceHome string, l backupLeftover) (site htaccess.SiteResult, home bool, err error)
+	// HomeLinks lists the source home of a cPanel server (WHM or SSH) as
+	// the copy reads it, without staging anything, and follows its links
+	// among its own entries, for the plan's link rule (archiveLinks).
+	HomeLinks(ctx context.Context, m migrationRecord, sourceHome string) ([]cpmove.Link, error)
 	// Files copies the source home into the account's home: rsync as root
-	// into a fresh staging folder, then cp as the site's user. When the
-	// copy's .htaccess files convert to protected folders, protect puts
-	// them live before cp runs; its error stops the copy.
+	// into a fresh staging folder, then cp as the site's user. The staged
+	// copy's links meet the plan's link rule again. When the copy's
+	// .htaccess files convert to protected folders, protect puts them live
+	// before cp runs; its error stops the copy.
 	Files(ctx context.Context, m migrationRecord, sourceHome string, r record, needMiB int64, l backupLeftover, protect func(SiteProtection) error) (MigrateFilesResult, error)
 	// ServerPreflight is Preflight for a site on another Linux server: the
 	// document root's .htaccess files, fetched as its owner, or for nginx
@@ -688,6 +693,18 @@ func (s *store) planMigration(ctx context.Context, id string, in MigrationPlanIn
 	if err = s.planCron(work, m, &plan); err != nil {
 		return MigrationPlan{}, err
 	}
+	// A link the move cannot carry stops it here, before anything is made,
+	// by the rule a backup file's links meet; the files step checks again
+	// what it staged.
+	links, err := s.migrate.HomeLinks(work, m, site.HomeDir)
+	if err != nil {
+		return MigrationPlan{}, err
+	}
+	moved, err := archiveLinks(links, site.HomeDir, fromOldServer)
+	if err != nil {
+		return MigrationPlan{}, err
+	}
+	plan.NotCarried = moved.notCarried(plan.NotCarried)
 	if err = s.planTier(work, m, site.HomeDir, nil, &plan); err != nil {
 		return MigrationPlan{}, err
 	}

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"sifruno/internal/cpmove"
+	"sifruno/internal/sitemodel"
 )
 
 // fixtureArchive is a synthetic cpmove-fixtureacct.tar.gz, in the layout
@@ -217,6 +218,17 @@ func TestArchiveMigrationKeepsTheWWWForm(t *testing.T) {
 	}
 }
 
+// cloudLinuxLinks are an app's folders as CloudLinux's Python and Node.js
+// selectors make them in a home: absolute links to /opt/alt, a link whose
+// own text stays inside but leads there through another, and one that
+// stays inside the home.
+var cloudLinuxLinks = map[string]string{
+	"virtualenv/app/3.9/bin/python":  "/opt/alt/python39/bin/python3.9",
+	"virtualenv/app/3.9/bin/python3": "python",
+	"virtualenv/app/3.9/lib64":       "lib",
+	"nodevenv/app/14/bin/node":       "/opt/alt/alt-nodejs14/root/usr/bin/node",
+}
+
 // linksOf reads a backup file with these extra files and links as both
 // steps read it, and applies the move's link rule: the seam's interface.
 func linksOf(t *testing.T, extra, links map[string]string) (map[string]bool, error) {
@@ -225,7 +237,8 @@ func linksOf(t *testing.T, extra, links map[string]string) (map[string]bool, err
 	if err != nil {
 		t.Fatal(err)
 	}
-	return archiveLinks(a, "/home/fixtureacct")
+	moved, err := archiveLinks(a.Links, "/home/fixtureacct", fromBackupFile)
+	return moved.carried, err
 }
 
 // The move's one rule for a backup file's links, through the interface
@@ -309,6 +322,96 @@ func TestArchiveLinksRule(t *testing.T) {
 	_, err = linksOf(t, nil, many)
 	if !errors.As(err, &failed) || len(failed.Detail) > 512 || !strings.HasPrefix(failed.Detail, "The link public_html/ayyy") || !strings.Contains(failed.Detail, "write it relative") || !strings.Contains(failed.Detail, "3 more") {
 		t.Fatalf("longest: %d %q", len(failed.Detail), failed.Detail)
+	}
+	// From an old server the words say so, and fit as well.
+	a, err := cpmove.Read(context.Background(), bytes.NewReader(fixtureArchiveLinks(t, "cpmove-fixtureacct", nil, many)), cpmove.DefaultLimits(), discardArchive{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = archiveLinks(a.Links, "/home/fixtureacct", fromOldServer)
+	if !errors.As(err, &failed) || len(failed.Detail) > 512 || !strings.Contains(failed.Detail, "then move the website again.") || !strings.Contains(failed.Detail, "3 more") {
+		t.Fatalf("longest from an old server: %d %q", len(failed.Detail), failed.Detail)
+	}
+	many = map[string]string{"homedir/public_html/" + long + "/a": "/home/fixtureacct/" + long + "x"}
+	for i := range 40 {
+		many["homedir/public_html/"+long+"/b"+strconv.Itoa(i)] = "/etc"
+	}
+	a, err = cpmove.Read(context.Background(), bytes.NewReader(fixtureArchiveLinks(t, "cpmove-fixtureacct", nil, many)), cpmove.DefaultLimits(), discardArchive{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = archiveLinks(a.Links, "/home/fixtureacct", fromOldServer)
+	if !errors.As(err, &failed) || len(failed.Detail) > 512 || !strings.HasSuffix(failed.Detail, " The old server's home folder has 40 more links like it.") {
+		t.Fatalf("none named after the first: %d %q", len(failed.Detail), failed.Detail)
+	}
+}
+
+// An app's links outside public_html that lead out of the home (CloudLinux's
+// virtualenv/ and nodevenv/ folders, full of links to /opt/alt) are left
+// out, by every Source: the rule does not refuse the home for them, names
+// them in one note that says to set the app up again here, and keeps them
+// out of what it carries. Inside public_html such a link is still refused.
+func TestLinkRuleLeavesOutAppLinks(t *testing.T) {
+	links := map[string]string{"homedir/public_html/images": "assets/img"}
+	for name, target := range cloudLinuxLinks {
+		links["homedir/"+name] = target
+	}
+	extra := map[string]string{"homedir/public_html/assets/img/logo.png": "png", "homedir/virtualenv/app/3.9/lib/site.py": "x"}
+	a, err := cpmove.Read(context.Background(), bytes.NewReader(fixtureArchiveLinks(t, "cpmove-fixtureacct", extra, links)), cpmove.DefaultLimits(), discardArchive{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, from := range []linkSource{fromBackupFile, fromOldServer} {
+		moved, err := archiveLinks(a.Links, "/home/fixtureacct", from)
+		if err != nil || len(moved.carried) != 1 || !moved.carried["images"] ||
+			!slices.Equal(moved.leftOut, []string{"nodevenv/app/14/bin/node", "virtualenv/app/3.9/bin/python", "virtualenv/app/3.9/bin/python3"}) {
+			t.Fatalf("%s: %+v %v", from.holds, moved, err)
+		}
+		items := moved.notCarried([]sitemodel.Item{})
+		if len(items) != 1 || items[0].Part != "files" || items[0].Text != "The move leaves out 3 link(s) outside public_html: nodevenv/app/14/bin/node, virtualenv/app/3.9/bin/python, virtualenv/app/3.9/bin/python3. "+
+			"Each names a place outside the account's home, or the old home by its full path, as the links of an app set up with CloudLinux's Python or Node.js selector do (to /opt/alt); a copy would not keep working here. Set that app up again on this server once the website is here." {
+			t.Fatalf("%s: note %+v", from.holds, items)
+		}
+	}
+	links["homedir/public_html/py"] = "/opt/alt/python39/bin/python3.9"
+	if _, err := linksOf(t, extra, links); err == nil || !strings.Contains(err.(*MigrationError).Detail, "The link public_html/py leads to /opt/alt/python39/bin/python3.9, outside the account's home") {
+		t.Fatalf("inside public_html: %v", err)
+	}
+	// Many: as many named as one note holds, then how many more.
+	var moved movedLinks
+	for i := range 500 {
+		moved.leftOut = append(moved.leftOut, "nodevenv/"+strings.Repeat("n", 70)+"/"+strconv.Itoa(i))
+	}
+	items := moved.notCarried(nil)
+	if len(items) != 1 || len(items[0].Text) > 1024 || !strings.Contains(items[0].Text, "nodevenv/nnn") || !strings.Contains(items[0].Text, " more. Each names a place outside") {
+		t.Fatalf("many: %d %q", len(items[0].Text), items[0].Text)
+	}
+	// A full list of what does not move keeps its bound.
+	full := make([]sitemodel.Item, sitemodel.MaxNotCarried)
+	if got := moved.notCarried(full); len(got) != sitemodel.MaxNotCarried {
+		t.Fatalf("a full list grew to %d", len(got))
+	}
+}
+
+// A backup file's summary names the app links the move leaves out, and its
+// plan carries the same note into the move's notes; nothing refuses it.
+func TestArchiveSummaryNamesTheLinksLeftOut(t *testing.T) {
+	s, _, _ := migrateStore(t)
+	links := map[string]string{}
+	for name, target := range cloudLinuxLinks {
+		links["homedir/"+name] = target
+	}
+	m, err := openArchive(t, s, fixtureArchiveLinks(t, "cpmove-fixtureacct", map[string]string{"homedir/virtualenv/app/3.9/lib/site.py": "x"}, links))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const note = "files: The move leaves out 3 link(s) outside public_html: nodevenv/app/14/bin/node, virtualenv/app/3.9/bin/python, virtualenv/app/3.9/bin/python3. Each names a place outside the account's home"
+	if !strings.Contains(notCarried(m), note) {
+		t.Fatalf("summary: %s", notCarried(m))
+	}
+	plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "fixtureacct", Reason: "x"}, "test operator")
+	if err != nil || !slices.ContainsFunc(plan.NotCarried, func(i sitemodel.Item) bool { return strings.HasPrefix(i.Part+": "+i.Text, note) }) {
+		t.Fatalf("plan: %+v %v", plan.NotCarried, err)
 	}
 }
 

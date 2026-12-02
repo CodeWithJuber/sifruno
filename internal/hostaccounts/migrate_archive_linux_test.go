@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -103,6 +104,41 @@ func TestArchiveFilesCarryTheHomesLinks(t *testing.T) {
 	}
 	if slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath }) {
 		t.Fatal("cp ran for a file with a link out of the home")
+	}
+}
+
+// Links outside public_html that lead out of the home are left out of a
+// backup file's move: the files step takes out of what it staged those the
+// read made, and the rest of the home moves, links inside it included.
+func TestArchiveFilesLeaveOutAppLinks(t *testing.T) {
+	m, f, _ := testMigrator(t)
+	links := map[string]string{"homedir/public_html/images": "assets/img"}
+	for name, target := range cloudLinuxLinks {
+		links["homedir/"+name] = target
+	}
+	rec := archiveRecord(t, m, fixtureArchiveLinks(t, "cpmove-fixtureacct", map[string]string{
+		"homedir/public_html/assets/img/logo.png": "png", "homedir/virtualenv/app/3.9/lib/site.py": "x", "homedir/virtualenv/app/3.9/bin/activate": "x",
+	}, links))
+	l := backupLeftover{Op: strings.Repeat("5", 32)}
+	if _, err := m.Files(context.Background(), rec, "/home/fixtureacct", engineRecord(filepath.Dir(m.e.dir)), 1, l, noProtection(t)); err != nil {
+		t.Fatalf("files: %v", err)
+	}
+	staged := filepath.Join(m.e.stage, l.Op, "files")
+	for _, name := range []string{"virtualenv/app/3.9/bin/python", "virtualenv/app/3.9/bin/python3", "nodevenv/app/14/bin/node"} {
+		if _, err := os.Lstat(filepath.Join(staged, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s was staged: %v", name, err)
+		}
+	}
+	for name, want := range map[string]string{"virtualenv/app/3.9/lib64": "lib", "public_html/images": "assets/img"} {
+		if target, err := os.Readlink(filepath.Join(staged, name)); err != nil || target != want {
+			t.Errorf("%s: %q %v", name, target, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(staged, "virtualenv/app/3.9/bin/activate")); err != nil {
+		t.Errorf("the app's own files: %v", err)
+	}
+	if !slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath }) {
+		t.Fatal("cp did not run")
 	}
 }
 

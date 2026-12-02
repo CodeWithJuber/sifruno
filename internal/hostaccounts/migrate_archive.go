@@ -238,12 +238,16 @@ func (s *store) archiveCertificate(ctx context.Context, m migrationRecord) (cpso
 }
 
 // linkSource is where a move read a home's links, for a refusal's words:
-// what holds the home, and what to do once a link is put right there.
-type linkSource struct{ holds, again string }
+// what holds the copy, what to do once a link is put right there, and
+// what an old server listed (homeFailure).
+type linkSource struct{ holds, again, listed string }
 
 var (
 	fromBackupFile = linkSource{holds: "the backup file", again: "make a new backup file"}
-	fromOldServer  = linkSource{holds: "the old server's home folder", again: "move the website again"}
+	fromOldServer  = linkSource{holds: "the old server's home folder", again: "move the website again", listed: "the account's home folder"}
+	// fromServerSite is another Linux server's: its copy is the website's
+	// folder alone, staged as the home's public_html.
+	fromServerSite = linkSource{holds: "the website's folder on the old server", again: "move the website again", listed: "the website's folder"}
 )
 
 // archiveLinks is the move's one rule for the links of a website's home,
@@ -252,11 +256,14 @@ var (
 // so no Source and no step can judge a link differently. A backup file's
 // links are those cpmove.Read found in it; a cPanel server's (WHM or SSH)
 // are those of rsync's listing of the old home at the plan, and of the
-// staged copy at the files step (HomeLinks, stagedLinks).
+// staged copy at the files step (HomeLinks, stagedLinks); another Linux
+// server's are those of its website's folder, listed and staged as the
+// home's public_html (ServerLinks, stagedLinks).
 //
 // links are cpmove's: each link followed among the home's own entries as
 // the kernel will follow it once the home is copied (cpmove.Home, this
-// rule's internal seam). oldHome is the home's path on the old server;
+// rule's internal seam). oldHome is the path on the old server of what
+// the copy holds: the home, or another Linux server's website folder;
 // from says where the links were read. archiveLinks returns what moves
 // and what the move leaves out (movedLinks); or, when any link cannot
 // move, a *MigrationError (step "source") that explains the first, says
@@ -389,7 +396,8 @@ func linkRefusal(l cpmove.Link, oldHome string, from linkSource) string {
 // linkWords is a name or link text from a home as a refusal shows it:
 // printable ASCII (the panel keeps no other byte), at most 80 bytes, so
 // the longest first refusal (two of these, the full-path hint and what to
-// do: 440 bytes) and the count of the others (59) fit the panel's 512.
+// do: 440 bytes) and the count of the others (at most 70, with
+// fromServerSite's words and six digits) fit the panel's 512.
 func linkWords(s string) string {
 	b := []byte(s)
 	for i, c := range b {

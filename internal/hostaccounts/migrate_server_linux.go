@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"sifruno/internal/cpmove"
 	"sifruno/internal/htaccess"
 	"sifruno/internal/sitesource"
 )
@@ -65,6 +66,84 @@ func serverFetchArgs(rsh, host string, src serverSource, dest string, webMark in
 		args = append(args, "--exclude=.htaccess")
 	}
 	return append(args, "--", host+":"+src.site.DocRoot+"/", dest+"/"), true
+}
+
+// serverListArgs lists the document root as the copy reads it
+// (serverFetchArgs): the same sender as the folder's owner, the same
+// filesystem and excludes, links as links, and --list-only where the copy
+// names its destination, each entry one line as listArgs's (homeListing).
+func serverListArgs(rsh, host string, src serverSource) ([]string, bool) {
+	sender, ok := serverSender(src.owner)
+	if !ok || !sitesource.ValidDocRoot(src.site.DocRoot) {
+		return nil, false
+	}
+	args := []string{"--rsh=" + rsh, "--rsync-path=" + sender, "-rl", "-8", "--list-only", "--one-file-system", "--timeout=300"}
+	if src.site.Server == "nginx" {
+		args = append(args, "--exclude=.htaccess")
+	}
+	return append(args, "--", host+":"+src.site.DocRoot+"/"), true
+}
+
+// ServerLinks lists the document root as the copy reads it
+// (serverListArgs) into a model of the home the copy stages it in, the
+// folder as its public_html, adds the .htaccess files nginx's converted
+// rules become where the copy writes them (writeConverted), and follows
+// its links, for the plan's link rule (archiveLinks), so the plan judges
+// what the files step will judge. Nothing is staged: the listing is read
+// as it arrives.
+func (m *migrator) ServerLinks(ctx context.Context, rec migrationRecord, src serverSource) ([]cpmove.Link, error) {
+	if m.tools() != nil || rec.Via != ViaServer || !sitesource.ValidDocRoot(src.site.DocRoot) {
+		return nil, ErrUnavailable
+	}
+	listing := newSiteListing()
+	out, code, err := m.rsyncTo(ctx, rec, func(rsh string) ([]string, bool) { return serverListArgs(rsh, rec.Host, src) }, 10*time.Minute, listing)
+	switch {
+	case listing.err != nil:
+		return nil, homeFailure(listing.err, fromServerSite)
+	case err != nil:
+		return nil, err
+	case code == 23:
+		return nil, serverUnreadable(src, out)
+	case code != 0 && code != 24:
+		return nil, sshFailure("fetch", out)
+	case listing.close() != nil:
+		return nil, homeFailure(listing.err, fromServerSite)
+	}
+	if src.site.Server == "nginx" {
+		if err := addConverted(listing.home, src.site.Htaccess); err != nil {
+			return nil, err
+		}
+	}
+	links, err := listing.home.Links(ctx)
+	if err != nil {
+		return nil, homeFailure(err, fromServerSite)
+	}
+	return links, nil
+}
+
+// addConverted adds to a document root's model the .htaccess files the
+// copy writes for nginx's converted rules (writeConverted), by folder
+// relative to the document root. A folder that the website holds as a
+// link or a file stops the plan, as it would stop the copy.
+func addConverted(h *cpmove.Home, files map[string]string) error {
+	folders := make([]string, 0, len(files))
+	for folder := range files {
+		folders = append(folders, folder)
+	}
+	sort.Strings(folders)
+	for _, folder := range folders {
+		name := "public_html/.htaccess"
+		if folder != "" {
+			name = "public_html/" + folder + "/.htaccess"
+		}
+		switch err := h.Add(name, cpmove.EntryFile, ""); {
+		case errors.Is(err, cpmove.ErrLimit):
+			return homeFailure(err, fromServerSite)
+		case err != nil:
+			return &MigrationError{Step: "source", Detail: "nginx's rules for the folder " + linkWords(folder) + " are written into that folder in the copy, but on the old server it, or a folder on its way, is a link or not a folder. Make it a real folder there, or remove nginx's location for it, then move the website again."}
+		}
+	}
+	return nil
 }
 
 // serverHtaccessArgs copies only the document root's .htaccess files into
@@ -298,7 +377,19 @@ func (m *migrator) ServerFiles(ctx context.Context, rec migrationRecord, src ser
 	if err != nil {
 		return MigrateFilesResult{}, err
 	}
-	return m.placeFiles(ctx, stage, stagePath, src.stagedHome(), r, protect, nil)
+	// The plan judged the folder's links by the rule every Source's links
+	// meet, from the old server's listing; the folder may have changed
+	// since, so what was staged, nginx's rules included, is judged again,
+	// by the same rule, before it reaches the home.
+	links, err := stagedLinks(ctx, stagePath+"/files", fromServerSite)
+	if err != nil {
+		return MigrateFilesResult{}, err
+	}
+	moved, err := archiveLinks(links, src.site.DocRoot, fromServerSite)
+	if err != nil {
+		return MigrateFilesResult{}, err
+	}
+	return m.placeMoved(ctx, stage, stagePath, src.stagedHome(), r, protect, moved)
 }
 
 // watchedRsync runs a copy's rsync while the staging disk is read every 2

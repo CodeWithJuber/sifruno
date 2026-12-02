@@ -3,13 +3,17 @@
 package hostaccounts
 
 import (
+	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"sifruno/internal/cpmove"
 	"sifruno/internal/sitesource"
 )
 
@@ -100,5 +104,254 @@ func TestServerRulesAndWPConfigAreWrittenIntoTheStagedCopy(t *testing.T) {
 	}
 	if err := writeConverted(public, map[string]string{"linked": "x"}); !errors.As(err, &failed) {
 		t.Fatalf("a linked folder: %v", err)
+	}
+}
+
+// serverFixtureSource is an Apache site on another Linux server whose
+// document root is a home's public_html, owned by the home's user.
+func serverFixtureSource() serverSource {
+	return serverSource{site: sitesource.ServerSite{Server: "apache", DocRoot: "/home/fixtureacct/public_html"}, owner: sitesource.Owner{Name: "fixtureacct", UID: 1000}}
+}
+
+// The files step of a move from another Linux server judges the links it
+// staged by the rule a cPanel server's links meet (archiveLinks), before
+// anything reaches the home: each link below is judged as the same link in
+// a cPanel home's public_html is, in the same words but for what the copy
+// holds (the website's folder, not the whole home). Before, the links came
+// as they were, and the tier check refused every link to a folder once the
+// hosting account was made.
+func TestServerFilesJudgesLinksAsTheCPanelSourcesDo(t *testing.T) {
+	const fix = " On the old server, replace the link with what it leads to or remove it, then move the website again."
+	for name, c := range map[string]struct {
+		site map[string]string
+		// refused is the whole refusal; "" when the copy goes on.
+		refused string
+	}{
+		"a folder outside the home": {map[string]string{"index.php": "x", "conf": "->/etc"},
+			"The link public_html/conf leads to /etc, outside the account's home; a link moves only when it stays inside the home." + fix},
+		"a sibling folder":          {map[string]string{"index.php": "x", "assets/img/logo.png": "png", "images": "->assets/img"}, ""},
+		"a chain that stays inside": {map[string]string{"index.php": "x", "assets/img/logo.png": "png", "pics": "->media", "media": "->assets/img"}, ""},
+		"a chain out of the home": {map[string]string{"index.php": "x", "a": "->b", "b": "->../../etc"},
+			"The link public_html/a leads to b, outside the account's home; a link moves only when it stays inside the home." + fix + " Also: public_html/b."},
+		"a folder beside the site's": {map[string]string{"index.php": "x", "data": "->../data"},
+			"The link public_html/data leads to ../data, which the website's folder on the old server does not hold or this move leaves out (mail, logs, tmp, ssl, .ssh and the like)." + fix},
+		"the site's folder by its full path": {map[string]string{"index.php": "x", "assets/img/logo.png": "png", "media": "->/home/fixtureacct/public_html/assets"},
+			"The link public_html/media leads to /home/fixtureacct/public_html/assets, outside the account's home; a link moves only when it stays inside the home. It names the home by its full path: write it relative to the link's own folder." + fix},
+		"rules behind a link": {map[string]string{"index.php": "x", "staff/.htaccess": "Require all denied\n", "team": "->staff"},
+			"The link public_html/team leads to the folder public_html/staff, which holds .htaccess files or links to folders; this server applies a folder's .htaccess rules at its own address, not through a link." + fix},
+		"a loop": {map[string]string{"index.php": "x", "a": "->b", "b": "->a"},
+			"The link public_html/a leads round a loop of links, or through more than 40." + fix + " Also: public_html/b."},
+	} {
+		// From a cPanel server over SSH: the same entries in the home's
+		// public_html.
+		m, f, _ := testMigrator(t)
+		rec := openedRecord(t, m)
+		r := engineRecord(filepath.Dir(m.e.dir))
+		for entry, content := range c.site {
+			f.home["public_html/"+entry] = content
+		}
+		_, cpanel := m.Files(context.Background(), rec, "/home/fixtureacct", r, 1, backupLeftover{Op: strings.Repeat("5", 32)}, noProtection(t))
+		cpanelCopied := slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath })
+		// From another Linux server: the document root alone.
+		m, f, _ = testMigrator(t)
+		rec = openedRecord(t, m)
+		rec.Via = ViaServer
+		r = engineRecord(filepath.Dir(m.e.dir))
+		f.home = c.site
+		_, server := m.ServerFiles(context.Background(), rec, serverFixtureSource(), r, 1, backupLeftover{Op: strings.Repeat("6", 32)}, noProtection(t))
+		serverCopied := slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath })
+		if c.refused == "" {
+			if cpanel != nil || server != nil || !cpanelCopied || !serverCopied {
+				t.Errorf("%s: cPanel %v (copied %v), server %v (copied %v)", name, cpanel, cpanelCopied, server, serverCopied)
+			}
+			continue
+		}
+		var cp, srv *MigrationError
+		if !errors.As(server, &srv) || srv.Step != "source" || srv.Detail != c.refused || serverCopied {
+			t.Errorf("%s: server %v (copied %v)\nwant %q", name, server, serverCopied, c.refused)
+		}
+		// A cPanel copy holds the whole home, so its words name the home.
+		want := strings.Replace(c.refused, "the website's folder on the old server", "the old server's home folder", 1)
+		if !errors.As(cpanel, &cp) || cp.Step != "source" || cp.Detail != want || cpanelCopied {
+			t.Errorf("%s: cPanel %v (copied %v)\nwant %q", name, cpanel, cpanelCopied, want)
+		}
+	}
+}
+
+// What the old server's home holds beside the website's folder is not in a
+// copy of that folder, so a link to it is refused, where a cPanel copy,
+// which holds the whole home, carries it.
+func TestServerFilesRefusesALinkBesideTheSitesFolder(t *testing.T) {
+	m, f, _ := testMigrator(t)
+	rec := openedRecord(t, m)
+	r := engineRecord(filepath.Dir(m.e.dir))
+	f.home = map[string]string{"public_html/index.php": "x", "public_html/data": "->../data", "data/report.csv": "x"}
+	if _, err := m.Files(context.Background(), rec, "/home/fixtureacct", r, 1, backupLeftover{Op: strings.Repeat("7", 32)}, noProtection(t)); err != nil {
+		t.Fatalf("cPanel: %v", err)
+	}
+	m, f, _ = testMigrator(t)
+	rec = openedRecord(t, m)
+	rec.Via = ViaServer
+	r = engineRecord(filepath.Dir(m.e.dir))
+	f.home = map[string]string{"index.php": "x", "data": "->../data"}
+	_, err := m.ServerFiles(context.Background(), rec, serverFixtureSource(), r, 1, backupLeftover{Op: strings.Repeat("8", 32)}, noProtection(t))
+	var failed *MigrationError
+	if !errors.As(err, &failed) || failed.Step != "source" || !strings.HasPrefix(failed.Detail, "The link public_html/data leads to ../data, which the website's folder on the old server does not hold") {
+		t.Fatalf("server: %v", err)
+	}
+	if slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath }) {
+		t.Fatal("cp ran into the home")
+	}
+}
+
+// An nginx site's files step judges what it staged once nginx's rules are
+// written as .htaccess files, as placeFiles will scan it: a link to a
+// folder nginx closed is refused, as a link to a folder with .htaccess
+// rules is.
+func TestServerFilesJudgesTheLinksWithNginxsRules(t *testing.T) {
+	src := serverSource{site: sitesource.ServerSite{Server: "nginx", DocRoot: "/var/www/blog", Htaccess: map[string]string{"private": "# Moved\nRequire all denied\n"}}, owner: sitesource.Owner{Name: "nginx", UID: 995}}
+	for _, c := range []struct {
+		site    map[string]string
+		refused string
+	}{
+		{map[string]string{"index.php": "x", "private/notes.txt": "x", "notes": "->private"}, "The link public_html/notes leads to the folder public_html/private, which holds .htaccess files"},
+		{map[string]string{"index.php": "x", "private/notes.txt": "x", "assets/img/logo.png": "png", "images": "->assets/img"}, ""},
+	} {
+		m, f, _ := testMigrator(t)
+		rec := openedRecord(t, m)
+		rec.Via = ViaServer
+		f.home = c.site
+		_, err := m.ServerFiles(context.Background(), rec, src, engineRecord(filepath.Dir(m.e.dir)), 1, backupLeftover{Op: strings.Repeat("9", 32)}, func(SiteProtection) error { return nil })
+		copied := slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath })
+		var failed *MigrationError
+		switch {
+		case c.refused == "" && (err != nil || !copied):
+			t.Errorf("%v: %v (copied %v)", c.site, err, copied)
+		case c.refused != "" && (!errors.As(err, &failed) || failed.Step != "source" || !strings.HasPrefix(failed.Detail, c.refused) || copied):
+			t.Errorf("%v: %v (copied %v)", c.site, err, copied)
+		}
+	}
+}
+
+// The plan of a move from another Linux server lists the document root as
+// the copy reads it: rsync as the folder's owner, the copy's filesystem and
+// excludes, links as links, and no destination, so nothing is staged. The
+// folder is the model's public_html, as the copy stages it, with the
+// .htaccess files nginx's rules become where the copy writes them, so a
+// link to a folder nginx closed is judged as the files step will judge it.
+// What the owner may not read stops it as it would stop the copy.
+func TestServerLinksListsTheFolderAsTheCopyReadsIt(t *testing.T) {
+	m, f, _ := testMigrator(t)
+	rec := openedRecord(t, m)
+	rec.Via = ViaServer
+	src := serverSource{site: sitesource.ServerSite{Server: "nginx", DocRoot: "/var/www/blog",
+		Htaccess: map[string]string{"": "# Moved\nRewriteEngine On\n", "private": "# Moved\nRequire all denied\n"}}, owner: sitesource.Owner{Name: "nginx", UID: 995}}
+	f.home = map[string]string{
+		"index.php":           "x",
+		"assets/img/logo.png": "png",
+		"images":              "->assets/img",
+		"private/notes.txt":   "x",
+		"notes":               "->private",
+		"old/.htaccess":       "Require all denied\n",
+		"old/index.html":      "x",
+		"legacy":              "->old",
+		"conf":                "->/etc",
+	}
+	links, err := m.ServerLinks(context.Background(), rec, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []cpmove.Link{
+		{Name: "public_html/conf", Target: "/etc", Problem: cpmove.LinkOutside},
+		{Name: "public_html/images", Target: "assets/img", To: "public_html/assets/img", Folder: true},
+		// nginx never read old/.htaccess, and the copy leaves it out.
+		{Name: "public_html/legacy", Target: "old", To: "public_html/old", Folder: true},
+		{Name: "public_html/notes", Target: "private", To: "public_html/private", Folder: true, Holds: true},
+	}
+	if !reflect.DeepEqual(links, want) {
+		t.Fatalf("links\n %+v\nwant\n %+v", links, want)
+	}
+	c := f.ran[len(f.ran)-1]
+	args := strings.Join(c.args, " ")
+	for _, want := range []string{"--rsync-path=" + sourceRunuserPath + " -u nginx -- " + sourceRsyncPath, " -rl -8 --list-only --one-file-system ", "--exclude=.htaccess"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("rsync lacks %q: %s", want, args)
+		}
+	}
+	if c.path != rsyncPath || c.uid != 0 || c.args[len(c.args)-1] != "source.example.test:/var/www/blog/" || c.args[len(c.args)-2] != "--" {
+		t.Fatalf("rsync: %+v", c)
+	}
+	// nginx's rule for a folder the website holds as a link cannot be
+	// written into the copy, so the plan stops, as the copy would.
+	src.site.Htaccess["images"] = "# Moved\nRequire all denied\n"
+	var failed *MigrationError
+	if _, err = m.ServerLinks(context.Background(), rec, src); !errors.As(err, &failed) || failed.Step != "source" || !strings.HasPrefix(failed.Detail, "nginx's rules for the folder images are written into that folder in the copy") {
+		t.Fatalf("a rule's folder that is a link: %v", err)
+	}
+	delete(src.site.Htaccess, "images")
+	f.listExit = 23
+	if _, err = m.ServerLinks(context.Background(), rec, src); !errors.As(err, &failed) || failed.Step != "fetch" || !strings.Contains(failed.Detail, "cannot be read by their owner nginx") {
+		t.Fatalf("unreadable: %v", err)
+	}
+	rec.Via = ""
+	if _, err = m.ServerLinks(context.Background(), rec, src); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("a cPanel server's migration listed a website's folder: %v", err)
+	}
+}
+
+// rsync's listing of a document root and a walk of the same folder staged
+// as public_html read into the same model, so the plan and the files step
+// judge its links alike.
+func TestServerListingReadsWhatTheStagedWalkReads(t *testing.T) {
+	if _, err := os.Stat(rsyncPath); err != nil {
+		t.Skip("rsync is not installed here")
+	}
+	home := t.TempDir() + "/files"
+	dir := home + "/public_html"
+	for _, d := range []string{"assets/img", "staff"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, content := range map[string]string{"index.php": "<?php echo 1;", "assets/img/a.png": "png", "staff/.htaccess": "Require all denied\n", "we -> ird": "x"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, target := range map[string]string{"images": "assets/img", "team": "staff", "conf": "/etc", "data": "../data", "a": "b", "b": "../../etc", "x -> y": "we -> ird"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(rsyncPath, "-rl", "-8", "--list-only", "--", dir+"/")
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := newSiteListing()
+	if _, err := l.Write(out); err != nil || l.close() != nil {
+		t.Fatalf("listing %q: %v", out, err)
+	}
+	listed, err := l.home.Links(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged, err := stagedLinks(context.Background(), home, fromServerSite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(listed, staged) || len(listed) != 7 {
+		t.Fatalf("listed\n %+v\nstaged\n %+v", listed, staged)
+	}
+	for _, want := range []cpmove.Link{
+		{Name: "public_html/a", Target: "b", Problem: cpmove.LinkOutside},
+		{Name: "public_html/data", Target: "../data", Problem: cpmove.LinkMissing},
+		{Name: "public_html/team", Target: "staff", To: "public_html/staff", Folder: true, Holds: true},
+		{Name: "public_html/x -> y", Target: "we -> ird", To: "public_html/we -> ird"},
+	} {
+		if !slices.Contains(listed, want) {
+			t.Errorf("no %+v in %+v", want, listed)
+		}
 	}
 }

@@ -89,10 +89,16 @@ type migrateEngine interface {
 	// names the .htaccess files an nginx site holds, which nginx never
 	// read and the copy leaves out.
 	ServerPreflight(ctx context.Context, m migrationRecord, src serverSource, l backupLeftover) (site htaccess.SiteResult, leftOut []string, err error)
+	// ServerLinks is HomeLinks for a site on another Linux server: its
+	// document root listed as the copy reads it, as the staged home's
+	// public_html, with nginx's converted rules where the copy writes
+	// them, and its links followed, for the plan's link rule.
+	ServerLinks(ctx context.Context, m migrationRecord, src serverSource) ([]cpmove.Link, error)
 	// ServerFiles is Files for a site on another Linux server: rsync of
 	// the document root, as its owner, into the staged public_html, nginx's
 	// rules written as .htaccess files and wp-config.php pointed at the
-	// database here on that root-only copy, then the same placement.
+	// database here on that root-only copy, the staged links judged by
+	// the plan's link rule again, then the same placement.
 	ServerFiles(ctx context.Context, m migrationRecord, src serverSource, r record, needMiB int64, l backupLeftover, protect func(SiteProtection) error) (MigrateFilesResult, error)
 	// Database dumps the source's database source into staging and loads
 	// it into db, here, as the site's user through l's temporary MariaDB

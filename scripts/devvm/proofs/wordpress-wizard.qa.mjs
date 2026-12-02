@@ -48,6 +48,11 @@ try {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error" && !/\b(401|409|422)\b/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  // Since 618681d the form asks before leaving entries that made no website
+  // (the browser's own question); this run means to leave, as a person
+  // choosing Leave would.
+  const leaveQuestions = [];
+  page.on("dialog", (d) => { leaveQuestions.push(d.type()); void (d.type() === "beforeunload" || d.type() === "confirm" ? d.accept() : d.dismiss()); });
 
   console.log("## Browser: sign in and open the wizard");
   await page.goto(origin + "/websites");
@@ -120,7 +125,7 @@ try {
   await page.screenshot({ path: join(outDir, "1440-light-job-done.png") });
 
   if (state === "succeeded") {
-    check("the last screen names the domain", (await page.getByRole("heading", { level: 2 }).innerText()).includes(`${domain} is ready`));
+    check("the last screen names the domain", (await page.locator("#job-heading").innerText()).includes(`${domain} is ready`));
     const user = (await page.getByTestId("job-username").innerText()).trim();
     const version = (await page.getByTestId("job-wordpress-version").innerText()).trim();
     console.log(`  hosting account ${user}, WordPress ${version}`);
@@ -138,13 +143,21 @@ try {
     const sslIndex = job.steps.findIndex((s) => s.name === "ssl");
     check("while the job ran, the step list showed the HTTPS step's state",
       seenStates.some((line) => line.split(" ")[sslIndex] === ssl?.state), seenStates.at(-1) ?? "never seen");
+    // Since 618681d the last screen says "WordPress is installed, with HTTPS."
+    // or "on http for now.", and its DNS help shows only on http: a
+    // certificate means the domain already points here.
+    const secure = ssl?.state === "done";
     const protocol = (await page.getByTestId("site-protocol").innerText()).trim();
-    check(`the last screen says the site uses ${ssl?.state === "done" ? "https" : "http"}`, protocol.includes(ssl?.state === "done" ? "uses https" : "uses http"), protocol);
-    const scheme = ssl?.state === "done" ? "https" : "http";
+    check(`the last screen says the site uses ${secure ? "https" : "http"}`, protocol.includes(secure ? "with HTTPS." : "on http for now."), protocol);
+    const scheme = secure ? "https" : "http";
     check(`Open site points at the new site over ${scheme}`, (await page.getByTestId("open-site").getAttribute("href")) === `${scheme}://${domain}/`);
     check(`Open WordPress admin points at wp-admin over ${scheme}`, (await page.getByTestId("open-admin").getAttribute("href")) === `${scheme}://${domain}/wp-admin/`);
-    await page.getByTestId("set-up-dns").click();
-    check("Set up DNS explains the record to add", (await page.getByTestId("dns-help").innerText()).includes(domain));
+    if (secure) {
+      check("with HTTPS working, the last screen does not ask to set up DNS", (await page.getByTestId("set-up-dns").count()) === 0);
+    } else {
+      await page.getByTestId("set-up-dns").click();
+      check("Set up DNS explains the record to add", (await page.getByTestId("dns-help").innerText()).includes(domain));
+    }
     await page.reload();
     await page.getByTestId("job-succeeded").waitFor({ timeout: 30000 });
     check("the job page still shows the result after a reload", true);
@@ -153,27 +166,41 @@ try {
     await page.screenshot({ path: join(outDir, "390-light-job-done.png"), fullPage: true });
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    console.log("## Browser: the new site in Websites");
-    await page.getByTestId("go-to-websites").click();
+    // The last screen leads to the new website's own page since eb09a4b
+    // ("Manage this website"), where Go to Websites used to be.
+    console.log("## Browser: the new site's page and Websites");
+    await page.getByTestId("manage-new-website").click();
+    await page.getByTestId("website-overview").waitFor({ timeout: 30000 });
+    check("Manage this website on the last screen opens /websites/sites/<account id>", new URL(page.url()).pathname === `/websites/sites/${job.result.account_id}`, new URL(page.url()).pathname);
+    await page.getByTestId("nav-websites").click();
     await page.getByTestId("websites-table").waitFor({ timeout: 30000 });
-    check("Go to Websites on the last screen opens /websites", new URL(page.url()).pathname === "/websites");
+    check("Websites in the menu opens /websites", new URL(page.url()).pathname === "/websites");
     const row = page.locator(`[data-testid="website-row"][data-domain="${domain}"]`);
     check("Websites lists the new domain", (await row.count()) === 1);
-    check("its status badge says Live", (await row.getByTestId("website-status").innerText()).trim() === "Live");
+    check("its status light says Live", (await row.getByTestId("website-status").innerText()).trim() === "Live");
     const httpsBadge = row.getByTestId("website-https");
-    check("it has an https badge with the certificate's expiry", (await httpsBadge.getAttribute("data-https")) === "on" && /^HTTPS until \S/.test((await httpsBadge.innerText()).replace(/\s+/g, " ").trim()),
+    check("its certificate light gives the certificate's expiry", (await httpsBadge.getAttribute("data-https")) === "on" && /^HTTPS until \S/.test((await httpsBadge.innerText()).replace(/\s+/g, " ").trim()),
       `${await httpsBadge.getAttribute("data-https")}: ${(await row.innerText()).replace(/\s+/g, " ")}`);
     check("the list shows the site's WordPress version", (await row.getByTestId("website-wordpress").innerText()).trim() === version);
-    check("Open site in the list is https", (await row.getByTestId("open-site").getAttribute("href")) === `https://${domain}/`);
+    // A row's links are in its one actions menu since 89723e9.
+    await row.getByTestId("website-actions").click();
+    const rowMenu = page.getByRole("menu");
+    await rowMenu.waitFor();
+    check("Open site in the row's menu is https", (await rowMenu.getByTestId("open-site").getAttribute("href")) === `https://${domain}/`);
+    check("WordPress admin in the row's menu is https", (await rowMenu.getByTestId("open-admin").getAttribute("href")) === `https://${domain}/wp-admin/`);
+    await page.screenshot({ path: join(outDir, "1440-light-websites-row-menu.png"), fullPage: true });
+    await page.keyboard.press("Escape");
+    await rowMenu.waitFor({ state: "hidden" });
     await page.screenshot({ path: join(outDir, "1440-light-websites.png"), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     check("the list fits a phone screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await page.screenshot({ path: join(outDir, "390-light-websites.png"), fullPage: true });
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    await row.getByTestId("website-details-link").click();
+    await row.getByTestId("website-actions").click();
+    await page.getByRole("menu").getByTestId("website-details-link").click();
     await page.getByTestId("website-overview").waitFor({ timeout: 30000 });
-    check("Details opens /websites/sites/<account id>", new URL(page.url()).pathname === `/websites/sites/${job.result.account_id}`, new URL(page.url()).pathname);
+    check("Manage website in the row's menu opens /websites/sites/<account id>", new URL(page.url()).pathname === `/websites/sites/${job.result.account_id}`, new URL(page.url()).pathname);
     check("the site page shows the WordPress version", (await page.getByTestId("website-wordpress").innerText()).trim() === version);
     check("the site page shows the hosting account", (await page.getByTestId("website-username").innerText()).trim() === user);
     check("the site page's Open site is https", (await page.getByTestId("open-site").getAttribute("href")) === `https://${domain}/`);
@@ -184,7 +211,8 @@ try {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     console.log("## Browser: the site's tabs");
-    const tabs = () => page.locator('nav[aria-label="Website sections"] a').evaluateAll((links) => links.map((a) => a.dataset.testid.replace("site-tab-", "")).join(","));
+    // The same nav also holds the phone's section list (site-section-*).
+    const tabs = () => page.locator('nav[aria-label="Website sections"] a[data-testid^="site-tab-"]').evaluateAll((links) => links.map((a) => a.dataset.testid.replace("site-tab-", "")).join(","));
     const states = await page.locator('[data-testid="health-line"]').evaluateAll((lines) => lines.map((l) => `${l.dataset.check}=${l.dataset.state}`).join(" "));
     console.log(`  health: ${states}`);
     check("the Overview lists only health checks that need a look", /^((serving|https|php|backups|disk)=\S+( |$))*$/.test(states), states);
@@ -223,6 +251,7 @@ try {
   console.log(`## Browser: a PHP site with a database, ${phpDomain}`);
   await page.goto(origin + "/websites/new");
   await page.getByTestId("new-website-form").waitFor();
+  console.log(`  leaving the refused form asked first: ${leaveQuestions.join(", ") || "no question"}`);
   await page.getByText("PHP site", { exact: true }).first().click();
   check("choosing PHP site leaves no WordPress fields", (await page.locator("#nw-title").count()) === 0 && (await page.locator("#nw-admin-password").count()) === 0);
   await page.locator("#nw-domain").fill(phpDomain);
@@ -246,14 +275,18 @@ try {
   if (phpState === "succeeded") {
     const phpUser = (await page.getByTestId("job-username").innerText()).trim();
     console.log(`  hosting account ${phpUser}`);
-    check("its last screen says the PHP site is live over https", (await page.getByTestId("site-protocol").innerText()).startsWith("The PHP site is live. The site uses https"));
+    check("its last screen says the PHP site is live over https", (await page.getByTestId("site-protocol").innerText()).trim() === "The PHP site is live, with HTTPS.");
     check("it names the database", (await page.getByTestId("job-database").innerText()).startsWith(`${phpUser}_wp`));
+    // The SFTP way in is folded under "Upload with SFTP" since 618681d.
+    await page.getByTestId("upload-files").getByText("Upload with SFTP", { exact: true }).click();
     check("it says how to upload: SFTP as the account, into public_html", (await page.getByTestId("sftp-username").innerText()).trim() === phpUser && (await page.getByTestId("upload-files").innerText()).includes("public_html"));
     check("the placeholder step put index.php in place", (await page.getByTestId("placeholder-message").innerText()).startsWith("Added a placeholder page"));
     check("there is no WordPress admin link", (await page.getByTestId("open-admin").count()) === 0);
     check(`Open site points at https://${phpDomain}/`, (await page.getByTestId("open-site").getAttribute("href")) === `https://${phpDomain}/`);
     await page.screenshot({ path: join(outDir, "1440-light-php-job-done.png"), fullPage: true });
-    await page.getByTestId("go-to-websites").click();
+    const phpAccount = JSON.parse(await page.evaluate(async (id) => (await fetch(`/api/v1/websites/jobs/${id}`)).text(), phpJobId)).job.result?.account_id;
+    check("Manage this website on its last screen leads to the PHP site's own page", (await page.getByTestId("manage-new-website").getAttribute("href")) === `/websites/sites/${phpAccount}`);
+    await page.getByTestId("nav-websites").click();
     await page.getByTestId("websites-table").waitFor({ timeout: 30000 });
     const phpRow = page.locator(`[data-testid="website-row"][data-domain="${phpDomain}"]`);
     check("Websites lists it as a PHP site", (await phpRow.getByTestId("website-type").innerText()).trim() === "PHP site");

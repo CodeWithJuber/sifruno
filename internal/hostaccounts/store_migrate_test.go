@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http/httptest"
 	"reflect"
 	"slices"
@@ -44,6 +45,10 @@ type fakeMigrate struct {
 	copied func()
 	// archives are the uploaded backup files, by migration.
 	archives map[string][]byte
+	// links is the old server's home as HomeLinks lists it (nil: no
+	// links), listErr its failure.
+	links   *cpmove.Home
+	listErr error
 	// reply answers a command from what it reads on standard input, before
 	// answers; ok false leaves the command to answers.
 	reply func(command string, stdin []byte) (answer string, code int, ok bool)
@@ -138,6 +143,18 @@ func (f *fakeMigrate) Remote(_ context.Context, m migrationRecord, command strin
 }
 func (f *fakeMigrate) Preflight(context.Context, migrationRecord, string, backupLeftover) (htaccess.SiteResult, bool, error) {
 	return f.site, f.homeFile, nil
+}
+func (f *fakeMigrate) HomeLinks(_ context.Context, m migrationRecord, home string) ([]cpmove.Link, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.commands = append(f.commands, "list "+home)
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	if f.links == nil {
+		return []cpmove.Link{}, nil
+	}
+	return f.links.Links(context.Background())
 }
 func (f *fakeMigrate) Files(_ context.Context, _ migrationRecord, home string, r record, _ int64, _ backupLeftover, protect func(SiteProtection) error) (MigrateFilesResult, error) {
 	f.mu.Lock()
@@ -889,5 +906,82 @@ func TestWHMMigrationTakesCPanelAnswersFromThePanel(t *testing.T) {
 	rec = call("POST", "/v1/migrations/"+m.ID+"/plan", map[string]any{"actor": "test operator", "input": map[string]any{"username": "fixtureacct", "cpanel": answers, "reason": "x"}})
 	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"step":"source"`) || !strings.Contains(rec.Body.String(), `"output":"crontab: LD_Preload detect"`) {
 		t.Fatalf("a failure over HTTP: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// homeOf is an old server's home as HomeLinks lists it: a name ending in
+// "/" is a folder, "->" before a link's text makes a link, anything else a
+// file.
+func homeOf(t *testing.T, entries map[string]string) *cpmove.Home {
+	t.Helper()
+	h := cpmove.NewHome(maxHomeEntries, maxHomeCost)
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		kind, target := cpmove.EntryFile, ""
+		switch text, link := strings.CutPrefix(entries[name], "->"); {
+		case link:
+			kind, target = cpmove.EntryLink, text
+		case strings.HasSuffix(name, "/"):
+			kind, name = cpmove.EntryFolder, strings.TrimSuffix(name, "/")
+		}
+		if err := h.Add(name, kind, target); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+	return h
+}
+
+// The plan of a move from a cPanel server, over SSH or with the WHM login,
+// judges the old home's links by the rule a backup file's links meet,
+// before anything is made: a link to a folder with .htaccess rules behind
+// it, or a link out of the home, stops the move with its name, where it
+// leads and what to do; a link to a folder with none does not.
+func TestServerPlanJudgesTheHomesLinks(t *testing.T) {
+	for _, via := range []string{"", ViaWHM} {
+		s, f, _ := migrateStore(t)
+		ctx := context.Background()
+		m := pinnedMigration(t, s)
+		var answers *CPanelAnswers
+		if via == ViaWHM {
+			opened, err := s.openMigration(ctx, MigrationOpenInput{Host: "source.example.test", Port: 22, Via: ViaWHM, Reason: "x"}, "test operator")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m, err = s.pinMigrationHostKey(ctx, opened.ID, MigrationPinInput{Fingerprint: opened.HostKeys[0].Fingerprint, Reason: "x"}, "test operator"); err != nil {
+				t.Fatal(err)
+			}
+			answers = fixtureAnswers(f)
+		}
+		home := map[string]string{"public_html/assets/img/logo.png": "png", "public_html/images": "->assets/img", "public_html/staff/.htaccess": "Require all denied\n", "public_html/team": "->staff", "public_html/etc": "->/etc"}
+		f.links = homeOf(t, home)
+		_, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", CPanel: answers, Reason: "x"}, "test operator")
+		var failed *MigrationError
+		if !errors.As(err, &failed) || failed.Step != "source" || !strings.HasPrefix(failed.Detail, "The link public_html/etc leads to /etc, outside the account's home") ||
+			!strings.Contains(failed.Detail, "then move the website again. Also: public_html/team.") || strings.Contains(failed.Detail, "images") {
+			t.Fatalf("via %q: %v %+v", via, err, failed)
+		}
+		if !slices.Contains(f.commands, "list /home/fixtureacct") {
+			t.Fatalf("via %q: the home was not listed: %q", via, f.commands)
+		}
+		delete(home, "public_html/etc")
+		delete(home, "public_html/team")
+		f.links = homeOf(t, home)
+		if plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", CPanel: answers, Reason: "x"}, "test operator"); err != nil || plan.Tier != "native" || len(plan.NotCarried) != 0 {
+			t.Fatalf("via %q: a safe folder link: %+v %v", via, plan, err)
+		}
+		// An app's links out of the home, outside public_html, are left
+		// out with one note the move shows.
+		home["virtualenv/app/3.9/lib/site.py"] = "x"
+		for name, target := range cloudLinuxLinks {
+			home[name] = "->" + target
+		}
+		f.links = homeOf(t, home)
+		plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", CPanel: answers, Reason: "x"}, "test operator")
+		if err != nil || len(plan.NotCarried) != 1 || !strings.HasPrefix(plan.NotCarried[0].Text, "The move leaves out 3 link(s) outside public_html: nodevenv/app/14/bin/node, virtualenv/app/3.9/bin/python, virtualenv/app/3.9/bin/python3.") {
+			t.Fatalf("via %q: app links: %+v %v", via, plan.NotCarried, err)
+		}
+		f.listErr = &MigrationError{Step: "fetch", Detail: "Some files or folders in the old home cannot be read by the account itself."}
+		if _, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", CPanel: answers, Reason: "x"}, "test operator"); !errors.As(err, &failed) || failed.Step != "fetch" {
+			t.Fatalf("via %q: a listing that failed: %v", via, err)
+		}
 	}
 }

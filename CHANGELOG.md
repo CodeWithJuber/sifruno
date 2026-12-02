@@ -347,6 +347,24 @@
 
 ### Fixed
 
+- A moved website keeps `www.<domain>` in its Domains whenever the old site
+  answered for it, from every kind of old server and from a backup file, so
+  the certificate this server gets names it and `https://www.<domain>` works
+  after cutover. Before, only the main domain was there, and the www. form
+  failed over https once a copied certificate was replaced.
+- A move from a cPanel server, over SSH or with the WHM login, now judges
+  the old home's links at its first step by the backup file's rule, so a
+  link the move cannot carry stops it before the hosting account is made,
+  with its name, where it leads and what to do; a link to a folder in
+  public_html with no .htaccess rules behind it moves as a link. Before, a
+  folder link stopped the move at the copy, after the account was made.
+- An app's links outside public_html that lead out of the home, such as
+  the links to /opt/alt in CloudLinux's virtualenv/ and nodevenv/ folders,
+  no longer stop a move: they are left out, and one note names them and
+  says to set the app up again on this server.
+- A cPanel backup file of long or deep names can no longer hold the server
+  for many seconds while it is read: that work now counts towards the same
+  limit as following its links.
 - Installed servers can mark a moved website ready for cutover. The installer
   never told the panel the server's public address, so the panel refused
   every cutover and new DNS zones pointed at 127.0.0.1. It now uses

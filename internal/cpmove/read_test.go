@@ -17,6 +17,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -510,6 +511,156 @@ func TestReadBoundsLinkWork(t *testing.T) {
 	}
 	if _, err := Read(context.Background(), bytes.NewReader(shopArchive(t, deep[:5]...)), few, newMemSink(t)); err != nil {
 		t.Fatalf("500 such folders: %v", err)
+	}
+}
+
+// streamOf writes a backup file of the shop account whose home holds n
+// entries that entry makes (nil: none), as a tar stream, while Read reads
+// it: a file of the largest size Read takes is never held whole.
+func streamOf(t *testing.T, n int, entry func(i int) syntheticEntry) io.Reader {
+	t.Helper()
+	pr, pw := io.Pipe()
+	go func() {
+		tw := tar.NewWriter(pw)
+		write := func(e syntheticEntry) error {
+			if e.h.Typeflag == 0 {
+				e.h.Typeflag = tar.TypeReg
+			}
+			if e.h.Typeflag == tar.TypeReg {
+				e.h.Size = int64(len(e.payload))
+			}
+			if err := tw.WriteHeader(&e.h); err != nil {
+				return err
+			}
+			_, err := io.WriteString(tw, e.payload)
+			return err
+		}
+		p := "cpmove-shop/"
+		for _, e := range []syntheticEntry{dir(p), file(p+"cp/shop", "DNS=example.com\nUSER=shop\n"), dir(p + "homedir/")} {
+			if err := write(e); err != nil {
+				pw.CloseWithError(err)
+				return
+			}
+		}
+		for i := range n {
+			if err := write(entry(i)); err != nil {
+				// Read stopped early: the rest is not wanted.
+				pw.CloseWithError(err)
+				return
+			}
+		}
+		pw.CloseWithError(tw.Close())
+	}()
+	t.Cleanup(func() { pr.Close() })
+	return pr
+}
+
+// Every name in a backup file costs work for each of its bytes and parts:
+// the read checks it, keeps it and places it in the home's model, and
+// follows each link. All of it is charged to the model's budget, so a
+// file of the most entries with the longest or deepest names stops after a
+// bounded amount of work (before, 100,000 names 2,000 folders deep took
+// some 25 seconds of CPU), while a large real home fits with room to
+// spare. This measures the model's units, not time.
+func TestReadChargesEveryName(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	deep := strings.Repeat("a/", 2000)
+	n := DefaultLimits().MaxEntries - 3
+	// Each of these names is charged at least its bytes, in the read's
+	// check and again where the model places it, so a budget of B units
+	// reads fewer than B/8,000 of them; a smaller budget shows it as well
+	// as maxReadCost does, in less time.
+	const budget = 1 << 22
+	for name, entry := range map[string]func(int) syntheticEntry{
+		"2,000 folders deep": func(i int) syntheticEntry { return file(p+deep+"x"+strconv.Itoa(i), "") },
+		"4 KiB in one part":  func(i int) syntheticEntry { return file(p+strings.Repeat("b", 4000)+strconv.Itoa(i), "") },
+		"new deep folders":   func(i int) syntheticEntry { return file(p+"u"+strconv.Itoa(i)+"/"+deep[:3980]+"x", "") },
+		"long link texts": func(i int) syntheticEntry {
+			return link(p+deep[:3000]+"l"+strconv.Itoa(i), strings.Repeat("../", 1300)+"x")
+		},
+	} {
+		sink := newMemSink(t)
+		h := NewHome(2*DefaultLimits().MaxEntries, budget)
+		_, err := read(context.Background(), streamOf(t, n, entry), DefaultLimits(), sink, h)
+		if !errors.Is(err, ErrLimit) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// One name's charge past the budget at most: the read stops there.
+		if h.cost > budget+nameCost(strings.Repeat("a/", 2048)) {
+			t.Errorf("%s: %d units for a budget of %d", name, h.cost, budget)
+		}
+		if got := len(sink.files) + len(sink.links); got > budget/8000 {
+			t.Errorf("%s: %d entries read before the budget ran out", name, got)
+		}
+	}
+
+	// A large real home: the most entries a file may hold, names some 150
+	// bytes long and ten folders deep, half of them files and half links to
+	// those files, uses well under half of the budget.
+	folder := "public_html/wp-content/uploads/sites/2024/05/gallery/images/thumbs/"
+	h := NewHome(2*DefaultLimits().MaxEntries, maxReadCost)
+	a, err := read(context.Background(), streamOf(t, n, func(i int) syntheticEntry {
+		at := p + folder + "set-" + strconv.Itoa(i/1000) + "/"
+		if i%2 == 1 {
+			return link(at+"photo-"+strconv.Itoa(i)+"-latest.jpg", "photo-"+strconv.Itoa(i-1)+"-1024x768.jpg")
+		}
+		return file(at+"photo-"+strconv.Itoa(i)+"-1024x768.jpg", "")
+	}), DefaultLimits(), newMemSink(t), h)
+	if err != nil || len(a.Links) != n/2 {
+		t.Fatalf("a large home: %v", err)
+	}
+	if h.cost > maxReadCost/2 {
+		t.Fatalf("a large home costs %d units of %d", h.cost, maxReadCost)
+	}
+	t.Logf("a large home: %d units of %d", h.cost, maxReadCost)
+}
+
+// A home built from another listing with Add follows its links as Read
+// does from a backup file's entries, and takes only clean names in an order
+// a real folder gives.
+func TestHomeFromAListing(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	a, _, err := readShop(t, shopArchive(t,
+		dir(p+"public_html/staff/"), file(p+"public_html/staff/.htaccess", "Require all denied\n"),
+		link(p+"public_html/team", "staff"), link(p+"public_html/etc", "/etc"), link(p+"data", "public_html/team/..")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewHome(1000, maxReadCost)
+	for _, e := range []struct {
+		name   string
+		kind   EntryKind
+		target string
+	}{
+		{"public_html", EntryFolder, ""}, {"public_html/index.php", EntryFile, ""}, {"public_html/.htaccess", EntryFile, ""},
+		{"public_html/run.sh", EntryFile, ""}, {"public_html/home.php", EntryLink, "index.php"},
+		{"public_html/staff", EntryFolder, ""}, {"public_html/staff/.htaccess", EntryFile, ""},
+		{"public_html/team", EntryLink, "staff"}, {"public_html/etc", EntryLink, "/etc"}, {"data", EntryLink, "public_html/team/.."},
+	} {
+		if err := h.Add(e.name, e.kind, e.target); err != nil {
+			t.Fatalf("%s: %v", e.name, err)
+		}
+	}
+	links, err := h.Links(context.Background())
+	if err != nil || !slices.Equal(links, a.Links) {
+		t.Fatalf("listing\n %+v\nbackup file\n %+v %v", links, a.Links, err)
+	}
+	for _, bad := range []string{"", ".", "/etc", "./x", "a//b", "a/../b", "a/", "public_html/team/x"} {
+		h := NewHome(1000, maxReadCost)
+		if h.Add("public_html/team", EntryLink, "staff") != nil {
+			t.Fatal("a link")
+		}
+		var below *LinkError
+		if err := h.Add(bad, EntryFile, ""); !errors.Is(err, ErrArchive) || (bad == "public_html/team/x") != errors.As(err, &below) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	h = NewHome(2, maxReadCost)
+	if err := h.Add("a", EntryFile, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Add("b", EntryFile, ""); !errors.Is(err, ErrLimit) {
+		t.Fatalf("past the names a home may hold: %v", err)
 	}
 }
 

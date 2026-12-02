@@ -24,6 +24,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"
+	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
 	"sifruno/internal/htaccess"
 )
@@ -196,6 +197,12 @@ func (m *migrator) remoteSQL(ctx context.Context, rec migrationRecord, sql strin
 // rsync runs rsync as root, the migration's ssh as its transport; the
 // sender on the source runs as the account (senderPath).
 func (m *migrator) rsync(ctx context.Context, rec migrationRecord, args func(rsh string) ([]string, bool), limit time.Duration) ([]byte, int, error) {
+	return m.rsyncTo(ctx, rec, args, limit, nil)
+}
+
+// rsyncTo is rsync with its standard output given to stdout, its errors
+// kept apart; nil keeps both together, as rsync does.
+func (m *migrator) rsyncTo(ctx context.Context, rec migrationRecord, args func(rsh string) ([]string, bool), limit time.Duration, stdout io.Writer) ([]byte, int, error) {
 	d, err := m.folder(rec.ID)
 	if err != nil {
 		return nil, -1, err
@@ -209,7 +216,99 @@ func (m *migrator) rsync(ctx context.Context, rec migrationRecord, args func(rsh
 	if !ok {
 		return nil, -1, ErrInvalid
 	}
-	return m.e.run(ctx, backupCommand{path: rsyncPath, args: list, env: m.env(), dir: "/", limit: limit})
+	return m.e.run(ctx, backupCommand{path: rsyncPath, args: list, env: m.env(), dir: "/", stdout: stdout, limit: limit})
+}
+
+// HomeLinks lists the old server's home as the copy reads it (listArgs:
+// the sender as the account, the copy's excludes) and follows its links
+// among its own entries (cpmove.Home), for the plan's link rule
+// (archiveLinks). Nothing is staged: the listing is read as it arrives.
+func (m *migrator) HomeLinks(ctx context.Context, rec migrationRecord, home string) ([]cpmove.Link, error) {
+	if m.tools() != nil || (rec.Via != "" && rec.Via != ViaWHM) || !validSourceHome(home) {
+		return nil, ErrUnavailable
+	}
+	listing := newHomeListing()
+	out, code, err := m.rsyncTo(ctx, rec, func(rsh string) ([]string, bool) { return listArgs(rsh, rec.Host, home) }, 10*time.Minute, listing)
+	switch {
+	case listing.err != nil:
+		return nil, homeFailure(listing.err)
+	case err != nil:
+		return nil, err
+	case code == 23:
+		return nil, unreadableByAccount("fetch", out)
+	case code != 0 && code != 24:
+		return nil, sshFailure("fetch", out)
+	case listing.close() != nil:
+		return nil, homeFailure(listing.err)
+	}
+	links, err := listing.home.Links(ctx)
+	if err != nil {
+		return nil, homeFailure(err)
+	}
+	return links, nil
+}
+
+// stagedLinks reads a staged copy of the old home (a root-only folder no
+// tenant can enter) into a model and follows its links, as the plan did
+// from the old server's listing, so what the copy holds is what the rule
+// judges. The walk follows no link, and its names and link texts are held
+// to the listing's bound (maxHomeListing), as the listing's are.
+func stagedLinks(ctx context.Context, dir string) ([]cpmove.Link, error) {
+	h := cpmove.NewHome(maxHomeEntries, maxHomeCost)
+	read := 0
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if p == dir {
+			return nil
+		}
+		rel := p[len(dir)+1:]
+		if read += len(rel); read > maxHomeListing {
+			return cpmove.ErrLimit
+		}
+		switch t := d.Type(); {
+		case t.IsDir():
+			return h.Add(rel, cpmove.EntryFolder, "")
+		case t.IsRegular():
+			return h.Add(rel, cpmove.EntryFile, "")
+		case t&fs.ModeSymlink != 0:
+			target, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			if read += len(target); read > maxHomeListing {
+				return cpmove.ErrLimit
+			}
+			return h.Add(rel, cpmove.EntryLink, target)
+		}
+		return nil
+	})
+	if err == nil {
+		var links []cpmove.Link
+		if links, err = h.Links(ctx); err == nil {
+			return links, nil
+		}
+	}
+	if errors.Is(err, cpmove.ErrLimit) {
+		return nil, homeFailure(err)
+	}
+	return nil, ErrUnavailable
+}
+
+// homeFailure says why an old server's home could not be checked for its
+// links: past the bounds above, or a listing that is not rsync's.
+func homeFailure(err error) error {
+	if errors.Is(err, cpmove.ErrLimit) {
+		return &MigrationError{Step: "source", Detail: "The old server's home folder holds more than this move checks: more than 1,000,000 files, folders and links, names that add up to more than 128 MiB, or links that take too long to follow. On the old server, remove what the website does not need (old backups, caches), then move the website again."}
+	}
+	if errors.Is(err, cpmove.ErrCanceled) {
+		return ErrUnavailable
+	}
+	return &MigrationError{Step: "source", Detail: "The old server's list of the account's home folder (rsync --list-only) could not be read, so its links could not be checked; nothing was made. Check that rsync works on the old server, then move the website again."}
 }
 
 // unreadable explains rsync's exit 23 on a copy whose sender runs as the
@@ -321,11 +420,11 @@ func (m *migrator) Files(ctx context.Context, rec migrationRecord, home string, 
 		}
 		// The plan refused a link the move cannot carry; the same read's
 		// model says so again here, before anything reaches the home.
-		carried, err := archiveLinks(a, home)
+		moved, err := archiveLinks(a.Links, home, fromBackupFile)
 		if err != nil {
 			return MigrateFilesResult{}, err
 		}
-		return m.placeFiles(ctx, stage, stagePath, home, r, protect, carried)
+		return m.placeMoved(ctx, stage, stagePath, home, r, protect, moved)
 	}
 	// The old server's figure may be wrong, so the disk is watched while
 	// rsync writes, and rsync is stopped before the margin is crossed.
@@ -367,7 +466,77 @@ func (m *migrator) Files(ctx context.Context, rec migrationRecord, home string, 
 	if code != 0 && code != 24 {
 		return MigrateFilesResult{}, sshFailure("fetch", out)
 	}
-	return m.placeFiles(ctx, stage, stagePath, home, r, protect, nil)
+	// The plan refused a link the move cannot carry, from the old
+	// server's listing; the home may have changed since, so what was
+	// staged is judged again, by the same rule, before it reaches the
+	// home.
+	links, err := stagedLinks(ctx, stagePath+"/files")
+	if err != nil {
+		return MigrateFilesResult{}, err
+	}
+	moved, err := archiveLinks(links, home, fromOldServer)
+	if err != nil {
+		return MigrateFilesResult{}, err
+	}
+	return m.placeMoved(ctx, stage, stagePath, home, r, protect, moved)
+}
+
+// placeMoved takes the links the link rule leaves out (movedLinks.leftOut)
+// out of the staged home, then places it (placeFiles) with the links it
+// carries set aside for the tier check. A left-out link the read never
+// made (one whose own text leaves the home, from a backup file) is not
+// there to take out.
+func (m *migrator) placeMoved(ctx context.Context, stage *os.File, stagePath, home string, r record, protect func(SiteProtection) error, moved movedLinks) (MigrateFilesResult, error) {
+	files, err := openDirectoryAt(int(stage.Fd()), "files")
+	if err != nil {
+		return MigrateFilesResult{}, ErrUnavailable
+	}
+	defer files.Close()
+	for _, name := range moved.leftOut {
+		if err := unlinkStagedLink(files, name); err != nil {
+			return MigrateFilesResult{}, ErrUnavailable
+		}
+	}
+	return m.placeFiles(ctx, stage, stagePath, home, r, protect, moved.carried)
+}
+
+// unlinkStagedLink removes the link at the home-relative name below the
+// staged home, reached one folder at a time without following a link; the
+// staging folder is root's alone while this runs. A name that is not
+// there is nothing to remove; one that is not a link is not this one.
+func unlinkStagedLink(files *os.File, name string) error {
+	parts := strings.Split(name, "/")
+	if slices.ContainsFunc(parts, func(p string) bool { return p == "" || p == "." || p == ".." }) {
+		return ErrInvalid
+	}
+	dir := int(files.Fd())
+	for _, part := range parts[:len(parts)-1] {
+		next, err := unix.Openat(dir, part, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		if dir != int(files.Fd()) {
+			unix.Close(dir)
+		}
+		if errors.Is(err, unix.ENOENT) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		dir = next
+	}
+	if dir != int(files.Fd()) {
+		defer unix.Close(dir)
+	}
+	last := parts[len(parts)-1]
+	var st unix.Stat_t
+	switch err := unix.Fstatat(dir, last, &st, unix.AT_SYMLINK_NOFOLLOW); {
+	case errors.Is(err, unix.ENOENT):
+		return nil
+	case err != nil:
+		return err
+	case st.Mode&unix.S_IFMT != unix.S_IFLNK:
+		return ErrInvalid
+	}
+	return unix.Unlinkat(dir, last, 0)
 }
 
 // placeFiles takes a staged copy of the old home (stage/files) into the

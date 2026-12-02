@@ -98,8 +98,25 @@ var homeExcludes = map[string]bool{
 	".razor": true, ".lastlogin": true, ".bash_history": true, "public_ftp": true, ".gnupg": true,
 }
 
+// maxReadCost bounds the work of a backup file's home model (Home): each
+// entry's name, as Read checks it and places it, and every link followed,
+// so a file of long or deep names or long chains of links costs a few
+// seconds at most; past it Read stops with ErrLimit. A home of the most
+// entries a file may hold, names some 120 bytes long and ten folders deep,
+// half of them links to files beside them, costs about 70 million
+// (TestReadChargesEveryName).
+const maxReadCost = 1 << 28
+
 // Read reads one backup file. limits bound it as they bound Inspect.
 func Read(ctx context.Context, r io.Reader, limits Limits, sink Sink) (*Archive, error) {
+	if !limits.valid() {
+		return nil, ErrInvalid
+	}
+	return read(ctx, r, limits, sink, NewHome(2*limits.MaxEntries, maxReadCost))
+}
+
+// read is Read with the home's model given, so a test can see its work.
+func read(ctx context.Context, r io.Reader, limits Limits, sink Sink, model *Home) (*Archive, error) {
 	if ctx == nil || r == nil || sink == nil || !limits.valid() {
 		return nil, ErrInvalid
 	}
@@ -124,8 +141,7 @@ func Read(ctx context.Context, r io.Reader, limits Limits, sink Sink) (*Archive,
 	expanded := &boundedReader{ctx: ctx, r: decoded, max: limits.MaxExpandedBytes}
 	guard := &tarGuard{r: expanded, limits: limits}
 	tr := tar.NewReader(guard)
-	rd := &reader{ctx: ctx, sink: sink, meta: map[string][]byte{}, present: map[string]bool{}, seen: map[string]bool{}, dumps: map[string]bool{},
-		model: map[string]uint8{".": kindDir}, maxModel: 2 * limits.MaxEntries, linkText: map[string]string{}}
+	rd := &reader{ctx: ctx, sink: sink, meta: map[string][]byte{}, present: map[string]bool{}, seen: map[string]bool{}, dumps: map[string]bool{}, model: model}
 	entries := 0
 	for {
 		if ctx.Err() != nil {
@@ -149,6 +165,12 @@ func Read(ctx context.Context, r io.Reader, limits Limits, sink Sink) (*Archive,
 		}
 		if len(h.Name) > limits.MaxPathBytes || len(h.Linkname) > limits.MaxPathBytes {
 			return nil, ErrLimit
+		}
+		// Checking, keeping and placing a name takes work for each of its
+		// parts, as the tar reader's own check did: the model's budget
+		// bounds it.
+		if err := rd.model.charge(nameCost(h.Name)); err != nil {
+			return nil, err
 		}
 		name, ok := canonicalName(h.Name, h.Typeflag == tar.TypeDir)
 		if !ok || name == "." || rd.seen[name] {
@@ -185,11 +207,8 @@ type reader struct {
 	homeMade  bool
 	site      sitemodel.Site
 	// model is the home the sink gets, by home-relative name ("." is the
-	// home), at most maxModel names, and linkText each link's text
-	// (links.go).
-	model    map[string]uint8
-	maxModel int
-	linkText map[string]string
+	// home), with each link's text (links.go).
+	model *Home
 }
 
 // topUser is the account a top folder names: cpmove-USER, USER, or
@@ -289,7 +308,7 @@ func (rd *reader) home(rel string, h *tar.Header, body io.Reader) error {
 	mode := fs.FileMode(h.Mode).Perm()
 	switch h.Typeflag {
 	case tar.TypeDir:
-		if err := rd.place(rel, kindDir); err != nil {
+		if _, err := rd.model.add(rel, kindDir, ""); err != nil {
 			return err
 		}
 		if rd.sink.Dir(target, mode) != nil {
@@ -297,7 +316,7 @@ func (rd *reader) home(rel string, h *tar.Header, body io.Reader) error {
 		}
 		return rd.group(target, h.Gname)
 	case tar.TypeReg, tar.TypeRegA:
-		if err := rd.place(rel, kindFile); err != nil {
+		if _, err := rd.model.add(rel, kindFile, ""); err != nil {
 			return err
 		}
 		rd.homeBytes += h.Size
@@ -314,14 +333,10 @@ func (rd *reader) home(rel string, h *tar.Header, body io.Reader) error {
 		}
 		return rd.group(target, h.Gname)
 	case tar.TypeSymlink:
-		if err := rd.place(rel, kindLink); err != nil {
+		made, err := rd.model.add(rel, kindLink, h.Linkname)
+		if err != nil || !made {
+			// One never made is in Links all the same: the caller decides.
 			return err
-		}
-		rd.linkText[rel] = h.Linkname
-		if _, inside := linkTarget(rel, h.Linkname, false); !inside {
-			// Never made; Links names it, and the caller decides.
-			rd.model[rel] |= markUnmade
-			return nil
 		}
 		if rd.sink.Symlink(target, h.Linkname) != nil {
 			return ErrIO
@@ -408,7 +423,7 @@ func (rd *reader) archive() (*Archive, error) {
 	*s = sitemodel.Site{Source: sitemodel.SourceArchive, Account: rd.user, DocRoot: "public_html", Aliases: []string{}, Databases: []sitemodel.Database{}, Users: []sitemodel.User{},
 		Cron: []cpsource.CronLine{}, PHP: sitemodel.PHP{Settings: []sitemodel.Setting{}},
 		Rules: sitemodel.Rules{Redirects: []sitemodel.Redirect{}, Folders: []string{}, Rewrites: []string{}}, NotCarried: notes}
-	links, err := rd.links()
+	links, err := rd.model.Links(rd.ctx)
 	if err != nil {
 		return nil, err
 	}

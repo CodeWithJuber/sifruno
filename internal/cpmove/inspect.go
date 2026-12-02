@@ -365,7 +365,11 @@ func canonicalName(s string, directory bool) (string, bool) {
 	if directory {
 		s = strings.TrimSuffix(s, "/")
 	}
-	for _, p := range strings.Split(s, "/") {
+	// Part by part without a list of them: a name of thousands of parts
+	// costs no more than its bytes.
+	for rest, more := s, true; more; {
+		var p string
+		p, rest, more = strings.Cut(rest, "/")
 		if p == "" || p == "." || p == ".." {
 			return "", false
 		}

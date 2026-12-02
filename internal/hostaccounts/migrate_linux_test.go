@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -21,6 +23,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
 	"sifruno/internal/htaccess"
 	"sifruno/internal/olsweb"
@@ -51,6 +54,58 @@ type fakeSource struct {
 	// as the copy's --groupmap maps those names (no --groupmap: none).
 	groups map[string]string
 	staged map[string]uint32
+	// listExit is the exit status of rsync's listing of the home.
+	listExit int
+}
+
+// listingOf is rsync's --list-only of the fake home, as listArgs asks it:
+// the home, every folder its entries need, its files and links (a link's
+// size its text's length), the excluded parts left out, and names and
+// texts escaped as rsync -8 escapes them.
+func listingOf(home map[string]string, args []string) string {
+	excluded := func(name string) bool {
+		first, _, _ := strings.Cut(name, "/")
+		return slices.ContainsFunc(args, func(a string) bool {
+			x, ok := strings.CutPrefix(a, "--exclude=")
+			return ok && (x == "/"+first+"/" || x == "/"+first)
+		})
+	}
+	folders := map[string]bool{".": true}
+	entries := map[string]string{".": ""}
+	for name, content := range home {
+		if excluded(name) {
+			continue
+		}
+		for d := filepath.Dir(name); d != "."; d = filepath.Dir(d) {
+			entries[d], folders[d] = "", true
+		}
+		entries[name] = content
+	}
+	names := slices.Sorted(maps.Keys(entries))
+	escape := func(s string) string {
+		var b strings.Builder
+		for i := 0; i < len(s); i++ {
+			if c := s[i]; (c < 0x20 && c != '\t') || (c == '\\' && i+1 < len(s) && s[i+1] == '#') {
+				fmt.Fprintf(&b, `\#%03o`, c)
+				continue
+			}
+			b.WriteByte(s[i])
+		}
+		return b.String()
+	}
+	var out strings.Builder
+	for _, name := range names {
+		content := entries[name]
+		switch target, link := strings.CutPrefix(content, "->"); {
+		case link:
+			fmt.Fprintf(&out, "lrwxrwxrwx %14s 2026/12/01 12:00:00 %s -> %s\n", strconv.Itoa(len(target)), escape(name), escape(target))
+		case folders[name]:
+			fmt.Fprintf(&out, "drwxr-xr-x %14s 2026/12/01 12:00:00 %s\n", "4,096", escape(name))
+		default:
+			fmt.Fprintf(&out, "-rw-r--r-- %14s 2026/12/01 12:00:00 %s\n", strconv.Itoa(len(content)), escape(name))
+		}
+	}
+	return out.String()
 }
 
 // stagedGroup answers the migrator's groupOf from what the fake rsync
@@ -94,6 +149,13 @@ func (f *fakeSource) run(_ context.Context, c backupCommand) ([]byte, int, error
 		io.WriteString(c.stdout, "source.example.test "+fixtureHostKey+"\n")
 		return nil, 0, nil
 	case rsyncPath:
+		if slices.Contains(c.args, "--list-only") {
+			if f.listExit != 0 {
+				return []byte("rsync: [sender] opendir \"/home/fixtureacct/private\" failed: Permission denied (13)"), f.listExit, nil
+			}
+			io.WriteString(c.stdout, listingOf(f.home, c.args))
+			return nil, 0, nil
+		}
 		dest := strings.TrimSuffix(c.args[len(c.args)-1], "/")
 		htaccessOnly := slices.Contains(c.args, "--include=.htaccess")
 		for name, content := range f.home {
@@ -623,7 +685,8 @@ func TestMigrateFilesRefusesWhatOpenLiteSpeedWouldOpen(t *testing.T) {
 			}
 			_, err := m.Files(context.Background(), rec, "/home/fixtureacct", engineRecord(filepath.Dir(m.e.dir)), 1, backupLeftover{Op: strings.Repeat("2", 32)}, protect)
 			var failed *MigrationError
-			if !errors.As(err, &failed) || (failed.Step != "tier" && failed.Step != "copy") {
+			// A link out of the home meets the link rule first (source).
+			if !errors.As(err, &failed) || (failed.Step != "tier" && failed.Step != "copy" && failed.Step != "source") {
 				t.Fatalf("refusal: %v", err)
 			}
 			if slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath }) {
@@ -842,6 +905,235 @@ func TestMigrateFilesProbesSubfoldersAndAddressLists(t *testing.T) {
 		if slices.ContainsFunc(res.Probes, func(p MigrationProbe) bool { return p.Path == path }) {
 			t.Errorf("%s probed: %+v", path, res.Probes)
 		}
+	}
+}
+
+// The plan of a move from a cPanel server lists the old home as the copy
+// reads it: rsync as the account, the copy's excludes, links as links, and
+// no destination, so nothing is staged. What the account may not read
+// stops it as it would stop the copy.
+func TestHomeLinksListsTheHomeAsTheAccount(t *testing.T) {
+	m, f, _ := testMigrator(t)
+	rec := openedRecord(t, m)
+	f.home = map[string]string{
+		"public_html/index.php":           "x",
+		"public_html/assets/img/logo.png": "png",
+		"public_html/images":              "->assets/img",
+		"public_html/inbox":               "->../mail/inbox",
+		"mail/inbox":                      "stays",
+	}
+	links, err := m.HomeLinks(context.Background(), rec, "/home/fixtureacct")
+	if err != nil || len(links) != 2 {
+		t.Fatalf("links: %+v %v", links, err)
+	}
+	if l := links[0]; l.Name != "public_html/images" || l.To != "public_html/assets/img" || !l.Folder || l.Problem != "" {
+		t.Errorf("images: %+v", l)
+	}
+	// mail is not the website: the copy leaves it out, so a link into it
+	// leads nowhere the copy holds.
+	if l := links[1]; l.Name != "public_html/inbox" || l.Problem != cpmove.LinkMissing {
+		t.Errorf("inbox: %+v", l)
+	}
+	c := f.ran[len(f.ran)-1]
+	args := strings.Join(c.args, " ")
+	for _, want := range []string{"--rsync-path=" + sourceRunuserPath + " -u fixtureacct -- " + sourceRsyncPath, " -rl -8 --list-only --one-file-system ", "--exclude=/mail/", "--exclude=/.ssh/"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("rsync lacks %q: %s", want, args)
+		}
+	}
+	if c.path != rsyncPath || c.uid != 0 || c.args[len(c.args)-1] != "source.example.test:/home/fixtureacct/" || c.args[len(c.args)-2] != "--" {
+		t.Fatalf("rsync: %+v", c)
+	}
+	f.listExit = 23
+	var failed *MigrationError
+	if _, err = m.HomeLinks(context.Background(), rec, "/home/fixtureacct"); !errors.As(err, &failed) || failed.Step != "fetch" || !strings.Contains(failed.Detail, "cannot be read by the account itself") {
+		t.Fatalf("unreadable: %v", err)
+	}
+	rec.Via = ViaArchive
+	if _, err = m.HomeLinks(context.Background(), rec, "/home/fixtureacct"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("a backup file's migration listed a server: %v", err)
+	}
+}
+
+// rsync's listing of a home and a walk of the same home staged read into
+// the same model, so the plan and the files step judge its links alike:
+// names rsync escapes, " -> " in a name and in a link's text, a tab, bytes
+// past ASCII and a pipe are read as they are. The listing comes in pieces
+// that cut its lines.
+func TestHomeListingReadsWhatTheStagedWalkReads(t *testing.T) {
+	if _, err := os.Stat(rsyncPath); err != nil {
+		t.Skip("rsync is not installed here")
+	}
+	dir := t.TempDir() + "/home"
+	for _, d := range []string{"public_html/assets/img", "public_html/staff", "virtualenv/app/3.9/bin", "data"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, content := range map[string]string{
+		"public_html/index.php":         "<?php echo 1;",
+		"public_html/assets/img/a.png":  "png",
+		"public_html/staff/.htaccess":   "Require all denied\n",
+		"public_html/new\nline":         "x",
+		"public_html/back\\#012slash":   "",
+		"public_html/a\\#zz":            "",
+		"public_html/b\\#12":            "",
+		"public_html/caf\xc3\xa9.txt":   "",
+		"public_html/odd \xff name.txt": "",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, target := range map[string]string{
+		"public_html/images":             "assets/img",
+		"public_html/team":               "staff",
+		"public_html/we -> ird":          "x -> y",
+		"public_html/tab":                "tab\there",
+		"public_html/esc\x1b[31m":        "/etc",
+		"public_html/caf\xc3\xa9":        "caf\xc3\xa9.txt",
+		"public_html/hash":               "a\\#zz",
+		"virtualenv/app/3.9/bin/python":  "/opt/alt/python39/bin/python3.9",
+		"virtualenv/app/3.9/bin/python3": "python",
+		"data/shared":                    "../public_html/assets",
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := unix.Mkfifo(filepath.Join(dir, "public_html/pipe"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(rsyncPath, "-rl", "-8", "--list-only", "--", dir+"/")
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := newHomeListing()
+	for piece := range slices.Chunk(out, 7) {
+		if _, err := l.Write(piece); err != nil {
+			t.Fatalf("listing %q: %v", out, err)
+		}
+	}
+	if err := l.close(); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := l.home.Links(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged, err := stagedLinks(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(listed, staged) || len(listed) != 10 {
+		t.Fatalf("listed\n %+v\nstaged\n %+v", listed, staged)
+	}
+	for _, want := range []cpmove.Link{
+		{Name: "public_html/images", Target: "assets/img", To: "public_html/assets/img", Folder: true},
+		{Name: "public_html/team", Target: "staff", To: "public_html/staff", Folder: true, Holds: true},
+		{Name: "public_html/we -> ird", Target: "x -> y", Problem: cpmove.LinkMissing},
+		{Name: "public_html/tab", Target: "tab\there", Problem: cpmove.LinkMissing},
+		{Name: "public_html/esc\x1b[31m", Target: "/etc", Problem: cpmove.LinkOutside},
+		{Name: "public_html/caf\xc3\xa9", Target: "caf\xc3\xa9.txt", To: "public_html/caf\xc3\xa9.txt"},
+		// A backslash in a link's text is a form the model never follows.
+		{Name: "public_html/hash", Target: "a\\#zz", Problem: cpmove.LinkOutside},
+		{Name: "virtualenv/app/3.9/bin/python3", Target: "python", Problem: cpmove.LinkOutside},
+	} {
+		if !slices.Contains(listed, want) {
+			t.Errorf("no %+v in %+v", want, listed)
+		}
+	}
+}
+
+// What rsync does not print is not taken as a home: a line of another
+// form, a link whose size does not fit its text, a broken escape, a cut
+// last line, or a line longer than any rsync prints. Its time's year may
+// have fewer than four digits, or a sign.
+func TestHomeListingReadsOnlyRsyncsLines(t *testing.T) {
+	good := "drwxr-xr-x          4,096  999/01/01 00:00:00 public_html\n" +
+		"lrwxrwxrwx              4 -100/01/01 00:00:00 public_html/a -> b\\#012cd\n" +
+		"-rw-r--r--      1,234,567 2026/12/01 12:00:00 public_html/b\n"
+	l := newHomeListing()
+	if _, err := l.Write([]byte(good)); err != nil || l.close() != nil {
+		t.Fatalf("good: %v", err)
+	}
+	if links, err := l.home.Links(context.Background()); err != nil || len(links) != 1 || links[0].Target != "b\ncd" {
+		t.Fatalf("links: %+v %v", links, err)
+	}
+	for name, listing := range map[string]string{
+		"another form":          "rsync: some warning\n",
+		"a size off":            "lrwxrwxrwx              4 2026/12/01 12:00:00 public_html/a -> b\n",
+		"the largest size":      "lrwxrwxrwx 9,223,372,036,854,775,807 2026/12/01 12:00:00 public_html/a -> b\n",
+		"a size past it":        "lrwxrwxrwx 99999999999999999999 2026/12/01 12:00:00 public_html/a -> b\n",
+		"a size that wraps":     "lrwxrwxrwx 9223372036854775805 2026/12/01 12:00:00 public_html/a -> b\n",
+		"an escape past a byte": "-rw-r--r--              1 2026/12/01 12:00:00 public_html/a\\#400\n",
+		"no arrow":              "lrwxrwxrwx              1 2026/12/01 12:00:00 public_html/a\n",
+		"not octal":             "-rw-r--r--              1 2026/12/01 12:00:00 public_html/a\\#019\n",
+		"a cut line":            "-rw-r--r--              1 2026/12/01 12:00:00 public_html/a",
+		"a long line":           "-rw-r--r--              1 2026/12/01 12:00:00 public_html/" + strings.Repeat("a", maxListedLine) + "\n",
+		"a dot part":            "-rw-r--r--              1 2026/12/01 12:00:00 public_html/../a\n",
+	} {
+		l := newHomeListing()
+		_, err := l.Write([]byte(listing))
+		if err == nil {
+			err = l.close()
+		}
+		if err == nil {
+			t.Errorf("%s: read as a home", name)
+		}
+	}
+}
+
+// The files step judges the copy it staged by the plan's link rule: a
+// link to a folder in public_html with no rules behind it moves as a link
+// (before, the tier check refused it once the account was made), and a
+// link the old home gained since the plan stops the copy, naming it,
+// before anything reaches the home.
+func TestMigrateFilesJudgesTheStagedLinks(t *testing.T) {
+	m, f, _ := testMigrator(t)
+	rec := openedRecord(t, m)
+	r := engineRecord(filepath.Dir(m.e.dir))
+	f.home = map[string]string{"public_html/index.php": "x", "public_html/assets/img/logo.png": "png", "public_html/images": "->assets/img"}
+	if _, err := m.Files(context.Background(), rec, "/home/fixtureacct", r, 1, backupLeftover{Op: strings.Repeat("3", 32)}, noProtection(t)); err != nil {
+		t.Fatalf("a safe folder link: %v", err)
+	}
+	if !slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath }) {
+		t.Fatal("cp did not run")
+	}
+	// An app's links outside public_html that lead out of the home are
+	// taken out of the staged copy; the rest of the app moves.
+	m, f, _ = testMigrator(t)
+	rec = openedRecord(t, m)
+	f.home = map[string]string{"public_html/index.php": "x", "virtualenv/app/3.9/lib/site.py": "x"}
+	for name, target := range cloudLinuxLinks {
+		f.home[name] = "->" + target
+	}
+	l := backupLeftover{Op: strings.Repeat("6", 32)}
+	if _, err := m.Files(context.Background(), rec, "/home/fixtureacct", r, 1, l, noProtection(t)); err != nil {
+		t.Fatalf("app links: %v", err)
+	}
+	staged := filepath.Join(m.e.stage, l.Op, "files")
+	for _, name := range []string{"virtualenv/app/3.9/bin/python", "virtualenv/app/3.9/bin/python3", "nodevenv/app/14/bin/node"} {
+		if _, err := os.Lstat(filepath.Join(staged, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s was not taken out: %v", name, err)
+		}
+	}
+	if target, err := os.Readlink(filepath.Join(staged, "virtualenv/app/3.9/lib64")); err != nil || target != "lib" {
+		t.Errorf("lib64: %q %v", target, err)
+	}
+
+	m, f, _ = testMigrator(t)
+	rec = openedRecord(t, m)
+	f.home = map[string]string{"public_html/index.php": "x", "public_html/staff/.htaccess": "Require all denied\n", "public_html/team": "->staff"}
+	_, err := m.Files(context.Background(), rec, "/home/fixtureacct", r, 1, backupLeftover{Op: strings.Repeat("4", 32)}, noProtection(t))
+	var failed *MigrationError
+	if !errors.As(err, &failed) || failed.Step != "source" || !strings.Contains(failed.Detail, "The link public_html/team leads to the folder public_html/staff") || !strings.HasSuffix(failed.Detail, "then move the website again.") {
+		t.Fatalf("rules behind a link: %v", err)
+	}
+	if slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath }) {
+		t.Fatal("cp ran into the home")
 	}
 }
 

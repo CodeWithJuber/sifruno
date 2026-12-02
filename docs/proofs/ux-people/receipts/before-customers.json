@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/customers",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "link",
+      "name": "Skip to panel content",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Skip to panel content\":\n  - /url: \"#panel-main\"",
+      "screenshot": "step-1.png",
+      "sha256": "2649b7938e8a4bfd8c9c5bcc4e31f6ca8ccce21a9fa6f0fca29209968035f2b3"
+    },
+    {
+      "step": 2,
+      "role": "main",
+      "name": "Customers",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- main \"Customers\":\n  - heading \"Customers\" [level=1]\n  - paragraph: Who can sign in to manage which websites.\n  - form \"Give a customer a login\":\n    - heading \"Give a customer a login\" [level=2]\n    - group:\n      - text: Username\n      - textbox \"Username\"\n      - paragraph: \"What the customer signs in with: 3 to 32 lowercase letters, digits, dots, dashes or underscores, starting with a letter.\"\n    - group \"Websites\":\n      - text: Websites\n      - checkbox \"bakery.example.com\"\n      - text: bakery.example.com\n      - checkbox \"shop.example.com\"\n      - text: shop.example.com\n      - checkbox \"blog.example.com\"\n      - text: blog.example.com\n    - text: The customer can manage these websites' domains, databases, files, cron jobs and logs, and see their backups. They cannot create, suspend or delete websites, or see the server.\n    - button \"Make login and setup link\"\n  - region \"Customer logins\":\n    - heading \"Customer logins\" [level=2]\n    - text: 4 of 500\n    - list \"Customer logins\":\n      - listitem:\n        - text: bakeryowner Ready\n        - button \"View as customer bakeryowner\"\n        - button \"Websites of bakeryowner\"\n        - button \"New setup link\"\n        - button \"Turn off\"\n        - button \"Remove the login bakeryowner\"\n        - term: Websites\n        - definition:\n          - link \"bakery.example.com\":\n            - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c\n        - term: Made\n        - definition:\n          - time: Dec 1, 2026, 4:53 PM\n      - listitem:\n        - text: evalcust Waiting for setup\n        - button \"View as customer evalcust\"\n        - button \"Websites of evalcust\"\n        - button \"New setup link\"\n        - button \"Turn off\"\n        - button \"Remove the login evalcust\"\n        - term: Websites\n        - definition:\n          - link \"bakery.example.com\":\n            - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c\n        - term: Setup link works until\n        - definition:\n          - time: Dec 2, 2026, 6:24 PM\n      - listitem:\n        - text: pending Waiting for setup\n        - button \"View as customer pending\"\n        - button \"Websites of pending\"\n        - button \"New setup link\"\n        - button \"Turn off\"\n        - button \"Remove the login pending\"\n        - term: Websites\n        - definition:\n          - link \"bakery.example.com\":\n            - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c\n        - term: Setup link works until\n        - definition:\n          - time: Dec 2, 2026, 4:44 PM\n      - listitem:\n        - text: shopowner Waiting for setup\n        - button \"View as customer shopowner\"\n        - button \"Websites of shopowner\"\n        - button \"New setup link\"\n        - button \"Turn off\"\n        - button \"Remove the login shopowner\"\n        - term: Websites\n        - definition:\n          - link \"shop.example.com\":\n            - /url: /websites/sites/09a9e4c2ff4a8e60674f35a2afbaae2f\n        - term: Setup link works until\n        - definition:\n          - time: Dec 2, 2026, 4:39 PM\n  - text: Last checked 6:30:18 PM Sifruno",
+      "screenshot": "step-2.png",
+      "sha256": "db334aace78eca0b75fe4d520d31310c793b2046f9c3777403269171661de087"
+    },
+    {
+      "step": 3,
+      "role": "textbox",
+      "name": "Username",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"Username\"",
+      "screenshot": "step-3.png",
+      "sha256": "9ae2c79e66013261717b67da77c0fdb91af6430032548d16de11d923d99ef4ec"
+    },
+    {
+      "step": 4,
+      "role": "checkbox",
+      "name": "bakery.example.com",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- checkbox \"bakery.example.com\"",
+      "screenshot": "step-4.png",
+      "sha256": "8131dad11874d5859000e2e821fc8730f37dc6b23020df5d409847d2f51f1bdb"
+    },
+    {
+      "step": 5,
+      "role": "checkbox",
+      "name": "bakery.example.com",
+      "key": "Space",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- checkbox \"bakery.example.com\" [checked]",
+      "screenshot": "step-5.png",
+      "sha256": "4931586372660116eb1b3d47a755191eedffee8fba5a3f5069d9ae1bf7dd17c1"
+    },
+    {
+      "step": 6,
+      "role": "checkbox",
+      "name": "shop.example.com",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- checkbox \"shop.example.com\"",
+      "screenshot": "step-6.png",
+      "sha256": "8131dad11874d5859000e2e821fc8730f37dc6b23020df5d409847d2f51f1bdb"
+    },
+    {
+      "step": 7,
+      "role": "checkbox",
+      "name": "blog.example.com",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- checkbox \"blog.example.com\"",
+      "screenshot": "step-7.png",
+      "sha256": "8131dad11874d5859000e2e821fc8730f37dc6b23020df5d409847d2f51f1bdb"
+    },
+    {
+      "step": 8,
+      "role": "button",
+      "name": "Make login and setup link",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Make login and setup link\"",
+      "screenshot": "step-8.png",
+      "sha256": "f762e33f28d5a23b47e4a13222c21349218f852a5339c55b615fd85c69973b92"
+    },
+    {
+      "step": 9,
+      "role": "heading",
+      "name": "Customer logins",
+      "key": null,
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- heading \"Customer logins\" [level=2]",
+      "screenshot": "step-9.png",
+      "sha256": "a016d4ea8d3476e2d45dda89fd2b526afd2945beb027dbfb1d02d525ae83b838"
+    }
+  ],
+  "detail": ""
+}

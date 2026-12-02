@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/customers",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "link",
+      "name": "Skip to panel content",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Skip to panel content\":\n  - /url: \"#panel-main\"",
+      "screenshot": "step-1.png",
+      "sha256": "2649b7938e8a4bfd8c9c5bcc4e31f6ca8ccce21a9fa6f0fca29209968035f2b3"
+    },
+    {
+      "step": 2,
+      "role": "main",
+      "name": "Customers",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- main \"Customers\":\n  - heading \"Customers\" [level=1]\n  - paragraph: Who can sign in to manage which websites.\n  - region \"Customer logins\":\n    - heading \"Customer logins\" [level=2]\n    - text: 4 of 500\n    - button \"New customer login\"\n    - table \"Customer logins\":\n      - rowgroup:\n        - row \"Customer Websites State Actions\":\n          - columnheader \"Customer\"\n          - columnheader \"Websites\"\n          - columnheader \"State\"\n          - columnheader \"Actions\"\n      - rowgroup:\n        - row \"bakeryowner bakery.example.com Ready View as customer bakeryowner More actions for bakeryowner\":\n          - rowheader \"bakeryowner\"\n          - cell \"bakery.example.com\":\n            - link \"bakery.example.com\":\n              - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c\n          - cell \"Ready\"\n          - cell \"View as customer bakeryowner More actions for bakeryowner\":\n            - button \"View as customer bakeryowner\"\n            - button \"More actions for bakeryowner\"\n        - row \"gardener002 bakery.example.com Ready View as customer gardener002 More actions for gardener002\":\n          - rowheader \"gardener002\"\n          - cell \"bakery.example.com\":\n            - link \"bakery.example.com\":\n              - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c\n          - cell \"Ready\"\n          - cell \"View as customer gardener002 More actions for gardener002\":\n            - button \"View as customer gardener002\"\n            - button \"More actions for gardener002\"\n        - row \"pending bakery.example.com Waiting for setup until Dec 2, 2026, 4:44 PM View as customer pending More actions for pending\":\n          - rowheader \"pending\"\n          - cell \"bakery.example.com\":\n            - link \"bakery.example.com\":\n              - /url: /websites/sites/4deee1502e88125b6adb2755a6adab0c\n          - cell \"Waiting for setup until Dec 2, 2026, 4:44 PM\":\n            - text: Waiting for setup until\n            - time: Dec 2, 2026, 4:44 PM\n          - cell \"View as customer pending More actions for pending\":\n            - button \"View as customer pending\"\n            - button \"More actions for pending\"\n        - row \"shopowner shop.example.com Waiting for setup until Dec 2, 2026, 4:39 PM View as customer shopowner More actions for shopowner\":\n          - rowheader \"shopowner\"\n          - cell \"shop.example.com\":\n            - link \"shop.example.com\":\n              - /url: /websites/sites/09a9e4c2ff4a8e60674f35a2afbaae2f\n          - cell \"Waiting for setup until Dec 2, 2026, 4:39 PM\":\n            - text: Waiting for setup until\n            - time: Dec 2, 2026, 4:39 PM\n          - cell \"View as customer shopowner More actions for shopowner\":\n            - button \"View as customer shopowner\"\n            - button \"More actions for shopowner\"\n  - text: Last checked 12:19:55 AM Sifruno",
+      "screenshot": "step-2.png",
+      "sha256": "8e926dc8a045fa3066d620828a45fcf0f99a3fe6686cce5a0cec09d20a1adaa7"
+    },
+    {
+      "step": 3,
+      "role": "button",
+      "name": "New customer login",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"New customer login\"",
+      "screenshot": "step-3.png",
+      "sha256": "256693837dd60ed6e75b6ebe23717de56d691ed762644939812a51163d327c9b"
+    },
+    {
+      "step": 4,
+      "role": "textbox",
+      "name": "Username",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- textbox \"Username\"",
+      "screenshot": "step-4.png",
+      "sha256": "5b42264fd9a453a2d4bb66f72472a1c5d4bab3b36b7177963a6edd4d3e1c5115"
+    },
+    {
+      "step": 5,
+      "role": "checkbox",
+      "name": "bakery.example.com",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- checkbox \"bakery.example.com\"",
+      "screenshot": "step-5.png",
+      "sha256": "5fb636c6e732625c3c68ce99000a2ad275a5bf17095ec410b10def027c0d247e"
+    },
+    {
+      "step": 6,
+      "role": "checkbox",
+      "name": "bakery.example.com",
+      "key": "Space",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- checkbox \"bakery.example.com\" [checked]",
+      "screenshot": "step-6.png",
+      "sha256": "9e556a106193f4d9b6ba8fe88e9ff7712491a5deee7c6214db360251ea1bb10b"
+    },
+    {
+      "step": 7,
+      "role": "checkbox",
+      "name": "shop.example.com",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- checkbox \"shop.example.com\"",
+      "screenshot": "step-7.png",
+      "sha256": "5fb636c6e732625c3c68ce99000a2ad275a5bf17095ec410b10def027c0d247e"
+    },
+    {
+      "step": 8,
+      "role": "checkbox",
+      "name": "blog.example.com",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- checkbox \"blog.example.com\"",
+      "screenshot": "step-8.png",
+      "sha256": "5fb636c6e732625c3c68ce99000a2ad275a5bf17095ec410b10def027c0d247e"
+    },
+    {
+      "step": 9,
+      "role": "button",
+      "name": "Cancel",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Cancel\"",
+      "screenshot": "step-9.png",
+      "sha256": "7157fa4416adb9df6948f2464df1f813eafdb65dcea20bd14e3f55f27b220e73"
+    },
+    {
+      "step": 10,
+      "role": "button",
+      "name": "Create login",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Create login\"",
+      "screenshot": "step-10.png",
+      "sha256": "c7d55fdbd839d7308e163dfafd4a2be114ee2e467f86668fbacf28c0855b7c1d"
+    },
+    {
+      "step": 11,
+      "role": "button",
+      "name": "New customer login",
+      "key": "Escape",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"New customer login\"",
+      "screenshot": "step-11.png",
+      "sha256": "256693837dd60ed6e75b6ebe23717de56d691ed762644939812a51163d327c9b"
+    },
+    {
+      "step": 12,
+      "role": "heading",
+      "name": "Customer logins",
+      "key": null,
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- heading \"Customer logins\" [level=2]",
+      "screenshot": "step-12.png",
+      "sha256": "0dfde0863217edb840b67e08fc2a9084171282e273aa517df7b341a2ca822649"
+    }
+  ],
+  "detail": ""
+}

@@ -1,0 +1,51 @@
+{
+ "viewport": {
+  "width": 1440,
+  "height": 900
+ },
+ "timeoutMs": 15000,
+ "steps": [
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Skip to panel content",
+   "expect": "focused"
+  },
+  {
+   "key": "Enter",
+   "role": "main",
+   "name": "Account",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Sign out",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "textbox",
+   "name": "Name for the new passkey",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "textbox",
+   "name": "Current password",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "textbox",
+   "name": "6-digit code from your app",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Add a passkey",
+   "expect": "focused"
+  }
+ ]
+}

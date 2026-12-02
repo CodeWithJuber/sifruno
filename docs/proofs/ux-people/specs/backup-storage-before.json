@@ -1,0 +1,87 @@
+{
+ "viewport": {
+  "width": 1440,
+  "height": 900
+ },
+ "timeoutMs": 15000,
+ "steps": [
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Skip to panel content",
+   "expect": "focused"
+  },
+  {
+   "key": "Enter",
+   "role": "main",
+   "name": "Server",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Services",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Storage",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Network",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Backup storage",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Copy key",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "textbox",
+   "name": "Storage server",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "textbox",
+   "name": "SSH port",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "textbox",
+   "name": "User",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "textbox",
+   "name": "Folder",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "textbox",
+   "name": "Host key",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Save and check",
+   "expect": "focused"
+  }
+ ]
+}

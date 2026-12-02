@@ -1,0 +1,380 @@
+UX: customers, access and backups setup, proof, 2026-12-02
+==========================================================
+
+The four jobs this slice measured, from the brief:
+
+1. Give a customer a login; then, as the customer, finish setup and
+   manage the website.
+2. See and end sessions, add a passkey, create an API token for WHMCS and
+   revoke it.
+3. Set up backup storage, run a restore test, change the schedule.
+4. As the customer: what they see, and that they never land on an admin
+   screen.
+
+What changed (web/src: Customers, CustomerLogin, Access, ApiTokens,
+Accounts, Websites (old static), Backups, BackupStorage, BackupSchedule,
+BackupParts, components/qr-code.tsx; new lib/people.ts with tests):
+
+- Customers: the list comes first, with "New customer login" as the one
+  primary action. The form opens in a dialog that turns into the setup
+  link view (Copy link, Done; a leave guard while the link shows). Each
+  row has a status badge, View as customer and a menu (Change websites,
+  New setup link, Turn off with a confirmation, Turn on, Remove). On a
+  narrow screen the table becomes stacked rows.
+- Customer setup: two steps. 1. Add it to your authenticator app (QR
+  code, "Open in authenticator app" on a phone, the key under "Cannot
+  scan? Type the key"). 2. Password and 6-digit code, then Finish setup.
+- Account (admin and customer): "How you sign in" with one row each for
+  Passkeys, Password and Authenticator app; Add a passkey is the primary
+  action; changing the password or moving to a new phone opens a dialog.
+- Security: one session table. This browser comes first, the others are
+  named by when they signed in; "Sign out other sessions" sits in the
+  table's header; how sessions end is one folded paragraph.
+- API tokens: one table (Name, Starts with, Last used, Expires, Revoke)
+  and "New API token" in a dialog. The name is filled with WHMCS when
+  free; the new token shows once with Copy token and a leave guard.
+- Backup storage: the state first (where backups go, the nightly time in
+  the viewer's own zone, how long they are kept, the password), then the
+  last Restore test as a receipt with "Test a restore now" and a website
+  picker. Setting up or changing storage opens a dialog with the key step
+  first. How backups work is folded away.
+- The old Hosting accounts, Static sites and Static site backups screens:
+  Admin and hosting-account wording, the second "Signed in locally / Sign
+  out locally" bar removed, technical text folded, Suspend website and
+  Discard draft ask first, "Create static site" instead of a second
+  "Create website", one status line instead of two notes and three stat
+  cards, and the schedule's buttons and titles say what they do.
+- The shared formatters (lib/format.ts), useLeaveGuard, StatusLight and
+  Checkbox from the foundation are used on these screens instead of local
+  copies.
+
+Every address below is written SERVER_IP; sslip.io names hold the
+address, so they are written panel.SERVER_IP.sslip.io. Secrets (the QR
+code, the setup key, the new token, the backup password) are painted
+black in the screenshots; the journey receipts have the token prefix
+written sfr_XXXXXX. Times are UTC unless a line says otherwise (the
+owner's zone, Asia/Dubai, is UTC+4).
+
+The server
+----------
+A throwaway g6-standard-2 Linode, AlmaLinux 9.8, SELinux Enforcing, made
+on 2026-12-01 at 16:27 UTC by scripts/ci/nightly-fresh-install.sh with
+SIFRUNO_NIGHTLY_KEEP=1. Its fresh-install test stopped early: the
+installer's download of remi-release-9.rpm from rpms.remirepo.net was
+refused ("Connection refused"). remi-release-9.8-1 was then installed
+from two Remi mirrors whose copies had the same SHA-256, and install.sh
+ran again with
+    ./install.sh --panel-host panel.SERVER_IP.sslip.io --acme-email admin@panel.SERVER_IP.sslip.io
+The panel answered https://panel.SERVER_IP.sslip.io:8443/ with a Let's
+Encrypt certificate. The Cloud Firewall admitted 80 and 443 from
+anywhere, and 22, 8443 and 8444 from this runner only.
+
+Releases (scripts/install/build-release.sh), each installed over the last:
+- Before: 813afa3, the commit this slice started from,
+  SHA-256 7a059b96951a07bd6256dd23a6028874ab132c9fb67c232d84433ee808bad57c.
+- After: 1d5ea41,
+  SHA-256 80d925afab2433f5ba9357668cf09170ec4ec92b20ab04ccedac11300025dfbd.
+  Every measure, journey, gate and pressure test below ran on it.
+- Final: d3a2ccf,
+  SHA-256 ee7adab3b4bb51a602f3f55424ec865e54f9fb17cfa1e5fc1691ca8bc06b1dba.
+  It fixes the setup page found while the proof was put together (see
+  "Found after the after-run"). The setup and customer Account screens
+  were measured again on it, and every screen was checked once more for
+  sideways scrolling.
+
+The data, the same before and after: websites shop.example.com,
+bakery.example.com and blog.example.com; three customer logins (one
+waiting for setup); the admin with one passkey; an "Old billing" API
+token; three other admin sessions; backup storage pointing at an SFTP
+user on the same server (127.0.0.1), so a restore test has something to
+read. The customer was bakeryowner, with bakery.example.com.
+
+How it was measured
+-------------------
+Playwright Chrome with saved sessions (admin and customer), at 390 x 844
+and 1440 x 900, light theme, and dark for the three key screens
+(Customers, Security, Backup storage). For each screen: the words inside
+main, the buttons, the filled primary buttons, and whether the screen's
+job action (by its name) starts above the fold. A passkey came from
+Chrome's virtual authenticator; codes for the authenticator app were
+computed from the key the panel showed.
+
+Words, buttons and the job action, before (813afa3) and after (1d5ea41)
+-----------------------------------------------------------------------
+"Job" is the screen's main action. "yes" means it starts above the fold.
+Setup and customer account are from the final release (same words).
+
+screen at width              words           buttons  job above fold  page height
+customers 1440               170 ->  75 -56%  16 -> 7  yes -> yes     1230 ->  900
+customers 390                170 ->  71 -58%  16 -> 7  yes -> yes     1770 ->  980
+account 1440                 219 ->  53 -76%   6 -> 4  yes -> yes     1842 ->  900
+account 390                  219 ->  53 -76%   6 -> 4  NO  -> yes     2027 ->  844
+security 1440                186 -> 112 -40%   6 -> 6  yes -> yes      900 ->  900
+security 390                 186 -> 113 -39%   6 -> 6  NO  -> yes     1209 ->  844
+api tokens 1440              136 ->  50 -63%   2 -> 2  yes -> yes      900 ->  900
+api tokens 390               136 ->  45 -67%   2 -> 2  yes -> yes     1063 ->  844
+backup storage 1440          325 -> 101 -69%   2 -> 2  NO  -> yes     1749 ->  900
+backup storage 390           325 -> 101 -69%   2 -> 2  NO  -> yes     2207 ->  993
+backup storage, unset 1440   326 ->  44 -87%   2 -> 1  NO  -> yes     1671 ->  900
+backup storage, unset 390    326 ->  44 -87%   2 -> 1  NO  -> yes     2147 ->  844
+hosting accounts 1440        152 ->  80 -47%   8 -> 7  yes -> yes      956 ->  900
+hosting accounts 390         152 ->  80 -47%   8 -> 7  yes -> yes     1595 -> 1127
+static sites 1440            135 -> 123  -9%  17 -> 16 yes -> yes     1272 -> 1228
+static sites 390             135 -> 123  -9%  17 -> 16 yes -> yes     1754 -> 1690
+static backups 1440          332 -> 199 -40%  12 -> 11 yes -> yes     1428 -> 1178
+static backups 390           332 -> 199 -40%  12 -> 11 NO  -> yes     2390 -> 1770
+setup 1440                   147 ->  60 -59%   5 -> 5  NO  -> yes     1169 ->  986
+setup 390                    147 ->  60 -59%   5 -> 5  NO  -> yes     1245 ->  938
+customer account 1440        259 ->  59 -77%   5 -> 3  yes -> yes     1977 ->  900
+customer account 390         259 ->  59 -77%   5 -> 3  NO  -> yes     2182 ->  844
+customer home 1440 *          60 ->  60   0%   2 -> 2  yes -> yes      900 ->  900
+customer home 390 *           53 ->  53   0%   2 -> 2  yes -> yes      844 ->  844
+
+Median word drop over the 24 screen widths: 59% (mean 52%). Every
+screen's job action starts above the fold at both widths after; ten did
+not before. * The customer's Home belongs to the shell, not this slice.
+Static sites stays near its old count: its words are the site list and
+the file editor, which this slice changed little.
+
+On the final release every one of these screens was loaded again at both
+widths (30 loads with dark): none scrolls sideways, and each job button
+sits whole above the fold. Two loads (Hosting accounts at 1440, Customers
+dark at 1440) were caught before their data arrived. That run's word
+counts are not compared: the journeys had added logins and passkeys, and
+sessions had ended overnight.
+
+The four jobs, by keyboard and mouse
+------------------------------------
+Clicks / fields filled / keys typed / pages / dialogs, before -> after.
+
+job                                         before          after
+1. Customer login + customer finishes setup 10/3/33/5/0  -> 10/3/33/5/1
+2. Sessions, passkey, WHMCS token           15/4/46/4/2  -> 15/3/41/4/4
+3a. Set up backup storage                   11/4/39/3/1  ->  9/4/40/3/1
+3b. Run a restore test                       4/0/0/4/0   ->  1/0/0/1/0
+3c. Change the schedule (old screen)         5/1/0/2/1   ->  5/1/0/2/1
+4. The customer's walk (pages)                    14     ->      15
+
+Why each is the same or different:
+1. Same clicks: opening the new dialog costs one, and the username field
+   is focused when it opens, which saves one. The dialog is the new form.
+2. One field and five keys fewer, because the token name is filled with
+   WHMCS. Two more dialogs: the passkey and the token are now made in
+   dialogs instead of forms always on the page.
+3a. The after run did not need the backup password dialog (the password
+   was saved already); with it, the after count is about 12 clicks, one
+   more than before, for opening the setup dialog. One more key: the
+   folder name was one letter longer.
+3b. "Test a restore now" is on Backup storage itself; before, a restore
+   test meant going to a website's backups.
+3c. Same: the backup runner is off on this server, so only a paused
+   schedule can be saved, before and after.
+4. One page more: the after walk also opens Account, which now has
+   something for the customer. Before and after, the customer opening
+   /customers, /security or /server/backups sees "This page is for the
+   server's admin" and a way home, with no admin data.
+
+forge uicheck journey (specs in specs/, receipts in receipts/):
+- Before: customers, api-tokens, backup-storage and customer-home pass;
+  security and customer-account fail ("The expected accessible control
+  or keyboard focus was not observed"): the page had a second "Sign out"
+  button next to the sidebar's.
+- After: all 6 pass.
+
+Gates (forge uicheck, on the after release)
+-------------------------------------------
+- scroll at 1440 and 390: no sideways overflow on any of the 10 addresses,
+  before and after.
+- interact: all 10 pass after; before, /account failed reduced-motion once
+  (advisory).
+- visual: 3 of 10 pass after (Hosting accounts, Static sites, customer
+  Account), 2 of 10 before. Every remaining fail is the same
+  "spacing-scale: move 1px onto the 4px scale", from the shell, before and
+  after; this slice's files have no off-scale spacing.
+- Right to left: forge uicheck scroll with dir=rtl on /customers,
+  /security and /server/backups at 1440 and 390: no sideways overflow.
+- design on this slice's 11 files: PASS (slop distance 0.334, spacing 100%
+  on the 4px base, 1 radius level, 1 shadow level, 3 colours).
+
+app-evaluator (forgekit), a separate agent that clicked through
+---------------------------------------------------------------
+Scores out of 10: depth, functionality, design, code.
+- Before (813afa3): 6, 7, 6, 6. No console errors, no 5xx, no sideways
+  overflow at 390.
+- After (d666df1, the first after release): 7, 8, 7, 7. No console errors,
+  no 5xx.
+
+Its before findings, and where each stands:
+ 1. Session rows "Other session 1/2/3" cannot be told apart. Partly:
+    rows are This browser, then "Signed in <time>"; the panel records no
+    device, so rows still cannot name one. Open (needs API data).
+ 2. A second "Signed in locally / Sign out locally" bar on the old
+    screens. Fixed.
+ 3. Old screens dense; "New website" next to "Create website". Fixed
+    naming and density on Static sites and Static site backups; Hosting
+    accounts still shows raw Linux terms. Open.
+ 4. The customer's Home: "this server at a glance", "Waiting for server
+    data". Shell, not this slice. Open (reported).
+ 5. Customers: long form text; the link shows once. Fixed: dialog, Copy
+    link, leave guard; "New setup link" in each row's menu.
+ 6. Account: three forms each asking password and code. Fixed layout:
+    rows and dialogs. Adding a passkey still asks for the password and a
+    code; that is a security choice, left as it is.
+ 7. No way to run a restore test now. Fixed: Test a restore now.
+ 8. Backup storage: long text before the fields; form open when set up.
+    Fixed: state first, form in a dialog.
+ 9. Old schedule wording ("Review schedule pause"). Fixed: Save
+    schedule…, Undo changes, and titles that say Save and enable / Pause /
+    Save the paused schedule; Hourly, Daily, Weekly.
+10. The customer at an admin address sees a polite card. Kept.
+
+Its after findings were fixed in 5397fd3, 2615f9a, 02ea40d and 1d5ea41:
+"item" in the revoke text, WHMCS added to a typed name instead of
+replacing it, the session help disagreeing with the table, the setup step
+not naming any authenticator app, the expiry date missing on phone rows,
+the schedule's Pause title, the interval labels, the old "Create website"
+name, and the density of Static site backups. Still open: the raw Linux
+terms on Hosting accounts, no "last successful backup" line (the API has
+no such field), sessions that cannot name a device, the customer's shell
+text, the passkey asking for password and code, and View as customer on a
+login still waiting for setup (it shows an empty customer view).
+
+frontend-verifier (forgekit) on the after screens: fixes applied for long
+values breaking mid-word (wrap-anywhere), storage rows shown while
+unconfigured, the receipt's wording, the "Open in authenticator app"
+alignment, a username error said twice, uneven page widths, and a
+monospace date replaced by StatusLight. Not this slice: the breadcrumb
+shows on some pages and not others (shell).
+
+Usability heuristics (Nielsen's ten), counted per screen
+--------------------------------------------------------
+How many of the ten each screen broke, by my reading of the walk-throughs
+and the evaluator's findings. This is a judgement, not a measurement.
+
+screen                    before  after  which, after
+Customers                    3      1    consistency: View as customer on a waiting login
+Customer setup               2      0
+Account                      3      1    efficiency: passkey asks for password and code
+Security                     4      1    recognition: sessions cannot name a device
+API tokens                   2      0
+Backup storage               4      1    visibility: no last successful backup line
+Hosting accounts (old)       3      1    match with the real world: Linux terms
+Static sites (old)           3      1    minimalism: list and editor unchanged
+Static site backups (old)    3      1    minimalism: still 199 words, 11 buttons
+Customer Home (shell)        1      1    visibility: "Waiting for server data"
+total                       28      8
+
+Under pressure (on the after release)
+-------------------------------------
+- Right to left (dir=rtl) on Customers, Security and Backup storage at
+  1440 and 390: no sideways overflow (screenshots in pressure/).
+- Lists, served by a route fixture: no customer logins, one, and the
+  most the panel allows (New customer login turns disabled); no token,
+  one with a 63-character name, and the most (New API token disabled);
+  one session (Sign out other sessions disabled) and 128. No overflow at
+  either width.
+- Names: a 32-character username, a 253-character domain, an IDN domain
+  shown in Unicode (bücher.example), and the text
+  <img src=x onerror=alert(1)> as a name: shown as text, no img element,
+  no script dialog. A backup path with a space and Unicode
+  (/srv/backups/mein ordner/über) shown whole; the restore picker lists
+  the IDN site.
+- Time zones: with the browser in Asia/Dubai the schedule reads "Every
+  night at 6:30 AM, your time"; in UTC, "Every night at 2:30 AM, your
+  time". The raw 02:30 is never shown; the restore test receipt and the
+  session names follow the same zone.
+- Slow 3G (Chrome's network emulation) on API tokens: the list arrived
+  after about 33 seconds; creating showed "Creating…", revoking
+  "Revoking…".
+- A dropped request: with the customer list's GET aborted, Customers
+  shows "The customer logins could not be loaded. The panel could not
+  reach its server." with a next step and Try again; Try again loads the
+  list.
+- Sizes (0 B, 1.5 TiB): only the old ZIP backups show sizes on these
+  screens, and they are capped at 128 MiB, so these were not tried.
+
+Checks from the review rulings and skills
+-----------------------------------------
+- Web Interface Guidelines rulings: Turn off (a customer login), Suspend
+  website and Discard draft ask first; a leave guard while a setup link,
+  a new token or the storage key step shows; password managers get
+  name and autocomplete (username, current-password, new-password,
+  one-time-code); tick boxes and buttons do not speak in the first person
+  ("Remove this ZIP backup for good"); session lengths come from
+  formatDuration; the status line on Account is always in the page, so
+  screen readers hear the first change.
+- unslop: Security no longer says the same thing four times and shows the
+  current session once; sessions are named by time; the shell's
+  "Search…" keeps its ellipsis; Backups' moment is the last Restore test
+  receipt; no gradients, glows, emoji or uppercase tracked labels were
+  added (design gate slop distance 0.334).
+- Modern Web Guidance guides that shaped the code: forms and
+  brand-consistent-forms (Field and FieldLabel, autocomplete tokens),
+  validate-input-after-interaction (errors after a submit, focus on the
+  first wrong field), accessible-error-announcement (the always-present
+  status line, ProblemAlert's alert role), responsive-table (Customers'
+  table becomes stacked rows in a narrow container), dialog (Base UI
+  dialogs; the one-time link and token views do not close on an outside
+  click), search-hidden-content (help inside details elements, which the
+  browser's find opens).
+
+Code shape
+----------
+Each screen's behaviour sits in one deep module behind a small
+interface: useCustomers(), useSessions(), useApiTokens(), usePasskeys(),
+useBackupStorage() and useRestoreTest() own the loading, the refresh,
+the problem mapping and the field errors, and the dialogs only call them.
+The deletion test: removing useCustomers would put the fetch, the
+refresh, and the turning of a failed save into a problem or a field error
+(409 to the username, 422 to the websites) back into the new-login and
+change dialogs and the row menu. lib/people.ts holds the
+pure parts (sessionNames, websitesLine, customerFieldFor, nightlyInstant)
+with node tests through their interface; the clock and formatter are
+passed in, which is the seam the tests use.
+
+Found after the after-run
+-------------------------
+While the screenshots were put together, the 390 px setup shot was 421
+px wide: "Open in authenticator app" sat beside the QR code in a column
+narrower than the button and ran past the card. 5b5a674 lets that column
+take its button's width and go under the QR code when both do not fit.
+The link also had no border: buttonVariants() alone keeps the base
+border-transparent next to the outline's border-border, and the
+transparent one won; 5b5a674 and d3a2ccf pass it through cn() on this
+slice's three outline links. On the final release the setup page is 390
+px wide at 390 and Finish setup is whole above the fold at both widths
+(after/setup-390-light.webp). The journey shot
+journeys/after/customer-3-customer-setup.webp was taken on 1d5ea41 and
+still shows the old overflow.
+
+Not run
+-------
+- The Go test suite: this slice changes only web/src. Each commit ran
+  the panel typecheck, the node tests (321 passed, 0 failed), the brand
+  check, the panel build, forge test-select and forge precommit.
+- forge uicheck scroll or journey on the setup page: its address holds
+  the setup secret, which must not be a command argument. Playwright's
+  check (no sideways scroll, Finish setup above the fold) covers it.
+- Step 2 of Account's "Move to a new phone" at 390 after the fix: it uses
+  the same block as the setup page, so the fix should hold; not opened.
+- Enabling the backup schedule: the backup runner is off on this server.
+- A second backup server: storage pointed at an SFTP user on the same
+  server. No full restore from storage beyond the restore test.
+- WHMCS: the token was created and revoked in the panel; no WHMCS call
+  used it.
+- A real phone, a real security key or passkey, a screen reader, or a
+  right-to-left language: Playwright Chrome, a virtual authenticator, and
+  dir=rtl on English text only.
+- Dark theme for screens other than the three key ones.
+- The app-evaluator after-run was on d666df1; the later fixes were
+  checked with the measures, journeys and gates above, not by it again.
+- The older QA scripts scripts/devvm/proofs/customer-login.qa.mjs and
+  scripts/accounts-browser-check.mjs: their selectors predate these
+  screens; they were not updated or run.
+
+The server is gone
+------------------
+After the proof, the Linode and its Cloud Firewall were deleted with
+scripts/ci/nightly-fresh-install.sh cleanup, and a GET of each through the
+Linode API answered "Not found"; a listing found no instance or firewall
+with this run's label (2026-12-02 04:47 UTC, 08:47 Asia/Dubai).

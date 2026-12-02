@@ -1,0 +1,73 @@
+{
+ "viewport": {
+  "width": 1440,
+  "height": 900
+ },
+ "timeoutMs": 15000,
+ "steps": [
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Skip to panel content",
+   "expect": "focused"
+  },
+  {
+   "key": "Enter",
+   "role": "main",
+   "name": "Server",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Services",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Storage",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Network",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "link",
+   "name": "Backup storage",
+   "expect": "focused"
+  },
+  {
+   "key": "Tab",
+   "role": "button",
+   "name": "Change",
+   "expect": "focused"
+  },
+  {
+   "key": "Enter",
+   "role": "textbox",
+   "name": "Storage server",
+   "expect": "visible"
+  },
+  {
+   "key": "Escape",
+   "role": "button",
+   "name": "Change",
+   "expect": "focused"
+  },
+  {
+   "role": "heading",
+   "name": "Last restore test",
+   "expect": "visible"
+  },
+  {
+   "role": "button",
+   "name": "Test a restore now",
+   "expect": "visible"
+  }
+ ]
+}

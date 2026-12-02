@@ -139,3 +139,20 @@ test("the session's routes are checked when it is read", async () => {
     await assert.rejects(auth.currentSession(), (error) => error.code === "invalid_response");
   } finally { globalThis.fetch = original; }
 });
+
+test("nobody signed in reads as no session: the server's 200 with authenticated=false, and a 401", async () => {
+  const original = globalThis.fetch;
+  const answer = (value, status = 200) => async () => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
+  try {
+    globalThis.fetch = answer({ authenticated: false });
+    assert.equal(await auth.currentSession(), null);
+    // A customer's session that just ended because its login was turned off.
+    globalThis.fetch = answer({ error: "login_disabled", detail: "Your panel login was turned off or removed, so you were signed out.", authenticated: false }, 401);
+    assert.equal(await auth.currentSession(), null);
+    // Anything else that is not a session is still refused.
+    globalThis.fetch = answer({ authenticated: "no" });
+    await assert.rejects(auth.currentSession(), (error) => error.code === "invalid_response");
+    globalThis.fetch = answer({ error: "local_access_required", detail: "Local operator access required", authenticated: false }, 403);
+    await assert.rejects(auth.currentSession(), (error) => error.status === 403);
+  } finally { globalThis.fetch = original; }
+});

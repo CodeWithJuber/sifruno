@@ -8,6 +8,39 @@
 const nbsp = " ";
 const binaryUnits = ["B", "KiB", "MiB", "GiB", "TiB"] as const;
 
+// Building an Intl formatter costs far more than using one (about 90 µs for
+// a date format against 2 µs to format with it), so each is built once per
+// locale, options and time zone and kept: a 2000-row list builds a handful,
+// not one per figure. The browser's own zone is in the key as its offsets
+// from UTC in January and July, which are cheap to read and change with the
+// zone (a laptop that travels, a test that sets TZ).
+type Formatter = Intl.NumberFormat | Intl.DateTimeFormat | Intl.RelativeTimeFormat;
+const formatters = new Map<string, Formatter | null>();
+const january = new Date(Date.UTC(2026, 0, 1));
+const july = new Date(Date.UTC(2026, 6, 1));
+
+function kept(kind: string, options: object, build: () => Formatter | null): Formatter | null {
+  const locale = typeof navigator === "undefined" ? "" : navigator.language;
+  const key = `${kind} ${locale} ${january.getTimezoneOffset()},${july.getTimezoneOffset()} ${JSON.stringify(options)}`;
+  if (!formatters.has(key)) {
+    // Dozens at most in use; the bound only stops a stream of new zones
+    // from growing it without end.
+    if (formatters.size >= 256) formatters.clear();
+    formatters.set(key, build());
+  }
+  return formatters.get(key) ?? null;
+}
+
+const numberFormat = (options: Intl.NumberFormatOptions = {}) =>
+  kept("number", options, () => new Intl.NumberFormat(undefined, options)) as Intl.NumberFormat;
+
+// null: a zone this browser does not know, kept so it is not tried again
+// for every row.
+const dateFormat = (options: Intl.DateTimeFormatOptions) =>
+  kept("date", options, () => {
+    try { return new Intl.DateTimeFormat(undefined, options); } catch { return null; }
+  }) as Intl.DateTimeFormat | null;
+
 // Binary units, 1024 bytes to a KiB: "0 B", "512 B", "1.5 KiB", "64 MiB",
 // "1.5 TiB". One decimal under 10 of a unit, none from 10 up; bytes are
 // whole. Above 1024 TiB the count stays in TiB.
@@ -17,20 +50,20 @@ export function formatBytes(bytes: number): string {
   let unit = 0;
   while (value >= 1024 && unit < binaryUnits.length - 1) { value /= 1024; unit += 1; }
   const digits = unit === 0 || value >= 10 ? 0 : 1;
-  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: digits }).format(value)}${nbsp}${binaryUnits[unit]}`;
+  return `${numberFormat({ maximumFractionDigits: digits }).format(value)}${nbsp}${binaryUnits[unit]}`;
 }
 
 // "12,345" in the browser's locale.
 export function formatNumber(n: number): string {
   if (!Number.isFinite(n)) return "Unknown";
-  return new Intl.NumberFormat().format(n);
+  return numberFormat().format(n);
 }
 
 // A fraction as a percentage: 0.42 → "42%"; digits sets the decimals shown
 // (at most; trailing zeros are dropped).
 export function formatPercent(fraction: number, digits = 0): string {
   if (!Number.isFinite(fraction)) return "Unknown";
-  return new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: digits }).format(fraction);
+  return numberFormat({ style: "percent", maximumFractionDigits: digits }).format(fraction);
 }
 
 const dateStyles = {
@@ -38,10 +71,6 @@ const dateStyles = {
   time: { timeStyle: "short" },
   datetime: { dateStyle: "medium", timeStyle: "short" },
 } as const satisfies Record<string, Intl.DateTimeFormatOptions>;
-
-function validZone(timeZone: string): boolean {
-  try { new Intl.DateTimeFormat(undefined, { timeZone }); return true; } catch { return false; }
-}
 
 // A date and time in the browser's zone and locale, its 12- or 24-hour clock
 // as the locale has it. timeZone (an addition to the contract, for the
@@ -51,9 +80,12 @@ function validZone(timeZone: string): boolean {
 export function formatDateTime(value: string | Date, style: "date" | "time" | "datetime" = "datetime", timeZone?: string): string {
   const when = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(when.getTime())) return "Unknown time";
-  if (timeZone === undefined) return new Intl.DateTimeFormat(undefined, dateStyles[style]).format(when);
-  if (timeZone && validZone(timeZone)) return `${new Intl.DateTimeFormat(undefined, { ...dateStyles[style], timeZone }).format(when)} (${timeZone})`;
-  return `${new Intl.DateTimeFormat(undefined, dateStyles[style]).format(when)} (this browser's time)`;
+  // The browser's own zone needs no timeZone option, so its format is never null.
+  const own = dateFormat(dateStyles[style]) as Intl.DateTimeFormat;
+  if (timeZone === undefined) return own.format(when);
+  const zoned = timeZone ? dateFormat({ ...dateStyles[style], timeZone }) : null;
+  if (zoned) return `${zoned.format(when)} (${timeZone})`;
+  return `${own.format(when)} (this browser's time)`;
 }
 
 const relativeSteps: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -65,7 +97,7 @@ export function formatRelative(value: string | Date, now: Date = new Date()): st
   const when = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(when.getTime()) || Number.isNaN(now.getTime())) return "Unknown time";
   let amount = (when.getTime() - now.getTime()) / 1000;
-  const format = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const format = kept("relative", { numeric: "auto" }, () => new Intl.RelativeTimeFormat(undefined, { numeric: "auto" })) as Intl.RelativeTimeFormat;
   for (const [unit, size] of relativeSteps) {
     if (Math.abs(amount) < size) return format.format(Math.round(amount), unit);
     amount /= size;
@@ -81,7 +113,7 @@ export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "Unknown";
   let rest = Math.round(seconds);
   const parts: string[] = [];
-  const number = new Intl.NumberFormat();
+  const number = numberFormat();
   for (const [unit, size] of durationUnits) {
     const count = Math.floor(rest / size);
     rest -= count * size;

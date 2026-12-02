@@ -813,7 +813,21 @@ func (m *Manager) startSession(w http.ResponseWriter, r *http.Request, username 
 	writeJSON(w, m.publicSession(session, csrf))
 }
 
+// getSession answers who is signed in. Nobody signed in (no session cookie,
+// or one that is forged, ended or expired) is an answer, not an error: 200
+// with authenticated=false, as a sign-out answers, because the panel asks on
+// every visit to the sign-in page and a 401 there showed as a failed request
+// in the browser's console. A request from outside is still refused first,
+// and a live session goes through the same checks as before.
 func (m *Manager) getSession(w http.ResponseWriter, r *http.Request) {
+	if admitted(r) {
+		if _, _, _, live := m.session(r); !live {
+			writeJSON(w, struct {
+				Authenticated bool `json:"authenticated"`
+			}{false})
+			return
+		}
+	}
 	s, id, a, ok := m.checkSessionOnly(w, r, false)
 	if !ok {
 		return

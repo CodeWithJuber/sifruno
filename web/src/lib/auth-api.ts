@@ -58,10 +58,14 @@ async function request<T>(path: string, validate: (v: unknown) => v is T, option
 
 export const setupStatus = () => request("/api/v1/session/setup", (v): v is { admin_required: boolean } => object(v) && typeof v.admin_required === "boolean");
 
-// Resolves to null when there is no session (HTTP 401), instead of throwing.
+// Resolves to null when nobody is signed in, instead of throwing. The server
+// answers that with 200 and authenticated=false; a 401 is a customer's
+// session that just ended because its login was turned off.
 export async function currentSession(): Promise<AuthSession | null> {
-  try { return await request("/api/v1/session", validSession); }
-  catch (error) { if (error instanceof AuthError && error.status === 401) return null; throw error; }
+  try {
+    const answer = await request("/api/v1/session", (v): v is AuthSession | { authenticated: false } => validSession(v) || (object(v) && v.authenticated === false));
+    return answer.authenticated ? answer : null;
+  } catch (error) { if (error instanceof AuthError && error.status === 401) return null; throw error; }
 }
 
 // remember asks for "Keep me signed in on this device": 7 days at most, 24 hours unused.

@@ -205,13 +205,15 @@ async function request(operation: Operation, url: string, options: RequestOption
 }
 
 async function csrfToken(operation: Operation): Promise<string> {
+  const ended = (technical: string) => new CustomersApiError(401, whatFailed[operation], "Your sign-in has ended.", "Sign in again, then try again.", technical);
   let value: unknown;
   try {
     value = await request(operation, "/api/v1/session", { timeoutMs: readTimeoutMs });
   } catch (error) {
-    if (error instanceof CustomersApiError && error.status === 401) throw new CustomersApiError(401, whatFailed[operation], "Your sign-in has ended.", "Sign in again, then try again.", "GET /api/v1/session returned HTTP 401");
+    if (error instanceof CustomersApiError && error.status === 401) throw ended("GET /api/v1/session returned HTTP 401");
     throw error;
   }
+  if (object(value) && value.authenticated === false) throw ended("GET /api/v1/session: not signed in");
   if (!object(value) || !text(value.csrf_token) || !/^[A-Za-z0-9_-]{43}$/.test(value.csrf_token)) throw unexpected(operation, "GET /api/v1/session");
   return value.csrf_token;
 }

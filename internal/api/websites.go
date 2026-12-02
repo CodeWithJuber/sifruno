@@ -133,10 +133,11 @@ type websiteFolderInput struct {
 type websiteDeletedOutput struct{ Body WebsiteDeleted }
 
 const (
-	websitesNotSetUp   = "WordPress websites are not set up on this server. The panel needs the account service and the database service for them."
-	websitesNoBroker   = "The account service did not answer, so the panel cannot show the websites."
-	websiteNotFound    = "That website was not found. It may have been removed, or it was not made with New website."
-	websiteAccountForm = `^[a-f0-9]{32}$`
+	websitesNotSetUp     = "WordPress websites are not set up on this server. The panel needs the account service and the database service for them."
+	websitesNoBroker     = "The account service did not answer, so the panel cannot show the websites."
+	websitesListRecovery = "The account service answered but refuses to list the websites until someone has checked it: it has an unfinished change, or found something on this server it did not make. Check its log (journalctl -u sifruno-broker), put it right, then reload."
+	websiteNotFound      = "That website was not found. It may have been removed, or it was not made with New website."
+	websiteAccountForm   = `^[a-f0-9]{32}$`
 
 	websiteStale       = "This website changed after the page loaded it, so nothing changed. Reload the page, check the website, then try again."
 	websiteNoRevision  = "expected_revision must be the revision the website's entry had."
@@ -426,7 +427,7 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 	}
 	accounts, err := o.Accounts.List(ctx)
 	if err != nil {
-		return nil, huma.Error503ServiceUnavailable(websitesNoBroker)
+		return nil, websitesListFailed(err)
 	}
 	byID := make(map[string]hostaccounts.Account, len(accounts))
 	for _, a := range accounts {
@@ -469,7 +470,7 @@ func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccoun
 	}
 	accounts, err := o.Accounts.List(ctx)
 	if err != nil {
-		return Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(websitesNoBroker)
+		return Website{}, hostaccounts.Account{}, websitesListFailed(err)
 	}
 	for _, j := range o.Wizard.Succeeded() {
 		if j.Result.AccountID != id {
@@ -525,4 +526,13 @@ func websiteLimits(l hostaccounts.AccountLimits) *WebsiteLimits {
 		return nil
 	}
 	return &WebsiteLimits{Processes: l.Processes, MemoryMiB: l.MemoryMiB, CPUPercent: l.CPUPercent}
+}
+
+// websitesListFailed tells a broker that refuses to list (it waits for a
+// check) from one that did not answer, so the admin looks in the right place.
+func websitesListFailed(err error) error {
+	if errors.Is(err, hostaccounts.ErrRecovery) {
+		return huma.Error503ServiceUnavailable(websitesListRecovery)
+	}
+	return huma.Error503ServiceUnavailable(websitesNoBroker)
 }

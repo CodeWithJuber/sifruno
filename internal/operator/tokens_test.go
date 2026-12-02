@@ -245,7 +245,7 @@ func TestAPITokenNeverReachesSessionRoutes(t *testing.T) {
 	if list, _ := tokenList(t, h, cookie); len(list.Items) != 1 {
 		t.Fatal("a token changed the token list")
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", cookie, ""); w.Code != 200 {
+	if got := sessionState(h, cookie); got != signedIn {
 		t.Fatal("a token ended the session")
 	}
 
@@ -312,7 +312,7 @@ func TestAPITokenFailuresAreRateLimited(t *testing.T) {
 		t.Fatalf("a valid token reset the failure limit: %d", w.Code)
 	}
 	// Sign-in has its own limits, and the network has its own buckets.
-	if w := opRequest(h, "GET", "/api/v1/session", "", cookie, ""); w.Code != 200 {
+	if got := sessionState(h, cookie); got != signedIn {
 		t.Fatal("bearer failures affected the session")
 	}
 	key, err := os.ReadFile(m.AccessKeyPath())

@@ -9,7 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useLeaveGuard } from "@/lib/leave-guard";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { dateLabel } from "@/lib/api";
@@ -128,9 +127,6 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
   latestEditor.current = editor;
   latestSelected.current = selected;
   const dirty = Boolean(editor && (editor.isNew || editor.draft !== editor.savedContent));
-  // The page keeps the draft while the panel is open; closing or reloading
-  // the tab, or leaving this screen, asks first.
-  useLeaveGuard(dirty && active, "Leave Static sites? Your unsaved file draft is kept while the panel stays open, but closing or reloading the tab loses it.");
   const nameBytes = new TextEncoder().encode(name.trim()).length;
   const domainBytes = new TextEncoder().encode(domain.trim()).length;
   const importNameBytes = new TextEncoder().encode(importName.trim()).length;
@@ -285,6 +281,11 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
     const timer = setTimeout(() => { ++authEpoch.current; sessionRef.current = { authenticated: false }; setSession(sessionRef.current); setNotice(undefined); setError("Your session ended. Sign in again; your editor draft is kept."); }, Math.max(0, Date.parse(session.expires_at) - Date.now()));
     return () => clearTimeout(timer);
   }, [session]);
+  // The shell keeps this screen open on other pages, so its draft survives
+  // any move inside the panel and only closing or reloading the tab loses
+  // it: that alone asks first, with the browser's own question. (The
+  // shared useLeaveGuard also asks on every link in the panel, where
+  // nothing is lost.)
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };

@@ -176,3 +176,15 @@ test("permissions and downloads", async () => {
   await assert.rejects(api.setPermissions(accountId, "a", "4755"), api.FilesApiError);
   assert.equal(api.downloadURL(accountId, "public_html/my file.zip"), `/api/v1/websites/sites/${accountId}/files/download?path=public_html%2Fmy%20file.zip`);
 });
+
+test("modifiedLabel builds one date formatter per locale, not one per name", () => {
+  const Real = Intl.DateTimeFormat;
+  let built = 0;
+  Intl.DateTimeFormat = function (...args) { built += 1; return new Real(...args); };
+  try {
+    for (let i = 0; i < 2000; i += 1) api.modifiedLabel("2026-11-30T10:00:00Z", "en-GB");
+  } finally {
+    Intl.DateTimeFormat = Real;
+  }
+  assert.ok(built <= 1, `built ${built} formatters for 2000 names`);
+});

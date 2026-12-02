@@ -357,6 +357,22 @@ func TestWebsitesListNotAvailable(t *testing.T) {
 		}
 	}
 
+	// A broker that answers but refuses (it waits for a check) is not one
+	// that did not answer: the list says which, so the admin looks in the
+	// right place.
+	broker.mu.Lock()
+	broker.listErr = hostaccounts.ErrRecovery
+	broker.mu.Unlock()
+	for _, path := range paths {
+		w := websiteRequest(f.handler, "GET", path, nil, cookie, "")
+		if w.Code != 503 || problemDetail(t, w) != websitesListRecovery {
+			t.Fatalf("broker refusing %s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	broker.mu.Lock()
+	broker.listErr = nil
+	broker.mu.Unlock()
+
 	for name, options := range map[string]Options{
 		"no wizard": {Operator: f.manager, Accounts: broker},
 		"no broker": {Operator: f.manager, Wizard: runner},

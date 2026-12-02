@@ -63,11 +63,15 @@ function useSubmit() {
   return { busy, error, run };
 }
 
-// A form's field checks: a field says what is wrong once it has been left or
-// the form was sent, the first wrong field takes focus on sending, and a
-// refusal from the server can land on the field it is about.
+// A form's field checks: a field says what is wrong once the person has
+// typed in it and left it, or sent the form; the first wrong field takes
+// focus on sending, and a refusal from the server can land on the field it
+// is about. Leaving a field nobody typed in says nothing: the username field
+// has focus on load, and a problem shown when it lost focus to a click moved
+// the link under the pointer, so the click missed.
 function useChecks<F extends string>(ids: Record<F, string>, check: (field: F) => string) {
   const [errors, setErrors] = useState<Partial<Record<F, string>>>({});
+  const used = useRef(new Set<F>());
   const fields = Object.keys(ids) as F[];
   const focus = (field: F) => window.requestAnimationFrame(() => document.getElementById(ids[field])?.focus());
   return {
@@ -76,11 +80,14 @@ function useChecks<F extends string>(ids: Record<F, string>, check: (field: F) =
       id: ids[field],
       "aria-invalid": errors[field] ? true : undefined,
       "aria-describedby": [hint, errors[field] ? `${ids[field]}-problem` : ""].filter(Boolean).join(" ") || undefined,
-      onBlur: () => setErrors((current) => ({ ...current, [field]: check(field) || undefined })),
+      onBlur: () => { if (used.current.has(field)) setErrors((current) => ({ ...current, [field]: check(field) || undefined })); },
     }),
     // Called as the value changes: a shown problem goes while the person
     // types, and is checked again when they leave the field or send.
-    edited: (field: F) => setErrors((current) => current[field] ? { ...current, [field]: undefined } : current),
+    edited: (field: F) => {
+      used.current.add(field);
+      setErrors((current) => current[field] ? { ...current, [field]: undefined } : current);
+    },
     passes: (): boolean => {
       const found = Object.fromEntries(fields.map((f) => [f, check(f) || undefined])) as Partial<Record<F, string>>;
       setErrors(found);
@@ -297,12 +304,12 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
           <Input {...checks.bind("username")} name="username" autoComplete={passkey.autofill ? "username webauthn" : "username"} autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" enterKeyHint="next" value={username} onChange={(e) => { setUsername(e.target.value); checks.edited("username"); }}
             autoFocus={pointer} data-testid="sign-in-username" />
           <FieldProblem id="sign-in-username" message={checks.errors.username} /></Field>
-        <Field data-invalid={checks.errors.phrase ? true : undefined}>
-          <div className="flex items-center justify-between gap-3">
-            <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
-            <Button type="button" variant="link" size="sm" className="h-auto px-0" aria-controls="sign-in-password" aria-pressed={showPassword} onClick={() => setShowPassword((v) => !v)}>{showPassword ? "Hide password" : "Show password"}</Button>
-          </div>
+        {/* The show toggle sits beside the label but comes after the field in
+            the page, so Tab goes from the field to the toggle. */}
+        <Field data-invalid={checks.errors.phrase ? true : undefined} className="grid grid-cols-[1fr_auto] items-center *:data-[slot=field-error]:col-span-2 *:data-[slot=input]:col-span-2">
+          <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
           <Input {...checks.bind("phrase")} name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" enterKeyHint="next" value={password} onChange={(e) => { setPassword(e.target.value); checks.edited("phrase"); }} />
+          <Button type="button" variant="link" size="sm" className="col-start-2 row-start-1 h-auto justify-self-end px-0" aria-controls="sign-in-password" aria-pressed={showPassword} onClick={() => setShowPassword((v) => !v)}>{showPassword ? "Hide" : "Show"} password</Button>
           <FieldProblem id="sign-in-password" message={checks.errors.phrase} /></Field>
         <Field data-invalid={checks.errors.code ? true : undefined}><FieldLabel htmlFor="sign-in-code">6-digit code</FieldLabel>
           <Input {...checks.bind("code")} name="one-time-code" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} translate="no" enterKeyHint="done" maxLength={6} value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); checks.edited("code"); }} />

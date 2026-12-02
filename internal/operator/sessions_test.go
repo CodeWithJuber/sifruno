@@ -86,7 +86,7 @@ func TestManagementInventoryRevokeReplayAndCurrentProtection(t *testing.T) {
 	if w := opRequest(h, "POST", revokePath(target), "{}", a, as.CSRFToken); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"revoked_count":1}` {
 		t.Fatal("target revoke failed")
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", b, ""); w.Code != 401 {
+	if got := sessionState(h, b); got != signedOut {
 		t.Fatal("revoked cookie replay")
 	}
 	if w := opRequest(h, "POST", revokePath(target), "{}", a, as.CSRFToken); w.Code != 404 {
@@ -95,7 +95,7 @@ func TestManagementInventoryRevokeReplayAndCurrentProtection(t *testing.T) {
 	if w := opRequest(h, "POST", "/api/v1/session/revoke-others", "{}", a, as.CSRFToken); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"revoked_count":1}` {
 		t.Fatal("revoke others failed")
 	}
-	if w := opRequest(h, "GET", "/api/v1/session", "", c, ""); w.Code != 401 {
+	if got := sessionState(h, c); got != signedOut {
 		t.Fatal("other replay")
 	}
 	v = inventoryFor(t, h, a)
@@ -234,7 +234,7 @@ func TestManagementRevokedAuthorizerDuringBodyReadCannotMutate(t *testing.T) {
 			if w.Code != 401 {
 				t.Fatal("stale authorization mutated sessions")
 			}
-			if w := opRequest(h, "GET", "/api/v1/session", "", c, ""); w.Code != 200 {
+			if got := sessionState(h, c); got != signedIn {
 				t.Fatal("stale revocation removed target")
 			}
 			if len(inventoryFor(t, h, b).Items) != 2 {
@@ -323,7 +323,7 @@ func TestManagementConcurrentRevokeOthersHasOneAuthorizer(t *testing.T) {
 	}
 	active := 0
 	for _, cookie := range []*http.Cookie{a, b} {
-		if opRequest(h, "GET", "/api/v1/session", "", cookie, "").Code == 200 {
+		if sessionState(h, cookie) == signedIn {
 			active++
 		}
 	}
@@ -370,7 +370,7 @@ func TestManagementAuthorizerExpiresDuringBodyRead(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("expiry revoke blocked")
 	}
-	if opRequest(h, "GET", "/api/v1/session", "", b, "").Code != 200 {
+	if sessionState(h, b) != signedIn {
 		t.Fatal("expired authorizer removed target")
 	}
 }

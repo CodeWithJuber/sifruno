@@ -49,8 +49,12 @@ fixed, typed operations; adapters that run in the panel only read.
    the broker's migration operations and `internal/wizard/migrate.go`. The
    wizard now builds a `sitemodel.Site` from the broker's `MigrationPlan`
    (`wizard.cpanelSite`), and the notes about aliases, grants and cron lines
-   it could not carry come from the model's `NotCarried`. Its behaviour and
-   tests stay as they were.
+   it could not carry come from the model's `NotCarried`. Its plan, over
+   SSH or with the WHM login, lists the old home as the copy reads it
+   (`rsync --list-only`, the sender as the account, the copy's excludes)
+   into the same model of the home a backup file builds (`cpmove.Home`),
+   and judges its links by the backup file's rule (`archiveLinks`, below)
+   before anything is made; the files step judges what it staged again.
 2. **cPanel backup file (this design, first).** The person uploads a
    `cpmove-USER.tar.gz` (or `USER.tar.gz`, `backup-…_USER.tar.gz`). The
    panel streams it to the broker (`POST /v1/migrations/archive`), which
@@ -69,8 +73,13 @@ fixed, typed operations; adapters that run in the panel only read.
      loop or to nothing the copy holds, a `public_html` that is itself a
      link, and a link in `public_html` to a folder that holds `.htaccess`
      files or links to folders (the tier check converts a folder's rules at
-     its own address, not through a link). Every other link moves as a
-     link, and the files step checks the same again before `cp`;
+     its own address, not through a link). A link outside `public_html`
+     that leads out of the home (an app's links to `/opt/alt` from
+     CloudLinux's Python and Node.js selectors) is left out, with one note
+     that names it and says to set the app up again here. Every other link
+     moves as a link, and the files step checks the same again before `cp`.
+     The work of placing every name and following every link is charged to
+     one budget, so a hostile file stops in bounded time;
    - metadata files (`cp/USER`, `userdata/main`, `userdata/DOMAIN`,
      `cron/USER`, `mysql.sql`, `sslcerts/`, `sslkeys/`, `apache_tls/`,
      `version`) are read into memory with a 1 MiB bound each;
@@ -314,8 +323,10 @@ to an API token. The return test
 WordPress site and a PHP site on one server and moves each file back in
 through "cPanel backup file" on another: the files, rows, wp-config.php,
 database user and hash, PHP version, cron and certificate arrive the same.
-The www. alias in the file is not added back: the move takes the main
-domain only.
+The www. alias in the file comes back as the site's www form: like every
+moved website whose old site answered for www., the move adds
+`www.<domain>` to its Domains as an alias, so the certificate this server
+gets names it.
 
 ## UI
 

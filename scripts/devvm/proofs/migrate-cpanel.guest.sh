@@ -1748,10 +1748,11 @@ in_ctr "runuser -u $RACE -- bash -c 'cd /home/$RACE/public_html; while :; do mv 
 run_job "$RACE"
 in_ctr "pkill -u $RACE -f 'while :'" >/dev/null 2>&1
 echo "  ended $state; why: $(json "$WORK/job.json" "(d['job'].get('error') or {}).get('why', '')")"
-# Three safe ends, by when the swap lands: the real folder is copied; the
-# account cannot read /root through the link; or the link itself is copied
-# and the check of the copied files refuses a folder reached through it.
-check "the move finished, or stopped on what the account may not read or on the copied link" bash -c "[ $state = succeeded ] || grep -qe 'cannot be read by the account itself' -e 'a folder reached through a link, which the check does not follow' $WORK/job.json"
+# Safe ends, by when the swap lands: the real folder is copied; the
+# account cannot read /root through the link; or the link itself is listed
+# at the plan or copied, and the link rule refuses it (before, the check of
+# the copied files refused a folder reached through it).
+check "the move finished, or stopped on what the account may not read or on the link" bash -c "[ $state = succeeded ] || grep -qe 'cannot be read by the account itself' -e 'a folder reached through a link, which the check does not follow' -e 'public_html/assets leads to /root, outside the account' $WORK/job.json"
 check "nothing of /root reached this server (homes, staging)" bash -c "! grep -rqsF '$ROOT_MARK' /home /var/lib/sifruno-restore"
 check "the key is removed afterwards" in_ctr "! grep -q 'sifruno-migration-$SRC' /root/.ssh/authorized_keys"
 

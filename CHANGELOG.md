@@ -388,8 +388,9 @@
 - A move from another Linux server (Apache or nginx) now uses the same
   link rule as the other kinds of old server: the website folder's links
   are judged at its first step, before the hosting account is made, and
-  again at the copy, in the same words; a link to a folder inside the
-  website's folder moves as a link. Before, its links came as they were,
+  again at the copy, with the same plain refusal; a link to a folder
+  inside the website's folder moves as a link, and one that leads out of
+  that folder is refused. Before, its links came as they were,
   and a link to a folder stopped the move at the copy with a note about
   .htaccess rules, after the account was made.
 - An app's links outside public_html that lead out of the home, such as

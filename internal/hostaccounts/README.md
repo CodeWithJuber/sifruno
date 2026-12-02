@@ -1901,12 +1901,13 @@ root over the migration's SSH with every path checked first:
   links meet (`archiveLinks`) before anything is made or staged: the
   document root is listed with `rsync --list-only` as the copy reads it
   (the sender as its owner, the copy's filesystem and nginx's `.htaccess`
-  exclude) into the same model of a home a cPanel move builds
-  (`cpmove.Home`), the folder as its `public_html`, with an nginx site's
-  converted rules where the copy writes them. The copy holds that folder
-  alone, so a link to anything beside it is refused as one to what the
-  copy does not hold; the refusals are the other Sources' words, with
-  "the website's folder on the old server" for what holds the copy.
+  exclude) into the model of a home a cPanel move builds (`cpmove.Home`),
+  with an nginx site's converted rules where the copy writes them. The
+  copy holds that folder alone, so the model is the folder alone: a link
+  that climbs out of it is refused, wherever it then leads, and the links
+  are named as the copy stages them, below `public_html`. The refusals are
+  the other Sources' own, with "the website's folder" where theirs name
+  the home.
   For the tier the document root's `.htaccess` files are
   fetched as its owner and scanned, as for cPanel; for an nginx site its
   converted rules (`sitesource.ConvertNginx`) are written as the

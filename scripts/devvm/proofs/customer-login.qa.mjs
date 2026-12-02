@@ -61,13 +61,14 @@ const call = (page, method, url, body) => page.evaluate(async ({ method, url, bo
 }, { method, url, body });
 
 // The controls only an admin may use, counted on the pages that carry them:
-// Websites, one website's Settings (Simple view) and its Backups.
+// Websites (with Move a website here since eb09a4b), one website's
+// Settings tab and its Backups tab.
 async function controlsOn(page, base, accountId) {
   const counts = {};
   const count = async (...ids) => { for (const id of ids) counts[id] = await page.getByTestId(id).count(); };
   await page.goto(base + "/websites");
   await page.getByTestId("websites-count").filter({ hasText: "website" }).waitFor();
-  await count("new-website-link", "static-sites-link");
+  await count("new-website-link", "move-website-link", "static-sites-link");
   await page.goto(base + `/websites/sites/${accountId}/settings`);
   await page.getByTestId("site-settings").waitFor();
   await count("site-action-php", "use-current-folder", "change-state", "delete-website");
@@ -140,9 +141,16 @@ try {
   await admin.getByTestId("nav-websites").click();
   await admin.getByTestId("websites-count").filter({ hasText: "website" }).waitFor();
   await admin.getByTestId("nav-customers").click();
-  await admin.getByTestId("create-login").waitFor();
+  await admin.getByTestId("customers").waitFor();
   check("Customers opens the customer logins page at /customers", path(admin) === "/customers");
-  check("the old hosting-accounts screen is in the menu, under Advanced", (await admin.getByTestId("nav-accounts").count()) === 1);
+  // The menu folds the older screens under More since e3c28a4.
+  const accountsHidden = !(await admin.getByTestId("nav-accounts").isVisible());
+  await admin.getByTestId("menu-more").click();
+  check("the old hosting-accounts screen is in the menu, folded under More", accountsHidden && await admin.getByTestId("nav-accounts").isVisible());
+  await admin.getByTestId("menu-more").click();
+  // The new login's form is a dialog since 5bdd20d.
+  await admin.getByTestId("new-login").click();
+  await admin.getByTestId("create-login").waitFor();
   await admin.getByTestId("login-username").fill(customer);
   // The picker lists the websites once they load; if they cannot be loaded
   // the page shows why instead, which the transcript must carry.
@@ -171,6 +179,10 @@ try {
   console.log(`## Customer: setup from the link${httpsOrigin ? " over HTTPS" : ""}`);
   const { page: cust } = await context();
   await cust.goto(customerOrigin + linkPath);
+  // The key for typing is under "Cannot scan? Type the key" since 55597cf;
+  // the QR code and the app link come first.
+  await cust.getByTestId("customer-setup-qr").waitFor();
+  await cust.getByText("Cannot scan? Type the key", { exact: true }).click();
   await cust.getByTestId("customer-setup-secret").waitFor();
   check("the setup page takes the secret out of the address bar", !cust.url().includes("#"));
   check("the password field asks for a new password", (await cust.locator("#customer-password").getAttribute("autocomplete")) === "new-password");
@@ -191,8 +203,11 @@ try {
   check("the setup link works only once", again.status === 404, `HTTP ${again.status}`);
 
   console.log("## Customer: what it sees");
+  // Since e3c28a4 Account sits at the sidebar's foot, and a customer's menu
+  // also has Files (its websites' files); nothing is folded under More.
   const menu = await cust.locator('[data-slot="sidebar-menu-button"]').evaluateAll((items) => items.map((i) => i.textContent.trim()));
-  check("the customer's menu is Home, Websites and Account", menu.join(",") === "Home,Websites,Account", menu.join(","));
+  check("the customer's menu is Home, Websites and Files, with Account at its foot", menu.join(",") === "Home,Websites,Files"
+    && (await cust.getByTestId("nav-account").count()) === 1 && (await cust.getByTestId("menu-more").count()) === 0, menu.join(","));
   check("the customer sees one website", (await cust.getByTestId("websites-count").innerText()).trim() === "1 website");
   check(`the customer's list shows ${siteA.domain} and not ${siteB.domain}`, (await cust.getByText(siteA.domain).count()) > 0 && (await cust.getByText(siteB.domain).count()) === 0);
   await cust.screenshot({ path: join(outDir, "1440-customer-websites.png") });
@@ -245,9 +260,13 @@ try {
   await phone.page.screenshot({ path: join(outDir, "390-customer-websites.png") });
 
   console.log("## Customer: changes its password on Account");
+  // Since 55597cf Account lists the sign-in methods, and each change opens
+  // in a dialog.
   await cust.goto(customerOrigin + "/account");
+  await cust.getByTestId("open-change-password").waitFor();
+  check("Account offers the password and authenticator changes", (await cust.getByTestId("open-change-password").count()) === 1 && (await cust.getByTestId("open-new-authenticator").count()) === 1);
+  await cust.getByTestId("open-change-password").click();
   await cust.getByTestId("account-password-form").waitFor();
-  check("Account offers the password and authenticator changes", (await cust.getByTestId("account-authenticator").count()) === 1);
   used = await nextStep(used);
   await cust.getByTestId("current-password").fill(customerPassword);
   await cust.getByTestId("new-password").fill(customerNewWords);
@@ -259,8 +278,11 @@ try {
   await cust.screenshot({ path: join(outDir, "1440-customer-password-refused.png") });
   await cust.getByTestId("password-code").fill(totp(customerSecret, used));
   await cust.getByTestId("change-password-submit").click();
-  await cust.getByTestId("password-changed").filter({ hasText: "changed" }).waitFor({ timeout: 180_000 });
-  check("the password change works and this session stays", (await call(cust, "GET", "/api/v1/session")).status === 200);
+  await cust.getByTestId("account-changed").filter({ hasText: "Your password was changed" }).waitFor({ timeout: 180_000 });
+  // The dialog's content leaves the page once its closing transition ends.
+  const closed = await cust.getByTestId("account-password-form").waitFor({ state: "detached", timeout: 10_000 }).then(() => true, () => false);
+  const kept = (await call(cust, "GET", "/api/v1/session")).status;
+  check("the password change works, its dialog closes and this session stays", kept === 200 && closed, `session HTTP ${kept}, dialog ${closed ? "closed" : "still open"}`);
   const fresh = await context();
   await fresh.page.goto(customerOrigin + "/websites");
   await fresh.page.getByTestId("admin-sign-in").waitFor();
@@ -285,7 +307,7 @@ try {
   check("while viewing, the admin sees only the customer's website", (await admin.getByTestId("websites-count").innerText()).trim() === "1 website");
   check("while viewing, New website is not offered", (await admin.getByTestId("new-website-link").count()) === 0);
   const adminMenu = await admin.locator('[data-slot="sidebar-menu-button"]').evaluateAll((items) => items.map((i) => i.textContent.trim()));
-  check("while viewing, the menu is the customer's", adminMenu.join(",") === "Home,Websites,Account", adminMenu.join(","));
+  check("while viewing, the menu is the customer's", adminMenu.join(",") === "Home,Websites,Files" && (await admin.getByTestId("menu-more").count()) === 0, adminMenu.join(","));
   const viewing = await call(admin, "GET", `/api/v1/websites/sites/${siteB.account_id}`);
   check("while viewing, the other website is refused", viewing.status === 404, `HTTP ${viewing.status}`);
   await admin.screenshot({ path: join(outDir, "1440-admin-view-as.png") });
@@ -303,17 +325,20 @@ try {
 
   console.log("## Admin: the controls the customer is not offered");
   const adminOffered = await controlsOn(admin, origin, siteA.account_id);
-  for (const name of ["new-website-link", "static-sites-link", "site-action-php", "change-state", "delete-website"]) check(`the admin is offered ${name}`, adminOffered[name] > 0, String(adminOffered[name]));
+  for (const name of ["new-website-link", "move-website-link", "static-sites-link", "site-action-php", "change-state", "delete-website"]) check(`the admin is offered ${name}`, adminOffered[name] > 0, String(adminOffered[name]));
   check("the admin is offered Back up now, or Set up backup storage before any", adminOffered["back-up-now"] + adminOffered["go-backup-storage"] > 0, JSON.stringify(adminOffered));
   await admin.screenshot({ path: join(outDir, "1440-admin-backups.png"), fullPage: true });
   await admin.goto(origin + "/account");
-  await admin.getByTestId("account-password-form").waitFor();
+  await admin.getByTestId("open-change-password").waitFor();
   check("the admin's menu has Account, with the same password change", (await admin.getByTestId("nav-account").count()) === 1 && (await admin.getByTestId("account-websites-list").count()) === 0);
   await admin.goto(origin + "/customers");
   await admin.getByTestId("customers").waitFor();
 
+  // Turning a login off is in the row's menu and asks first since 5bdd20d.
   console.log("## Admin: turn the login off");
-  await row.getByTestId("toggle-login").click();
+  await row.getByTestId("login-actions").click();
+  await admin.getByTestId("turn-off").click();
+  await admin.getByTestId("confirm-off").click();
   await admin.getByTestId("customers-notice").waitFor();
   const ended = await call(cust, "GET", "/api/v1/session");
   check("turning the login off signs the customer out at once", ended.status === 401, `HTTP ${ended.status}`);

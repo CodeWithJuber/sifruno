@@ -164,7 +164,9 @@ try {
   const button = page.getByTestId("open-phpmyadmin");
   await button.waitFor({ timeout: 30000 });
   check("the Databases tab has an Open phpMyAdmin button", (await button.innerText()).includes("Open phpMyAdmin") && !(await button.isDisabled()));
-  check("it says phpMyAdmin opens on its own address, for this website's databases only", (await page.getByTestId("open-phpmyadmin-hint").innerText()).includes("phpMyAdmin's own address, signed in to this website's databases only"));
+  // The notes are folded under "About phpMyAdmin" since 1919cf9.
+  await page.getByText("About phpMyAdmin", { exact: true }).click();
+  check("it says phpMyAdmin opens on its own address, for this website's databases only", (await page.getByTestId("open-phpmyadmin-hint").innerText()).includes("opens on its own address, signed in to this website's databases only"));
   check("it says triggers, views and stored routines need the website's own database user", (await page.getByTestId("phpmyadmin-definers").innerText()).includes("Triggers, views and stored routines need this website's own database user"));
   await page.screenshot({ path: join(outDir, "1440-databases-tab.png"), fullPage: true });
   const [tab] = await Promise.all([ctx.waitForEvent("page"), button.click()]);

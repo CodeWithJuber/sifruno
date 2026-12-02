@@ -381,6 +381,10 @@
   not have. Now 8.3 is the default, the others read "(installs first)",
   one being installed reads "(installing now)", and the setup installs the
   chosen version before the site goes live.
+- The browser proofs `proof.sh panel-shell`, `customer-login`,
+  `wordpress-wizard` and `phpmyadmin` follow the redesigned menu, words and
+  dialogs again and pass every check on a real server
+  (`docs/proofs/qa-scripts/`).
 - A moved website keeps `www.<domain>` in its Domains whenever the old site
   answered for it, from every kind of old server and from a backup file, so
   the certificate this server gets names it and `https://www.<domain>` works

@@ -82,7 +82,7 @@ try {
   // Until the first admin exists, Home is the first-run setup too.
   await page.goto(origin + "/");
   await page.getByTestId("setup-key").waitFor();
-  check("a fresh panel asks for first-run setup on Home", (await page.getByRole("heading", { name: "Server monitoring" }).count()) === 0);
+  check("a fresh panel asks for first-run setup on Home", (await page.getByRole("heading", { name: "This server" }).count()) + (await page.getByTestId("server-overview").count()) === 0);
   await page.goto(origin + "/websites");
   // First-run setup: access key, then username and password, then 2FA.
   await page.getByTestId("setup-key").waitFor();
@@ -92,9 +92,22 @@ try {
   await page.getByTestId("setup-account").waitFor();
   await page.getByLabel("Username", { exact: true }).fill("admin");
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByLabel("Password again", { exact: true }).fill(password + "x");
-  check("mismatched passwords are caught before sending", await page.getByText("The two passwords are different.").isVisible() && await page.getByRole("button", { name: "Continue", exact: true }).isDisabled());
-  await page.getByLabel("Password again", { exact: true }).fill(password);
+  // Since 0bee5ea the setup form keeps Continue enabled: a press
+  // with two different passwords says so at the field and moves focus there,
+  // and nothing is sent.
+  const setupPosts = [];
+  const onSetupPost = (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/api/v1/session/setup/totp") setupPosts.push(r.url()); };
+  page.on("request", onSetupPost);
+  const again = page.getByLabel("Password again", { exact: true });
+  await again.fill(password + "x");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByText("The two passwords are different.").waitFor();
+  const focused = await page.waitForFunction(() => document.activeElement?.id === "setup-confirm", null, { timeout: 5000 }).then(() => true, () => false);
+  check("mismatched passwords are caught before sending: the field says so, takes focus, and nothing is sent",
+    (await again.getAttribute("aria-invalid")) === "true" && focused && setupPosts.length === 0 && await page.getByTestId("setup-account").isVisible(),
+    `aria-invalid ${await again.getAttribute("aria-invalid")}, focused ${focused}, ${setupPosts.length} sent`);
+  page.off("request", onSetupPost);
+  await again.fill(password);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByTestId("setup-code").waitFor();
   const secret = (await page.getByTestId("setup-secret").innerText()).replace(/\s+/g, "");
@@ -137,12 +150,23 @@ try {
   await page.getByTestId("signed-in-as").waitFor();
   check("the admin signs in with password and a fresh code", answered === 200 && path(page) === "/websites", `HTTP ${answered}`);
 
-  // Home for the signed-in admin: Get started first, the menu in three groups.
+  // Home for the signed-in admin: This server, then the websites and Get
+  // started. Since e3c28a4 the menu names 8 jobs, folds the 4 older screens
+  // under More, and has the signed-in person's Account at its foot.
   await page.goto(origin + "/");
-  await page.getByRole("heading", { name: "Server monitoring" }).waitFor();
+  await page.getByRole("heading", { name: "This server" }).waitFor();
   await page.getByTestId("get-started").waitFor();
-  const topLevel = await page.locator('[data-slot="sidebar-menu-button"]').count();
-  check("sidebar has 11 top-level items (3 main, 4 administration, 4 advanced)", topLevel === 11, `found ${topLevel}`);
+  const shown = () => page.locator('nav[aria-label="Panel sections"] [data-slot="sidebar-menu-button"]').evaluateAll((items) => items.filter((i) => i.checkVisibility()).map((i) => i.textContent.trim()).join(","));
+  const jobs = "Home,Websites,Files,Customers,Backups,Server,Security,Settings";
+  const older = "Activity,Hosting accounts,Static sites (old),Static site backups (old)";
+  const folded = await shown();
+  check("the sidebar names 8 jobs, with the older screens folded away", folded === jobs, folded);
+  await page.getByTestId("menu-more").click();
+  const unfolded = await shown();
+  check("More opens the 4 older screens", unfolded === `${jobs},${older}` && (await page.getByTestId("menu-more").getAttribute("aria-expanded")) === "true", unfolded);
+  await page.getByTestId("menu-more").click();
+  check("More folds them away again", (await shown()) === jobs);
+  check("Account is at the sidebar's foot with who is signed in", await page.getByTestId("nav-account").isVisible() && (await page.getByTestId("nav-account").innerText()).includes("Signed in as admin"));
   check("no Compatibility or Platforms in menu", (await page.getByTestId("nav-evidence").count()) + (await page.getByTestId("nav-platform").count()) === 0);
   check("home has no horizontal overflow at 1440", await noOverflow(page));
   await page.screenshot({ path: join(outDir, "1440-light-home.png") });
@@ -153,11 +177,12 @@ try {
 
   // Create a static site so the Files handoff has something to carry. Static
   // sites live at /websites/static since Websites lists the WordPress sites.
+  // The old screen names its button Create static site since 8a09b69.
   await page.goto(origin + "/websites/static");
-  await page.getByRole("button", { name: "Create website", exact: true }).first().click();
+  await page.getByRole("button", { name: "Create static site", exact: true }).first().click();
   await page.getByTestId("website-create-form").getByLabel("Website name", { exact: true }).fill(siteName);
   await page.getByTestId("website-create-form").getByLabel("Domain", { exact: true }).fill(`shell-qa-${run}.test`);
-  await page.getByTestId("website-create-form").getByRole("button", { name: "Create website", exact: true }).click();
+  await page.getByTestId("website-create-form").getByRole("button", { name: "Create static site", exact: true }).click();
   await page.getByRole("button", { name: `Open website ${siteName}`, exact: true }).waitFor();
   await page.getByRole("button", { name: `Open website ${siteName}`, exact: true }).click();
   await page.getByTestId("website-details").waitFor();
@@ -187,7 +212,9 @@ try {
   await page.goto(origin + "/websites/backups");
   await page.getByRole("heading", { name: "Static site backups (old)", level: 1 }).waitFor();
   check("deep link /websites/backups loads after reload", path(page) === "/websites/backups");
-  await page.getByRole("button", { name: "Sign out locally", exact: true }).waitFor({ timeout: 15000 }).then(() => check("session survives reload", true), () => check("session survives reload", false));
+  // The old screens' own "Sign out locally" went in 413b4b6; the panel's
+  // sign-in, shown at the sidebar's foot, is the session that must last.
+  await page.getByTestId("signed-in-as").filter({ hasText: "Signed in as admin" }).waitFor({ timeout: 15000 }).then(() => check("session survives reload", true), () => check("session survives reload", false));
 
   // Command palette.
   await page.keyboard.press("Control+K");
@@ -229,20 +256,23 @@ try {
   await phone.page.goto(origin + "/websites/files");
   await phone.page.getByRole("heading", { name: "Files", level: 1 }).waitFor();
   check("no horizontal overflow at 390", await noOverflow(phone.page));
-  await phone.page.getByRole("button", { name: "Open navigation", exact: true }).click();
-  await phone.page.getByTestId("nav-backups").waitFor();
+  // The phone's menu button is named Menu since e3c28a4, and the older
+  // screens are under More there too.
+  await phone.page.getByRole("button", { name: "Menu", exact: true }).click();
+  await phone.page.getByTestId("nav-files").waitFor();
   await phone.page.screenshot({ path: join(outDir, "390-light-menu.png") });
   await phone.page.getByTestId("nav-files").click();
   await phone.page.waitForTimeout(500);
   check("tapping the current page closes the phone menu", !(await phone.page.getByTestId("nav-files").isVisible()));
-  await phone.page.getByRole("button", { name: "Open navigation", exact: true }).click();
+  await phone.page.getByRole("button", { name: "Menu", exact: true }).click();
+  await phone.page.getByTestId("menu-more").click();
   await phone.page.getByTestId("nav-backups").waitFor();
   await phone.page.getByTestId("nav-backups").click();
   await phone.page.waitForURL("**/websites/backups");
   await phone.page.waitForTimeout(500);
-  check("phone menu navigates and closes", path(phone.page) === "/websites/backups" && !(await phone.page.getByTestId("nav-backups").isVisible()));
+  check("phone menu opens More, navigates and closes", path(phone.page) === "/websites/backups" && !(await phone.page.getByTestId("nav-backups").isVisible()));
   await phone.page.goto(origin + "/");
-  await phone.page.getByRole("heading", { name: "Server monitoring" }).waitFor();
+  await phone.page.getByRole("heading", { name: "This server" }).waitFor();
   check("home has no horizontal overflow at 390", await noOverflow(phone.page));
   await phone.page.screenshot({ path: join(outDir, "390-light-home.png"), fullPage: false });
   await phone.ctx.close();
@@ -252,7 +282,7 @@ try {
   const privateCalls = [];
   pub.page.on("request", (r) => { const p = new URL(r.url()).pathname; if (/^\/api\/v1\/(session|sites|accounts|trail|budget|operator)/.test(p)) privateCalls.push(p); });
   await pub.page.goto(origin + "/");
-  await pub.page.getByRole("heading", { name: "Server monitoring" }).waitFor();
+  await pub.page.getByTestId("server-overview").waitFor();
   check("preview hides private menu items", (await pub.page.getByTestId("nav-websites").count()) === 0 && (await pub.page.getByTestId("nav-accounts").count()) === 0);
   check("preview shows the panel tour", (await pub.page.getByTestId("nav-panel-preview").count()) === 1);
   await pub.page.goto(origin + "/websites/files");
@@ -272,7 +302,7 @@ try {
     const net = await context({ width: 1440, height: 900 }, false, { ignoreHTTPSErrors: true });
     await net.page.goto(httpsOrigin + "/");
     await net.page.getByTestId("admin-sign-in").waitFor();
-    check("over HTTPS even Home asks for sign-in first", (await net.page.getByRole("heading", { name: "Server monitoring" }).count()) === 0);
+    check("over HTTPS even Home asks for sign-in first", (await net.page.getByTestId("server-overview").count()) === 0);
     check("over HTTPS there is no access-key option", (await net.page.getByText("Sign in with the server's access key instead").count()) === 0);
     const probe = await net.page.evaluate(async () => {
       const reading = await fetch("/api/v1/server");
@@ -289,13 +319,14 @@ try {
     await net.page.getByLabel("Password", { exact: true }).fill(password);
     await net.page.getByLabel("6-digit code", { exact: true }).fill(totp(secret, lastStep));
     await net.page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await net.page.getByRole("heading", { name: "Server monitoring" }).waitFor();
-    check("an admin signs in over HTTPS and sees the server readings", (await net.page.getByTestId("signed-in-as").innerText()).includes("admin"));
+    await net.page.getByTestId("server-overview").waitFor();
+    check("an admin signs in over HTTPS and sees the server readings", (await net.page.getByRole("heading", { name: "This server" }).count()) === 1 && (await net.page.getByTestId("signed-in-as").innerText()).includes("admin"));
     const cookie = (await net.ctx.cookies()).find((c) => c.name === "sifruno_operator");
     check("the session cookie over HTTPS is Secure, HttpOnly and SameSite=Strict", cookie?.secure === true && cookie?.httpOnly === true && cookie?.sameSite === "Strict");
     // The static site made above is under Static sites (old): Websites lists
     // the WordPress and PHP websites since 9432391, and the old static sites
-    // are in the menu's Advanced group since a93102a.
+    // are folded under the menu's More since e3c28a4.
+    await net.page.getByTestId("menu-more").click();
     await net.page.getByTestId("nav-static-sites").click();
     await net.page.getByRole("button", { name: `Open website ${siteName}`, exact: true }).waitFor();
     check("websites made on the server are there over HTTPS", true);

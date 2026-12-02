@@ -1,0 +1,350 @@
+UX overhaul, the shell area: getting in, finding your way, and Home
+=================================================================
+Proof from a real server, 2026-12-01 and 2026-12-02 (times in UTC).
+
+Area: first-run setup and sign-in, the menu (sidebar, phone menu, top bar,
+breadcrumb), Ctrl+K search, Home, Server (Overview, Storage, Network),
+Activity and Settings. Every address below is written SERVER_IP;
+sslip.io names hold the address, so they are written
+panel.SERVER_IP.sslip.io. Keys, codes and QR codes are painted black in
+the screenshots.
+
+What was measured, and how
+--------------------------
+The owner's four key tasks for this area, each as a counted script and,
+where forge's keyboard journey can reach it, as a forge journey spec:
+  1. A first-time admin opens the new panel, finds first-run setup,
+     creates the admin login with an authenticator app and reaches Home.
+  2. A returning admin signs in and reaches a website, the Server page
+     and Settings.
+  3. On Home, the admin sees in the first screenful what needs
+     attention: a certificate, backups, a failed job, disk.
+  4. Ctrl+K finds pages AND actions.
+Per screen, at 390 and 1440 px (light): the visible words in <main>, the
+buttons in it, how many are primary (filled), and whether the first
+primary is wholly in the first screenful. forge's scroll, interact and
+visual gates on the pages that open without a session, the design gate
+over the area's files, an independent app-evaluator run before and after,
+and a frontend-verifier review of the after shots.
+
+The server
+----------
+A throwaway g6-standard-2 Linode, AlmaLinux 9.8, SELinux Enforcing, /home
+on its own XFS disk, made by scripts/ci/nightly-fresh-install.sh with
+SIFRUNO_NIGHTLY_KEEP=1. The script's own fresh-install test stopped at
+"Add the LiteSpeed, EPEL, CRB and Remi repositories":
+rpms.remirepo.net refused connections from both the runner and the
+server that hour (curl: Connection refused), while Remi's mirror list
+(cdn.remirepo.net) answered. remi-release-9.8-1.el9.remi was installed
+from a mirror on that list (mirror.23m.com/remi), and the installer was
+then run by hand:
+  ./install.sh --panel-host panel.SERVER_IP.sslip.io --acme-email admin@panel.SERVER_IP.sslip.io
+The panel got its Let's Encrypt certificate ("Panel certificate: from
+Let's Encrypt ... valid until 2027-03-01"). The Cloud Firewall admitted
+80 and 443 from anywhere and 8443 and 22 from the runner only. "The
+server itself" was reached through an SSH tunnel to the panel's loopback
+port, on 127.0.0.1:5173 here (one of the panel's allowed loopback
+origins; another port gets 403 on its scripts).
+
+- Before: release built from 813afa3 (main),
+  SHA-256 095879a824c8e15fe04f181b0d5b3f24e5d83cf3c9320ba526bffe686780513d.
+- After: release built from fd17e97,
+  SHA-256 3f43140c7a98e0b9c11726ef267cb9b588895170f96c61ffd914020afe7f8760,
+  installed over the before with the same install.sh command;
+  /usr/local/lib/sifruno/ui/index.html on the server had the same SHA-256
+  as the local build (89f71db8...). The screens, the key tasks and the
+  first-run journey below ran on it.
+- Final: release built from 4e77774, this branch's head: fd17e97, then
+  the page titles (30aa1cb), the skip link kept through the sign-in check
+  (0b37f42), main's websites and moves work merged in (9b208f5, main
+  4e5e07c), the readings problem in the panel's words (528382b) and main's
+  move follow-ups and people work merged in (4e77774, main d192bb1),
+  SHA-256 ae6360f39a582aaee2065576de7da3281d92f6b8338f4681b3c736064b02adf6,
+  installed the same way (index.html d65afd9b..., the same as the local
+  build). forge's browser gates, the menu and search journeys, the page
+  titles and the tests under pressure ran on it. None of those changes
+  alters a screen measured above: the titles are on the new website and
+  move pages, the skip link only exists before the sign-in check answers,
+  the readings wording only shows when a reading fails, and the merges
+  change no file of this area.
+- The app-evaluator's after run was on 1f7cd0b (see Independent reviews).
+  Earlier after runs on 9f4dad7, 1f7cd0b, 04cc97a, e1c9fce and 61a0674
+  found the issues fixed in the later commits; their numbers are not used
+  here.
+
+Data made on it, through the panel
+----------------------------------
+- The admin "owner", by first-run setup through the tunnel.
+- blog.example.com (WordPress) and shop.example.com (PHP) through the New
+  website wizard; both jobs succeeded. Their domains do not point at the
+  server, so neither has a certificate.
+- news.example.com (WordPress) as a FAILED job: wordpress.org was pointed
+  at an unused loopback address in /etc/hosts for the one job, then
+  /etc/hosts was put back. The job stopped at its download step.
+- A customer login client1 for blog.example.com, setup not finished.
+- No backup storage (a new server's state).
+- A full disk: a 22 GiB file on the root disk (89% in use). A first try
+  put a file in /home, which the broker refused ("homes folder holds only
+  the accounts' homes": the Websites list then said "The account service
+  did not answer"); it was removed and the root disk used instead. The
+  before screenshots were taken while /home held that file (disk 2 at
+  89.8%); every before task and the before glance ran with the root disk
+  full, as the after did.
+- For first-run setup in the after set, operator/admins.json was moved
+  aside (panel stopped and started around the move); the after first-run
+  task then created a new "owner".
+
+Measures per screen (light, words in <main> / buttons / primaries / first primary)
+-----------------------------------------------------------------------------------
+See measures-table.txt (and before/measures.jsonl, after/measures.jsonl).
+A primary of "none" is a read-only screen with nothing to do (Server,
+Storage, Network, Activity, Settings): its figures are in the first
+screenful instead.
+
+  screen                      before 1440 / 390       after 1440 / 390, change
+  home (signed in)            489 / 476 words         231 / 235   -53% / -51%
+  home right after setup      496 / 483               251 / 255   -49% / -47%
+  home, server itself, out    259 / 246                77 / 73    -70% / -70%
+  server (first tab)          288 / 261                92 / 88    -68% / -66%
+  storage                     123 / 108                47 / 47    -62% / -56%
+  network                     121 / 121                54 / 54    -55% / -55%
+  activity                    119 / 119                23 / 23    -81% / -81%
+  settings                     90 / 90                 47 / 47    -48% / -48%
+  not found                    26 / 26                 18 / 18    -31% / -31%
+  sign-in                      85 / 85                 40 / 40    -53% / -53%
+  setup over HTTPS             45 / 45                 52 / 52    +16% / +16%
+  setup 1, access key          67 / 67                 44 / 44    -34% / -34%
+  setup 2, login               52 / 52                 38 / 38    -27% / -27%
+  setup 3, authenticator      106 / 106                78 / 78    -26% / -26%
+  median words per screen     107                     49.5        median change -50%
+  (over the 28 screen-widths above; the menu and search shots are Home
+  with an overlay open and are left out so Home is not counted twice)
+  first primary hidden below the fold: before home@390 and setup-3@390;
+  after none. Primaries per screen: at most 1 before and after.
+  Setup over HTTPS has more words after: it now says how to get there.
+
+Key tasks (counted)
+-------------------
+1. First run (tasks/first-run-1440.json, 1440 px):
+   before: 5 screens, 8 clicks, 5 fields, 97 characters typed, 1 paste,
+           4 steps outside the panel, the first of them "find out how to
+           open the panel on the server itself": the page over HTTPS only
+           said setup works there, with no way forward (forge journey
+           journey-first-run-before: step 2, any control to focus, fails;
+           the page has none).
+   after:  5 screens, 8 clicks, 5 fields, 97 characters, 1 paste, 4 steps
+           outside, but the page shows the SSH tunnel command with a Copy
+           button (the one primary) and the address to open (forge journey
+           journey-first-run-after: 3 of 3). The count of steps cannot go
+           down without changing how setup proves control of the server.
+2. Returning admin (tasks/returning-*.json): sign in, open
+   blog.example.com, Server, Settings.
+   before: 1440: 8 clicks, 6 screens; 390: 11 taps, 6 screens.
+   after:  1440: 7 clicks, 5 screens; 390: 9 taps, 5 screens.
+   Home lists the websites, so a website is one click from Home.
+   forge journey journey-menu-*: Tab presses from the top of Home to the
+   Server entry: before 10, after 8 (both pass).
+3. What needs attention, first screenful (tasks/glance-*.txt and .png):
+   before: 2 of 4 at 1440 (certificate, backups), 1 of 4 at 390;
+           the failed job and the 89% disk appeared nowhere on Home.
+   after:  4 of 4 at 1440 and at 390: "This server" (Websites up 2/2,
+           Certificates 0/2, Backups Off, Disk in use 89%) and Needs
+           attention 4 (Creating news.example.com failed, No website is
+           backed up, Volume 1 is 89% full, 2 websites have no
+           certificate), each with one button.
+4. Ctrl+K (tasks/palette.json): eight typed searches, Enter on the first
+   result.
+   before: 4 of 8 land on the right page ("backup" opened Static site
+           backups (old); "blog", "customer login" and "disk" found nothing
+           useful).
+   after:  8 of 8 (New website, Move a website here, Set up or check
+           backups, blog.example.com, Give a customer a login, Create an API
+           token, Server > Storage, Settings). forge journey
+           journey-search (keys only; forge's journey has no Ctrl+K key,
+           so it opens search from the top bar): the actions come first,
+           Enter runs New website.
+
+Gates
+-----
+forge uicheck design over the area's files (fingerprint minted from
+web/src/components/ui/*.tsx and index.css, as the earlier shell proof did):
+  after (fd17e97): slop distance 0.504, conformance 0.16, spacing 91% on
+  the 4px base, 2 radius levels, 2 shadow levels, palette 3: PASS.
+forge uicheck design over every screen after both merges (4e77774:
+web/src/*.tsx web/src/shell/*.tsx web/src/components/ui/*.tsx --theme
+web/src/index.css): slop distance 0.571, conformance 0.225, spacing 92% of
+13 values on the 4px base, 2 radius levels, 3 shadow levels, palette 3:
+PASS.
+forge's browser gates (before/gates.txt on 813afa3, after/gates.txt on
+4e77774; summary in gates-summary.txt). forge opens a fresh browser with
+no session, so they ran on the pages that open without one: Home, Server, Storage, Network, Activity and a missing page
+on the server itself, and / and /settings over HTTPS (the sign-in form):
+  scroll: exit 0 on every page, before and after; after also on Home,
+          Server and Storage in right to left (through a loopback proxy
+          that marks the page dir="rtl").
+  interact: keyboard-reachable and focus-visible pass on every page
+          before and after (4e77774). On fd17e97 they failed on Storage
+          and Network: forge presses Tab at the load event, and on the
+          server itself the panel is then still checking who is signed
+          in, on a page with nothing to focus. Re-runs passed or failed
+          by which came first (8 runs on four pages: 7 passed). 0b37f42
+          keeps the skip link as the same element while the check runs
+          and after, so a Tab pressed early lands on it and stays there.
+          The before passed by the same race: its checking page had a
+          Dark theme button that the full panel then replaced.
+          console-clean fails on every page before and after on the same
+          401 from GET /api/v1/session for a browser with no session
+          (the API's way of saying "no session"; a Go change, outside
+          this area).
+          reduced-motion failed once each on / and /settings over HTTPS
+          on 4e77774 (it passed there on 9b208f5 and before). Five more
+          runs of the same step on the sign-in form: twice a colour
+          transition on the Username label was still running at the
+          moment of the check, right after Tab moved focus on, and three
+          times nothing ran. index.css's reduced-motion rule shortens
+          transitions to 0.01 ms instead of removing them, so a check at
+          that instant can catch one; nobody can see it.
+  visual: before 6 of 8 pages fail spacing-scale (and loopback Home
+          palette-size, 9 colours); after 4 of 8 (Server, Activity, and
+          / and /settings over HTTPS), palette-size passes. The 1px
+          values left are hairlines and hidden text, not spacing: the
+          screen-reader-only heading's -1px margin (Tailwind's sr-only,
+          on the sign-in page and Activity), the Server tabs' -1px
+          underline overlap and the 1px gap that draws the figure grid's
+          dividers (both were on main before).
+forge uicheck journey: journey-menu-before PASS (12 steps),
+  journey-menu-after PASS (14), journey-first-run-before FAIL at step 2
+  (the dead end), journey-first-run-after PASS (3, on fd17e97),
+  journey-search PASS (17); the menu and search journeys passed again on
+  4e77774. Receipts and step shots in before/ and after/journey-*.
+
+Page titles (after/titles/, titles.txt; 4e77774)
+------------------------------------------------
+Asked for by the websites and moves work: a new website's progress page
+kept "Website setup" after the website was ready, and a running move was
+"Website move" with a long subtitle. Now, signed in over HTTPS:
+  a ready website's page:   h1 "New website", h2 "shop.example.com is ready"
+  a failed one:             h1 "New website", h2 "WordPress could not be
+                            installed."
+  the move chooser:         h1 "Move a website here", subtitle "From a
+                            cPanel server, a cPanel backup file or another
+                            Linux server." (was 20 words, now 12)
+  a move's page:            h1 "Move" (the glossary's word), no subtitle
+The tab titles follow ("New website · Sifruno", "Move · Sifruno").
+
+Tests under pressure (after/pressure/, pressure.txt; 4e77774)
+----------------------------------------------------
+The API's answers were replaced in the browser where a case cannot be
+made on the server; nothing on the server changed.
+Signed in over HTTPS, at 1440 and 390 px, unless it says otherwise.
+- Home's websites, empty: "No websites yet." beside New website.
+  One: one row. Long and odd names: a 253-character domain shown whole,
+  a 63-character label, an IDN (bücher.example) and the text
+  <img src=x onerror=alert(1)> shown as text; no dialog opened. No
+  sideways scrolling in any of them.
+- 2000 websites: Home shows the count, 2000, and the first 6 rows, in
+  about 3 s from opening the page, as with one website (2.5 s). Ctrl+K
+  finds "bücher" with bücher.example first in 838 ms, typing included.
+  (On fd17e97 the same step took 6.1 s while the runner's load average was
+  about 10 and Home itself took 11.6 s; 0.9 s on 61a0674 and 773 ms on
+  9b208f5, with the same code path.)
+- Storage: a 1.5 TiB disk and a 0 B disk, and a disk label that is
+  hostile text, shown as written; no sideways scrolling.
+- Server: a service named with hostile text shown as text; the search
+  stays in the address (?q=hostile). Activity: a path with spaces and
+  Unicode shown whole; hostile text as text. No dialog opened by any
+  hostile text in the run.
+- Clocks: a nightly backup set for 02:30 on a server in UTC reads
+  "At 6:30 AM" for a reader in Asia/Dubai and "At 2:30 AM" in UTC; the
+  top bar's "checked" time follows the reader's clock too; the raw
+  "02:30" is shown nowhere.
+- Right to left (dir="rtl" and lang="ar" set as the page loads): Home
+  and Server put the menu on the right at 1440 and behind the Menu
+  button at 390; the sign-in page too; no sideways scrolling.
+- Slow 3G (Chrome's own throttling): the load event after 33.7 s, with
+  the websites listed by then; the first screen holds the menu, the top
+  bar's live light and Home's "This server".
+- A dropped request: the websites request failed once. Home's Websites
+  card said "Your websites did not load", why, what to do next and Try
+  again; Try again listed them again (2 rows). The server's readings
+  dropped on Storage: "The server's readings did not load", the reason in
+  the panel's words ("The panel's service did not answer this page."),
+  the next step, the browser's own text under Technical details, and Try
+  again. (On fd17e97 the reason was the browser's "Failed to fetch";
+  528382b changed it.)
+
+Independent reviews
+-------------------
+app-evaluator (app-evaluator-before.json, app-evaluator-after.json),
+scores against a bar of 7:
+  before: depth 5, functionality 6, design 7, code 7; 14 findings.
+  after (run on 1f7cd0b): depth 7, functionality 7, design 8, code 8;
+  9 findings. Fixed in 04cc97a: "disk usage" and "customer logins" found
+  nothing (now word matching, any order, plurals); Needs attention left
+  out what a Get started step covered (now every problem, count 4); raw
+  system units in search (now only the hosting services); mixed button
+  styles in Needs attention; Settings held only AI spending (now points to
+  Account, Security and Backups); a failed job's row gave no reason (now
+  the job's own reason). Left, with the reason: the website page's
+  breadcrumb does not name the website (the shell does not know the name;
+  proposed to the website area), and 32 to 36 px buttons (they grow to
+  44 px on a touch screen; the review's browser had a mouse pointer).
+frontend-verifier (run on 04cc97a's shots): ALLOW, 12 items. Fixed in
+  e1c9fce: one status light per website row, one secondary button style
+  next to the one primary on Home, Websites before Get started and cards
+  that keep their own height, the live reading under "This server" on a
+  phone, 14 px status words, no breadcrumb on a top-level page, Activity
+  and Settings at full width, one row layout with a chevron for Settings'
+  links, the search hint for screen readers only on a phone. Left: the
+  attention rows keep their icons (the shape tells a problem from a
+  warning), times follow the reader's locale (12-hour in en-US; the
+  review's ruling says no hour12 override), the dark sidebar and the
+  sign-in switch belong to components/ui.
+
+Usability heuristics (Nielsen's ten; my judgement from the shots and the
+walks, not a measurement): problems counted per screen, before -> after.
+  first run over HTTPS 3 -> 0 (no way forward, recall, no help)
+  setup forms 3 -> 0 (disabled button with no reason, refusal away from
+    the field, long hints)
+  sign-in 4 -> 0 (the same, and the tab titled "Home")
+  Home 5 -> 1 (status hidden, noise, no websites, no shortcut, raw unit
+    names -> Get started is still long on a phone)
+  Server 3 -> 0, Storage 3 -> 1 (disks are "Volume 1": the collector sends
+    no mount path), Network 2 -> 0, Activity 3 -> 1 (its empty state still
+    points to the server's command line), Settings 2 -> 0, Ctrl+K 2 -> 0,
+    menu 2 -> 1 (the website page's breadcrumb names no website)
+  total 32 -> 4.
+
+Other checks
+------------
+npm --prefix web run typecheck       ok
+node --test web/src/lib/*.test.mjs   315 pass before the merges, 334 after
+  (home-model.test.mjs: 9)
+npm run brand:check                  ok
+npm run panel:build                  ok
+(those four again on 4e77774, after both merges: 334 tests pass)
+npm run check:workflows              exit 0
+gitleaks over this branch's commits  no leaks
+OCR of every screenshot (tesseract)  no server address in 191 shots; the
+  sslip names it read all say SERVER_IP
+go test ./... (by forge verify, 4e77774, Go 1.27.1, umask 022): every
+  package passes but cmd/sifruno, which fails inside the full parallel
+  run on this loaded runner and passes alone (go test ./cmd/sifruno/:
+  ok in 3.2 s). Earlier, on fd17e97: internal/sites hit the 10-minute
+  package limit and passed alone in 803 s with -timeout 30m. This branch
+  changes no Go file (git diff against main lists none).
+forge verify                         BLOCKED on that cmd/sifruno run; not
+  a pass.
+
+What this proof does not show
+-----------------------------
+- A passkey sign-in (needs a real authenticator), a session expiring, and
+  the customer's own Home (unchanged: it is the Websites list).
+- axe-core (the ux-audit skill's automated accessibility step): not on
+  the approved dependency list and not installed; forge's interact check
+  and the keyboard journeys stand in.
+- A phone with a touch screen: the 390 px runs use a mouse pointer, so the
+  44 px touch targets of the components were not exercised.
+- scripts/devvm/proofs/panel-shell.qa.mjs was not run; it waits for the
+  old Home heading "Server monitoring" and clicks Files and Backups (old)
+  in the menu, which are now under More, so it needs an update.

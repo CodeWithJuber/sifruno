@@ -1,0 +1,31 @@
+screen@width | before | after | words change
+activity@1440 | 119w 0b 0p none | 23w 0b 0p none | -81%
+activity@390 | 119w 0b 0p none | 23w 0b 0p none | -81%
+home-first@1440 | 496w 17b 1p above | 251w 10b 1p above | -49%
+home-first@390 | 483w 17b 1p above | 255w 10b 1p above | -47%
+home-local-signed-out@1440 | 259w 12b 1p above | 77w 1b 1p above | -70%
+home-local-signed-out@390 | 246w 12b 1p above | 73w 1b 1p above | -70%
+home@1440 | 489w 14b 1p above | 231w 9b 1p above | -53%
+home@390 | 476w 14b 1p BELOW | 235w 9b 1p above | -51%
+not-found@1440 | 26w 1b 0p none | 18w 1b 1p above | -31%
+not-found@390 | 26w 1b 0p none | 18w 1b 1p above | -31%
+server-network@1440 | 121w 0b 0p none | 54w 0b 0p none | -55%
+server-network@390 | 121w 0b 0p none | 54w 0b 0p none | -55%
+server-storage@1440 | 123w 2b 0p none | 47w 2b 0p none | -62%
+server-storage@390 | 108w 2b 0p none | 47w 2b 0p none | -56%
+server@1440 | 288w 27b 0p none | 92w 8b 0p none | -68%
+server@390 | 261w 27b 0p none | 88w 8b 0p none | -66%
+settings@1440 | 90w 0b 0p none | 47w 0b 0p none | -48%
+settings@390 | 90w 0b 0p none | 47w 0b 0p none | -48%
+setup-0-remote@1440 | 45w 1b 0p none | 52w 2b 1p above | 16%
+setup-0-remote@390 | 45w 1b 0p none | 52w 2b 1p above | 16%
+setup-1-key@1440 | 67w 2b 1p above | 44w 3b 1p above | -34%
+setup-1-key@390 | 67w 2b 1p above | 44w 3b 1p above | -34%
+setup-2-account@1440 | 52w 2b 1p above | 38w 2b 1p above | -27%
+setup-2-account@390 | 52w 2b 1p above | 38w 2b 1p above | -27%
+setup-3-code@1440 | 106w 5b 1p above | 78w 5b 1p above | -26%
+setup-3-code@390 | 106w 5b 1p BELOW | 78w 5b 1p above | -26%
+sign-in@1440 | 85w 4b 1p above | 40w 4b 1p above | -53%
+sign-in@390 | 85w 4b 1p above | 40w 4b 1p above | -53%
+median words change: -50% over 28 screen-widths
+median words before: 107, after: 49.5

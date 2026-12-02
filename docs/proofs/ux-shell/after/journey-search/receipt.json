@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "http://127.0.0.1:5173/",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "heading",
+      "name": "Sign in to see your websites",
+      "key": null,
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- heading \"Sign in to see your websites\" [level=2]",
+      "screenshot": "step-1.webp",
+      "sha256": "ec25ea165e3e681ff544a838eb0c623718b7340ae10bac8e192faca5db5742ef"
+    },
+    {
+      "step": 2,
+      "role": "link",
+      "name": "Skip to panel content",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Skip to panel content\":\n  - /url: \"#panel-main\"",
+      "screenshot": "step-2.webp",
+      "sha256": "2649b7938e8a4bfd8c9c5bcc4e31f6ca8ccce21a9fa6f0fca29209968035f2b3"
+    },
+    {
+      "step": 3,
+      "role": "link",
+      "name": "Sifruno home",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Sifruno home\":\n  - /url: /\n  - img \"Sifruno\"",
+      "screenshot": "step-3.webp",
+      "sha256": "b1d3bceb98183189022d0b0cb6df7b142ebd584b56ed613b1ec4044a189a06ca"
+    },
+    {
+      "step": 4,
+      "role": "link",
+      "name": "Home",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Home\":\n  - /url: /",
+      "screenshot": "step-4.webp",
+      "sha256": "ba5a8819410580b29b609a61667a0efc501c7974d8e75d8985bc4f7d0275778f"
+    },
+    {
+      "step": 5,
+      "role": "link",
+      "name": "Websites",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Websites\":\n  - /url: /websites",
+      "screenshot": "step-5.webp",
+      "sha256": "5704a8dbeadc1c7f0148de3daa5915fe94fe98b90567c0dad7a017255784be88"
+    },
+    {
+      "step": 6,
+      "role": "link",
+      "name": "Files",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Files\":\n  - /url: /websites/files",
+      "screenshot": "step-6.webp",
+      "sha256": "0ba202780cb73bccf39bfc485e69e7980351252bdc79a8fdbe94af2993f246cd"
+    },
+    {
+      "step": 7,
+      "role": "link",
+      "name": "Customers",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Customers\":\n  - /url: /customers",
+      "screenshot": "step-7.webp",
+      "sha256": "ff93dcb4b68a8f88cbf4269d15a495174772e152a2fd3caa4b30860f1695536d"
+    },
+    {
+      "step": 8,
+      "role": "link",
+      "name": "Backups",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Backups\":\n  - /url: /server/backups",
+      "screenshot": "step-8.webp",
+      "sha256": "6a407bba9317d028ece2ab9e0b216abd43ceea61cecede1794fa71a2b2684ea3"
+    },
+    {
+      "step": 9,
+      "role": "link",
+      "name": "Server",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Server\":\n  - /url: /server",
+      "screenshot": "step-9.webp",
+      "sha256": "223d6fb4ad4a8ac16392d9ccb37c572924e3e6ef3f6f3693f9942939814bf04f"
+    },
+    {
+      "step": 10,
+      "role": "link",
+      "name": "Security",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Security\":\n  - /url: /security",
+      "screenshot": "step-10.webp",
+      "sha256": "aee4aa44a45f3c2b6986ba6ad1b55d04f50a6e8fd96be53b3f7bf7aebda0ea7b"
+    },
+    {
+      "step": 11,
+      "role": "link",
+      "name": "Settings",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"Settings\":\n  - /url: /settings",
+      "screenshot": "step-11.webp",
+      "sha256": "8bd6c37bfe91bbfd071e635dcf977852b87e828c611ba0d77f2e16e7c72c364d"
+    },
+    {
+      "step": 12,
+      "role": "button",
+      "name": "More",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"More\"",
+      "screenshot": "step-12.webp",
+      "sha256": "5ec030a441c7a0919d4eb9bb05fe755912c092a6b09ba22a62fe15a4ee292c73"
+    },
+    {
+      "step": 13,
+      "role": "button",
+      "name": "Switch to dark theme",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Switch to dark theme\": Dark theme",
+      "screenshot": "step-13.webp",
+      "sha256": "6346eb22fa835b44f709b2bffb4b8b04316adf304552f7c0353e86b169c604a9"
+    },
+    {
+      "step": 14,
+      "role": "button",
+      "name": "Search pages, websites and actions",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Search pages, websites and actions\": Search… Ctrl K",
+      "screenshot": "step-14.webp",
+      "sha256": "99dd1e0831479e343bf4f8d9adc40bca74e7a650669e5f383fb6cbf297b7d02a"
+    },
+    {
+      "step": 15,
+      "role": "combobox",
+      "name": "Search pages and actions",
+      "key": "Enter",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- combobox \"Search pages and actions\" [expanded]",
+      "screenshot": "step-15.webp",
+      "sha256": "0beae433cc745f5d47f7cb4658280d14d447517cc691e5550d298d5f2a936a4d"
+    },
+    {
+      "step": 16,
+      "role": "option",
+      "name": "New website Action",
+      "key": "Space",
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- option \"New website Action\"",
+      "screenshot": "step-16.webp",
+      "sha256": "7f9b2f4aa7a02178fdc9d465b708f9b70060f1efd469876ca9fb2188169a67e5"
+    },
+    {
+      "step": 17,
+      "role": "heading",
+      "name": "Sign in",
+      "key": "Enter",
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- heading \"Sign in\" [level=2]",
+      "screenshot": "step-17.webp",
+      "sha256": "a21751a5207745013b10175c38786911cbb7d6cf07a3abab3c394326a55cfa1d"
+    }
+  ],
+  "detail": ""
+}

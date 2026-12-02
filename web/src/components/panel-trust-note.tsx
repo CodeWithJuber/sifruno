@@ -28,11 +28,11 @@ export function PanelTrustNote({ place, admin, testId }: { place: TrustPlace; ad
     <TriangleAlert aria-hidden="true" />
     <AlertTitle>{note.title}</AlertTitle>
     <AlertDescription className="flex flex-col gap-2">
-      <div>{note.what}</div>
-      <div><span className="font-medium">Next step:</span> {note.next}</div>
+      <div>{note.next}</div>
+      <details className="text-sm"><summary className="w-fit cursor-pointer underline-offset-4 hover:underline">Why</summary><div className="mt-1">{note.what}</div></details>
       {admin && <div className="flex flex-wrap gap-2">
         {note.href && <a href={note.href} target="_blank" rel="noopener noreferrer" className={control}>
-          Open {new URL(note.href).host}<ExternalLink className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
+          Open <span translate="no">{new URL(note.href).host}</span><ExternalLink className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>}
         <Link to="/" className={control} data-testid={`${testId}-get-started`}>Open Get started</Link>
       </div>}

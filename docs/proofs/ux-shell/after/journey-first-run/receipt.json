@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "status": "pass",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "heading",
+      "name": "Set up the panel on the server",
+      "key": null,
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- heading \"Set up the panel on the server\" [level=2]",
+      "screenshot": "step-1.webp",
+      "sha256": "7ab3fb4bf164b41fb5b6430560cacdee0c0a9379cd9fd2f7d64d16bedf63fc9d"
+    },
+    {
+      "step": 2,
+      "role": "button",
+      "name": "Copy command",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- button \"Copy command\"",
+      "screenshot": "step-2.webp",
+      "sha256": "70239a003b7411ef395c2305ca955490ca61634e0a0ca5be0cee93b32d4564a6"
+    },
+    {
+      "step": 3,
+      "role": "link",
+      "name": "http://localhost:8080",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": true,
+      "subtree": "- link \"http://localhost:8080\":\n  - /url: http://localhost:8080/",
+      "screenshot": "step-3.webp",
+      "sha256": "067436278dfb4e49ba94cdfb3410ee474f36d1189f5dc7ee8e90edc29266d52e"
+    }
+  ],
+  "detail": ""
+}

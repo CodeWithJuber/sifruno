@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "status": "fail",
+  "target": "https://panel.SERVER_IP.sslip.io:8443/",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "steps": [
+    {
+      "step": 1,
+      "role": "heading",
+      "name": "Create the admin account on the server first",
+      "key": null,
+      "expect": "visible",
+      "matched": true,
+      "subtree": "- heading \"Create the admin account on the server first\" [level=2]",
+      "screenshot": "step-1.webp",
+      "sha256": "512ccdf47ed7aef17792b7783a7e6f1ddaf78e5928753384ac91d9bd981460c5"
+    },
+    {
+      "step": 2,
+      "role": "button",
+      "name": "Copy command",
+      "key": "Tab",
+      "expect": "focused",
+      "matched": false
+    }
+  ],
+  "detail": "The expected accessible control or keyboard focus was not observed"
+}

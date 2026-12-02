@@ -25,7 +25,7 @@ function Switch({
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
-        className="pointer-events-none block rounded-full bg-background transition-transform group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 group-data-[size=default]/switch:data-checked:translate-x-[calc(100%+1px)] rtl:group-data-[size=default]/switch:data-checked:-translate-x-[calc(100%+1px)] group-data-[size=sm]/switch:data-checked:translate-x-[calc(100%+1px)] rtl:group-data-[size=sm]/switch:data-checked:-translate-x-[calc(100%+1px)] data-unchecked:translate-x-px rtl:data-unchecked:-translate-x-px forced-colors:bg-[CanvasText]"
+        className="pointer-events-none block rounded-full bg-background transition-transform motion-reduce:transition-none group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 group-data-[size=default]/switch:data-checked:translate-x-[calc(100%+1px)] rtl:group-data-[size=default]/switch:data-checked:-translate-x-[calc(100%+1px)] group-data-[size=sm]/switch:data-checked:translate-x-[calc(100%+1px)] rtl:group-data-[size=sm]/switch:data-checked:-translate-x-[calc(100%+1px)] data-unchecked:translate-x-px rtl:data-unchecked:-translate-x-px forced-colors:bg-[CanvasText]"
       />
     </SwitchPrimitive.Root>
   )

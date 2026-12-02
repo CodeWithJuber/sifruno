@@ -1,0 +1,24 @@
+{
+  "viewport": { "width": 1280, "height": 800 },
+  "timeoutMs": 10000,
+  "note": "Key task 4, keys only, on the server itself (forge's journey has no Ctrl+K key, so it opens search from the top bar): the actions come first, and Enter runs the first one, New website. Without a session that page asks for sign-in first. Typed searches are in the counted palette task.",
+  "steps": [
+    { "role": "heading", "name": "Sign in to see your websites", "expect": "visible" },
+    { "key": "Tab", "role": "link", "name": "Skip to panel content", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Sifruno home", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Home", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Websites", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Files", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Customers", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Backups", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Server", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Security", "expect": "focused" },
+    { "key": "Tab", "role": "link", "name": "Settings", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "More", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Switch to dark theme", "expect": "focused" },
+    { "key": "Tab", "role": "button", "name": "Search pages, websites and actions", "expect": "focused" },
+    { "key": "Enter", "role": "combobox", "name": "Search pages and actions", "expect": "focused" },
+    { "key": "Space", "role": "option", "name": "New website Action", "expect": "visible" },
+    { "key": "Enter", "role": "heading", "name": "Sign in", "expect": "visible" }
+  ]
+}

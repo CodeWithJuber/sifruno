@@ -1,0 +1,41 @@
+{
+  "task": "first-run",
+  "width": 1440,
+  "clicks": 8,
+  "fields": 5,
+  "typed": 97,
+  "pastes": 1,
+  "keys": 0,
+  "screens": 5,
+  "screenList": [
+    "/ | Set up the panel on the server",
+    "/ | Set up the panel",
+    "/ | Choose your admin login",
+    "/ | Connect your authenticator app",
+    "/ | Home"
+  ],
+  "outside": [
+    "run the SSH tunnel command the page shows",
+    "open an SSH tunnel to the server",
+    "show the access key in an SSH session and copy it",
+    "scan the QR code with the authenticator app"
+  ],
+  "log": [
+    "address https://panel.NAME:8443/",
+    "outside the panel: run the SSH tunnel command the page shows",
+    "outside the panel: open an SSH tunnel to the server",
+    "address http://localhost:8080/",
+    "outside the panel: show the access key in an SSH session and copy it",
+    "paste access key",
+    "click Continue",
+    "type username (5)",
+    "type password (20)",
+    "type password again (20)",
+    "click Continue",
+    "outside the panel: scan the QR code with the authenticator app",
+    "type 6-digit code (6)",
+    "click Create admin"
+  ],
+  "howShown": true,
+  "reachedHome": true
+}

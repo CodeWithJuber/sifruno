@@ -1,0 +1,545 @@
+Polish follow-ups: the panel's own files compressed and cached, the
+neutral status light, reduced motion, and outline links
+====================================================================
+
+Server: a throwaway Linode (g6-standard-2, Frankfurt, AlmaLinux 9.8,
+SELinux enforcing, /home on its own XFS disk with quota), made with
+scripts/ci/nightly-fresh-install.sh (SIFRUNO_NIGHTLY_KEEP=1). The
+fresh-install test passed its 23 checks on the before release; then
+install.sh ran again with --panel-host panel.SERVER_IP.sslip.io, so the
+panel answers over HTTPS on 8443 with a Let's Encrypt certificate (port
+8443 admitted from the test machine only). Deleted at the end (section 9).
+
+  before  main 4e5e07c, release sha256 1a9bf6d18b20a7addb6c52b43c0ad7d78a24c8c25d8ace081a49cd802ce479d3
+  after   52d4d7d (this branch), release sha256 6303a1f1a5418521643820c519ea20a76b3c67ea668aad1dacbf744d6c55d1ac,
+          installed over the before release with install.sh (the upgrade path)
+
+Data, made through the panel's own API on loopback with the access key:
+a WordPress site blog.example.com, a PHP site shop.example.com with a
+database, and a PHP site old.example.com, suspended. A test admin "owner"
+signed in over HTTPS with a password and a TOTP code for every browser
+run. Browser: Chrome 158 headless through Playwright 1.65.1.
+
+Everything below is output as it was printed, with the server's address
+written SERVER_IP and website and job ids written SITE_ID and JOB_ID.
+Lines starting "Inference:" are my reading of the evidence, not output.
+
+1. gzip and Cache-Control for the panel's own files
+---------------------------------------------------
+Tests first. internal/api/static_files_test.go was written before the
+change and run against main's api.go:
+  $ go test ./internal/api/ -run TestStatic -count=1   (tests written first; api.go still at main 4e5e07c)
+  --- FAIL: TestStaticGzipWhenAccepted (0.04s)
+      static_files_test.go:101: /assets/index-AbC123.js: code 200, encoding "", vary []
+  --- FAIL: TestStaticPlainWhenGzipNotAccepted (0.02s)
+      static_files_test.go:138: Accept-Encoding "": vary [], Cache-Control "no-store", length "12600"
+  --- FAIL: TestStaticRangeServesThePlainFile (0.02s)
+      static_files_test.go:191: range: vary [], Cache-Control "no-store"
+  --- FAIL: TestStaticCompressesOnceAndFollowsChanges (0.08s)
+      static_files_test.go:234: body is not gzip: gzip: invalid header
+  --- FAIL: TestStaticGzipConcurrentFirstRequests (0.02s)
+      static_files_test.go:268: gzip: invalid header   (x16)
+      static_files_test.go:278: 16 first requests opened the file 16 times, want 1
+  FAIL
+  FAIL	sifruno/internal/api	0.550s
+  (TestStaticHeadMatchesGet, TestStaticIndexKeepsRevalidating and TestStaticMissingFile passed on main: they guard behaviour that must not change.)
+
+After internal/api/static_files.go and the static branch in api.go (-race):
+  --- PASS: TestStaticGzipWhenAccepted (0.23s)
+  --- PASS: TestStaticPlainWhenGzipNotAccepted (0.18s)
+  --- PASS: TestStaticHeadMatchesGet (0.11s)
+  --- PASS: TestStaticRangeServesThePlainFile (0.17s)
+  --- PASS: TestStaticIndexKeepsRevalidating (0.10s)
+  --- PASS: TestStaticMissingFile (0.12s)
+  --- PASS: TestStaticCompressesOnceAndFollowsChanges (0.13s)
+  --- PASS: TestStaticGzipConcurrentFirstRequests (0.11s)
+  PASS
+  ok  	sifruno/internal/api	2.513s
+
+The live after release, over HTTPS, as curl sees it:
+  $ curl -H Accept-Encoding: gzip https://panel.SERVER_IP.sslip.io:8443/ (index.html, gzip accepted)
+    HTTP/1.1 200 OK
+    Cache-Control: no-store
+    Content-Length: 1693
+    Content-Type: text/html; charset=utf-8
+    body bytes: 1693
+  $ curl https://panel.SERVER_IP.sslip.io:8443/assets/index-j4LBrpaH.js (main script, no Accept-Encoding)
+    HTTP/1.1 200 OK
+    Accept-Ranges: bytes
+    Cache-Control: public, max-age=31536000, immutable
+    Content-Length: 248957
+    Content-Type: text/javascript; charset=utf-8
+    Vary: Accept-Encoding
+    body bytes: 248957
+  $ curl -H Accept-Encoding: gzip, deflate, br https://panel.SERVER_IP.sslip.io:8443/assets/index-j4LBrpaH.js (main script, gzip accepted)
+    HTTP/1.1 200 OK
+    Accept-Ranges: bytes
+    Cache-Control: public, max-age=31536000, immutable
+    Content-Encoding: gzip
+    Content-Length: 78206
+    Content-Type: text/javascript; charset=utf-8
+    Vary: Accept-Encoding
+    body bytes: 78206
+  $ curl -I -H Accept-Encoding: gzip https://panel.SERVER_IP.sslip.io:8443/assets/index-j4LBrpaH.js (main script, HEAD with gzip)
+    HTTP/1.1 200 OK
+    Accept-Ranges: bytes
+    Cache-Control: public, max-age=31536000, immutable
+    Content-Encoding: gzip
+    Content-Length: 78206
+    Content-Type: text/javascript; charset=utf-8
+    Vary: Accept-Encoding
+    (HEAD: no body)
+  $ curl -H Accept-Encoding: gzip -H Range: bytes=0-99 https://panel.SERVER_IP.sslip.io:8443/assets/index-j4LBrpaH.js (main script, Range with gzip accepted)
+    HTTP/1.1 206 Partial Content
+    Accept-Ranges: bytes
+    Cache-Control: public, max-age=31536000, immutable
+    Content-Length: 100
+    Content-Range: bytes 0-99/248957
+    Content-Type: text/javascript; charset=utf-8
+    Vary: Accept-Encoding
+    body bytes: 100
+  $ curl -H Accept-Encoding: gzip https://panel.SERVER_IP.sslip.io:8443/assets/index-BglB6g03.css (stylesheet, gzip accepted)
+    HTTP/1.1 200 OK
+    Accept-Ranges: bytes
+    Cache-Control: public, max-age=31536000, immutable
+    Content-Encoding: gzip
+    Content-Length: 16875
+    Content-Type: text/css; charset=utf-8
+    Vary: Accept-Encoding
+    body bytes: 16875
+  $ curl -H Accept-Encoding: gzip https://panel.SERVER_IP.sslip.io:8443/brand/favicons/favicon.svg (logo SVG outside assets/, gzip accepted)
+    HTTP/1.1 200 OK
+    Accept-Ranges: bytes
+    Cache-Control: no-store
+    Content-Encoding: gzip
+    Content-Length: 247
+    Content-Type: image/svg+xml
+    Vary: Accept-Encoding
+    body bytes: 247
+  $ curl -H Accept-Encoding: gzip https://panel.SERVER_IP.sslip.io:8443/assets/index-missing.js (missing asset)
+    HTTP/1.1 404 Not Found
+    Cache-Control: no-store
+    Content-Type: text/plain; charset=utf-8
+    Content-Length: 19
+    body bytes: 19
+  $ curl -H Accept-Encoding: gzip https://panel.SERVER_IP.sslip.io:8443/api/v1/session (API answer, gzip accepted)
+    HTTP/1.1 401 Unauthorized
+    Cache-Control: no-store
+    Content-Type: application/problem+json
+    Content-Length: 141
+    body bytes: 141
+
+Slow 3G, the Websites list (/websites) at 1440x900, the same script
+before and after (slow3g.mjs): Chrome DevTools Protocol throttling at
+400 ms latency and 400 kbit/s down and up, as the UX workers measured.
+Each run is a new signed-in browser context with an empty cache: a first
+visit, then a second visit to the same address in the same tab. "First
+website row" is when the first row of the list is visible. Three runs
+each; the median is the last two lines.
+
+  before run 1 first visit: response 514 ms, first paint 10972 ms, first contentful paint 16156 ms, first website row 22813 ms, load 20040 ms; 37 requests (0 from cache), 1013 KB on the wire (assets 898 KB, API 34 KB); main script: HTTP 200, Content-Encoding none, Cache-Control no-store
+  before run 1 second visit: response 487 ms, first paint 11048 ms, first contentful paint 16024 ms, first website row 22914 ms, load 19905 ms; 37 requests (0 from cache), 1013 KB on the wire (assets 898 KB, API 35 KB); main script: HTTP 200, Content-Encoding none, Cache-Control no-store
+  before run 2 first visit: response 813 ms, first paint 11208 ms, first contentful paint 17708 ms, first website row 25322 ms, load 21902 ms; 37 requests (0 from cache), 1013 KB on the wire (assets 898 KB, API 35 KB); main script: HTTP 200, Content-Encoding none, Cache-Control no-store
+  before run 2 second visit: response 891 ms, first paint 11824 ms, first contentful paint 16512 ms, first website row 23795 ms, load 21588 ms; 37 requests (0 from cache), 1013 KB on the wire (assets 898 KB, API 35 KB); main script: HTTP 200, Content-Encoding none, Cache-Control no-store
+  before run 3 first visit: response 708 ms, first paint 11216 ms, first contentful paint 16744 ms, first website row 23719 ms, load 20697 ms; 37 requests (0 from cache), 1013 KB on the wire (assets 898 KB, API 35 KB); main script: HTTP 200, Content-Encoding none, Cache-Control no-store
+  before run 3 second visit: response 566 ms, first paint 11216 ms, first contentful paint 16208 ms, first website row 22748 ms, load 20150 ms; 37 requests (0 from cache), 1013 KB on the wire (assets 898 KB, API 35 KB); main script: HTTP 200, Content-Encoding none, Cache-Control no-store
+  before MEDIAN of 3 first visits: response 708 ms, first paint 11208 ms, first contentful paint 16744 ms, first website row 23719 ms, load 20697 ms; 37 requests (0 from cache), 1013 KB on the wire (assets 898 KB, API 35 KB); main script: HTTP 200, Content-Encoding none, Cache-Control no-store
+  before MEDIAN of 3 second visits: response 566 ms, first paint 11216 ms, first contentful paint 16208 ms, first website row 22914 ms, load 20150 ms; 37 requests (0 from cache), 1013 KB on the wire (assets 898 KB, API 35 KB); main script: HTTP 200, Content-Encoding none, Cache-Control no-store
+
+  after run 1 first visit: response 495 ms, first paint 2792 ms, first contentful paint 5832 ms, first website row 9677 ms, load 9057 ms; 36 requests (0 from cache), 395 KB on the wire (assets 286 KB, API 30 KB); main script: HTTP 200, Content-Encoding gzip, Cache-Control public, max-age=31536000, immutable
+  after run 1 second visit: response 466 ms, first paint 516 ms, first contentful paint 516 ms, first website row 2893 ms, load 2989 ms; 36 requests (23 from cache), 109 KB on the wire (assets 0 KB, API 30 KB); main script: HTTP 200, Content-Encoding gzip, Cache-Control public, max-age=31536000, immutable
+  after run 2 first visit: response 454 ms, first paint 2736 ms, first contentful paint 5776 ms, first website row 10350 ms, load 9259 ms; 36 requests (0 from cache), 395 KB on the wire (assets 286 KB, API 30 KB); main script: HTTP 200, Content-Encoding gzip, Cache-Control public, max-age=31536000, immutable
+  after run 2 second visit: response 789 ms, first paint 1288 ms, first contentful paint 1288 ms, first website row 3617 ms, load 3494 ms; 36 requests (23 from cache), 109 KB on the wire (assets 0 KB, API 30 KB); main script: HTTP 200, Content-Encoding gzip, Cache-Control public, max-age=31536000, immutable
+  after run 3 first visit: response 456 ms, first paint 2776 ms, first contentful paint 6780 ms, first website row 10788 ms, load 9876 ms; 36 requests (0 from cache), 394 KB on the wire (assets 286 KB, API 30 KB); main script: HTTP 200, Content-Encoding gzip, Cache-Control public, max-age=31536000, immutable
+  after run 3 second visit: response 589 ms, first paint 720 ms, first contentful paint 720 ms, first website row 2808 ms, load 3197 ms; 36 requests (23 from cache), 109 KB on the wire (assets 0 KB, API 30 KB); main script: HTTP 200, Content-Encoding gzip, Cache-Control public, max-age=31536000, immutable
+  after MEDIAN of 3 first visits: response 456 ms, first paint 2776 ms, first contentful paint 5832 ms, first website row 10350 ms, load 9259 ms; 36 requests (0 from cache), 395 KB on the wire (assets 286 KB, API 30 KB); main script: HTTP 200, Content-Encoding gzip, Cache-Control public, max-age=31536000, immutable
+  after MEDIAN of 3 second visits: response 589 ms, first paint 720 ms, first contentful paint 720 ms, first website row 2893 ms, load 3197 ms; 36 requests (23 from cache), 109 KB on the wire (assets 0 KB, API 30 KB); main script: HTTP 200, Content-Encoding gzip, Cache-Control public, max-age=31536000, immutable
+
+  measure (median of 3)            before      after       change
+  first visit: bytes on the wire   1013 KB     395 KB      -61%
+               of which /assets/    898 KB     286 KB      -68%
+               first paint          11.2 s      2.8 s
+               first contentful     16.7 s      5.8 s      -65%
+               first website row    23.7 s     10.4 s      -56%
+               load event           20.7 s      9.3 s
+  next visit:  bytes on the wire   1013 KB     109 KB      -89%
+               first contentful     16.2 s      0.7 s
+               first website row    22.9 s      2.9 s      -87%
+               served from cache      0          23
+
+Inference: the next visit still fetches index.html (no-store, on
+purpose), the API answers and the Inter fonts under /brand/fonts/, whose
+names carry no hash, so they keep no-store; they are most of its 109 KB.
+The first after run on release 3b76100 (before the focus ring commit) gave
+the same picture: first contentful paint 5.9 s, first row 9.8 s, 394 KB.
+
+2. The neutral status light in the dark theme
+---------------------------------------------
+The Websites list in both themes at 1440, before and after. shop is Live
+and old is Suspended on the server. No server state maps to the neutral
+tone, so the script routes the list's answer in the browser with blog's
+state set to "unreported", which the list shows as "Status unknown". The
+computed dot of each row:
+  before dark websites list rows: old.example.com: "Suspended" tone warning, dot fill rgb(242, 196, 109), ring 0px rgb(244, 248, 247) | shop.example.com: "Live" tone success, dot fill rgb(185, 229, 213), ring 0px rgb(244, 248, 247) | blog.example.com: "Status unknown" tone neutral, dot fill rgb(189, 208, 205), ring 0px rgb(244, 248, 247)
+  before light websites list rows: old.example.com: "Suspended" tone warning, dot fill rgb(138, 90, 0), ring 0px rgb(20, 47, 53) | shop.example.com: "Live" tone success, dot fill color(srgb 0.0384314 0.45098 0.401176), ring 0px rgb(20, 47, 53) | blog.example.com: "Status unknown" tone neutral, dot fill rgb(82, 102, 107), ring 0px rgb(20, 47, 53)
+  after dark websites list rows: old.example.com: "Suspended" tone warning, dot fill rgb(242, 196, 109), ring 0px rgb(244, 248, 247) | shop.example.com: "Live" tone success, dot fill rgb(185, 229, 213), ring 0px rgb(244, 248, 247) | blog.example.com: "Status unknown" tone neutral, dot fill rgba(0, 0, 0, 0), ring 2px rgb(189, 208, 205)
+  after light websites list rows: old.example.com: "Suspended" tone warning, dot fill rgb(138, 90, 0), ring 0px rgb(20, 47, 53) | shop.example.com: "Live" tone success, dot fill color(srgb 0.0384314 0.45098 0.401176), ring 0px rgb(20, 47, 53) | blog.example.com: "Status unknown" tone neutral, dot fill rgba(0, 0, 0, 0), ring 2px rgb(82, 102, 107)
+
+Screenshots: websites-1440-dark-before.webp, websites-1440-dark-after.webp,
+websites-1440-light-before.webp, websites-1440-light-after.webp, and the
+Status column at 3x: status-crop-dark-before.webp,
+status-crop-dark-after.webp, status-crop-light-before.webp,
+status-crop-light-after.webp. Before, "Live" (mint) and "Status unknown"
+(dark-muted) are two light dots; after, "Status unknown" is a ring with
+no fill, in both themes.
+
+forge uicheck contrast for each tone against its surface, at the 3:1
+non-text bar (WCAG 1.4.11). The neutral row is the ring after the change;
+its colour is the same token as before. The last two lines are why colour
+alone could not separate Live from unknown:
+  $ forge uicheck contrast "#0A7366" "#FFFFFF" --large   # light: success on card
+      contrast #0A7366 on #FFFFFF: 5.74:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#8A5A00" "#FFFFFF" --large   # light: warning on card
+      contrast #8A5A00 on #FFFFFF: 5.93:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#B33838" "#FFFFFF" --large   # light: danger on card
+      contrast #B33838 on #FFFFFF: 5.93:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#142F35" "#FFFFFF" --large   # light: info on card
+      contrast #142F35 on #FFFFFF: 14.12:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#52666B" "#FFFFFF" --large   # light: neutral on card
+      contrast #52666B on #FFFFFF: 6.05:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#0A7366" "#F4F8F7" --large   # light: success on page
+      contrast #0A7366 on #F4F8F7: 5.36:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#8A5A00" "#F4F8F7" --large   # light: warning on page
+      contrast #8A5A00 on #F4F8F7: 5.54:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#B33838" "#F4F8F7" --large   # light: danger on page
+      contrast #B33838 on #F4F8F7: 5.54:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#142F35" "#F4F8F7" --large   # light: info on page
+      contrast #142F35 on #F4F8F7: 13.19:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#52666B" "#F4F8F7" --large   # light: neutral on page
+      contrast #52666B on #F4F8F7: 5.65:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#B9E5D5" "#1D3B41" --large   # dark: success on card
+      contrast #B9E5D5 on #1D3B41: 8.68:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#F2C46D" "#1D3B41" --large   # dark: warning on card
+      contrast #F2C46D on #1D3B41: 7.35:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#FFACA9" "#1D3B41" --large   # dark: danger on card
+      contrast #FFACA9 on #1D3B41: 6.68:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#F4F8F7" "#1D3B41" --large   # dark: info on card
+      contrast #F4F8F7 on #1D3B41: 11.18:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#BDD0CD" "#1D3B41" --large   # dark: neutral on card
+      contrast #BDD0CD on #1D3B41: 7.45:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#B9E5D5" "#142F35" --large   # dark: success on page
+      contrast #B9E5D5 on #142F35: 10.24:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#F2C46D" "#142F35" --large   # dark: warning on page
+      contrast #F2C46D on #142F35: 8.67:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#FFACA9" "#142F35" --large   # dark: danger on page
+      contrast #FFACA9 on #142F35: 7.88:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#F4F8F7" "#142F35" --large   # dark: info on page
+      contrast #F4F8F7 on #142F35: 13.19:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#BDD0CD" "#142F35" --large   # dark: neutral on page
+      contrast #BDD0CD on #142F35: 8.78:1  →  AAA (passes AA for large text / UI)
+  $ forge uicheck contrast "#B9E5D5" "#BDD0CD" --large   # dark: success fill against the neutral tone (colour alone cannot tell them apart)
+      contrast #B9E5D5 on #BDD0CD: 1.17:1  →  fail (FAILS AA — large text / UI needs 3:1)
+  $ forge uicheck contrast "#0A7366" "#52666B" --large   # light: success fill against the neutral tone
+      contrast #0A7366 on #52666B: 1.05:1  →  fail (FAILS AA — large text / UI needs 3:1)
+
+npm run brand:check (after):
+  > node scripts/brand-check.mjs
+
+  PASS: 92 asset hashes; PNG dimensions; 3 ICO frames; maskable safe zone; 5 text contrast pairs.
+  ink/paper: 13.19:1
+  teal/white: 4.91:1
+  muted/paper: 5.65:1
+  mint/ink: 10.24:1
+  darkMuted/darkSurface: 7.45:1
+
+3. What animated under reduced motion
+-------------------------------------
+forge uicheck interact, signed in, on the four screens it had flagged,
+driven as the UX worker drove it: load, one Tab, probe at once (the
+adapter adds no wait). Five runs per screen, because the catch depends on
+timing. Tally of the reduced-motion check:
+
+  before (main 4e5e07c)
+        4 files-menu: ✓ reduced-motion: no animations run under prefers-reduced-motion
+        1 files-menu: ✗ reduced-motion: 1 animation(s) still running under prefers-reduced-motion
+        4 files: ✓ reduced-motion: no animations run under prefers-reduced-motion
+        1 files: ✗ reduced-motion: 1 animation(s) still running under prefers-reduced-motion
+        1 logs: ✓ reduced-motion: no animations run under prefers-reduced-motion
+        4 logs: ✗ reduced-motion: 1 animation(s) still running under prefers-reduced-motion
+        4 php-setup: ✓ reduced-motion: no animations run under prefers-reduced-motion
+        1 php-setup: ✗ reduced-motion: 1 animation(s) still running under prefers-reduced-motion
+
+  after (52d4d7d)
+        5 files-menu: ✓ reduced-motion: no animations run under prefers-reduced-motion
+        5 files: ✓ reduced-motion: no animations run under prefers-reduced-motion
+        5 logs: ✓ reduced-motion: no animations run under prefers-reduced-motion
+        5 php-setup: ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+The focus-visible check failed 2 of 20 times before (Files) and 3 of 20
+after (Logs 1, PHP setup 2), each time with "Tab reached <main>": the
+screen moves focus to its main region (a programmatic target with no
+ring, by root's ruling) while the Tab is pressed. That race is in the
+screens, before and after this change.
+
+One run of each, before then after:
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/sites/SITE_ID/files?path=public_html --remote   # files
+    driven:        https://panel.SERVER_IP.sslip.io:8443/websites/sites/SITE_ID/files?path=public_html (headless, prefers-reduced-motion)
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <main>
+    ✗ focus-visible: no visible focus ring on the focused control (WCAG 2.4.7)
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+    ✗ FAIL  (advisory)
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/files --remote   # files-menu
+    driven:        https://panel.SERVER_IP.sslip.io:8443/websites/files (headless, prefers-reduced-motion)
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <a>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+    ✓ PASS  (advisory)
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/jobs/JOB_ID --remote   # php-setup
+    driven:        https://panel.SERVER_IP.sslip.io:8443/websites/jobs/JOB_ID (headless, prefers-reduced-motion)
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <a>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+    ✓ PASS  (advisory)
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/sites/SITE_ID/logs --remote   # logs
+    driven:        https://panel.SERVER_IP.sslip.io:8443/websites/sites/SITE_ID/logs (headless, prefers-reduced-motion)
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <a>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✗ reduced-motion: 1 animation(s) still running under prefers-reduced-motion
+
+    ✗ FAIL  (advisory)
+  exit 0
+
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/sites/SITE_ID/files?path=public_html --remote   # files
+    driven:        https://panel.SERVER_IP.sslip.io:8443/websites/sites/SITE_ID/files?path=public_html (headless, prefers-reduced-motion)
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <a>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+    ✓ PASS  (advisory)
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/files --remote   # files-menu
+    driven:        https://panel.SERVER_IP.sslip.io:8443/websites/files (headless, prefers-reduced-motion)
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <a>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+    ✓ PASS  (advisory)
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/jobs/JOB_ID --remote   # php-setup
+    driven:        https://panel.SERVER_IP.sslip.io:8443/websites/jobs/JOB_ID (headless, prefers-reduced-motion)
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <main>
+    ✗ focus-visible: no visible focus ring on the focused control (WCAG 2.4.7)
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+    ✗ FAIL  (advisory)
+  exit 0
+  $ forge uicheck interact https://panel.SERVER_IP.sslip.io:8443/websites/sites/SITE_ID/logs --remote   # logs
+    driven:        https://panel.SERVER_IP.sslip.io:8443/websites/sites/SITE_ID/logs (headless, prefers-reduced-motion)
+    ✓ console-clean: no console errors on load
+    ✓ keyboard-reachable: Tab reached <a>
+    ✓ focus-visible: the focused control shows a visible focus indicator
+    ✓ reduced-motion: no animations run under prefers-reduced-motion
+
+    ✓ PASS  (advisory)
+  exit 0
+
+To find the source, motion.mjs loads each screen with reduced motion
+emulated, presses Tab, and lists every running animation or transition
+every 50 ms for 3 s, then once settled, and on Files also with the first
+row's menu open:
+  before files: while loading (0-3 s after load and one Tab), 1 distinct running: [first at 100 ms] transition background-color (duration 0.01 ms, iterations 1) on <span class="size-2 shrink-0 rounded-full forced-colors:bg-[CanvasText] bg-destructive">
+  before files: 0 running after load and one Tab
+  before files: 0 running 3 s later
+  before files row menu open: 0 running 200 ms after the click
+  before files row menu open: 0 running 3 s later
+  before files-menu: while loading (0-3 s after load and one Tab), 1 distinct running: [first at 0 ms] transition background-color (duration 0.01 ms, iterations 1) on <span class="size-2 shrink-0 rounded-full bg-sidebar-primary">
+  before files-menu: 0 running after load and one Tab
+  before files-menu: 0 running 3 s later
+  before php-setup: while loading (0-3 s after load and one Tab), 1 distinct running: [first at 0 ms] transition outline-color (duration 0.01 ms, iterations 1) on <button data-slot=button class="group/button inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent bg-clip-padding text-sm font-medium">
+  before php-setup: 0 running after load and one Tab
+  before php-setup: 0 running 3 s later
+  before logs: while loading (0-3 s after load and one Tab), 1 distinct running: [first at 150 ms] transition background-color (duration 0.01 ms, iterations 1) on <span class="size-2 shrink-0 rounded-full forced-colors:bg-[CanvasText] bg-destructive">
+  before logs: 0 running after load and one Tab
+  before logs: 0 running 3 s later
+
+Inference: none of these is a spinner or an enter animation. They are
+0.01 ms CSS transitions on elements that declare no transition: a status
+dot's background-color as its tone arrives, the sidebar's dot, a button's
+outline-color as it takes focus. index.css had
+  @media (prefers-reduced-motion: reduce) {
+    *,*::before,*::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  }
+and transition-property defaults to all, so under reduced motion every
+element transitioned every change. The same rule spun infinite animations
+at full speed rather than stopping them, and overrode the wizard
+spinner's 6 s turn. Modern Web Guidance's motion guide: "DO NOT globally
+apply animation-duration: 0.01ms ... handle reduced motion on a
+case-by-case basis", keep colour transitions, slow a spinner rather than
+stop it. So the rule is gone (309eab4): spinners and the skeleton already
+animate only under motion-safe:, the wizard spinner keeps its 6 s turn,
+the website tabs drop their fade, and the sheet, sidebar, switch thumb and
+progress bar take motion-reduce: variants. With the rule gone, one
+transition was left after a Tab: a button's outline-color over 150 ms,
+because the ring colour was set only on :focus-visible, so a control with
+transition-colors faded its ring in from the text colour (with or without
+reduced motion). Every element now has the ring colour before focus
+(52d4d7d).
+
+After, on the final release:
+  after files: while loading (0-3 s after load and one Tab), 0 distinct running
+  after files: 0 running after load and one Tab
+  after files: 0 running 3 s later
+  after files row menu open: 0 running 200 ms after the click
+  after files row menu open: 0 running 3 s later
+  after files-menu: while loading (0-3 s after load and one Tab), 0 distinct running
+  after files-menu: 0 running after load and one Tab
+  after files-menu: 0 running 3 s later
+  after php-setup: while loading (0-3 s after load and one Tab), 0 distinct running
+  after php-setup: 0 running after load and one Tab
+  after php-setup: 0 running 3 s later
+  after logs: while loading (0-3 s after load and one Tab), 0 distinct running
+  after logs: 0 running after load and one Tab
+  after logs: 0 running 3 s later
+
+Reduced motion keeps a fade and drops the movement, and full motion is unchanged. The dialog only fades (its classes have no zoom); the tooltip classes zoom and slide in, which reduced motion now drops:
+  after Add domain dialog with prefers-reduced-motion: reduce: animations [enter 100 ms], --tw-enter-scale 1, --tw-enter-opacity 0
+  after Add domain dialog with prefers-reduced-motion: no-preference: animations [enter 100 ms], --tw-enter-scale 1, --tw-enter-opacity 0
+  after tooltip enter classes with prefers-reduced-motion: reduce: animation enter 0.15s, --tw-enter-opacity 0, --tw-enter-scale 1, --tw-enter-translate-y 0
+  after tooltip enter classes with prefers-reduced-motion: no-preference: animation enter 0.15s, --tw-enter-opacity 0, --tw-enter-scale .95, --tw-enter-translate-y calc(2*.25rem*-1)
+
+4. Outline links (buttonVariants on its own)
+--------------------------------------------
+The not-found page's "Go to Home" is a link with
+buttonVariants({ variant: "outline", size: "sm" }). Its computed border
+and the border classes it carries, before and after (3b76100):
+  before not-found "Go to Home" link: border 1px solid rgba(0, 0, 0, 0), background rgb(255, 255, 255); classes with border-: border border-transparent border-border
+  after not-found "Go to Home" link: border 1px solid rgb(213, 222, 219), background rgb(255, 255, 255); classes with border-: border border-border
+
+Screenshots at 3x: outline-link-crop-before.webp (no border),
+outline-link-crop-after.webp (the card line, #D5DEDB). buttonVariants()
+now returns cn()'s merged classes, the string Button already rendered, so
+every caller that styles a link as a button gets its variant's border
+(the auth gate's "Open in authenticator app", the shell's links, the
+trust note, the move and file screens) with no screen edited. The repo
+has no node test for components (node tests live in web/src/lib and
+import plain TypeScript), so the browser check above is the test.
+
+5. Forge gates
+--------------
+Design gate over every screen and component file against web/src/index.css:
+  before (4e5e07c):
+    slop distance: 0.571  (need ≥ 0.25 — farther from generic is better)
+    ✓ spacing-scale: 92% of 13 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 3 distinct shadow level(s) (max 3)
+    ✓ palette-size: 3 distinct color(s) (max 8)
+    ✓ PASS
+  after (52d4d7d):
+    slop distance: 0.571  (need ≥ 0.25 — farther from generic is better)
+    ✓ spacing-scale: 92% of 13 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 2 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 3 distinct shadow level(s) (max 3)
+    ✓ palette-size: 3 distinct color(s) (max 8)
+    ✓ PASS
+
+forge uicheck visual on /websites, signed in (the same before and after):
+  $ POLISH_THEME=light forge uicheck visual https://panel.SERVER_IP.sslip.io:8443/websites --remote   # before UI (4e5e07c)
+    ✗ spacing-scale: 86% of 7 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 3 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 8 distinct color(s) (max 8)
+    ✗ FAIL
+  exit 1
+  $ POLISH_THEME=dark forge uicheck visual https://panel.SERVER_IP.sslip.io:8443/websites --remote   # before UI (4e5e07c)
+    ✗ spacing-scale: 86% of 7 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 3 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 7 distinct color(s) (max 8)
+    ✗ FAIL
+  exit 1
+  after UI (52d4d7d):
+  $ POLISH_THEME=light forge uicheck visual https://panel.SERVER_IP.sslip.io:8443/websites --remote
+    ✗ spacing-scale: 86% of 7 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 3 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 8 distinct color(s) (max 8)
+    ✗ FAIL
+  exit 1
+  $ POLISH_THEME=dark forge uicheck visual https://panel.SERVER_IP.sslip.io:8443/websites --remote
+    ✗ spacing-scale: 86% of 7 spacing value(s) on the 4px base (ε 0.5px)
+    ✓ radius-levels: 3 distinct radius level(s) (max 3)
+    ✓ shadow-levels: 0 distinct shadow level(s) (max 3)
+    ✓ palette-size: 7 distinct color(s) (max 8)
+    ✗ FAIL
+  exit 1
+Inference: the spacing-scale finding (86% of 7 values on 4px) is the same
+before and after; the UX websites proof reported it as the screens' half
+steps.
+
+6. Checks
+---------
+On the branch head 52d4d7d (Go 1.27.1, Node 24, umask 022):
+  gofmt -l internal/ cmd/                       nothing listed
+  go vet ./...                                  ok
+  go build -trimpath ./cmd/sifruno               ok
+  go test ./internal/api/ -count=1               ok  sifruno/internal/api  37.6s
+  go test ./... -count=1 -timeout 30m            exit 0, 56 packages ok, no FAIL
+  forge verify                                  PASS (go test -count=1 ./... PASS)
+  npm run panel:typecheck                       exit 0
+  npm run panel:build                           exit 0
+  node --test web/src/lib/*.test.mjs scripts/*.test.mjs lab/*/*.test.mjs
+                                                tests 393, pass 393, fail 0
+  npm run brand:check                           exit 0
+  npm run check:workflows                       exit 0
+  git diff --check                              clean
+  gitleaks detect over 4e5e07c..HEAD            no leaks found
+  forge test-select                             code commits: full suite (run above)
+  forge precommit                               warn only: code staged without a doc
+                                                artifact (this proof commit is it)
+  independent review (forgekit:independent-reviewer, from the diff and
+  this spec only)                               allow, no blocking finding
+
+7. Screenshots and addresses
+----------------------------
+Every screenshot was read with tesseract before it was saved here; none
+holds the server's address or any other dotted address:
+  $ ocr-check.sh shots/before
+  6 files read, 0 with an address-like text
+  $ ocr-check.sh shots/after
+  6 files read, 0 with an address-like text
+
+8. Not run
+----------
+- Phones (390 px) and right to left: the changes are a header, a dot's
+  shape, CSS motion rules and a class merge; nothing changes layout.
+- A real "unknown" state from the server: none exists; the row is routed.
+- Firefox and Safari: Chrome only. The gzip, Cache-Control and Vary
+  headers are standard HTTP; the motion rules use media queries Baseline
+  browsers support.
+- The fonts under /brand/fonts/ still answer no-store (not hashed, so
+  not given a year); left as is.
+
+9. Clean-up
+-----------
+$ SIFRUNO_NIGHTLY_KEEP=1 SIFRUNO_NIGHTLY_ID=polishfu scripts/ci/nightly-fresh-install.sh cleanup
+  == 2026-12-02T06:03:40Z Delete this run's Linode and firewall (sifruno-owner-test-polishfu)
+  == 2026-12-02T06:03:57Z deleted: the Linode (sifruno-owner-test-polishfu)
+  == 2026-12-02T06:04:13Z deleted: its firewall (sifruno-owner-test-polishfu)
+  == 2026-12-02T06:04:14Z checked through the API: no Linode and no firewall named sifruno-owner-test-polishfu is left
+  exit 0
+Asking the API for each by its id at 2026-12-02T06:04:18Z:
+  Linode:   {"reason":"Not found"}
+  firewall: {"reason":"Not found"}

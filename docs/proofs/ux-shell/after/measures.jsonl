@@ -1,0 +1,31 @@
+{"name":"setup-0-remote","width":1440,"theme":"light","words":52,"buttons":2,"primaries":1,"primaryVisible":true,"primaryLabel":"Copy command","height":900,"overflow":false}
+{"name":"setup-0-remote","width":390,"theme":"light","words":52,"buttons":2,"primaries":1,"primaryVisible":true,"primaryLabel":"Copy command","height":844,"overflow":false}
+{"name":"setup-1-key","width":1440,"theme":"light","words":44,"buttons":3,"primaries":1,"primaryVisible":true,"primaryLabel":"Continue","height":900,"overflow":false}
+{"name":"setup-1-key","width":390,"theme":"light","words":44,"buttons":3,"primaries":1,"primaryVisible":true,"primaryLabel":"Continue","height":844,"overflow":false}
+{"name":"setup-2-account","width":1440,"theme":"light","words":38,"buttons":2,"primaries":1,"primaryVisible":true,"primaryLabel":"Continue","height":900,"overflow":false}
+{"name":"setup-2-account","width":390,"theme":"light","words":38,"buttons":2,"primaries":1,"primaryVisible":true,"primaryLabel":"Continue","height":844,"overflow":false}
+{"name":"setup-3-code","width":1440,"theme":"light","words":78,"buttons":5,"primaries":1,"primaryVisible":true,"primaryLabel":"Create admin account","height":963,"overflow":false}
+{"name":"setup-3-code","width":390,"theme":"light","words":78,"buttons":5,"primaries":1,"primaryVisible":true,"primaryLabel":"Create admin account","height":1003,"overflow":false}
+{"name":"home-first","width":1440,"theme":"light","words":251,"buttons":10,"primaries":1,"primaryVisible":true,"primaryLabel":"See what happened","height":1368,"overflow":false}
+{"name":"home-first","width":390,"theme":"light","words":255,"buttons":10,"primaries":1,"primaryVisible":true,"primaryLabel":"See what happened","height":2113,"overflow":false}
+{"name":"home","width":1440,"theme":"light","words":231,"buttons":9,"primaries":1,"primaryVisible":true,"primaryLabel":"See what happened","height":1308,"overflow":false}
+{"name":"home","width":390,"theme":"light","words":235,"buttons":9,"primaries":1,"primaryVisible":true,"primaryLabel":"See what happened","height":2053,"overflow":false}
+{"name":"server","width":1440,"theme":"light","words":92,"buttons":8,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":1102,"overflow":false}
+{"name":"server","width":390,"theme":"light","words":88,"buttons":8,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":1479,"overflow":false}
+{"name":"server-storage","width":1440,"theme":"light","words":47,"buttons":2,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":900,"overflow":false}
+{"name":"server-storage","width":390,"theme":"light","words":47,"buttons":2,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":844,"overflow":false}
+{"name":"server-network","width":1440,"theme":"light","words":54,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":900,"overflow":false}
+{"name":"server-network","width":390,"theme":"light","words":54,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":867,"overflow":false}
+{"name":"activity","width":1440,"theme":"light","words":23,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":900,"overflow":false}
+{"name":"activity","width":390,"theme":"light","words":23,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":844,"overflow":false}
+{"name":"settings","width":1440,"theme":"light","words":47,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":900,"overflow":false}
+{"name":"settings","width":390,"theme":"light","words":47,"buttons":0,"primaries":0,"primaryVisible":false,"primaryLabel":"","height":844,"overflow":false}
+{"name":"not-found","width":1440,"theme":"light","words":18,"buttons":1,"primaries":1,"primaryVisible":true,"primaryLabel":"Go to Home","height":900,"overflow":false}
+{"name":"not-found","width":390,"theme":"light","words":18,"buttons":1,"primaries":1,"primaryVisible":true,"primaryLabel":"Go to Home","height":844,"overflow":false}
+{"name":"search","width":1440,"theme":"light","words":231,"buttons":9,"primaries":1,"primaryVisible":true,"primaryLabel":"See what happened","height":1308,"overflow":false}
+{"name":"search","width":390,"theme":"light","words":235,"buttons":9,"primaries":1,"primaryVisible":true,"primaryLabel":"See what happened","height":2053,"overflow":false}
+{"name":"menu","width":390,"theme":"light","words":235,"buttons":9,"primaries":1,"primaryVisible":true,"primaryLabel":"See what happened","height":2053,"overflow":false}
+{"name":"sign-in","width":1440,"theme":"light","words":40,"buttons":4,"primaries":1,"primaryVisible":true,"primaryLabel":"Sign in","height":900,"overflow":false}
+{"name":"sign-in","width":390,"theme":"light","words":40,"buttons":4,"primaries":1,"primaryVisible":true,"primaryLabel":"Sign in","height":844,"overflow":false}
+{"name":"home-local-signed-out","width":1440,"theme":"light","words":77,"buttons":1,"primaries":1,"primaryVisible":true,"primaryLabel":"Sign in","height":900,"overflow":false}
+{"name":"home-local-signed-out","width":390,"theme":"light","words":73,"buttons":1,"primaries":1,"primaryVisible":true,"primaryLabel":"Sign in","height":959,"overflow":false}

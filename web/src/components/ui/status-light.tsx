@@ -7,15 +7,17 @@ import { formatDateTime } from "@/lib/format"
 // set. The words carry the state; the dot only repeats it, so it is hidden
 // from assistive technology. Each dot stands 3:1 or more against the card
 // and the page in both themes; in Windows high contrast it takes the text
-// colour.
+// colour. Neutral (off or unknown) is a ring, not a filled dot: in dark the
+// muted tone sits too close to mint for colour alone to tell "Status
+// unknown" from "Live", and an unlit light reads as off in any theme.
 type StatusTone = "success" | "warning" | "danger" | "info" | "neutral"
 
 const dotTone: Record<StatusTone, string> = {
-  success: "bg-success",
-  warning: "bg-warning",
-  danger: "bg-destructive",
-  info: "bg-foreground",
-  neutral: "bg-muted-foreground",
+  success: "bg-success forced-colors:bg-[CanvasText]",
+  warning: "bg-warning forced-colors:bg-[CanvasText]",
+  danger: "bg-destructive forced-colors:bg-[CanvasText]",
+  info: "bg-foreground forced-colors:bg-[CanvasText]",
+  neutral: "border-2 border-muted-foreground forced-colors:border-[CanvasText]",
 }
 
 function StatusLight({ tone, label, at, className }: { tone: StatusTone; label: string; at?: string | Date; className?: string }) {
@@ -23,7 +25,7 @@ function StatusLight({ tone, label, at, className }: { tone: StatusTone; label: 
   const known = when !== undefined && !Number.isNaN(when.getTime())
   return (
     <span data-slot="status-light" data-tone={tone} className={cn("inline-flex min-w-0 items-center gap-2 text-sm text-foreground", className)}>
-      <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full forced-colors:bg-[CanvasText]", dotTone[tone])} />
+      <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotTone[tone])} />
       <span className="min-w-0">
         {label}
         {known && <span className="font-mono text-xs text-muted-foreground"> · checked <time dateTime={when.toISOString()}>{formatDateTime(when, "time")}</time></span>}

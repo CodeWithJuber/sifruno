@@ -1,0 +1,54 @@
+before (813afa3)
+scroll         loopback  /                  exit 0
+interact       loopback  /                  exit 1  failed: console-clean
+visual         loopback  /                  exit 1  failed: spacing-scale, palette-size
+scroll         loopback  /server            exit 0
+interact       loopback  /server            exit 1  failed: console-clean
+visual         loopback  /server            exit 1  failed: spacing-scale
+scroll         loopback  /server/storage    exit 0
+interact       loopback  /server/storage    exit 1  failed: console-clean
+visual         loopback  /server/storage    exit 1  failed: spacing-scale
+scroll         loopback  /server/network    exit 0
+interact       loopback  /server/network    exit 1  failed: console-clean
+visual         loopback  /server/network    exit 0
+scroll         loopback  /activity          exit 0
+interact       loopback  /activity          exit 1  failed: console-clean
+visual         loopback  /activity          exit 1  failed: spacing-scale
+scroll         loopback  /no-such-page      exit 0
+interact       loopback  /no-such-page      exit 1  failed: console-clean
+visual         loopback  /no-such-page      exit 0
+scroll         https     /                  exit 0
+interact       https     /                  exit 1  failed: console-clean
+visual         https     /                  exit 1  failed: spacing-scale
+scroll         https     /settings          exit 0
+interact       https     /settings          exit 1  failed: console-clean
+visual         https     /settings          exit 1  failed: spacing-scale
+
+after (4e77774)
+scroll         loopback  /                  exit 0
+interact       loopback  /                  exit 1  failed: console-clean
+visual         loopback  /                  exit 0
+scroll         loopback  /server            exit 0
+interact       loopback  /server            exit 1  failed: console-clean
+visual         loopback  /server            exit 1  failed: spacing-scale
+scroll         loopback  /server/storage    exit 0
+interact       loopback  /server/storage    exit 1  failed: console-clean
+visual         loopback  /server/storage    exit 0
+scroll         loopback  /server/network    exit 0
+interact       loopback  /server/network    exit 1  failed: console-clean
+visual         loopback  /server/network    exit 0
+scroll         loopback  /activity          exit 0
+interact       loopback  /activity          exit 1  failed: console-clean
+visual         loopback  /activity          exit 1  failed: spacing-scale
+scroll         loopback  /no-such-page      exit 0
+interact       loopback  /no-such-page      exit 1  failed: console-clean
+visual         loopback  /no-such-page      exit 0
+scroll         https     /                  exit 0
+interact       https     /                  exit 1  failed: console-clean, reduced-motion
+visual         https     /                  exit 1  failed: spacing-scale
+scroll         https     /settings          exit 0
+interact       https     /settings          exit 1  failed: console-clean, reduced-motion
+visual         https     /settings          exit 1  failed: spacing-scale
+scroll (rtl)   loopback  /                  exit 0
+scroll (rtl)   loopback  /server            exit 0
+scroll (rtl)   loopback  /server/storage    exit 0

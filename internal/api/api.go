@@ -179,6 +179,7 @@ func build(o Options) (http.Handler, *routeMux) {
 		mux.HandleFunc("/json-api/", unavailable)
 		mux.HandleFunc("/execute/", unavailable)
 	}
+	files := newStaticFiles(o.UI)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/openapi") {
 			http.NotFound(w, r)
@@ -206,7 +207,8 @@ func build(o Options) (http.Handler, *routeMux) {
 			http.NotFound(w, r)
 			return
 		}
-		if _, err := fs.Stat(o.UI, name); err != nil {
+		info, err := fs.Stat(o.UI, name)
+		if err != nil {
 			if strings.HasPrefix(name, "assets/") || strings.Contains(name, ".") {
 				http.NotFound(w, r)
 				return
@@ -234,9 +236,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 			return
 		}
-		r2 := r.Clone(r.Context())
-		r2.URL.Path = "/" + name
-		http.FileServer(http.FS(o.UI)).ServeHTTP(w, r2)
+		files.serve(w, r, name, info)
 	})
 	origins := map[string]bool{}
 	for _, origin := range o.AllowedOrigins {

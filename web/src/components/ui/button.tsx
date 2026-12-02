@@ -5,7 +5,7 @@ import { cn } from "cn"
 // Sifruno: every value is a token from index.css (docs/design-system.md).
 // Focus is the base layer's outline, so no variant hides it. On a touch
 // screen every size but xs grows to a 44px target.
-const buttonVariants = cva(
+const variants = cva(
   "group/button inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-colors select-none active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
@@ -52,16 +52,24 @@ const buttonVariants = cva(
   }
 )
 
+// The classes for a button, merged so a variant's or size's border wins
+// over the base's transparent one. Links styled as buttons call this on its
+// own; unmerged, both border colours reach the page and the transparent one,
+// later in the stylesheet, hid an outline link's border.
+function buttonVariants(props?: Parameters<typeof variants>[0]) {
+  return cn(variants(props))
+}
+
 function Button({
   className,
   variant = "default",
   size = "default",
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+}: ButtonPrimitive.Props & VariantProps<typeof variants>) {
   return (
     <ButtonPrimitive
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={buttonVariants({ variant, size, className })}
       {...props}
     />
   )

@@ -678,6 +678,56 @@ func TestExpiredMigrationsRemoveTheirKeyLine(t *testing.T) {
 	}
 }
 
+// A move from another Linux server adds its key line there only once the
+// host key is confirmed: the page shows the install command, or sends
+// root's login, at the step after it. Stopped or expired before then, it
+// records no line to remove, because there is none, and signs in nowhere.
+func TestUnconfirmedServerMigrationLeavesNoStaleLine(t *testing.T) {
+	s, f, _ := migrateStore(t)
+	ctx := context.Background()
+	open := func() Migration {
+		t.Helper()
+		m, err := s.openMigration(ctx, MigrationOpenInput{Host: "source.example.test", Port: 22, Via: ViaServer, Reason: "Move a website here"}, "test operator")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	m := open()
+	got, err := s.finishMigration(ctx, m.ID, MigrationFinishInput{Reason: "Migration ended"}, "test operator")
+	if err != nil || got.RemovedFromSource || !strings.Contains(got.Detail, "no line to remove") || strings.Contains(got.Detail, "authorized_keys") {
+		t.Fatalf("stop before the host key: %+v %v", got, err)
+	}
+	if items, err := s.staleKeys(); err != nil || len(items) != 0 {
+		t.Fatalf("a line never added was recorded as stale: %+v %v", items, err)
+	}
+	if f.folders[m.ID] {
+		t.Fatal("the key stayed on this server")
+	}
+	m = open()
+	expire(t, s, m.ID)
+	sweep(t, s)
+	if items, err := s.staleKeys(); err != nil || len(items) != 0 {
+		t.Fatalf("an expired migration recorded a line never added: %+v %v", items, err)
+	}
+	if f.folders[m.ID] || len(f.commands) != 0 {
+		t.Fatalf("folders %v, commands on the old server %q", f.folders, f.commands)
+	}
+	// Once the host key is confirmed the line may be there, as on the SSH
+	// path: a line not proved removed is recorded.
+	m = open()
+	if _, err = s.pinMigrationHostKey(ctx, m.ID, MigrationPinInput{Fingerprint: m.HostKeys[0].Fingerprint, Reason: "Fingerprint checked"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	s.migrate = &fakeRemoveFails{fakeMigrate: f}
+	if got, err = s.finishMigration(ctx, m.ID, MigrationFinishInput{Reason: "Migration ended"}, "test operator"); err != nil || got.RemovedFromSource {
+		t.Fatalf("finish: %+v %v", got, err)
+	}
+	if items, _ := s.staleKeys(); len(items) != 1 || items[0].ID != m.ID {
+		t.Fatalf("stale lines: %+v", items)
+	}
+}
+
 // The finish proves the line gone in the sign-in that removed it, so the
 // old server refuses no sign-in. OpenSSH 9.8 and later
 // (PerSourcePenalties, on by default) hold each refused sign-in against

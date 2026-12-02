@@ -1826,8 +1826,8 @@ root step. The design, with the owner's choices recorded from Jev on
   this server's address, so a source would refuse this panel for a while
   after a few moves. A line not proved removed (the source unreachable,
   the removal refused, a line the removal does not match that still holds
-  the key, a migration whose host key was never confirmed) is kept as a
-  stale line before the migration is forgotten: its server, SSH port and the exact
+  the key, a cPanel or WHM migration whose host key was never confirmed) is
+  kept as a stale line before the migration is forgotten: its server, SSH port and the exact
   line to remove. `GET /v1/migrations/stale` lists them; `POST
   /v1/migrations/{id}/stale-cleared` (`reason`) drops one once the admin
   removed it by hand. A finish of a migration already ended answers its
@@ -1917,7 +1917,9 @@ command runs on any other server.
 that is not cPanel (Plesk, DirectAdmin, HestiaCP, a plain Apache or nginx
 server with PHP-FPM) exactly as the SSH path does: its own key, the host
 keys read and one confirmed before any command runs, the same lifetime,
-finish and stale lines. What it reads is the web server's own view of its
+finish and stale lines. Its key line goes onto the server only after the
+host key is confirmed, so one stopped or expired before then records no
+stale line: there is none to remove. What it reads is the web server's own view of its
 configuration, through `internal/sitesource`'s fixed commands, each run as
 root over the migration's SSH with every path checked first:
 

@@ -1164,13 +1164,13 @@ func (r *Runner) runVerify(ctx context.Context, job Job) VerifySummary {
 	// redirect moved it from the domain to its www name or to https.
 	for _, line := range text {
 		if strings.HasPrefix(line, "Compared at: ") {
-			s.Lines = append(s.Lines, scrub(line))
+			s.Lines = append(s.Lines, scrubLine(line))
 		}
 	}
 	for _, line := range text {
 		if strings.HasPrefix(line, "CRITICAL ") || strings.HasPrefix(line, "FAIL ") || strings.HasPrefix(line, "WARN ") || strings.HasPrefix(line, "PASS closed URL ") {
 			if len(s.Lines) < maxVerifyLines {
-				s.Lines = append(s.Lines, scrub(line))
+				s.Lines = append(s.Lines, scrubLine(line))
 			}
 		}
 	}

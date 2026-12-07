@@ -381,6 +381,11 @@
 
 ### Fixed
 
+- A move's comparison lines keep the site's own words: a page title in any
+  script, an accented letter or a typographic dash, and the arrow in
+  "status 200 → 404", where they used to lose every character that was not
+  plain ASCII, so two different titles could read the same. Control and
+  direction-changing characters are still removed.
 - A move's comparison follows the old site's home page when it redirects to
   the same site with or without `www.`, or from http to https, and compares
   both sites there (the copy on port 443 where it was reached on port 80);

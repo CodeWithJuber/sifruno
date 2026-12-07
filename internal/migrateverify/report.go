@@ -50,7 +50,10 @@ type Response struct {
 }
 
 // PageResult compares one page on both sites. Source says how the page was
-// found: root, path (requested by the operator), link, sitemap or redirect.
+// found: root, path (requested by the operator), link, sitemap, redirect or
+// followed. A followed page is the home page at the requested origin, whose
+// redirect verify followed: its Path is that full URL, every other Path is
+// relative to the origin compared.
 type PageResult struct {
 	Path     string   `json:"path"`
 	Source   string   `json:"source"`
@@ -96,7 +99,10 @@ type Counts struct {
 }
 
 // Report is the verify result. Origins are stored without credentials because
-// URLs carrying credentials are rejected before any request.
+// URLs carrying credentials are rejected before any request. FollowedOrigin
+// is where both sites were compared when the old home page redirects to its
+// www twin or from http to https, the copy reached through FollowedConnect;
+// both are empty when verify followed nothing.
 type Report struct {
 	SchemaVersion    int           `json:"schema_version"`
 	Scope            string        `json:"scope"`
@@ -105,6 +111,8 @@ type Report struct {
 	OldOrigin        string        `json:"old_origin"`
 	NewOrigin        string        `json:"new_origin"`
 	NewConnect       string        `json:"new_connect,omitempty"`
+	FollowedOrigin   string        `json:"followed_origin,omitempty"`
+	FollowedConnect  string        `json:"followed_connect,omitempty"`
 	OldClient        string        `json:"old_client,omitempty"`
 	NewClient        string        `json:"new_client,omitempty"`
 	InsecureNewTLS   bool          `json:"insecure_new_tls"`
@@ -221,6 +229,13 @@ func (r Report) Text() string {
 	}
 	line("Old site: %s", r.OldOrigin)
 	line("New site: %s", newSite)
+	if r.FollowedOrigin != "" {
+		followed := "Compared at: " + r.FollowedOrigin + ", where the old site's home page redirects"
+		if r.FollowedConnect != r.NewConnect {
+			followed += "; new site connecting to " + r.FollowedConnect
+		}
+		line("%s", followed)
+	}
 	if r.OldClient != "" || r.NewClient != "" {
 		line("Verify's address as each site sees it: old %s, new %s", orNone(r.OldClient), orNone(r.NewClient))
 	}

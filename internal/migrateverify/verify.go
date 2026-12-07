@@ -24,6 +24,9 @@ type tuning struct {
 	requestTimeout time.Duration
 	maxBody        int64
 	roots          *x509.CertPool // nil means the system roots
+	// hosts maps a HOST:PORT verify dials to the address it connects to
+	// instead, so tests can serve real site names; nil dials the address.
+	hosts map[string]string
 }
 
 var defaultTuning = tuning{concurrency: 2, delay: 100 * time.Millisecond, requestTimeout: 20 * time.Second, maxBody: 2 << 20}
@@ -31,9 +34,11 @@ var defaultTuning = tuning{concurrency: 2, delay: 100 * time.Millisecond, reques
 const insecureNewTLSWarning = "new site TLS certificate was not verified (--insecure-new-tls); the identity of the new server is unproven"
 
 // Run compares the new copy with the old site and returns the report. It sends
-// only GET requests without credentials or cookies, never follows redirects and
-// stays within the page limit. It returns an error and no report when the
-// options are invalid or ctx ends before the comparison finishes.
+// only GET requests without credentials or cookies and stays within the page
+// limit. It follows one redirect, the old home page's to the same site's www
+// twin or from http to https (see followTarget), and no other. It returns an
+// error and no report when the options are invalid or ctx ends before the
+// comparison finishes.
 func Run(ctx context.Context, opts Options) (Report, error) {
 	return run(ctx, opts, defaultTuning)
 }
@@ -44,7 +49,7 @@ func run(ctx context.Context, opts Options, tune tuning) (Report, error) {
 		return Report{}, err
 	}
 	v := newVerifier(cfg, tune)
-	defer v.close()
+	defer func() { v.close() }()
 	r := Report{
 		SchemaVersion:    SchemaVersion,
 		Scope:            Scope,
@@ -62,6 +67,17 @@ func run(ctx context.Context, opts Options, tune tuning) (Report, error) {
 	if cfg.insecureNewTLS {
 		r.Warnings = append(r.Warnings, insecureNewTLSWarning)
 	}
+	hop, followed, ok := v.followHome(ctx)
+	if ok {
+		next := newVerifier(followed, tune)
+		next.old.pace, next.new.pace = v.old.pace, v.new.pace
+		v.close()
+		v, cfg = next, followed
+		r.FollowedOrigin, r.FollowedConnect = cfg.old.String(), cfg.newConnect
+	}
+	if err = ctx.Err(); err != nil {
+		return Report{}, fmt.Errorf("migration verify stopped: %w", err)
+	}
 	sitemap, warnings := v.readSitemaps(ctx)
 	r.Warnings = append(r.Warnings, warnings...)
 	if err = ctx.Err(); err != nil {
@@ -70,7 +86,14 @@ func run(ctx context.Context, opts Options, tune tuning) (Report, error) {
 	var cutShort bool
 	var home *url.URL
 	r.Pages, cutShort, home = v.comparePages(ctx, sitemap)
-	if home != nil {
+	if ok {
+		r.Pages = append([]PageResult{hop}, r.Pages...)
+	}
+	switch {
+	case home == nil:
+	case ok:
+		r.Warnings = append(r.Warnings, fmt.Sprintf("the old site's home page redirects a second time, from %s/ to %s; verify follows one redirect, so the pages there were not compared", r.FollowedOrigin, truncate(home.String(), 200)))
+	default:
 		// Matching redirects alone would open the gate for a site none of
 		// whose pages were compared.
 		r.Warnings = append(r.Warnings, fmt.Sprintf("the old site's home page redirects to %s, which verify does not follow, so the pages there were not compared", truncate(home.String(), 200)))
@@ -143,9 +166,19 @@ func newClient(tune tuning, insecure bool, connect string) *http.Client {
 		Protocols:             new(http.Protocols),
 	}
 	transport.Protocols.SetHTTP1(true)
+	dial := dialer.DialContext
+	if tune.hosts != nil {
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if to, ok := tune.hosts[addr]; ok {
+				addr = to
+			}
+			return dialer.DialContext(ctx, network, addr)
+		}
+		transport.DialContext = dial
+	}
 	if connect != "" {
 		transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, network, connect)
+			return dial(ctx, network, connect)
 		}
 	}
 	return &http.Client{
@@ -345,10 +378,11 @@ func (v *verifier) comparePages(ctx context.Context, sitemap []*url.URL) ([]Page
 	}
 }
 
-// homeRedirectNotFollowed returns the old home page's redirect target, without
-// credentials, when verify does not follow it: another host or port, or this
-// host on the other scheme, which verify does not request. It returns nil when
-// the home page does not redirect or redirects within the site.
+// homeRedirectNotFollowed returns the compared home page's redirect target,
+// without credentials, when the crawl does not follow it: another host or
+// port, or this host on the other scheme, which verify does not request there.
+// It returns nil when the home page does not redirect or redirects within the
+// site. The one redirect verify follows, followHome's, is taken before.
 func homeRedirectNotFollowed(loc, origin *url.URL) *url.URL {
 	if loc == nil {
 		return nil
@@ -359,6 +393,87 @@ func homeRedirectNotFollowed(loc, origin *url.URL) *url.URL {
 	shown := *loc
 	shown.User = nil
 	return &shown
+}
+
+// followHome asks the old site for its home page before anything else, when
+// both sites are compared under the same name and the copy is reached
+// through NewConnect. When the answer is a redirect followTarget follows, it
+// compares the copy's answer there with it and returns that result and the
+// configuration that compares both sites where the redirect points.
+func (v *verifier) followHome(ctx context.Context) (PageResult, config, bool) {
+	if v.cfg.newConnect == "" || originKey(v.cfg.old) != originKey(v.cfg.new) {
+		return PageResult{}, config{}, false
+	}
+	was := v.fetch(ctx, &v.old, "/", bodyNone)
+	if was.resp.Error != "" {
+		return PageResult{}, config{}, false
+	}
+	origin, connect, ok := followTarget(was.location, v.cfg.old, v.cfg.newConnect)
+	if !ok {
+		return PageResult{}, config{}, false
+	}
+	// Status and Location decide a redirect's comparison, so neither body
+	// is read.
+	now := v.fetch(ctx, &v.new, "/", bodyNone)
+	p := PageResult{Path: v.cfg.old.String() + "/", Source: "followed", Old: was.resp, New: now.resp}
+	p.Result, p.Critical, p.Reason = judgePage(was.resp, now.resp, v.cfg.tolerance)
+	c := v.cfg
+	copyOrigin := *origin
+	c.old, c.new, c.newConnect = origin, &copyOrigin, connect
+	return p, c, true
+}
+
+// followTarget decides whether verify follows the old home page's redirect to
+// loc, and returns the origin both sites are then compared at and the address
+// the copy is reached through there. It follows a redirect to the same site
+// under the name its visitors are sent to: this host's www twin on the same
+// scheme and port, or from http to https on this host or its www twin, the
+// copy then reached on port 443 where it was reached on port 80. Another host
+// or port, https to http and a URL with credentials are not followed.
+func followTarget(loc, origin *url.URL, connect string) (*url.URL, string, bool) {
+	if loc == nil || loc.User != nil {
+		return nil, "", false
+	}
+	host, to := strings.ToLower(origin.Hostname()), strings.ToLower(loc.Hostname())
+	if to == "" || (to != host && to != wwwTwin(host)) {
+		return nil, "", false
+	}
+	switch {
+	case loc.Scheme == origin.Scheme:
+		if to == host || effectivePort(loc) != effectivePort(origin) {
+			return nil, "", false
+		}
+	case origin.Scheme == "http" && loc.Scheme == "https":
+		at, port, err := net.SplitHostPort(connect)
+		if err != nil || port != "80" || effectivePort(origin) != "80" || effectivePort(loc) != "443" {
+			return nil, "", false
+		}
+		connect = net.JoinHostPort(at, "443")
+	default:
+		return nil, "", false
+	}
+	followed := &url.URL{Scheme: loc.Scheme, Host: to}
+	if p := loc.Port(); p != "" && p != effectivePort(&url.URL{Scheme: loc.Scheme}) {
+		followed.Host = net.JoinHostPort(to, p)
+	} else if strings.Contains(to, ":") {
+		followed.Host = "[" + to + "]"
+	}
+	return followed, connect, true
+}
+
+// wwwTwin is the site's other name with or without "www.", or "" for an IP
+// address or a name that would be left without a dot.
+func wwwTwin(host string) string {
+	if net.ParseIP(host) != nil {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(host, "www."); ok {
+		if strings.Contains(rest, ".") {
+			return rest
+		}
+		return ""
+	}
+	return "www." + host
 }
 
 func (v *verifier) verifyPage(ctx context.Context, index int, t target) pageOutcome {

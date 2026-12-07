@@ -1154,7 +1154,9 @@ func (r *Runner) runVerify(ctx context.Context, job Job) VerifySummary {
 		}
 	}
 	if !report.CutoverAllowed {
-		s.Why = fmt.Sprintf("The copy is not the same as the old site yet: %d page(s) differ, %d to check, %d closed URL(s) answer differently. The old site may have changed during the copy, or part of it did not move.", report.Counts.PagesFail, report.Counts.PagesWarn, report.Counts.ProbesFail)
+		// Counts.Warnings holds the page warnings and the report's own (a
+		// home page verify does not follow, a page limit reached).
+		s.Why = fmt.Sprintf("The copy is not the same as the old site yet: %d page(s) differ, %d to check, %d closed URL(s) answer differently. The old site may have changed during the copy, or part of it did not move.", report.Counts.PagesFail, report.Counts.Warnings, report.Counts.ProbesFail)
 		s.Next = "Check each line below and fix it on this server or on the old site, then press Compare again. If a difference is expected, accept the red lines with a reason."
 	}
 	for _, line := range strings.Split(report.Text(), "\n") {

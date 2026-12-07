@@ -1,0 +1,84 @@
+Migration verify: a home page that leaves the site (run 2026-12-07)
+
+Where: locally, on a Linux container, with Go 1.27.1. Not the dev VM and not
+a real server: no VM could run here. panelctl was built from main (59c1b2e)
+and from this branch (2a7cbae) with `go build ./cmd/panelctl`.
+
+The stand-in: two copies of one small Python HTTP server on 127.0.0.1:18081
+(the old site) and 127.0.0.1:18082 (the copy). Like a WordPress site whose
+address is www.<domain>, its home page and both sitemap addresses answer 301
+to https://www.shop.example.test/..., and /wp-login.php answers 200 with the
+login page's title. Its source:
+
+    """A stand-in WordPress site whose canonical address is www.<domain>:
+    its home page and sitemap redirect there; wp-login.php answers here."""
+    import http.server, sys
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path in ("/", "/sitemap.xml", "/wp-sitemap.xml"):
+                self.send_response(301)
+                self.send_header("Location", "https://www.shop.example.test" + self.path)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if self.path == "/wp-login.php":
+                body = b"<!doctype html><title>Log In &lsaquo; Shop &#8212; WordPress</title><form></form>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=UTF-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Site).serve_forever()
+
+The runs (times written TIME):
+
+== panelctl built from main (59c1b2e)
+$ panelctl migrate verify --old http://127.0.0.1:18081 --new http://127.0.0.1:18082 --path /wp-login.php
+CUTOVER ALLOWED: every compared page and closed URL matches the old site
+PASS page /
+PASS page /wp-login.php
+Old site: http://127.0.0.1:18081
+New site: http://127.0.0.1:18082
+Pages: 2 compared (limit 50): 2 pass, 0 warn, 0 fail
+Closed URLs: 0 checked: 0 pass, 0 fail
+Scope: Pages discovered on the old site (status, redirect target, content type, HTML title, body size), listed closed URLs (401/403) and folders open to some addresses only (the status each folder's rule gives the address each site sees verify come from). Screenshots, WordPress admin, database rows, mail, DNS and SSL are not compared.
+Started TIME, finished TIME
+exit status 0
+
+== panelctl built from this branch (2a7cbae)
+$ panelctl migrate verify --old http://127.0.0.1:18081 --new http://127.0.0.1:18082 --path /wp-login.php
+CUTOVER LOCKED: 1 warning(s) to review; rerun with --accept-warnings once a person has checked them
+WARN the old site's home page redirects to https://www.shop.example.test/, which verify does not follow, so the pages there were not compared
+PASS page /
+PASS page /wp-login.php
+Old site: http://127.0.0.1:18081
+New site: http://127.0.0.1:18082
+Pages: 2 compared (limit 50): 2 pass, 0 warn, 0 fail
+Closed URLs: 0 checked: 0 pass, 0 fail
+Scope: Pages discovered on the old site (status, redirect target, content type, HTML title, body size), listed closed URLs (401/403) and folders open to some addresses only (the status each folder's rule gives the address each site sees verify come from). Screenshots, WordPress admin, database rows, mail, DNS and SSL are not compared.
+Started TIME, finished TIME
+exit status 3
+
+== the same, after a person checked https://www.shop.example.test/ on the copy
+$ panelctl migrate verify --old http://127.0.0.1:18081 --new http://127.0.0.1:18082 --path /wp-login.php --accept-warnings
+CUTOVER ALLOWED WITH 1 ACCEPTED WARNING(S): no check failed and the operator accepted the warnings with --accept-warnings
+WARN the old site's home page redirects to https://www.shop.example.test/, which verify does not follow, so the pages there were not compared
+PASS page /
+PASS page /wp-login.php
+Old site: http://127.0.0.1:18081
+New site: http://127.0.0.1:18082
+Pages: 2 compared (limit 50): 2 pass, 0 warn, 0 fail
+Closed URLs: 0 checked: 0 pass, 0 fail
+Warnings accepted by the operator: yes (--accept-warnings)
+Scope: Pages discovered on the old site (status, redirect target, content type, HTML title, body size), listed closed URLs (401/403) and folders open to some addresses only (the status each folder's rule gives the address each site sees verify come from). Screenshots, WordPress admin, database rows, mail, DNS and SSL are not compared.
+Started TIME, finished TIME
+exit status 0

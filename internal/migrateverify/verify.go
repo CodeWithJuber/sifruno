@@ -68,7 +68,13 @@ func run(ctx context.Context, opts Options, tune tuning) (Report, error) {
 		return Report{}, fmt.Errorf("migration verify stopped: %w", err)
 	}
 	var cutShort bool
-	r.Pages, cutShort = v.comparePages(ctx, sitemap)
+	var home *url.URL
+	r.Pages, cutShort, home = v.comparePages(ctx, sitemap)
+	if home != nil {
+		// Matching redirects alone would open the gate for a site none of
+		// whose pages were compared.
+		r.Warnings = append(r.Warnings, fmt.Sprintf("the old site's home page redirects to %s, which verify does not follow, so the pages there were not compared", truncate(home.String(), 200)))
+	}
 	if cutShort {
 		// Pages past the limit were never compared, so a green result would
 		// speak for part of the site only.
@@ -294,14 +300,16 @@ type pageOutcome struct {
 // Results are committed in queue order, so the discovered page set does not
 // depend on which response arrived first.
 // comparePages crawls and compares up to the page limit. The second result
-// reports whether pages were found and left out because of the limit.
-func (v *verifier) comparePages(ctx context.Context, sitemap []*url.URL) ([]PageResult, bool) {
+// reports whether pages were found and left out because of the limit, the
+// third the old home page's redirect target when verify does not follow it.
+func (v *verifier) comparePages(ctx context.Context, sitemap []*url.URL) ([]PageResult, bool, *url.URL) {
 	c := newCrawl(v.cfg.old, v.cfg.pageLimit)
 	c.seed("/", "root")
 	for _, p := range v.cfg.paths {
 		c.seed(p, "path")
 	}
 	results := make([]PageResult, 0, v.cfg.pageLimit)
+	var home *url.URL
 	done := make(chan pageOutcome, v.tune.concurrency)
 	pending := map[int]pageOutcome{}
 	next, inFlight := 0, 0
@@ -312,7 +320,7 @@ func (v *verifier) comparePages(ctx context.Context, sitemap []*url.URL) ([]Page
 			inFlight++
 		}
 		if inFlight == 0 {
-			return results, c.full
+			return results, c.full, home
 		}
 		o := <-done
 		inFlight--
@@ -326,6 +334,7 @@ func (v *verifier) comparePages(ctx context.Context, sitemap []*url.URL) ([]Page
 			results = append(results, ready.result)
 			c.addURL(ready.redirect, "redirect")
 			if ready.index == 0 {
+				home = homeRedirectNotFollowed(ready.redirect, v.cfg.old)
 				c.addInterleaved(ready.links, sitemap)
 				continue
 			}
@@ -334,6 +343,22 @@ func (v *verifier) comparePages(ctx context.Context, sitemap []*url.URL) ([]Page
 			}
 		}
 	}
+}
+
+// homeRedirectNotFollowed returns the old home page's redirect target, without
+// credentials, when verify does not follow it: another host or port, or this
+// host on the other scheme, which verify does not request. It returns nil when
+// the home page does not redirect or redirects within the site.
+func homeRedirectNotFollowed(loc, origin *url.URL) *url.URL {
+	if loc == nil {
+		return nil
+	}
+	if ok, sameScheme := siteMatch(loc, origin); ok && sameScheme {
+		return nil
+	}
+	shown := *loc
+	shown.User = nil
+	return &shown
 }
 
 func (v *verifier) verifyPage(ctx context.Context, index int, t target) pageOutcome {

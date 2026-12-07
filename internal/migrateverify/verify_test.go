@@ -7,9 +7,11 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -861,4 +863,250 @@ func TestOptionValidation(t *testing.T) {
 	if err != nil || cfg.newConnect != "[2001:db8::1]:443" || !reflect.DeepEqual(cfg.paths, []string{"/a"}) || cfg.tolerance != (sizeTolerance{10, 2048}) {
 		t.Fatalf("valid options rejected: %v %+v", err, cfg)
 	}
+}
+
+// The checks below were written for the first version of this package and
+// ported to the current one; each pins a behaviour the gate relies on.
+
+func TestContentTypeDifferenceFails(t *testing.T) {
+	old := baseSite()
+	old["/about/"] = page{ctype: "application/json; charset=utf-8", body: `{"ok":true}`}
+	copied := old.clone()
+	copied["/about/"] = page{ctype: "text/plain", body: `{"ok":true}`}
+	// A charset parameter alone is not a media type change.
+	copied["/contact/"] = page{ctype: "text/html", body: htmlPage("Contact", "/")}
+	r := verify(t, Options{Old: serve(t, old, nil).URL, New: serve(t, copied, nil).URL})
+	if p := pageByPath(t, r, "/about/"); p.Result != Fail || p.Reason != "content type application/json → text/plain" {
+		t.Fatalf("media type change was not a failure: %+v", p)
+	}
+	if p := pageByPath(t, r, "/contact/"); p.Result != Pass {
+		t.Fatalf("charset-only change failed: %+v", p)
+	}
+}
+
+func TestUnreachableNewCopyFails(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := "http://" + listener.Addr().String()
+	if err = listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A copy nothing answers for is a failing report, not an error: the
+	// operator sees which side failed.
+	r := verify(t, Options{Old: serve(t, baseSite(), nil).URL, New: closed, Probes: []Probe{{Path: "/about/", Kind: ProbeDeny}}})
+	if r.CutoverAllowed || r.Counts.PagesFail != 3 || r.Counts.PagesPass != 0 || r.Counts.PagesCompared != 0 || r.Verdict != "CUTOVER LOCKED: 4 failed check(s)" {
+		t.Fatalf("unreachable copy did not fail every check: %s %+v", r.Verdict, r.Counts)
+	}
+	if home := pageByPath(t, r, "/"); !strings.HasPrefix(home.Reason, "new site request failed: ") || home.New.Error == "" || home.New.Status != 0 {
+		t.Fatalf("request failure is not explained: %+v", home)
+	}
+	if p := r.Probes[0]; p.Code != CodeRequestFailed || p.Result != Fail || p.Critical {
+		t.Fatalf("probe against an unreachable copy: %+v", p)
+	}
+}
+
+// A copy that never answers, or stops in the middle of a page, fails that
+// page within the request timeout instead of holding the run.
+func TestSlowResponseIsAFailureNotAHang(t *testing.T) {
+	release := make(chan struct{})
+	stalled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/about/" {
+			w.Header().Set("Content-Type", htmlType)
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, "<!doctype html><html><head><title>About us</title>")
+			w.(http.Flusher).Flush()
+		}
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	// Cleanups run last first: the handlers are released before Close waits for them.
+	t.Cleanup(stalled.Close)
+	t.Cleanup(func() { close(release) })
+	tune := fastTuning
+	tune.requestTimeout = 300 * time.Millisecond
+	began := time.Now()
+	r, err := run(context.Background(), Options{Old: serve(t, baseSite(), nil).URL, New: stalled.URL}, tune)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(began); elapsed > 5*time.Second {
+		t.Fatalf("a stalled copy held the run for %s", elapsed)
+	}
+	if r.CutoverAllowed || r.Counts.PagesFail != 3 {
+		t.Fatalf("stalled copy did not fail every page: %s %+v", r.Verdict, r.Counts)
+	}
+	if home := pageByPath(t, r, "/"); !strings.HasPrefix(home.Reason, "new site request failed: ") {
+		t.Fatalf("no answer is not a failure: %+v", home)
+	}
+	if about := pageByPath(t, r, "/about/"); !strings.HasPrefix(about.Reason, "new site request failed: reading body: ") || about.New.Status != http.StatusOK {
+		t.Fatalf("a body that stops is not a failure: %+v", about)
+	}
+}
+
+// A probe needs only the status and headers, so a copy that wrongly serves a
+// protected file does not have it downloaded.
+func TestProbesLeaveTheProtectedBodyUnread(t *testing.T) {
+	leftEarly := make(chan bool, 2)
+	dump := func() http.Handler {
+		pages := handler(baseSite(), nil)
+		chunk := strings.Repeat("INSERT INTO users VALUES ('admin', 'hash');\n", 1024)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/backup.sql" {
+				pages.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/sql")
+			w.WriteHeader(http.StatusOK)
+			// About 45 MB if read to the end.
+			for range 1000 {
+				if _, err := io.WriteString(w, chunk); err != nil {
+					leftEarly <- true
+					return
+				}
+				w.(http.Flusher).Flush()
+			}
+			leftEarly <- false
+		})
+	}
+	oldSrv, newSrv := httptest.NewServer(dump()), httptest.NewServer(dump())
+	t.Cleanup(oldSrv.Close)
+	t.Cleanup(newSrv.Close)
+	r := verify(t, Options{Old: oldSrv.URL, New: newSrv.URL, Probes: []Probe{{Path: "/backup.sql", Kind: ProbeDeny}}})
+	if p := r.Probes[0]; p.Code != CodeOldNotClosed || p.OldStatus != 200 || p.NewStatus != 200 {
+		t.Fatalf("probe status was not read from the headers: %+v", p)
+	}
+	for range 2 {
+		select {
+		case early := <-leftEarly:
+			if !early {
+				t.Fatal("a probe read a protected body to the end")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a probe is still reading a protected body")
+		}
+	}
+}
+
+// Request starts to one host are at least the delay apart, so a comparison
+// does not hammer the old server.
+func TestRequestsToOneHostArePaced(t *testing.T) {
+	const delay = 30 * time.Millisecond
+	var mu sync.Mutex
+	starts := map[string][]time.Time{}
+	timed := func(name string) *httptest.Server {
+		pages := handler(baseSite(), nil)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			starts[name] = append(starts[name], time.Now())
+			mu.Unlock()
+			pages.ServeHTTP(w, r)
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	oldSrv, newSrv := timed("old"), timed("new")
+	tune := fastTuning
+	tune.delay = delay
+	if _, err := run(context.Background(), Options{Old: oldSrv.URL, New: newSrv.URL}, tune); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	// Two sitemap lookups and three pages on the old site, three pages on the copy.
+	if len(starts["old"]) != 5 || len(starts["new"]) != 3 {
+		t.Fatalf("requests: old %d, new %d", len(starts["old"]), len(starts["new"]))
+	}
+	for name, times := range starts {
+		for i := 1; i < len(times); i++ {
+			// The arrival of a request can lag its start by a little.
+			if gap := times[i].Sub(times[i-1]); gap < delay-10*time.Millisecond {
+				t.Fatalf("%s: requests %d and %d arrived %s apart, under the %s delay", name, i, i+1, gap, delay)
+			}
+		}
+	}
+}
+
+// A page title is quoted in its reason, so an escape sequence in it cannot
+// reach the terminal that prints the text report, nor split its lines, which
+// the panel reads one by one.
+func TestTitleEscapesStayQuotedInTheText(t *testing.T) {
+	copied := baseSite()
+	copied["/about/"] = page{ctype: htmlType, body: htmlPage("About\x1b[2J\x1b[31m us\rCUTOVER ALLOWED", "/")}
+	r := verify(t, Options{Old: serve(t, baseSite(), nil).URL, New: serve(t, copied, nil).URL})
+	if p := pageByPath(t, r, "/about/"); p.Result != Fail {
+		t.Fatalf("title change was not a failure: %+v", p)
+	}
+	text := r.Text()
+	if strings.ContainsFunc(text, func(c rune) bool { return c != '\n' && (c < 0x20 || c == 0x7f) }) {
+		t.Fatalf("a control character from a page title reached the text report: %q", text)
+	}
+	if !strings.Contains(text, `FAIL page /about/: title differs: "About us" → "About\x1b[2J\x1b[31m us CUTOVER ALLOWED"`) || strings.Count("\n"+text, "\nCUTOVER") != 1 {
+		t.Fatalf("text report:\n%s", text)
+	}
+}
+
+// A home page that redirects where verify does not follow leaves the
+// site's pages uncompared, so the gate must not open on that redirect
+// alone: a person checks the address and accepts the warning.
+func TestHomeRedirectVerifyDoesNotFollowIsAWarning(t *testing.T) {
+	old := site{"/": {status: http.StatusMovedPermanently, location: "https://www.elsewhere.example/start?from=old#top"}}
+	opts := Options{Old: serve(t, old, nil).URL, New: serve(t, old.clone(), nil).URL}
+	r := verify(t, opts)
+	if len(r.Pages) != 1 || r.Pages[0].Result != Pass {
+		t.Fatalf("matching redirects did not compare equal: %+v", r.Pages)
+	}
+	const want = "the old site's home page redirects to https://www.elsewhere.example/start?from=old#top, which verify does not follow, so the pages there were not compared"
+	if r.CutoverAllowed || r.Counts.Warnings != 1 || !hasWarning(r, want) {
+		t.Fatalf("an off-site home redirect opened the gate: %s %v", r.Verdict, r.Warnings)
+	}
+	if !strings.Contains(r.Text(), "\nWARN "+want+"\n") {
+		t.Fatalf("text report:\n%s", r.Text())
+	}
+	opts.AcceptWarnings = true
+	if r = verify(t, opts); !r.CutoverAllowed {
+		t.Fatalf("an accepted home redirect warning kept the gate locked: %s", r.Verdict)
+	}
+
+	// A home page that redirects within the site is followed and compared.
+	inside := site{"/": {status: http.StatusFound, location: "/en/"}, "/en/": {ctype: htmlType, body: htmlPage("Home")}}
+	r = verify(t, Options{Old: serve(t, inside, nil).URL, New: serve(t, inside.clone(), nil).URL})
+	if !r.CutoverAllowed || len(r.Warnings) != 0 || !reflect.DeepEqual(paths(r), []string{"/", "/en/"}) {
+		t.Fatalf("a home redirect within the site: %s %v %v", r.Verdict, r.Warnings, paths(r))
+	}
+}
+
+func TestHomeRedirectTargets(t *testing.T) {
+	origin := mustParse(t, "http://example.com")
+	for location, leaves := range map[string]bool{
+		"http://example.com/en/":        false,
+		"http://EXAMPLE.com:80/":        false,
+		"https://example.com/":          true, // the other scheme is not requested
+		"https://www.example.com/":      true,
+		"http://example.com:8080/":      true,
+		"http://user:pw@other.example/": true,
+	} {
+		got := homeRedirectNotFollowed(mustParse(t, location), origin)
+		if (got != nil) != leaves {
+			t.Errorf("%s: not followed %v, want %v", location, got != nil, leaves)
+		}
+		if got != nil && got.User != nil {
+			t.Errorf("%s: credentials kept in %s", location, got)
+		}
+	}
+	if homeRedirectNotFollowed(nil, origin) != nil {
+		t.Error("a home page that does not redirect was reported")
+	}
+}
+
+func mustParse(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
 }

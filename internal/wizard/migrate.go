@@ -1159,7 +1159,15 @@ func (r *Runner) runVerify(ctx context.Context, job Job) VerifySummary {
 		s.Why = fmt.Sprintf("The copy is not the same as the old site yet: %d page(s) differ, %d to check, %d closed URL(s) answer differently. The old site may have changed during the copy, or part of it did not move.", report.Counts.PagesFail, report.Counts.Warnings, report.Counts.ProbesFail)
 		s.Next = "Check each line below and fix it on this server or on the old site, then press Compare again. If a difference is expected, accept the red lines with a reason."
 	}
-	for _, line := range strings.Split(report.Text(), "\n") {
+	text := strings.Split(report.Text(), "\n")
+	// Where the comparison ran heads the lines when the old home page's
+	// redirect moved it from the domain to its www name or to https.
+	for _, line := range text {
+		if strings.HasPrefix(line, "Compared at: ") {
+			s.Lines = append(s.Lines, scrub(line))
+		}
+	}
+	for _, line := range text {
 		if strings.HasPrefix(line, "CRITICAL ") || strings.HasPrefix(line, "FAIL ") || strings.HasPrefix(line, "WARN ") || strings.HasPrefix(line, "PASS closed URL ") {
 			if len(s.Lines) < maxVerifyLines {
 				s.Lines = append(s.Lines, scrub(line))

@@ -1110,3 +1110,261 @@ func mustParse(t *testing.T, raw string) *url.URL {
 	}
 	return u
 }
+
+// namedSites starts one server answering http and one answering https,
+// each serving sites keyed "scheme://host" by the request's scheme and
+// Host, as one server with name-based virtual hosts does. An unknown name
+// answers 421. It returns both addresses and the https certificate, which
+// names example.com and *.example.com.
+func namedSites(t *testing.T, sites map[string]site, rec *recorder) (string, string, *x509.Certificate) {
+	t.Helper()
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scheme := "http://"
+		if r.TLS != nil {
+			scheme = "https://"
+		}
+		s, ok := sites[scheme+strings.ToLower(r.Host)]
+		if !ok {
+			w.WriteHeader(http.StatusMisdirectedRequest)
+			return
+		}
+		handler(s, rec).ServeHTTP(w, r)
+	})
+	plain := httptest.NewServer(h)
+	t.Cleanup(plain.Close)
+	secure := httptest.NewUnstartedServer(h)
+	secure.Config.ErrorLog = log.New(io.Discard, "", 0)
+	secure.StartTLS()
+	t.Cleanup(secure.Close)
+	return plain.Listener.Addr().String(), secure.Listener.Addr().String(), secure.Certificate()
+}
+
+// twinTuning serves old and copy by name: example.com and www.example.com
+// on ports 80 and 443 reach the old server, copy.test on 80 and 443 the
+// copy, which a run reaches with NewConnect "copy.test:80" or ":443".
+func twinTuning(t *testing.T, old, copy map[string]site) (tuning, *recorder, *recorder) {
+	t.Helper()
+	oldRec, newRec := &recorder{}, &recorder{}
+	oldPlain, oldTLS, cert := namedSites(t, old, oldRec)
+	newPlain, newTLS, _ := namedSites(t, copy, newRec)
+	tune := fastTuning
+	tune.roots = x509.NewCertPool()
+	tune.roots.AddCert(cert)
+	tune.hosts = map[string]string{
+		"example.com:80": oldPlain, "www.example.com:80": oldPlain,
+		"example.com:443": oldTLS, "www.example.com:443": oldTLS,
+		"copy.test:80": newPlain, "copy.test:443": newTLS,
+	}
+	return tune, oldRec, newRec
+}
+
+func cloneSites(sites map[string]site) map[string]site {
+	c := map[string]site{}
+	for k, s := range sites {
+		c[k] = s.clone()
+	}
+	return c
+}
+
+func runTuned(t *testing.T, opts Options, tune tuning) Report {
+	t.Helper()
+	r, err := run(context.Background(), opts, tune)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func moved(to string) site {
+	return site{"/": {status: http.StatusMovedPermanently, location: to}}
+}
+
+// hosts lists "scheme://host" for each request a side received, in order,
+// without repeats.
+func hosts(rec *recorder) []string {
+	out := []string{}
+	for _, h := range rec.list() {
+		u := "http://" + h.host
+		if h.sni != "" {
+			u = "https://" + h.host
+		}
+		if len(out) == 0 || out[len(out)-1] != u {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func TestHomeRedirectToTheSameSiteIsFollowedOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name, old, to, connect    string
+		followed, followedConnect string
+	}{
+		{"bare to www", "http://example.com", "http://www.example.com/", "copy.test:80", "http://www.example.com", "copy.test:80"},
+		{"www to bare over https", "https://www.example.com", "https://example.com/", "copy.test:443", "https://example.com", "copy.test:443"},
+		{"http to https", "http://example.com", "https://example.com/", "copy.test:80", "https://example.com", "copy.test:443"},
+		{"http to https on www", "http://example.com", "https://www.example.com/", "copy.test:80", "https://www.example.com", "copy.test:443"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := map[string]site{tc.old: moved(tc.to), tc.followed: baseSite()}
+			tune, oldRec, newRec := twinTuning(t, old, cloneSites(old))
+			r := runTuned(t, Options{Old: tc.old, New: tc.old, NewConnect: tc.connect}, tune)
+			if !r.CutoverAllowed || len(r.Warnings) != 0 {
+				t.Fatalf("a followed home redirect: %s %v\n%s", r.Verdict, r.Warnings, r.Text())
+			}
+			if r.OldOrigin != tc.old || r.NewOrigin != tc.old || r.NewConnect != tc.connect || r.FollowedOrigin != tc.followed || r.FollowedConnect != tc.followedConnect {
+				t.Fatalf("origins: old %s new %s via %s, followed %s via %s", r.OldOrigin, r.NewOrigin, r.NewConnect, r.FollowedOrigin, r.FollowedConnect)
+			}
+			want := []string{tc.old + "/", "/", "/about/", "/contact/"}
+			if !reflect.DeepEqual(paths(r), want) {
+				t.Fatalf("pages %v, want %v", paths(r), want)
+			}
+			// The requested home page is compared too: the copy must send
+			// visitors where the old site does.
+			if home := r.Pages[0]; home.Source != "followed" || home.Result != Pass || home.Old.Status != http.StatusMovedPermanently || home.New.Location != home.Old.Location {
+				t.Fatalf("requested home page: %+v", home)
+			}
+			// One hop: the old site is asked once at the requested name, and
+			// the copy answers under the followed name through the
+			// followed connect address.
+			for name, rec := range map[string]*recorder{"old": oldRec, "copy": newRec} {
+				if got := hosts(rec); !reflect.DeepEqual(got, []string{tc.old, tc.followed}) {
+					t.Fatalf("%s site was asked at %v", name, got)
+				}
+			}
+			for _, h := range newRec.list()[1:] {
+				if want := strings.TrimPrefix(strings.TrimPrefix(tc.followed, "https://"), "http://"); h.host != want || (h.sni != "" && h.sni != want) {
+					t.Fatalf("copy request Host %q SNI %q, want %s", h.host, h.sni, want)
+				}
+			}
+			text := r.Text()
+			if !strings.Contains(text, "\nCompared at: "+tc.followed+", where the old site's home page redirects") {
+				t.Fatalf("text report:\n%s", text)
+			}
+			if tc.followedConnect != tc.connect && !strings.Contains(text, "new site connecting to "+tc.followedConnect) {
+				t.Fatalf("followed connect address missing:\n%s", text)
+			}
+		})
+	}
+}
+
+func TestFollowedHomeRedirectStillComparesTheCopy(t *testing.T) {
+	old := map[string]site{"http://example.com": moved("https://www.example.com/"), "https://www.example.com": baseSite()}
+
+	// A copy that does not send http visitors to https.
+	copy := cloneSites(old)
+	copy["http://example.com"] = baseSite()
+	tune, _, _ := twinTuning(t, old, copy)
+	r := runTuned(t, Options{Old: "http://example.com", New: "http://example.com", NewConnect: "copy.test:80"}, tune)
+	if home := r.Pages[0]; r.CutoverAllowed || home.Result != Fail || !strings.Contains(home.Reason, "status 301 → 200") {
+		t.Fatalf("a copy that does not redirect: %s %+v", r.Verdict, home)
+	}
+	if r.Counts.PagesPass != 3 {
+		t.Fatalf("pages at the followed origin: %+v", r.Counts)
+	}
+
+	// A copy that does not answer for www.example.com.
+	copy = cloneSites(old)
+	delete(copy, "https://www.example.com")
+	tune, _, _ = twinTuning(t, old, copy)
+	r = runTuned(t, Options{Old: "http://example.com", New: "http://example.com", NewConnect: "copy.test:80"}, tune)
+	if r.CutoverAllowed || pageByPath(t, r, "/").Result != Fail || !strings.Contains(pageByPath(t, r, "/").Reason, "status 200 → 421") {
+		t.Fatalf("a copy without the www name: %s\n%s", r.Verdict, r.Text())
+	}
+
+	// A copy that does not answer https, as one whose certificate was not
+	// copied may not: following to https compares it there and fails.
+	tune, _, _ = twinTuning(t, old, cloneSites(old))
+	tune.hosts["copy.test:443"] = tune.hosts["copy.test:80"]
+	r = runTuned(t, Options{Old: "http://example.com", New: "http://example.com", NewConnect: "copy.test:80"}, tune)
+	if home := pageByPath(t, r, "/"); r.CutoverAllowed || r.FollowedConnect != "copy.test:443" || home.Result != Fail || !strings.Contains(home.Reason, "new site request failed") {
+		t.Fatalf("a copy without https: %s\n%s", r.Verdict, r.Text())
+	}
+}
+
+func TestHomeRedirectIsNotFollowedTwice(t *testing.T) {
+	old := map[string]site{
+		"http://example.com":      moved("https://example.com/"),
+		"https://example.com":     moved("https://www.example.com/"),
+		"https://www.example.com": baseSite(),
+	}
+	tune, oldRec, _ := twinTuning(t, old, cloneSites(old))
+	r := runTuned(t, Options{Old: "http://example.com", New: "http://example.com", NewConnect: "copy.test:80"}, tune)
+	const want = "the old site's home page redirects a second time, from https://example.com/ to https://www.example.com/; verify follows one redirect, so the pages there were not compared"
+	if r.CutoverAllowed || r.Counts.Warnings != 1 || !hasWarning(r, want) || r.FollowedOrigin != "https://example.com" {
+		t.Fatalf("a second home redirect: %s %v followed %q", r.Verdict, r.Warnings, r.FollowedOrigin)
+	}
+	for _, h := range oldRec.list() {
+		if h.host == "www.example.com" {
+			t.Fatalf("verify followed a second redirect: %+v", h)
+		}
+	}
+}
+
+func TestHomeRedirectsVerifyDoesNotFollow(t *testing.T) {
+	for _, tc := range []struct{ name, old, to, connect string }{
+		{"another host", "http://example.com", "http://shop.example.net/", "copy.test:80"},
+		{"https to http", "https://example.com", "http://example.com/", "copy.test:443"},
+		{"https to http on www", "https://example.com", "http://www.example.com/", "copy.test:443"},
+		{"another port", "http://example.com", "http://www.example.com:8080/", "copy.test:80"},
+		{"https with the copy off port 80", "http://example.com", "https://example.com/", "copy.test:8080"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := map[string]site{tc.old: moved(tc.to)}
+			tune, oldRec, _ := twinTuning(t, old, cloneSites(old))
+			tune.hosts["copy.test:8080"] = tune.hosts["copy.test:80"]
+			r := runTuned(t, Options{Old: tc.old, New: tc.old, NewConnect: tc.connect}, tune)
+			if r.CutoverAllowed || r.FollowedOrigin != "" || !hasWarning(r, "which verify does not follow") {
+				t.Fatalf("%s: %s followed %q %v", tc.to, r.Verdict, r.FollowedOrigin, r.Warnings)
+			}
+			if got := hosts(oldRec); !reflect.DeepEqual(got, []string{tc.old}) {
+				t.Fatalf("old site asked at %v", got)
+			}
+		})
+	}
+}
+
+func TestFollowTarget(t *testing.T) {
+	for _, tc := range []struct {
+		origin, location, connect string
+		followed, followedConnect string
+	}{
+		{"http://example.com", "http://www.example.com/", "127.0.0.1:80", "http://www.example.com", "127.0.0.1:80"},
+		{"http://www.example.com", "http://example.com/shop/?a=1#top", "127.0.0.1:80", "http://example.com", "127.0.0.1:80"},
+		{"http://example.com", "http://WWW.Example.com:80/", "127.0.0.1:80", "http://www.example.com", "127.0.0.1:80"},
+		{"http://example.com:8080", "http://www.example.com:8080/", "127.0.0.1:8080", "http://www.example.com:8080", "127.0.0.1:8080"},
+		{"http://example.com", "https://example.com/", "127.0.0.1:80", "https://example.com", "127.0.0.1:443"},
+		{"http://example.com", "https://www.example.com:443/", "[::1]:80", "https://www.example.com", "[::1]:443"},
+		{"http://example.com", "https://example.com/", "copy.test:80", "https://example.com", "copy.test:443"},
+		{"http://[::1]", "https://[::1]/", "[::1]:80", "https://[::1]", "[::1]:443"},
+		{"http://[::1]:8080", "http://[::1]:8080/", "[::1]:8080", "", ""},
+		// Not followed.
+		{"http://example.com", "http://example.com/en/", "127.0.0.1:80", "", ""},
+		{"http://example.com", "http://example.com:8080/", "127.0.0.1:80", "", ""},
+		{"http://example.com", "http://www.example.com:8080/", "127.0.0.1:80", "", ""},
+		{"http://example.com", "http://shop.example.com/", "127.0.0.1:80", "", ""},
+		{"http://example.com", "http://www.www.example.com/", "127.0.0.1:80", "", ""},
+		{"http://www.example.com", "http://www.www.example.com/", "127.0.0.1:80", "", ""},
+		{"http://example.com", "http://user@www.example.com/", "127.0.0.1:80", "", ""},
+		{"https://example.com", "http://example.com/", "127.0.0.1:443", "", ""},
+		{"https://example.com", "http://www.example.com/", "127.0.0.1:443", "", ""},
+		{"http://example.com", "https://example.com/", "127.0.0.1:8080", "", ""},
+		{"http://example.com:8080", "https://example.com/", "127.0.0.1:8080", "", ""},
+		{"http://example.com", "https://example.com:8443/", "127.0.0.1:80", "", ""},
+		{"http://example.com", "ftp://www.example.com/", "127.0.0.1:80", "", ""},
+		{"http://203.0.113.5", "http://www.203.0.113.5/", "127.0.0.1:80", "", ""},
+		{"http://www.com", "http://com/", "127.0.0.1:80", "", ""},
+	} {
+		got, connect, ok := followTarget(mustParse(t, tc.location), mustParse(t, tc.origin), tc.connect)
+		if ok != (tc.followed != "") {
+			t.Errorf("%s from %s via %s: followed %v", tc.location, tc.origin, tc.connect, ok)
+			continue
+		}
+		if ok && (got.String() != tc.followed || connect != tc.followedConnect) {
+			t.Errorf("%s from %s via %s: %s via %s, want %s via %s", tc.location, tc.origin, tc.connect, got, connect, tc.followed, tc.followedConnect)
+		}
+	}
+	if _, _, ok := followTarget(nil, mustParse(t, "http://example.com"), "127.0.0.1:80"); ok {
+		t.Error("a home page that does not redirect was followed")
+	}
+}

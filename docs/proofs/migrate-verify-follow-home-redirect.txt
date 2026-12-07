@@ -1,0 +1,147 @@
+Migration verify: following one home page redirect to www and https (run 2026-12-07)
+
+Where: locally, on a Linux container, with Go 1.27.1. Not the dev VM and not
+a real server: no VM could run here. panelctl was built with
+`go build ./cmd/panelctl` from 6ab85db (before: the home redirect locks the
+gate with a warning) and from 882cdb6 (after: verify follows it once).
+
+The stand-in: two copies of one small Python server, the old site on
+127.0.0.1 and the copy on 127.0.0.2, each on ports 80 and 443. Like a
+WordPress site with "Always use HTTPS" and a www rule, every request to
+http, or to the bare name, answers 301 to https://www.shop.example.test with
+the path kept; https://www.shop.example.test serves /, /about/ and
+/wp-login.php. For run 3 the copy was started with copy-stays-http, so its
+plain http answers the pages itself. A throwaway CA made for this run signed
+one certificate for shop.example.test and www.shop.example.test (panelctl
+trusted it through SSL_CERT_FILE). /etc/hosts pointed both names at
+127.0.0.1 during the runs and was restored afterwards. Its source:
+
+    """A stand-in WordPress site that sends every http request, and the bare
+    name, to https://www.shop.example.test with the path kept, as "Always use
+    HTTPS" plus a www rule do. Usage: site.py ADDRESS CERT KEY [copy-stays-http]"""
+    import http.server, ssl, sys, threading
+
+    ADDR, CERT, KEY = sys.argv[1], sys.argv[2], sys.argv[3]
+    STAYS_HTTP = len(sys.argv) > 4  # a copy without the https rule
+
+    PAGES = {
+        "/": "<!doctype html><title>Shop</title><a href='/about/'>About</a> <a href='/wp-login.php'>Log in</a>",
+        "/about/": "<!doctype html><title>About the shop</title><a href='/'>Home</a>",
+        "/wp-login.php": "<!doctype html><title>Log In &lsaquo; Shop &#8212; WordPress</title><form></form>",
+    }
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            secure = isinstance(self.connection, ssl.SSLSocket)
+            host = (self.headers.get("Host") or "").lower()
+            canonical = secure and host == "www.shop.example.test"
+            if not canonical and not (STAYS_HTTP and not secure):
+                self.send_response(301)
+                self.send_header("Location", "https://www.shop.example.test" + self.path)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body = PAGES.get(self.path)
+            if body is None:
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            data = body.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=UTF-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, fmt, *args):
+            scheme = "https" if isinstance(self.connection, ssl.SSLSocket) else "http"
+            sys.stderr.write("%s %s://%s%s\n" % (ADDR, scheme, self.headers.get("Host"), self.path))
+
+    plain = http.server.ThreadingHTTPServer((ADDR, 80), Site)
+    secure = http.server.ThreadingHTTPServer((ADDR, 443), Site)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(CERT, KEY)
+    secure.socket = ctx.wrap_socket(secure.socket, server_side=True)
+    threading.Thread(target=secure.serve_forever, daemon=True).start()
+    plain.serve_forever()
+
+The runs (the Scope line is cut and the start time replaced with <time>):
+
+== 1. Before (6ab85db): old and copy both send http and the bare name to https://www.shop.example.test
+$ panelctl-before migrate verify --old http://shop.example.test --new http://shop.example.test --new-connect 127.0.0.2:80 --path /wp-login.php
+CUTOVER LOCKED: 1 warning(s) to review; rerun with --accept-warnings once a person has checked them
+WARN the old site's home page redirects to https://www.shop.example.test/, which verify does not follow, so the pages there were not compared
+PASS page /
+PASS page /wp-login.php
+Old site: http://shop.example.test
+New site: http://shop.example.test connecting to 127.0.0.2:80
+Pages: 2 compared (limit 50): 2 pass, 0 warn, 0 fail
+Closed URLs: 0 checked: 0 pass, 0 fail
+Started <time>
+exit status 3
+Requests the old site (127.0.0.1) received:
+      1 127.0.0.1 http://shop.example.test/
+      1 127.0.0.1 http://shop.example.test/sitemap.xml
+      1 127.0.0.1 http://shop.example.test/wp-login.php
+      1 127.0.0.1 http://shop.example.test/wp-sitemap.xml
+Requests the copy (127.0.0.2) received:
+      1 127.0.0.2 http://shop.example.test/
+      1 127.0.0.2 http://shop.example.test/wp-login.php
+
+== 2. After (882cdb6): the same two sites
+$ panelctl-after migrate verify --old http://shop.example.test --new http://shop.example.test --new-connect 127.0.0.2:80 --path /wp-login.php
+CUTOVER ALLOWED: every compared page and closed URL matches the old site
+PASS page http://shop.example.test/
+PASS page /
+PASS page /wp-login.php
+PASS page /about/
+Old site: http://shop.example.test
+New site: http://shop.example.test connecting to 127.0.0.2:80
+Compared at: https://www.shop.example.test, where the old site's home page redirects; new site connecting to 127.0.0.2:443
+Pages: 4 compared (limit 50): 4 pass, 0 warn, 0 fail
+Closed URLs: 0 checked: 0 pass, 0 fail
+Started <time>
+exit status 0
+Requests the old site (127.0.0.1) received:
+      1 127.0.0.1 http://shop.example.test/
+      1 127.0.0.1 https://www.shop.example.test/
+      1 127.0.0.1 https://www.shop.example.test/about/
+      1 127.0.0.1 https://www.shop.example.test/sitemap.xml
+      1 127.0.0.1 https://www.shop.example.test/wp-login.php
+      1 127.0.0.1 https://www.shop.example.test/wp-sitemap.xml
+Requests the copy (127.0.0.2) received:
+      1 127.0.0.2 http://shop.example.test/
+      1 127.0.0.2 https://www.shop.example.test/
+      1 127.0.0.2 https://www.shop.example.test/about/
+      1 127.0.0.2 https://www.shop.example.test/wp-login.php
+
+== 3. After (882cdb6): a copy that answers plain http itself instead of sending visitors to https://www.shop.example.test
+$ panelctl-after migrate verify --old http://shop.example.test --new http://shop.example.test --new-connect 127.0.0.2:80 --path /wp-login.php
+CUTOVER LOCKED: 1 failed check(s)
+FAIL page http://shop.example.test/: status 301 → 200
+PASS page /
+PASS page /wp-login.php
+PASS page /about/
+Old site: http://shop.example.test
+New site: http://shop.example.test connecting to 127.0.0.2:80
+Compared at: https://www.shop.example.test, where the old site's home page redirects; new site connecting to 127.0.0.2:443
+Pages: 4 compared (limit 50): 3 pass, 0 warn, 1 fail
+Closed URLs: 0 checked: 0 pass, 0 fail
+Started <time>
+exit status 3
+
+What it shows: before, verify compared the redirect alone and locked the
+gate with a warning, comparing none of the site's pages at
+https://www.shop.example.test. After, it asked the old site for its home
+page once at the requested address, followed that one redirect, and
+compared both sites at https://www.shop.example.test, the copy through
+127.0.0.2:443 where it was given 127.0.0.2:80, with the certificate checked.
+The requested home page is compared too, so in run 3 a copy that does not
+send http visitors on fails ("status 301 → 200") and the gate stays locked.
+
+What it does not show: the dev VM or a real server, a real cPanel or
+WordPress site, and the wizard's Move page in a browser (its "Compared at:"
+line is pinned by a Go test of the wizard). A copy that does not answer for
+the followed name, or does not answer https at all, is covered by Go tests
+(TestFollowedHomeRedirectStillComparesTheCopy), not by this run.

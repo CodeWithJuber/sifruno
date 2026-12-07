@@ -716,6 +716,14 @@ func TestVerifyDifferencesSayWhatToDo(t *testing.T) {
 	if v == nil || !strings.Contains(v.Why, "1 page(s) differ") || !strings.Contains(v.Why, "1 closed URL(s)") || !strings.Contains(v.Next, "press Compare again") || !strings.Contains(v.Next, "accept the red lines") {
 		t.Fatalf("verify: %+v", v)
 	}
+	// A warning about the whole comparison, not about one page, is one to
+	// check as well: the Why does not say "0 to check" beside a locked gate.
+	f = newMigrationFixture(t)
+	const home = "the old site's home page redirects to https://www.shop.example.test/, which verify does not follow, so the pages there were not compared"
+	f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 1 warning(s) to review", Counts: migrateverify.Counts{PagesCompared: 1, PagesPass: 1, Warnings: 1}, Warnings: []string{home}}
+	if v = f.migrate(t).Migration.Verify; v.CutoverAllowed || !strings.Contains(v.Why, "0 page(s) differ, 1 to check, 0 closed URL(s)") || !slices.Contains(v.Lines, "WARN "+home) {
+		t.Fatalf("a report warning: %+v", v)
+	}
 	f = newMigrationFixture(t)
 	if v = f.migrate(t).Migration.Verify; v.Why != "" || v.Next != "" {
 		t.Fatalf("a matching copy: %+v", v)

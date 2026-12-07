@@ -1271,6 +1271,15 @@ func TestFollowedHomeRedirectStillComparesTheCopy(t *testing.T) {
 	if r.CutoverAllowed || pageByPath(t, r, "/").Result != Fail || !strings.Contains(pageByPath(t, r, "/").Reason, "status 200 → 421") {
 		t.Fatalf("a copy without the www name: %s\n%s", r.Verdict, r.Text())
 	}
+
+	// A copy that does not answer https, as one whose certificate was not
+	// copied may not: following to https compares it there and fails.
+	tune, _, _ = twinTuning(t, old, cloneSites(old))
+	tune.hosts["copy.test:443"] = tune.hosts["copy.test:80"]
+	r = runTuned(t, Options{Old: "http://example.com", New: "http://example.com", NewConnect: "copy.test:80"}, tune)
+	if home := pageByPath(t, r, "/"); r.CutoverAllowed || r.FollowedConnect != "copy.test:443" || home.Result != Fail || !strings.Contains(home.Reason, "new site request failed") {
+		t.Fatalf("a copy without https: %s\n%s", r.Verdict, r.Text())
+	}
 }
 
 func TestHomeRedirectIsNotFollowedTwice(t *testing.T) {

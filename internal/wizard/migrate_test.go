@@ -724,6 +724,15 @@ func TestVerifyDifferencesSayWhatToDo(t *testing.T) {
 	if v = f.migrate(t).Migration.Verify; v.CutoverAllowed || !strings.Contains(v.Why, "0 page(s) differ, 1 to check, 0 closed URL(s)") || !slices.Contains(v.Lines, "WARN "+home) {
 		t.Fatalf("a report warning: %+v", v)
 	}
+	// A comparison the old home page's redirect moved to another address
+	// says where it ran, ahead of the lines found there.
+	f = newMigrationFixture(t)
+	const at = "Compared at: https://www.shop.example.test, where the old site's home page redirects; new site connecting to 127.0.0.1:443"
+	f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 1 failed check(s)", NewConnect: "127.0.0.1:80", FollowedOrigin: "https://www.shop.example.test", FollowedConnect: "127.0.0.1:443",
+		Counts: migrateverify.Counts{PagesCompared: 2, PagesPass: 1, PagesFail: 1}, Pages: []migrateverify.PageResult{{Path: "/about/", Result: migrateverify.Fail, Reason: "title differs"}}}
+	if v = f.migrate(t).Migration.Verify; len(v.Lines) != 2 || v.Lines[0] != at || v.Lines[1] != "FAIL page /about/: title differs" {
+		t.Fatalf("a followed comparison's lines: %q", v.Lines)
+	}
 	f = newMigrationFixture(t)
 	if v = f.migrate(t).Migration.Verify; v.Why != "" || v.Next != "" {
 		t.Fatalf("a matching copy: %+v", v)

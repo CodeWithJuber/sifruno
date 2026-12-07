@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -1046,4 +1047,66 @@ func TestTitleEscapesStayQuotedInTheText(t *testing.T) {
 	if !strings.Contains(text, `FAIL page /about/: title differs: "About us" → "About\x1b[2J\x1b[31m us CUTOVER ALLOWED"`) || strings.Count("\n"+text, "\nCUTOVER") != 1 {
 		t.Fatalf("text report:\n%s", text)
 	}
+}
+
+// A home page that redirects where verify does not follow leaves the
+// site's pages uncompared, so the gate must not open on that redirect
+// alone: a person checks the address and accepts the warning.
+func TestHomeRedirectVerifyDoesNotFollowIsAWarning(t *testing.T) {
+	old := site{"/": {status: http.StatusMovedPermanently, location: "https://www.elsewhere.example/start?from=old#top"}}
+	opts := Options{Old: serve(t, old, nil).URL, New: serve(t, old.clone(), nil).URL}
+	r := verify(t, opts)
+	if len(r.Pages) != 1 || r.Pages[0].Result != Pass {
+		t.Fatalf("matching redirects did not compare equal: %+v", r.Pages)
+	}
+	const want = "the old site's home page redirects to https://www.elsewhere.example/start?from=old#top, which verify does not follow, so the pages there were not compared"
+	if r.CutoverAllowed || r.Counts.Warnings != 1 || !hasWarning(r, want) {
+		t.Fatalf("an off-site home redirect opened the gate: %s %v", r.Verdict, r.Warnings)
+	}
+	if !strings.Contains(r.Text(), "\nWARN "+want+"\n") {
+		t.Fatalf("text report:\n%s", r.Text())
+	}
+	opts.AcceptWarnings = true
+	if r = verify(t, opts); !r.CutoverAllowed {
+		t.Fatalf("an accepted home redirect warning kept the gate locked: %s", r.Verdict)
+	}
+
+	// A home page that redirects within the site is followed and compared.
+	inside := site{"/": {status: http.StatusFound, location: "/en/"}, "/en/": {ctype: htmlType, body: htmlPage("Home")}}
+	r = verify(t, Options{Old: serve(t, inside, nil).URL, New: serve(t, inside.clone(), nil).URL})
+	if !r.CutoverAllowed || len(r.Warnings) != 0 || !reflect.DeepEqual(paths(r), []string{"/", "/en/"}) {
+		t.Fatalf("a home redirect within the site: %s %v %v", r.Verdict, r.Warnings, paths(r))
+	}
+}
+
+func TestHomeRedirectTargets(t *testing.T) {
+	origin := mustParse(t, "http://example.com")
+	for location, leaves := range map[string]bool{
+		"http://example.com/en/":        false,
+		"http://EXAMPLE.com:80/":        false,
+		"https://example.com/":          true, // the other scheme is not requested
+		"https://www.example.com/":      true,
+		"http://example.com:8080/":      true,
+		"http://user:pw@other.example/": true,
+	} {
+		got := homeRedirectNotFollowed(mustParse(t, location), origin)
+		if (got != nil) != leaves {
+			t.Errorf("%s: not followed %v, want %v", location, got != nil, leaves)
+		}
+		if got != nil && got.User != nil {
+			t.Errorf("%s: credentials kept in %s", location, got)
+		}
+	}
+	if homeRedirectNotFollowed(nil, origin) != nil {
+		t.Error("a home page that does not redirect was reported")
+	}
+}
+
+func mustParse(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
 }

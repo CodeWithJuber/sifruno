@@ -381,6 +381,10 @@
 
 ### Fixed
 
+- A move's comparison no longer allows Cutover when the old site's home page
+  redirects to another host, port or scheme and only that redirect was
+  compared: a warning says the pages there were not compared, and the gate
+  stays locked until a person accepts it (`panelctl migrate verify` too).
 - The first click on "Sign in with the server's access key instead" works
   after typing in a sign-in field; a 253-character domain no longer pushes
   the Domains tab or its dialogs sideways; connecting Move to a WHM whose

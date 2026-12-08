@@ -72,11 +72,6 @@ func readPHPINI(file string, lines []string, lineOf func(int) int, nginx bool) P
 		how = "the old server's nginx handed PHP_VALUE to the website's PHP-FPM"
 	}
 	var out PHPINI
-	skip := func(line int, name, reason string) {
-		if len(out.NotCarried) < MaxININotCarried {
-			out.NotCarried = append(out.NotCarried, FileWarning{File: file, Line: line, Directive: name, Reason: reason})
-		}
-	}
 	special := false
 	for i, raw := range lines {
 		line := strings.Trim(strings.TrimSuffix(raw, "\r"), " \t")
@@ -92,64 +87,79 @@ func readPHPINI(file string, lines []string, lineOf func(int) int, nginx bool) P
 		key, rest, ok := strings.Cut(line, "=")
 		name := strings.Trim(key, " \t")
 		if !ok || name == "" {
-			skip(at, "", "the line is not a setting = value pair, so it was not read")
+			out.skip(file, at, "", "the line is not a setting = value pair, so it was not read")
 			continue
 		}
 		if special {
-			skip(at, name, "it is in a [PATH=...] or [HOST=...] section, so on the old server it applied to that path or host only, and this server sets PHP options for the whole site")
+			out.skip(file, at, name, "it is in a [PATH=...] or [HOST=...] section, so on the old server it applied to that path or host only, and this server sets PHP options for the whole site")
 			continue
 		}
-		value, ok := iniValue(name, rest)
-		if name == "auto_prepend_file" || name == "auto_append_file" {
-			// A value this server does not read still names a file.
-			if ok && value == "" {
-				continue
-			}
-			when := "before"
-			if name == "auto_append_file" {
-				when = "after"
-			}
-			out.Warnings = append(out.Warnings, FileWarning{File: file, Line: at, Directive: name, Reason: how + ", which made PHP run a file " + when + " every script (" + name + "), often a security plugin's firewall such as Wordfence's. This server does not carry PHP settings that name files, so that file does not run after the move and the firewall's extended protection is off. Check the plugin's firewall settings on the copy before cutover."})
-			continue
-		}
-		if nginx && strings.Contains(rest, "$") {
-			skip(at, name, "it names an nginx variable, whose value nginx puts in for each request, so the value PHP saw is not known")
-			continue
-		}
-		if !ok {
-			skip(at, name, "its value is written in a form this server does not read (several parts, a backslash, or a ${...} that names another setting or an environment variable)")
-			continue
-		}
-		if removedPHPSettings[name] && (value == "" || value == "0") {
-			// Off for a setting PHP 5.4 removed does nothing on either server.
-			continue
-		}
-		rule, known := phpSettings[name]
-		if !known {
-			if _, lower := phpSettings[strings.ToLower(name)]; lower {
-				skip(at, name, "PHP reads a setting's name exactly as written, and "+name+" is not one, so it did nothing on the old server either")
-				continue
-			}
-			skip(at, name, phpRefusal(name, value))
-			continue
-		}
-		if rule.shape == phpOnOff || rule.shape == phpOnOffOrNumber {
-			switch strings.ToLower(value) {
-			case "yes", "true":
-				value = "1"
-			case "", "no", "false", "none", "null":
-				value = "0"
-			}
-		}
-		v, flag, ok := phpValue(rule.shape, rule.minusOne, value, false)
-		if !ok {
-			skip(at, name, "a value for "+name+" this server does not carry: "+phpShapeText(rule.shape, rule.minusOne))
-			continue
-		}
-		s := PHPSetting{File: file, Line: at, Name: name, Value: v, Flag: flag}
-		out.Settings = mergeSetting(out.Settings, s)
+		out.read(file, at, name, rest, how, nginx, false)
 	}
 	return out
+}
+
+// skip names a line that does not carry, and why; past MaxININotCarried
+// lines it names no more.
+func (out *PHPINI) skip(file string, line int, name, reason string) {
+	if len(out.NotCarried) < MaxININotCarried {
+		out.NotCarried = append(out.NotCarried, FileWarning{File: file, Line: line, Directive: name, Reason: reason})
+	}
+}
+
+// read reads one setting, name = rest, at line at of file: it carries, it
+// does not and why, or it named a file PHP ran before or after every
+// script. how says who applied it on the old server; nginx says rest is a
+// PHP_VALUE line's, and flag a php_flag line's, whose value is on or off.
+func (out *PHPINI) read(file string, at int, name, rest, how string, nginx, flag bool) {
+	value, ok := iniValue(name, rest)
+	if name == "auto_prepend_file" || name == "auto_append_file" {
+		// A value this server does not read still names a file.
+		if ok && value == "" {
+			return
+		}
+		when := "before"
+		if name == "auto_append_file" {
+			when = "after"
+		}
+		out.Warnings = append(out.Warnings, FileWarning{File: file, Line: at, Directive: name, Reason: how + ", which made PHP run a file " + when + " every script (" + name + "), often a security plugin's firewall such as Wordfence's. This server does not carry PHP settings that name files, so that file does not run after the move and the firewall's extended protection is off. Check the plugin's firewall settings on the copy before cutover."})
+		return
+	}
+	if nginx && strings.Contains(rest, "$") {
+		out.skip(file, at, name, "it names an nginx variable, whose value nginx puts in for each request, so the value PHP saw is not known")
+		return
+	}
+	if !ok {
+		out.skip(file, at, name, "its value is written in a form this server does not read (several parts, a backslash, or a ${...} that names another setting or an environment variable)")
+		return
+	}
+	if removedPHPSettings[name] && (value == "" || value == "0") {
+		// Off for a setting PHP 5.4 removed does nothing on either server.
+		return
+	}
+	rule, known := phpSettings[name]
+	if !known {
+		if _, lower := phpSettings[strings.ToLower(name)]; lower {
+			out.skip(file, at, name, "PHP reads a setting's name exactly as written, and "+name+" is not one, so it did nothing on the old server either")
+			return
+		}
+		out.skip(file, at, name, phpRefusal(name, value))
+		return
+	}
+	if rule.shape == phpOnOff || rule.shape == phpOnOffOrNumber {
+		switch strings.ToLower(value) {
+		case "yes", "true":
+			value = "1"
+		case "", "no", "false", "none", "null":
+			value = "0"
+		}
+	}
+	v, isFlag, ok := phpValue(rule.shape, rule.minusOne, value, flag)
+	if !ok {
+		out.skip(file, at, name, "a value for "+name+" this server does not carry: "+phpShapeText(rule.shape, rule.minusOne))
+		return
+	}
+	out.Settings = mergeSetting(out.Settings, PHPSetting{File: file, Line: at, Name: name, Value: v, Flag: isFlag})
 }
 
 // mergeSetting puts s over the setting of the same name, or after the

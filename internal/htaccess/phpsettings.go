@@ -62,17 +62,18 @@ import (
 //     (ignored).
 
 // PHPSetting is one PHP setting the vhost carries: a php_value or php_flag
-// line of the root .htaccess, or a line of a .user.ini or PHP_VALUE
-// (phpini.go), a PHP-FPM pool (fpmpool.go) or an OpenLiteSpeed virtual
-// host (olsphp.go). File and Line name where it came from. Name is lower
-// case. A flag's Value is "on" or "off".
+// line of the root .htaccess, or a line of a .user.ini, PHP_VALUE or an
+// Apache virtual host for mod_php (phpini.go), a PHP-FPM pool (fpmpool.go)
+// or an OpenLiteSpeed virtual host (olsphp.go). File and Line name where it
+// came from. Name is lower case. A flag's Value is "on" or "off".
 //
 // Admin says the old server locked the setting: the line that won for its
-// name in the site's PHP-FPM pool or OpenLiteSpeed virtual host was a
-// php_admin_value or php_admin_flag line, or nginx handed it to PHP-FPM in
-// fastcgi_param PHP_ADMIN_VALUE (PHPAdminValueSettings), which PHP applied
-// as the administrator's (ZEND_INI_SYSTEM), so the site's .user.ini and its
-// own ini_set could not change it there. The copy writes such a setting as
+// name in the site's PHP-FPM pool, OpenLiteSpeed virtual host or Apache
+// virtual host (for mod_php) was a php_admin_value or php_admin_flag line,
+// or nginx handed it to PHP-FPM in fastcgi_param PHP_ADMIN_VALUE
+// (PHPAdminValueSettings), which PHP applied as the administrator's
+// (ZEND_INI_SYSTEM), so the site's .user.ini or .htaccess and its own
+// ini_set could not change it there. The copy writes such a setting as
 // php_admin_value or php_admin_flag (olsweb phpini.go), which locks it the
 // same way here. A .htaccess, .user.ini or PHP_VALUE line never sets it:
 // the converter refuses a .htaccess's php_admin lines, and PHP applies the

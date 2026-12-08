@@ -10,7 +10,10 @@ import "strings"
 //     and fpm_php_apply_defines applies the php_value and php_flag lines in
 //     that order and then the php_admin ones. So for one setting the first
 //     line of its kind wins, and a php_admin line wins over a php_value or
-//     php_flag line wherever it stands.
+//     php_flag line wherever it stands. The list is the pool's across every
+//     file PHP-FPM reads (fpm_conf_ini_parser_section brings a pool named
+//     again back), so "first" is the first PHP-FPM reads, in the order its
+//     include lines lead it through the files.
 //   - a php_admin line also makes the setting the administrator's
 //     (ZEND_INI_SYSTEM): a .user.ini or ini_set no longer changes it
 //     (Zend/zend_ini.c zend_alter_ini_entry_ex refuses a mode the entry's
@@ -39,12 +42,19 @@ import "strings"
 
 // PoolLine is one php_value, php_flag, php_admin_value or php_admin_flag
 // line of a PHP-FPM pool: its line number, the directive, the name
-// between the brackets as written, and the text after "=".
+// between the brackets as written, and the text after "=". File is the
+// file the line stands in when that is not the pool's own: PHP-FPM reads a
+// pool's lines from every file its include lines name (sitesource's
+// FPMPoolsCommand). A line with a Reason sets nothing: it is a line the
+// move did not follow, such as an include line whose files were not read,
+// and FPMPoolSettings names it as not carried, for that reason.
 type PoolLine struct {
 	Line      int
 	Directive string
 	Name      string
 	Value     string
+	File      string
+	Reason    string
 }
 
 // PoolPHP is what a PHP-FPM pool set for its websites. Locked are the
@@ -69,18 +79,27 @@ var ownPHPSettings = map[string]bool{
 }
 
 // FPMPoolSettings reads the PHP lines of one pool of file, in the order
-// they stand in it.
+// PHP-FPM read them. A line that names its own File stands there; its
+// setting carries, or is named as not carried, by that file and line.
 func FPMPoolSettings(file string, lines []PoolLine) PoolPHP {
 	const how = "the old server's PHP-FPM pool for the website set it"
 	var out PoolPHP
 	admin := map[string]bool{}
 	for _, l := range lines {
-		if strings.HasPrefix(l.Directive, "php_admin_") {
+		if l.Reason == "" && strings.HasPrefix(l.Directive, "php_admin_") {
 			admin[l.Name] = true
 		}
 	}
 	seen := map[string]bool{}
 	for _, l := range lines {
+		file := file
+		if l.File != "" {
+			file = l.File
+		}
+		if l.Reason != "" {
+			out.skip(file, l.Line, l.Directive, l.Reason)
+			continue
+		}
 		isAdmin := strings.HasPrefix(l.Directive, "php_admin_")
 		kind := "value "
 		if isAdmin {

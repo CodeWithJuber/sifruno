@@ -983,9 +983,14 @@ func (s *store) serverChainFile(ctx context.Context, m migrationRecord, file str
 // already (UserINIWarnings). It returns what the plan lists as not
 // carried; the pool's and PHP_VALUE's own are the site's notes already. A
 // conversion that is not Native carries nothing, so it is left as it is.
+// An Apache site whose PHP was mod_php lays its virtual host's settings
+// instead (modPHPSettings).
 func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
 	if !conv.Native {
 		return nil
+	}
+	if site.Server == "apache" && site.PHPValue.ModPHP {
+		return modPHPSettings(conv, scanned, site)
 	}
 	var items []sitemodel.Item
 	source := "PHP-FPM pool"
@@ -1029,6 +1034,54 @@ func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResul
 		items = append(items, sitemodel.Item{Part: "php", Text: "The website's .user.ini sets PHP settings, but the old server's configuration names no PHP-FPM for the site, and only PHP-FPM reads that file, so they are not carried. If the site needs them, set them again in the website's PHP settings.", Where: ".user.ini"})
 	}
 	conv.PHPSettings = htaccess.MergePHPSettings(conv.PHPSettings, later...)
+	return items
+}
+
+// modPHPSettings lays the PHP settings an Apache virtual host sets for a
+// site whose PHP was mod_php (sitesource's apacheSite decides that) under
+// the ones the scan converted from the root .htaccess: Apache merges the
+// root .htaccess over the virtual host, and mod_php takes the .htaccess's
+// php_value over the virtual host's php_value but keeps the virtual host's
+// php_admin line over it (htaccess.ApachePHPSettings cites php-src). So a
+// .htaccess line for a setting the virtual host locked did nothing there
+// and is not carried, and the copy's phpIniOverride holds every other one
+// over the virtual host's, locked ones as php_admin lines. A php_admin line
+// that does not carry still locked its setting. mod_php reads no PHP-FPM
+// pool and no .user.ini, so neither carries; the plan says the site's PHP
+// was taken to be mod_php, which a person can check. The virtual host's
+// lines that do not carry are the site's notes already.
+func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
+	vhost := site.PHPValue
+	items := []sitemodel.Item{{Part: "info", Text: "The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the virtual host's PHP settings are carried, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.", Where: site.Where}}
+	lockedAt := func(name string) (string, bool) {
+		for _, p := range vhost.Settings {
+			if p.Admin && p.Name == name {
+				return fmt.Sprintf("%s line %d", p.File, p.Line), true
+			}
+		}
+		for _, w := range vhost.AdminNotCarried {
+			if w.Directive == name {
+				return fmt.Sprintf("%s line %d", w.File, w.Line), true
+			}
+		}
+		return "", false
+	}
+	var kept []htaccess.PHPSetting
+	for _, p := range conv.PHPSettings {
+		if where, locked := lockedAt(p.Name); locked {
+			items = append(items, sitemodel.Item{Part: "php", Text: "The PHP setting " + p.Name + " in the website's .htaccess is not carried: the website's virtual host on the old server sets it with a php_admin line (" + where + "), which a .htaccess line cannot change, so the line did nothing there.", Where: fmt.Sprintf("%s line %d", settingFile(p), p.Line)})
+			continue
+		}
+		kept = append(kept, p)
+	}
+	conv.Warnings = append(conv.Warnings, vhost.Warnings...)
+	conv.PHPSettings = htaccess.MergePHPSettings(vhost.Settings, kept)
+	if site.Pool != "" {
+		items = append(items, sitemodel.Item{Part: "php", Text: "The PHP-FPM pool " + clipText(site.Pool, 256) + " did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.", Where: clipText(site.Pool, 256)})
+	}
+	if ini := scanned.UserINIPHP; len(ini.Settings) > 0 || len(ini.NotCarried) > 0 {
+		items = append(items, sitemodel.Item{Part: "php", Text: "The website's .user.ini sets PHP settings, but the old server ran the website's PHP in Apache's mod_php, which does not read that file, so they did nothing there and are not carried.", Where: ".user.ini"})
+	}
 	return items
 }
 

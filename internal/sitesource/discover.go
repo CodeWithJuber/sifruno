@@ -37,7 +37,8 @@ type ServerSite struct {
 	// PHPValue is what the fastcgi_param PHP_VALUE and PHP_ADMIN_VALUE
 	// nginx hands the site's PHP set together (Conversion.PHPValue):
 	// PHP_ADMIN_VALUE's settings are locked (Admin) and laid over
-	// PHP_VALUE's, as PHP-FPM applies them. Apache sites have none.
+	// PHP_VALUE's, as PHP-FPM applies them. An Apache site's is what its
+	// virtual host's php_* lines set (ApacheSite.PHPValue).
 	PHPValue htaccess.PHPINI
 	// Pool names the PHP-FPM pool that serves the site ("FILE [NAME]"),
 	// and PoolPHP is what its php_value, php_flag, php_admin_value and
@@ -86,18 +87,19 @@ func (s ServerSite) Movable() bool {
 const MaxServerSites = 500
 
 // ServerSites assembles the old server's websites from nginx's files,
-// Apache's virtual hosts and OpenLiteSpeed's (CyberPanel's) virtual hosts.
-// Blocks that name the same domain are one site:
-// one that only sends http to https adds a note, one with the same root
-// and rules adds its certificate, and any other is a refusal, since which
-// one answers then depends on the address. A domain nginx passes on to an
-// Apache virtual host for the same name (nginx in front of Apache, as
-// Plesk, HestiaCP and DirectAdmin run them) is Apache's website, with
-// nginx's names and certificate, once nginx's own lines leave it as
-// Apache makes it (mergeFront). Any other domain both web servers name is
-// refused: which one answers is not known, and so is any domain
-// OpenLiteSpeed and another web server both name. Blocks that name no
-// domain (nginx's default "_", localhost) are left out.
+// Apache's virtual hosts and OpenLiteSpeed's (CyberPanel's and
+// DirectAdmin's) virtual hosts. Blocks that name the same domain are one
+// site: one that only sends http to https adds a note, one with the same
+// root and rules adds its certificate (as does DirectAdmin's https virtual
+// host, served from private_html: daPrivate), and any other is a
+// refusal, since which one answers then depends on the address. A domain
+// nginx passes on to an Apache virtual host for the same name (nginx in
+// front of Apache, as Plesk, HestiaCP and DirectAdmin run them) is
+// Apache's website, with nginx's names and certificate, once nginx's own
+// lines leave it as Apache makes it (mergeFront). Any other domain both
+// web servers name is refused: which one answers is not known, and so is
+// any domain OpenLiteSpeed and another web server both name. Blocks that
+// name no domain (nginx's default "_", localhost) are left out.
 func ServerSites(nginx []*NginxFile, apache []ApacheSite, ols []OLSSite) []ServerSite {
 	// nginx -T dumps each file nginx read once; an include reads them
 	// from here.
@@ -198,7 +200,7 @@ func nginxBlock(s Server, dump map[string]*NginxFile) ServerSite {
 }
 
 func apacheBlock(a ApacheSite) ServerSite {
-	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, TLS: a.TLS,
+	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, TLS: a.TLS, PHPValue: a.PHPValue,
 		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes), listen: slices.Clone(a.Addresses)}
 }
 
@@ -278,9 +280,22 @@ func merge(blocks []ServerSite) ServerSite {
 			site.Refused = appendItems(site.Refused, both)
 		case httpsOnly(b):
 			site.Notes = appendItems(site.Notes, b.Notes)
-		case b.DocRoot != site.DocRoot || rules(b) != rules(site):
+		case b.DocRoot != site.DocRoot && daPrivate(site, b) == "" || rules(b) != rules(site):
 			site.Refused = append(site.Refused, sitemodel.Item{Part: "rule", Text: "Another block for " + site.Domain + " serves it from another folder or with other rules, so what answers depends on how a visitor comes in. This version moves a website one block serves, or blocks that serve it the same way.", Where: b.Where})
 		default:
+			// DirectAdmin's 1.650 release notes: "starting this release
+			// private_html will always be created as symlink to
+			// public_html" (docs.directadmin.com/changelog/
+			// version-1.650.html).
+			private := daPrivate(site, b)
+			if private != "" {
+				where := b.Where
+				if private == site.DocRoot {
+					where = site.Where
+				}
+				site.DocRoot = daPublic(private)
+				site.Notes = append(site.Notes, sitemodel.Item{Part: "file", Text: "DirectAdmin served this website over https from " + clip(private) + ". Since version 1.650 it makes private_html a link to public_html for every domain, but a domain set up before then may keep other files there. This server serves public_html for http and https: check private_html before you move the website.", Where: where})
+			}
 			if site.TLS == nil {
 				site.TLS = b.TLS
 			}
@@ -291,7 +306,16 @@ func merge(blocks []ServerSite) ServerSite {
 				}
 			}
 			site.Refused = appendItems(site.Refused, b.Refused)
-			site.Notes = appendItems(site.Notes, b.Notes)
+			notes := b.Notes
+			if private != "" {
+				// DirectAdmin writes a domain's two virtual hosts from one
+				// template, so the https one's notes repeat the http
+				// one's at other lines: each is said once.
+				notes = slices.DeleteFunc(slices.Clone(notes), func(n sitemodel.Item) bool {
+					return slices.ContainsFunc(site.Notes, func(m sitemodel.Item) bool { return m.Part == n.Part && m.Text == n.Text })
+				})
+			}
+			site.Notes = appendItems(site.Notes, notes)
 		}
 	}
 	switch {
@@ -301,6 +325,39 @@ func merge(blocks []ServerSite) ServerSite {
 		site.Refused = append(site.Refused, sitemodel.Item{Part: "file", Text: "The website's folder " + clip(site.DocRoot) + " is not below /var/www, /srv or /home (or nginx's /usr/share/nginx/html), or its name has characters this version does not copy. Copying it could hand system files to the website.", Where: site.Where})
 	}
 	return site
+}
+
+// daPrivateHTML is a DirectAdmin domain's folder for https,
+// /home/USER/domains/DOMAIN/private_html, or a subdomain's below it.
+var daPrivateHTML = regexp.MustCompile(`^(/home/[^/]+/domains/[^/]+/)private_html((?:/.*)?)$`)
+
+// daPublic is the public_html folder for a private_html one, or "".
+func daPublic(private string) string {
+	if m := daPrivateHTML.FindStringSubmatch(private); m != nil {
+		return m[1] + "public_html" + m[2]
+	}
+	return ""
+}
+
+// daPrivate is the https folder of two OpenLiteSpeed virtual hosts that
+// DirectAdmin writes for one domain (sitesource/ols.go;
+// docs.openlitespeed.org/panel/directadmin/templates/): one serves
+// public_html, or a subdomain's folder in it, and the other the same
+// folder in private_html (DirectAdmin's release notes, 1.649,
+// docs.directadmin.com/changelog/version-1.649.html: "public_html is used
+// by the web server when website visitors access website over plain-text
+// HTTP protocol, while private_html is used for visitors using HTTPS"). It
+// is "" for any other two.
+func daPrivate(a, b ServerSite) string {
+	if a.Server != "openlitespeed" || b.Server != "openlitespeed" {
+		return ""
+	}
+	for _, p := range [][2]string{{a.DocRoot, b.DocRoot}, {b.DocRoot, a.DocRoot}} {
+		if public := daPublic(p[0]); public != "" && public == p[1] {
+			return p[0]
+		}
+	}
+	return ""
 }
 
 // bothServe is the refusal of a domain both nginx and Apache name when
@@ -587,7 +644,11 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 	case len(matched) > 1:
 		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "Two PHP-FPM pools (" + clip(poolName(matched[0])) + " and " + clip(poolName(matched[1])) + ") name the address the website's PHP is handed to (" + clip(address) + "). Only one of them can listen there, and which one is not known, so no pool's PHP settings are carried. If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
 	case address != "":
-		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "The website's PHP-FPM pool (" + clip(s.PHPPass) + ") is in none of the pool folders Sifruno reads (/etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d, Plesk's /opt/plesk/php/X.Y/etc/php-fpm.d and DirectAdmin's /usr/local/directadmin/data/users/USER/php), so any PHP settings it sets are not carried. If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
+		text := "The website's PHP-FPM pool (" + clip(s.PHPPass) + ") is in none of the pool files Sifruno reads (the pool folders /etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d, Plesk's /opt/plesk/php/X.Y/etc/php-fpm.d and DirectAdmin's /usr/local/directadmin/data/users/USER/php, and what PHP-FPM's main configuration includes from folders only root writes), so any PHP settings it sets are not carried."
+		if lines := unfollowed(pools); len(lines) > 0 {
+			text += " PHP-FPM also read files through include lines Sifruno did not follow, and the pool may be in one of them: " + strings.Join(lines, "; ") + "."
+		}
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: text + " If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
 	case s.Server == "apache" && len(pools) == 1:
 		s.usePool(pools[0])
 	case s.Server == "apache" && slices.ContainsFunc(pools, func(p FPMPool) bool { return len(p.PHP) > 0 }):
@@ -639,6 +700,32 @@ func poolName(p FPMPool) string {
 	return p.File + " [" + p.Name + "]"
 }
 
+// unfollowed names the include lines of the server's PHP-FPM that Sifruno
+// did not follow, each once and at most maxFPMUnread, as "FILE line N:
+// include = VALUE" (ParseFPMPools puts them on the pools that PHP-FPM read
+// with them).
+func unfollowed(pools []FPMPool) []string {
+	var out []string
+	for _, p := range pools {
+		for _, l := range p.PHP {
+			if l.Reason == "" || !strings.HasPrefix(l.Directive, "include = ") {
+				continue
+			}
+			file := l.File
+			if file == "" {
+				file = p.File
+			}
+			if at := clip(file) + " line " + strconv.Itoa(l.Line) + ": " + clip(l.Directive); !slices.Contains(out, at) {
+				if len(out) == maxFPMUnread {
+					return append(out, "and more")
+				}
+				out = append(out, at)
+			}
+		}
+	}
+	return out
+}
+
 // usePool takes the PHP settings of the pool that serves the site, and
 // notes the lines that do not carry.
 func (s *ServerSite) usePool(p FPMPool) {
@@ -663,6 +750,9 @@ func clippedPHP(source, where string) sitemodel.Item {
 func (s *ServerSite) settingNotes(source, where string) {
 	for _, w := range s.PoolPHP.NotCarried {
 		text := "The PHP setting " + clip(w.Directive) + " in the website's " + source + " is not carried: " + strings.TrimSuffix(w.Reason, ".") + "."
+		if strings.HasPrefix(w.Directive, "include = ") {
+			text = "The line " + clip(w.Directive) + " in PHP-FPM's configuration was not followed: " + strings.TrimSuffix(w.Reason, ".") + "."
+		}
 		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)})
 	}
 	if own := s.PoolPHP.Own; len(own) > 0 {

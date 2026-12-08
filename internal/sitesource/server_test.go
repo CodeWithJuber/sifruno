@@ -545,7 +545,7 @@ func TestResolvePHPTakesThePoolsSettings(t *testing.T) {
 	// A handler no pool file listens at: its settings are not known.
 	other := ServerSite{Server: "nginx", PHPPass: "unix:/opt/plesk/php/8.2/run/shop.sock"}
 	other.ResolvePHP(pools, versions)
-	if other.Pool != "" || !strings.Contains(items(other.Notes), "is in none of the pool folders Sifruno reads") {
+	if other.Pool != "" || !strings.Contains(items(other.Notes), "is in none of the pool files Sifruno reads") {
 		t.Fatalf("other = %+v", other)
 	}
 }
@@ -743,9 +743,21 @@ func below(t *testing.T, command, root string) string {
 	return head + " in " + strings.Join(words, " ") + "; do " + body
 }
 
+// fpmPoolsBelow is FPMPoolsCommand with the old server's root R set to
+// root: the same command, run on files a test lays out.
+func fpmPoolsBelow(t *testing.T, root string) string {
+	t.Helper()
+	command, ok := strings.CutPrefix(FPMPoolsCommand, "R=; ")
+	if !ok || strings.Count(FPMPoolsCommand, "R=") != 1 {
+		t.Fatalf("FPMPoolsCommand does not set R first: %s", FPMPoolsCommand)
+	}
+	return "R=" + root + "; " + command
+}
+
 // The commands themselves, run by a POSIX shell on the panels' folders laid
 // out below a temporary root: the globs find the panels' files, a link in a
 // DirectAdmin user's folder is not followed, and grep prints the prefix.
+// With no main configuration there, each pool file is read on its own.
 func TestFPMCommandsFindThePanelsFiles(t *testing.T) {
 	if _, err := os.Stat("/usr/bin/grep"); err != nil {
 		t.Skip("no /usr/bin/grep")
@@ -771,7 +783,7 @@ func TestFPMCommandsFindThePanelsFiles(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "/root/secret.conf"), filepath.Join(root, "/usr/local/directadmin/data/users/mallory/php/php-fpm81.conf")); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("/bin/sh", "-c", below(t, FPMPoolsCommand, root)).Output()
+	out, err := exec.Command("/bin/sh", "-c", fpmPoolsBelow(t, root)).Output()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}

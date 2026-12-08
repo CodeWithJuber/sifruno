@@ -23,6 +23,9 @@ test("the server's websites are read", () => {
   assert.equal(sites[1].refused[0].where, "/etc/nginx/conf.d/app.conf line 4");
   assert.equal(server.serverName(sites[0]), "nginx");
   assert.equal(server.serverName(site({ server: "apache" })), "Apache");
+  // CyberPanel's and DirectAdmin's OpenLiteSpeed websites are listed too.
+  const [ols] = server.parseSites({ sites: [site({ server: "openlitespeed", where: "/usr/local/lsws/conf/vhosts/blog.example.com/vhost.conf line 1" })] });
+  assert.equal(server.serverName(ols), "OpenLiteSpeed");
   // A server from before PHP versions sends no plan.
   assert.equal(sites[0].php_plan, undefined);
 });

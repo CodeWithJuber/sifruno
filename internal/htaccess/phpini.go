@@ -47,18 +47,24 @@ import (
 // does not carry. auto_prepend_file and auto_append_file are warnings, not
 // notes: the file they name, often a firewall, does not run on the copy.
 
-// PHPINI is what a .user.ini, or nginx's PHP_VALUE and PHP_ADMIN_VALUE,
+// PHPINI is what a .user.ini, nginx's PHP_VALUE and PHP_ADMIN_VALUE, or
+// the PHP lines of an Apache virtual host for mod_php (ApachePHPSettings)
 // set for the whole site: the settings this server carries, each once with
 // its last line, in the order they first appear; each other setting line
 // with why it does not move; and a warning for each file PHP ran before or
-// after every script. AdminNotCarried are the lines of a PHP_ADMIN_VALUE
-// that do not move, kept apart from NotCarried so that each names its own
-// fastcgi_param; only PHPAdminValueSettings and PHPValueAndAdmin fill it.
+// after every script. AdminNotCarried are the lines of a PHP_ADMIN_VALUE,
+// or the php_admin lines of a virtual host, that do not move, kept apart
+// from NotCarried so that each names its own fastcgi_param, and because
+// each still locked its setting on the old server; only
+// PHPAdminValueSettings, PHPValueAndAdmin and ApachePHPSettings fill it.
+// ModPHP says the settings are an Apache virtual host's, whose website's
+// PHP was mod_php: no PHP-FPM pool and no .user.ini applied to it there.
 type PHPINI struct {
 	Settings        []PHPSetting
 	NotCarried      []FileWarning
 	AdminNotCarried []FileWarning
 	Warnings        []FileWarning
+	ModPHP          bool
 }
 
 // MaxININotCarried bounds the lines PHPINI names as not carried.
@@ -120,6 +126,135 @@ func PHPValueAndAdmin(value, admin PHPINI) PHPINI {
 	}
 	out.Warnings = append(out.Warnings, admin.Warnings...)
 	return out
+}
+
+// The PHP lines at the top level of an Apache virtual host whose website's
+// PHP is mod_php (sitesource's apacheSite decides that). mod_php reads and
+// applies them as php-src sapi/apache2handler (PHP-8.3) does:
+//
+//   - php_value and php_flag lines are PHP_INI_PERDIR, php_admin_value and
+//     php_admin_flag lines PHP_INI_SYSTEM (apache_config.c,
+//     php_apache_value_handler and php_apache_admin_value_handler). Each
+//     takes two words (AP_INIT_TAKE2 in php_dir_cmds), and Apache takes
+//     the php_admin ones from its own configuration only (ACCESS_CONF |
+//     RSRC_CONF), never from a .htaccess file.
+//   - real_value_hnd keeps one entry per name, as written, for the
+//     section (zend_hash_str_update_mem), so of a section's lines for a
+//     name the last wins, whatever its kind: a php_value after a
+//     php_admin_value takes its value and leaves the setting unlocked. A
+//     value of "none" (any case) is "". real_flag_hnd makes a php_flag
+//     value "1" for On (any case) or 1, and "0" for anything else.
+//   - a request's settings are the virtual host's with the sections and
+//     .htaccess files Apache merges over them (merge_php_config): a later
+//     entry replaces an earlier one unless the earlier one's level is
+//     higher (should_overwrite_per_dir_entry), so a root .htaccess's
+//     php_value changes the virtual host's php_value but not its
+//     php_admin one.
+//   - apply_config hands each entry to zend_alter_ini_entry_chars at its
+//     level, the virtual host's at ZEND_INI_STAGE_ACTIVATE. PHP finds the
+//     setting by its name exactly as written, and for a PHP_INI_SYSTEM
+//     entry at that stage makes the setting the administrator's
+//     (modifiable = ZEND_INI_SYSTEM), so the website's own ini_set can no
+//     longer change it (Zend/zend_ini.c zend_alter_ini_entry_ex). The
+//     value is set as it stands, with no INI scanner, as a .htaccess
+//     line's is, so it carries by the same rule (CarryPHP).
+//   - engine is mod_php's own setting: off, php_handler (sapi_apache2.c)
+//     hands every request back to Apache, which answers with the file
+//     itself, so the website's PHP did not run. PHP reads it as a boolean
+//     (zend_ini_parse_bool: true, yes or on in any case, or a number that
+//     is not 0).
+//
+// Apache 2.4.58 with mod_php 8.3.6 behaved so on a running server: with
+// php_value memory_limit and php_admin_value max_execution_time in the
+// virtual host and php_value lines for both in the root .htaccess, the
+// .htaccess's memory_limit applied and could still be changed with
+// ini_set, the virtual host's max_execution_time applied and could not;
+// of two lines for a name in the virtual host the later applied, and a
+// php_value after a php_admin_value left the setting unlocked; and a line
+// inside a <Directory> for a folder of the site did not apply at its root.
+
+// ApachePHPSettings reads the php_value, php_flag, php_admin_value and
+// php_admin_flag lines at the top level of an Apache virtual host in file,
+// in the order they stand, for a website whose PHP is mod_php; each line's
+// Name and Value are its two words as Apache read them. A setting carries
+// from the last line for its name, locked (Admin) when that line is a
+// php_admin one; each line before it is not carried, and says so. A
+// php_admin line that does not carry still locked its setting there, and
+// is one of AdminNotCarried. off is the line that turned the website's PHP
+// off, when one did.
+func ApachePHPSettings(file string, lines []PoolLine) (out PHPINI, off *PoolLine) {
+	const how = "the old server's Apache virtual host set it for mod_php"
+	out.ModPHP = true
+	last := map[string]int{}
+	for i, l := range lines {
+		last[l.Name] = i
+	}
+	for i, l := range lines {
+		admin := strings.HasPrefix(l.Directive, "php_admin_")
+		if j := last[l.Name]; j != i {
+			out.skip(file, l.Line, l.Name, "a later line of the virtual host (line "+strconv.Itoa(lines[j].Line)+") sets it again, and mod_php keeps the later line")
+			continue
+		}
+		skip := func(reason string) {
+			if !admin {
+				out.skip(file, l.Line, l.Name, reason)
+			} else if len(out.AdminNotCarried) < MaxININotCarried {
+				out.AdminNotCarried = append(out.AdminNotCarried, FileWarning{File: file, Line: l.Line, Directive: l.Name, Reason: reason})
+			}
+		}
+		value := l.Value
+		flag := strings.HasSuffix(l.Directive, "_flag")
+		switch {
+		case flag && (strings.EqualFold(value, "on") || value == "1"):
+			value = "1"
+		case flag:
+			value = "0"
+		case strings.EqualFold(value, "none"):
+			value = ""
+		}
+		if l.Name == "engine" {
+			if !iniBool(value) {
+				line := l
+				off = &line
+			}
+			continue
+		}
+		if l.Name == "auto_prepend_file" || l.Name == "auto_append_file" {
+			out.read(file, l.Line, l.Name, value, how, false, false)
+			continue
+		}
+		if lower := strings.ToLower(l.Name); lower != l.Name {
+			if _, known := phpSettings[lower]; known {
+				skip("PHP reads a setting's name exactly as written, and " + l.Name + " is not one, so it did nothing on the old server either")
+				continue
+			}
+		}
+		carried, ok, why := CarryPHP(l.Name, value, flag)
+		switch {
+		case ok:
+			carried.File, carried.Line, carried.Admin = file, l.Line, admin
+			out.Settings = append(out.Settings, carried)
+		case why != "":
+			skip(why)
+		}
+	}
+	return out, off
+}
+
+// iniBool reads a value as PHP's zend_ini_parse_bool does: true, yes and
+// on in any case, or a number at the value's start (C's atoi) that is not
+// 0.
+func iniBool(v string) bool {
+	switch strings.ToLower(v) {
+	case "true", "yes", "on":
+		return true
+	}
+	rest := strings.TrimLeft(v, " \t\n\v\f\r")
+	if rest != "" && (rest[0] == '+' || rest[0] == '-') {
+		rest = rest[1:]
+	}
+	digits := strings.TrimLeft(rest[:len(rest)-len(strings.TrimLeft(rest, "0123456789"))], "0")
+	return digits != ""
 }
 
 // readPHPINI reads INI lines: a .user.ini's, or with param those of the

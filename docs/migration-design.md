@@ -99,7 +99,9 @@ fixed, typed operations; adapters that run in the panel only read.
    exactly as for cPanel, but reads the web server's own files instead of
    cPanel's API: the Apache (`/etc/httpd`, `/etc/apache2`, DirectAdmin's
    users' folders), nginx (`/etc/nginx`) or OpenLiteSpeed
-   (`/usr/local/lsws/conf`, as CyberPanel writes it) virtual hosts, from a
+   (`/usr/local/lsws/conf`, as CyberPanel writes it, and `/etc/openlitespeed`
+   with each user's `openlitespeed.conf`, as DirectAdmin writes it) virtual
+   hosts, from a
    fixed list of directories, through `internal/sitesource`. A domain
    nginx passes on to Apache (as Plesk, HestiaCP and DirectAdmin run them)
    moves as Apache's site. It finds the domain's `server_name` or
@@ -282,15 +284,31 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   and `php_admin_flag` lines (`htaccess.FPMPoolSettings`, 2026-12-08).
   The pool is the one that listens where `fastcgi_pass` or the Apache
   handler points, or the server's only pool for an Apache virtual host
-  without a handler. `FPMPoolsCommand` reads pool files from
-  `/etc/php-fpm.d`, `/etc/php/X.Y/fpm/pool.d`,
-  `/etc/opt/remi/phpXY/php-fpm.d`, Plesk's
-  `/opt/plesk/php/X.Y/etc/php-fpm.d` and DirectAdmin's
-  `/usr/local/directadmin/data/users/USER/php` (a link there is skipped),
-  one pool per `[section]`. A relative `listen` is read below the pool's
-  `prefix`, with `$pool` replaced, as Plesk writes them. For one
-  setting, the first line of its kind wins (`fpm_conf_set_array` puts each
-  line ahead of the earlier ones). A `php_admin` line wins over a
+  without a handler. `FPMPoolsCommand` reads each PHP-FPM's main
+  configuration where its distribution or panel keeps it (RHEL's
+  `/etc/php-fpm.conf`, Debian's `/etc/php/X.Y/fpm/php-fpm.conf`, Remi's
+  `/etc/opt/remi/phpXY/php-fpm.conf`, Plesk's
+  `/opt/plesk/php/X.Y/etc/php-fpm.conf` and DirectAdmin's
+  `/usr/local/phpXY/etc/php-fpm.conf`) and follows its `include` lines as
+  PHP-FPM does (2026-12-08): each line's files, sorted, before the next
+  line, at most five files deep, a relative name below the folder PHP was
+  built for. One pool stays open across the files: an included file's
+  lines before its first section belong to the pool open at the include
+  line, the lines after the include line to the last section the included
+  files opened, and a section named like an earlier pool, in any case, is
+  that pool again (`fpm_conf.c`). The command stays one fixed string: an
+  include value is followed only when it is a plain path below `/etc`,
+  `/opt/plesk/php`, `/usr/local/phpXY` or DirectAdmin's users'
+  `php-fpmXY.conf` files, an include line inside a DirectAdmin user's file
+  (which that user may change) is not followed, a link there is skipped,
+  and at most 1000 files are read. Each include line not followed is a
+  note naming its file and line. A pool folder whose main configuration
+  is not where its distribution keeps it is read file by file, as
+  before. A relative `listen` is read below the pool's `prefix`, with
+  `$pool` replaced, as Plesk writes them. For one setting, the first line
+  of its kind PHP-FPM reads wins (`fpm_conf_set_array` puts each line
+  ahead of the earlier ones), and each carried setting names the file it
+  stands in. A `php_admin` line wins over a
   `php_value` one, and a `.user.ini` cannot change it. The values are read
   as a `.user.ini`'s are. A `php_flag` takes only what PHP-FPM starts with.
   A name with spaces in its brackets set nothing. `$pool` and `${ENV}`
@@ -301,7 +319,8 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   settings are not known. So do several pools and a virtual host that
   names none, and two pools that listen at the address the handler names
   (only one of them can listen there).
-- An OpenLiteSpeed virtual host's `phpIniOverride` (CyberPanel), read as
+- An OpenLiteSpeed virtual host's `phpIniOverride` (CyberPanel and
+  DirectAdmin), read as
   LSPHP applies it (`htaccess.OLSPHPSettings`, 2026-12-08): `php_value`,
   `php_flag`, `php_admin_value`, then `php_admin_flag` lines, the last
   line for a name winning and taking its kind; the name lower-cased; a
@@ -313,7 +332,9 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   pool's does. `engine` off refuses the site: LSPHP answered every PHP
   file with Forbidden. The `.user.ini` counts only when the LSPHP
   program's environment sets `LSPHP_ENABLE_USER_INI=on`, which
-  CyberPanel's does not, and a `.htaccess` PHP line never counts:
+  CyberPanel's does not and DirectAdmin's `httpd-phplimits.conf` does
+  (an `env` line in a file an `include` line names counts), and a
+  `.htaccess` PHP line never counts:
   OpenLiteSpeed does not read them. The plan names each such line as not
   carried. PHP reads `error_reporting` with C's `atoi`, so a value that
   is not a number was the number at its start there, 0 for
@@ -322,6 +343,34 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   and LSAPI's source, and was checked on a real OpenLiteSpeed 1.9.5
   with LSPHP 8.3.37 (2026-12-08, `docs/proofs/server-openlitespeed`):
   every setting the plan carries is the value LSPHP applied.
+- An Apache virtual host's `php_value`, `php_flag`, `php_admin_value` and
+  `php_admin_flag` lines, when the website's PHP was mod_php
+  (`htaccess.ApachePHPSettings`, 2026-12-08). The site's PHP counts as
+  mod_php when its virtual host hands PHP files to no PHP-FPM proxy and no
+  other PHP handler, and has such a line at its top level: `httpd -S`,
+  which the move runs already, exits on a line no loaded module takes, so
+  Apache had a PHP module loaded. Of the virtual host's lines for one
+  name the last wins, whatever its kind, and a `php_admin` line locks the
+  setting (`real_value_hnd` and `merge_php_config` in php-src
+  `sapi/apache2handler/apache_config.c`). The root `.htaccess`'s
+  `php_value` goes over the virtual host's `php_value` but not its
+  `php_admin` line, so a `.htaccess` line for a locked setting is not
+  carried and the plan names both lines. A line inside `<Directory>`,
+  `<Files>`, `<Location>`, `<If>` or their Match forms applied to part of
+  the site only, and one inside `<IfModule>`, `<IfDefine>` or `<IfVersion>`
+  only if its condition held, which the move does not know: neither is
+  carried, and the plan names the line. On a site whose PHP is PHP-FPM the
+  lines did nothing (mod_php runs only the scripts handed to it), and the
+  plan says so. `php_admin_flag engine off` refuses the site: Apache sent
+  its PHP files as text. For a mod_php site no PHP-FPM pool's settings and
+  no `.user.ini` carry: mod_php read neither. Where a server's own
+  configuration hands PHP to PHP-FPM beside a loaded mod_php (Debian's
+  `php8.x-fpm.conf` enabled by hand), the lines did nothing there although
+  the rule takes the site as mod_php; the plan asks a person to check the
+  carried settings before cutover. On Apache 2.4.58 with mod_php 8.3.6
+  and PHP-FPM 8.3.6 (`docs/proofs/server-move-modphp-pools`), every
+  setting the plan carries is the value and lock PHP applied, and every
+  line PHP applied that the copy does not carry is named in the plan.
 
 For one name, the later wins, in PHP-FPM's order:
 
@@ -499,8 +548,9 @@ once it is connected), so a reload resumes the same step:
   Stop and delete the file removes it. Steps: Upload, Check, Copy and
   compare, Cutover.
 - **Another Linux server** ("Apache or nginx with PHP-FPM, or
-  OpenLiteSpeed (CyberPanel), over SSH as root"): Connect, then Confirm
-  the key (nothing is sent before), then Add the key one of three ways
+  OpenLiteSpeed (CyberPanel or DirectAdmin), over SSH as root"): Connect,
+  then Confirm the key (nothing is sent before), then Add the key one of
+  three ways
   (run one line as root, root's password, or a private key root accepts;
   a password or key is used once and not kept),
   then Choose: each website the server's own config names, with its web
@@ -597,6 +647,34 @@ output stays under Technical details.
   `docs/proofs/server-move-leftovers/transcript.txt` runs the first two on
   nginx 1.24 with PHP-FPM 8.3.6 and on OpenLiteSpeed 1.9.5 with LSPHP
   8.3.37; the certificates are covered by unit tests only.
+- PHP settings and servers a move from another Linux server read since
+  (2026-12-08): an Apache virtual host's PHP lines for a mod_php site,
+  PHP-FPM's main configurations and the pool files their `include` lines
+  name, and DirectAdmin's OpenLiteSpeed. For DirectAdmin, `OLSConfigCommand`
+  also prints `/etc/openlitespeed` (since DirectAdmin 1.690), its `conf.d`
+  and each user's `/usr/local/directadmin/data/users/USER/openlitespeed.conf`,
+  and `ParseOLS` follows `include` lines as OpenLiteSpeed's `plainconf.cpp`
+  does, only to files the command printed. A domain's `NAME-80` virtual
+  host (public_html) and `NAME-443` one (private_html, a link to
+  public_html since DirectAdmin 1.650) are one website served from
+  public_html, with a note to check private_html, and the https one's
+  notes are said once. A virtual host that serves `/var/www/html` (the
+  server's own name, DirectAdmin's pages) or answers for a shared address
+  by number is refused; DirectAdmin's web-application contexts from
+  `httpd-alias.conf` and a rewrite rule that proxies to
+  `http://dainternal/` are named and not carried. DirectAdmin's virtual
+  hosts hand `.inc` files to LSPHP; every website here now refuses `.inc`
+  with 403, as PHP's other suffixes (`olsweb`'s `denyRules`), and the plan
+  names them. The layout comes from DirectAdmin's and LiteSpeed's public
+  documentation only, cited in `sitesource/ols.go`; no DirectAdmin file
+  was read. `docs/proofs/server-move-modphp-pools/transcript.txt` runs the
+  three on Apache 2.4.58 with mod_php 8.3.6, PHP-FPM 8.3.6 and a
+  DirectAdmin-shaped OpenLiteSpeed 1.9.5 with LSPHP 8.3.37 written for the
+  proof: every setting the plan carries is the value and lock PHP applied,
+  every line PHP applied that the copy does not carry is named, including
+  a pool behind an include line outside `/etc`, and `/config.inc` and
+  `/includes/db.INC` answer 403 on OpenLiteSpeed with Sifruno's rules
+  (41 checks). No real DirectAdmin server was run.
 - PHP versions 7.4 to 8.4 (PHP versions, above): the broker's install
   from a fixed list, the summary's choice on every source, the move's PHP
   step and its check before the web step, and the install on a website's
@@ -718,12 +796,15 @@ OpenLiteSpeed configuration instead), a database typed in for a site that
 is not WordPress, and a chain or CA file set for Apache's main server
 outside the virtual host, which the virtual host inherits (the step then
 refuses a leaf without its chain as untrusted). PHP settings a move from
-another Linux server still leaves behind:
+another Linux server still leaves behind, each named in the plan:
 
-- an Apache virtual host's `php_value` lines (the plan names them);
+- an Apache virtual host's PHP lines inside a section or a condition, and
+  any of them where the server's own configuration, not the virtual host,
+  chose PHP-FPM over mod_php;
 - a `.user.ini` below the document root, which applied to its folder only;
-- a pool file outside the pool folders `FPMPoolsCommand` reads, or one a
-  pool file `include`s.
+- a pool behind an include line the move does not follow (outside the
+  folders only root writes, or in a DirectAdmin user's own file), and
+  Plesk's per-domain `/var/www/vhosts/system/DOMAIN/etc/php-fpm.conf`.
 
 ## Not in this design yet
 

@@ -1930,10 +1930,18 @@ root over the migration's SSH with every path checked first:
   virtual hosts, each then read with `head -c`, from `/etc/httpd`,
   `/etc/apache2` or DirectAdmin's users' folders only, at most 64 of 1 MiB),
   OpenLiteSpeed's `httpd_config.conf` and each virtual host's `vhost.conf`
-  or `vhconf.conf` below `/usr/local/lsws/conf` (no link, each at most
+  or `vhconf.conf` below `/usr/local/lsws/conf`, and DirectAdmin's
+  `/etc/openlitespeed` (and its `conf.d`) and each user's
+  `/usr/local/directadmin/data/users/USER/openlitespeed.conf` (no file read
+  through a link; a link's name and target printed instead; each at most
   1 MiB, base64 so one file's lines cannot pass for another file, at most
-  16 MiB in all), the PHP-FPM pool files' section, `listen`, `prefix` and
-  PHP setting lines (Plesk's and DirectAdmin's pool folders too) and each
+  16 MiB in all; `include` lines followed only to files the command
+  printed), each PHP-FPM's main configuration and the files its `include`
+  lines name below `/etc`, `/opt/plesk/php`, `/usr/local/phpXY` or
+  DirectAdmin's users' `php-fpmXY.conf` files (at most five deep and 1000
+  files; an include line in a DirectAdmin user's file is not followed, and
+  each line not followed is named), else the pool folders file by file:
+  each pool's section, `listen`, `prefix` and PHP setting lines, and each
   `php-fpm -v`, `stat` of
   each document root (which must be a folder below `/var/www`, `/srv`,
   `/home` or `/usr/share/nginx/html`) and of every folder on its way, and

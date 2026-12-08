@@ -112,7 +112,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
   return <div className="flex flex-col gap-4" data-testid="move-server" data-stage={stage}>
     {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle ref={endedRef} tabIndex={-1} className="outline-none">{ended}</AlertTitle></Alert>}
 
-    {stage === "connect" && stage_({ title: "Connect to the old server over SSH", lead: "Apache or nginx with PHP-FPM, or OpenLiteSpeed (CyberPanel), signed in as root.", testId: "move-server-connect", children:
+    {stage === "connect" && stage_({ title: "Connect to the old server over SSH", lead: "Apache or nginx with PHP-FPM, or OpenLiteSpeed (CyberPanel or DirectAdmin), signed in as root.", testId: "move-server-connect", children:
       <form noValidate onSubmit={connect} className="flex flex-col gap-6">
         <FieldGroup className="sm:flex-row">
           <Field data-invalid={touched && Boolean(hostProblem)} className="sm:flex-1">

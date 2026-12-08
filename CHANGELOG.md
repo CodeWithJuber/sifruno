@@ -9,6 +9,10 @@
   for its sites; `/.well-known/` stays open for certificates and
   `security.txt`. Before, only `.ht*`, `.git*`, `.svn*`, `.hg*`, `.env*` and
   `.user.ini` were refused.
+- Every website now refuses `.inc` files with 403, as it does `.phtml`,
+  `.phar` and PHP's other suffixes: DirectAdmin's servers run `.inc` files
+  as PHP, so a moved site's would otherwise be sent with their source
+  code. A folder or a name such as `/inc/` or `a.inc.txt` is still served.
 - The menu names eight jobs (Home, Websites, Files, Customers, Backups,
   Server, Security, Settings), with the older screens folded under More
   and your Account at its foot. Home opens on "This server" (websites up,
@@ -349,6 +353,32 @@
   (`/home/USER/conf/web/ssl.DOMAIN.crt`): root reads VestaCP's own copy
   in `/usr/local/vesta`, after the same check as HestiaCP's. No VestaCP
   server was run; the proof made its folders with VestaCP's modes.
+- Move a website here from a DirectAdmin server that runs OpenLiteSpeed:
+  the move reads `/etc/openlitespeed` and each user's
+  `openlitespeed.conf`, follows their `include` lines, and lists a
+  domain's http and https virtual hosts as one website served from
+  public_html. The server's own pages in `/var/www/html` and a shared
+  address's virtual host are not moved; DirectAdmin's web applications and
+  its `http://dainternal/` rules are named and left behind. The layout
+  comes from DirectAdmin's and LiteSpeed's public documentation; no real
+  DirectAdmin server was run. `docs/proofs/server-move-modphp-pools`
+  writes such a layout on OpenLiteSpeed 1.9.5: the plan carries what LSPHP
+  applied, `.user.ini` included.
+- A website moved from an Apache server where its PHP ran in mod_php keeps
+  its virtual host's `php_value`, `php_flag`, `php_admin_value` and
+  `php_admin_flag` lines as mod_php applied them: the last line for a name
+  wins, a `php_admin` line locks the setting, and the root `.htaccess`
+  goes over the virtual host's `php_value` but not its `php_admin` line.
+  A line inside a section such as `<Directory>` or `<IfModule>` is named,
+  not carried. Before, the plan named every such line and left it
+  behind.
+- A website moved from another Linux server keeps the settings of a
+  PHP-FPM pool kept in a file an `include` line names: the move reads each
+  PHP-FPM's main configuration and follows its `include` lines as PHP-FPM
+  does, below the folders only root writes, and names each line it does
+  not follow. The same proof runs both on Apache 2.4.58 with mod_php 8.3
+  and PHP-FPM 8.3: every setting the plan carries is the value and lock
+  PHP applied.
 - A QR code to scan with the authenticator app, on the first-run setup, on
   a customer's setup page and where Account changes the app. The panel
   draws it in the browser from the app's link (our own encoder, no new

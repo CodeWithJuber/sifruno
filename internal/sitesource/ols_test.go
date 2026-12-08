@@ -535,9 +535,12 @@ func olsAt(t *testing.T, file, text, s string) string {
 
 func TestOLSConfigCommandReadsOnlyTheConfiguration(t *testing.T) {
 	c := OLSConfigCommand
+	if list, _, _ := strings.Cut(strings.TrimPrefix(c, "for f in "), "; do "); list != strings.Join(olsGlobs, " ") {
+		t.Errorf("the command lists %q, not olsGlobs", list)
+	}
 	for _, want := range []string{
-		"/usr/local/lsws/conf/httpd_config.conf ", "/usr/local/lsws/conf/vhosts/*/vhost.conf ", "/usr/local/lsws/conf/vhosts/*/vhconf.conf;",
-		`[ ! -L "$f" ]`, "/usr/bin/head -c " + strconv.Itoa(MaxConfigBytes+1) + " -- ", "/usr/bin/base64 -w 0",
+		`if [ -L "$f" ]; then printf '=> %s\n' "$f"; /usr/bin/readlink -e -- "$f" | /usr/bin/base64 -w 0; printf '\n'; elif [ -f "$f" ]`,
+		"/usr/bin/head -c " + strconv.Itoa(MaxConfigBytes+1) + " -- ", "/usr/bin/base64 -w 0", `printf '=? %s\n' "$f"`,
 	} {
 		if !strings.Contains(c, want) {
 			t.Errorf("the command lacks %q", want)
@@ -962,7 +965,7 @@ func TestParseOLSIsBounded(t *testing.T) {
 		fmt.Fprintf(&b, "virtualHost s%d.example.com {\n  vhRoot /home/s%d\n}\n", i, i)
 	}
 	var pe *ParseError
-	if _, err := ParseOLS(olsAnswer(olsServerConfig, b.String())); !errors.As(err, &pe) || pe.Reason != "the server has more than 500 virtual hosts" {
+	if _, err := ParseOLS(olsAnswer(olsServerConfig, b.String())); !errors.As(err, &pe) || pe.Reason != "the server has more than 1000 virtual hosts" {
 		t.Errorf("too many virtual hosts: %v", err)
 	}
 

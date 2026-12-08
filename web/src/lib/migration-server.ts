@@ -12,7 +12,7 @@ export interface ServerSite {
   domain: string;
   aliases: string[];
   www: boolean;
-  server: "apache" | "nginx";
+  server: "apache" | "nginx" | "openlitespeed";
   where: string;
   doc_root: string;
   owner: string;
@@ -50,7 +50,7 @@ export function parseSites(v: unknown): ServerSite[] | undefined {
   const out: ServerSite[] = [];
   for (const s of v.sites) {
     if (!object(s) || !text(s.domain, 253) || !list(s.aliases, 64) || !s.aliases.every((a) => text(a, 253)) || typeof s.www !== "boolean") return undefined;
-    if ((s.server !== "apache" && s.server !== "nginx") || !text(s.where, 1100) || !text(s.doc_root, 4096) || !text(s.owner, 32) || !text(s.account, 32)) return undefined;
+    if ((s.server !== "apache" && s.server !== "nginx" && s.server !== "openlitespeed") || !text(s.where, 1100) || !text(s.doc_root, 4096) || !text(s.owner, 32) || !text(s.account, 32)) return undefined;
     if (!text(s.php_source, 32) || !text(s.php, 8) || typeof s.wordpress !== "boolean" || !text(s.database, 64) || typeof s.certificate !== "boolean" || typeof s.movable !== "boolean") return undefined;
     const refused = items(s.refused), notCarried = items(s.not_carried);
     if (!refused || !notCarried) return undefined;
@@ -88,5 +88,5 @@ export function checkPrivateKey(value: string): string | undefined {
 // A site's main facts for the summary: what the server is and where the
 // site's files are, in words.
 export function serverName(site: ServerSite): string {
-  return site.server === "nginx" ? "nginx" : "Apache";
+  return site.server === "nginx" ? "nginx" : site.server === "openlitespeed" ? "OpenLiteSpeed" : "Apache";
 }

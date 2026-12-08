@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -42,36 +43,159 @@ const NginxDumpCommand = "if [ -x /usr/sbin/nginx ]; then exec /usr/sbin/nginx -
 // prints nothing on a server with neither.
 const ApacheVhostsCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/httpd -S 2>&1; elif [ -x /usr/sbin/apache2ctl ]; then exec /usr/sbin/apache2ctl -S 2>&1; fi; exit 0"
 
-// FPMPoolsCommand prints, after a line "== FILE", each PHP-FPM pool file's
-// section, prefix, listen and PHP setting lines (php_value, php_flag,
-// php_admin_value and php_admin_flag), each after its line number
-// ("12:listen = /run/php-fpm/www.sock"). It reads the distributions'
-// folders and the hosting panels' own:
+// FPMPoolsCommand prints the PHP-FPM pools' section, prefix, listen, PHP
+// setting (php_value, php_flag, php_admin_value and php_admin_flag) and
+// include lines, each after its line number
+// ("12:listen = /run/php-fpm/www.sock"), from the files each PHP-FPM
+// reads, in the order it reads them.
 //
-//   - RHEL's /etc/php-fpm.d, Debian's /etc/php/X.Y/fpm/pool.d and Remi's
-//     /etc/opt/remi/phpXY/php-fpm.d. HestiaCP writes its pools into
-//     Debian's folder, one DOMAIN.conf each (func/domain.sh's
-//     prepare_web_backend, github.com/hestiacp/hestiacp), and Plesk the
-//     pools of the distribution's own PHP into the distribution's folder
+// PHP-FPM reads its main configuration and, at each include line, every
+// file the line's glob(3) pattern names before the next line
+// (fpm_conf_load_ini_file and fpm_conf_ini_parser_include in php-src
+// sapi/fpm/fpm/fpm_conf.c, PHP-8.3):
+//
+//   - include may stand anywhere: in [global], in a pool's section, and in
+//     an included file ("This directive can be used everywhere in the
+//     file", sapi/fpm/php-fpm.conf.in).
+//   - glob runs with GLOB_ERR | GLOB_MARK and without GLOB_NOSORT, so the
+//     names come sorted, and a folder (marked with a "/") is skipped. PHP
+//     sets only LC_CTYPE (zend_reset_lc_ctype_locale in main.c), so the
+//     sort is C's, byte by byte. A pattern that names nothing is a warning
+//     only.
+//   - a name that does not start with "/" is put below the -p prefix, or
+//     else below the folder PHP was built for (PHP_PREFIX):
+//     fpm_evaluate_full_path, called with no pool.
+//   - a sixth file deep stops PHP-FPM ("failed to include more than 5
+//     files recursively"), so a running PHP-FPM read at most five deep.
+//   - the pool lines go to one current pool, which neither an included
+//     file nor the return from it resets: a line before an included file's
+//     first section belongs to the pool open at the include line, and a
+//     line after the include line to the last section the included files
+//     opened. A section named like an earlier pool, in any case, brings
+//     that pool back (fpm_conf_ini_parser_section, strcasecmp), and
+//     [global] leaves every pool. PHP-FPM 8.3.6 showed both, in php-fpm
+//     -tt and in requests: with [a] including a file that sets
+//     upload_max_filesize before opening [b], a got that setting, and a
+//     php_admin_value line after the include line set b's and locked it.
+//
+// The main configurations, where the distributions and panels keep them
+// and what they include as installed:
+//
+//   - RHEL: /etc/php-fpm.conf, "include=/etc/php-fpm.d/*.conf" after
+//     [global] (php-fpm.conf in src.fedoraproject.org/rpms/php), PHP built
+//     for /usr (%configure in php.spec), started without -p
+//     (php-fpm.service: "/usr/sbin/php-fpm --nodaemonize").
+//   - Debian and Ubuntu: /etc/php/X.Y/fpm/php-fpm.conf,
+//     "include=/etc/php/X.Y/fpm/pool.d/*.conf" (debian/rules.d/prepare-fpm-pools.mk
+//     and debian/patches/0012-fpm-config.patch, salsa.debian.org/php-team/php),
+//     PHP built for /usr, started with --fpm-config and without -p
+//     (debian/php-fpm.service). HestiaCP writes its pools into pool.d,
+//     one DOMAIN.conf each (func/domain.sh's prepare_web_backend,
+//     github.com/hestiacp/hestiacp), and Plesk the pools of the
+//     distribution's own PHP into the distribution's folder
 //     (stackoverflow.com/questions/39818999).
-//   - Plesk's own PHP builds: one pool per domain in
-//     /opt/plesk/php/X.Y/etc/php-fpm.d/DOMAIN.conf, which
-//     /opt/plesk/php/X.Y/etc/php-fpm.conf includes
-//     (support.plesk.com/hc/en-us/articles/13499258674327,
+//   - Remi's collections: /etc/opt/remi/phpXY/php-fpm.conf, Fedora's file
+//     with /etc made the collection's folder, so
+//     "include=/etc/opt/remi/phpXY/php-fpm.d/*.conf"; PHP built for
+//     /opt/remi/phpXY/root/usr, started without -p (php.spec and
+//     php-fpm.service, git.remirepo.net/cgit/rpms/scl-php83/php.git).
+//   - Plesk's own PHP builds: /opt/plesk/php/X.Y/etc/php-fpm.conf, with
+//     "include=/opt/plesk/php/X.Y/etc/php-fpm.d/*.conf", one pool per
+//     domain (the file as Plesk's staff printed it in
+//     talk.plesk.com/threads/customize-global-section-of-system-domain-etc-php-fpm-conf.364493;
+//     support.plesk.com/hc/en-us/articles/13499258674327,
 //     talk.plesk.com/threads/migration-error-with-subscription.361621).
-//   - DirectAdmin's CustomBuild PHP: one pool per user in
-//     /usr/local/directadmin/data/users/USER/php/php-fpmXY.conf, which
-//     /usr/local/phpXY/etc/php-fpm.conf includes with
+//     Its program is /opt/plesk/php/X.Y/sbin/php-fpm, so PHP was built for
+//     /opt/plesk/php/X.Y, whose etc is the default configuration folder.
+//     A domain Plesk gives a PHP-FPM of its own reads
+//     /var/www/vhosts/system/DOMAIN/etc/php-fpm.conf instead (the same
+//     thread), which is not read here.
+//   - DirectAdmin's CustomBuild PHP: /usr/local/phpXY/etc/php-fpm.conf,
+//     which includes one pool per user with
 //     "include=/usr/local/directadmin/data/users/*/php/php-fpmXY.conf"
 //     (forum.directadmin.com/threads/error-in-php-fpm-conf-70.52984,
-//     docs.directadmin.com/webservices/php/php-fpm.html). That folder
-//     may belong to the user
-//     (forum.directadmin.com/threads/multi-php-selection-all-on-php-fpm.60600),
-//     so a file there that is a link is skipped: root would read whatever
-//     the user pointed it at. A user who swaps the file for a link between
-//     the test and grep wins only a pool named for that user, as
-//     ParseFPMPools keeps no other from that folder.
-const FPMPoolsCommand = `for f in /etc/php-fpm.d/*.conf /etc/php/*/fpm/pool.d/*.conf /etc/opt/remi/php*/php-fpm.d/*.conf /opt/plesk/php/*/etc/php-fpm.d/*.conf /usr/local/directadmin/data/users/*/php/php-fpm[0-9][0-9].conf; do [ -f "$f" ] || continue; case "$f" in /usr/local/directadmin/*) [ -L "$f" ] && continue;; esac; printf '== %s\n' "$f"; /usr/bin/grep -nE '^[[:space:]]*(\[|listen[[:space:]]*=|prefix[[:space:]]*=|php_(admin_)?(value|flag)[[:space:]]*\[)' -- "$f"; done; exit 0`
+//     docs.directadmin.com/webservices/php/php-fpm.html); its program is
+//     /usr/local/phpXY/sbin/php-fpmXY, so PHP was built for
+//     /usr/local/phpXY. A user's folder may belong to the user
+//     (forum.directadmin.com/threads/multi-php-selection-all-on-php-fpm.60600).
+//
+// The command reads each main configuration that is there as PHP-FPM
+// does: it prints "=> FILE", the file's lines, and at each include line
+// the files it names, each the same way, then "<=". So the answer nests as
+// PHP-FPM read the files, and ParseFPMPools follows its current pool
+// through them. The include lines are the only text read from the files
+// that the shell does more with than print, and only once it has checked
+// them:
+//
+//   - the value (after "=", up to a ";" comment, without spaces around it
+//     or one pair of quotes) must be made of letters, digits and the
+//     characters . _ / @ + - * ? only, with no part that starts with "."
+//     and no "//". The shell then expands it unquoted, which does field
+//     splitting (on new lines, which it cannot hold) and pathname
+//     expansion and nothing else: no $, quote, backquote, bracket, brace,
+//     space or backslash reaches it.
+//   - a relative value is put below the main configuration's PHP_PREFIX,
+//     as above, and the value must then be below a folder only root writes
+//     on such servers: /etc, /opt/plesk/php or /usr/local/phpXY, or be
+//     DirectAdmin's users' php-fpmXY.conf files.
+//   - each file it names must be a regular file named in plain characters.
+//     In DirectAdmin's users' folders it must be USER/php/php-fpmXY.conf
+//     itself, and not a link: root would read whatever the user pointed it
+//     at. A user who swaps the file for a link between the test and grep
+//     wins only a pool named for that user, as ParseFPMPools keeps no
+//     other from that folder. An include line in such a file, which its
+//     user may write, is never followed.
+//   - at most five files deep, as PHP-FPM, and MaxFPMFiles files in all.
+//
+// An include line that is not followed is followed by "!! WHY" ("!! link
+// FILE" for a link), which ParseFPMPools turns into a note on that
+// PHP-FPM's pools, naming the line; past maxFPMUnread such lines, the
+// last note counts the rest. Nothing else of any file is printed: grep
+// prints the lines above, as before.
+//
+// A pool folder above whose main configuration is not where its
+// distribution keeps it is read file by file as before: "== FILE" and its
+// lines. ParseFPMPools reads such a file on its own and notes its include
+// lines, which it cannot place.
+//
+// The answer is one fixed command, so the broker runs it as it runs the
+// others and reads one answer, with no command built from what the old
+// server says. R is the old server's root, empty: a test sets it to a
+// folder to run the same command on files it lays out.
+const FPMPoolsCommand = `R=; export LC_ALL=C; N=$(printf '\n_'); N=${N%_}; n=0; ` +
+	`P='^[[:space:]]*(\[|listen[[:space:]]*=|prefix[[:space:]]*=|php_(admin_)?(value|flag)[[:space:]]*\[|include[[:space:]]*=)'; ` +
+	// fpm_read FILE DEPTH PREFIX prints FILE's lines and reads each
+	// include where it stands.
+	`fpm_read() { printf '=> %s\n' "${1#"$R"}"; IFS=$N; set -f; ` +
+	`for l in $(/usr/bin/grep -nE "$P" -- "$1"); do printf '%s\n' "$l"; ` +
+	`v=${l#*:}; v=${v#"${v%%[![:space:]]*}"}; case $v in include*) ;; *) continue;; esac; ` +
+	`case $1 in "$R"/usr/local/directadmin/*) printf '!! tenant\n'; continue;; esac; ` +
+	`[ "$2" -lt 5 ] || { printf '!! depth\n'; continue; }; ` +
+	`v=${v#*=}; v=${v%%;*}; v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}; ` +
+	`case $v in \"?*\"|\'?*\') v=${v#?}; v=${v%?};; esac; case $v in ''|/*) ;; *) v=$3/$v;; esac; ` +
+	`case $v in ''|*[!A-Za-z0-9._/@+*?-]*|*/.*|*//*) printf '!! pattern\n'; continue;; esac; ` +
+	`case $v in /etc/*|/opt/plesk/php/*|/usr/local/php[0-9][0-9]/*|/usr/local/directadmin/data/users/*/php/php-fpm[0-9][0-9].conf) ;; *) printf '!! outside\n'; continue;; esac; ` +
+	`set +f; for m in $R$v; do [ -f "$m" ] || continue; f=${m#"$R"}; ` +
+	`case $f in *[!A-Za-z0-9._/@+-]*) printf '!! pattern\n'; continue;; /usr/local/directadmin/data/users/*/*/*/*) printf '!! outside\n'; continue;; ` +
+	`/usr/local/directadmin/*) [ -L "$m" ] && { printf '!! link %s\n' "$f"; continue; };; esac; ` +
+	`[ $n -lt 1000 ] || { printf '!! limit\n'; break; }; n=$((n+1)); fpm_read "$m" $(($2+1)) "$3"; done; done; printf '<=\n'; }; ` +
+	// Each PHP-FPM's main configuration, with the folder PHP was built for.
+	`for c in $R/etc/php-fpm.conf $R/etc/php/*/fpm/php-fpm.conf $R/etc/opt/remi/php*/php-fpm.conf $R/opt/plesk/php/*/etc/php-fpm.conf $R/usr/local/php[0-9][0-9]/etc/php-fpm.conf; do ` +
+	`[ -f "$c" ] || continue; f=${c#"$R"}; case $f in /etc/opt/remi/*) p=${f%/php-fpm.conf}; p=/opt/remi/${p##*/}/root/usr;; /etc/*) p=/usr;; *) p=${f%/etc/php-fpm.conf};; esac; ` +
+	`n=$((n+1)); fpm_read "$c" 1 "$p"; done; ` +
+	// The pool folders whose main configuration is not there.
+	`set +f; unset IFS; for f in $R/etc/php-fpm.d/*.conf $R/etc/php/*/fpm/pool.d/*.conf $R/etc/opt/remi/php*/php-fpm.d/*.conf $R/opt/plesk/php/*/etc/php-fpm.d/*.conf $R/usr/local/directadmin/data/users/*/php/php-fpm[0-9][0-9].conf; do ` +
+	`[ -f "$f" ] || continue; case $f in "$R"/usr/local/directadmin/*) [ -L "$f" ] && continue; c=${f##*/php-fpm}; c=$R/usr/local/php${c%.conf}/etc/php-fpm.conf;; ` +
+	`"$R"/etc/php-fpm.d/*) c=$R/etc/php-fpm.conf;; "$R"/etc/php/*) c=${f%/pool.d/*}/php-fpm.conf;; *) c=${f%/php-fpm.d/*}/php-fpm.conf;; esac; ` +
+	`[ -f "$c" ] && continue; printf '== %s\n' "${f#"$R"}"; /usr/bin/grep -nE "$P" -- "$f"; done; exit 0`
+
+// MaxFPMFiles bounds the files FPMPoolsCommand reads through PHP-FPM's
+// main configurations, and maxFPMDepth how deep, as PHP-FPM does: the
+// command holds both numbers.
+const (
+	MaxFPMFiles = 1000
+	maxFPMDepth = 5
+)
 
 // FPMVersionsCommand prints each PHP-FPM program's path and the first line
 // of its -v: "== /usr/sbin/php-fpm PHP 8.2.13 (fpm-fcgi) ...". Besides the
@@ -566,20 +690,31 @@ func slicesContains(list []string, s string) bool {
 	return false
 }
 
-// FPMPool is one pool of a PHP-FPM pool file, its [name] section ("" for
-// lines before any): where it listens, the PHP version its folder names
-// ("" for RHEL's /etc/php-fpm.d, whose version is /usr/sbin/php-fpm's),
-// and its PHP setting lines in the order they stand. Clipped says it had
-// more than MaxPoolPHPLines of them, and PHP is not all it sets.
+// FPMPool is one PHP-FPM pool, its [name] section: the file that section
+// first stands in, where it listens, the PHP version its PHP-FPM is ("" for
+// RHEL's, whose version is /usr/sbin/php-fpm's), and its PHP setting lines
+// in the order PHP-FPM read them, each line from another file naming that
+// file (htaccess.PoolLine.File). Clipped says it had more than
+// MaxPoolPHPLines of them, and PHP is not all it sets. After them come the
+// include lines its PHP-FPM read but Sifruno did not follow, at most
+// maxFPMUnread and the last counting any more, each with its Reason: a
+// file they name may hold more of the pool's lines.
+//
+// A pool PHP-FPM reads through its main configuration is every section of
+// that name the configuration's files hold. A pool file read on its own,
+// whose main configuration is not where its distribution keeps it, gives
+// a pool per section, and one named "" for lines before any; its version
+// is its folder's.
 //
 // Listen holds each listen value as PHP-FPM opens it: $pool replaced by
 // the pool's name, and a socket named relative to the pool's prefix put
 // below it, so Plesk's "listen = php-fpm.sock" under "prefix =
 // /var/www/vhosts/system/$pool" in pool [example.com] is
-// /var/www/vhosts/system/example.com/php-fpm.sock. Prefix is the pool's
-// prefix with $pool replaced. A relative socket in a pool without an
-// absolute prefix stays as written: PHP-FPM puts it below its global
-// prefix, which no pool file names.
+// /var/www/vhosts/system/example.com/php-fpm.sock. Through a main
+// configuration it is the pool's last listen line, the one PHP-FPM keeps
+// (fpm_conf_set_string). Prefix is the pool's prefix with $pool replaced.
+// A relative socket in a pool without an absolute prefix stays as written:
+// PHP-FPM puts it below its global prefix, which no pool file names.
 type FPMPool struct {
 	File    string
 	Name    string
@@ -597,6 +732,11 @@ const (
 	MaxPoolPHPLines = 128
 )
 
+// maxFPMUnread bounds the include lines one PHP-FPM read that Sifruno did
+// not follow, named on each of its pools; the last one named counts the
+// rest.
+const maxFPMUnread = 8
+
 // maxPoolPath bounds a prefix or listen value once $pool is replaced in
 // it, as cleanPath bounds a path.
 const maxPoolPath = 4096
@@ -607,7 +747,15 @@ var (
 	pleskPool  = regexp.MustCompile(`^/opt/plesk/php/([5-8])\.([0-9])/etc/php-fpm\.d/`)
 	// daPool is a DirectAdmin user's pool file: the user's folder and the
 	// version its name carries.
-	daPool     = regexp.MustCompile(`^/usr/local/directadmin/data/users/([^/]+)/php/php-fpm([5-8])([0-9])\.conf$`)
+	daPool = regexp.MustCompile(`^/usr/local/directadmin/data/users/([^/]+)/php/php-fpm([5-8])([0-9])\.conf$`)
+	// fpmMains are the main configurations FPMPoolsCommand reads that name
+	// their PHP's version: Debian's, Remi's, Plesk's and DirectAdmin's.
+	fpmMains = []*regexp.Regexp{
+		regexp.MustCompile(`^/etc/php/([5-8])\.([0-9])/fpm/php-fpm\.conf$`),
+		regexp.MustCompile(`^/etc/opt/remi/php([5-8])([0-9])/php-fpm\.conf$`),
+		regexp.MustCompile(`^/opt/plesk/php/([5-8])\.([0-9])/etc/php-fpm\.conf$`),
+		regexp.MustCompile(`^/usr/local/php([5-8])([0-9])/etc/php-fpm\.conf$`),
+	}
 	fpmVersion = regexp.MustCompile(`PHP ([5-8])\.([0-9]{1,2})\.`)
 	// fpmPrograms name the version in a program's path, for a program
 	// whose -v said none: Remi's, Plesk's and DirectAdmin's.
@@ -621,6 +769,31 @@ var (
 	fpmSource = regexp.MustCompile(`^(?:php([5-9])\.([0-9])-fpm|lsphp([5-8])([0-9]))$`)
 )
 
+// fpmUnread says why FPMPoolsCommand did not read the files an include
+// line names, by the word it prints after "!! ".
+var fpmUnread = map[string]string{
+	"pattern": "its value is not a plain path (letters, digits and . _ / @ + -, with * and ? to match names), or a file it matched has another character in its name",
+	"outside": "it names files outside the folders only root writes PHP-FPM's configuration in (/etc, /opt/plesk/php, /usr/local/phpXY, and DirectAdmin's users' php-fpmXY.conf files); a relative name is read below the folder PHP was built for, as PHP-FPM reads it",
+	"depth":   "PHP-FPM follows include lines at most five files deep and does not start when one leads deeper, and Sifruno reads no deeper either",
+	"tenant":  "it stands in a DirectAdmin user's own file, which that user may change, so Sifruno does not follow it",
+	"link":    "a file it names is a link in a DirectAdmin user's folder, which that user may change, so Sifruno does not read it",
+	"limit":   "Sifruno reads at most " + strconv.Itoa(MaxFPMFiles) + " PHP-FPM configuration files from one server, and the files before it came to that",
+	"nomain":  "no PHP-FPM main configuration (php-fpm.conf) is where its distribution keeps it for this pool's folder, so Sifruno does not know how PHP-FPM reads the line",
+}
+
+// unreadReason is the reason an include line that was not followed does
+// not carry: why (fpmUnread), and the link's file for "link".
+func unreadReason(word, file string) string {
+	why, ok := fpmUnread[word]
+	if !ok {
+		why = "Sifruno could not follow it"
+	}
+	if word == "link" && cleanPath(file) {
+		why = file + ", which it names, is a link in a DirectAdmin user's folder, which that user may change, so Sifruno does not read it"
+	}
+	return "PHP-FPM also reads the files this line names, and Sifruno did not: " + why + ". A PHP setting they give the pool is not carried; if the site needs it, set it again in the website's PHP settings"
+}
+
 // ParseFPMPools reads FPMPoolsCommand's answer. PHP-FPM's [global]
 // section is no pool, so its lines are left out. A DirectAdmin user's
 // file gives only the pool named for that user: DirectAdmin writes one
@@ -628,86 +801,322 @@ var (
 // forum.directadmin.com/threads/php-setting-override-working-or-not.66772),
 // so any other section, or a line before the first, would be a user's file
 // speaking for another pool.
+//
+// Through a main configuration ("=> FILE" ... "<="), the lines go to the
+// pool PHP-FPM's parser has open, as FPMPoolsCommand describes: an
+// included file starts in the pool open at its include line, the lines
+// after that line stay in the pool the included files left open, and a
+// section named like an earlier pool of that PHP-FPM, in any case, is that
+// pool again. A DirectAdmin user's file starts in no pool, and when it
+// opens none, the pool open before it is open after it. When the main
+// configuration is read, its include lines not followed ("!! WHY") are
+// named on each of its pools. A file read on its own ("== FILE") keeps its
+// pools to itself, as before, and names its own include lines on the pool
+// they stand in.
 func ParseFPMPools(out []byte) []FPMPool {
-	var pools []FPMPool
-	var cur *FPMPool // the pool the lines read now belong to; nil past the bound or in [global]
-	file, version, owner := "", "", ""
+	r := poolReader{cur: -1}
 	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if f, ok := strings.CutPrefix(line, "== "); ok {
-			file, version, owner = f, "", ""
-			if m := debianPool.FindStringSubmatch(file); m != nil {
-				version = m[1] + "." + m[2]
-			} else if m := remiPool.FindStringSubmatch(file); m != nil {
-				version = m[1] + "." + m[2]
-			} else if m := pleskPool.FindStringSubmatch(file); m != nil {
-				version = m[1] + "." + m[2]
-			} else if m := daPool.FindStringSubmatch(file); m != nil {
-				owner, version = m[1], m[2]+"."+m[3]
+		r.read(strings.TrimSpace(line))
+	}
+	r.closeMain()
+	for i := range r.pools {
+		r.pools[i].resolveListen()
+	}
+	return r.pools
+}
+
+// poolReader reads FPMPoolsCommand's answer a line at a time.
+type poolReader struct {
+	pools []FPMPool
+	// cur is the pool the lines read now belong to: -1 past the bound, in
+	// [global], or in a section a DirectAdmin user's file may not open.
+	cur int
+
+	// A pool file read on its own ("== FILE"): its name, its folder's
+	// version, and the DirectAdmin user whose file it is.
+	file, version, owner string
+
+	// A PHP-FPM read through its main configuration: the files open now,
+	// the main configuration's first; its pools by name; its version; its
+	// first pool; and its include lines that were not followed.
+	open   []fpmFile
+	named  map[string]int
+	main   string
+	first  int
+	unread []htaccess.PoolLine
+	// more are the include lines not followed past maxFPMUnread, counted
+	// on the last one named.
+	more map[htaccess.PoolLine]bool
+}
+
+// fpmFile is a file of a main configuration's that is being read.
+type fpmFile struct {
+	name string
+	// tenant is a file in DirectAdmin's users' folder, and owner the user
+	// it is for ("" when the file is not USER/php/php-fpmXY.conf).
+	tenant bool
+	owner  string
+	// before is the pool open when a tenant's file was opened, and opened
+	// says the file has opened a section since.
+	before int
+	opened bool
+	// include is the last include line read in the file.
+	include htaccess.PoolLine
+}
+
+func (r *poolReader) read(line string) {
+	switch {
+	case strings.HasPrefix(line, "== "):
+		r.closeMain()
+		r.fileAlone(line[len("== "):])
+	case strings.HasPrefix(line, "=> "):
+		r.enter(line[len("=> "):])
+	case line == "<=":
+		r.leave()
+	case strings.HasPrefix(line, "!! "):
+		r.notFollowed(line[len("!! "):])
+	case len(r.open) > 0:
+		r.mainLine(line)
+	case r.file != "":
+		r.aloneLine(line)
+	}
+}
+
+// add appends a pool and returns its index, or -1 past MaxFPMPools.
+func (r *poolReader) add(p FPMPool) int {
+	if len(r.pools) == MaxFPMPools {
+		return -1
+	}
+	r.pools = append(r.pools, p)
+	return len(r.pools) - 1
+}
+
+// addLine appends a PHP setting line, or an include line's note, to the
+// pool open now.
+func (r *poolReader) addLine(l htaccess.PoolLine) {
+	p := &r.pools[r.cur]
+	if len(p.PHP) < MaxPoolPHPLines {
+		p.PHP = append(p.PHP, l)
+	} else {
+		p.Clipped = true
+	}
+}
+
+// fileAlone starts a pool file read on its own.
+func (r *poolReader) fileAlone(file string) {
+	r.file, r.version, r.owner = file, "", ""
+	if m := debianPool.FindStringSubmatch(file); m != nil {
+		r.version = m[1] + "." + m[2]
+	} else if m := remiPool.FindStringSubmatch(file); m != nil {
+		r.version = m[1] + "." + m[2]
+	} else if m := pleskPool.FindStringSubmatch(file); m != nil {
+		r.version = m[1] + "." + m[2]
+	} else if m := daPool.FindStringSubmatch(file); m != nil {
+		r.owner, r.version = m[1], m[2]+"."+m[3]
+	}
+	r.cur = -1
+	if r.owner == "" {
+		r.cur = r.add(FPMPool{File: file, Version: r.version})
+	}
+}
+
+// aloneLine reads a line of a pool file read on its own.
+func (r *poolReader) aloneLine(line string) {
+	at, text := numbered(line)
+	if name, ok := sectionName(text); ok {
+		// cur is the last pool read, and an empty one before any section
+		// is the file's first: it takes this section's name.
+		empty := r.cur >= 0 && r.pools[r.cur].File == r.file && r.pools[r.cur].Name == "" && len(r.pools[r.cur].Listen) == 0 &&
+			r.pools[r.cur].Prefix == "" && !slices.ContainsFunc(r.pools[r.cur].PHP, func(l htaccess.PoolLine) bool { return l.Reason == "" })
+		switch {
+		case strings.EqualFold(name, "global") || r.owner != "" && name != r.owner:
+			if empty {
+				r.pools = r.pools[:len(r.pools)-1]
 			}
-			cur = nil
-			if owner == "" && len(pools) < MaxFPMPools {
-				pools = append(pools, FPMPool{File: file, Version: version})
-				cur = &pools[len(pools)-1]
+			r.cur = -1
+		case empty:
+			r.pools[r.cur].Name = name
+		default:
+			r.cur = r.add(FPMPool{File: r.file, Name: name, Version: r.version})
+		}
+		return
+	}
+	if r.cur < 0 {
+		return
+	}
+	if value, ok := includeValue(text); ok {
+		r.addLine(htaccess.PoolLine{Line: at, Directive: "include = " + value, Reason: unreadReason("nomain", "")})
+		return
+	}
+	r.setting(at, text, "", false)
+}
+
+// setting reads a PHP setting, listen or prefix line of the pool open now,
+// standing in file ("" for the pool's own). last keeps only the last
+// listen value, the one PHP-FPM keeps.
+func (r *poolReader) setting(at int, text, file string, last bool) {
+	if l, ok := poolPHPLine(at, text); ok {
+		l.File = file
+		r.addLine(l)
+		return
+	}
+	name, value, ok := strings.Cut(text, "=")
+	if !ok {
+		return
+	}
+	value = strings.Trim(strings.TrimSpace(value), `"'`)
+	p := &r.pools[r.cur]
+	switch strings.TrimSpace(name) {
+	case "listen":
+		switch {
+		case value == "":
+		case last:
+			p.Listen = []string{value}
+		case len(p.Listen) < 8:
+			p.Listen = append(p.Listen, value)
+		}
+	case "prefix":
+		// PHP-FPM keeps a directive's last value.
+		p.Prefix = value
+	}
+}
+
+// enter opens a file of a main configuration: the main configuration
+// itself when none is open.
+func (r *poolReader) enter(file string) {
+	if len(r.open) == 0 {
+		r.closeMain()
+		r.file = ""
+		r.named, r.unread, r.first, r.main, r.cur = map[string]int{}, nil, len(r.pools), "", -1
+		for _, re := range fpmMains {
+			if m := re.FindStringSubmatch(file); m != nil {
+				r.main = m[1] + "." + m[2]
 			}
-			continue
-		}
-		if file == "" {
-			continue
-		}
-		at, text := numbered(line)
-		if section, ok := strings.CutPrefix(text, "["); ok {
-			name, _, _ := strings.Cut(section, "]")
-			name = strings.TrimSpace(name)
-			// cur is the last pool read, and an empty one before any
-			// section is the file's first: it takes this section's name.
-			empty := cur != nil && cur.File == file && cur.Name == "" && len(cur.Listen) == 0 && cur.Prefix == "" && len(cur.PHP) == 0
-			switch {
-			case name == "global" || owner != "" && name != owner:
-				if empty {
-					pools = pools[:len(pools)-1]
-				}
-				cur = nil
-			case empty:
-				cur.Name = name
-			case len(pools) < MaxFPMPools:
-				pools = append(pools, FPMPool{File: file, Name: name, Version: version})
-				cur = &pools[len(pools)-1]
-			default:
-				cur = nil
-			}
-			continue
-		}
-		if cur == nil {
-			continue
-		}
-		if l, ok := poolPHPLine(at, text); ok {
-			if len(cur.PHP) < MaxPoolPHPLines {
-				cur.PHP = append(cur.PHP, l)
-			} else {
-				cur.Clipped = true
-			}
-			continue
-		}
-		name, value, ok := strings.Cut(text, "=")
-		if !ok {
-			continue
-		}
-		value = strings.Trim(strings.TrimSpace(value), `"'`)
-		switch strings.TrimSpace(name) {
-		case "listen":
-			if value != "" && len(cur.Listen) < 8 {
-				cur.Listen = append(cur.Listen, value)
-			}
-		case "prefix":
-			// PHP-FPM keeps a directive's last value.
-			cur.Prefix = value
 		}
 	}
-	for i := range pools {
-		pools[i].resolveListen()
+	f := fpmFile{name: file}
+	if strings.HasPrefix(file, "/usr/local/directadmin/") {
+		f.tenant, f.before, r.cur = true, r.cur, -1
+		if m := daPool.FindStringSubmatch(file); m != nil {
+			f.owner = m[1]
+		}
 	}
-	return pools
+	r.open = append(r.open, f)
+}
+
+// leave closes the file read last; the main configuration's closing
+// closes its PHP-FPM.
+func (r *poolReader) leave() {
+	if len(r.open) == 0 {
+		return
+	}
+	f := r.open[len(r.open)-1]
+	r.open = r.open[:len(r.open)-1]
+	if f.tenant && !f.opened {
+		r.cur = f.before
+	}
+	if len(r.open) == 0 {
+		r.closeMain()
+	}
+}
+
+// mainLine reads a line of a file of a main configuration.
+func (r *poolReader) mainLine(line string) {
+	f := &r.open[len(r.open)-1]
+	at, text := numbered(line)
+	if name, ok := sectionName(text); ok {
+		f.opened = true
+		key := asciiLower(name)
+		switch i, seen := r.named[key]; {
+		case strings.EqualFold(name, "global") || f.tenant && name != f.owner:
+			r.cur = -1
+		case seen:
+			r.cur = i
+		default:
+			r.cur = r.add(FPMPool{File: f.name, Name: name, Version: r.main})
+			if r.cur >= 0 {
+				r.named[key] = r.cur
+			}
+		}
+		return
+	}
+	if value, ok := includeValue(text); ok {
+		f.include = htaccess.PoolLine{Line: at, Directive: "include = " + value, File: f.name}
+		return
+	}
+	if r.cur >= 0 {
+		r.setting(at, text, f.name, true)
+	}
+}
+
+// notFollowed notes the include line read last as not followed, for why
+// ("WORD" or "link FILE").
+func (r *poolReader) notFollowed(why string) {
+	if len(r.open) == 0 {
+		return
+	}
+	l := r.open[len(r.open)-1].include
+	if l.Directive == "" {
+		return
+	}
+	word, file, _ := strings.Cut(why, " ")
+	l.Reason = unreadReason(word, file)
+	switch {
+	case slices.Contains(r.unread, l) || r.more[l]:
+	case len(r.unread) < maxFPMUnread:
+		r.unread = append(r.unread, l)
+	default:
+		if r.more == nil {
+			r.more = map[htaccess.PoolLine]bool{}
+		}
+		r.more[l] = true
+	}
+}
+
+// closeMain ends the PHP-FPM read through a main configuration: each of
+// its pools names the include lines it read that Sifruno did not follow.
+func (r *poolReader) closeMain() {
+	if r.named == nil {
+		return
+	}
+	if n := len(r.more); n > 0 {
+		r.unread[len(r.unread)-1].Reason += ". This PHP-FPM's files hold " + strconv.Itoa(n) +
+			" more include lines Sifruno did not follow, which this plan does not list; look for include lines in its files on the old server"
+	}
+	for i := r.first; i < len(r.pools); i++ {
+		r.pools[i].PHP = append(r.pools[i].PHP, r.unread...)
+	}
+	r.open, r.named, r.unread, r.more, r.cur = nil, nil, nil, nil, -1
+}
+
+// sectionName reads a "[name]" line: the name between the brackets,
+// without spaces around it.
+func sectionName(text string) (string, bool) {
+	section, ok := strings.CutPrefix(text, "[")
+	if !ok {
+		return "", false
+	}
+	name, _, _ := strings.Cut(section, "]")
+	return strings.TrimSpace(name), true
+}
+
+// includeValue reads an "include = value" line: the text after "=".
+func includeValue(text string) (string, bool) {
+	name, value, ok := strings.Cut(text, "=")
+	if !ok || strings.TrimSpace(name) != "include" {
+		return "", false
+	}
+	return strings.TrimSpace(value), true
+}
+
+// asciiLower folds A to Z as strcasecmp does in the C locale.
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
 
 // resolveListen puts the pool's listen values as PHP-FPM opens them

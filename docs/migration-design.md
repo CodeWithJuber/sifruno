@@ -847,6 +847,37 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   build theirs in) the plan names the line and asks for a full path, and
   a `pkcs11:` name stays as written. Seen on Apache 2.4.58 with OpenSSL
   3.0.13 (`docs/proofs/server-move-apache-sections`).
+- **The PHP handler Apache's main server sets** (2026-12-08). Which PHP
+  ran an Apache website is decided by the handler its PHP files get, and
+  the server's own configuration often sets that outside the virtual
+  host: Debian's `php8.x-fpm.conf` hands them to PHP-FPM's socket even
+  beside mod_php, RHEL's `php.conf` to `/run/php-fpm/www.sock` unless
+  mod_php is loaded, and DirectAdmin's main configuration to its
+  `webapps` pool. The listing reads the main server's `SetHandler` and
+  `AddHandler` lines for PHP files in the files Apache reads, at the top
+  level and in `<Files>`, `<FilesMatch>`, `<Directory>` and `<IfModule>`
+  sections. A section for a module holds when Apache's list (`httpd -M`)
+  names it and, for a shared module, its `LoadModule` line was read
+  first. It merges them under the virtual host's lines as Apache does:
+  the virtual host's top-level lines over the main server's, then
+  `<Directory>`, then `<Files>` and `<FilesMatch>` (the main server's,
+  then the virtual host's), then `<Location>`, then `<If>` last; a
+  `SetHandler` wins over an `AddHandler`. Where the main server hands PHP
+  to PHP-FPM, the website's pool is the one at that socket and its
+  settings are carried, and the virtual host's mod_php lines are named as
+  having done nothing there. Where it hands PHP to mod_php, the plan names
+  that line, and the PHP version is the one the module's file names
+  (Debian's `libphp8.3.so`); RHEL's `modules/libphp.so` names none, so the
+  server's only PHP-FPM of the same major version is taken, with a note to
+  check it. A line under a condition the listing cannot judge, or a
+  pattern it cannot read, is a note, and the virtual host's own lines
+  decide as before. Plesk's dedicated PHP-FPM for a domain is read from
+  `/var/www/vhosts/system/DOMAIN/etc/php-fpm.conf` when root owns it and
+  every folder on its way, with no link; its pool listens below its
+  `prefix`. That file names no PHP version, and Plesk starts it with the
+  `/opt/plesk/php/X.Y` chosen for the domain, so the site takes the
+  server's only PHP version, or none with a note to check it in Plesk. Seen on Apache 2.4.58 with mod_php 8.3.6 and PHP-FPM 8.3.6
+  (`docs/proofs/server-move-main-php`).
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its
@@ -854,13 +885,16 @@ OpenLiteSpeed configuration instead). PHP settings a move from another
 Linux server still leaves behind, each named in the plan:
 
 - an Apache virtual host's PHP lines in a section for part of the site or
-  under a condition other than PHP's module, and any of them where the
-  server's own configuration, not the virtual host, chose PHP-FPM over
-  mod_php;
+  under a condition other than PHP's module;
 - a `.user.ini` below the document root, which applied to its folder only;
 - a pool behind an include line the move does not follow (outside the
-  folders only root writes, or in a DirectAdmin user's own file), and
-  Plesk's per-domain `/var/www/vhosts/system/DOMAIN/etc/php-fpm.conf`.
+  folders only root writes, in a DirectAdmin user's own file, or a
+  relative one in Plesk's per-domain `php-fpm.conf`), and the
+  `etc/php.ini` Plesk starts a domain's own PHP-FPM with, and that
+  PHP-FPM's version, which its systemd unit names;
+- PHP's version for mod_php on a server with several PHP-FPM versions of
+  its major version, where Apache loads it from a file without one
+  (RHEL's `modules/libphp.so`).
 
 ## Not in this design yet
 

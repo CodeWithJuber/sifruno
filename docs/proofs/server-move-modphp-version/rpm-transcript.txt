@@ -1,0 +1,164 @@
+# 2026-12-08T20:52:12Z on Ubuntu 24.04.5 LTS, RPM version 4.18.2, uid 0
+## 1. Before: none of the folders this run makes exists, no php package is installed
+/etc/httpd: absent
+/usr/lib64/httpd: absent
+/usr/lib/httpd: absent
+/opt/remi: absent
+$ rpm -q php php82-php
+package php is not installed
+package php82-php is not installed
+[exit 2]
+$ ls -l /usr/lib64
+total 0
+lrwxrwxrwx 1 root root 44 Nov  5 17:18 ld-linux-x86-64.so.2 -> ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+[exit 0]
+
+## 2. Build the two test packages (rpmbuild, noarch, stand-in files)
+$ rpm -qp --qf %{NAME} %{VERSION}-%{RELEASE}\n WORK/rpmbuild/RPMS/noarch/php-8.2.27-1.sifrunotest.noarch.rpm WORK/rpmbuild/RPMS/noarch/php82-php-8.2.36-1.sifrunotest.noarch.rpm
+php 8.2.27-1.sifrunotest
+php82-php 8.2.36-1.sifrunotest
+[exit 0]
+$ rpm -qplv WORK/rpmbuild/RPMS/noarch/php-8.2.27-1.sifrunotest.noarch.rpm WORK/rpmbuild/RPMS/noarch/php82-php-8.2.36-1.sifrunotest.noarch.rpm
+-rw-r--r--    1 root     root                       28 Dec  8 20:52 /usr/lib64/httpd/modules/libphp.so
+-rw-r--r--    1 root     root                       28 Dec  8 20:52 /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+lrwxrwxrwx    1 root     root                       54 Dec  8 20:52 /usr/lib64/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+[exit 0]
+
+## 3. Install them, add RHEL's /etc/httpd/modules link (httpd.spec: ../..%{_libdir}/httpd/modules) and a libphp7.so no package owns
+$ rpm -i --nodeps WORK/rpmbuild/RPMS/noarch/php-8.2.27-1.sifrunotest.noarch.rpm WORK/rpmbuild/RPMS/noarch/php82-php-8.2.36-1.sifrunotest.noarch.rpm
+rpm: RPM should not be used directly install RPM packages, use Alien instead!
+rpm: However assuming you know what you are doing...
+[exit 0]
+$ mkdir /etc/httpd
+[exit 0]
+$ ln -s ../../usr/lib64/httpd/modules /etc/httpd/modules
+[exit 0]
+$ sh -c printf "stand-in, owned by no package\n" > /usr/lib64/httpd/modules/libphp7.so
+[exit 0]
+$ rpm -qa
+php82-php-8.2.36-1.sifrunotest.noarch
+php-8.2.27-1.sifrunotest.noarch
+[exit 0]
+$ ls -l /etc/httpd /usr/lib64/httpd/modules /opt/remi/php82/root/usr/lib64/httpd/modules
+/etc/httpd:
+total 0
+lrwxrwxrwx 1 root root 29 Dec  8 20:52 modules -> ../../usr/lib64/httpd/modules
+
+/opt/remi/php82/root/usr/lib64/httpd/modules:
+total 4
+-rw-r--r-- 1 root root 28 Dec  8 20:52 libphp.so
+
+/usr/lib64/httpd/modules:
+total 8
+-rw-r--r-- 1 root root 28 Dec  8 20:52 libphp.so
+-rw-r--r-- 1 root root 30 Dec  8 20:52 libphp7.so
+lrwxrwxrwx 1 root root 54 Dec  8 20:52 libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+[exit 0]
+
+## 4. The command, exactly as server.go holds it (sha256 fe098183f1f42b865dbf195d3a50efa37de06839e7267f8e4e20ca26bd816bd5), run with bash -c as root
+$ bash -c "$(cat command.txt)" > modphp-answer.txt 2> modphp-answer.err
+[exit 0]
+--- stdout (662 bytes, bound 16384):
+== /etc/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+php 8.2.27
+== /etc/httpd/modules/libphp7.so /usr/lib64/httpd/modules/libphp7.so
+file /usr/lib64/httpd/modules/libphp7.so is not owned by any package
+== /etc/httpd/modules/libphp82.so /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+php82-php 8.2.36
+== /usr/lib64/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+php 8.2.27
+== /usr/lib64/httpd/modules/libphp7.so /usr/lib64/httpd/modules/libphp7.so
+file /usr/lib64/httpd/modules/libphp7.so is not owned by any package
+== /usr/lib64/httpd/modules/libphp82.so /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+php82-php 8.2.36
+--- stderr (0 bytes):
+--- rpm -qf on each path as the folder pattern meets it, for comparison (not part of the command):
+$ rpm -qf --qf %{NAME} %{VERSION}\n -- /etc/httpd/modules/libphp.so
+php 8.2.27
+[exit 0]
+$ rpm -qf --qf %{NAME} %{VERSION}\n -- /etc/httpd/modules/libphp82.so
+php82-php 8.2.36
+[exit 0]
+$ rpm -qf --qf %{NAME} %{VERSION}\n -- /usr/lib64/httpd/modules/libphp82.so
+php82-php 8.2.36
+[exit 0]
+
+## 5. The same command with /usr/bin/rpm hidden (a private mount namespace binds /dev/null over it): no output, exit 0
+$ unshare -m bash -c 'mount --bind /dev/null /usr/bin/rpm && bash -c "$CMD"'
+[exit 0] output: 0 bytes
+
+## 6. This commit's Go code reads the live answer, with the conf.modules.d and php.conf files of Remi's packages
+### Remi's modular php 8.2.36: 20-php.conf loads modules/libphp.so
+$ WORK/livecheck EVIDENCE/modphp-answer.txt WORK/remi-conf/etc/httpd/conf.modules.d/20-php.conf WORK/remi-conf/etc/httpd/conf.d/php.conf
+LoadModule line: /etc/httpd/conf.modules.d/20-php.conf line 10 names modules/libphp.so
+file Apache opens: /etc/httpd/modules/libphp.so (PHP 8's module)
+parsed answer:
+  /etc/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.27}]
+  /etc/httpd/modules/libphp7.so -> /usr/lib64/httpd/modules/libphp7.so: []
+  /etc/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+  /usr/lib64/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.27}]
+  /usr/lib64/httpd/modules/libphp7.so -> /usr/lib64/httpd/modules/libphp7.so: []
+  /usr/lib64/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+
+with the live answer: ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.2-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp.so (LoadModule in /etc/httpd/conf.modules.d/20-php.conf line 10), and the old server's package manager (rpm) says package php 8.2.27 installed the file it leads to (/usr/lib64/httpd/modules/libphp.so), so PHP 8.2 is the website's version.
+
+without an answer (the old guess): ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.3-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp.so (LoadModule in /etc/httpd/conf.modules.d/20-php.conf line 10), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover.
+[exit 0]
+### Remi's php82 collection: 20-php82-php.conf loads modules/libphp82.so, a link into /opt/remi/php82
+$ WORK/livecheck EVIDENCE/modphp-answer.txt WORK/remi82-conf/etc/httpd/conf.modules.d/20-php82-php.conf WORK/remi-conf/etc/httpd/conf.d/php.conf
+LoadModule line: /etc/httpd/conf.modules.d/20-php82-php.conf line 10 names modules/libphp82.so
+file Apache opens: /etc/httpd/modules/libphp82.so (PHP 8's module)
+parsed answer:
+  /etc/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.27}]
+  /etc/httpd/modules/libphp7.so -> /usr/lib64/httpd/modules/libphp7.so: []
+  /etc/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+  /usr/lib64/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.27}]
+  /usr/lib64/httpd/modules/libphp7.so -> /usr/lib64/httpd/modules/libphp7.so: []
+  /usr/lib64/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+
+with the live answer: ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.2-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp82.so (LoadModule in /etc/httpd/conf.modules.d/20-php82-php.conf line 10), and the old server's package manager (rpm) says package php82-php 8.2.36 installed the file it leads to (/opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so), so PHP 8.2 is the website's version.
+
+without an answer (the old guess): ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.3-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp82.so (LoadModule in /etc/httpd/conf.modules.d/20-php82-php.conf line 10), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover.
+[exit 0]
+
+## 7. Clean up: remove the packages, the hand-made file, the link and the folders this run made (rmdir: empty folders only)
+$ rpm -e php php82-php
+rpm: RPM should not be used directly install RPM packages, use Alien instead!
+rpm: However assuming you know what you are doing...
+[exit 0]
+$ rm -- /usr/lib64/httpd/modules/libphp7.so
+[exit 0]
+$ rm -- /etc/httpd/modules
+[exit 0]
+$ rmdir /etc/httpd
+[exit 0]
+$ rmdir /usr/lib64/httpd/modules /usr/lib64/httpd
+[exit 0]
+$ rmdir /opt/remi/php82/root/usr/lib64/httpd/modules /opt/remi/php82/root/usr/lib64/httpd /opt/remi/php82/root/usr/lib64 /opt/remi/php82/root/usr /opt/remi/php82/root /opt/remi/php82 /opt/remi
+[exit 0]
+
+## 8. After: all gone
+/etc/httpd: absent
+/usr/lib64/httpd: absent
+/usr/lib/httpd: absent
+/opt/remi: absent
+$ rpm -q php php82-php
+package php is not installed
+package php82-php is not installed
+[exit 2]
+$ rpm -qa | wc -l
+0
+$ ls -l /usr/lib64
+total 0
+lrwxrwxrwx 1 root root 44 Nov  5 17:18 ld-linux-x86-64.so.2 -> ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+[exit 0]
+$ bash -c "$(cat command.txt)"   # on this server without the folders
+[exit 0] output: 0 bytes

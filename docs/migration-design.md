@@ -356,12 +356,16 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   `php_value` goes over the virtual host's `php_value` but not its
   `php_admin` line, so a `.htaccess` line for a locked setting is not
   carried and the plan names both lines. A line in the virtual host's
-  `<Directory>` section for its document root applied to the whole site,
-  over the virtual host's top-level lines wherever it stands and under the
+  `<Directory>` section for its document root, or for a folder above it
+  (`/` included, written as a plain path), applied to the whole site, over
+  the virtual host's top-level lines wherever it stands and under the
   root `.htaccess` (Apache's "How the sections are merged"), so it
-  carries. A line inside any other `<Directory>`, `<Files>`, `<Location>`,
-  `<If>` or their Match forms applied to part of the site only and is not
-  carried. A line inside `<IfModule>` for PHP's own module (`mod_php.c` or
+  carries; such sections merge with the main server's by the length of
+  their path. A line inside a `<Directory>` for a folder below the
+  document root, a `<Files>`, `<Location>` or `<If>` section, or their
+  Match forms, applied to part of the site only and is not carried. A
+  `<Directory>` with a wildcard or a regular expression is not matched
+  against the site's folder, so its line is not carried either. A line inside `<IfModule>` for PHP's own module (`mod_php.c` or
   `php_module` for PHP 8, `mod_php7.c` or `php7_module`, `mod_php5.c` or
   `php5_module`, matched exactly) applied when its condition held: the
   move asks Apache which modules it loads (`httpd -M`, mod_so's
@@ -919,6 +923,36 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   mod_php in the main server and the virtual host; an `AddHandler` for
   `.php` still goes over it. Seen on Apache 2.4.58 with mod_php 8.3.6
   (`docs/proofs/server-move-main-phpvalue`).
+- **mod_php's version from the package that installed it** (2026-12-08).
+  RHEL's `LoadModule php_module modules/libphp.so` names no PHP version,
+  and the server's only PHP-FPM of the module's major version was taken,
+  with a note to check it. The move now asks the old server's package
+  manager which package installed each `libphp*.so` in
+  `/etc/httpd/modules`, `/usr/lib64/httpd/modules` and
+  `/usr/lib/httpd/modules`, after following its links (`readlink -f`, then
+  `rpm -qf --qf '%{NAME} %{VERSION}'`), and only when a mod_php site has no
+  version yet. It finds the file Apache loads below the `ServerRoot` read
+  before the `LoadModule` line. The website takes PHP X.Y when one package
+  installed that file, the package is PHP's (`php`, or Remi's `phpXY-php`
+  of the same version), its version is X.Y.Z, and its major version is the
+  module's Apache lists (`httpd -M`). CentOS 7's `php` owns `libphp5.so`,
+  AlmaLinux 8's `libphp7.so` or `libphp.so`, and Remi's collections a link
+  such as `libphp82.so` into `/opt/remi/php82` (package headers read with
+  `rpm -qp`); RHEL 9 builds no mod_php. Otherwise the earlier rule holds,
+  and its note now says why the package did not decide. Seen with rpm
+  4.18.2 on stand-in packages laid out as these
+  (`docs/proofs/server-move-modphp-version`); no RHEL server was read.
+- **A virtual host's `<Directory>` above its document root** (2026-12-08).
+  A virtual host's own `<Directory>` for a folder above its document root,
+  `/` included, written as a plain path, applies to every file of the
+  site, as one for the document root does. Its PHP lines now carry, merged
+  with the main server's `<Directory>` sections by the length of their
+  path as Apache does (`ap_core_reorder_directories`): a longer path over
+  a shorter one wherever each stands, and for one folder the main server's
+  before the virtual host's; a `php_admin_` line in a shorter path still
+  locks its setting. One for a folder below the document root stays a
+  note. Seen on Apache 2.4.58 with mod_php 8.3.6
+  (`docs/proofs/server-move-modphp-version`).
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its
@@ -933,9 +967,10 @@ Linux server still leaves behind, each named in the plan:
   relative one in Plesk's per-domain `php-fpm.conf`), and the
   `etc/php.ini` Plesk starts a domain's own PHP-FPM with, whose own lines
   cannot be told from the server's;
-- PHP's version for mod_php on a server with several PHP-FPM versions of
-  its major version, where Apache loads it from a file without one
-  (RHEL's `modules/libphp.so`).
+- PHP's version for mod_php where Apache loads it from a file without
+  one (RHEL's `modules/libphp.so`) and the old server's package manager
+  names no PHP package for that file, on a server with several PHP-FPM
+  versions of its major version.
 
 ## Not in this design yet
 

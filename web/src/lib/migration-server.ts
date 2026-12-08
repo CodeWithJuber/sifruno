@@ -85,6 +85,51 @@ export function checkPrivateKey(value: string): string | undefined {
   return undefined;
 }
 
+// The database of a website that is not WordPress, as the person types it:
+// its name on the old server, the database user the website signs in
+// with, and that user's password. The server signs in with them to check
+// that the database is the website's own, then copies it under the
+// account's name; the website's own configuration is not changed. The
+// password is a credential: the screen holds it until the move starts, it
+// is sent then, and it is never stored or shown again.
+export interface TypedDatabase { name: string; user: string; password: string }
+export type TypedDatabaseProblems = Partial<Record<keyof TypedDatabase, string>>;
+
+// A database is typed in only for a website that moves and has no
+// wp-config.php: a WordPress site's database is read from that file.
+export function takesTypedDatabase(site: ServerSite): boolean {
+  return site.movable && !site.wordpress;
+}
+
+// The server's own schemas, which no website owns, and the names the
+// server copies (letters, digits and _); it checks each again.
+const systemSchemas = ["mysql", "information_schema", "performance_schema", "sys"];
+const databaseIdentifier = /^[A-Za-z0-9_]{1,64}$/;
+
+// Nothing typed is no database: the website moves without one. Once one
+// field is typed, all three are needed.
+export function checkTypedDatabase(d: TypedDatabase): TypedDatabaseProblems {
+  if (!d.name && !d.user && !d.password) return {};
+  const problems: TypedDatabaseProblems = {};
+  if (!d.name) problems.name = "Enter the database's name, as the website's configuration gives it.";
+  else if (!databaseIdentifier.test(d.name)) problems.name = "Use 1 to 64 letters, digits or _, the database names Sifruno copies.";
+  else if (systemSchemas.includes(d.name.toLowerCase())) problems.name = `${d.name} is the database server's own database, not a website's. Enter the website's database.`;
+  if (!d.user) problems.user = "Enter the database user the website signs in with.";
+  else if (!databaseIdentifier.test(d.user)) problems.user = "Use 1 to 64 letters, digits or _, the database users Sifruno takes.";
+  else if (d.user.toLowerCase() === "root") problems.user = "root is the database server's administrator, not the website's own user. Enter the user the website signs in with.";
+  if (!d.password) problems.password = "Enter the password the website's configuration gives that user.";
+  else if (/\p{Cc}/u.test(d.password)) problems.password = "Remove line breaks and tabs from the password.";
+  else if (new TextEncoder().encode(d.password).length > 1024) problems.password = "Use at most 1024 characters.";
+  return problems;
+}
+
+// The start request's typed_database: the three fields as typed, or
+// undefined when nothing was typed.
+export function typedDatabaseField(d: TypedDatabase): TypedDatabase | undefined {
+  if (!d.name && !d.user && !d.password) return undefined;
+  return { name: d.name, user: d.user, password: d.password };
+}
+
 // A site's main facts for the summary: what the server is and where the
 // site's files are, in words.
 export function serverName(site: ServerSite): string {

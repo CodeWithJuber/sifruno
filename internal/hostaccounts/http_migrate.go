@@ -17,12 +17,12 @@ import (
 //	POST /v1/migrations/{id}/host-key           fingerprint, reason
 //	GET  /v1/migrations/{id}/accounts           the source's accounts
 //	GET  /v1/migrations/{id}/sites              another Linux server's websites
-//	POST /v1/migrations/{id}/plan               username, site, reason
+//	POST /v1/migrations/{id}/plan               username, site, typed_database, reason
 //	POST /v1/migrations/{id}/finish             reason
 //	GET  /v1/migrations/stale                   key lines that may still be on old servers
 //	POST /v1/migrations/{id}/stale-cleared      reason: the admin removed that line
 //	POST /v1/accounts/{id}/migrate-files        migration, expected_revision, reason
-//	POST /v1/accounts/{id}/migrate-database     migration, database, expected_revision, reason
+//	POST /v1/accounts/{id}/migrate-database     migration, database, expected_revision, typed_database, reason
 //	POST /v1/accounts/{id}/migrate-certificate  migration, expected_revision, reason
 var (
 	migrationPath   = regexp.MustCompile(`^/v1/migrations/([a-f0-9]{32})(/host-key|/accounts|/sites|/plan|/finish|/stale-cleared)?$`)
@@ -134,7 +134,7 @@ func serveMigrate(ctx context.Context, w http.ResponseWriter, r *http.Request, s
 			return
 		}
 		var in body[MigrateDatabaseInput]
-		if decodeBodyWithin(w, r, &in, []string{"migration", "database", "expected_revision", "cpanel", "reason"}, maxCPanelRequest) != nil {
+		if decodeBodyWithin(w, r, &in, []string{"migration", "database", "expected_revision", "cpanel", "typed_database", "reason"}, maxCPanelRequest) != nil {
 			writeError(w, ErrInvalid)
 			return
 		}
@@ -178,7 +178,7 @@ func serveMigrate(ctx context.Context, w http.ResponseWriter, r *http.Request, s
 		answerMigration(w, result, err)
 	case action == "/plan" && r.Method == "POST":
 		var in body[MigrationPlanInput]
-		if decodeBodyWithin(w, r, &in, []string{"username", "site", "cpanel", "reason"}, maxCPanelRequest) != nil {
+		if decodeBodyWithin(w, r, &in, []string{"username", "site", "cpanel", "typed_database", "reason"}, maxCPanelRequest) != nil {
 			writeError(w, ErrInvalid)
 			return
 		}

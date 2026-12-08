@@ -35,7 +35,13 @@ import (
 //     ! and brackets, the binary operators of equal precedence from left
 //     to right;
 //   - names are matched exactly, as PHP looks them up, and a line in a
-//     [PATH=...] or [HOST=...] section applied to that path or host only.
+//     .user.ini's [PATH=...] or [HOST=...] section applied to that path or
+//     host only. In nginx's PHP_VALUE and PHP_ADMIN_VALUE a section line
+//     does nothing: fastcgi_ini_parser in sapi/fpm/fpm/fpm_main.c takes
+//     classic entries only and drops a section with a log line, so the
+//     lines after it applied to every request (seen on PHP-FPM 8.3.6:
+//     memory_limit under [PATH=/nowhere] and under [HOST=other.example]
+//     both reached a request for another path and host) and carry.
 //
 // A value that names another setting or an environment variable (${...})
 // does not carry. auto_prepend_file and auto_append_file are warnings, not
@@ -134,8 +140,12 @@ func readPHPINI(file string, lines []string, lineOf func(int) int, param string)
 		case line == "" || line[0] == ';' || line[0] == '#':
 			continue
 		case line[0] == '[':
-			section := strings.ToUpper(strings.TrimPrefix(line, "["))
-			special = strings.HasPrefix(section, "PATH") || strings.HasPrefix(section, "HOST")
+			// PHP-FPM drops a section in a fastcgi_param's value and keeps
+			// the lines after it.
+			if !nginx {
+				section := strings.ToUpper(strings.TrimPrefix(line, "["))
+				special = strings.HasPrefix(section, "PATH") || strings.HasPrefix(section, "HOST")
+			}
 			continue
 		}
 		key, rest, ok := strings.Cut(line, "=")

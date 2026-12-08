@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Live proof of scripts/install/get.sh, the one-line installer, in a throwaway
-# Linux container as root (not the dev VM, not AlmaLinux). From the
-# repository root, with Go 1.27.1, Node.js 24, curl, openssl, python3 and
-# runuser:
+# Linux container as root (not the dev VM): Ubuntu first, then AlmaLinux 9.
+# From the repository root, with Go 1.27.1, Node.js 24, curl, openssl,
+# python3 and runuser:
 #
 #   SIFRUNO_RELEASE_OUT=/some/dir scripts/install/build-release.sh
 #   bash docs/proofs/one-line-install/run.sh /some/dir 2>&1 | tee transcript.txt
+#
+# RELEASE_DIR may also hold a release built elsewhere, with its .sha256 file.
+# On AlmaLinux 9 the machine's own os-release is accepted where another
+# system's is refused, and with SIFRUNO_PROOF_REAL_DNF=1 (a throwaway
+# machine only: it removes the tar package) the real dnf installs tar again.
 #
 # It never runs the real install.sh. get.sh runs a stand-in install.sh that
 # prints its arguments, inside a stand-in release: the real release from
@@ -48,6 +53,8 @@ tmp_empty() { [ -z "$(ls -A "$T/tmp")" ]; }
 logged() { grep -qF -- "$1" "$T/log"; }
 not_logged() { ! grep -qF -- "$1" "$T/log"; }
 rc_is() { [ "$RC" = "$1" ]; }
+# Whether this machine itself is AlmaLinux 9, as get.sh reads os-release.
+alma9_host() { (. /etc/os-release && [ "${ID:-}" = almalinux ] && [ "${VERSION_ID%%.*}" = 9 ]); }
 
 # run_get [ENV=VALUE...] -- [GET.SH ARGS...]: runs get.sh as root with the
 # stand-in AlmaLinux 9 os-release, this run's CA and its own TMPDIR.
@@ -320,13 +327,22 @@ echo "(exit $RC)"
 check "exit 1, says it is not root and how to run it" bash -c '[ "$1" = 1 ] && grep -qF "This is not running as root (you are nobody)." "$2" && grep -qF "curl -fsSL https://get.hostlelo.com | sudo bash" "$2"' _ "$RC" "$T/log"
 check "nothing was downloaded" bash -c '! grep -q "GET /good" "$1"' _ "$T/server.log"
 
-heading "Not AlmaLinux 9: refused (this container's own os-release, then stand-ins)"
+if alma9_host; then
+  heading "This machine's own os-release (AlmaLinux 9) is accepted; stand-ins that are not AlmaLinux 9 are refused"
+else
+  heading "Not AlmaLinux 9: refused (this container's own os-release, then stand-ins)"
+fi
 printf '$ bash get.sh --dry-run   (reading this container'"'"'s /etc/os-release)\n'
 (cd "$T" && env TMPDIR="$T/tmp" bash "$GET" --dry-run) >"$T/log" 2>&1
 RC=$?
 show <"$T/log"
 echo "(exit $RC)"
-check "Ubuntu refused: exit 1, names the system" bash -c '[ "$1" = 1 ] && grep -qF "This server runs Ubuntu" "$2" && grep -qF "not AlmaLinux 9." "$2"' _ "$RC" "$T/log"
+if alma9_host; then
+  # What GitHub answers (no release yet, or the latest one) is not checked here.
+  check "this AlmaLinux 9 is accepted, and get.sh goes on to ask GitHub" bash -c 'grep -qF "ok: running as root on AlmaLinux 9" "$1" && grep -qF "Asking GitHub for the latest Sifruno release" "$1" && ! grep -qF "not AlmaLinux 9." "$1"' _ "$T/log"
+else
+  check "Ubuntu refused: exit 1, names the system" bash -c '[ "$1" = 1 ] && grep -qF "This server runs Ubuntu" "$2" && grep -qF "not AlmaLinux 9." "$2"' _ "$RC" "$T/log"
+fi
 for os in alma8 rocky9; do
   printf '$ bash get.sh   (os-release of %s)\n' "$os"
   (cd "$T" && env SIFRUNO_GET_OS_RELEASE="$T/os/$os" TMPDIR="$T/tmp" bash "$GET") >"$T/log" 2>&1
@@ -341,6 +357,8 @@ heading "No tar on a minimal image: a dry run stops with the command, a real run
 REAL_TAR="$(command -v tar)"
 for d in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
   for f in "$d"/*; do
+    # An empty folder leaves the pattern as written.
+    [ -e "$f" ] || continue
     b="${f##*/}"
     [ "$b" = tar ] || [ -e "$T/fakebin/$b" ] || ln -s "$f" "$T/fakebin/$b"
   done
@@ -358,6 +376,23 @@ check "dry run: exit 1, names tar and the dnf command, installs nothing" bash -c
 run_get PATH="$T/fakebin" -- --release-url "$BASE/good/$NAME.tar.gz" --no-start
 check "real run: dnf -y -q install tar, then the install goes on" bash -c '[ "$1" = 0 ] && grep -qF "stub dnf: -y -q install tar" "$2" && grep -qF "stub install.sh: 1 arguments: [--no-start]" "$2"' _ "$RC" "$T/log"
 check "the temporary folder is gone afterwards" tmp_empty
+
+if [ "${SIFRUNO_PROOF_REAL_DNF:-}" = 1 ] && alma9_host; then
+  heading "The real dnf on this AlmaLinux 9: the tar package is removed, and get.sh has dnf install it again"
+  printf '$ rpm -q tar; rpm -e --nodeps tar\n'
+  rpm -q tar
+  rpm -e --nodeps tar
+  check "tar is gone from this machine" bash -c '! command -v tar >/dev/null 2>&1 && ! rpm -q tar >/dev/null 2>&1'
+  run_get -- --release-url "$BASE/good/$NAME.tar.gz" --dry-run
+  check "dry run: exit 1, names tar and the dnf command, installs nothing" bash -c '[ "$1" = 1 ] && grep -qF "This server has no tar." "$2" && grep -qF "dnf -y install tar" "$2" && ! command -v tar >/dev/null 2>&1' _ "$RC" "$T/log"
+  run_get -- --release-url "$BASE/good/$NAME.tar.gz" --no-start
+  printf '$ rpm -q tar\n'
+  rpm -q tar
+  check "real run: dnf installed tar, and the install went on with it" bash -c '[ "$1" = 0 ] && grep -qF "Installing tar with dnf" "$2" && grep -qF "stub install.sh: 1 arguments: [--no-start]" "$2" && rpm -q tar >/dev/null 2>&1 && command -v tar >/dev/null 2>&1' _ "$RC" "$T/log"
+  check "the temporary folder is gone afterwards" tmp_empty
+  # Whatever happened above, this machine gets its tar back.
+  command -v tar >/dev/null 2>&1 || dnf -y -q install tar
+fi
 
 heading "install.sh fails: get.sh passes its exit status on, says so, and still cleans up"
 run_get STUB_EXIT=3 -- --release-url "$BASE/good/$NAME.tar.gz"
@@ -405,7 +440,8 @@ heading "Clean-up"
 kill "$SERVER_PID"
 wait "$SERVER_PID" 2>/dev/null
 check "the HTTPS server (pid $SERVER_PID) is stopped" bash -c '! kill -0 "$1" 2>/dev/null' _ "$SERVER_PID"
-check "nothing listens on port $PORT" bash -c '[ -z "$(ss -Htln "sport = :$1")" ]' _ "$PORT"
+# A minimal image has no ss (iproute); a connection attempt needs no tool.
+check "nothing listens on port $PORT" bash -c 'if command -v ss >/dev/null 2>&1; then [ -z "$(ss -Htln "sport = :$1")" ]; else ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; fi' _ "$PORT"
 SERVER_PID=""
 
 printf '\n%d passed, %d failed\n' "$PASSES" "$FAILS"

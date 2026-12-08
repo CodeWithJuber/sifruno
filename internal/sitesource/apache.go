@@ -47,7 +47,9 @@ type ApacheSite struct {
 	// a PHP-FPM pool, and PHPValue.ModPHP is set too.
 	ModPHP string
 	// modPHP is the PHP version whose module Apache's list of loaded
-	// modules names (ApacheModules.PHP) when ModPHP is set, 0 when not
+	// modules names (ApacheModules.PHP) when the site's PHP ran in
+	// mod_php: ModPHP is set (ApacheMain.handler) or only its own PHP
+	// lines show it (PHPValue.ModPHP, ApacheMain.vhostModPHP); 0 when not
 	// known.
 	modPHP int
 	TLS    *TLSFiles

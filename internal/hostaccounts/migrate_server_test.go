@@ -523,3 +523,12 @@ func TestServerPlanCarriesThePHPSettingsPHPFPMRead(t *testing.T) {
 		t.Errorf("not carried:\n%s", notes)
 	}
 }
+
+// A tier warning starts with where it is, which a long line keeps.
+func TestTierWarningsKeepWhereTheyAre(t *testing.T) {
+	conv := htaccess.SiteConversion{Warnings: []htaccess.FileWarning{{File: "/etc/nginx/sites-enabled/blog.example.test.conf", Line: 9, Directive: "auto_prepend_file", Reason: strings.Repeat("a long reason ", 40)}}}
+	got := tierWarnings(conv, "")
+	if len(got) != 1 || len(got[0]) > 512 || !strings.HasPrefix(got[0], "/etc/nginx/sites-enabled/blog.example.test.conf line 9 (auto_prepend_file): a long reason") {
+		t.Fatalf("warnings = %q", got)
+	}
+}

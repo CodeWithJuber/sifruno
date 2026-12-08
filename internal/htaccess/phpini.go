@@ -109,7 +109,7 @@ func readPHPINI(file string, lines []string, lineOf func(int) int, nginx bool) P
 			if name == "auto_append_file" {
 				when = "after"
 			}
-			out.Warnings = append(out.Warnings, FileWarning{File: file, Line: at, Directive: name, Reason: how + ", which made PHP run a file " + when + " every script (" + name + "), often a security plugin's firewall such as Wordfence's extended protection. This server does not carry PHP settings that name files, so after the move that file does not run and the firewall's extended protection is off, while the plugin itself still runs. Check the plugin's firewall settings on the copy before cutover."})
+			out.Warnings = append(out.Warnings, FileWarning{File: file, Line: at, Directive: name, Reason: how + ", which made PHP run a file " + when + " every script (" + name + "), often a security plugin's firewall such as Wordfence's. This server does not carry PHP settings that name files, so that file does not run after the move and the firewall's extended protection is off. Check the plugin's firewall settings on the copy before cutover."})
 			continue
 		}
 		if nginx && strings.Contains(rest, "$") {

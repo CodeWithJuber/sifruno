@@ -939,7 +939,9 @@ func tierWarnings(conv htaccess.SiteConversion, phpSource string) []string {
 	out := []string{}
 	add := func(text string) {
 		if len(out) < maxTierLines {
-			out = append(out, installDetail([]byte(text)))
+			// A line starts with where it is, so a long one loses its end;
+			// installDetail alone keeps a command's last words.
+			out = append(out, installDetail([]byte(text[:min(len(text), 512)])))
 		}
 	}
 	for _, w := range conv.Warnings {

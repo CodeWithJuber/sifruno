@@ -11,14 +11,17 @@ import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { listWebsiteJobs } from "@/lib/wordpress-api";
 import type { WebsiteJob } from "@/lib/wordpress-api";
-import { homeModel } from "@/shell/home-model";
-import type { HomeModel } from "@/shell/home-model";
+import { useShell } from "@/shell/context";
+import { customerHome, homeModel } from "@/shell/home-model";
+import type { CustomerHomeModel, HomeModel } from "@/shell/home-model";
+import { useRead } from "@/websites/state";
 
-// Home's behaviour behind one call: it reads the five sources again when
-// Home opens and on Refresh, folds them with the server's readings into
-// what Home shows (home-model.ts), and offers the one thing Home changes:
-// hiding Get started once it is complete. That choice is this browser's
-// only; the list comes back if a step stops being done.
+// Home's behaviour behind one call. The admin's (useHome): it reads the five
+// sources again when Home opens and on Refresh, folds them with the server's
+// readings into what Home shows (home-model.ts), and offers the one thing
+// Home changes: hiding Get started once it is complete. That choice is this
+// browser's only; the list comes back if a step stops being done. A
+// customer's (useCustomerHome): one read, of its own websites.
 
 const hiddenKey = "sifruno-get-started-hidden";
 function readHidden(): boolean {
@@ -50,7 +53,11 @@ const readJobs = (signal: AbortSignal): Promise<WebsiteJob[]> => listWebsiteJobs
 const readBackups = (signal: AbortSignal): Promise<BackupStorage> => getBackupStorage({ signal });
 const readCustomers = (signal: AbortSignal): Promise<CustomerList> => listCustomers({ signal });
 
-export function useHome({ revision, server, origin }: { revision: number; server?: ServerReport; origin: string }): HomeModel & { hideSetup: () => void } {
+// The admin's Home. Four of its five sources are refused to a customer's
+// login, so a restricted viewer gets useCustomerHome instead (Home.tsx);
+// restricted is passed on so that no Get started step is ever worked out
+// for one.
+export function useHome({ revision, server, origin, restricted = false }: { revision: number; server?: ServerReport; origin: string; restricted?: boolean }): HomeModel & { hideSetup: () => void } {
   const address = useReading(readAddress, revision);
   const websites = useReading(readWebsites, revision);
   const jobs = useReading(readJobs, revision);
@@ -58,6 +65,24 @@ export function useHome({ revision, server, origin }: { revision: number; server
   const customers = useReading(readCustomers, revision);
   const [setupHidden, setSetupHidden] = useState(readHidden);
   const hideSetup = useCallback(() => { writeHidden(); setSetupHidden(true); }, []);
-  const model = useMemo(() => homeModel({ address, websites, jobs, backups, customers, origin, server, setupHidden }), [address, websites, jobs, backups, customers, origin, server, setupHidden]);
+  const model = useMemo(() => homeModel({ address, websites, jobs, backups, customers, origin, server, setupHidden, restricted }), [address, websites, jobs, backups, customers, origin, server, setupHidden, restricted]);
   return { ...model, hideSetup };
+}
+
+// A customer's Home: the website list, read again on Refresh and on "Try
+// again", folded into what Home shows (customerHome). It is the only read:
+// the list carries each website's state, certificate, disk space and
+// traffic. The read is reported to the shell as Home's, as every page that
+// reads for itself does.
+export function useCustomerHome(): CustomerHomeModel & { retry: () => void; reading: boolean } {
+  const { viewer } = useShell();
+  const session = viewer.session;
+  const list = useRead("home", readWebsites, "Your websites could not be loaded.");
+  // While an admin views as a customer, the login in question is that customer's.
+  const username = session?.view_as ?? session?.username;
+  // viewer.can answers from the session's routes, so the session is what the model depends on.
+  const model = useMemo(() => customerHome({ websites: list.data, problem: list.problem, can: viewer.can, username }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [list.data, list.problem, session, username]);
+  return { ...model, retry: list.retry, reading: list.loading };
 }

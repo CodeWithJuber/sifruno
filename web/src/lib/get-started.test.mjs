@@ -5,8 +5,10 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 
-const source = readFileSync(new URL("./get-started.ts", import.meta.url), "utf8");
-const gs = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`);
+const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
+const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+// get-started.ts takes the words for a customer's host from your-host.ts.
+const gs = await import(moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(moduleURL(read("./your-host.ts"))))));
 
 const id = (n) => n.toString(16).padStart(32, "0");
 const site = (change = {}) => ({
@@ -166,6 +168,24 @@ test("progress counts the required steps, and the next step is the first one the
   assert.equal(gs.nextStep(ready), "move-website");
 });
 
+test("a customer's login, or an admin viewing as one, gets no steps", () => {
+  // The same server state that gives the admin six steps.
+  const state = {
+    address: ok({ available: false }), websites: ok([]), jobs: ok([]), backups: ok(storage({ configured: false })),
+    customers: ok({ items: [], capacity: 500 }), origin: "http://127.0.0.1:8080", day,
+  };
+  assert.equal(gs.getStartedSteps(state).length, 6);
+  assert.equal(gs.getStartedSteps({ ...state, restricted: false }).length, 6);
+  const none = gs.getStartedSteps({ ...state, restricted: true });
+  assert.deepEqual(none, []);
+  // No step, so no button that leads to a screen only the admin can open.
+  assert.equal(gs.nextStep(none), undefined);
+  assert.deepEqual(gs.getStartedProgress(none), { done: 0, total: 0, complete: true });
+  // Sources a customer is refused do not turn into steps either.
+  const refused = { error: "Your login cannot use this part of the panel." };
+  assert.deepEqual(gs.getStartedSteps({ ...state, jobs: refused, backups: refused, customers: refused, restricted: true }), []);
+});
+
 test("the note beside a setup link and Open phpMyAdmin follows the panel's certificate", () => {
   const trusted = { available: true, address: origin };
   assert.equal(gs.panelTrustNote(trusted, origin, "setup-link"), undefined);
@@ -183,8 +203,13 @@ test("the note beside a setup link and Open phpMyAdmin follows the panel's certi
   assert.equal(pma.state, "untrusted");
   assert.match(pma.what, /phpMyAdmin/);
   assert.match(pma.next, /Get started/);
-  // A customer cannot act on Get started: it is told who can.
-  assert.match(gs.panelTrustNote(untrusted, origin, "phpmyadmin", false).next, /hosting provider/);
+  // A customer cannot act on Get started: it is told who can, in the words
+  // the panel uses for a customer's host, and is not sent to Get started.
+  const customer = gs.panelTrustNote(untrusted, origin, "phpmyadmin", false);
+  assert.equal(customer.next, "Ask your host to give the panel a certificate browsers trust.");
+  assert.doesNotMatch(customer.next, /Get started|hosting provider|whoever runs/);
+  const customerElsewhere = gs.panelTrustNote(untrusted, "http://127.0.0.1:8080", "phpmyadmin", false);
+  assert.equal(customerElsewhere.next, "Ask your host to give the panel a certificate browsers trust.");
 
   // No name: the link cannot be opened safely; phpMyAdmin is not served.
   const none = { available: false, detail: "no name" };

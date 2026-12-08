@@ -1,7 +1,9 @@
-// The shell's behaviour behind its screens: Home's strip, attention list and
-// primary action (shell/home-model.ts), the Server pages' words for their
-// readings (shell/server-model.ts), Ctrl+K's lists (shell/palette.ts) and the
-// sidebar (shell/pages.ts). Synthetic data only.
+// The shell's behaviour behind its screens: the admin's Home (strip,
+// attention list and primary action) and a customer's Home (its websites,
+// what needs attention and who can act, usage), both in shell/home-model.ts;
+// the Server pages' words for their readings (shell/server-model.ts),
+// Ctrl+K's lists (shell/palette.ts) and the sidebar (shell/pages.ts).
+// Synthetic data only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -9,9 +11,24 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
-const getStartedURL = moduleURL(read("./get-started.ts"));
+const yourHostURL = moduleURL(read("./your-host.ts"));
+const getStartedURL = moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(yourHostURL)));
 const formatURL = moduleURL(read("./format.ts"));
-const home = await import(moduleURL(read("../shell/home-model.ts").replace('"../lib/get-started"', JSON.stringify(getStartedURL)).replace('"../lib/format"', JSON.stringify(formatURL))));
+// The customer's Home takes each tab's label, address and routes from
+// site-page.ts, and the words for disk space and limits from the API modules.
+const sitesURL = moduleURL(read("./sites-api.ts"));
+const websitesURL = moduleURL(read("./websites-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)));
+const toolsURL = moduleURL(read("./site-tools-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
+const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
+const sitePageURL = moduleURL(read("./site-page.ts")
+  .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)));
+const home = await import(moduleURL(read("../shell/home-model.ts").replace('"../lib/get-started"', JSON.stringify(getStartedURL)).replace('"../lib/format"', JSON.stringify(formatURL))
+  .replace('"../lib/site-page"', JSON.stringify(sitePageURL)).replace('"../lib/site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"../lib/websites-api"', JSON.stringify(websitesURL))
+  .replace('"../lib/your-host"', JSON.stringify(yourHostURL))));
+const yourHost = await import(yourHostURL);
+// The server's customer table: the routes a customer's session carries.
+const table = JSON.parse(read("./customer-routes.json"));
+const customerRoutes = Object.keys(table).filter((route) => ["customerOpen", "ownWebsite", "ownWebsites"].includes(table[route]));
 const server = await import(moduleURL(read("../shell/server-model.ts")));
 const palette = await import(moduleURL(read("../shell/palette.ts")));
 // pages.ts takes its icons from lucide-react, which a data: module cannot load.
@@ -118,6 +135,217 @@ test("certificates: renewal missed, expired, none", () => {
   assert.equal(home.certificateOf(site(1, { https: { on: true, not_after: "2026-11-30T00:00:00Z" } }), now).state, "expired");
   assert.equal(home.certificateOf(site(1, { https: { on: false, not_after: "" } }), now).state, "none");
   assert.deepEqual(home.siteState("recovery_required"), { tone: "danger", word: "Needs repair" });
+});
+
+// ---- A customer's Home ---------------------------------------------------------
+
+const gib = 1024 ** 3;
+const usage = (used, limit, change = {}) => ({ disk_used_bytes: used, disk_limit_bytes: limit, traffic_month: "2026-12", traffic_bytes: 3 * gib, traffic_complete: false, ...change });
+const limits = { processes: 100, memory_mib: 1024, cpu_percent: 100 };
+const own = (n, domain, change = {}) => site(n, { domain, url: `https://${domain}/`, admin_url: `https://${domain}/wp-admin/`, limits, usage: usage(gib, 5 * gib), ...change });
+const php = { kind: "php", wordpress_version: "", admin_url: "" };
+// A customer's session answers viewer.can from its routes.
+const can = (route) => customerRoutes.includes(route);
+const customer = (websites, change = {}) => home.customerHome({ websites, can, username: "bakery", now, ...change });
+const tabs = (n) => ["files", "databases", "backups", "domains"].map((tab) => `/websites/sites/${id(n)}/${tab}`);
+// Every address the model can send a customer to, and every word it shows.
+const addresses = (m) => [...m.sites.flatMap((s) => [s.to, ...s.links.map((l) => l.to)]), ...m.attention.map((a) => a.action?.to), m.primary?.to].filter(Boolean);
+const words = (m) => JSON.stringify([m.sites.map((s) => [s.state.word, s.https?.word, s.links.map((l) => l.label)]), m.attention.map((a) => [a.title, a.detail, a.next, a.action?.label]), m.usage.map((u) => [u.word, u.disk, u.traffic, u.limits]), m.primary?.label, m.help, m.problem]);
+// The panel's rule for a page a customer may open (shell/pages.ts): Home, Websites, Files, Account, and a website's own tabs.
+const customerMayOpen = (path) => pages.visiblePages(false, "customer").some((p) => p.path === path) || /^\/websites\/sites\/[a-f0-9]{32}(\/(domains|files|databases|backups|cron|logs|settings))?$/.test(path);
+const adminScreens = /\b(Settings|Server page|Customers|Security|New website|Move a website|Get started|This server|this server|whoever runs|hosting provider)\b/;
+
+test("a customer with two websites, one suspended: its websites, what needs attention and who can act", () => {
+  const m = customer([own(1, "bakery.example.com", { usage: usage(4.4 * gib, 5 * gib) }), own(2, "shop.example.com", { ...php, state: "suspended", usage: usage(300 * 1024 ** 2, 2 * gib, { traffic_bytes: 12 * 1024 ** 2, traffic_complete: true }) })]);
+  assert.equal(m.view, "many");
+  // The website with a problem is first; each has its state in words.
+  assert.deepEqual(m.sites.map((s) => [s.domain, s.kind, s.state.word, s.state.tone]), [["shop.example.com", "PHP", "Suspended", "warning"], ["bakery.example.com", "WordPress", "Running", "success"]]);
+  // Straight to each job's tab, for each website, and to the website's own page.
+  for (const s of m.sites) {
+    const n = s.domain.startsWith("bakery") ? 1 : 2;
+    assert.deepEqual(s.links.map((l) => [l.label, l.to]), [["Files", tabs(n)[0]], ["Databases", tabs(n)[1]], ["Backups", tabs(n)[2]], ["Domains and SSL", tabs(n)[3]]]);
+    assert.equal(s.to, `/websites/sites/${id(n)}`);
+  }
+  // A website that does not run is not offered as a place to visit.
+  assert.deepEqual(m.sites.map((s) => [s.visit, s.admin, s.https?.word.replace(/ until .*/, "")]), [[undefined, undefined, undefined], ["https://bakery.example.com/", "https://bakery.example.com/wp-admin/", "HTTPS"]]);
+
+  // The suspended website leads. Only the host can resume it, so it says so and offers no button.
+  assert.deepEqual(m.attention.map((a) => a.id), [`suspended-${id(2)}`, `disk-${id(1)}`]);
+  const [suspended, disk] = m.attention;
+  assert.equal(suspended.title, "shop.example.com is suspended");
+  assert.equal(suspended.detail, "Visitors see an error page instead of the website.");
+  assert.equal(suspended.next, yourHost.onlyYourHostCan("resume this website"));
+  assert.equal(suspended.next, "Only your host can resume this website.");
+  assert.equal(suspended.action, undefined);
+  // 88% of its disk space: a warning with what the customer can do, and what only the host can.
+  assert.equal(disk.tone, "warning");
+  assert.equal(disk.title, "bakery.example.com has used 88% of its disk space");
+  assert.match(disk.detail, /^4\.4\sGiB of 5\sGiB\. /);
+  assert.equal(disk.next, "Delete files you do not need. Only your host can give this website more disk space.");
+  assert.deepEqual(disk.action, { label: "Open Files", to: tabs(1)[0] });
+  // The one filled button is the first thing the customer can do itself.
+  assert.deepEqual(m.primary, { label: "Open Files", to: tabs(1)[0], source: "attention" });
+
+  // Usage, per website, in words.
+  assert.deepEqual(m.usage.map((u) => [u.domain, u.tone, u.word]), [["shop.example.com", "success", "Plenty of room"], ["bakery.example.com", "warning", "Getting full"]]);
+  assert.match(m.usage[0].disk, /^300\sMiB of 2\sGiB \(15%\)$/);
+  assert.match(m.usage[0].traffic, /^12\sMiB in December 2026$/);
+  assert.match(m.usage[1].disk, /^4\.4\sGiB of 5\sGiB \(88%\)$/);
+  assert.match(m.usage[1].traffic, /^3\sGiB in December 2026 so far$/);
+  assert.equal(m.usage[1].limits, "Up to 100 processes, 1 GB of memory and 1 CPU");
+  assert.equal(m.usage[1].usage.disk_limit_bytes, 5 * gib);
+
+  assert.equal(m.help, "Need another website, more disk space or a backup restored? Contact your host. Your username is bakery.");
+  assert.ok(m.help.includes(yourHost.contactYourHost));
+  assert.equal(m.problem, undefined);
+  assert.equal(m.stale, false);
+});
+
+test("a customer with one website: the website is the centre, and Manage website is the button", () => {
+  const m = customer([own(3, "studio.example.com")]);
+  assert.equal(m.view, "one");
+  assert.equal(m.sites.length, 1);
+  assert.deepEqual(m.attention, []);
+  assert.deepEqual(m.sites[0].links.map((l) => l.to), tabs(3));
+  assert.deepEqual(m.primary, { label: "Manage website", to: `/websites/sites/${id(3)}`, source: "website" });
+  assert.deepEqual(m.usage.map((u) => [u.word, u.tone]), [["Plenty of room", "success"]]);
+  // Something the customer can act on takes the filled button instead.
+  const none = customer([own(3, "studio.example.com", { https: { on: false, not_after: "" } })]);
+  assert.deepEqual(none.primary, { label: "Open Domains and SSL", to: tabs(3)[3], source: "attention" });
+  // Each job has a line that says what its tab is for.
+  assert.deepEqual(Object.keys(home.customerJobHelp), ["files", "databases", "backups", "domains"]);
+});
+
+test("a customer with no website: said as it is, with no New website", () => {
+  const m = customer([]);
+  assert.equal(m.view, "none");
+  assert.deepEqual([m.sites, m.attention, m.usage, m.primary], [[], [], [], undefined]);
+  assert.equal(home.customerNoWebsites.detail, "Your host has not given this login a website yet.");
+  assert.equal(m.help, "Expecting a website here? Contact your host. Your username is bakery.");
+  assert.doesNotMatch(words(m) + JSON.stringify(home.customerNoWebsites), adminScreens);
+});
+
+test("the list still loading, and a list that could not be read", () => {
+  const loading = home.customerHome({ can, now });
+  assert.equal(loading.view, "loading");
+  assert.deepEqual([loading.sites, loading.attention, loading.usage, loading.primary, loading.problem], [[], [], [], undefined, undefined]);
+  assert.equal(loading.help, "Need help? Contact your host.");
+  // HTTP 503 as the API client words it: its reason names the panel's
+  // internals and its next step the server's services.
+  const unavailable = { what: "Your websites could not be loaded.", why: "The account service or the website setup service is not available right now.",
+    next: "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", technical: "GET /api/v1/websites/sites returned HTTP 503 (Service Unavailable)", status: 503 };
+  const unread = home.customerHome({ problem: unavailable, can, username: "bakery", now });
+  assert.equal(unread.view, "unread");
+  assert.deepEqual(unread.problem, { what: "Your websites could not be loaded.", why: "The panel cannot read your websites right now.", next: "Try again in a minute. If it keeps failing, contact your host.",
+    technical: "GET /api/v1/websites/sites returned HTTP 503 (Service Unavailable)\nThe account service or the website setup service is not available right now.", status: 503 });
+  // No answer at all, and an answer the panel cannot read: a step the customer can take, then who to ask.
+  const offline = home.customerProblem({ what: "Your websites could not be loaded.", why: "The panel could not reach its server.", next: "Check that Sifruno is running and this computer is online, then try again.", technical: "GET /api/v1/websites/sites: network error", status: 0 });
+  assert.deepEqual([offline.why, offline.next], ["The panel could not reach its server.", "Check that this computer is online, then try again. If it keeps failing, contact your host."]);
+  const slow = home.customerProblem({ what: "Your websites could not be loaded.", why: "The server did not answer within 10 seconds.", next: "Try again. If it keeps happening, check the server's load.", technical: "", status: 0 });
+  assert.equal(slow.next, "Check that this computer is online, then try again. If it keeps failing, contact your host.");
+  const unreadable = home.customerProblem({ what: "Your websites could not be loaded.", why: "The server's answer was not in the form the panel expects.", next: "Reload the page. If it happens again, the panel and the server may be different versions.", technical: "GET /api/v1/websites/sites: response did not match the websites contract", status: 0 });
+  assert.equal(unreadable.next, "Reload the page and try again. If it keeps failing, contact your host.");
+  const other = home.customerProblem({ what: "Your websites could not be loaded.", why: "The server answered with an error (HTTP 500).", next: "Try again. If it keeps failing, check the Sifruno service log.", technical: "", status: 500 });
+  assert.equal(other.next, "Reload the page and try again. If it keeps failing, contact your host.");
+  // The server's refusal names "whoever runs this server": a customer reads the panel's own words.
+  const refused = home.customerProblem({ what: "Your websites could not be loaded.", why: "Your login cannot use this part of the panel. It manages your own websites; ask whoever runs this server for anything else.", next: "Reload the page, sign in if asked, and try again.", technical: "GET /api/v1/websites/sites returned HTTP 403 (Forbidden)", status: 403 });
+  assert.equal(refused.why, "The panel cannot read your websites right now.");
+  assert.match(refused.technical, /whoever runs this server/);
+  for (const p of [unread.problem, offline, slow, unreadable, other, refused]) assert.doesNotMatch(`${p.why} ${p.next}`, /Sifruno|service log|this server|account service|whoever/);
+  // A sign-in that ended keeps its own step.
+  const ended = { what: "Your websites could not be loaded.", why: "Your sign-in has ended.", next: "Sign in again to see your websites.", technical: "GET /api/v1/websites/sites returned HTTP 401", status: 401 };
+  assert.deepEqual(home.customerProblem(ended), ended);
+  // A refresh that failed keeps the websites of the last answer, and says so.
+  const stale = customer([own(1, "bakery.example.com")], { problem: unavailable });
+  assert.equal(stale.view, "one");
+  assert.equal(stale.stale, true);
+  assert.equal(stale.problem.why, "The panel cannot read your websites right now. Home shows your websites as the panel last read them.");
+});
+
+test("disk space: a warning from 80% of the limit, almost full from 90%, full, no limit, not measured", () => {
+  const at = (used, limit) => customer([own(1, "bakery.example.com", { usage: usage(used, limit) })]);
+  assert.equal(home.quotaWarnPercent, 80);
+  const below = at(Math.floor(0.799 * 5 * gib), 5 * gib);
+  assert.deepEqual([below.attention, below.usage[0].word, below.usage[0].tone], [[], "Plenty of room", "success"]);
+  // 79.9% shows as 80% in whole percents and is still below the mark.
+  assert.match(below.usage[0].disk, /\(80%\)$/);
+  const warn = at(4 * gib, 5 * gib);
+  assert.deepEqual([warn.attention.map((a) => [a.id, a.tone]), warn.usage[0].word, warn.usage[0].tone], [[[`disk-${id(1)}`, "warning"]], "Getting full", "warning"]);
+  const bad = at(4.5 * gib, 5 * gib);
+  assert.deepEqual([bad.attention.map((a) => [a.tone, a.title]), bad.usage[0].word, bad.usage[0].tone], [[["danger", "bakery.example.com has used 90% of its disk space"]], "Almost full", "danger"]);
+  const full = at(5 * gib + 1, 5 * gib);
+  assert.deepEqual([full.attention.map((a) => [a.tone, a.title]), full.usage[0].word, full.usage[0].tone], [[["danger", "bakery.example.com has used all of its disk space"]], "Full", "danger"]);
+  assert.match(full.attention[0].detail, /can fail until there is room\.$/);
+  // No limit: nothing to warn against, and it says so.
+  const free = at(40 * gib, 0);
+  assert.deepEqual([free.attention, free.usage[0].word, free.usage[0].tone], [[], "No limit set", "neutral"]);
+  assert.match(free.usage[0].disk, /^40\sGiB, no limit set$/);
+  // The server did not measure one website in time: no number is made up for it.
+  const partly = customer([own(1, "bakery.example.com", { usage: undefined }), own(2, "shop.example.com")]);
+  assert.deepEqual(partly.usage.map((u) => [u.domain, u.word, u.disk, u.traffic, u.usage === undefined]), [["bakery.example.com", "Not measured", "Not measured right now", "", true], ["shop.example.com", "Plenty of room", partly.usage[1].disk, partly.usage[1].traffic, false]]);
+  // A list that carries no usage and no limits: Home has no Usage part.
+  assert.deepEqual(customer([own(1, "bakery.example.com", { usage: undefined, limits: undefined })]).usage, []);
+});
+
+test("a link shows only when this login may open its tab, and never leads to an admin's screen", () => {
+  const all = [own(1, "bakery.example.com", { usage: usage(4.6 * gib, 5 * gib), https: { on: true, not_after: "2026-11-20T00:00:00Z" } }), own(2, "shop.example.com", { state: "suspended" }),
+    own(3, "studio.example.com", { state: "recovery_required" }), own(4, "garden.example.com", { state: "partly_deleted", usage: undefined, limits: undefined }), own(5, "cafe.example.com", { state: "moving" }),
+    own(6, "atelier.example.com", { site_folder_changed: true }), own(7, "depot.example.com", { https: { on: false, not_after: "" } }), own(8, "forge.example.com", { https: { on: true, not_after: "2026-12-10T00:00:00Z" } })];
+  const m = customer(all);
+  // Every tab the model links to needs only routes the customer table opens.
+  assert.equal(m.sites.filter((s) => s.links.length === 4).length, 7);
+  assert.ok(addresses(m).length > 30);
+  for (const to of addresses(m)) assert.ok(customerMayOpen(to), to);
+  assert.doesNotMatch(words(m), adminScreens);
+  // States in a customer's words; a partly deleted website has no tabs to open.
+  assert.deepEqual(Object.fromEntries(m.sites.map((s) => [s.domain.split(".")[0], s.state.word])), { bakery: "Running", shop: "Suspended", studio: "Needs a check", garden: "Partly deleted", cafe: "Unknown", atelier: "Running", depot: "Running", forge: "Running" });
+  assert.deepEqual(m.sites.find((s) => s.domain === "garden.example.com").links, []);
+  // The websites' states lead, in the order of the list (the worst state first, then by name);
+  // then what is broken now, then what needs a look soon.
+  assert.deepEqual(m.sites.map((s) => s.domain.split(".")[0]), ["garden", "studio", "shop", "cafe", "atelier", "bakery", "depot", "forge"]);
+  assert.deepEqual(m.attention.map((a) => a.id), [`deleted-${id(4)}`, `check-${id(3)}`, `suspended-${id(2)}`, `state-${id(5)}`, `folder-${id(6)}`, `cert-${id(1)}`, `disk-${id(1)}`, `cert-${id(7)}`, `cert-${id(8)}`]);
+  const item = (key) => m.attention.find((a) => a.id === key);
+  // Where only the host can act, it says so and offers no button.
+  assert.equal(item(`check-${id(3)}`).next, "Only your host can check this website. Contact your host.");
+  assert.equal(item(`deleted-${id(4)}`).next, "Only your host can finish deleting this website.");
+  assert.equal(item(`state-${id(5)}`).next, "Contact your host.");
+  for (const key of [`suspended-${id(2)}`, `check-${id(3)}`, `deleted-${id(4)}`, `state-${id(5)}`, `folder-${id(6)}`]) assert.equal(item(key).action, undefined, key);
+  assert.match(item(`folder-${id(6)}`).next, /^Put public_html back as it was\. If you cannot, contact your host\.$/);
+  // Where the customer can act, the button opens the tab that does it.
+  assert.deepEqual(item(`cert-${id(1)}`).action, { label: "Open Domains and SSL", to: `/websites/sites/${id(1)}/domains` });
+  assert.equal(item(`cert-${id(1)}`).tone, "danger");
+  assert.match(item(`cert-${id(1)}`).title, /certificate expired$/);
+  assert.match(item(`cert-${id(7)}`).next, /^Point depot\.example\.com at your website with the DNS record shown in Domains and SSL\./);
+  assert.match(item(`cert-${id(8)}`).title, /certificate not renewed$/);
+  assert.deepEqual(item(`disk-${id(1)}`).action, { label: "Open Files", to: `/websites/sites/${id(1)}/files` });
+  // A partly deleted website is left out of Usage.
+  assert.equal(m.usage.some((u) => u.domain === "garden.example.com"), false);
+
+  // A login whose session lacks a route loses the links that need it, and is told who to ask instead.
+  const without = (...routes) => (route) => can(route) && !routes.includes(route);
+  const noFiles = customer(all, { can: without("GET /api/v1/websites/sites/{account_id}/files") });
+  assert.equal(noFiles.sites.some((s) => s.links.some((l) => l.id === "files")), false);
+  assert.equal(noFiles.sites.find((s) => s.domain === "bakery.example.com").links.length, 3);
+  const noFilesDisk = noFiles.attention.find((a) => a.id === `disk-${id(1)}`);
+  assert.deepEqual([noFilesDisk.action, noFilesDisk.next], [undefined, "Only your host can give this website more disk space. Contact your host."]);
+  // Databases also reads the panel's certificate state for the note beside phpMyAdmin.
+  assert.equal(customer(all, { can: without("GET /api/v1/session/passkey-login") }).sites.some((s) => s.links.some((l) => l.id === "databases")), false);
+  // Without the website's own read only Backups, which reads nothing else, is left to open.
+  const nothing = customer(all, { can: without("GET /api/v1/websites/sites/{account_id}") });
+  assert.deepEqual(addresses(nothing).sort(), [1, 2, 3, 5, 6, 7, 8].map((n) => `/websites/sites/${id(n)}/backups`));
+  assert.equal(nothing.sites.some((s) => s.to), false);
+  assert.equal(nothing.attention.find((a) => a.id === `cert-${id(7)}`).next, "Contact your host.");
+  assert.equal(nothing.primary, undefined);
+  // A session with no routes at all (an admin's, which is never restricted): no links.
+  assert.deepEqual(addresses(customer(all, { can: () => false })), []);
+});
+
+test("the admin's Home is not a restricted viewer's: no Get started steps, hidden or not", () => {
+  // The same readings give the admin its steps.
+  assert.equal(home.homeModel(ready).setup.steps.length, 6);
+  const m = home.homeModel({ ...ready, restricted: true, customers: { error: "Your login cannot use this part of the panel." }, jobs: { error: "refused" }, backups: { error: "refused" } });
+  assert.deepEqual(m.setup, { shown: false, steps: [], done: 0, total: 0, complete: true, next: undefined, checking: false });
+  assert.notEqual(m.primary.source, "setup");
 });
 
 test("server readings get a word and a tone", () => {

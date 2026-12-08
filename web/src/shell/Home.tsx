@@ -1,3 +1,4 @@
+import { lazy } from "react";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleCheck, Globe, LogIn, Plus, TriangleAlert } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -11,10 +12,14 @@ import { StatusLight } from "@/components/ui/status-light";
 import { useHome } from "@/shell/use-home";
 import { DataState } from "@/shell/views";
 
-// Home, laid out: "This server" (the figures that matter, each with its
-// status light), what needs attention with one action each, Get started
-// while setup is not done, and the websites. Everything it shows comes from
-// useHome (state and verbs) and home-model (the rules); this file is layout.
+// Home, laid out. The admin's: "This server" (the figures that matter, each
+// with its status light), what needs attention with one action each, Get
+// started while setup is not done, and the websites. Everything it shows
+// comes from useHome (state and verbs) and home-model (the rules); this file
+// is layout. A customer's login gets its own Home (CustomerHome.tsx), loaded
+// only for it.
+
+const CustomerHome = lazy(() => import("@/shell/CustomerHome").then((m) => ({ default: m.CustomerHome })));
 
 function AttentionList({ items, primary }: { items: Attention[]; primary: boolean }) {
   return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="attention-heading" data-testid="attention">
@@ -59,7 +64,7 @@ function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primar
 
 function AdminHome() {
   const shell = useShell();
-  const home = useHome({ revision: shell.revision, server: shell.server.data, origin: window.location.origin });
+  const home = useHome({ revision: shell.revision, server: shell.server.data, origin: window.location.origin, restricted: shell.viewer.restricted });
   const quiet = home.attention.length === 0;
   return <div className="flex min-w-0 flex-col gap-6">
     <section aria-labelledby="this-server-heading" className="flex min-w-0 flex-col gap-3">
@@ -102,6 +107,9 @@ function ReadingsHome({ signedOut }: { signedOut: boolean }) {
 
 export function HomeScreen() {
   const shell = useShell();
+  // A customer's login, and an admin viewing as a customer: its own websites.
+  // The server's readings, Get started and "New website" are the admin's.
+  if (!shell.publicPreview && shell.viewer.session && shell.viewer.restricted) return <CustomerHome />;
   if (!shell.publicPreview && shell.viewer.session) return <AdminHome />;
   return <ReadingsHome signedOut={!shell.publicPreview && !shell.viewer.session} />;
 }

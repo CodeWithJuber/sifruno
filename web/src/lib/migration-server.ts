@@ -123,11 +123,12 @@ export function checkTypedDatabase(d: TypedDatabase): TypedDatabaseProblems {
   return problems;
 }
 
-// The start request's typed_database: the three fields as typed, or
-// undefined when nothing was typed.
-export function typedDatabaseField(d: TypedDatabase): TypedDatabase | undefined {
+// The start request's three database fields as typed, or undefined when
+// nothing was typed.
+export interface TypedDatabaseFields { database_name: string; database_user: string; database_password: string }
+export function typedDatabaseFields(d: TypedDatabase): TypedDatabaseFields | undefined {
   if (!d.name && !d.user && !d.password) return undefined;
-  return { name: d.name, user: d.user, password: d.password };
+  return { database_name: d.name, database_user: d.user, database_password: d.password };
 }
 
 // A site's main facts for the summary: what the server is and where the

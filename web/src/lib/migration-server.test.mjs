@@ -88,11 +88,10 @@ test("a typed database is checked before it is sent, all three fields or none", 
   }
 });
 
-test("the start sends the typed database as typed_database's fields, or nothing", () => {
+test("the start sends the typed database as three fields, or nothing", () => {
   const typed = { name: "shop", user: "shopuser", password: " spaces kept " };
-  assert.deepEqual(server.typedDatabaseField(typed), { name: "shop", user: "shopuser", password: " spaces kept " });
-  assert.deepEqual(Object.keys(server.typedDatabaseField(typed)), ["name", "user", "password"]);
-  assert.equal(server.typedDatabaseField({ name: "", user: "", password: "" }), undefined);
-  assert.equal(JSON.stringify({ source: "s", username: "blog", site: "blog.example.com", typed_database: server.typedDatabaseField(typed) }),
-    '{"source":"s","username":"blog","site":"blog.example.com","typed_database":{"name":"shop","user":"shopuser","password":" spaces kept "}}');
+  assert.deepEqual(server.typedDatabaseFields(typed), { database_name: "shop", database_user: "shopuser", database_password: " spaces kept " });
+  assert.equal(server.typedDatabaseFields({ name: "", user: "", password: "" }), undefined);
+  assert.equal(JSON.stringify({ source: "s", username: "blog", site: "blog.example.com", ...server.typedDatabaseFields(typed) }),
+    '{"source":"s","username":"blog","site":"blog.example.com","database_name":"shop","database_user":"shopuser","database_password":" spaces kept "}');
 });

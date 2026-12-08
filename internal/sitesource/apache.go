@@ -1,10 +1,12 @@
 package sitesource
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"sifruno/internal/htaccess"
@@ -28,8 +30,10 @@ type ApacheSite struct {
 	// so the caller can find the pool behind a socket that names no version.
 	PHPHandler string
 	// PHPValue is what the php_value, php_flag, php_admin_value and
-	// php_admin_flag lines at the virtual host's top level set, for a site
-	// whose PHP is mod_php, the one PHP that reads them (modPHP);
+	// php_admin_flag lines mod_php applied to the whole site set, for a
+	// site whose PHP is mod_php, the one PHP that reads them (readPHP):
+	// those at the virtual host's top level and in its <Directory> section
+	// for the document root, also inside an <IfModule> for PHP's module;
 	// php_admin settings are locked (Admin), and ModPHP is set. It is
 	// empty for any other site: its PHP lines are notes.
 	PHPValue htaccess.PHPINI
@@ -125,9 +129,12 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 	var chain, ca string
 	var caPath *sitemodel.Item
 	// php are the virtual host's PHP lines, and other the first line that
-	// hands PHP files to a handler other than PHP-FPM's and mod_php's own.
+	// hands PHP files to a handler other than PHP-FPM's and mod_php's own;
+	// versions are the PHP versions whose Apache module an <IfModule> of
+	// the virtual host names (phpModules).
 	var php []phpLine
 	var other *htaccess.Node
+	versions := map[int]bool{}
 	var visit func([]*htaccess.Node, apacheScope)
 	visit = func(nodes []*htaccess.Node, sc apacheScope) {
 		for _, n := range nodes {
@@ -138,11 +145,10 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 				case "directory", "files", "filesmatch", "location", "locationmatch", "directorymatch":
 					visit(n.Children, sc.within(n))
 				case "ifmodule", "ifdefine", "ifversion":
-					inner := sc
-					if inner.cond == nil {
-						inner.cond = n
+					if version, _, ok := phpModuleCond(n); ok {
+						versions[version] = true
 					}
-					visit(n.Children, inner)
+					visit(n.Children, sc.under(n))
 				case "if":
 					// DirectAdmin hands only files that exist to PHP-FPM
 					// (<If "-f %{REQUEST_FILENAME}"> around its AddHandler),
@@ -276,7 +282,7 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 		}
 	}
 	visit(vh.Children, apacheScope{})
-	s.readPHP(file, php, other)
+	s.readPHP(file, php, other, versions)
 	s.Names = append(s.Names, aliases...)
 	// Without SSLCertificateKeyFile, mod_ssl reads the key from the
 	// SSLCertificateFile file ("the end-entity certificate's private key
@@ -299,24 +305,94 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 	return s
 }
 
-// apacheScope is where a line of a virtual host stands: section is the
-// outermost section around it that applies its lines to part of the site
-// only (<Directory>, <Files>, <Location>, <If> and their Match forms), and
-// cond the outermost <IfModule>, <IfDefine> or <IfVersion>, whose lines
-// Apache reads only when its condition holds; both are nil at the virtual
-// host's top level. php says a section around the line names PHP files
+// apacheScope is where a line of a virtual host stands: sections are the
+// sections around it that may apply its lines to part of the site only
+// (<Directory>, <Files>, <Location>, <If> and their Match forms), and
+// conds the <IfModule>, <IfDefine> and <IfVersion> sections around it,
+// whose lines Apache reads only when their condition holds; each list
+// runs from the outermost in, and both are empty at the virtual host's top
+// level. php says a section around the line names PHP files
 // (<FilesMatch \.php$>, Debian's ".+\.ph(?:ar|p|tml)$").
 type apacheScope struct {
-	section, cond *htaccess.Node
-	php           bool
+	sections, conds []*htaccess.Node
+	php             bool
 }
 
+// within is the scope inside section n; under is the scope inside
+// condition n. Each copies its list, so scopes never share one.
 func (sc apacheScope) within(n *htaccess.Node) apacheScope {
-	if sc.section == nil {
-		sc.section = n
-	}
+	sc.sections = append(slices.Clip(sc.sections), n)
 	sc.php = sc.php || strings.Contains(strings.ToLower(strings.Join(n.Args, " ")), ".ph")
 	return sc
+}
+
+func (sc apacheScope) under(n *htaccess.Node) apacheScope {
+	sc.conds = append(slices.Clip(sc.conds), n)
+	return sc
+}
+
+// phpModules are the names <IfModule> matches for PHP's Apache module
+// (mod_php), by the PHP version whose module has them. <IfModule NAME>
+// holds when a loaded module has the name, and <IfModule !NAME> when none
+// has (start_cond_section, test_ifmod_section and find_module in
+// server/core.c of github.com/apache/httpd, 2.4.58). find_module compares
+// the name exactly (strcmp, so case counts) with each compiled-in module's
+// source file name, which ap_add_module (server/config.c) takes from
+// __FILE__ without its folders, and with the name each LoadModule line
+// gave a loaded module (mod_so's ap_find_loaded_module_symbol); Apache's
+// documentation of <IfModule> names the same two, "rewrite_module is the
+// identifier and mod_rewrite.c is the file name"
+// (httpd.apache.org/docs/2.4/mod/core.html#ifmodule). PHP's module is
+// declared in php-src sapi/apache2handler: php5_module in mod_php5.c on
+// PHP-5.6, php7_module in mod_php7.c on PHP-7.4, php_module in mod_php.c
+// from PHP-8.0 (PHP-8.3 alike), and LoadModule must name the module as the
+// library exports it. Ubuntu 24.04's libphp8.3.so exports php_module and
+// was built from ./sapi/apache2handler/mod_php.c (its __FILE__ string).
+// mod_php8.c and php8_module name no module of any PHP, so they are not
+// here: Debian's php8.x-fpm.conf guard <IfModule !mod_php8.c> always holds.
+var phpModules = map[string]int{
+	"php5_module": 5, "mod_php5.c": 5,
+	"php7_module": 7, "mod_php7.c": 7,
+	"php_module": 8, "mod_php.c": 8,
+}
+
+// phpModuleCond reads an <IfModule> that names PHP's Apache module with
+// one word, as Apache reads the word (a leading "!" negates it): the PHP
+// version whose module it names, and whether it holds when that module is
+// not loaded (not). ok is false for any other section.
+func phpModuleCond(n *htaccess.Node) (version int, not, ok bool) {
+	if !strings.EqualFold(n.Name, "IfModule") || len(n.Args) != 1 {
+		return 0, false, false
+	}
+	name, not := strings.CutPrefix(n.Args[0], "!")
+	version, ok = phpModules[name]
+	return version, not, ok
+}
+
+// docRootSection reports a <Directory> section for the folder root, the
+// virtual host's document root, itself: a path that is no regular
+// expression (<Directory ~ ...>, <DirectoryMatch>) and no wildcard (*, ?,
+// [...]), and that names root exactly, one trailing slash aside on either.
+// Apache canonicalises a <Directory> path and gives it one trailing slash
+// (dirsection in server/core.c), so /var/www/blog and /var/www/blog/ name
+// the same folder; the parser has taken any quotes off already. Such a
+// section applies to every file of the site, as the virtual host's own
+// lines do.
+func docRootSection(n *htaccess.Node, root string) bool {
+	if !strings.EqualFold(n.Name, "Directory") || len(n.Args) != 1 || root == "" {
+		return false
+	}
+	path := n.Args[0]
+	if strings.HasPrefix(path, "~") || strings.ContainsAny(path, `*?[\`) {
+		return false
+	}
+	trim := func(p string) string {
+		if len(p) > 1 {
+			return strings.TrimSuffix(p, "/")
+		}
+		return p
+	}
+	return trim(path) == trim(root)
 }
 
 // phpLine is a php_value, php_flag, php_admin_value or php_admin_flag line
@@ -358,44 +434,92 @@ func otherPHPHandler(name string, args []string, sc apacheScope) bool {
 		}
 		return false
 	}
-	return sc.section == nil || sc.php
+	return len(sc.sections) == 0 || sc.php
 }
 
 // readPHP decides what the virtual host's PHP lines did on the old server
-// and carries the ones mod_php applied to the whole site (PHPValue).
+// and carries the ones mod_php applied to the whole site (PHPValue);
+// versions are the PHP versions whose module the virtual host's <IfModule>
+// sections name (phpModules).
 //
 // The website's PHP is mod_php when the virtual host hands PHP files to no
 // other handler (PHP-FPM's proxy, or otherPHPHandler's) and Apache took one
-// of these lines at its top level. A line no loaded module takes is a
-// configuration error ("Invalid command", ap_walk_config_sub in
-// server/config.c of github.com/apache/httpd, 2.4.x), on which httpd -S,
-// the move's list of virtual hosts, exits 1 (server/main.c), and only a
-// PHP module takes these. A handler the server's own configuration sets
-// for every site does not take such a site's PHP from mod_php on RHEL and
-// its rebuilds: their php.conf hands PHP to PHP-FPM only inside
-// <IfModule !mod_php.c>, and to mod_php inside <IfModule mod_php.c>
-// (php.conf of gitlab.com/redhat/centos-stream/rpms/php, branch c9s).
-// Debian enables mod_php for Apache when it installs it and leaves PHP-FPM
-// off (debian/libapache2-mod-php.postinst.extra and
+// of these lines outside every condition, at its top level or in its
+// <Directory> section for the document root (docRootSection). A line no
+// loaded module takes is a configuration error ("Invalid command",
+// ap_walk_config_sub in server/config.c of github.com/apache/httpd,
+// 2.4.x), in a <Directory> section too, whose lines Apache reads at start
+// (dirsection in server/core.c), on which httpd -S, the move's list of
+// virtual hosts, exits 1 (server/main.c), and only a PHP module takes
+// these. A handler the server's own configuration sets for every site does
+// not take such a site's PHP from mod_php on RHEL and its rebuilds: their
+// php.conf hands PHP to PHP-FPM only inside <IfModule !mod_php.c>, and to
+// mod_php inside <IfModule mod_php.c> (php.conf of
+// gitlab.com/redhat/centos-stream/rpms/php, branch c9s). Debian enables
+// mod_php for Apache when it installs it and leaves PHP-FPM off
+// (debian/libapache2-mod-php.postinst.extra and
 // debian/php-fpm.postinst.extra in salsa.debian.org/php-team/php, branch
-// debian/main/8.2); an administrator who also enables its
-// php8.x-fpm.conf by hand (a2enconf) hands PHP to PHP-FPM, as that file's
-// guard <IfModule !mod_php8.c> names no module PHP 8 has (its source file
-// is mod_php.c, which Apache's find_module in server/core.c matches by
-// name), so it always holds. The move does not read the server's own
-// configuration, so the plan says which PHP it took the site's to be
-// (serverPHPSettings).
+// debian/main/8.2); an administrator who also enables its php8.x-fpm.conf
+// by hand (a2enconf) hands PHP to PHP-FPM, as that file's guard
+// <IfModule !mod_php8.c> names no module PHP 8 has (phpModules), so it
+// always holds. The move does not read the server's own configuration, so
+// the plan says which PHP it took the site's to be (serverPHPSettings).
 //
-// A line in a section (apacheScope) applied to that part of the site only,
-// so it is not carried; nor is one in an <IfModule>, <IfDefine> or
-// <IfVersion>, whose condition on the old server is not known: the move
-// does not ask Apache which modules it loaded, and a PHP module's name
-// changes with PHP's version. Apache 2.4.58 with mod_php 8.3.6 did not
-// apply a <Directory> line for a folder at the site's root. A line of a
-// site whose PHP is PHP-FPM did nothing there: mod_php runs only the
-// requests handed to it (php_handler declines the rest), and PHP-FPM does
-// not read Apache's configuration.
-func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node) {
+// What mod_php applied to every request of the site (php-src
+// sapi/apache2handler/apache_config.c, PHP-5.6, PHP-7.4 and PHP-8.3
+// alike) comes in this order, each later line for a setting going over
+// what came before it:
+//
+//   - the lines at the virtual host's top level, which are the defaults
+//     every request of the virtual host starts from (r->per_dir_config =
+//     r->server->lookup_defaults in server/request.c);
+//   - then its <Directory> sections for the document root, in the order
+//     they stand: ap_directory_walk merges the <Directory> sections that
+//     hold for a file's folder, the shortest path first and those for one
+//     folder in the order they stand, each folder's .htaccess after its
+//     sections, and lays them over those defaults ("How the sections are
+//     merged", httpd.apache.org/docs/2.4/sections.html). So a line there
+//     goes over a top-level line for the same setting wherever the two
+//     stand in the file, and the root .htaccess, which modPHPSettings in
+//     internal/hostaccounts lays over these settings, over both.
+//
+// Within the top level or one section the last line for a name wins,
+// whatever its kind (real_value_hnd). Over what came before, a line wins
+// unless it is a php_value or php_flag line (PHP_INI_PERDIR) and what came
+// before a php_admin one (PHP_INI_SYSTEM): merge_php_config keeps the
+// higher (should_overwrite_per_dir_entry). So a top-level php_admin line
+// locks its setting against a php_value line in the document root's
+// <Directory>, and a php_admin line there locks it against the root
+// .htaccess. Apache 2.4.58 with mod_php 8.3.6 applied exactly this.
+//
+// A line inside an <IfModule> for PHP's module (phpModules) applied as the
+// same line outside it when its condition held. A line Apache took outside
+// every condition shows a PHP module was loaded, but each PHP version's
+// module has its own names, and the move does not ask the old server's
+// Apache which it loaded. When the virtual host's <IfModule> sections name
+// one PHP version's module only, Sifruno takes that version's to be the
+// loaded one, as a virtual host is written for its server's PHP: a line in
+// <IfModule mod_php.c> then applied as a top-level one and carries, and a
+// line in <IfModule !mod_php.c> never did. That one is not carried, with a
+// note that it did nothing: the note shows a person what Sifruno took the
+// old server's PHP to be, which a server upgraded to another PHP without
+// its virtual hosts would belie. Lines carried from a section for PHP 5's
+// or 7's module get an info note for the same reason: Apache 2.4.58 with
+// mod_php 8.3.6 skipped the lines in <IfModule mod_php7.c>. When the
+// sections name more than one version's module, or no line shows a PHP
+// module was loaded, whether such a line applied is not known, so it is
+// not carried, and the plan names it. Lines inside the conditions of
+// several sections count only when all of them held.
+//
+// A line in any other section (apacheScope) applied to that part of the
+// site only, so it is not carried: Apache 2.4.58 with mod_php 8.3.6 did not
+// apply a <Directory> line for a folder of the site at its root. Nor is
+// one in another <IfModule>, an <IfDefine> or an <IfVersion>, whose
+// condition on the old server is not known. A line of a site whose PHP is
+// PHP-FPM did nothing there: mod_php runs only the requests handed to it
+// (php_handler declines the rest), and PHP-FPM does not read Apache's
+// configuration.
+func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node, versions map[int]bool) {
 	at := func(n *htaccess.Node) string { return fmt.Sprintf("%s line %d", file, n.Line) }
 	section := func(n *htaccess.Node) string {
 		return "<" + n.Name + " " + clip(strings.Join(n.Args, " ")) + "> (" + at(n) + ")"
@@ -412,32 +536,92 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node)
 		}
 		notes = append(notes, lined{n.Line, sitemodel.Item{Part: "php", Text: n.Name + setting + ": " + why, Where: at(n)}})
 	}
-	var top []htaccess.PoolLine
+	notCarried := func(line int, name, why string) {
+		notes = append(notes, lined{line, sitemodel.Item{Part: "php", Text: "The PHP setting " + clip(name) + " in the website's virtual host is not carried: " + strings.TrimSuffix(why, ".") + ".", Where: fmt.Sprintf("%s line %d", file, line)}})
+	}
+	// part is the section that applied a line to part of the site only:
+	// any but the document root's <Directory> with nothing else around the
+	// line.
+	part := func(sc apacheScope) *htaccess.Node {
+		for i, sec := range sc.sections {
+			if i > 0 || !docRootSection(sec, s.Root) {
+				return sec
+			}
+		}
+		return nil
+	}
+	// loaded says Apache took a line for the whole site outside every
+	// condition, so it had a PHP module loaded; version is then the PHP
+	// version whose module that was, when the <IfModule> sections name one.
+	loaded := false
+	for _, l := range lines {
+		loaded = loaded || s.PHPHandler == "" && other == nil && part(l.scope) == nil && len(l.scope.conds) == 0 && len(l.n.Args) == 2
+	}
+	version := 0
+	if loaded && len(versions) == 1 {
+		for v := range versions {
+			version = v
+		}
+	}
+	// whole are the lines mod_php applied to the whole site, and older the
+	// first <IfModule> for PHP 5's or 7's module around one of them. The
+	// live proof ran a virtual host written for PHP 7 on PHP 8, where
+	// <IfModule mod_php7.c> did not hold and its lines did nothing, so a
+	// site whose PHP is taken from such a section is told to check it.
+	var whole []phpLine
+	var older *htaccess.Node
 	for _, l := range lines {
 		n, sc := l.n, l.scope
+		// off is the outermost condition around the line that did not
+		// hold, and unknown the outermost one that may not have held.
+		var off, unknown *htaccess.Node
+		for _, c := range sc.conds {
+			v, not, ok := phpModuleCond(c)
+			switch {
+			case ok && v == version && not:
+				off = cmp.Or(off, c)
+			case ok && v == version:
+			default:
+				unknown = cmp.Or(unknown, c)
+			}
+		}
 		switch {
 		case s.PHPHandler != "":
 			note(n, "the virtual host hands the website's PHP to PHP-FPM ("+clip(s.PHPHandler)+"), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.")
 		case other != nil:
 			note(n, "the virtual host hands PHP files to "+clip(strings.Join(other.Args, " "))+" ("+at(other)+"), not to mod_php, the one PHP that reads these lines, so what the line did on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
-		case sc.section != nil:
-			note(n, "it is inside "+section(sc.section)+", so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.")
-		case sc.cond != nil && strings.EqualFold(sc.cond.Name, "IfModule"):
-			note(n, "it is inside "+section(sc.cond)+", which Apache reads only when that module is loaded (or, with !, is not), and Sifruno does not ask the old server's Apache which modules it loaded (PHP 8's is mod_php.c, PHP 7's mod_php7.c), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
-		case sc.cond != nil:
-			note(n, "it is inside "+section(sc.cond)+", which Apache reads only when its condition holds, and whether it held on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+		case part(sc) != nil:
+			note(n, "it is inside "+section(part(sc))+", so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.")
+		case off != nil:
+			note(n, "it is inside "+section(off)+", which Apache skips while "+phpVersionOf(version)+" module is loaded. Apache took this virtual host's other PHP lines, so a PHP module was loaded, and the virtual host names no other PHP version's, so the line did nothing on the old server. It is not carried.")
+		case unknown != nil && loaded && phpModuleNamed(unknown):
+			v, not, _ := phpModuleCond(unknown)
+			when := "is loaded"
+			if not {
+				when = "is not loaded"
+			}
+			note(n, "it is inside "+section(unknown)+", which Apache reads only when "+phpVersionOf(v)+" module "+when+", and this virtual host names the Apache modules of more than one PHP version. Sifruno does not ask the old server's Apache which one it loaded, so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+		case unknown != nil && strings.EqualFold(unknown.Name, "IfModule"):
+			note(n, "it is inside "+section(unknown)+", which Apache reads only when that module is loaded (or, with !, is not), and Sifruno does not ask the old server's Apache which modules it loaded (PHP 8's is mod_php.c, PHP 7's mod_php7.c), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+		case unknown != nil:
+			note(n, "it is inside "+section(unknown)+", which Apache reads only when its condition holds, and whether it held on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case len(n.Args) != 2:
 			note(n, "a line without a setting name and one value, which Apache refuses. It is not carried.")
 		default:
-			top = append(top, htaccess.PoolLine{Line: n.Line, Directive: strings.ToLower(n.Name), Name: n.Args[0], Value: n.Args[1]})
+			whole = append(whole, l)
+			if len(sc.conds) > 0 && version < 8 {
+				older = cmp.Or(older, sc.conds[0])
+			}
 		}
 	}
-	if len(top) > 0 {
+	if older != nil {
+		notes = append(notes, lined{older.Line, sitemodel.Item{Part: "info", Text: "Sifruno counts the PHP lines in the virtual host's <IfModule> sections for " + phpVersionOf(version) + " module, the first " + section(older) + ", as applied: Apache reads them only when that module is loaded, and the virtual host names no other PHP version's module, so Sifruno takes the old server's PHP to be PHP " + strconv.Itoa(version) + ". If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover.", Where: at(older)}})
+	}
+	if top := mergePHP(whole, notCarried); len(top) > 0 {
 		var off *htaccess.PoolLine
 		s.PHPValue, off = htaccess.ApachePHPSettings(file, top)
 		for _, w := range slices.Concat(s.PHPValue.NotCarried, s.PHPValue.AdminNotCarried) {
-			text := "The PHP setting " + clip(w.Directive) + " in the website's virtual host is not carried: " + strings.TrimSuffix(w.Reason, ".") + "."
-			notes = append(notes, lined{w.Line, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)}})
+			notCarried(w.Line, w.Directive, w.Reason)
 		}
 		if off != nil {
 			s.Refused = append(s.Refused, sitemodel.Item{Part: "php", Text: off.Directive + " engine " + clip(off.Value) + ": the old server's mod_php ran none of this website's PHP files (with engine off it hands each request back to Apache, which answers with the file itself), and this server would run them. Sifruno does not move a website whose scripts were off.", Where: fmt.Sprintf("%s line %d", file, off.Line)})
@@ -447,6 +631,83 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node)
 	for _, n := range notes {
 		s.Notes = append(s.Notes, n.item)
 	}
+}
+
+// mergePHP lays the PHP lines mod_php applied to the whole site (readPHP)
+// over each other as merge_php_config does: the virtual host's top-level
+// lines first, then each <Directory> section for the document root in the
+// order they stand. It returns the line that won for each setting, in the
+// order they stand, and names each other line with why it did not
+// (notCarried, with its line, its setting and why).
+func mergePHP(lines []phpLine, notCarried func(line int, name, why string)) []htaccess.PoolLine {
+	// A layer is the top level (dir nil) or one <Directory> section, with
+	// its lines in the order they stand; the top level comes first.
+	type layer struct {
+		dir   *htaccess.Node
+		lines []*htaccess.Node
+	}
+	layers := []*layer{{}}
+	for _, l := range lines {
+		var dir *htaccess.Node
+		if len(l.scope.sections) > 0 {
+			dir = l.scope.sections[0]
+		}
+		i := slices.IndexFunc(layers, func(ly *layer) bool { return ly.dir == dir })
+		if i < 0 {
+			i = len(layers)
+			layers = append(layers, &layer{dir: dir})
+		}
+		layers[i].lines = append(layers[i].lines, l.n)
+	}
+	admin := func(n *htaccess.Node) bool { return strings.HasPrefix(strings.ToLower(n.Name), "php_admin_") }
+	type winner struct{ n, dir *htaccess.Node }
+	won := map[string]winner{}
+	for _, ly := range layers {
+		last := map[string]int{}
+		for i, n := range ly.lines {
+			last[n.Args[0]] = i
+		}
+		for i, n := range ly.lines {
+			name := n.Args[0]
+			if j := last[name]; j != i {
+				notCarried(n.Line, name, "a later line of the virtual host (line "+strconv.Itoa(ly.lines[j].Line)+") sets it again, and mod_php keeps the later line")
+				continue
+			}
+			prev, ok := won[name]
+			switch {
+			case !ok:
+			case admin(n) || !admin(prev.n):
+				// A layer after the top level is a <Directory> section.
+				dir := "<" + ly.dir.Name + " " + clip(strings.Join(ly.dir.Args, " ")) + "> (line " + strconv.Itoa(ly.dir.Line) + ")"
+				if prev.dir == nil {
+					notCarried(prev.n.Line, name, "line "+strconv.Itoa(n.Line)+" in "+dir+" sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands")
+				} else {
+					notCarried(prev.n.Line, name, "line "+strconv.Itoa(n.Line)+" in a later "+dir+" sets it again, and Apache applies the sections for one folder in the order they stand")
+				}
+			default:
+				notCarried(n.Line, name, "the virtual host locks it with a php_admin line (line "+strconv.Itoa(prev.n.Line)+"), which a "+strings.ToLower(n.Name)+" line in a <Directory> section cannot change, so the line did nothing there")
+				continue
+			}
+			won[name] = winner{n, ly.dir}
+		}
+	}
+	out := make([]htaccess.PoolLine, 0, len(won))
+	for name, w := range won {
+		out = append(out, htaccess.PoolLine{Line: w.n.Line, Directive: strings.ToLower(w.n.Name), Name: name, Value: w.n.Args[1]})
+	}
+	slices.SortFunc(out, func(a, b htaccess.PoolLine) int { return a.Line - b.Line })
+	return out
+}
+
+// phpModuleNamed reports an <IfModule> naming PHP's Apache module.
+func phpModuleNamed(n *htaccess.Node) bool {
+	_, _, ok := phpModuleCond(n)
+	return ok
+}
+
+// phpVersionOf names the PHP version whose module it is ("PHP 8's").
+func phpVersionOf(version int) string {
+	return "PHP " + strconv.Itoa(version) + "'s"
 }
 
 // hostOnly drops a port or scheme a ServerName may carry.

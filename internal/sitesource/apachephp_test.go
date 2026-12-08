@@ -1,6 +1,8 @@
 package sitesource
 
 import (
+	"cmp"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,7 +13,8 @@ import (
 // modPHPVhost is a virtual host whose website's PHP is mod_php: it hands
 // PHP files to mod_php's own handler, and Apache took its top-level PHP
 // lines. The <Directory> line is for one folder, and the <IfModule> line
-// applied only if that module was loaded.
+// applied as a top-level one: PHP 8's module, the one PHP version's the
+// virtual host names, was loaded.
 const modPHPVhost = `<VirtualHost *:80>
     ServerName blog.example.test
     DocumentRoot /var/www/blog
@@ -43,6 +46,7 @@ func TestModPHPVirtualHostCarriesItsTopLevelPHPLines(t *testing.T) {
 		{File: file, Line: 4, Name: "memory_limit", Value: "111M"},
 		{File: file, Line: 5, Name: "max_execution_time", Value: "17", Admin: true},
 		{File: file, Line: 6, Name: "display_errors", Value: "off", Flag: true},
+		{File: file, Line: 13, Name: "upload_max_filesize", Value: "64M"},
 	}
 	if !a.PHPValue.ModPHP || !reflect.DeepEqual(a.PHPValue.Settings, want) || len(a.Refused) != 0 {
 		t.Fatalf("settings\n%+v\nwant\n%+v\nrefused %+v", a.PHPValue.Settings, want, a.Refused)
@@ -57,13 +61,12 @@ func TestModPHPVirtualHostCarriesItsTopLevelPHPLines(t *testing.T) {
 	for _, line := range []string{
 		file + " line 7: The PHP setting open_basedir in the website's virtual host is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here.",
 		file + " line 10: php_value memory_limit: it is inside <Directory /var/www/blog/sub> (" + file + " line 9), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.",
-		file + " line 13: php_value upload_max_filesize: it is inside <IfModule mod_php.c> (" + file + " line 12), which Apache reads only when that module is loaded (or, with !, is not), and Sifruno does not ask the old server's Apache which modules it loaded (PHP 8's is mod_php.c, PHP 7's mod_php7.c), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.",
 	} {
 		if !strings.Contains(notes, line) {
 			t.Errorf("notes lack %q:\n%s", line, notes)
 		}
 	}
-	if n := strings.Count(notes, "\n") + 1; n != 3 {
+	if n := strings.Count(notes, "\n") + 1; n != 2 {
 		t.Errorf("%d notes:\n%s", n, notes)
 	}
 	// The site hands them on to the move.
@@ -149,8 +152,10 @@ func TestOtherPHPHandlersAreNotModPHP(t *testing.T) {
 	}
 }
 
-// Without a line at the virtual host's top level, nothing shows that
-// Apache loaded a PHP module, so no line carries: each says why.
+// Without a line for the whole site outside every condition, nothing
+// shows that Apache loaded a PHP module, so no line carries: each says
+// why. The <Directory> is the document root's, which applies to the whole
+// site, so its line is named for its <IfModule>.
 func TestPHPLinesOnlyInSectionsDoNotMakeModPHP(t *testing.T) {
 	const file = "/etc/httpd/conf/plesk.conf.d/vhosts/blog.example.test.conf"
 	vhost := `<VirtualHost 203.0.113.5:80>
@@ -182,7 +187,7 @@ func TestPHPLinesOnlyInSectionsDoNotMakeModPHP(t *testing.T) {
 	for _, line := range []string{
 		file + " line 5: php_admin_flag engine: it is inside <IfModule mod_php7.c> (" + file + " line 4), which Apache reads only when that module is loaded",
 		file + " line 6: php_admin_value memory_limit: it is inside <IfModule mod_php7.c> (" + file + " line 4)",
-		file + " line 10: php_admin_value max_input_vars: it is inside <Directory /var/www/blog> (" + file + " line 8), so on the old server it applied there only",
+		file + " line 10: php_admin_value max_input_vars: it is inside <IfModule mod_php.c> (" + file + " line 9), which Apache reads only when that module is loaded",
 		file + " line 14: php_value upload_max_filesize: it is inside <If -f %{REQUEST_FILENAME}> (" + file + " line 13), so on the old server it applied there only",
 	} {
 		if !strings.Contains(notes, line) {
@@ -206,5 +211,234 @@ func TestModPHPEngineOffIsRefused(t *testing.T) {
 	}
 	if site := siteNamed(t, ServerSites(nil, sites, nil), "blog.example.test"); site.Movable() {
 		t.Fatalf("site %+v moves", site)
+	}
+}
+
+// phpSectionFile is the virtual host file of the cases below.
+const phpSectionFile = "/etc/apache2/sites-enabled/blog.conf"
+
+// phpSectionVhost parses a virtual host for blog.example.test whose
+// DocumentRoot line names root ("-" leaves the line out, for a comment in
+// its place) and whose lines from line 4 on are body.
+func phpSectionVhost(t *testing.T, root string, body []string) ApacheSite {
+	t.Helper()
+	third := "DocumentRoot " + root
+	if root == "-" {
+		third = "# no DocumentRoot"
+	}
+	vhost := "<VirtualHost *:80>\n    ServerName blog.example.test\n    " + third + "\n    " + strings.Join(body, "\n    ") + "\n</VirtualHost>\n"
+	sites, err := ParseApache(phpSectionFile, []byte(vhost))
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("%v %+v", err, sites)
+	}
+	return sites[0]
+}
+
+// phpSettingsText is a site's carried PHP settings, one "LINE name=value"
+// each, with " locked" for a php_admin one.
+func phpSettingsText(p htaccess.PHPINI) string {
+	var out []string
+	for _, s := range p.Settings {
+		v := fmt.Sprintf("%d %s=%s", s.Line, s.Name, s.Value)
+		if s.Admin {
+			v += " locked"
+		}
+		out = append(out, v)
+	}
+	return strings.Join(out, ", ")
+}
+
+// The notes the cases below expect, after "LINE: ".
+const (
+	didNothing8 = ", which Apache skips while PHP 8's module is loaded. Apache took this virtual host's other PHP lines, so a PHP module was loaded, and the virtual host names no other PHP version's, so the line did nothing on the old server. It is not carried."
+	twoVersions = " module is loaded, and this virtual host names the Apache modules of more than one PHP version. Sifruno does not ask the old server's Apache which one it loaded, so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings."
+	notKnownMod = ", which Apache reads only when that module is loaded (or, with !, is not), and Sifruno does not ask the old server's Apache which modules it loaded (PHP 8's is mod_php.c, PHP 7's mod_php7.c), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings."
+	partOnly    = ", so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried."
+	overTop     = " sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands."
+	notMine     = "The PHP setting "
+	// olderPHP follows "Sifruno counts the PHP lines in the virtual
+	// host's <IfModule> sections for PHP N's module, the first SECTION".
+	olderPHP = ", as applied: Apache reads them only when that module is loaded, and the virtual host names no other PHP version's module, so Sifruno takes the old server's PHP to be PHP %d. If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover."
+)
+
+// mod_php applies a line inside an <IfModule> for PHP's module as one
+// outside it when that module is loaded, and a line in the document root's
+// <Directory> section to the whole site, over the virtual host's own lines
+// and under the root .htaccess (php-src apache_config.c merge_php_config,
+// Apache's "How the sections are merged"). Every other section and
+// condition stays named, not carried. Lines are numbered from the
+// <VirtualHost> line: the body starts at line 4.
+func TestModPHPLinesInSectionsForTheWholeSite(t *testing.T) {
+	const met = "php_value max_execution_time 21"
+	const mem = "    php_value memory_limit 144M"
+	at := func(line int) string { return fmt.Sprintf("%s line %d", phpSectionFile, line) }
+	for _, tc := range []struct {
+		name     string
+		root     string
+		body     []string
+		modPHP   bool
+		settings string
+		// notes are "LINE: text" for each note the site has; refused the
+		// same for its one refusal.
+		notes   []string
+		refused string
+	}{
+		// <IfModule> for PHP's module, with a top-level line showing that
+		// Apache had a PHP module loaded.
+		{name: "IfModule php_module", body: []string{met, "<IfModule php_module>", mem, "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21, 6 memory_limit=144M"},
+		{name: "IfModule mod_php.c before the top-level line, php_admin locks", body: []string{"<IfModule mod_php.c>", "    php_admin_value memory_limit 144M", "</IfModule>", met},
+			modPHP: true, settings: "5 memory_limit=144M locked, 7 max_execution_time=21"},
+		{name: "PHP 7's two names", body: []string{met, "<IfModule mod_php7.c>", mem, "</IfModule>", "<IfModule php7_module>", "    php_flag display_errors on", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21, 6 memory_limit=144M, 9 display_errors=on",
+			notes: []string{"5: Sifruno counts the PHP lines in the virtual host's <IfModule> sections for PHP 7's module, the first <IfModule mod_php7.c> (" + at(5) + ")" + fmt.Sprintf(olderPHP, 7)}},
+		{name: "PHP 5's two names", body: []string{met, "<IfModule mod_php5.c>", mem, "</IfModule>", "<IfModule php5_module>", "    php_value upload_max_filesize 64M", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21, 6 memory_limit=144M, 9 upload_max_filesize=64M",
+			notes: []string{"5: Sifruno counts the PHP lines in the virtual host's <IfModule> sections for PHP 5's module, the first <IfModule mod_php5.c> (" + at(5) + ")" + fmt.Sprintf(olderPHP, 5)}},
+		{name: "negated: never read on a mod_php site", body: []string{met, "<IfModule !php_module>", mem, "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"6: php_value memory_limit: it is inside <IfModule !php_module> (" + at(5) + ")" + didNothing8}},
+		{name: "negated beside the same version's section", body: []string{met, "<IfModule mod_php.c>", mem, "</IfModule>", "<IfModule !mod_php.c>", "    php_value memory_limit 64M", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21, 6 memory_limit=144M",
+			notes: []string{"9: php_value memory_limit: it is inside <IfModule !mod_php.c> (" + at(8) + ")" + didNothing8}},
+		{name: "two PHP versions' modules: which one held is not known", body: []string{met, "<IfModule mod_php7.c>", mem, "</IfModule>", "<IfModule mod_php.c>", "    php_value memory_limit 155M", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{
+				"6: php_value memory_limit: it is inside <IfModule mod_php7.c> (" + at(5) + "), which Apache reads only when PHP 7's" + twoVersions,
+				"9: php_value memory_limit: it is inside <IfModule mod_php.c> (" + at(8) + "), which Apache reads only when PHP 8's" + twoVersions,
+			}},
+		{name: "names Apache does not match to PHP's module", body: []string{met, "<IfModule MOD_PHP.C>", mem, "</IfModule>", "<IfModule mod_php8.c>", "    php_value upload_max_filesize 64M", "</IfModule>", "<IfModule mod_rewrite.c>", "    php_value post_max_size 70M", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{
+				"6: php_value memory_limit: it is inside <IfModule MOD_PHP.C> (" + at(5) + ")" + notKnownMod,
+				"9: php_value upload_max_filesize: it is inside <IfModule mod_php8.c> (" + at(8) + ")" + notKnownMod,
+				"12: php_value post_max_size: it is inside <IfModule mod_rewrite.c> (" + at(11) + ")" + notKnownMod,
+			}},
+		{name: "no line outside a condition shows a PHP module", body: []string{"<IfModule mod_php.c>", mem, "</IfModule>"},
+			notes: []string{"5: php_value memory_limit: it is inside <IfModule mod_php.c> (" + at(4) + ")" + notKnownMod}},
+		{name: "nested PHP module conditions", body: []string{met, "<IfModule mod_php.c>", "<IfModule php_module>", mem, "</IfModule>", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21, 7 memory_limit=144M"},
+		{name: "an IfDefine inside", body: []string{met, "<IfModule mod_php.c>", "<IfDefine FOO>", mem, "</IfDefine>", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"7: php_value memory_limit: it is inside <IfDefine FOO> (" + at(6) + "), which Apache reads only when its condition holds, and whether it held on the old server is not known."}},
+		{name: "an IfDefine outside", body: []string{met, "<IfDefine FOO>", "<IfModule mod_php.c>", mem, "</IfModule>", "</IfDefine>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"7: php_value memory_limit: it is inside <IfDefine FOO> (" + at(5) + "), which Apache reads only when its condition holds"}},
+		{name: "negated inside the positive", body: []string{met, "<IfModule mod_php.c>", "<IfModule !mod_php.c>", mem, "</IfModule>", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"7: php_value memory_limit: it is inside <IfModule !mod_php.c> (" + at(6) + ")" + didNothing8}},
+		{name: "engine off inside IfModule php_module", body: []string{met, "<IfModule php_module>", "    php_admin_flag engine off", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			refused: "6: php_admin_flag engine off: the old server's mod_php ran none of this website's PHP files"},
+		{name: "PHP-FPM site: the lines did nothing", body: []string{"<FilesMatch \\.php$>", "    SetHandler \"proxy:unix:/run/php-fpm/www.sock|fcgi://localhost\"", "</FilesMatch>", met, "<IfModule mod_php.c>", mem, "</IfModule>", "<Directory /var/www/blog>", "    php_value upload_max_filesize 64M", "</Directory>"},
+			notes: []string{
+				"7: php_value max_execution_time: the virtual host hands the website's PHP to PHP-FPM",
+				"9: php_value memory_limit: the virtual host hands the website's PHP to PHP-FPM",
+				"12: php_value upload_max_filesize: the virtual host hands the website's PHP to PHP-FPM",
+			}},
+
+		// The document root's <Directory> section.
+		{name: "Directory for the document root alone", body: []string{"<Directory /var/www/blog>", mem, "</Directory>"},
+			modPHP: true, settings: "5 memory_limit=144M"},
+		{name: "Directory after a top-level line", body: []string{"php_value memory_limit 111M", "<Directory /var/www/blog>", mem, "</Directory>"},
+			modPHP: true, settings: "6 memory_limit=144M",
+			notes: []string{"4: " + notMine + "memory_limit in the website's virtual host is not carried: line 6 in <Directory /var/www/blog> (line 5)" + overTop}},
+		{name: "Directory before a top-level line", body: []string{"<Directory /var/www/blog>", mem, "</Directory>", "php_value memory_limit 111M"},
+			modPHP: true, settings: "5 memory_limit=144M",
+			notes: []string{"7: " + notMine + "memory_limit in the website's virtual host is not carried: line 5 in <Directory /var/www/blog> (line 4)" + overTop}},
+		{name: "a top-level php_admin line locks against Directory", body: []string{"php_admin_value memory_limit 155M", "<Directory /var/www/blog>", "    php_value memory_limit 66M", "    php_flag memory_limit 1", "</Directory>"},
+			modPHP: true, settings: "4 memory_limit=155M locked",
+			notes: []string{
+				"6: " + notMine + "memory_limit in the website's virtual host is not carried: a later line of the virtual host (line 7) sets it again, and mod_php keeps the later line.",
+				"7: " + notMine + "memory_limit in the website's virtual host is not carried: the virtual host locks it with a php_admin line (line 4), which a php_flag line in a <Directory> section cannot change, so the line did nothing there.",
+			}},
+		{name: "a Directory php_admin line over top-level lines, trailing slash", body: []string{"php_value memory_limit 66M", "<Directory /var/www/blog/>", "    php_admin_value memory_limit 155M", "    php_admin_flag display_errors off", "</Directory>", "php_admin_flag display_errors on"},
+			modPHP: true, settings: "6 memory_limit=155M locked, 7 display_errors=off locked",
+			notes: []string{
+				"4: " + notMine + "memory_limit in the website's virtual host is not carried: line 6 in <Directory /var/www/blog/> (line 5)" + overTop,
+				"9: " + notMine + "display_errors in the website's virtual host is not carried: line 7 in <Directory /var/www/blog/> (line 5)" + overTop,
+			}},
+		{name: "within one Directory the last line wins whatever its kind", body: []string{"php_value memory_limit 66M", "<Directory /var/www/blog>", "    php_admin_value memory_limit 155M", "    php_value memory_limit 77M", "</Directory>"},
+			modPHP: true, settings: "7 memory_limit=77M",
+			notes: []string{
+				"4: " + notMine + "memory_limit in the website's virtual host is not carried: line 7 in <Directory /var/www/blog> (line 5)" + overTop,
+				"6: " + notMine + "memory_limit in the website's virtual host is not carried: a later line of the virtual host (line 7) sets it again, and mod_php keeps the later line.",
+			}},
+		{name: "several Directory sections for the document root", root: "\"/var/www/blog\"", body: []string{"<Directory /var/www/blog>", "    php_admin_value memory_limit 155M", "</Directory>", "<Directory \"/var/www/blog/\">", "    php_value memory_limit 77M", "    php_value max_execution_time 25", "</Directory>", "<Directory /var/www/blog>", "    php_value max_execution_time 26", "</Directory>"},
+			modPHP: true, settings: "5 memory_limit=155M locked, 12 max_execution_time=26",
+			notes: []string{
+				"8: " + notMine + "memory_limit in the website's virtual host is not carried: the virtual host locks it with a php_admin line (line 5), which a php_value line in a <Directory> section cannot change, so the line did nothing there.",
+				"9: " + notMine + "max_execution_time in the website's virtual host is not carried: line 12 in a later <Directory /var/www/blog> (line 11) sets it again, and Apache applies the sections for one folder in the order they stand.",
+			}},
+		{name: "quotes and a trailing slash on the DocumentRoot line", root: "\"/var/www/blog/\"", body: []string{"<Directory \"/var/www/blog\">", mem, "</Directory>"},
+			modPHP: true, settings: "5 memory_limit=144M"},
+		{name: "other folders", body: []string{met, "<Directory /var/www/blo>", mem, "</Directory>", "<Directory /var/www/blog/sub>", "    php_value upload_max_filesize 64M", "</Directory>", "<Directory /var/www>", "    php_value post_max_size 70M", "</Directory>", "<Directory /var/www/blog//>", "    php_value max_input_vars 2000", "</Directory>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{
+				"6: php_value memory_limit: it is inside <Directory /var/www/blo> (" + at(5) + ")" + partOnly,
+				"9: php_value upload_max_filesize: it is inside <Directory /var/www/blog/sub> (" + at(8) + ")" + partOnly,
+				"12: php_value post_max_size: it is inside <Directory /var/www> (" + at(11) + ")" + partOnly,
+				"15: php_value max_input_vars: it is inside <Directory /var/www/blog//> (" + at(14) + ")" + partOnly,
+			}},
+		{name: "wildcard, regular expression, DirectoryMatch", body: []string{met, "<Directory /var/www/blo*>", mem, "</Directory>", "<Directory ~ \"^/var/www/blog$\">", "    php_value upload_max_filesize 64M", "</Directory>", "<DirectoryMatch \"^/var/www/blog/?$\">", "    php_value post_max_size 70M", "</DirectoryMatch>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{
+				"6: php_value memory_limit: it is inside <Directory /var/www/blo*> (" + at(5) + ")" + partOnly,
+				"9: php_value upload_max_filesize: it is inside <Directory ~ ^/var/www/blog$> (" + at(8) + ")" + partOnly,
+				"12: php_value post_max_size: it is inside <DirectoryMatch ^/var/www/blog/?$> (" + at(11) + ")" + partOnly,
+			}},
+		{name: "a section inside the document root's Directory", body: []string{met, "<Directory /var/www/blog>", "<Files wp-login.php>", mem, "</Files>", "</Directory>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"7: php_value memory_limit: it is inside <Files wp-login.php> (" + at(6) + ")" + partOnly}},
+		{name: "Directory inside IfModule for PHP's module, and the reverse", body: []string{"<IfModule mod_php.c>", "<Directory /var/www/blog>", mem, "</Directory>", "</IfModule>", "<Directory /var/www/blog>", "<IfModule php_module>", "    php_value upload_max_filesize 64M", "</IfModule>", "</Directory>", met},
+			modPHP: true, settings: "6 memory_limit=144M, 11 upload_max_filesize=64M, 14 max_execution_time=21"},
+		{name: "Directory inside another IfModule", body: []string{met, "<IfModule mod_rewrite.c>", "<Directory /var/www/blog>", mem, "</Directory>", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"7: php_value memory_limit: it is inside <IfModule mod_rewrite.c> (" + at(5) + ")" + notKnownMod}},
+		{name: "no DocumentRoot in the virtual host", root: "-", body: []string{"<Directory /var/www/blog>", mem, "</Directory>"},
+			notes: []string{"5: php_value memory_limit: it is inside <Directory /var/www/blog> (" + at(4) + ")" + partOnly}},
+		{name: "engine off in the document root's Directory", body: []string{"<Directory /var/www/blog>", "    php_admin_flag engine off", "</Directory>"},
+			modPHP:  true,
+			refused: "5: php_admin_flag engine off: the old server's mod_php ran none of this website's PHP files"},
+		{name: "PHP 7's IfModule with a Directory line showing the module", body: []string{"<Directory /var/www/blog>", "    " + met, "</Directory>", "<IfModule mod_php7.c>", mem, "</IfModule>"},
+			modPHP: true, settings: "5 max_execution_time=21, 8 memory_limit=144M",
+			notes: []string{"7: Sifruno counts the PHP lines in the virtual host's <IfModule> sections for PHP 7's module, the first <IfModule mod_php7.c> (" + at(7) + ")" + fmt.Sprintf(olderPHP, 7)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := cmp.Or(tc.root, "/var/www/blog")
+			a := phpSectionVhost(t, root, tc.body)
+			if a.PHPValue.ModPHP != tc.modPHP || phpSettingsText(a.PHPValue) != tc.settings {
+				t.Errorf("mod_php %v, settings %q; want %v, %q", a.PHPValue.ModPHP, phpSettingsText(a.PHPValue), tc.modPHP, tc.settings)
+			}
+			notes := items(a.Notes)
+			for _, want := range tc.notes {
+				line, text, _ := strings.Cut(want, ": ")
+				if !strings.Contains(notes, phpSectionFile+" line "+line+": "+text) {
+					t.Errorf("notes lack line %s %q:\n%s", line, text, notes)
+				}
+			}
+			if len(a.Notes) != len(tc.notes) {
+				t.Errorf("%d notes, want %d:\n%s", len(a.Notes), len(tc.notes), notes)
+			}
+			// The note on what Sifruno took the old server's PHP to be
+			// loses nothing, so it is information; the rest name a line
+			// not carried.
+			for _, n := range a.Notes {
+				want := "php"
+				if strings.HasPrefix(n.Text, "Sifruno counts ") {
+					want = "info"
+				}
+				if n.Part != want {
+					t.Errorf("note part %q, want %q: %s", n.Part, want, n.Text)
+				}
+			}
+			refused := items(a.Refused)
+			switch line, text, _ := strings.Cut(tc.refused, ": "); {
+			case tc.refused == "" && len(a.Refused) != 0:
+				t.Errorf("refused:\n%s", refused)
+			case tc.refused != "" && (len(a.Refused) != 1 || !strings.HasPrefix(refused, phpSectionFile+" line "+line+": "+text)):
+				t.Errorf("refused:\n%s\nwant line %s %q", refused, line, text)
+			}
+		})
 	}
 }

@@ -37,7 +37,8 @@ type ServerSite struct {
 	// PHPValue is what the fastcgi_param PHP_VALUE and PHP_ADMIN_VALUE
 	// nginx hands the site's PHP set together (Conversion.PHPValue):
 	// PHP_ADMIN_VALUE's settings are locked (Admin) and laid over
-	// PHP_VALUE's, as PHP-FPM applies them. Apache sites have none.
+	// PHP_VALUE's, as PHP-FPM applies them. An Apache site's is what its
+	// virtual host's php_* lines set (ApacheSite.PHPValue).
 	PHPValue htaccess.PHPINI
 	// Pool names the PHP-FPM pool that serves the site ("FILE [NAME]"),
 	// and PoolPHP is what its php_value, php_flag, php_admin_value and
@@ -198,7 +199,7 @@ func nginxBlock(s Server, dump map[string]*NginxFile) ServerSite {
 }
 
 func apacheBlock(a ApacheSite) ServerSite {
-	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, TLS: a.TLS,
+	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, TLS: a.TLS, PHPValue: a.PHPValue,
 		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes), listen: slices.Clone(a.Addresses)}
 }
 

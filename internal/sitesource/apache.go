@@ -25,7 +25,12 @@ type ApacheSite struct {
 	// PHP-FPM, as written ("proxy:unix:/run/php-fpm/www.sock|fcgi://localhost"),
 	// so the caller can find the pool behind a socket that names no version.
 	PHPHandler string
-	TLS        *TLSFiles
+	// PHPValue is what the virtual host's php_value, php_flag,
+	// php_admin_value and php_admin_flag lines set, for a site whose PHP
+	// is mod_php, the one PHP that reads them; php_admin settings are
+	// locked (Admin). It is empty until the parser carries those lines.
+	PHPValue htaccess.PHPINI
+	TLS      *TLSFiles
 	// Addresses are the <VirtualHost> line's addresses as written,
 	// lower-cased ("*:7080", "203.0.113.5:8080", "[::]:8443",
 	// "_default_:443"): where nginx in front of Apache passes the site's

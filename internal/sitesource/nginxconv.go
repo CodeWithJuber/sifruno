@@ -30,9 +30,10 @@ import (
 //   - the PHP location tells that the site runs PHP, which version its
 //     socket names, and the fastcgi_param PHP_VALUE nginx hands PHP: the
 //     location's own last one, or, when the location sets no fastcgi_param
-//     of its own (include fastcgi_params sets some), the server's, as
-//     nginx inherits array directives. php-fpm keeps the last PHP_VALUE it
-//     is handed. A PHP_VALUE that never reaches PHP is a note.
+//     of its own (include fastcgi_params sets some), the server's, or,
+//     when the server sets none either, nginx's http block's, as nginx
+//     inherits array directives. php-fpm keeps the last PHP_VALUE it is
+//     handed. A PHP_VALUE that never reaches PHP is a note.
 //
 // The rewrite lines are Apache's syntax for the document root's .htaccess,
 // which OpenLiteSpeed reads (internal/htaccess, doc.go): a per-directory
@@ -144,13 +145,24 @@ func (c Conversion) Apply(site *sitemodel.Site) {
 
 type converter struct {
 	file string
-	c    Conversion
-	// values are the PHP_VALUE lines in file order; serverValue is the
-	// server level's last one; reaching are what each PHP location hands
-	// PHP (nil for none).
-	values      []*Directive
-	serverValue *Directive
-	reaching    []*Directive
+	// files are the files nginx -T dumped by name (nil: none), which
+	// nginx's http block is read from.
+	files map[string]*NginxFile
+	c     Conversion
+	// values are the server's and its locations' PHP_VALUE lines in file
+	// order; serverValue is the server level's last one, and serverParams
+	// says the server level sets fastcgi_param lines of its own; reaching
+	// are what each PHP location hands PHP (nil for none).
+	values       []*Directive
+	serverValue  *Directive
+	serverParams bool
+	reaching     []*Directive
+	// http is what nginx's http block hands a server that sets no
+	// fastcgi_param, read once a PHP location needs it; httpUnknown is set
+	// when a PHP location takes the http block's lines and Sifruno could
+	// not read the block whole after its last PHP_VALUE.
+	http        *httpParams
+	httpUnknown bool
 	// late are the front-controller rules, which come last.
 	late []string
 	// rules are every rule before them, in file order.
@@ -177,11 +189,17 @@ func ConvertNginx(s Server) Conversion { return convertNginx(s, nil) }
 // dumped by name, which the block's includes are read from when it sits in
 // front of another web server (nil: none read).
 func convertNginx(s Server, files map[string]*NginxFile) Conversion {
-	v := &converter{file: s.File}
+	v := &converter{file: s.File, files: files}
 	// nginx merges the server level into a location whatever the order.
 	for _, d := range s.Body {
-		if d.Name == "fastcgi_param" && len(d.Args) >= 2 && d.Args[0] == "PHP_VALUE" {
-			v.serverValue = d
+		switch {
+		case d.Name == "fastcgi_param":
+			v.serverParams = true
+			if len(d.Args) >= 2 && d.Args[0] == "PHP_VALUE" {
+				v.serverValue = d
+			}
+		case d.Name == "include" && len(d.Args) == 1 && paramIncludes.MatchString(d.Args[0]):
+			v.serverParams = true
 		}
 	}
 	for _, d := range s.Body {
@@ -238,8 +256,15 @@ func convertNginx(s Server, files map[string]*NginxFile) Conversion {
 // paramIncludes are the stock files that set fastcgi_param lines.
 var paramIncludes = regexp.MustCompile(`^(/etc/nginx/)?(fastcgi_params|fastcgi\.conf|snippets/fastcgi-php\.conf)$`)
 
+// differentPHPValues is the note on each PHP_VALUE line of a site whose PHP
+// locations hand PHP different ones.
+const differentPHPValues = "The PHP locations hand PHP different fastcgi_param PHP_VALUE settings, so none of them is carried; set them again in the website's PHP settings."
+
 // phpValue reads the PHP_VALUE that reaches the site's PHP, when every PHP
 // location hands PHP the same one, and notes each other PHP_VALUE line.
+// nginx's http block's lines are the site's only when it has a PHP
+// location: a block with none (the http-to-https one beside it) hands PHP
+// nothing, and a note there would contradict the site's.
 func (v *converter) phpValue() {
 	var reaching *Directive
 	same := true
@@ -250,9 +275,25 @@ func (v *converter) phpValue() {
 			same = false
 		}
 	}
+	var http []placed
+	if len(v.reaching) > 0 {
+		http = v.httpLevel().values
+	}
+	for _, p := range http {
+		switch {
+		case !same && slices.Contains(v.reaching, p.d):
+			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: differentPHPValues, Where: p.at()})
+		case !slices.Contains(v.reaching, p.d):
+			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: v.httpMissed(p, http), Where: p.at()})
+		}
+	}
+	if v.httpUnknown {
+		u := v.http.unread
+		v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: u.d.Name + ": " + v.http.why + ", so the fastcgi_param PHP_VALUE nginx's http block hands the website's PHP (a PHP location of the website sets no fastcgi_param of its own, and nor does its server block) is not known, and none from the http block is carried. If the website needs PHP settings the old server set there, set them again in the website's PHP settings.", Where: u.at()})
+	}
 	if !same {
 		for _, d := range v.values {
-			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: "The PHP locations hand PHP different fastcgi_param PHP_VALUE settings, so none of them is carried; set them again in the website's PHP settings.", Where: v.at(d.Line)})
+			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: differentPHPValues, Where: v.at(d.Line)})
 		}
 		return
 	}
@@ -266,8 +307,200 @@ func (v *converter) phpValue() {
 		}
 	}
 	if reaching != nil {
-		v.c.PHPValue = htaccess.PHPValueSettings(v.file, reaching.Line, reaching.Args[1])
+		file := v.file
+		if i := slices.IndexFunc(http, func(p placed) bool { return p.d == reaching }); i >= 0 {
+			file = http[i].file
+		}
+		v.c.PHPValue = htaccess.PHPValueSettings(file, reaching.Line, reaching.Args[1])
 	}
+}
+
+// httpMissed says why a PHP_VALUE line of nginx's http block, one of
+// http, reached none of the site's PHP locations.
+func (v *converter) httpMissed(p placed, http []placed) string {
+	const notCarried = "This fastcgi_param PHP_VALUE in nginx's http block is not carried: "
+	switch {
+	case p.d != http[len(http)-1].d:
+		return notCarried + "a later fastcgi_param PHP_VALUE in the http block takes its place, so it never reached the website's PHP."
+	case v.httpUnknown:
+		return notCarried + "Sifruno could not read the http block whole after it (" + v.http.unread.at() + "), where a later PHP_VALUE may take its place, so what reached the website's PHP is not known."
+	case v.serverParams:
+		return notCarried + "the website's server block sets fastcgi_param lines of its own, so nginx hands the PHP location those and leaves the http block's out; it never reached the website's PHP."
+	default:
+		return notCarried + "the website's PHP location sets fastcgi_param lines of its own (include fastcgi_params sets some), so nginx leaves the http block's out; it never reached the website's PHP."
+	}
+}
+
+// httpParams are the fastcgi_param PHP_VALUE lines of nginx's http block,
+// in the order nginx reads them, includes and all. unread is where, after
+// the last of them, Sifruno could not read the block on, and why: a later
+// PHP_VALUE may be there.
+type httpParams struct {
+	values []placed
+	unread *placed
+	why    string
+}
+
+// maxHTTPWork bounds reading nginx's http block: the directives read and
+// the dumped file names an include's mask is matched against, includes and
+// all.
+const maxHTTPWork = 20000
+
+// httpLevel reads nginx's http block once.
+func (v *converter) httpLevel() *httpParams {
+	if v.http == nil {
+		h := readHTTP(v.files)
+		v.http = &h
+	}
+	return v.http
+}
+
+// inherited is the PHP_VALUE a PHP location that sets no fastcgi_param of
+// its own hands PHP: the server level's last one when the server sets any
+// fastcgi_param, else nginx's http block's last one. nginx merges each
+// level's fastcgi_param lines into the next only when the next sets none
+// ("if and only if there are no fastcgi_param directives defined on the
+// current level", nginx.org/en/docs/http/ngx_http_fastcgi_module.html#fastcgi_param):
+// ngx_http_fastcgi_merge_loc_conf in src/http/modules/ngx_http_fastcgi_module.c
+// takes the outer level's params_source only while its own is NULL, and
+// ngx_http_merge_servers in src/http/ngx_http.c merges the http level into
+// each server and then the server into its locations. A location inside
+// another is refused before it gets here, so no enclosing location is
+// between them.
+func (v *converter) inherited() *Directive {
+	if v.serverParams {
+		return v.serverValue
+	}
+	h := v.httpLevel()
+	if h.unread != nil {
+		v.httpUnknown = true
+		return nil
+	}
+	if n := len(h.values); n > 0 {
+		return h.values[n-1].d
+	}
+	return nil
+}
+
+// readHTTP reads nginx's http block from the files nginx -T dumped. nginx
+// reads one http block (ngx_http_block in src/http/ngx_http.c answers "is
+// duplicate" to a second), in the main context, so it is the one http
+// directive at the top of a dumped file; with none, or more than one,
+// nothing is read. Every server block with a PHP location is one of its
+// servers: location and fastcgi_pass are http directives, allowed only in
+// a server or a location (the command tables of
+// src/http/ngx_http_core_module.c and ngx_http_fastcgi_module.c). Its
+// fastcgi_param lines are the ones written in it and at the top of the
+// files its includes read, in the order nginx reads them, wherever they
+// sit among its server blocks: ngx_http_block merges the http level into
+// each server once the whole block is read. The stock files a
+// configuration includes (knownIncludes) set no PHP_VALUE and are not
+// read, as in a location.
+func readHTTP(files map[string]*NginxFile) httpParams {
+	var h httpParams
+	var names []string
+	var blocks []placed
+	for name, f := range files {
+		names = append(names, name)
+		for _, d := range f.Directives {
+			if d.Name == "http" && d.HasBlock {
+				blocks = append(blocks, placed{name, d})
+			}
+		}
+	}
+	if len(blocks) != 1 {
+		return h
+	}
+	sort.Strings(names)
+	r := &httpReader{files: files, names: names, h: &h}
+	r.read(blocks[0].file, blocks[0].d.Block, 0)
+	return h
+}
+
+type httpReader struct {
+	files map[string]*NginxFile
+	names []string
+	h     *httpParams
+	work  int
+}
+
+// stop records where reading stopped, unless an earlier stop since the
+// last PHP_VALUE already says so.
+func (r *httpReader) stop(p placed, why string) {
+	if r.h.unread == nil {
+		r.h.unread, r.h.why = &p, why
+	}
+}
+
+// read reads a list of the http block's directives as nginx reads them,
+// and answers false once past maxHTTPWork.
+func (r *httpReader) read(file string, list []*Directive, depth int) bool {
+	for _, d := range list {
+		if r.work++; r.work > maxHTTPWork {
+			r.stop(placed{file, d}, "nginx's http block, with its includes, holds more than "+strconv.Itoa(maxHTTPWork)+" lines, more than Sifruno reads")
+			return false
+		}
+		switch {
+		case d.Name == "fastcgi_param" && len(d.Args) >= 2 && d.Args[0] == "PHP_VALUE":
+			// php-fpm keeps the last PHP_VALUE, so what stopped reading
+			// before this one cannot change what PHP got.
+			r.h.values = append(r.h.values, placed{file, d})
+			r.h.unread, r.h.why = nil, ""
+		case d.Name != "include":
+		case len(d.Args) == 1 && knownIncludes.MatchString(d.Args[0]):
+		case len(d.Args) != 1:
+			r.stop(placed{file, d}, "it does not name one file")
+		case depth >= maxIncludeDepth:
+			r.stop(placed{file, d}, "includes nest more than "+strconv.Itoa(maxIncludeDepth)+" deep here, more than Sifruno reads")
+		default:
+			if strings.ContainsAny(d.Args[0], "*?[") {
+				r.work += len(r.names)
+			}
+			names, ok := includeFiles(d.Args[0], r.files, r.names)
+			if !ok {
+				r.stop(placed{file, d}, "the file it names is not in nginx -T's answer")
+				continue
+			}
+			for _, n := range names {
+				if !r.read(n, r.files[n].Directives, depth+1) {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+func (p placed) at() string { return fmt.Sprintf("%s line %d", p.file, p.d.Line) }
+
+// includeFiles names the dumped files an include reads, in the order
+// nginx reads them. nginx -T's answer holds every file nginx read
+// (nginx.org/en/docs/switches.html); nginx reads a mask's files in name
+// order, and a relative name below its configuration folder, /etc/nginx on
+// the distributions' packages (ngx_conf_include in
+// src/core/ngx_conf_file.c). A mask that matches none of the dumped files
+// made nginx read nothing; ok is false for a file the answer does not
+// hold, or a mask that is not one.
+func includeFiles(name string, files map[string]*NginxFile, names []string) ([]string, bool) {
+	if !strings.HasPrefix(name, "/") {
+		name = "/etc/nginx/" + name
+	}
+	if !strings.ContainsAny(name, "*?[") {
+		if _, ok := files[name]; !ok {
+			return nil, false
+		}
+		return []string{name}, true
+	}
+	if _, err := path.Match(name, ""); err != nil {
+		return nil, false
+	}
+	var out []string
+	for _, n := range names {
+		if ok, _ := path.Match(name, n); ok {
+			out = append(out, n)
+		}
+	}
+	return out, true
 }
 
 // PHPValueItems are the PHP_VALUE settings that do not carry, as items.
@@ -656,24 +889,21 @@ func (v *converter) tryFiles(d *Directive, cond string) {
 func (v *converter) php(d *Directive, label string, pass *Directive, block []*Directive) {
 	v.c.PHP = true
 	// The PHP_VALUE this location hands PHP: its own last one when it sets
-	// any fastcgi_param itself, else the server's.
-	own, value := false, v.serverValue
+	// any fastcgi_param itself, else what it inherits.
+	own, value := false, (*Directive)(nil)
 	for _, c := range block {
 		switch {
 		case c.Name == "fastcgi_param":
-			if !own {
-				value = nil
-			}
 			own = true
 			if len(c.Args) >= 2 && c.Args[0] == "PHP_VALUE" {
 				value = c
 			}
 		case c.Name == "include" && len(c.Args) == 1 && paramIncludes.MatchString(c.Args[0]):
-			if !own {
-				value = nil
-			}
 			own = true
 		}
+	}
+	if !own {
+		value = v.inherited()
 	}
 	v.reaching = append(v.reaching, value)
 	if len(pass.Args) == 1 {
@@ -971,11 +1201,8 @@ func (j *frontJudge) expand(file string, list []*Directive, depth int) []placed 
 	return out
 }
 
-// include reads the files an include names from nginx -T's dump, which
-// holds every file nginx read (nginx.org/en/docs/switches.html): a mask
-// that matches none of them made nginx read nothing. nginx reads a mask's
-// files in name order, and a relative name below its configuration
-// folder, /etc/nginx on the distributions' packages.
+// include reads the files an include names from nginx -T's dump, as nginx
+// read them (includeFiles).
 func (j *frontJudge) include(p placed, depth int) []placed {
 	const notRead = "the file it names was not read, so what nginx did there in front of Apache is unknown."
 	if len(p.d.Args) != 1 {
@@ -993,26 +1220,14 @@ func (j *frontJudge) include(p placed, depth int) []placed {
 		j.refuse(p, "", notRead)
 		return nil
 	}
-	if !strings.HasPrefix(name, "/") {
-		name = "/etc/nginx/" + name
-	}
-	if !strings.ContainsAny(name, "*?[") {
-		f, ok := j.files[name]
-		if !ok {
-			j.refuse(p, "", notRead)
-			return nil
-		}
-		return j.expand(name, f.Directives, depth+1)
-	}
-	if _, err := path.Match(name, ""); err != nil {
+	names, ok := includeFiles(name, j.files, j.names)
+	if !ok {
 		j.refuse(p, "", notRead)
 		return nil
 	}
 	var out []placed
-	for _, n := range j.names {
-		if ok, _ := path.Match(name, n); ok {
-			out = append(out, j.expand(n, j.files[n].Directives, depth+1)...)
-		}
+	for _, n := range names {
+		out = append(out, j.expand(n, j.files[n].Directives, depth+1)...)
 	}
 	return out
 }

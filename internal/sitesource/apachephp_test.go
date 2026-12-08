@@ -269,12 +269,13 @@ const (
 )
 
 // mod_php applies a line inside an <IfModule> for PHP's module as one
-// outside it when that module is loaded, and a line in the document root's
-// <Directory> section to the whole site, over the virtual host's own lines
-// and under the root .htaccess (php-src apache_config.c merge_php_config,
-// Apache's "How the sections are merged"). Every other section and
-// condition stays named, not carried. Lines are numbered from the
-// <VirtualHost> line: the body starts at line 4.
+// outside it when that module is loaded, and a line in a <Directory>
+// section for the document root or a folder above it to the whole site,
+// over the virtual host's own lines and under the root .htaccess (php-src
+// apache_config.c merge_php_config, Apache's "How the sections are
+// merged"). Every other section and condition stays named, not carried.
+// Lines are numbered from the <VirtualHost> line: the body starts at line
+// 4.
 func TestModPHPLinesInSectionsForTheWholeSite(t *testing.T) {
 	const met = "php_value max_execution_time 21"
 	const mem = "    php_value memory_limit 144M"
@@ -379,12 +380,13 @@ func TestModPHPLinesInSectionsForTheWholeSite(t *testing.T) {
 			}},
 		{name: "quotes and a trailing slash on the DocumentRoot line", root: "\"/var/www/blog/\"", body: []string{"<Directory \"/var/www/blog\">", mem, "</Directory>"},
 			modPHP: true, settings: "5 memory_limit=144M"},
+		// A <Directory> for a folder above the document root applies to the
+		// whole site too (apachevhostdir_test.go has its cases).
 		{name: "other folders", body: []string{met, "<Directory /var/www/blo>", mem, "</Directory>", "<Directory /var/www/blog/sub>", "    php_value upload_max_filesize 64M", "</Directory>", "<Directory /var/www>", "    php_value post_max_size 70M", "</Directory>", "<Directory /var/www/blog//>", "    php_value max_input_vars 2000", "</Directory>"},
-			modPHP: true, settings: "4 max_execution_time=21",
+			modPHP: true, settings: "4 max_execution_time=21, 12 post_max_size=70M",
 			notes: []string{
 				"6: php_value memory_limit: it is inside <Directory /var/www/blo> (" + at(5) + ")" + partOnly,
 				"9: php_value upload_max_filesize: it is inside <Directory /var/www/blog/sub> (" + at(8) + ")" + partOnly,
-				"12: php_value post_max_size: it is inside <Directory /var/www> (" + at(11) + ")" + partOnly,
 				"15: php_value max_input_vars: it is inside <Directory /var/www/blog//> (" + at(14) + ")" + partOnly,
 			}},
 		{name: "wildcard, regular expression, DirectoryMatch", body: []string{met, "<Directory /var/www/blo*>", mem, "</Directory>", "<Directory ~ \"^/var/www/blog$\">", "    php_value upload_max_filesize 64M", "</Directory>", "<DirectoryMatch \"^/var/www/blog/?$\">", "    php_value post_max_size 70M", "</DirectoryMatch>"},

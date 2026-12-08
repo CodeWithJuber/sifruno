@@ -42,6 +42,11 @@ func TestServerPlanCarriesTheMainServersPHPLines(t *testing.T) {
 	if err != nil || plan.Site == nil || plan.Site.Server != "apache" {
 		t.Fatalf("plan = %+v %v", plan, err)
 	}
+	// Debian's library names its PHP version (libphp8.3.so), not the old
+	// server's PHP-FPM (PHP 8.2), so the package manager is not asked.
+	if n := count(f.commands, sitesource.ModPHPPackagesCommand); plan.Site.PHPSource != "php8.3-fpm" || n != 0 {
+		t.Errorf("PHP %q, want php8.3-fpm; the package manager was asked %d times", plan.Site.PHPSource, n)
+	}
 	moved := map[string]MigrationFolder{}
 	for _, c := range plan.Converted {
 		moved[c.Path] = c

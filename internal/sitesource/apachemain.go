@@ -190,8 +190,13 @@ type ApacheMain struct {
 	// phpLib is the file the first LoadModule line for PHP's module
 	// (phpModules) outside every section loads, as written: Debian's
 	// /usr/lib/apache2/modules/libphp8.3.so names mod_php's version, RHEL's
-	// modules/libphp.so does not (modPHPLib).
-	phpLib string
+	// modules/libphp.so does not (modPHPLib). phpLibAt is where that line
+	// stands ("FILE line N"), phpLibMajor the PHP version its module name
+	// is, and phpLibRoot the main server's ServerRoot as Apache had read it
+	// by then, which a relative path is read below (PHPLibrary).
+	phpLib, phpLibAt string
+	phpLibMajor      int
+	phpLibRoot       apacheTLSLine
 	// phpLines are the main server's own php_value, php_flag,
 	// php_admin_value and php_admin_flag lines that may hold for every
 	// virtual host (apacheWalk.phpLine), in the order Apache read them, at
@@ -224,6 +229,69 @@ const maxMainPHPLines = 128
 // libphpX.Y.so (the php8.3.load of Ubuntu 24.04's package loads
 // /usr/lib/apache2/modules/libphp8.3.so).
 var modPHPLib = regexp.MustCompile(`^libphp([5-8])\.([0-9]{1,2})\.so$`)
+
+// ModPHPLibrary is the file the old server's Apache loads mod_php from
+// (ApacheMain.PHPLibrary), and what the old server's package manager says
+// of the mod_php libraries in RHEL's module folders (Files, which the
+// caller reads with ModPHPPackagesCommand and ParseModPHPPackages).
+// ServerSite.ModPHPPackage takes a mod_php site's PHP version from them.
+type ModPHPLibrary struct {
+	// Written is the path the LoadModule line for PHP's module names, as
+	// written, and At where that line stands ("FILE line N"); both are ""
+	// when Sifruno read no such line.
+	Written, At string
+	// File is the library Apache opened for that line: Written when it is
+	// absolute, else Written below the ServerRoot Apache had read before
+	// the line. It is "" when that ServerRoot is not known, and noRoot
+	// says why.
+	File   string
+	noRoot string
+	// Major is the PHP version whose module Apache loads: the one its list
+	// of loaded modules (httpd -M) names, 0 when the list names none, or,
+	// when the list was not read, the one the LoadModule line's module
+	// name is (phpModules).
+	Major int
+	Files []ModPHPFile
+}
+
+// PHPLibrary is the mod_php library Apache's main server loads: the file
+// of its first LoadModule line for PHP's module outside every section
+// (the walk takes no other). mod_so opens that file as Apache reads the
+// line (LoadModule is EXEC_ON_READ), a relative path below ap_server_root
+// as it stands then (dso_load and ap_server_root_relative, which joins
+// the two with apr_filepath_merge: modules/core/mod_so.c and
+// server/config.c of github.com/apache/httpd, 2.4.58), and ServerRoot
+// itself runs as it is read (EXEC_ON_READ in server/core.c). So the
+// ServerRoot read before the line counts, not the last one as for
+// mod_ssl's paths (resolve). RHEL's httpd.conf sets ServerRoot
+// "/etc/httpd" before it includes conf.modules.d, whose 20-php.conf loads
+// modules/libphp.so: the file is /etc/httpd/modules/libphp.so. A
+// ServerRoot Sifruno does not know (none read before the line, a relative
+// one, or one a line or file it could not judge may have changed) leaves
+// File "". A nil ApacheMain has no library.
+func (m *ApacheMain) PHPLibrary() ModPHPLibrary {
+	if m == nil || m.phpLib == "" {
+		return ModPHPLibrary{}
+	}
+	lib := ModPHPLibrary{Written: m.phpLib, At: m.phpLibAt, Major: m.phpLibMajor}
+	if m.mods.Known {
+		lib.Major = m.mods.PHP
+	}
+	root := m.phpLibRoot
+	switch {
+	case path.IsAbs(m.phpLib):
+		lib.File = path.Clean(m.phpLib)
+	case !root.set:
+		lib.noRoot = "the configuration sets no ServerRoot before that line, so Apache read it below the one it was started with or built with, which Sifruno does not know"
+	case !path.IsAbs(root.value):
+		lib.noRoot = "ServerRoot " + clip(root.value) + " (" + root.where + ") is itself relative, below the folder Apache was started in, which Sifruno does not know"
+	case len(root.doubt) > 0 || root.more > 0:
+		lib.noRoot = "a line or file of Apache's configuration that Sifruno could not judge may set another ServerRoot before that line (" + root.doubt[0].Where + ")"
+	default:
+		lib.File = path.Join(root.value, m.phpLib)
+	}
+	return lib
+}
 
 const maxHTTPSPorts = 16
 
@@ -1161,8 +1229,12 @@ func (w *apacheWalk) handler(file string, n *htaccess.Node, name string, at apac
 	case "loadmodule":
 		if sure && len(at.sections) == 0 && len(n.Args) == 2 {
 			w.loads[n.Args[0]] = true
-			if _, php := phpModules[n.Args[0]]; php && w.m.phpLib == "" {
-				w.m.phpLib = n.Args[1]
+			if v, php := phpModules[n.Args[0]]; php && w.m.phpLib == "" {
+				// LoadModule opens its file as Apache reads the line, below
+				// the ServerRoot read so far (EXEC_ON_READ; PHPLibrary).
+				root := w.m.main.root
+				root.doubt = slices.Clone(root.doubt)
+				w.m.phpLib, w.m.phpLibAt, w.m.phpLibMajor, w.m.phpLibRoot = n.Args[1], where, v, root
 			}
 		}
 	case "addhandler", "removehandler":

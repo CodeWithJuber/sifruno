@@ -1,0 +1,122 @@
+package hostaccounts
+
+import (
+	"context"
+	"encoding/base64"
+	"strings"
+	"testing"
+
+	"sifruno/internal/sitesource"
+)
+
+// rhelModPHPLoad is RHEL's conf.modules.d/20-php.conf: mod_php is loaded
+// with the prefork process model only, from modules/libphp.so, a file
+// whose name holds no PHP version.
+const rhelModPHPLoad = "<IfModule !mod_php5.c>\n  <IfModule !mod_php7.c>\n    <IfModule prefork.c>\n      LoadModule php_module modules/libphp.so\n    </IfModule>\n  </IfModule>\n</IfModule>\n"
+
+// rhelModPHPConf is the part of RHEL's conf.d/php.conf that hands PHP
+// files to PHP-FPM without mod_php and to mod_php with it.
+const rhelModPHPConf = "<IfModule !mod_php.c>\n    <FilesMatch \\.(php|phar)$>\n        SetHandler \"proxy:unix:/run/php-fpm/www.sock|fcgi://localhost\"\n    </FilesMatch>\n</IfModule>\n" +
+	"<IfModule  mod_php.c>\n    <FilesMatch \\.(php|phar)$>\n        SetHandler application/x-httpd-php\n    </FilesMatch>\n</IfModule>\n"
+
+// rhelModPHPServer answers, through the fake remote, a RHEL server whose
+// Apache runs the blog's PHP in mod_php: httpd.conf sets ServerRoot
+// "/etc/httpd", then includes conf.modules.d (line 2), which loads the
+// prefork process model and mod_php, and conf.d (line 3), which holds the
+// blog's virtual host (vhost) and php.conf. Apache's list of loaded
+// modules names PHP 8's, and the server's only PHP-FPM is PHP 8.3, the
+// version the old guess takes.
+func rhelModPHPServer(t *testing.T, f *fakeMigrate, vhost string) {
+	t.Helper()
+	apacheOnly(t, f, modPHPConf, vhost)
+	files := []struct{ at, file, text string }{
+		{"2", "/etc/httpd/conf.modules.d/00-mpm.conf", "LoadModule mpm_prefork_module modules/mod_mpm_prefork.so\n"},
+		{"2", "/etc/httpd/conf.modules.d/20-php.conf", rhelModPHPLoad},
+		{"3", modPHPConf, vhost},
+		{"3", "/etc/httpd/conf.d/php.conf", rhelModPHPConf},
+	}
+	list := "Included configuration files:\n  (*) " + mainConf + "\n"
+	answer := "== " + mainConf + "\n" + base64.StdEncoding.EncodeToString([]byte("ServerRoot \"/etc/httpd\"\nInclude conf.modules.d/*.conf\nIncludeOptional conf.d/*.conf\n")) + "\n"
+	for _, file := range files {
+		list += "    (" + file.at + ") " + file.file + "\n"
+		answer += "== " + file.file + "\n" + base64.StdEncoding.EncodeToString([]byte(file.text)) + "\n"
+	}
+	inc, err := sitesource.ParseApacheIncludes([]byte(list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, ok := inc.FilesCommand()
+	if !ok {
+		t.Fatal("the list names no file to read")
+	}
+	f.answers[sitesource.ApacheIncludesCommand] = list
+	f.answers[command] = answer
+	f.answers[sitesource.ApacheModulesCommand] = "Loaded Modules:\n core_module (static)\n so_module (static)\n mpm_prefork_module (shared)\n php_module (shared)\n"
+	f.answers[sitesource.FPMVersionsCommand] = "== /usr/sbin/php-fpm PHP 8.3.19 (fpm-fcgi) (built: Mar 12 2025)\n"
+}
+
+// A move from a RHEL server whose Apache runs the site's PHP in mod_php,
+// loaded from modules/libphp.so: the plan takes the PHP version of the
+// package rpm says installed that file (through the /etc/httpd/modules
+// link, the file in /usr/lib64/httpd/modules), not the old server's only
+// PHP-FPM's. When rpm names no package, or the command fails or says too
+// much, the plan falls back on the PHP-FPM's version, and its note says
+// why.
+func TestServerPlanTakesModPHPsVersionFromItsPackage(t *testing.T) {
+	const (
+		lib  = "/etc/httpd/modules/libphp.so"
+		real = "/usr/lib64/httpd/modules/libphp.so"
+		at   = "/etc/httpd/conf.modules.d/20-php.conf line 4"
+	)
+	owned := "== " + lib + " " + real + "\nphp 8.2.27\n== " + real + " " + real + "\nphp 8.2.27\n"
+	loads := "The website's PHP ran in Apache's mod_php. Apache loads it from " + lib + " (LoadModule in " + at + "), and the old server's package manager (rpm) "
+	taken := loads + "says package php 8.2.27 installed the file it leads to (" + real + "), so PHP 8.2 is the website's version."
+	fallback := loads + "did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover."
+	for _, tc := range []struct {
+		name, answer string
+		// unanswered leaves the command without an answer: the fake
+		// remote then exits 1.
+		unanswered bool
+		php, note  string
+	}{
+		{"rpm names PHP's package", owned, false, "8.2", taken},
+		{"no rpm", "", false, "8.3", fallback},
+		{"no package owns it", "== " + lib + " " + real + "\nfile " + real + " is not owned by any package\n", false, "8.3", fallback},
+		{"the command fails", "", true, "8.3", fallback},
+		{"an answer over the bound", owned + strings.Repeat("#", sitesource.MaxModPHPAnswer), false, "8.3", fallback},
+	} {
+		s, f, m := serverMigrate(t)
+		rhelModPHPServer(t, f, "<VirtualHost *:443>\n    ServerName blog.example.test\n    DocumentRoot /var/www/blog\n</VirtualHost>\n")
+		if !tc.unanswered {
+			f.answers[sitesource.ModPHPPackagesCommand] = tc.answer
+		}
+		f.site = scannedSite(t, map[string]string{"index.php": "<?php echo 1;\n"})
+		plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+		if err != nil || plan.Site == nil || plan.Site.Server != "apache" {
+			t.Fatalf("%s: plan = %+v %v", tc.name, plan, err)
+		}
+		notes := notesText(plan.NotCarried)
+		if plan.Site.PHPSource != "php"+tc.php+"-fpm" || plan.PHPSource != plan.Site.PHPSource || plan.Site.PHP != tc.php || !strings.Contains(notes, "info "+modPHPConf+" line 1: "+tc.note) {
+			t.Errorf("%s: PHP %q (%q, %q), notes:\n%s\nwant %s and %q", tc.name, plan.Site.PHPSource, plan.PHPSource, plan.Site.PHP, notes, tc.php, tc.note)
+		}
+		if n := count(f.commands, sitesource.ModPHPPackagesCommand); n != 1 {
+			t.Errorf("%s: the package manager was asked %d times", tc.name, n)
+		}
+	}
+}
+
+// A site whose virtual host hands its PHP to PHP-FPM is not mod_php's: the
+// old server's package manager is not asked.
+func TestServerPlanAsksNoPackageForAPHPFPMSite(t *testing.T) {
+	s, f, m := serverMigrate(t)
+	rhelModPHPServer(t, f, "<VirtualHost *:443>\n    ServerName blog.example.test\n    DocumentRoot /var/www/blog\n    <FilesMatch \\.php$>\n        SetHandler \"proxy:unix:/run/php-fpm/www.sock|fcgi://localhost\"\n    </FilesMatch>\n</VirtualHost>\n")
+	f.answers[sitesource.ModPHPPackagesCommand] = "== /etc/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so\nphp 8.2.27\n"
+	f.site = scannedSite(t, map[string]string{"index.php": "<?php echo 1;\n"})
+	plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+	if err != nil || plan.Site == nil {
+		t.Fatalf("plan = %+v %v", plan, err)
+	}
+	if n := count(f.commands, sitesource.ModPHPPackagesCommand); n != 0 || plan.Site.PHPSource == "php8.2-fpm" {
+		t.Errorf("a PHP-FPM site asked the package manager %d times, PHP %q", n, plan.Site.PHPSource)
+	}
+}

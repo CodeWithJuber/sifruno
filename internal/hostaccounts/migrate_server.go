@@ -104,7 +104,9 @@ func (s *store) serverCommand(ctx context.Context, m migrationRecord, command st
 }
 
 // serverSites reads the old server's websites from its web servers' own
-// view of their configuration, then the PHP-FPM pools for their versions.
+// view of their configuration, then the PHP-FPM pools for their versions,
+// and for a site whose PHP ran in Apache's mod_php the package that
+// installed the module (modPHPPackages).
 // A server with none of nginx, Apache and OpenLiteSpeed, or with no
 // website one of them names, is a source error that says so.
 func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesource.ServerSite, error) {
@@ -174,12 +176,14 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	if err != nil {
 		return nil, &MigrationError{Step: "source", Detail: installDetail([]byte("OpenLiteSpeed's configuration could not be read: "+err.Error())) + "."}
 	}
+	var lib sitesource.ModPHPLibrary
 	if hasApache {
 		main, err := s.apacheMain(ctx, m, mods)
 		if err != nil {
 			return nil, err
 		}
 		main.Inherit(apache)
+		lib = main.PHPLibrary()
 	}
 	hasOLS := len(bytes.TrimSpace(out)) > 0
 	if !hasNginx && !hasApache && !hasOLS {
@@ -190,10 +194,40 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 		return nil, &MigrationError{Step: "source", Detail: "The old server's web server names no website by its domain: no server_name or ServerName that is a plain domain."}
 	}
 	pools, versions := s.serverPHP(ctx, m)
+	if lib.Files, err = s.modPHPPackages(ctx, m, lib, sites); err != nil {
+		return nil, err
+	}
 	for i := range sites {
+		sites[i].ModPHPPackage(lib)
 		sites[i].ResolvePHP(pools, versions)
 	}
 	return sites, nil
+}
+
+// modPHPPackages asks the old server's package manager which package
+// installed each mod_php library in RHEL's module folders
+// (sitesource.ModPHPPackagesCommand), when Apache loads mod_php from a
+// file Sifruno knows (lib.File) and a site whose PHP ran in mod_php has
+// no version yet: sitesource.ServerSite.ModPHPPackage takes the version
+// from the package that installed that file. A server without rpm answers
+// nothing; a command that fails, or an answer over
+// sitesource.MaxModPHPAnswer, is no answer either, and the site's version
+// falls back on its PHP-FPM's, as the plan's note says.
+func (s *store) modPHPPackages(ctx context.Context, m migrationRecord, lib sitesource.ModPHPLibrary, sites []sitesource.ServerSite) ([]sitesource.ModPHPFile, error) {
+	modPHP := func(site sitesource.ServerSite) bool {
+		return site.Server == "apache" && (site.ModPHP != "" || site.PHPValue.ModPHP) && site.PHPSource == ""
+	}
+	if lib.File == "" || !slices.ContainsFunc(sites, modPHP) {
+		return nil, nil
+	}
+	out, code, _, err := s.serverCommand(ctx, m, sitesource.ModPHPPackagesCommand, sitesource.MaxModPHPAnswer)
+	switch {
+	case errors.Is(err, ErrUnavailable) || err == nil && code != 0:
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	return sitesource.ParseModPHPPackages(out), nil
 }
 
 // apacheModules reads the modules the old server's Apache loads, and which

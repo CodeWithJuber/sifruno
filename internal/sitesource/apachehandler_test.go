@@ -337,10 +337,12 @@ func TestMainServerModPHPOnDebian(t *testing.T) {
 	}
 }
 
-// A mod_php site whose library names no version (RHEL's modules/libphp.so)
-// takes the old server's PHP-FPM version of the module's major version
-// when there is one only, with a note to check it; otherwise none, and
-// the note says the version is not known.
+// A mod_php site whose library names no version (RHEL's modules/libphp.so),
+// and whose version no package named (ModPHPPackage, which these sites
+// were not given: modphpversion_test.go), takes the old server's PHP-FPM
+// version of the module's major version when there is one only, with a
+// note to check it; otherwise none, and the note says the version is not
+// known.
 func TestModPHPVersionFromTheServersPHPFPM(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -349,11 +351,11 @@ func TestModPHPVersionFromTheServersPHPFPM(t *testing.T) {
 		source   string
 		note     string
 	}{
-		{"RHEL, one PHP", 8, map[string]string{"/usr/sbin/php-fpm": "8.3"}, "php8.3-fpm", "The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too"},
+		{"RHEL, one PHP", 8, map[string]string{"/usr/sbin/php-fpm": "8.3"}, "php8.3-fpm", "The website's PHP ran in Apache's mod_php. The file Apache loads it from does not name its version. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too"},
 		{"one of the same major", 8, map[string]string{"/usr/sbin/php-fpm7.4": "7.4", "/usr/sbin/php-fpm8.2": "8.2"}, "php8.2-fpm", "PHP-FPM is PHP 8.2, the only one"},
-		{"another major", 7, map[string]string{"/usr/sbin/php-fpm": "8.3"}, "", "neither the file Apache loads it from nor the old server's PHP-FPM programs say which PHP version it is"},
-		{"two of the same major", 8, map[string]string{"/usr/sbin/php-fpm8.2": "8.2", "/usr/sbin/php-fpm8.3": "8.3"}, "", "this server's default PHP version is taken"},
-		{"no PHP-FPM", 8, nil, "", "this server's default PHP version is taken"},
+		{"another major", 7, map[string]string{"/usr/sbin/php-fpm": "8.3"}, "", "The file Apache loads it from does not name its version. The old server's PHP-FPM programs are PHP 8.3, none of them PHP 7, the module's major version, so which PHP version the website ran is not known, and this server's default PHP version is taken."},
+		{"two of the same major", 8, map[string]string{"/usr/sbin/php-fpm8.2": "8.2", "/usr/sbin/php-fpm8.3": "8.3"}, "", "The old server's PHP-FPM programs are PHP 8.2, 8.3, more than one of that major version, so which PHP version the website ran is not known, and this server's default PHP version is taken."},
+		{"no PHP-FPM", 8, nil, "", "The old server runs no PHP-FPM whose version Sifruno could read either, so which PHP version the website ran is not known, and this server's default PHP version is taken."},
 	} {
 		s := ServerSite{Server: "apache", ModPHP: "/etc/httpd/conf.d/php.conf line 42", modPHP: tc.major, Where: "/etc/httpd/conf.d/blog.conf line 1"}
 		s.ResolvePHP([]FPMPool{{File: "/etc/php-fpm.d/www.conf", Name: "www", Listen: []string{"/run/php-fpm/www.sock"}}}, tc.versions)

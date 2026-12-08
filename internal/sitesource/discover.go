@@ -87,18 +87,19 @@ func (s ServerSite) Movable() bool {
 const MaxServerSites = 500
 
 // ServerSites assembles the old server's websites from nginx's files,
-// Apache's virtual hosts and OpenLiteSpeed's (CyberPanel's) virtual hosts.
-// Blocks that name the same domain are one site:
-// one that only sends http to https adds a note, one with the same root
-// and rules adds its certificate, and any other is a refusal, since which
-// one answers then depends on the address. A domain nginx passes on to an
-// Apache virtual host for the same name (nginx in front of Apache, as
-// Plesk, HestiaCP and DirectAdmin run them) is Apache's website, with
-// nginx's names and certificate, once nginx's own lines leave it as
-// Apache makes it (mergeFront). Any other domain both web servers name is
-// refused: which one answers is not known, and so is any domain
-// OpenLiteSpeed and another web server both name. Blocks that name no
-// domain (nginx's default "_", localhost) are left out.
+// Apache's virtual hosts and OpenLiteSpeed's (CyberPanel's and
+// DirectAdmin's) virtual hosts. Blocks that name the same domain are one
+// site: one that only sends http to https adds a note, one with the same
+// root and rules adds its certificate (as does DirectAdmin's https virtual
+// host, served from private_html: daPrivate), and any other is a
+// refusal, since which one answers then depends on the address. A domain
+// nginx passes on to an Apache virtual host for the same name (nginx in
+// front of Apache, as Plesk, HestiaCP and DirectAdmin run them) is
+// Apache's website, with nginx's names and certificate, once nginx's own
+// lines leave it as Apache makes it (mergeFront). Any other domain both
+// web servers name is refused: which one answers is not known, and so is
+// any domain OpenLiteSpeed and another web server both name. Blocks that
+// name no domain (nginx's default "_", localhost) are left out.
 func ServerSites(nginx []*NginxFile, apache []ApacheSite, ols []OLSSite) []ServerSite {
 	// nginx -T dumps each file nginx read once; an include reads them
 	// from here.
@@ -279,9 +280,21 @@ func merge(blocks []ServerSite) ServerSite {
 			site.Refused = appendItems(site.Refused, both)
 		case httpsOnly(b):
 			site.Notes = appendItems(site.Notes, b.Notes)
-		case b.DocRoot != site.DocRoot || rules(b) != rules(site):
+		case b.DocRoot != site.DocRoot && daPrivate(site, b) == "" || rules(b) != rules(site):
 			site.Refused = append(site.Refused, sitemodel.Item{Part: "rule", Text: "Another block for " + site.Domain + " serves it from another folder or with other rules, so what answers depends on how a visitor comes in. This version moves a website one block serves, or blocks that serve it the same way.", Where: b.Where})
 		default:
+			// DirectAdmin's 1.650 release notes: "starting this release
+			// private_html will always be created as symlink to
+			// public_html" (docs.directadmin.com/changelog/
+			// version-1.650.html).
+			if private := daPrivate(site, b); private != "" {
+				where := b.Where
+				if private == site.DocRoot {
+					where = site.Where
+				}
+				site.DocRoot = daPublic(private)
+				site.Notes = append(site.Notes, sitemodel.Item{Part: "file", Text: "DirectAdmin served this website over https from " + clip(private) + ". Since version 1.650 it makes private_html a link to public_html for every domain, but a domain set up before then may keep other files there. This server serves public_html for http and https: check private_html before you move the website.", Where: where})
+			}
 			if site.TLS == nil {
 				site.TLS = b.TLS
 			}
@@ -302,6 +315,39 @@ func merge(blocks []ServerSite) ServerSite {
 		site.Refused = append(site.Refused, sitemodel.Item{Part: "file", Text: "The website's folder " + clip(site.DocRoot) + " is not below /var/www, /srv or /home (or nginx's /usr/share/nginx/html), or its name has characters this version does not copy. Copying it could hand system files to the website.", Where: site.Where})
 	}
 	return site
+}
+
+// daPrivateHTML is a DirectAdmin domain's folder for https,
+// /home/USER/domains/DOMAIN/private_html, or a subdomain's below it.
+var daPrivateHTML = regexp.MustCompile(`^(/home/[^/]+/domains/[^/]+/)private_html((?:/.*)?)$`)
+
+// daPublic is the public_html folder for a private_html one, or "".
+func daPublic(private string) string {
+	if m := daPrivateHTML.FindStringSubmatch(private); m != nil {
+		return m[1] + "public_html" + m[2]
+	}
+	return ""
+}
+
+// daPrivate is the https folder of two OpenLiteSpeed virtual hosts that
+// DirectAdmin writes for one domain (sitesource/ols.go;
+// docs.openlitespeed.org/panel/directadmin/templates/): one serves
+// public_html, or a subdomain's folder in it, and the other the same
+// folder in private_html (DirectAdmin's release notes, 1.649,
+// docs.directadmin.com/changelog/version-1.649.html: "public_html is used
+// by the web server when website visitors access website over plain-text
+// HTTP protocol, while private_html is used for visitors using HTTPS"). It
+// is "" for any other two.
+func daPrivate(a, b ServerSite) string {
+	if a.Server != "openlitespeed" || b.Server != "openlitespeed" {
+		return ""
+	}
+	for _, p := range [][2]string{{a.DocRoot, b.DocRoot}, {b.DocRoot, a.DocRoot}} {
+		if public := daPublic(p[0]); public != "" && public == p[1] {
+			return p[0]
+		}
+	}
+	return ""
 }
 
 // bothServe is the refusal of a domain both nginx and Apache name when

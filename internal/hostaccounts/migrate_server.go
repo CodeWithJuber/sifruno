@@ -1250,9 +1250,9 @@ func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResul
 // The virtual host's lines that do not carry are the site's notes already.
 func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
 	vhost := site.PHPValue
-	items := []sitemodel.Item{{Part: "info", Text: "The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the virtual host's PHP settings are carried, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.", Where: site.Where}}
+	items := []sitemodel.Item{{Part: "info", Text: "The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the PHP settings Apache gave it are carried: its virtual host's, over those of Apache's main server that held for it, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.", Where: site.Where}}
 	if site.ModPHP != "" {
-		items[0].Text = "The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (" + site.ModPHP + "), and the virtual host to no other handler. So the virtual host's PHP settings are carried, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's."
+		items[0].Text = "The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (" + site.ModPHP + "), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's, over those of Apache's main server that held for it, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's."
 	}
 	lockedAt := func(name string) (string, bool) {
 		for _, p := range vhost.Settings {
@@ -1270,7 +1270,7 @@ func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, 
 	var kept []htaccess.PHPSetting
 	for _, p := range conv.PHPSettings {
 		if where, locked := lockedAt(p.Name); locked {
-			items = append(items, sitemodel.Item{Part: "php", Text: "The PHP setting " + p.Name + " in the website's .htaccess is not carried: the website's virtual host on the old server sets it with a php_admin line (" + where + "), which a .htaccess line cannot change, so the line did nothing there.", Where: fmt.Sprintf("%s line %d", settingFile(p), p.Line)})
+			items = append(items, sitemodel.Item{Part: "php", Text: "The PHP setting " + p.Name + " in the website's .htaccess is not carried: Apache on the old server sets it for the website with a php_admin line (" + where + "), which a .htaccess line cannot change, so the line did nothing there.", Where: fmt.Sprintf("%s line %d", settingFile(p), p.Line)})
 			continue
 		}
 		kept = append(kept, p)

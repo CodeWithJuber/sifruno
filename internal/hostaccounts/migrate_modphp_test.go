@@ -63,7 +63,7 @@ func TestModPHPSettingsLieUnderTheRootHtaccess(t *testing.T) {
 	notes := notesText(items)
 	for _, line := range []string{
 		"info " + modPHPConf + " line 1: The website's PHP ran in Apache's mod_php on the old server",
-		"php .htaccess line 2: The PHP setting max_execution_time in the website's .htaccess is not carried: the website's virtual host on the old server sets it with a php_admin line (" + modPHPConf + " line 5), which a .htaccess line cannot change, so the line did nothing there.",
+		"php .htaccess line 2: The PHP setting max_execution_time in the website's .htaccess is not carried: Apache on the old server sets it for the website with a php_admin line (" + modPHPConf + " line 5), which a .htaccess line cannot change, so the line did nothing there.",
 		"php /etc/php-fpm.d/www.conf [www]: The PHP-FPM pool /etc/php-fpm.d/www.conf [www] did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.",
 		"php .user.ini: The website's .user.ini sets PHP settings, but the old server ran the website's PHP in Apache's mod_php, which does not read that file, so they did nothing there and are not carried.",
 	} {
@@ -93,7 +93,7 @@ func TestModPHPLocksFollowTheLineThatWon(t *testing.T) {
 	if want := []htaccess.PHPSetting{{File: ".htaccess", Line: 2, Name: "upload_max_filesize", Value: "99M"}}; !reflect.DeepEqual(conv.PHPSettings, want) {
 		t.Fatalf("settings\n%+v\nwant\n%+v", conv.PHPSettings, want)
 	}
-	if notes := notesText(items); len(items) != 2 || !strings.Contains(notes, "php .htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: the website's virtual host on the old server sets it with a php_admin line ("+modPHPConf+" line 4)") {
+	if notes := notesText(items); len(items) != 2 || !strings.Contains(notes, "php .htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: Apache on the old server sets it for the website with a php_admin line ("+modPHPConf+" line 4)") {
 		t.Fatalf("not carried:\n%s", notes)
 	}
 	// The site's own notes name both virtual host lines that do not carry.
@@ -155,7 +155,7 @@ func TestServerPlanCarriesModPHPVirtualHostSettings(t *testing.T) {
 	notes := notesText(plan.NotCarried)
 	for _, line := range []string{
 		"php " + modPHPConf + " line 9: php_value memory_limit: it is inside <Directory /var/www/blog/sub> (" + modPHPConf + " line 8), so on the old server it applied there only",
-		"php .htaccess line 2: The PHP setting max_execution_time in the website's .htaccess is not carried: the website's virtual host on the old server sets it with a php_admin line (" + modPHPConf + " line 5)",
+		"php .htaccess line 2: The PHP setting max_execution_time in the website's .htaccess is not carried: Apache on the old server sets it for the website with a php_admin line (" + modPHPConf + " line 5)",
 		"php /etc/php-fpm.d/www.conf [www]: The PHP-FPM pool /etc/php-fpm.d/www.conf [www] did not run this website's PHP on the old server, mod_php did",
 		"php .user.ini: The website's .user.ini sets PHP settings, but the old server ran the website's PHP in Apache's mod_php",
 		"info " + modPHPConf + " line 1: The website's PHP ran in Apache's mod_php on the old server",

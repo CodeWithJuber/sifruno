@@ -65,7 +65,8 @@ func TestServerPlanCarriesTheMainServersPHPLines(t *testing.T) {
 		"php " + settings + " line 7: php_value post_max_size 44M: Apache's main server sets this in <Directory /var/www/blog/sub> (" + settings + " line 6), a folder of the website, so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.",
 		// The root .htaccess cannot change what the main server locked.
 		"php .htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: ",
-		"sets it with a php_admin line (" + settings + " line 1), which a .htaccess line cannot change, so the line did nothing there.",
+		"is not carried: Apache on the old server sets it for the website with a php_admin line (" + settings + " line 1), which a .htaccess line cannot change, so the line did nothing there.",
+		"So the PHP settings Apache gave it are carried: its virtual host's, over those of Apache's main server that held for it, under the root .htaccess's as mod_php applied them",
 	} {
 		if !strings.Contains(notes, line) {
 			t.Errorf("not carried lacks %q:\n%s", line, notes)

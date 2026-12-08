@@ -1,0 +1,68 @@
+# Header reads of the php packages that install mod_php (rpm -qp, rpm -qplv); nothing installed or run from them.
+# rpm: RPM version 4.18.2
+
+## php-5.4.16-48.el7.x86_64.rpm
+$ rpm -qp --qf '%{NAME} %{VERSION}\n' FILE
+php 5.4.16
+$ rpm -qplv FILE | grep -E 'libphp|conf.modules.d'
+-rw-r--r--    1 root     root                      216 Apr  1  2020 /etc/httpd/conf.modules.d/10-php.conf
+-rwxr-xr-x    1 root     root                  4592768 Apr  1  2020 /usr/lib64/httpd/modules/libphp5.so
+
+## php-7.4.33-9.module_el8.10.0%2B4385%2B9e3d9df0.x86_64.rpm
+$ rpm -qp --qf '%{NAME} %{VERSION}\n' FILE
+php 7.4.33
+$ rpm -qplv FILE | grep -E 'libphp|conf.modules.d'
+-rw-r--r--    1 root     root                      299 Nov 21 12:36 /etc/httpd/conf.modules.d/15-php.conf
+lrwxrwxrwx    1 root     root                       46 Nov 21 12:37 /usr/lib/.build-id/e2/ec645d70af8f5fd9e61e222d537c301834e041 -> ../../../../usr/lib64/httpd/modules/libphp7.so
+-rwxr-xr-x    1 root     root                  4713920 Nov 21 12:36 /usr/lib64/httpd/modules/libphp7.so
+
+## php-8.0.30-8.el9_9.2.x86_64.rpm
+$ rpm -qp --qf '%{NAME} %{VERSION}\n' FILE
+php 8.0.30
+$ rpm -qplv FILE | grep -E 'libphp|conf.modules.d'
+(no libphp file: this package holds no mod_php)
+
+## php-8.2.31-1.module_el8.10.0%2B4189%2B0784d4cc.x86_64.rpm
+$ rpm -qp --qf '%{NAME} %{VERSION}\n' FILE
+php 8.2.31
+$ rpm -qplv FILE | grep -E 'libphp|conf.modules.d'
+-rw-r--r--    1 root     root                      346 Jun  1  2026 /etc/httpd/conf.modules.d/20-php.conf
+lrwxrwxrwx    1 root     root                       45 Jun  1  2026 /usr/lib/.build-id/08/7e9a39c47e12797a9bf85892c78d2da3a83ff4 -> ../../../../usr/lib64/httpd/modules/libphp.so
+-rwxr-xr-x    1 root     root                  5558712 Jun  1  2026 /usr/lib64/httpd/modules/libphp.so
+
+## php-8.2.36-1.module_el9.9.0%2B367%2Bc267d8c0.x86_64.rpm
+$ rpm -qp --qf '%{NAME} %{VERSION}\n' FILE
+php 8.2.36
+$ rpm -qplv FILE | grep -E 'libphp|conf.modules.d'
+(no libphp file: this package holds no mod_php)
+
+## php-8.3.37-1.module_el9.9.0%2B366%2B181bdbf1.x86_64.rpm
+$ rpm -qp --qf '%{NAME} %{VERSION}\n' FILE
+php 8.3.37
+$ rpm -qplv FILE | grep -E 'libphp|conf.modules.d'
+(no libphp file: this package holds no mod_php)
+
+## php-8.2.36-1.module_php.8.2.el9.remi.x86_64.rpm
+$ rpm -qp --qf '%{NAME} %{VERSION}\n' FILE
+php 8.2.36
+$ rpm -qplv FILE | grep -E 'libphp|conf.modules.d'
+-rw-r--r--    1 root     root                      347 Nov 18 07:51 /etc/httpd/conf.modules.d/20-php.conf
+lrwxrwxrwx    1 root     root                       45 Nov 18 07:52 /usr/lib/.build-id/88/815214b4b200087013fd59aec6d5f93f056f54 -> ../../../../usr/lib64/httpd/modules/libphp.so
+-rwxr-xr-x    1 root     root                  5587952 Nov 18 07:51 /usr/lib64/httpd/modules/libphp.so
+
+## php74-php-7.4.33-32.el9.remi.x86_64.rpm
+$ rpm -qp --qf '%{NAME} %{VERSION}\n' FILE
+php74-php 7.4.33
+$ rpm -qplv FILE | grep -E 'libphp|conf.modules.d'
+-rw-r--r--    1 root     root                      300 Nov 18 11:08 /etc/httpd/conf.modules.d/15-php74-php.conf
+-rwxr-xr-x    1 root     root                  4721368 Nov 18 11:08 /opt/remi/php74/root/usr/lib64/httpd/modules/libphp7.so
+lrwxrwxrwx    1 root     root                       55 Nov 18 11:08 /usr/lib64/httpd/modules/libphp74.so -> /opt/remi/php74/root/usr/lib64/httpd/modules/libphp7.so
+
+## php82-php-8.2.36-1.el9.remi.x86_64.rpm
+$ rpm -qp --qf '%{NAME} %{VERSION}\n' FILE
+php82-php 8.2.36
+$ rpm -qplv FILE | grep -E 'libphp|conf.modules.d'
+-rw-r--r--    1 root     root                      349 Nov 18 07:56 /etc/httpd/conf.modules.d/20-php82-php.conf
+-rwxr-xr-x    1 root     root                  5588240 Nov 18 07:56 /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+lrwxrwxrwx    1 root     root                       54 Nov 18 07:56 /usr/lib64/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+

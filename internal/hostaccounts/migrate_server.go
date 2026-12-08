@@ -104,7 +104,9 @@ func (s *store) serverCommand(ctx context.Context, m migrationRecord, command st
 }
 
 // serverSites reads the old server's websites from its web servers' own
-// view of their configuration, then the PHP-FPM pools for their versions.
+// view of their configuration, then the PHP-FPM pools for their versions,
+// and for a site whose PHP ran in Apache's mod_php the package that
+// installed the module (modPHPPackages).
 // A server with none of nginx, Apache and OpenLiteSpeed, or with no
 // website one of them names, is a source error that says so.
 func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesource.ServerSite, error) {
@@ -174,12 +176,14 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	if err != nil {
 		return nil, &MigrationError{Step: "source", Detail: installDetail([]byte("OpenLiteSpeed's configuration could not be read: "+err.Error())) + "."}
 	}
+	var lib sitesource.ModPHPLibrary
 	if hasApache {
 		main, err := s.apacheMain(ctx, m, mods)
 		if err != nil {
 			return nil, err
 		}
 		main.Inherit(apache)
+		lib = main.PHPLibrary()
 	}
 	hasOLS := len(bytes.TrimSpace(out)) > 0
 	if !hasNginx && !hasApache && !hasOLS {
@@ -190,10 +194,40 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 		return nil, &MigrationError{Step: "source", Detail: "The old server's web server names no website by its domain: no server_name or ServerName that is a plain domain."}
 	}
 	pools, versions := s.serverPHP(ctx, m)
+	if lib.Files, err = s.modPHPPackages(ctx, m, lib, sites); err != nil {
+		return nil, err
+	}
 	for i := range sites {
+		sites[i].ModPHPPackage(lib)
 		sites[i].ResolvePHP(pools, versions)
 	}
 	return sites, nil
+}
+
+// modPHPPackages asks the old server's package manager which package
+// installed each mod_php library in RHEL's module folders
+// (sitesource.ModPHPPackagesCommand), when Apache loads mod_php from a
+// file Sifruno knows (lib.File) and a site whose PHP ran in mod_php has
+// no version yet: sitesource.ServerSite.ModPHPPackage takes the version
+// from the package that installed that file. A server without rpm answers
+// nothing; a command that fails, or an answer over
+// sitesource.MaxModPHPAnswer, is no answer either, and the site's version
+// falls back on its PHP-FPM's, as the plan's note says.
+func (s *store) modPHPPackages(ctx context.Context, m migrationRecord, lib sitesource.ModPHPLibrary, sites []sitesource.ServerSite) ([]sitesource.ModPHPFile, error) {
+	modPHP := func(site sitesource.ServerSite) bool {
+		return site.Server == "apache" && (site.ModPHP != "" || site.PHPValue.ModPHP) && site.PHPSource == ""
+	}
+	if lib.File == "" || !slices.ContainsFunc(sites, modPHP) {
+		return nil, nil
+	}
+	out, code, _, err := s.serverCommand(ctx, m, sitesource.ModPHPPackagesCommand, sitesource.MaxModPHPAnswer)
+	switch {
+	case errors.Is(err, ErrUnavailable) || err == nil && code != 0:
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	return sitesource.ParseModPHPPackages(out), nil
 }
 
 // apacheModules reads the modules the old server's Apache loads, and which
@@ -1250,9 +1284,9 @@ func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResul
 // The virtual host's lines that do not carry are the site's notes already.
 func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
 	vhost := site.PHPValue
-	items := []sitemodel.Item{{Part: "info", Text: "The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the PHP settings Apache gave it are carried: its virtual host's, over those of Apache's main server that held for it, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.", Where: site.Where}}
+	items := []sitemodel.Item{{Part: "info", Text: "The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.", Where: site.Where}}
 	if site.ModPHP != "" {
-		items[0].Text = "The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (" + site.ModPHP + "), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's, over those of Apache's main server that held for it, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's."
+		items[0].Text = "The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (" + site.ModPHP + "), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's."
 	}
 	lockedAt := func(name string) (string, bool) {
 		for _, p := range vhost.Settings {

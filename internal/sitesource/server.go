@@ -373,6 +373,87 @@ const (
 // forum.directadmin.com/threads/unknown-lvalue-in-php-fpm-service.68065).
 const FPMVersionsCommand = `for b in /usr/sbin/php-fpm /usr/sbin/php-fpm[0-9]* /opt/remi/php[0-9]*/root/usr/sbin/php-fpm /opt/plesk/php/[0-9]*/sbin/php-fpm /usr/local/php[0-9][0-9]/sbin/php-fpm[0-9][0-9]; do [ -x "$b" ] || continue; v=$("$b" -v 2>/dev/null | /usr/bin/head -n 1); printf '== %s %s\n' "$b" "$v"; done; exit 0`
 
+// ModPHPPackagesCommand asks the old server's package manager which
+// package installed each mod_php library in RHEL's module folders
+// (modPHPDirs), whose name does not always give PHP's version
+// (modules/libphp.so). For each libphp*.so there, at most maxModPHPFiles,
+// it prints a line "== FILE REAL", FILE as the folder's pattern found it
+// and REAL the file it is once readlink -f has followed every link on the
+// way, then rpm's answer for REAL: "NAME VERSION" for each package that
+// owns it, at most maxModPHPOwners lines. A name with anything but plain
+// characters is passed over, so each line reads one way. It reads nothing
+// else, changes nothing, and prints nothing on a server without
+// /usr/bin/rpm; Debian and Ubuntu name the version in the file itself
+// (modPHPLib), and keep it elsewhere. ParseModPHPPackages reads the
+// answer.
+//
+// What the command meets (each package's header read with rpm -qp, its
+// files with rpm -qpl):
+//
+//   - httpd links /etc/httpd/modules to ../..%{_libdir}/httpd/modules
+//     (httpd.spec of gitlab.com/redhat/centos-stream/rpms/httpd, branch
+//     c9s, and of src.fedoraproject.org/rpms/httpd), and its httpd.conf
+//     sets ServerRoot "/etc/httpd", so "LoadModule php_module
+//     modules/libphp.so" loads /usr/lib64/httpd/modules/libphp.so on a
+//     64-bit server.
+//   - The php package owns the module and the conf.modules.d file that
+//     loads it: CentOS 7's php 5.4.16 /usr/lib64/httpd/modules/libphp5.so
+//     (vault.centos.org/7.9.2009/os/x86_64/Packages); AlmaLinux 8's
+//     php:7.4 stream, php 7.4.33, libphp7.so, and its php:8.2 stream, php
+//     8.2.31, libphp.so (repo.almalinux.org/almalinux/8/AppStream);
+//     Remi's modular php 8.2.36 for EL9 libphp.so
+//     (rpms.remirepo.net/enterprise/9/modular). Remi's software
+//     collections own a link there with the version in its name:
+//     php82-php 8.2.36 owns libphp82.so, a link to
+//     /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so, which it
+//     owns too, and php74-php 7.4.33 libphp74.so, to
+//     /opt/remi/php74/root/usr/lib64/httpd/modules/libphp7.so
+//     (rpms.remirepo.net/enterprise/9/safe).
+//   - AlmaLinux 9's php (8.0.30, and 8.2.36 and 8.3.37 of its streams)
+//     holds no files: RHEL 9 and Fedora build no mod_php (%bcond_with
+//     modphp in php.spec of gitlab.com/redhat/centos-stream/rpms/php,
+//     branch c9s, and of src.fedoraproject.org/rpms/php;
+//     fedoraproject.org/wiki/Changes/drop_mod_php), so a RHEL 9 server
+//     with mod_php runs Remi's.
+//
+// rpm -qf ("query package owning installed FILE", rpm.org/docs/latest/
+// man/rpm.8) takes an absolute path as given and finds the packages whose
+// file list holds it, matching the folder by the device and inode stat
+// gives it, so through a linked folder, and the last name as written
+// (RPMQV_PATH in lib/query.c, rpmdbFindByFile in lib/rpmdb.c and
+// doLookupId in lib/fprint.c of github.com/rpm-software-management/rpm,
+// 4.16.1.3, RHEL 9's). The command asks about REAL all the same: the file
+// Apache loads, which a package installed. For a file no package owns rpm
+// prints "file FILE is not owned by any package" on its output, and for
+// one it cannot find an error on its error output, which the command
+// drops. --qf prints each owner as the format says, \n a new line
+// (rpm.org/docs/latest/man/rpm-queryformat.7).
+//
+// Run as root on a test machine with rpm 4.18.2 (Ubuntu 24.04's, not
+// RHEL's), with test packages php 8.2.27 and php82-php 8.2.36 laid out as
+// above and the /etc/httpd/modules link, the command printed each file
+// twice, through the link and in /usr/lib64/httpd/modules, with its
+// owner, and rpm's "not owned" line for a libphp7.so no package owned. It
+// printed nothing and exited 0 with /usr/bin/rpm hidden, and without the
+// folders. Not confirmed: rpm on a real RHEL, CentOS or AlmaLinux server
+// (4.11 on 7, 4.14 on 8, 4.16 on 9), a 32-bit server's
+// /usr/lib/httpd/modules, and mod_php packaged by others (IUS, Amazon
+// Linux).
+const ModPHPPackagesCommand = `export LC_ALL=C; [ -x /usr/bin/rpm ] && [ -x /usr/bin/readlink ] || exit 0; n=0; for f in /etc/httpd/modules/libphp*.so /usr/lib64/httpd/modules/libphp*.so /usr/lib/httpd/modules/libphp*.so; do [ -f "$f" ] || continue; r=$(/usr/bin/readlink -f -- "$f") || continue; case $f$r in *[!A-Za-z0-9._/@+-]*) continue;; esac; n=$((n+1)); [ "$n" -gt 16 ] && break; printf '== %s %s\n' "$f" "$r"; /usr/bin/rpm -qf --qf '%{NAME} %{VERSION}\n' -- "$r" 2>/dev/null | /usr/bin/head -n 4; done; exit 0`
+
+// Bounds of ModPHPPackagesCommand's answer: the command holds the first
+// two numbers, and the broker reads at most MaxModPHPAnswer bytes, so a
+// larger answer is no answer.
+const (
+	maxModPHPFiles  = 16
+	maxModPHPOwners = 4
+	MaxModPHPAnswer = 16 << 10
+)
+
+// modPHPDirs are the folders ModPHPPackagesCommand asks about, as its
+// patterns name them.
+var modPHPDirs = []string{"/etc/httpd/modules", "/usr/lib64/httpd/modules", "/usr/lib/httpd/modules"}
+
 // Bounds of what the commands read.
 const (
 	maxConfigRead = MaxConfigBytes + 1
@@ -1714,6 +1795,55 @@ func ParseFPMVersions(out []byte) map[string]string {
 		}
 	}
 	return versions
+}
+
+// ModPHPFile is one mod_php library ModPHPPackagesCommand asked the old
+// server's package manager about: Path as the command's pattern found it,
+// Real the file it is once every link on the way is followed, and the
+// packages rpm says own Real, in its order.
+type ModPHPFile struct {
+	Path, Real string
+	Packages   []RPMPackage
+}
+
+// RPMPackage is a package as rpm's --qf '%{NAME} %{VERSION}' names it:
+// its name and its version, without the release.
+type RPMPackage struct {
+	Name, Version string
+}
+
+// rpmWord is a package's name or version as ParseModPHPPackages takes
+// it: plain characters, as rpm's own are.
+var rpmWord = regexp.MustCompile(`^[A-Za-z0-9._+~^-]{1,128}$`)
+
+// ParseModPHPPackages reads ModPHPPackagesCommand's answer: each line
+// "== PATH REAL" whose two paths are plain absolute paths (cleanPath), at
+// most maxModPHPFiles and each PATH once, with the "NAME VERSION" lines
+// after it, at most maxModPHPOwners. Any other line, as rpm's "file FILE
+// is not owned by any package", is passed over, and so are the lines
+// after a file line passed over. An empty answer, as from a server
+// without rpm, is no files.
+func ParseModPHPPackages(out []byte) []ModPHPFile {
+	var files []ModPHPFile
+	at := -1
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if rest, ok := strings.CutPrefix(line, "== "); ok {
+			at = -1
+			file, real, ok := strings.Cut(rest, " ")
+			if ok && cleanPath(file) && cleanPath(real) && len(files) < maxModPHPFiles && !slices.ContainsFunc(files, func(f ModPHPFile) bool { return f.Path == file }) {
+				files = append(files, ModPHPFile{Path: file, Real: real})
+				at = len(files) - 1
+			}
+			continue
+		}
+		name, version, ok := strings.Cut(line, " ")
+		if at < 0 || !ok || !rpmWord.MatchString(name) || !rpmWord.MatchString(version) || len(files[at].Packages) == maxModPHPOwners {
+			continue
+		}
+		files[at].Packages = append(files[at].Packages, RPMPackage{Name: name, Version: version})
+	}
+	return files
 }
 
 // Owner is who owns a document root on the old server.

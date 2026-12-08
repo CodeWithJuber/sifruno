@@ -1,0 +1,52 @@
+// extract prints the value of one string constant of a Go file, as the
+// compiler reads it, with nothing added.
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"strconv"
+)
+
+func main() {
+	if len(os.Args) != 3 {
+		fmt.Fprintln(os.Stderr, "usage: extract FILE.go CONSTANT")
+		os.Exit(2)
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), os.Args[1], nil, 0)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.CONST {
+			continue
+		}
+		for _, s := range g.Specs {
+			v := s.(*ast.ValueSpec)
+			for i, n := range v.Names {
+				if n.Name != os.Args[2] || i >= len(v.Values) {
+					continue
+				}
+				lit, ok := v.Values[i].(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					fmt.Fprintln(os.Stderr, "not a plain string literal")
+					os.Exit(1)
+				}
+				value, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(1)
+				}
+				fmt.Print(value)
+				return
+			}
+		}
+	}
+	fmt.Fprintln(os.Stderr, "no such constant")
+	os.Exit(1)
+}

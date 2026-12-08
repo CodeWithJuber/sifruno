@@ -2082,8 +2082,11 @@ root over the migration's SSH with every path checked first:
   lines are named as having done nothing; where it hands PHP to mod_php
   (`ServerSite.ModPHP`), no pool is taken, the plan names the line, and
   the version is the one the `LoadModule` line's library names
-  (Debian's `libphp8.3.so`) or else, with a note to check it, the
-  server's only PHP-FPM of the same major version. A line Sifruno cannot
+  (Debian's `libphp8.3.so`), or else the one of the PHP package the old
+  server's rpm says installed that file (`ModPHPPackagesCommand`, run only
+  then: `php`, or Remi's `phpXY-php`, of the module's major version), or
+  else, with a note that says why the package did not decide and asks to
+  check it, the server's only PHP-FPM of the same major version. A line Sifruno cannot
   judge (a condition, a pattern, a `<Directory>` with wildcards that may
   hold the site's files) is a note, and the virtual host decides alone.
   A Plesk domain's own PHP-FPM names no version in its file, so the site

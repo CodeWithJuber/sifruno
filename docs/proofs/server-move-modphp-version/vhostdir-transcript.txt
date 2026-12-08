@@ -1,0 +1,236 @@
+## A virtual host's own <Directory> PHP lines for folders above its DocumentRoot (live Apache + mod_php)
+date: 2026-12-08T20:51:54Z
+commit: 47d3d2e (1 changed files; sha256 of internal/sitesource/apache.go 7fbb06056c48fe07)
+  Server version: Apache/2.4.58 (Ubuntu)
+  PHP 8.3.6 (cli) (built: Nov 18 2026 23:42:07) (NTS) (mod_php is libapache2-mod-php8.3, 8.3.6-0ubuntu0.24.04.14)
+R = run folder (conf/run/logs), W = /tmp/b8-int-www.4SzA (pages; Apache's children run as nobody)
+
+--- conf/conf.d/php.conf
+# mod_php's handler, as Debian's php8.3.conf sets it.
+<FilesMatch ".+\.ph(?:ar|p|tml)$">
+    SetHandler application/x-httpd-php
+</FilesMatch>
+--- conf/conf.d/admin.conf
+<Directory /tmp/b8-int-www.4SzA/www>
+    php_value max_input_vars 2001
+    php_value default_socket_timeout 71
+    php_admin_value max_execution_time 31
+</Directory>
+<Directory /tmp/b8-int-www.4SzA/www/blog>
+    php_value max_input_nesting_level 61
+    php_flag display_errors on
+</Directory>
+--- conf/sites/blog.conf
+<VirtualHost 127.0.0.1:41021>
+    ServerName blog.test
+    DocumentRoot /tmp/b8-int-www.4SzA/www/blog/public
+    php_value post_max_size 41M
+    php_value session.gc_maxlifetime 1001
+    <Directory />
+        php_value session.gc_maxlifetime 1002
+        php_admin_flag display_errors off
+    </Directory>
+    <Directory /tmp/b8-int-www.4SzA/www/blog/public/sub>
+        php_value max_file_uploads 5
+    </Directory>
+    <Directory /tmp/b8-int-www.4SzA/www/blog/public>
+        php_value memory_limit 300M
+        php_value max_input_time 51
+    </Directory>
+    <Directory /tmp/b8-int-www.4SzA/www/>
+        php_value max_input_vars 2002
+        php_value max_input_nesting_level 62
+        php_admin_value memory_limit 200M
+        php_value max_input_time 52
+    </Directory>
+    <Directory /tmp/b8-int-www.4SzA/www/blog>
+        php_value post_max_size 42M
+        php_value default_socket_timeout 72
+        php_value max_execution_time 32
+        php_admin_value upload_max_filesize 22M
+    </Directory>
+    <Directory /tmp/b8-int-www.4SzA>
+        php_value upload_max_filesize 21M
+    </Directory>
+    <IfModule mod_php.c>
+        <Directory /tmp/b8-int-www.4SzA>
+            php_value pcre.backtrack_limit 100003
+        </Directory>
+    </IfModule>
+    <IfModule mod_php7.c>
+        <Directory /tmp/b8-int-www.4SzA>
+            php_value pcre.recursion_limit 100004
+        </Directory>
+    </IfModule>
+    <Directory /tmp/b8-int-www.4SzA/www/bl*>
+        php_value session.cookie_lifetime 81
+    </Directory>
+    <DirectoryMatch "^/tmp/b8-int-www.4SzA/www/blog">
+        php_value error_reporting 4
+    </DirectoryMatch>
+    <Directory /tmp/b8-int-www.4SzA/www//>
+        php_flag html_errors off
+    </Directory>
+</VirtualHost>
+--- conf/sites/plain.conf
+<VirtualHost 127.0.0.1:41021>
+    ServerName plain.test
+    DocumentRoot /tmp/b8-int-www.4SzA/plain
+</VirtualHost>
+
+--- apache2 -t
+  Syntax OK
+--- apache2 -S
+  VirtualHost configuration:
+  127.0.0.1:41021        is a NameVirtualHost
+           default server blog.test (R/conf/sites/blog.conf:1)
+           port 41021 namevhost blog.test (R/conf/sites/blog.conf:1)
+           port 41021 namevhost plain.test (R/conf/sites/plain.conf:1)
+  ServerRoot: "R/conf"
+  Main DocumentRoot: "/var/www/html"
+  Main ErrorLog: "R/logs/error.log"
+  Mutex default: dir="R/run" mechanism=fcntl 
+  Mutex mpm-accept: using_defaults
+  Mutex watchdog-callback: using_defaults
+  PidFile: "R/run/httpd.pid"
+  Define: DUMP_VHOSTS
+  Define: DUMP_RUN_CFG
+  User: name="nobody" id=65534
+  Group: name="nogroup" id=65534
+--- started: pid 18175 (from R/run/httpd.pid), listening on 127.0.0.1:41021
+--- GET blog.test /index.php (a page at the DocumentRoot: what PHP applied)
+  max_input_vars='2002'
+  default_socket_timeout='72' ini_set=took
+  max_execution_time='31' ini_set=refused
+  max_input_nesting_level='61'
+  display_errors='0' ini_set=refused
+  post_max_size='42M'
+  session.gc_maxlifetime='1002' ini_set=took
+  max_file_uploads='20'
+  memory_limit='200M' ini_set=refused
+  max_input_time='51'
+  upload_max_filesize='22M'
+  pcre.backtrack_limit='100003'
+  pcre.recursion_limit='100000'
+  session.cookie_lifetime='81'
+  error_reporting='4'
+  html_errors='0'
+--- GET blog.test /sub/index.php (a page below the DocumentRoot)
+  max_input_vars='2002'
+  default_socket_timeout='72' ini_set=took
+  max_execution_time='31' ini_set=refused
+  max_input_nesting_level='61'
+  display_errors='0' ini_set=refused
+  post_max_size='42M'
+  session.gc_maxlifetime='1002' ini_set=took
+  max_file_uploads='5'
+  memory_limit='200M' ini_set=refused
+  max_input_time='51'
+  upload_max_filesize='22M'
+  pcre.backtrack_limit='100003'
+  pcre.recursion_limit='100000'
+  session.cookie_lifetime='81'
+  error_reporting='4'
+  html_errors='0'
+--- GET plain.test /index.php (php.ini's own values: no PHP line holds there)
+  max_input_vars='1000'
+  default_socket_timeout='60' ini_set=took
+  max_execution_time='30' ini_set=took
+  max_input_nesting_level='64'
+  display_errors='' ini_set=took
+  post_max_size='8M'
+  session.gc_maxlifetime='1440' ini_set=took
+  max_file_uploads='20'
+  memory_limit='128M' ini_set=took
+  max_input_time='60'
+  upload_max_filesize='2M'
+  pcre.backtrack_limit='1000000'
+  pcre.recursion_limit='100000'
+  session.cookie_lifetime='0'
+  error_reporting='22527'
+  html_errors='1'
+--- error.log
+  [Tue Dec 08 20:51:55.078177 2026] [mpm_prefork:notice] [pid 18175] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Tue Dec 08 20:51:55.078210 2026] [core:notice] [pid 18175] AH00094: Command line: 'apache2 -f R/conf/httpd.conf'
+--- stopped 18175 (by R/run/httpd.pid)
+
+### What the move's code makes of the same files (internal/sitesource, temporary zz_vhostdir_proof_test.go)
+parser: ModPHP "/etc/apache2/conf.d/php.conf line 3" PHPHandler "" mod_php true, 0 refused
+parser: carried max_execution_time=31 from /etc/apache2/conf.d/admin.conf line 4 (locked)
+parser: carried max_input_nesting_level=61 from /etc/apache2/conf.d/admin.conf line 7
+parser: carried session.gc_maxlifetime=1002 from /etc/apache2/sites/blog.conf line 7
+parser: carried display_errors=off from /etc/apache2/sites/blog.conf line 8 (locked)
+parser: carried max_input_time=51 from /etc/apache2/sites/blog.conf line 15
+parser: carried max_input_vars=2002 from /etc/apache2/sites/blog.conf line 18
+parser: carried memory_limit=200M from /etc/apache2/sites/blog.conf line 20 (locked)
+parser: carried post_max_size=42M from /etc/apache2/sites/blog.conf line 24
+parser: carried default_socket_timeout=72 from /etc/apache2/sites/blog.conf line 25
+parser: carried upload_max_filesize=22M from /etc/apache2/sites/blog.conf line 27 (locked)
+parser: carried pcre.backtrack_limit=100003 from /etc/apache2/sites/blog.conf line 34
+parser: note [php] /etc/apache2/sites/blog.conf line 4: The PHP setting post_max_size in the website's virtual host is not carried: line 24 in <Directory /tmp/b8-int-www.4SzA/www/blog> (line 23) sets it again, and Apache applies a <Directory> section for a folder above the document root over the virtual host's own lines, wherever it stands.
+parser: note [php] /etc/apache2/sites/blog.conf line 5: The PHP setting session.gc_maxlifetime in the website's virtual host is not carried: line 7 in <Directory /> (line 6) sets it again, and Apache applies a <Directory> section for a folder above the document root over the virtual host's own lines, wherever it stands.
+parser: note [php] /etc/apache2/sites/blog.conf line 11: php_value max_file_uploads: it is inside <Directory /tmp/b8-int-www.4SzA/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 10), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 14: The PHP setting memory_limit in the website's virtual host is not carried: the virtual host locks it with a php_admin line (line 20), which a php_value line in a <Directory> section cannot change, so the line did nothing there.
+parser: note [php] /etc/apache2/sites/blog.conf line 19: The PHP setting max_input_nesting_level in the website's virtual host is not carried: Apache's main server sets it again at /etc/apache2/conf.d/admin.conf line 7, in <Directory /tmp/b8-int-www.4SzA/www/blog> (/etc/apache2/conf.d/admin.conf line 6), and Apache applies a <Directory> section for a longer path after one for a shorter path.
+parser: note [php] /etc/apache2/sites/blog.conf line 21: The PHP setting max_input_time in the website's virtual host is not carried: line 15 in <Directory /tmp/b8-int-www.4SzA/www/blog/public> (line 13) sets it again, and Apache applies a <Directory> section for a longer path after one for a shorter path, wherever each stands.
+parser: note [php] /etc/apache2/sites/blog.conf line 26: The PHP setting max_execution_time in the website's virtual host is not carried: Apache's main server locks it with a php_admin line (/etc/apache2/conf.d/admin.conf line 4), which a php_value line in the virtual host's <Directory> section cannot change, so the line did nothing there.
+parser: note [php] /etc/apache2/sites/blog.conf line 30: The PHP setting upload_max_filesize in the website's virtual host is not carried: line 27 in <Directory /tmp/b8-int-www.4SzA/www/blog> (line 23) sets it again, and Apache applies a <Directory> section for a longer path after one for a shorter path, wherever each stands.
+parser: note [php] /etc/apache2/sites/blog.conf line 39: php_value pcre.recursion_limit: it is inside <IfModule mod_php7.c> (/etc/apache2/sites/blog.conf line 37), which Apache reads only when PHP 7's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 43: php_value session.cookie_lifetime: it is inside <Directory /tmp/b8-int-www.4SzA/www/bl*> (/etc/apache2/sites/blog.conf line 42), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 46: php_value error_reporting: it is inside <DirectoryMatch ^/tmp/b8-int-www.4SzA/www/blog> (/etc/apache2/sites/blog.conf line 45), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 49: php_flag html_errors: it is inside <Directory /tmp/b8-int-www.4SzA/www//> (/etc/apache2/sites/blog.conf line 48), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/conf.d/admin.conf line 2: The PHP setting max_input_vars in Apache's main server configuration is not carried: the virtual host sets it again at line 18, in <Directory /tmp/b8-int-www.4SzA/www/> (line 17), and Apache applies the <Directory> sections for one folder in the order it read them, the main server's before the virtual host's.
+parser: note [php] /etc/apache2/conf.d/admin.conf line 8: The PHP setting display_errors in Apache's main server configuration is not carried: the virtual host locks it with a php_admin line (line 8), which a php_flag line in a <Directory> section of Apache's main server cannot change, so the line did nothing there.
+parser: note [php] /etc/apache2/conf.d/admin.conf line 3: The PHP setting default_socket_timeout in Apache's main server configuration is not carried: the virtual host sets it again at line 25, in <Directory /tmp/b8-int-www.4SzA/www/blog> (line 23), and Apache applies a <Directory> section for a longer path after one for a shorter path.
+PASS  the site's PHP is mod_php (the main server's handler), nothing refused
+PASS  carried default_socket_timeout=72: PHP applied 72
+PASS    default_socket_timeout locked=no: ini_set took
+PASS  carried display_errors=off: PHP applied 0
+PASS    display_errors locked=yes: ini_set refused
+PASS  not carried error_reporting, named in a note: PHP applied 4 (php.ini's own 22527); the move names the line and does not carry it
+PASS  not carried html_errors, named in a note: PHP applied 0 (php.ini's own 1); the move names the line and does not carry it
+PASS  carried max_execution_time=31: PHP applied 31
+PASS    max_execution_time locked=yes: ini_set refused
+PASS  not carried max_file_uploads: PHP applied no line to it either (20, php.ini's own)
+PASS  carried max_input_nesting_level=61: PHP applied 61
+PASS  carried max_input_time=51: PHP applied 51
+PASS  carried max_input_vars=2002: PHP applied 2002
+PASS  carried memory_limit=200M: PHP applied 200M
+PASS    memory_limit locked=yes: ini_set refused
+PASS  carried pcre.backtrack_limit=100003: PHP applied 100003
+PASS  not carried pcre.recursion_limit: PHP applied no line to it either (100000, php.ini's own)
+PASS  carried post_max_size=42M: PHP applied 42M
+PASS  not carried session.cookie_lifetime, named in a note: PHP applied 81 (php.ini's own 0); the move names the line and does not carry it
+PASS  carried session.gc_maxlifetime=1002: PHP applied 1002
+PASS    session.gc_maxlifetime locked=no: ini_set took
+PASS  carried upload_max_filesize=22M: PHP applied 22M
+PASS  expected carried default_socket_timeout=72: the virtual host's <Directory W/www/blog> (longer path) over the main server's <Directory W/www>
+PASS  expected carried display_errors=off (locked): the virtual host's php_admin_flag in <Directory /> locks the main server's php_flag in <Directory W/www/blog>
+PASS  expected carried max_execution_time=31 (locked): the main server's php_admin_value in <Directory W/www> locks the virtual host's php_value in <Directory W/www/blog>
+PASS  expected carried max_input_nesting_level=61: the main server's <Directory W/www/blog> (longer path) over the virtual host's <Directory W/www/>
+PASS  expected carried max_input_time=51: the DocumentRoot's <Directory> over <Directory W/www/>, which stands after it
+PASS  expected carried max_input_vars=2002: the virtual host's <Directory W/www/> over the main server's <Directory W/www> for the same folder
+PASS  expected carried memory_limit=200M (locked): the virtual host's php_admin_value in <Directory W/www/> locks its php_value in the DocumentRoot's <Directory>
+PASS  expected carried pcre.backtrack_limit=100003: <Directory W> inside <IfModule mod_php.c>, which held
+PASS  expected carried post_max_size=42M: the virtual host's <Directory W/www/blog> over its own top-level line
+PASS  expected carried session.gc_maxlifetime=1002: the virtual host's <Directory /> over its own top-level line
+PASS  expected carried upload_max_filesize=22M (locked): php_admin_value in <Directory W/www/blog> over php_value in <Directory W>
+PASS  expected not carried, with a note: session.cookie_lifetime: <Directory W/www/bl*>, a wildcard
+PASS  expected not carried, with a note: error_reporting: <DirectoryMatch ^W/www/blog>, a regular expression
+PASS  expected not carried, with a note: html_errors: <Directory W/www//>, not written clean
+PASS  expected not carried, with a note: max_file_uploads: <Directory W/www/blog/public/sub>, below the DocumentRoot
+PASS  expected not carried, with a note: pcre.recursion_limit: <Directory W> inside <IfModule mod_php7.c>, which did not hold
+PASS  below the DocumentRoot: max_file_uploads 5 in /sub, 20 at the DocumentRoot (php.ini's 20)
+PASS  <IfModule mod_php7.c> did not hold: pcre.recursion_limit 100000
+40 passed, 0 failed
+--- PASS: TestZZVhostDirProof (0.00s)
+PASS
+ok  	sifruno/internal/sitesource	0.013s
+--- removed the temporary test: gone
+git status of the worktree:
+  ?? docs/proofs/server-move-modphp-version/
+
+### Processes left
+$ pgrep -a -f apache2
+  (none)
+go test exit: 0

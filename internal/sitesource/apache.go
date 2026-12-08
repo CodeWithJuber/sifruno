@@ -33,12 +33,13 @@ type ApacheSite struct {
 	// PHPValue is what the php_value, php_flag, php_admin_value and
 	// php_admin_flag lines mod_php applied to the whole site set, for a
 	// site whose PHP is mod_php, the one PHP that reads them (readPHP):
-	// those at the virtual host's top level and in its <Directory> section
-	// for the document root, also inside an <IfModule> for PHP's module,
-	// over those of Apache's main server that held for the site
-	// (ApacheMain.Inherit), each setting with the file and line it came
-	// from; php_admin settings are locked (Admin), and ModPHP is set. It
-	// is empty for any other site: its PHP lines are notes.
+	// those at the virtual host's top level and in its <Directory>
+	// sections for the document root or a folder above it (siteDir), also
+	// inside an <IfModule> for PHP's module, merged with those of Apache's
+	// main server that held for the site (ApacheMain.Inherit) as mod_php
+	// merged them, each setting with the file and line it came from;
+	// php_admin settings are locked (Admin), and ModPHP is set. It is
+	// empty for any other site: its PHP lines are notes.
 	PHPValue htaccess.PHPINI
 	// ModPHP is where the old server's own Apache configuration hands the
 	// site's PHP files to mod_php ("FILE line N"), when ApacheMain.Inherit
@@ -604,11 +605,51 @@ func docRootSection(n *htaccess.Node, root string) bool {
 	return trim(path) == trim(root)
 }
 
+// siteDir reports a <Directory> section n of the virtual host whose lines
+// Apache applies to every file of the site, and the folder it names, as a
+// clean absolute path: one for the document root itself
+// (docRootSection), or, when the document root is one folder as written
+// (siteRoot), one that names the document root or a folder above it, "/"
+// included, as written: an absolute path that is no regular expression
+// and has no wildcard or variable (literalDir), and that is clean but for
+// one trailing slash, which Apache's canonical path ends with
+// (docRootSection). ap_directory_walk merges every <Directory> section
+// whose path holds the folder of the file asked for, the virtual host's
+// sections as the main server's (server/request.c of
+// github.com/apache/httpd, 2.4.58), and every file of the site lies below
+// its document root, so such a section applies to all of them. above
+// says the folder is one above the document root. A section for a folder
+// below the document root applies to that part of the site only; one for
+// another folder, or any other section, is not reported.
+func (s *ApacheSite) siteDir(n *htaccess.Node) (folder string, above, ok bool) {
+	root := siteRoot(s)
+	if docRootSection(n, s.Root) {
+		return cmp.Or(root, path.Clean(n.Args[0])), false, true
+	}
+	dir := literalDir(n)
+	if root == "" || dir == "" || !withinDir(root, dir) {
+		return "", false, false
+	}
+	written := n.Args[0]
+	if len(written) > 1 {
+		written = strings.TrimSuffix(written, "/")
+	}
+	if written != dir {
+		return "", false, false
+	}
+	return dir, dir != root, true
+}
+
 // phpLine is a php_value, php_flag, php_admin_value or php_admin_flag line
-// of a virtual host, and where it stands.
+// of a virtual host, and where it stands. For a line mod_php applied to
+// the whole site (readPHP), folder is the folder its <Directory> section
+// names (siteDir), "" at the virtual host's top level, and above says
+// that folder is one above the document root.
 type phpLine struct {
-	n     *htaccess.Node
-	scope apacheScope
+	n      *htaccess.Node
+	scope  apacheScope
+	folder string
+	above  bool
 }
 
 // modPHPHandlers are the handlers mod_php runs scripts for: php_handler in
@@ -812,17 +853,18 @@ func (s *ApacheSite) rejudge(run phpRun) {
 //
 // The website's PHP is mod_php when the virtual host hands PHP files to no
 // other handler (PHP-FPM's proxy, or otherPHPHandler's) and Apache took one
-// of these lines outside every condition, at its top level or in its
-// <Directory> section for the document root (docRootSection). A line no
-// loaded module takes is a configuration error ("Invalid command",
-// ap_walk_config_sub in server/config.c of github.com/apache/httpd,
-// 2.4.x), in a <Directory> section too, whose lines Apache reads at start
-// (dirsection in server/core.c), on which httpd -S, the move's list of
-// virtual hosts, exits 1 (server/main.c), and only a PHP module takes
-// these. A handler the server's own configuration sets for every site does
-// not take such a site's PHP from mod_php on RHEL and its rebuilds: their
-// php.conf hands PHP to PHP-FPM only inside <IfModule !mod_php.c>, and to
-// mod_php inside <IfModule mod_php.c> (php.conf of
+// of these lines outside every condition, at its top level or in one of
+// its <Directory> sections for the document root or a folder above it
+// (siteDir). A line no loaded module takes is a configuration error
+// ("Invalid command", ap_walk_config_sub in server/config.c of
+// github.com/apache/httpd, 2.4.x), in a <Directory> section too, whose
+// lines Apache reads at start (dirsection in server/core.c), on which
+// httpd -S, the move's list of virtual hosts, exits 1 (server/main.c),
+// and only a PHP module takes these. A handler the server's own
+// configuration sets for every site does not take such a site's PHP from
+// mod_php on RHEL and its rebuilds: their php.conf hands PHP to PHP-FPM
+// only inside <IfModule !mod_php.c>, and to mod_php inside
+// <IfModule mod_php.c> (php.conf of
 // gitlab.com/redhat/centos-stream/rpms/php, branch c9s). Debian enables
 // mod_php for Apache when it installs it and leaves PHP-FPM off
 // (debian/libapache2-mod-php.postinst.extra and
@@ -844,24 +886,29 @@ func (s *ApacheSite) rejudge(run phpRun) {
 //   - the lines at the virtual host's top level, which are the defaults
 //     every request of the virtual host starts from (r->per_dir_config =
 //     r->server->lookup_defaults in server/request.c);
-//   - then its <Directory> sections for the document root, in the order
-//     they stand: ap_directory_walk merges the <Directory> sections that
-//     hold for a file's folder, the shortest path first and those for one
-//     folder in the order they stand, each folder's .htaccess after its
-//     sections, and lays them over those defaults ("How the sections are
-//     merged", httpd.apache.org/docs/2.4/sections.html). So a line there
-//     goes over a top-level line for the same setting wherever the two
-//     stand in the file, and the root .htaccess, which modPHPSettings in
-//     internal/hostaccounts lays over these settings, over both.
+//   - then its <Directory> sections for the document root and for the
+//     folders above it, "/" included (siteDir): ap_directory_walk merges
+//     the <Directory> sections that hold for a file's folder, the shortest
+//     path first and those for one folder in the order they stand, each
+//     folder's .htaccess after its sections, and lays them over those
+//     defaults ("How the sections are merged",
+//     httpd.apache.org/docs/2.4/sections.html). So a line there goes over
+//     a top-level line for the same setting wherever the two stand in the
+//     file, a line in a section for a longer path over one for a shorter
+//     path wherever each stands, and the root .htaccess, which
+//     modPHPSettings in internal/hostaccounts lays over these settings,
+//     over all of them.
 //
 // Within the top level or one section the last line for a name wins,
 // whatever its kind (real_value_hnd). Over what came before, a line wins
 // unless it is a php_value or php_flag line (PHP_INI_PERDIR) and what came
 // before a php_admin one (PHP_INI_SYSTEM): merge_php_config keeps the
 // higher (should_overwrite_per_dir_entry). So a top-level php_admin line
-// locks its setting against a php_value line in the document root's
-// <Directory>, and a php_admin line there locks it against the root
-// .htaccess. Apache 2.4.58 with mod_php 8.3.6 applied exactly this.
+// locks its setting against a php_value line in a <Directory> section, a
+// php_admin line in a section for a folder above the document root
+// locks it against a php_value line in one for a longer path, and a
+// php_admin line in any of them against the root .htaccess. Apache 2.4.58
+// with mod_php 8.3.6 applied exactly this.
 //
 // A line inside an <IfModule> for PHP's module (phpModules) applied as the
 // same line outside it when its condition held. The move reads which PHP
@@ -889,12 +936,18 @@ func (s *ApacheSite) rejudge(run phpRun) {
 //
 // A line in any other section (apacheScope) applied to that part of the
 // site only, so it is not carried: Apache 2.4.58 with mod_php 8.3.6 did not
-// apply a <Directory> line for a folder of the site at its root. Nor is
-// one in an <IfModule> for a module other than PHP's, an <IfDefine> or an
-// <IfVersion>, whose condition on the old server Sifruno does not decide. A line of a site whose PHP is
-// PHP-FPM did nothing there: mod_php runs only the requests handed to it
-// (php_handler declines the rest), and PHP-FPM does not read Apache's
-// configuration.
+// apply a <Directory> line for a folder below the document root to a page
+// at the document root. Nor is one in a <Directory> section for a folder
+// above the document root when the document root is not one folder as
+// written, or in one whose path has a wildcard or a regular expression,
+// or is not written clean (/var/www//), as Sifruno does not match those
+// against the site's folder, or one in a section (<Files>, <If>) within a
+// <Directory> section that applies to the whole site. Nor is one in an
+// <IfModule> for a module other than PHP's, an <IfDefine> or an
+// <IfVersion>, whose condition on the old server Sifruno does not decide.
+// A line of a site whose PHP is PHP-FPM did nothing there: mod_php runs
+// only the requests handed to it (php_handler declines the rest), and
+// PHP-FPM does not read Apache's configuration.
 //
 // The PHP lines of Apache's main server that held for the site
 // (s.php.main, ApacheMain.mainPHP) count for a site whose PHP was
@@ -932,11 +985,11 @@ func (s *ApacheSite) readPHP(run phpRun) {
 		notes = append(notes, lined{line, sitemodel.Item{Part: "php", Text: "The PHP setting " + clip(name) + " in the website's virtual host is not carried: " + strings.TrimSuffix(why, ".") + ".", Where: fmt.Sprintf("%s line %d", file, line)}})
 	}
 	// part is the section that applied a line to part of the site only:
-	// any but the document root's <Directory> with nothing else around the
-	// line.
+	// any but a <Directory> for the document root or a folder above it
+	// (siteDir) with nothing else around the line.
 	part := func(sc apacheScope) *htaccess.Node {
 		for i, sec := range sc.sections {
-			if i > 0 || !docRootSection(sec, s.Root) {
+			if _, _, ok := s.siteDir(sec); i > 0 || !ok {
 				return sec
 			}
 		}
@@ -1025,6 +1078,9 @@ func (s *ApacheSite) readPHP(run phpRun) {
 		case len(n.Args) != 2:
 			note(n, "a line without a setting name and one value, which Apache refuses. It is not carried.")
 		default:
+			if len(sc.sections) > 0 {
+				l.folder, l.above, _ = s.siteDir(sc.sections[0])
+			}
 			whole = append(whole, l)
 			if len(sc.conds) > 0 && version < 8 && !mods.Known {
 				older = cmp.Or(older, sc.conds[0])
@@ -1056,7 +1112,7 @@ func (s *ApacheSite) readPHP(run phpRun) {
 		}
 		mainNotes = append(mainNotes, sitemodel.Item{Part: "info", Text: "Apache's main server sets PHP lines for the website (" + first + more + "), which only mod_php reads, and the website's PHP ran in PHP-FPM, so they did nothing for it and are not carried.", Where: first})
 	}
-	won := mergePHP(siteRoot(s), whole, main, func(l mergeLine, name, why string) {
+	won := mergePHP(whole, main, func(l mergeLine, name, why string) {
 		if l.main {
 			mainNotCarried(l.file, l.n.Line, name, why)
 			return
@@ -1155,10 +1211,10 @@ type mergeLine struct {
 	main bool
 }
 
-// mergePHP lays the PHP lines mod_php applied to the whole site (readPHP)
-// over each other as mod_php does, the main server's lines that hold for
-// the site (ApacheMain.mainPHP) under the virtual host's, root being the
-// site's DocumentRoot (siteRoot). It returns the line that won for each
+// mergePHP lays the PHP lines mod_php applied to the whole site (readPHP,
+// each with the folder of its <Directory> section, phpLine.folder) and the
+// main server's lines that hold for the site (ApacheMain.mainPHP) over
+// each other as mod_php does. It returns the line that won for each
 // setting, the main server's first in the order Apache read them and then
 // the virtual host's in the order they stand, and names each other line
 // with why it did not (notCarried, with the line, its setting and why).
@@ -1181,29 +1237,37 @@ type mergeLine struct {
 //     main server's and the virtual host's in one list
 //     (merge_core_server_configs in server/core.c appends the virtual
 //     host's to the main server's), sorted by the number of parts of their
-//     path, "/" first, and then by their place in that list
-//     (ap_core_reorder_directories and reorder_sorter in server/core.c),
-//     so for one folder the main server's sections in the order Apache
-//     read them and then the virtual host's.
+//     path, "/" first with none, and then by their place in that list
+//     (ap_core_reorder_directories and reorder_sorter in server/core.c,
+//     which ap_fixup_virtual_hosts in server/config.c runs for each
+//     virtual host), so a section for a longer path after one for a
+//     shorter path, whoever's each is and wherever each stands, and for
+//     one folder the main server's sections in the order Apache read them
+//     and then the virtual host's in the order they stand.
 //
 // Apache 2.4.58 with mod_php 8.3.6 applied exactly this: a virtual host's
 // php_value over the main server's, the main server's php_admin_value
 // over a virtual host's php_value (ini_set refused too), the main
 // server's <Directory> for a folder above the document root over the
-// virtual host's top-level line, and the virtual host's <Directory> for
-// the document root over the main server's for the same folder, read
-// after it.
-func mergePHP(root string, lines []phpLine, main []apacheMainPHPLine, notCarried func(l mergeLine, name, why string)) []mergeLine {
+// virtual host's top-level line, the virtual host's <Directory> for the
+// document root over the main server's for the same folder, read after
+// it, and the virtual host's own <Directory> sections for "/" and the
+// folders above its document root merged by the length of their path with
+// the main server's, the virtual host's after the main server's for one
+// folder.
+func mergePHP(lines []phpLine, main []apacheMainPHPLine, notCarried func(l mergeLine, name, why string)) []mergeLine {
 	// A layer is one configuration: the main server's or the virtual
 	// host's top level (dir nil), or one <Directory> section, with its
 	// lines in the order they stand, and the number of parts of its path
-	// (depth).
+	// (depth); above says a virtual host's section is for a folder above
+	// the document root.
 	type layer struct {
 		main  bool
 		dir   *htaccess.Node
 		file  string
 		seq   int
 		depth int
+		above bool
 		lines []mergeLine
 	}
 	depth := func(folder string) int {
@@ -1231,12 +1295,13 @@ func mergePHP(root string, lines []phpLine, main []apacheMainPHPLine, notCarried
 	for _, l := range lines {
 		ly := vhostTop
 		if len(l.scope.sections) > 0 {
-			// docRootSection: a <Directory> section for the document root.
+			// siteDir: a <Directory> section for the document root or a
+			// folder above it, l.folder.
 			dir := l.scope.sections[0]
 			i := slices.IndexFunc(dirs, func(d *layer) bool { return !d.main && d.dir == dir })
 			if i < 0 {
 				i = len(dirs)
-				dirs = append(dirs, &layer{dir: dir, depth: depth(cmp.Or(root, path.Clean(dir.Args[0])))})
+				dirs = append(dirs, &layer{dir: dir, depth: depth(l.folder), above: l.above})
 			}
 			ly = dirs[i]
 		}
@@ -1294,10 +1359,14 @@ func mergePHP(root string, lines []phpLine, main []apacheMainPHPLine, notCarried
 			case admin(l.n) || !admin(prev.l.n):
 				var why string
 				switch {
+				case vhosts && prev.ly.dir == nil && ly.above:
+					why = "line " + strconv.Itoa(l.n.Line) + " in " + section(ly) + " sets it again, and Apache applies a <Directory> section for a folder above the document root over the virtual host's own lines, wherever it stands"
 				case vhosts && prev.ly.dir == nil:
 					why = "line " + strconv.Itoa(l.n.Line) + " in " + section(ly) + " sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands"
-				case vhosts:
+				case vhosts && prev.ly.depth == ly.depth:
 					why = "line " + strconv.Itoa(l.n.Line) + " in a later " + section(ly) + " sets it again, and Apache applies the sections for one folder in the order they stand"
+				case vhosts:
+					why = "line " + strconv.Itoa(l.n.Line) + " in " + section(ly) + " sets it again, and Apache applies a <Directory> section for a longer path after one for a shorter path, wherever each stands"
 				case ly.dir == nil:
 					// The virtual host's top level over the main server's.
 					why = "the virtual host sets it again (line " + strconv.Itoa(l.n.Line) + "), and Apache lays a virtual host's own lines over the main server's"

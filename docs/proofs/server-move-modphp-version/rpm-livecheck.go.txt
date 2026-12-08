@@ -1,0 +1,80 @@
+// livecheck reads, with this commit's sitesource code, the answer
+// ModPHPPackagesCommand gave on the test machine (os.Args[1]) and a RHEL
+// server's Apache configuration whose conf.modules.d file loading mod_php
+// is os.Args[2] (taken from a php package), with php.conf os.Args[3], as
+// the move reads them. It prints the library Apache loads, the parsed
+// answer, and the PHP version and note the blog gets, with and without
+// the answer. The old server's only PHP-FPM is PHP 8.3 here.
+package main
+
+import (
+	"encoding/base64"
+	"fmt"
+	"os"
+	"path"
+
+	"sifruno/internal/sitesource"
+)
+
+func main() {
+	answer, err := os.ReadFile(os.Args[1])
+	check(err)
+	load, err := os.ReadFile(os.Args[2])
+	check(err)
+	phpConf, err := os.ReadFile(os.Args[3])
+	check(err)
+	loadFile := "/etc/httpd/conf.modules.d/" + path.Base(os.Args[2])
+	const main, blog, php = "/etc/httpd/conf/httpd.conf", "/etc/httpd/conf.d/blog.conf", "/etc/httpd/conf.d/php.conf"
+	texts := []struct{ at, file, text string }{
+		{"", main, "ServerRoot \"/etc/httpd\"\nInclude conf.modules.d/*.conf\nIncludeOptional conf.d/*.conf\n"},
+		{"2", "/etc/httpd/conf.modules.d/00-mpm.conf", "LoadModule mpm_prefork_module modules/mod_mpm_prefork.so\n"},
+		{"2", loadFile, string(load)},
+		{"3", blog, "<VirtualHost *:80>\nServerName blog.example.test\nDocumentRoot /var/www/blog\n</VirtualHost>\n"},
+		{"3", php, string(phpConf)},
+	}
+	list := "Included configuration files:\n  (*) " + main + "\n"
+	var files string
+	for _, t := range texts {
+		if t.at != "" {
+			list += "    (" + t.at + ") " + t.file + "\n"
+		}
+		files += "== " + t.file + "\n" + base64.StdEncoding.EncodeToString([]byte(t.text)) + "\n"
+	}
+	inc, err := sitesource.ParseApacheIncludes([]byte(list))
+	check(err)
+	mods := sitesource.ParseApacheModules([]byte("Loaded Modules:\n core_module (static)\n so_module (static)\n mpm_prefork_module (shared)\n php_module (shared)\n"))
+	m, err := sitesource.ParseApacheMainLoaded(inc, []byte(files), mods)
+	check(err)
+	sites, err := sitesource.ParseApacheLoaded(blog, []byte(texts[3].text), mods)
+	check(err)
+	m.Inherit(sites)
+	lib := m.PHPLibrary()
+	lib.Files = sitesource.ParseModPHPPackages(answer)
+	fmt.Printf("LoadModule line: %s names %s\nfile Apache opens: %s (PHP %d's module)\n", lib.At, lib.Written, lib.File, lib.Major)
+	fmt.Println("parsed answer:")
+	for _, f := range lib.Files {
+		fmt.Printf("  %s -> %s: %+v\n", f.Path, f.Real, f.Packages)
+	}
+	versions := map[string]string{"/usr/sbin/php-fpm": "8.3"}
+	for _, c := range []struct {
+		name  string
+		files []sitesource.ModPHPFile
+	}{{"with the live answer", lib.Files}, {"without an answer (the old guess)", nil}} {
+		l := lib
+		l.Files = c.files
+		site := sitesource.ServerSites(nil, sites, nil)[0]
+		site.ModPHPPackage(l)
+		site.ResolvePHP(nil, versions)
+		fmt.Printf("\n%s: ModPHP %q, PHP source %q\n", c.name, site.ModPHP, site.PHPSource)
+		for _, n := range site.Notes {
+			fmt.Printf("  note (%s, %s): %s\n", n.Part, n.Where, n.Text)
+		}
+	}
+}
+
+func check(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

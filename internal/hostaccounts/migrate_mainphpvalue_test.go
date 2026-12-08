@@ -42,6 +42,11 @@ func TestServerPlanCarriesTheMainServersPHPLines(t *testing.T) {
 	if err != nil || plan.Site == nil || plan.Site.Server != "apache" {
 		t.Fatalf("plan = %+v %v", plan, err)
 	}
+	// Debian's library names its PHP version (libphp8.3.so), not the old
+	// server's PHP-FPM (PHP 8.2), so the package manager is not asked.
+	if n := count(f.commands, sitesource.ModPHPPackagesCommand); plan.Site.PHPSource != "php8.3-fpm" || n != 0 {
+		t.Errorf("PHP %q, want php8.3-fpm; the package manager was asked %d times", plan.Site.PHPSource, n)
+	}
 	moved := map[string]MigrationFolder{}
 	for _, c := range plan.Converted {
 		moved[c.Path] = c
@@ -66,7 +71,7 @@ func TestServerPlanCarriesTheMainServersPHPLines(t *testing.T) {
 		// The root .htaccess cannot change what the main server locked.
 		"php .htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: ",
 		"is not carried: Apache on the old server sets it for the website with a php_admin line (" + settings + " line 1), which a .htaccess line cannot change, so the line did nothing there.",
-		"So the PHP settings Apache gave it are carried: its virtual host's, over those of Apache's main server that held for it, under the root .htaccess's as mod_php applied them",
+		"So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them",
 	} {
 		if !strings.Contains(notes, line) {
 			t.Errorf("not carried lacks %q:\n%s", line, notes)

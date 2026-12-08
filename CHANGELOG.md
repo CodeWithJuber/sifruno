@@ -273,6 +273,17 @@
   named and not carried. `AddType application/x-httpd-php .php` is now
   read as mod_php, in the server's configuration or the website's, and a
   website's such line is no longer refused.
+- Move a website here, from another Linux server: an Apache website whose
+  PHP ran in mod_php on RHEL, AlmaLinux, Rocky or CentOS now keeps its PHP
+  version. RHEL's `modules/libphp.so` does not name it, so the move asks
+  the old server's rpm which PHP package installed that file, Remi's
+  `phpXY-php` collections included, instead of guessing from PHP-FPM. When
+  rpm names none, the plan's note says why and asks to check the version.
+- Move a website here, from another Linux server: an Apache website whose
+  PHP ran in mod_php now keeps the PHP settings of its virtual host's
+  `<Directory>` sections for a folder above its document root, such as
+  `<Directory /var/www/blog>` for `/var/www/blog/public`, merged with the
+  main server's sections as Apache merges them.
 - SFTP keys: a website's Files tab has an SFTP access section with the
   server, username and website folder to copy, and its SSH keys (type,
   comment, fingerprint). Add SSH key takes a pasted public key and says

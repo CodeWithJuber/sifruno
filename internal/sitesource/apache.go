@@ -26,9 +26,17 @@ type ApacheSite struct {
 	// so the caller can find the pool behind a socket that names no version.
 	PHPHandler string
 	TLS        *TLSFiles
-	Refused    []sitemodel.Item
-	Notes      []sitemodel.Item
+	// Addresses are the <VirtualHost> line's addresses as written,
+	// lower-cased ("*:7080", "203.0.113.5:8080", "[::]:8443",
+	// "_default_:443"): where nginx in front of Apache passes the site's
+	// requests to (ServerSites).
+	Addresses []string
+	Refused   []sitemodel.Item
+	Notes     []sitemodel.Item
 }
+
+// maxAddresses bounds the addresses read from one <VirtualHost> line.
+const maxAddresses = 16
 
 var (
 	// A PHP-FPM handler names its socket or pool: php8.2-fpm, php82,
@@ -42,8 +50,22 @@ var (
 		"sslcertificatechainfile": true, "sslprotocol": true, "sslciphersuite": true, "sslhonorcipherorder": true,
 		"suexecusergroup": true, "assignuserid": true, "directoryindex": true, "options": true, "allowoverride": true,
 		"protocols": true, "keepalive": true, "usecanonicalname": true, "header": true, "addhandler": true, "sethandler": true,
-		"includeoptional": true,
+		"includeoptional": true, "sslcacertificatefile": true,
+		// SSLRequireSSL refuses plain http, which a TLS virtual host
+		// never gets.
+		"sslrequiressl": true,
 	}
+	// authorizationToPHP is the line Apache + PHP-FPM setups add so PHP
+	// sees the browser's Authorization header, which mod_proxy_fcgi leaves
+	// out (HestiaCP's templates, install/deb/templates/web/apache2/php-fpm/
+	// default.tpl in github.com/hestiacp/hestiacp). It decides nothing
+	// about who may read what.
+	authorizationToPHP = regexp.MustCompile(`^Authorization \.\+ HTTP_AUTHORIZATION=\$0$|^Authorization "?\(\.\*\)"? HTTP_AUTHORIZATION=\$1$`)
+	// panelAliases are the folders HestiaCP's Apache template maps next to
+	// every site's own (default.tpl above): the statistics its panel makes
+	// and the error pages it shows. They are the old server's, not the
+	// website's.
+	panelAliases = map[string]string{"/vstats/": "/stats/", "/error/": "/document_errors/"}
 )
 
 // ParseApache reads the virtual hosts of one Apache configuration file.
@@ -79,6 +101,11 @@ func ParseApache(name string, data []byte) ([]ApacheSite, error) {
 
 func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 	s := ApacheSite{File: file, Line: vh.Line}
+	for _, a := range vh.Args {
+		if len(s.Addresses) < maxAddresses && len(a) <= 64 {
+			s.Addresses = append(s.Addresses, strings.ToLower(a))
+		}
+	}
 	at := func(n *htaccess.Node) string { return fmt.Sprintf("%s line %d", file, n.Line) }
 	var aliases []string
 	var visit func([]*htaccess.Node)
@@ -90,6 +117,17 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 				switch name {
 				case "directory", "files", "filesmatch", "location", "locationmatch", "directorymatch", "ifmodule", "ifdefine", "ifversion":
 					visit(n.Children)
+				case "if":
+					// DirectAdmin hands only files that exist to PHP-FPM
+					// (<If "-f %{REQUEST_FILENAME}"> around its AddHandler),
+					// as its generated virtual hosts show
+					// (forum.directadmin.com/goto/post?id=306996): a server
+					// runs only scripts that exist anyway.
+					if len(n.Args) == 1 && n.Args[0] == "-f %{REQUEST_FILENAME}" {
+						visit(n.Children)
+						continue
+					}
+					s.Refused = append(s.Refused, sitemodel.Item{Part: "rule", Text: "<" + n.Name + ">: Sifruno does not convert this section of a virtual host.", Where: at(n)})
 				default:
 					s.Refused = append(s.Refused, sitemodel.Item{Part: "rule", Text: "<" + n.Name + ">: Sifruno does not convert this section of a virtual host.", Where: at(n)})
 				}
@@ -140,6 +178,24 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 				}
 			case "php_value", "php_flag", "php_admin_value", "php_admin_flag":
 				s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: n.Name + " " + clip(arg(0)) + ": PHP settings in the virtual host are not carried.", Where: at(n)})
+			case "sslverifyclient":
+				// "none" asks no visitor for a certificate; anything else
+				// decides who may read what.
+				if len(n.Args) != 1 || !strings.EqualFold(arg(0), "none") {
+					s.Refused = append(s.Refused, sitemodel.Item{Part: "rule", Text: n.Name + ": certificates asked of visitors are not converted; the site would open to everyone.", Where: at(n)})
+				}
+			case "setenvif":
+				if !authorizationToPHP.MatchString(strings.Join(n.Args, " ")) {
+					s.Refused = append(s.Refused, sitemodel.Item{Part: "rule", Text: n.Name + ": Sifruno does not convert this line of a virtual host.", Where: at(n)})
+				}
+			case "scriptalias":
+				s.Notes = append(s.Notes, sitemodel.Item{Part: "rule", Text: n.Name + " " + clip(arg(0)) + ": CGI scripts are not carried; this server runs the website's PHP only.", Where: at(n)})
+			case "alias":
+				if want, ok := panelAliases[arg(0)]; ok && len(n.Args) == 2 && strings.HasSuffix(arg(1), want) {
+					s.Notes = append(s.Notes, sitemodel.Item{Part: "rule", Text: n.Name + " " + clip(arg(0)) + ": the old server's panel served its own pages there (statistics or error pages) from " + clip(arg(1)) + "; they are not carried, and this server shows its own.", Where: at(n)})
+					continue
+				}
+				s.Refused = append(s.Refused, sitemodel.Item{Part: "rule", Text: n.Name + ": Sifruno does not convert this line of a virtual host.", Where: at(n)})
 			default:
 				if !apacheHarmless[name] {
 					s.Refused = append(s.Refused, sitemodel.Item{Part: "rule", Text: n.Name + ": Sifruno does not convert this line of a virtual host.", Where: at(n)})

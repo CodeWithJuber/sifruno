@@ -2,6 +2,7 @@ package sitesource
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -345,5 +346,131 @@ upload_max_filesize=64M";`)
 	c.Apply(&site)
 	if len(site.PHP.Settings) != 1 || !strings.Contains(items(site.NotCarried), "auto_prepend_file") {
 		t.Fatalf("%+v", site)
+	}
+}
+
+func TestNginxFrontIsWhereTheCatchAllPasses(t *testing.T) {
+	c := ConvertNginx(servers(t, `server {
+ listen 80;
+ server_name example.com;
+ location / {
+  proxy_pass http://127.0.0.1:8080/;
+  proxy_set_header Host $host;
+  location ~* \.(css|js|png)$ {
+   root /var/www/example;
+   try_files $uri @fallback;
+   expires 30d;
+  }
+ }
+ location @fallback { proxy_pass http://127.0.0.1:8080; }
+}
+`)[0])
+	f := c.Front
+	if f == nil || f.Scheme != "http" || f.Host != "127.0.0.1" || f.Port != 8080 || f.Pass != "http://127.0.0.1:8080/" || f.Where != "sites-enabled/example.com line 5" || f.Unusable != "" || f.HTTPSRedirect || len(f.Refused) != 0 {
+		t.Fatalf("%+v\n%s", f, items(f.Refused))
+	}
+	if !slices.Equal(f.Roots, []FrontRoot{{Directive: "root", Folder: "/var/www/example", Where: "sites-enabled/example.com line 8"}}) || !strings.Contains(items(f.Notes), "sites-enabled/example.com line 10: expires:") {
+		t.Fatalf("%+v\n%s", f.Roots, items(f.Notes))
+	}
+	// Without Apache behind it, the block alone still refuses to move.
+	if len(c.Refused) == 0 {
+		t.Fatal("the block alone moved")
+	}
+	if c := ConvertNginx(servers(t, "server { server_name a.example.com; location / { proxy_pass http://127.0.0.1:8080; } }")[0]); !strings.Contains(items(c.Refused), "line 1: proxy_pass: nginx passes these requests on to another program (http://127.0.0.1:8080)") {
+		t.Fatalf("%s", items(c.Refused))
+	}
+	if ConvertNginx(servers(t, wordpressServer)[0]).Front != nil {
+		t.Fatal("a server that serves its own files has no front")
+	}
+}
+
+func TestNginxFrontThroughTryFilesAndNamedLocations(t *testing.T) {
+	for _, tc := range []struct {
+		text, scheme, host string
+		port               int
+		roots              int
+	}{
+		{"server { server_name a.example.com; root /var/www/a; try_files $uri @apache; location @apache { proxy_pass http://[::1]:8080; } }", "http", "[::1]", 8080, 1},
+		{"server { server_name a.example.com; root /var/www/a; location / { try_files $uri $uri/ @apache; } location @apache { proxy_pass https://localhost; } }", "https", "localhost", 443, 1},
+		// nginx names are any case, but Sifruno reads only these as an address.
+		{"server { server_name a.example.com; location / { proxy_pass http://LOCALHOST:8080; } }", "", "", 0, 0},
+		{"server { server_name a.example.com; location / { proxy_pass http://0177.0.0.1:8080; } }", "", "", 0, 0},
+	} {
+		f := ConvertNginx(servers(t, tc.text)[0]).Front
+		if tc.host == "" {
+			if f == nil || f.Unusable == "" || f.Host != "" {
+				t.Errorf("%s: %+v", tc.text, f)
+			}
+			continue
+		}
+		if f == nil || f.Scheme != tc.scheme || f.Host != tc.host || f.Port != tc.port || len(f.Roots) != tc.roots || len(f.Refused) != 0 {
+			t.Errorf("%s: %+v", tc.text, f)
+		}
+	}
+	// try_files with no root anywhere served nginx's own default folder.
+	if f := ConvertNginx(servers(t, "server { server_name a.example.com; location / { try_files $uri @apache; } location @apache { proxy_pass http://127.0.0.1:8080; } }")[0]).Front; f == nil || !strings.Contains(items(f.Refused), "line 1: location /: nginx served these requests from its own default folder, not from Apache's") {
+		t.Fatalf("%+v", f)
+	}
+	// A location / that serves files itself is no front, even beside a
+	// named location that proxies.
+	if f := ConvertNginx(servers(t, "server { server_name a.example.com; root /var/www/a; location / { try_files $uri $uri/ /index.php; } location @apache { proxy_pass http://127.0.0.1:8080; } }")[0]).Front; f != nil {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestNginxFrontTargetsThatAreNotOneAddress(t *testing.T) {
+	for target, why := range map[string]string{
+		"http://backend":               "a name (an upstream group or a host), not an address",
+		"http://$upstream:8080":        "a variable, so each request decides where it goes",
+		"http://unix:/run/apache.sock": "a socket, not an address and port",
+		"http://127.0.0.1:8080/app/":   "an address with a path, which changes the requests on the way",
+	} {
+		f := ConvertNginx(servers(t, "server { server_name a.example.com; location / { proxy_pass "+target+"; } return 403; }")[0]).Front
+		if f == nil || f.Unusable != why || f.Host != "" || f.Pass != target || len(f.Refused) != 0 {
+			t.Errorf("%s: %+v", target, f)
+		}
+	}
+}
+
+func TestNginxFrontIncludesReadFromTheDump(t *testing.T) {
+	const text = "server { server_name a.example.com; location / { proxy_pass http://127.0.0.1:8080; } include snippets/*.conf; include /etc/nginx/missing/*.conf; include /etc/nginx/extra.conf; }"
+	s := servers(t, text)[0]
+	// ConvertNginx has no dump, so a file a block includes was not read.
+	if f := ConvertNginx(s).Front; f == nil || strings.Count(items(f.Refused), "include: the file it names was not read") != 3 {
+		t.Fatalf("%+v", f)
+	}
+	files, err := ParseNginxDump([]byte("# configuration file /etc/nginx/snippets/b.conf:\nreturn 301 /b;\n# configuration file /etc/nginx/snippets/a.conf:\ngzip on;\n# configuration file /etc/nginx/extra.conf:\ninclude /etc/nginx/extra.conf;\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dump := map[string]*NginxFile{}
+	for _, f := range files {
+		dump[f.Name] = f
+	}
+	f := convertNginx(s, dump).Front
+	refused, notes := items(f.Refused), items(f.Notes)
+	// The mask reads its files in name order; one that matches no dumped
+	// file read nothing; a file that includes itself stops at the depth
+	// bound, refused once.
+	if !strings.Contains(notes, "/etc/nginx/snippets/a.conf line 1: gzip:") || !strings.Contains(refused, "/etc/nginx/snippets/b.conf line 1: return:") ||
+		strings.Index(notes+refused, "a.conf") > strings.Index(notes+refused, "b.conf") ||
+		strings.Count(refused, "include: the file it names was not read") != 1 || len(f.Refused) != 2 {
+		t.Fatalf("refused:\n%s\nnotes:\n%s", refused, notes)
+	}
+	// Files that each include them all stop at the bound on lines read.
+	var wide strings.Builder
+	for i := range 12 {
+		fmt.Fprintf(&wide, "# configuration file /etc/nginx/m/%02d.conf:\ninclude m/*.conf;\n", i)
+	}
+	if files, err = ParseNginxDump([]byte(wide.String())); err != nil {
+		t.Fatal(err)
+	}
+	dump = map[string]*NginxFile{}
+	for _, f := range files {
+		dump[f.Name] = f
+	}
+	s = servers(t, "server { server_name a.example.com; location / { proxy_pass http://127.0.0.1:8080; } include m/*.conf; }")[0]
+	if f := convertNginx(s, dump).Front; !strings.Contains(items(f.Refused), "the website's nginx configuration holds more than 4000 lines") {
+		t.Fatalf("%d refused, first %+v", len(f.Refused), f.Refused[:min(len(f.Refused), 3)])
 	}
 }

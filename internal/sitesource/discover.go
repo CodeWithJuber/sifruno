@@ -2,6 +2,8 @@ package sitesource
 
 import (
 	"fmt"
+	"net/netip"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -47,6 +49,10 @@ type ServerSite struct {
 	// Notes what moves differently, or does not move, without stopping it.
 	Refused []sitemodel.Item
 	Notes   []sitemodel.Item
+	// front is an nginx block's judgment as nginx in front of another web
+	// server (ConvertNginx); listen an Apache virtual host's addresses.
+	front  *Front
+	listen []string
 }
 
 // Movable reports a site with a document root the copy may read and
@@ -62,11 +68,22 @@ const MaxServerSites = 500
 // Apache's virtual hosts. Blocks that name the same domain are one site:
 // one that only sends http to https adds a note, one with the same root
 // and rules adds its certificate, and any other is a refusal, since which
-// one answers then depends on the address. A domain both web servers name
-// is refused too (nginx in front of Apache, as Plesk and HestiaCP run
-// them): this version moves a site one web server serves. Blocks that name
-// no domain (nginx's default "_", localhost) are left out.
+// one answers then depends on the address. A domain nginx passes on to an
+// Apache virtual host for the same name (nginx in front of Apache, as
+// Plesk, HestiaCP and DirectAdmin run them) is Apache's website, with
+// nginx's names and certificate, once nginx's own lines leave it as
+// Apache makes it (mergeFront). Any other domain both web servers name is
+// refused: which one answers is not known. Blocks that name no domain
+// (nginx's default "_", localhost) are left out.
 func ServerSites(nginx []*NginxFile, apache []ApacheSite) []ServerSite {
+	// nginx -T dumps each file nginx read once; an include reads them
+	// from here.
+	dump := map[string]*NginxFile{}
+	for _, f := range nginx {
+		if _, seen := dump[f.Name]; !seen {
+			dump[f.Name] = f
+		}
+	}
 	byDomain := map[string][]ServerSite{}
 	var order []string
 	add := func(s ServerSite, names []string) {
@@ -85,7 +102,7 @@ func ServerSites(nginx []*NginxFile, apache []ApacheSite) []ServerSite {
 	}
 	for _, f := range nginx {
 		for _, srv := range f.Servers() {
-			add(nginxBlock(srv), srv.Names)
+			add(nginxBlock(srv, dump), srv.Names)
 		}
 	}
 	for _, a := range apache {
@@ -147,16 +164,16 @@ func cleanRoot(root string) string {
 	return root
 }
 
-func nginxBlock(s Server) ServerSite {
-	c := ConvertNginx(s)
+func nginxBlock(s Server, dump map[string]*NginxFile) ServerSite {
+	c := convertNginx(s, dump)
 	where := fmt.Sprintf("%s line %d", s.File, s.Line)
 	return ServerSite{Server: "nginx", Where: where, DocRoot: cleanRoot(s.Root), PHPSource: c.PHPSource, PHPPass: c.PHPPass, TLS: c.TLS, PHPValue: c.PHPValue,
-		Htaccess: nginxHtaccess(c, where), Refused: slices.Clone(c.Refused), Notes: append(slices.Clone(c.Notes), PHPValueItems(c.PHPValue)...)}
+		Htaccess: nginxHtaccess(c, where), Refused: slices.Clone(c.Refused), Notes: append(slices.Clone(c.Notes), PHPValueItems(c.PHPValue)...), front: c.Front}
 }
 
 func apacheBlock(a ApacheSite) ServerSite {
 	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, TLS: a.TLS,
-		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes)}
+		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes), listen: slices.Clone(a.Addresses)}
 }
 
 // httpsOnly reports an nginx block that only sends http to https.
@@ -186,6 +203,9 @@ func rules(s ServerSite) string {
 }
 
 func merge(blocks []ServerSite) ServerSite {
+	if site, ok := mergeFront(blocks); ok {
+		return site
+	}
 	first := slices.IndexFunc(blocks, func(s ServerSite) bool { return s.DocRoot != "" })
 	if first < 0 {
 		first = 0
@@ -196,7 +216,13 @@ func merge(blocks []ServerSite) ServerSite {
 		switch {
 		case i == first:
 		case b.Server != site.Server:
-			site.Refused = append(site.Refused, sitemodel.Item{Part: "rule", Text: "Both nginx (" + whereOf(blocks, "nginx") + ") and Apache (" + whereOf(blocks, "apache") + ") name " + site.Domain + ": nginx passes its requests on to Apache, or one of them is not used. This version moves a website one web server serves.", Where: b.Where})
+			// bothServe says of a proxy_pass line what the converter, which
+			// saw only nginx's side, said less clearly: keep one of them.
+			both := bothServe(blocks, site.Domain, b.Where)
+			site.Refused = slices.DeleteFunc(slices.Clone(site.Refused), func(r sitemodel.Item) bool {
+				return strings.HasPrefix(r.Text, "proxy_pass: ") && slices.ContainsFunc(both, func(n sitemodel.Item) bool { return n.Where == r.Where && n.Text != r.Text })
+			})
+			site.Refused = appendItems(site.Refused, both)
 		case httpsOnly(b):
 			site.Notes = appendItems(site.Notes, b.Notes)
 		case b.DocRoot != site.DocRoot || rules(b) != rules(site):
@@ -222,6 +248,165 @@ func merge(blocks []ServerSite) ServerSite {
 		site.Refused = append(site.Refused, sitemodel.Item{Part: "file", Text: "The website's folder " + clip(site.DocRoot) + " is not below /var/www, /srv or /home (or nginx's /usr/share/nginx/html), or its name has characters this version does not copy. Copying it could hand system files to the website.", Where: site.Where})
 	}
 	return site
+}
+
+// bothServe is the refusal of a domain both nginx and Apache name when
+// nginx does not pass it on to Apache: what nginx passes it to instead,
+// or that nginx serves it itself.
+func bothServe(blocks []ServerSite, domain, where string) []sitemodel.Item {
+	var apache []string
+	for _, b := range blocks {
+		if b.Server == "apache" {
+			apache = append(apache, b.listen...)
+		}
+	}
+	listen := "they name no address"
+	if len(apache) > 0 {
+		listen = "they listen on " + clip(strings.Join(apache, ", "))
+	}
+	var items []sitemodel.Item
+	for _, b := range blocks {
+		f := b.front
+		switch {
+		case b.Server != "nginx" || f == nil || f.HTTPSRedirect:
+		case f.Unusable != "":
+			items = append(items, sitemodel.Item{Part: "rule", Text: "proxy_pass: nginx passes the requests for " + domain + " on to " + f.Pass + ", which is " + f.Unusable + ", so Sifruno cannot tell whether Apache's virtual host for it (" + whereOf(blocks, "apache") + ") answers them. If it does, name Apache's address and port in proxy_pass (http://127.0.0.1:8080, for example) and look again.", Where: f.Where})
+		case backendOf(f, blocks) < 0:
+			items = append(items, sitemodel.Item{Part: "rule", Text: "proxy_pass: nginx passes the requests for " + domain + " on to " + f.Host + ":" + strconv.Itoa(f.Port) + ", where no Apache virtual host for it listens (" + listen + "), so another program answers them. This version moves a website one web server serves, or one nginx passes on to Apache.", Where: f.Where})
+		}
+	}
+	if len(items) > 0 {
+		return items
+	}
+	return []sitemodel.Item{{Part: "rule", Text: "Both nginx (" + whereOf(blocks, "nginx") + ") and Apache (" + whereOf(blocks, "apache") + ") name " + domain + ", and nginx does not pass the website's requests on to that Apache virtual host: both serve it, or one of them is not used. This version moves a website one web server serves, or one nginx passes on to Apache.", Where: where}}
+}
+
+// backendOf is the index of the Apache block one of whose addresses is
+// where f passes requests, or -1.
+func backendOf(f *Front, blocks []ServerSite) int {
+	return slices.IndexFunc(blocks, func(b ServerSite) bool {
+		return b.Server == "apache" && slices.ContainsFunc(b.listen, func(a string) bool { return listensAt(a, f.Host, f.Port) })
+	})
+}
+
+// listensAt reports a <VirtualHost> address that takes requests for
+// host:port. A port left out, or "*", is any port; "*" and "_default_"
+// are any address (httpd.apache.org/docs/2.4/vhosts/details.html), as
+// 0.0.0.0 and [::] are on either side; localhost is 127.0.0.1.
+func listensAt(address, host string, port int) bool {
+	h, p := splitAddress(address)
+	if p != "" && p != "*" && p != strconv.Itoa(port) {
+		return false
+	}
+	h, host = normalHost(h), normalHost(host)
+	return anyAddress(h) || anyAddress(host) || h == host
+}
+
+// splitAddress splits a <VirtualHost> address into its host and port.
+func splitAddress(a string) (host, port string) {
+	if strings.HasPrefix(a, "[") {
+		end := strings.IndexByte(a, ']')
+		if end < 0 {
+			return a, ""
+		}
+		return a[:end+1], strings.TrimPrefix(a[end+1:], ":")
+	}
+	if i := strings.LastIndexByte(a, ':'); i >= 0 {
+		return a[:i], a[i+1:]
+	}
+	return a, ""
+}
+
+func normalHost(h string) string {
+	h = strings.ToLower(h)
+	if h == "localhost" {
+		return "127.0.0.1"
+	}
+	if a, err := netip.ParseAddr(strings.Trim(h, "[]")); err == nil && a.Zone() == "" {
+		if a.Is6() {
+			return "[" + a.String() + "]"
+		}
+		return a.String()
+	}
+	return h
+}
+
+func anyAddress(h string) bool { return h == "*" || h == "_default_" || h == "0.0.0.0" || h == "[::]" }
+
+// mergeFront carries a domain nginx passes on to Apache: Plesk's proxy
+// mode, HestiaCP's and DirectAdmin's nginx + Apache. When every nginx
+// block for the domain hands its requests to an Apache virtual host for
+// the same name, or only sends http to https, the website is Apache's:
+// its folder, its PHP (the pool is found as for any Apache site), its
+// .htaccess files (the copy's own scan reads them) and its notes. nginx
+// adds its names, its certificate (it answers https in front of Apache)
+// and what its own lines did: nginx answered the requests those lines
+// match before Apache saw them, so each one that changed the answer is a
+// refusal.
+func mergeFront(blocks []ServerSite) (ServerSite, bool) {
+	var nginx, apache []ServerSite
+	for _, b := range blocks {
+		if b.Server == "nginx" {
+			nginx = append(nginx, b)
+		} else {
+			apache = append(apache, b)
+		}
+	}
+	if len(nginx) == 0 || len(apache) == 0 {
+		return ServerSite{}, false
+	}
+	passes := false
+	for _, n := range nginx {
+		switch {
+		case n.front != nil && n.front.Unusable == "" && backendOf(n.front, apache) >= 0:
+			passes = true
+		case n.front != nil && n.front.HTTPSRedirect, httpsOnly(n):
+		default:
+			return ServerSite{}, false
+		}
+	}
+	if !passes {
+		return ServerSite{}, false
+	}
+	site := merge(apache)
+	site.Aliases = slices.Clone(site.Aliases)
+	var tls *TLSFiles
+	where := ""
+	for _, n := range nginx {
+		site.WWW = site.WWW || n.WWW
+		for _, a := range n.Aliases {
+			if a != site.Domain && !slices.Contains(site.Aliases, a) && len(site.Aliases) < sitemodel.MaxAliases {
+				site.Aliases = append(site.Aliases, a)
+			}
+		}
+		if n.front == nil {
+			site.Notes = appendItems(site.Notes, n.Notes)
+			continue
+		}
+		for _, item := range n.Notes {
+			if item.Part == "domain" {
+				site.Notes = appendItems(site.Notes, []sitemodel.Item{item})
+			}
+		}
+		if where == "" {
+			where = n.Where
+		}
+		if tls == nil && n.TLS != nil && n.TLS.Certificate != "" && n.TLS.Key != "" {
+			tls = n.TLS
+		}
+		for _, r := range n.front.Roots {
+			if want := cleanRoot(path.Join(site.DocRoot, r.Under)); site.DocRoot != "" && cleanRoot(r.Folder) != want {
+				site.Refused = append(site.Refused, sitemodel.Item{Part: "rule", Text: r.Directive + ": nginx served this website's files from " + clip(r.Folder) + " itself, not from Apache's folder " + clip(want) + ", " + frontChange, Where: r.Where})
+			}
+		}
+		site.Refused = appendItems(site.Refused, n.front.Refused)
+		site.Notes = appendItems(site.Notes, n.front.Notes)
+	}
+	if tls != nil {
+		site.TLS = tls
+	}
+	site.Notes = append(site.Notes, sitemodel.Item{Part: "info", Text: "nginx in front of Apache is not carried: OpenLiteSpeed serves the website itself, from Apache's folder and with its .htaccess files.", Where: where})
+	return site, true
 }
 
 func whereOf(blocks []ServerSite, server string) string {

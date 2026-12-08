@@ -160,6 +160,19 @@ var (
 	// github.com/hestiacp/hestiacp). Root never reads it there: see
 	// TLSRead.
 	hestiaTLSFile = regexp.MustCompile(`^/home/([a-z_][a-z0-9_-]{0,31})/conf/web/([^/]+)/ssl/([^/]+)\.(crt|key|pem|ca)$`)
+	// vestaTLSFile is a file VestaCP's web templates name for a domain of
+	// USER, in the older layout HestiaCP forked:
+	// /home/USER/conf/web/ssl.DOMAIN.crt, .key, .pem (the certificate and
+	// the CA's) and .ca (prepare_web_domain_values in func/domain.sh,
+	// github.com/serghey-rodin/vesta). Its nginx templates name the .pem
+	// in ssl_certificate and the .key in ssl_certificate_key
+	// (install/rhel/7/templates/web/nginx/default.stpl), its Apache
+	// templates the .crt, the .key and, in SSLCertificateChainFile, the .ca
+	// (install/rhel/7/templates/web/httpd/basedir.stpl,
+	// install/debian/9/templates/web/apache2/default.stpl). The name holds
+	// the domain once, after "ssl.", and no folder names it again. Root
+	// never reads it there: see TLSRead.
+	vestaTLSFile = regexp.MustCompile(`^/home/([a-z_][a-z0-9_-]{0,31})/conf/web/ssl\.([^/]+)\.(crt|key|pem|ca)$`)
 	// systemUser is a Linux user name as useradd takes it on both
 	// families: www-data has a dash.
 	systemUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
@@ -306,6 +319,13 @@ func inFolder(p string, dirs []string) bool {
 // install/hst-install-debian.sh, github.com/hestiacp/hestiacp).
 const hestiaData = "/usr/local/hestia/data/users/"
 
+// vestaData is where VestaCP keeps its users' data, its own copy of their
+// certificates among it: $VESTA/data/users/USER, $VESTA being
+// /usr/local/vesta (USER_DATA in func/main.sh, VESTA in
+// install/vst-install-rhel.sh and install/vst-install-debian.sh,
+// github.com/serghey-rodin/vesta).
+const vestaData = "/usr/local/vesta/data/users/"
+
 // TLSRead names the file root reads for a certificate or key file a
 // virtual host or server block names, and whether TLSPathCommand's answer
 // must pass ParseTLSPath before it is read. A file in the certificate
@@ -335,6 +355,38 @@ const hestiaData = "/usr/local/hestia/data/users/"
 // the files mode 660. So that copy is read, after TLSPathCommand shows
 // that the folders on its way and the file are root's, no link, and
 // written by root alone.
+//
+// VestaCP's file below a home (vestaTLSFile) is read from VestaCP's own
+// copy, for the same reasons, as VestaCP's source shows them alike
+// (github.com/serghey-rodin/vesta): the home is the user's (useradd -m in
+// bin/v-add-user; rebuild_user_conf in func/rebuild.sh chowns it to the
+// user), conf is root's and made immutable with chattr +i, whose failure
+// bin/v-add-user does not check, and the file is a copy root makes (cp
+// -f). VestaCP writes each certificate first to
+// $VESTA/data/users/USER/ssl/DOMAIN.EXT and copies it from there to the
+// home as ssl.DOMAIN.EXT, when the certificate is added
+// (bin/v-add-web-domain-ssl) or changed (bin/v-change-web-domain-sslcert)
+// and whenever the domain's configuration is rebuilt
+// (rebuild_web_domain_conf in func/rebuild.sh). Root makes every folder on
+// that path: data/users mode 750 (install/vst-install-rhel.sh,
+// install/vst-install-debian.sh), USER and ssl mode 770 (bin/v-add-user),
+// the files mode 660 (bin/v-add-web-domain-ssl). A domain VestaCP keeps
+// in Unicode (v-add-web-domain-ssl puts it through idn -u) is refused, as
+// cleanPath takes plain characters only.
+//
+// HestiaCP named the same home files before 1.0.1, with its copy below
+// /usr/local/hestia (func/domain.sh and bin/v-add-web-domain-ssl at tag
+// 0.9.8-28, github.com/hestiacp/hestiacp). Its 1.0 upgrade moved them to
+// conf/web/DOMAIN/ssl: at tag 1.0.1, install/upgrade/versions/1.00.0-190618.sh
+// updates the configuration "to support new file structure" and runs
+// bin/v-update-web-templates, which rebuilds every user's web domains
+// (CHANGELOG.md, 1.0.1: "Re-organised file system structure for domain
+// configuration files"). So a block names the older layout on VestaCP, or
+// on a HestiaCP pre-release no one upgraded, and that layout is read from
+// VestaCP's copy alone. Root never chooses between two copies: each file
+// a block names has one read path, so the path TLSPathCommand checks is
+// the path TLSFileCommand reads. On a server without /usr/local/vesta,
+// stat finds no copy and nothing is read.
 func TLSRead(file string) (read string, check bool, err error) {
 	if !cleanPath(file) {
 		return "", false, ErrServer
@@ -342,11 +394,29 @@ func TLSRead(file string) (read string, check bool, err error) {
 	if under(file, tlsDirs) || inFolder(file, pleskTLSDirs) || daTLSFile.MatchString(file) {
 		return file, false, nil
 	}
-	m := hestiaTLSFile.FindStringSubmatch(file)
-	if m == nil || m[2] != m[3] || !ValidSystemUser(m[1]) || !cpsource.ValidDomain(m[2]) {
-		return "", false, ErrServer
+	if m := hestiaTLSFile.FindStringSubmatch(file); m != nil {
+		if m[2] != m[3] || !ValidSystemUser(m[1]) || !cpsource.ValidDomain(m[2]) {
+			return "", false, ErrServer
+		}
+		return hestiaData + m[1] + "/ssl/" + m[2] + "." + m[4], true, nil
 	}
-	return hestiaData + m[1] + "/ssl/" + m[2] + "." + m[4], true, nil
+	if m := vestaTLSFile.FindStringSubmatch(file); m != nil && ValidSystemUser(m[1]) && cpsource.ValidDomain(m[2]) {
+		return vestaData + m[1] + "/ssl/" + m[2] + "." + m[3], true, nil
+	}
+	return "", false, ErrServer
+}
+
+// TLSCopyPanel names the hosting panel whose own copy read is, for a path
+// TLSRead names with check set: "HestiaCP" or "VestaCP". Any other path
+// is "". A refusal names the copy by it ("VestaCP's copy ... of ...").
+func TLSCopyPanel(read string) string {
+	switch {
+	case strings.HasPrefix(read, hestiaData):
+		return "HestiaCP"
+	case strings.HasPrefix(read, vestaData):
+		return "VestaCP"
+	}
+	return ""
 }
 
 // TLSFileCommand reads, as root (keys are root's alone), at most

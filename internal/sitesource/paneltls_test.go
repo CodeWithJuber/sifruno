@@ -94,7 +94,10 @@ func TestCertificateFilesElsewhereAreRefused(t *testing.T) {
 		"/home/admin/conf/web/example.com/ssl/example.com.conf",
 		"/home/admin/conf/web/example.com/ssl/sub/example.com.key",
 		"/home/admin/conf/web/example.com/ssl/../ssl/example.com.key",
-		"/home/admin/conf/web/ssl.example.com.key",
+		// VestaCP's /home/admin/conf/web/ssl.example.com.key is read from
+		// VestaCP's copy now (vestatls_test.go); its name in HestiaCP's
+		// domain folder is neither panel's.
+		"/home/admin/conf/web/example.com/ssl.example.com.key",
 		"/home/admin/conf/mail/example.com/ssl/example.com.key",
 		"/home/admin/web/example.com/ssl/example.com.key",
 		"/home/Admin/conf/web/example.com/ssl/example.com.key",

@@ -39,6 +39,7 @@ import (
 	"sifruno/internal/sites"
 	"sifruno/internal/tlshost"
 	"sifruno/internal/trail"
+	"sifruno/internal/version"
 	"sifruno/internal/whmapi"
 	"sifruno/internal/whmsource"
 	"sifruno/internal/wizard"
@@ -85,7 +86,12 @@ func run() error {
 	pmaUpstream := flag.String("phpmyadmin-upstream", "", "Loopback IP:PORT of OpenLiteSpeed's phpMyAdmin listener (the installer's is 127.0.0.1:8090); required with --phpmyadmin-listen")
 	pmaSocket := flag.String("phpmyadmin-socket", "/run/sifruno-panel/phpmyadmin.sock", "Unix socket on which phpMyAdmin's sign-in script redeems a one-time code; its folder must exist")
 	pmaUID := flag.Int("phpmyadmin-uid", -1, "User ID phpMyAdmin's PHP runs as (the installer's sifpma); the socket answers that user only")
+	showVersion := flag.Bool("version", false, "Print which Sifruno this is and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("Sifruno " + version.Current().Version)
+		return nil
+	}
 	given := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	host, port, err := net.SplitHostPort(*listen)

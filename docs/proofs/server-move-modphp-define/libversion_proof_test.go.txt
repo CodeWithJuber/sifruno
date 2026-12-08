@@ -1,0 +1,135 @@
+package sitesource
+
+// Temporary proof test for batch define-libver, unit u01-modphp-libversion
+// (run.sh copies it into internal/sitesource as
+// zz_libversion_proof_test.go, runs it, and removes it). It reads what a
+// private Apache with a RHEL-like layout listed (apache2 -t -D
+// DUMP_INCLUDES, apache2 -M) and the files it read, with the run's etc
+// folder named /etc/httpd as on RHEL, and does what the move's serverSites
+// does with them (internal/hostaccounts/migrate_server.go):
+// ParseApacheMainLoaded, ParseApacheLoaded, Inherit, PHPLibrary,
+// ServerSites, the old server's mod_php question when the move asks it
+// (ModPHPPackagesCommand, run here for real, as root, on the
+// /etc/httpd/modules link and /usr/lib64/httpd/modules/libphp.so the run
+// made), ModPHPPackage and ResolvePHP. It uses only API the base commit
+// has, so the same file runs on both.
+
+import (
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestZZLibVersionProof(t *testing.T) {
+	run := os.Getenv("PROOF_RUN")
+	if run == "" {
+		t.Skip("PROOF_RUN not set")
+	}
+	want := os.Getenv("PROOF_WANT")
+	etcDir := run + "/etc"
+	etc := func(s string) string { return strings.ReplaceAll(s, etcDir, "/etc/httpd") }
+	read := func(f string) string {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	list, mods := read(run+"/includes.txt"), read(run+"/modules.txt")
+	texts := map[string]string{}
+	for _, l := range strings.Split(list, "\n") {
+		if i := strings.Index(l, etcDir+"/"); i >= 0 {
+			f := strings.TrimSpace(l[i:])
+			texts[etc(f)] = etc(read(f))
+		}
+	}
+	inc, err := ParseApacheIncludes([]byte(etc(list)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadedMods := ParseApacheModules([]byte(mods))
+	m, err := ParseApacheMainLoaded(inc, answerFor(inc, texts), loadedMods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vhost := "/etc/httpd/conf.d/blog.conf"
+	apache, err := ParseApacheLoaded(vhost, []byte(texts[vhost]), loadedMods)
+	if err != nil || len(apache) != 1 {
+		t.Fatalf("%v %+v", err, apache)
+	}
+	m.Inherit(apache)
+	a := apache[0]
+	t.Logf("httpd -M: PHP module of PHP %d (list read: %v)", loadedMods.PHP, loadedMods.Known)
+	t.Logf("after Inherit: ModPHP %q (the main server's handler line), PHPValue.ModPHP %v, PHPHandler %q, PHPSource %q", a.ModPHP, a.PHPValue.ModPHP, a.PHPHandler, a.PHPSource)
+	lib := m.PHPLibrary()
+	t.Logf("PHPLibrary: Written %q At %q File %q Major %d", lib.Written, lib.At, lib.File, lib.Major)
+
+	sites := ServerSites(nil, apache, nil)
+	ask := lib.File != "" && slices.ContainsFunc(sites, func(s ServerSite) bool {
+		return s.Server == "apache" && (s.ModPHP != "" || s.PHPValue.ModPHP) && s.PHPSource == ""
+	})
+	t.Logf("the move asks the old server (migrate_server.go modPHPPackages' condition): %v", ask)
+	if ask {
+		cmd := exec.Command("/bin/bash", "-c", ModPHPPackagesCommand)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lib.Files = ParseModPHPPackages(out)
+		t.Logf("  ModPHPPackagesCommand run here as uid %d answered (exit %d, %d bytes):", os.Getuid(), cmd.ProcessState.ExitCode(), len(out))
+		for _, l := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
+			t.Logf("    | %s", l)
+		}
+		for _, f := range lib.Files {
+			t.Logf("  ParseModPHPPackages: %+v", f)
+		}
+	}
+	out, err := exec.Command("/bin/bash", "-c", FPMVersionsCommand).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	here := ParseFPMVersions(out)
+	t.Logf("FPMVersionsCommand run here answered %q", strings.TrimSpace(string(out)))
+
+	live := read(run + "/live.txt")
+	ran := ""
+	for _, l := range strings.Split(live, "\n") {
+		if v, ok := strings.CutPrefix(l, "phpversion="); ok {
+			if parts := strings.SplitN(v, ".", 3); len(parts) >= 2 {
+				ran = parts[0] + "." + parts[1]
+			}
+		}
+	}
+	t.Logf("the live page printed PHP %s", ran)
+	fail := 0
+	for _, sc := range []struct {
+		name     string
+		versions map[string]string
+		want     string
+	}{
+		{"stand-ins: two PHP-FPM 8.x, Remi's 8.2 and 8.3", map[string]string{"/opt/remi/php82/root/usr/sbin/php-fpm": "8.2", "/opt/remi/php83/root/usr/sbin/php-fpm": "8.3"}, want},
+		{"this container's PHP-FPM (FPMVersionsCommand above)", here, "php" + ran + "-fpm"},
+	} {
+		s := sites[0]
+		s.Notes = slices.Clone(s.Notes)
+		s.ModPHPPackage(lib)
+		s.ResolvePHP(nil, sc.versions)
+		t.Logf("--- %s: PHPSource %q", sc.name, s.PHPSource)
+		for _, n := range s.Notes {
+			if strings.Contains(n.Text, "mod_php. ") {
+				t.Logf("  note [%s] %s: %s", n.Part, n.Where, n.Text)
+			}
+		}
+		if s.PHPSource == sc.want {
+			t.Logf("PASS  PHPSource %q as expected on this side (%q); the live page ran PHP %s", s.PHPSource, sc.want, ran)
+		} else {
+			t.Logf("FAIL  PHPSource %q, expected %q on this side; the live page ran PHP %s", s.PHPSource, sc.want, ran)
+			fail++
+		}
+	}
+	if fail > 0 {
+		t.Fail()
+	}
+}

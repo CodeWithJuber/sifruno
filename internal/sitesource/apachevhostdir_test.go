@@ -43,10 +43,11 @@ func TestVirtualHostDirectoryAboveTheDocumentRoot(t *testing.T) {
 		body     []string
 		modPHP   bool
 		settings string
-		// notes are "LINE: text" for each note the site has; refused the
+		// notes are "LINE: text" for each note the site has, of part
+		// "php" but for those in fileNotes, of part "file"; refused the
 		// same for its one refusal.
-		notes   []string
-		refused string
+		notes, fileNotes []string
+		refused          string
 	}{
 		// Sections that apply to every file of the site: the line alone
 		// shows Apache had a PHP module loaded.
@@ -114,20 +115,23 @@ func TestVirtualHostDirectoryAboveTheDocumentRoot(t *testing.T) {
 				"21: php_value max_file_uploads: the virtual host sets this in <Directory /var/www/blog/public/wp-*> (" + at(20) + ")" + notMatched,
 				"25: php_value max_input_nesting_level: the virtual host sets this in <Directory /var/www/bl*> (" + at(23) + ")" + notMatched,
 			}},
-		// A path with a variable is neither one folder as written
-		// (literalDir) nor a pattern: it keeps the note for a section that
-		// applies to part of the site.
+		// A path with a variable read alone, before ApacheMain.Inherit
+		// reads the Define lines where Apache reads them, is not known: it
+		// names no folder Sifruno knows, so whether the line applied is not
+		// known (TestDefineInAVirtualHost reads it with them).
 		{name: "a variable", body: []string{met, "<Directory ${SITES}>", mem, "</Directory>"},
 			modPHP: true, settings: "4 max_execution_time=21",
-			notes: []string{"6: php_value memory_limit: it is inside <Directory ${SITES}> (" + at(5) + ")" + partOnly}},
+			notes: []string{"6: php_value memory_limit: it is inside <Directory ${SITES}> (" + at(5) + "). " + firstPassVar("SITES") + ". So whether the line applied to the website is not known." + againNote}},
 		// A DocumentRoot that is not one folder as written: only a section
-		// for it exactly counts, as before.
+		// for it exactly counts, as before. The website does not move: its
+		// folder is not known.
 		{name: "a DocumentRoot with a variable", root: "${SITE_ROOT}", body: []string{met, "<Directory /var/www>", mem, "</Directory>", "<Directory />", "    php_value upload_max_filesize 64M", "</Directory>", "<Directory ${SITE_ROOT}>", "    php_value post_max_size 70M", "</Directory>"},
 			modPHP: true, settings: "4 max_execution_time=21, 12 post_max_size=70M",
 			notes: []string{
 				"6: php_value memory_limit: it is inside <Directory /var/www> (" + at(5) + ")" + partOnly,
 				"9: php_value upload_max_filesize: it is inside <Directory /> (" + at(8) + ")" + partOnly,
-			}},
+			},
+			fileNotes: []string{"3: DocumentRoot ${SITE_ROOT}: " + firstPassVar("SITE_ROOT") + ". So the website's folder is not known" + rootNotKnown}},
 		{name: "a relative DocumentRoot", root: "htdocs", body: []string{met, "<Directory />", mem, "</Directory>"},
 			modPHP: true, settings: "4 max_execution_time=21",
 			notes: []string{"6: php_value memory_limit: it is inside <Directory /> (" + at(5) + ")" + partOnly}},
@@ -212,17 +216,17 @@ func TestVirtualHostDirectoryAboveTheDocumentRoot(t *testing.T) {
 				t.Errorf("mod_php %v, settings %q; want %v, %q", a.PHPValue.ModPHP, phpSettingsText(a.PHPValue), tc.modPHP, tc.settings)
 			}
 			notes := items(a.Notes)
-			for _, want := range tc.notes {
+			for _, want := range append(tc.notes, tc.fileNotes...) {
 				line, text, _ := strings.Cut(want, ": ")
 				if !strings.Contains(notes, phpSectionFile+" line "+line+": "+text) {
 					t.Errorf("notes lack line %s %q:\n%s", line, text, notes)
 				}
 			}
-			if len(a.Notes) != len(tc.notes) {
-				t.Errorf("%d notes, want %d:\n%s", len(a.Notes), len(tc.notes), notes)
+			if len(a.Notes) != len(tc.notes)+len(tc.fileNotes) {
+				t.Errorf("%d notes, want %d:\n%s", len(a.Notes), len(tc.notes)+len(tc.fileNotes), notes)
 			}
 			for _, n := range a.Notes {
-				if n.Part != "php" {
+				if n.Part != "php" && (n.Part != "file" || len(tc.fileNotes) == 0) {
 					t.Errorf("note part %q: %s", n.Part, n.Text)
 				}
 			}

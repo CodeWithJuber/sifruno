@@ -1,0 +1,305 @@
+## mod_php's version from the version PHP built into its library (live Apache + mod_php, RHEL-like layout)
+date: 2026-12-08T21:51:13Z; Ubuntu 24.04.5 LTS; uid 0
+code: f5189c6 + working tree (7 changed files; sha256 of internal/sitesource/server.go 2254d48eee786230, discover.go cfcde15263caa9e8)
+base: f5189c6 exported to BASE (sha256 of server.go 4eb9275ab49453b1, discover.go 7c32181b0eaf1502)
+  Server version: Apache/2.4.58 (Ubuntu)
+  PHP 8.3.6 (cli) (built: Nov 18 2026 23:42:07) (NTS); mod_php is libapache2-mod-php8.3 8.3.6-0ubuntu0.24.04.14
+  RPM version 4.18.2; go version go1.27.1 linux/amd64
+R = run folder (configuration, pid file, logs); W = /tmp/b10u01-www (the page; Apache's children run as nobody)
+
+### 1. Before: the folders this run makes are not there; no Apache runs
+/etc/httpd: absent
+/usr/lib64/httpd: absent
+/usr/lib/httpd: absent
+$ ls -la /usr/lib64
+  total 8
+  drwxr-xr-x  2 root root 4096 Dec  8 21:49 .
+  drwxr-xr-x 12 root root 4096 Jan  2  1980 ..
+  lrwxrwxrwx  1 root root   44 Nov  5 17:18 ld-linux-x86-64.so.2 -> ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+  [exit 0]
+$ ls -ld /etc/httpd /usr/lib64/httpd /usr/lib/httpd /tmp/b10u01-www
+  ls: cannot access '/etc/httpd': No such file or directory
+  ls: cannot access '/usr/lib64/httpd': No such file or directory
+  ls: cannot access '/usr/lib/httpd': No such file or directory
+  ls: cannot access '/tmp/b10u01-www': No such file or directory
+  [exit 2]
+$ ls -la /usr/lib/apache2/modules | grep libphp
+  -rw-r--r-- 1 root root 5664648 Nov 18 23:42 libphp8.3.so
+$ pgrep -a -f apache2
+  (none)
+--- the page W, made now (the run refused to start had W been there):
+$ ls -la /tmp/b10u01-www/blog
+  total 12
+  drwxr-xr-x 2 root root 4096 Dec  8 21:51 .
+  drwxr-xr-x 3 root root 4096 Dec  8 21:51 ..
+  -rw-r--r-- 1 root root  112 Dec  8 21:51 index.php
+  [exit 0]
+
+### 2. ModPHPPackagesCommand exactly as server.go holds it (extract.go.txt reads the constant with go/parser)
+--- change (command.txt, sha256 8bb33aec0c542dd5f05f5561c65e99743d93abb080edc228d70b328bbbc6b675):
+  export LC_ALL=C; [ -x /usr/bin/readlink ] || exit 0; n=0; for f in /etc/httpd/modules/libphp*.so /usr/lib64/httpd/modules/libphp*.so /usr/lib/httpd/modules/libphp*.so /usr/lib/apache2/modules/libphp*.so; do [ -f "$f" ] || continue; r=$(/usr/bin/readlink -f -- "$f") || continue; case $f$r in *[!A-Za-z0-9._/@+-]*) continue;; esac; n=$((n+1)); [ "$n" -gt 16 ] && break; printf '== %s %s\n' "$f" "$r"; case $f in /usr/lib/apache2/modules/*) ;; *) [ -x /usr/bin/rpm ] && /usr/bin/rpm -qf --qf '%{NAME} %{VERSION}\n' -- "$r" 2>/dev/null | /usr/bin/head -n 4;; esac; [ -x /usr/bin/grep ] && /usr/bin/grep -a -o -e 'X-Powered-By: PHP/[0-9][0-9.]\{0,15\}' -- "$r" 2>/dev/null | /usr/bin/sort -u | /usr/bin/head -n 2; done; exit 0
+--- base f5189c6 (command-base.txt, sha256 fe098183f1f42b865dbf195d3a50efa37de06839e7267f8e4e20ca26bd816bd5):
+  export LC_ALL=C; [ -x /usr/bin/rpm ] && [ -x /usr/bin/readlink ] || exit 0; n=0; for f in /etc/httpd/modules/libphp*.so /usr/lib64/httpd/modules/libphp*.so /usr/lib/httpd/modules/libphp*.so; do [ -f "$f" ] || continue; r=$(/usr/bin/readlink -f -- "$f") || continue; case $f$r in *[!A-Za-z0-9._/@+-]*) continue;; esac; n=$((n+1)); [ "$n" -gt 16 ] && break; printf '== %s %s\n' "$f" "$r"; /usr/bin/rpm -qf --qf '%{NAME} %{VERSION}\n' -- "$r" 2>/dev/null | /usr/bin/head -n 4; done; exit 0
+
+### 3. RHEL's layout for the time of the run: a copy of Ubuntu's libphp8.3.so as /usr/lib64/httpd/modules/libphp.so, and the /etc/httpd/modules link
+$ mkdir -p /usr/lib64/httpd/modules
+  [exit 0]
+$ cp -- /usr/lib/apache2/modules/libphp8.3.so /usr/lib64/httpd/modules/libphp.so
+  [exit 0]
+$ mkdir /etc/httpd
+  [exit 0]
+$ ln -s ../../usr/lib64/httpd/modules /etc/httpd/modules
+  [exit 0]
+$ ls -la /etc/httpd /usr/lib64/httpd/modules
+  /etc/httpd:
+  total 8
+  drwxr-xr-x  2 root root 4096 Dec  8 21:51 .
+  drwxr-xr-x 88 root root 4096 Dec  8 21:51 ..
+  lrwxrwxrwx  1 root root   29 Dec  8 21:51 modules -> ../../usr/lib64/httpd/modules
+
+  /usr/lib64/httpd/modules:
+  total 5540
+  drwxr-xr-x 2 root root    4096 Dec  8 21:51 .
+  drwxr-xr-x 3 root root    4096 Dec  8 21:51 ..
+  -rw-r--r-- 1 root root 5664648 Dec  8 21:51 libphp.so
+  [exit 0]
+$ cmp -- /usr/lib/apache2/modules/libphp8.3.so /usr/lib64/httpd/modules/libphp.so
+  [exit 0]
+$ stat -c %n: %F, inode %i, %s bytes /usr/lib/apache2/modules/libphp8.3.so /usr/lib64/httpd/modules/libphp.so
+  /usr/lib/apache2/modules/libphp8.3.so: regular file, inode 1007832, 5664648 bytes
+  /usr/lib64/httpd/modules/libphp.so: regular file, inode 2355566, 5664648 bytes
+  [exit 0]
+$ rpm -qf /usr/lib64/httpd/modules/libphp.so
+  file /usr/lib64/httpd/modules/libphp.so is not owned by any package
+  [exit 1]
+--- the string PHP built into the copy, counted (grep -a -o, for comparison; not the command):
+$ grep -a -o 'X-Powered-By: PHP/[0-9A-Za-z.+~-]*' /usr/lib64/httpd/modules/libphp.so | sort | uniq -c
+        1 X-Powered-By: PHP/8.3.6
+
+### 4. The command, run with bash -c as root
+$ bash -c "$(cat command.txt)" > modphp-answer.txt 2> modphp-answer.err
+[exit 0]
+--- stdout (427 bytes, bound 16384):
+  == /etc/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+  file /usr/lib64/httpd/modules/libphp.so is not owned by any package
+  X-Powered-By: PHP/8.3.6
+  == /usr/lib64/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+  file /usr/lib64/httpd/modules/libphp.so is not owned by any package
+  X-Powered-By: PHP/8.3.6
+  == /usr/lib/apache2/modules/libphp8.3.so /usr/lib/apache2/modules/libphp8.3.so
+  X-Powered-By: PHP/8.3.6
+--- stderr (0 bytes):
+--- the base's command on the same files:
+$ bash -c "$(cat command-base.txt)" > modphp-answer-base.txt
+[exit 0]
+  == /etc/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+  file /usr/lib64/httpd/modules/libphp.so is not owned by any package
+  == /usr/lib64/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+  file /usr/lib64/httpd/modules/libphp.so is not owned by any package
+--- the change's command with /usr/bin/rpm hidden (a private mount namespace binds /dev/null over it): the files and their versions, no rpm lines
+$ unshare -m bash -c 'mount --bind /dev/null /usr/bin/rpm && bash -c "$CMD"'
+[exit 0]
+  == /etc/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+  X-Powered-By: PHP/8.3.6
+  == /usr/lib64/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+  X-Powered-By: PHP/8.3.6
+  == /usr/lib/apache2/modules/libphp8.3.so /usr/lib/apache2/modules/libphp8.3.so
+  X-Powered-By: PHP/8.3.6
+
+### 5. A private Apache with RHEL's layout: ServerRoot "/etc/httpd", conf.modules.d/20-php.conf loads modules/libphp.so, conf.d/php.conf hands PHP files to mod_php
+--- etc/conf/httpd.conf
+     1	ServerRoot "/etc/httpd"
+     2	ServerName localhost
+     3	Listen 127.0.0.1:46033
+     4	PidFile R/run/httpd.pid
+     5	DefaultRuntimeDir R/run
+     6	Mutex file:R/run default
+     7	ErrorLog R/logs/error.log
+     8	LogLevel warn
+     9	User nobody
+    10	Group nogroup
+    11	StartServers 1
+    12	MinSpareServers 1
+    13	MaxSpareServers 2
+    14	Include R/etc/conf.modules.d/*.conf
+    15	TypesConfig R/etc/conf/mime.types
+    16	DirectoryIndex index.php
+    17	IncludeOptional R/etc/conf.d/*.conf
+--- etc/conf.modules.d/00-base.conf
+     1	LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so
+     2	LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+     3	LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+     4	LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+--- etc/conf.modules.d/20-php.conf
+     1	<IfModule !mod_php5.c>
+     2	  <IfModule !mod_php7.c>
+     3	    <IfModule prefork.c>
+     4	      LoadModule php_module modules/libphp.so
+     5	    </IfModule>
+     6	  </IfModule>
+     7	</IfModule>
+--- etc/conf.d/php.conf
+     1	<IfModule !mod_php.c>
+     2	    <FilesMatch \.(php|phar)$>
+     3	        SetHandler "proxy:unix:/run/php-fpm/www.sock|fcgi://localhost"
+     4	    </FilesMatch>
+     5	</IfModule>
+     6	<IfModule  mod_php.c>
+     7	    <FilesMatch \.(php|phar)$>
+     8	        SetHandler application/x-httpd-php
+     9	    </FilesMatch>
+    10	</IfModule>
+--- etc/conf.d/blog.conf
+     1	<VirtualHost 127.0.0.1:46033>
+     2	    ServerName blog.test
+     3	    DocumentRoot /tmp/b10u01-www/blog
+     4	</VirtualHost>
+--- etc/conf/mime.types
+     1	text/plain			txt
+     2	text/html			html
+--- apache2 -t
+  Syntax OK
+--- apache2 -t -D DUMP_INCLUDES (the move's ApacheIncludesCommand runs httpd -t -D DUMP_INCLUDES)
+  Included configuration files:
+    (*) R/etc/conf/httpd.conf
+      (14) R/etc/conf.modules.d/00-base.conf
+      (14) R/etc/conf.modules.d/20-php.conf
+      (17) R/etc/conf.d/blog.conf
+      (17) R/etc/conf.d/php.conf
+--- apache2 -M (the move's ApacheModulesCommand runs httpd -M): PHP's line
+   php_module (shared)
+--- apache2 -S
+  VirtualHost configuration:
+  127.0.0.1:46033        blog.test (R/etc/conf.d/blog.conf:1)
+  ServerRoot: "/etc/httpd"
+  Main DocumentRoot: "/var/www/html"
+  Main ErrorLog: "R/logs/error.log"
+  Mutex watchdog-callback: using_defaults
+  Mutex default: dir="R/run" mechanism=fcntl
+  Mutex mpm-accept: using_defaults
+  PidFile: "R/run/httpd.pid"
+  Define: DUMP_VHOSTS
+  Define: DUMP_RUN_CFG
+  User: name="nobody" id=65534
+  Group: name="nogroup" id=65534
+--- started: pid 19357 (from R/run/httpd.pid), listening on 127.0.0.1:46033
+--- processes
+  19357 apache2 -f R/etc/conf/httpd.conf -k start
+  19374 apache2 -f R/etc/conf/httpd.conf -k start
+--- the mod_php library the running Apache mapped (/proc/19357/maps):
+  /usr/lib64/httpd/modules/libphp.so
+--- GET blog.test /index.php: response headers
+  HTTP/1.1 200 OK
+  Date: Tue, 08 Dec 2026 21:51:13 GMT
+  Server: Apache/2.4.58 (Ubuntu)
+  Content-Length: 37
+  Content-Type: text/plain;charset=UTF-8
+
+--- GET blog.test /index.php: body (what PHP ran)
+  phpversion=8.3.6
+  sapi=apache2handler
+--- error.log
+  [Tue Dec 08 21:51:13.731739 2026] [mpm_prefork:notice] [pid 19357] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Tue Dec 08 21:51:13.731771 2026] [core:notice] [pid 19357] AH00094: Command line: 'apache2 -f R/etc/conf/httpd.conf'
+--- stopped 19357 (by R/run/httpd.pid)
+
+### 6. What the move's code makes of the same files: change (internal/sitesource, temporary zz_libversion_proof_test.go; expects PHPSource "php8.3-fpm" with the two PHP-FPM 8.x stand-ins)
+httpd -M: PHP module of PHP 8 (list read: true)
+after Inherit: ModPHP "/etc/httpd/conf.d/php.conf line 8" (the main server's handler line), PHPValue.ModPHP true, PHPHandler "", PHPSource ""
+PHPLibrary: Written "modules/libphp.so" At "/etc/httpd/conf.modules.d/20-php.conf line 4" File "/etc/httpd/modules/libphp.so" Major 8
+the move asks the old server (migrate_server.go modPHPPackages' condition): true
+  ModPHPPackagesCommand run here as uid 0 answered (exit 0, 427 bytes):
+    | == /etc/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+    | file /usr/lib64/httpd/modules/libphp.so is not owned by any package
+    | X-Powered-By: PHP/8.3.6
+    | == /usr/lib64/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+    | file /usr/lib64/httpd/modules/libphp.so is not owned by any package
+    | X-Powered-By: PHP/8.3.6
+    | == /usr/lib/apache2/modules/libphp8.3.so /usr/lib/apache2/modules/libphp8.3.so
+    | X-Powered-By: PHP/8.3.6
+  ParseModPHPPackages: {Path:/etc/httpd/modules/libphp.so Real:/usr/lib64/httpd/modules/libphp.so Packages:[] Versions:[8.3.6]}
+  ParseModPHPPackages: {Path:/usr/lib64/httpd/modules/libphp.so Real:/usr/lib64/httpd/modules/libphp.so Packages:[] Versions:[8.3.6]}
+  ParseModPHPPackages: {Path:/usr/lib/apache2/modules/libphp8.3.so Real:/usr/lib/apache2/modules/libphp8.3.so Packages:[] Versions:[8.3.6]}
+FPMVersionsCommand run here answered "== /usr/sbin/php-fpm8.3 PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)"
+the live page printed PHP 8.3
+--- stand-ins: two PHP-FPM 8.x, Remi's 8.2 and 8.3: PHPSource "php8.3-fpm"
+  note [info] /etc/httpd/conf.d/blog.conf line 1: The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp.so (LoadModule in /etc/httpd/conf.modules.d/20-php.conf line 4), and the old server's package manager (rpm) did not name a package that installed that file. The file it leads to (/usr/lib64/httpd/modules/libphp.so) itself holds the version PHP built into it, in the header it sends (X-Powered-By: PHP/8.3.6), so PHP 8.3 is the website's version.
+PASS  PHPSource "php8.3-fpm" as expected on this side ("php8.3-fpm"); the live page ran PHP 8.3
+--- this container's PHP-FPM (FPMVersionsCommand above): PHPSource "php8.3-fpm"
+  note [info] /etc/httpd/conf.d/blog.conf line 1: The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp.so (LoadModule in /etc/httpd/conf.modules.d/20-php.conf line 4), and the old server's package manager (rpm) did not name a package that installed that file. The file it leads to (/usr/lib64/httpd/modules/libphp.so) itself holds the version PHP built into it, in the header it sends (X-Powered-By: PHP/8.3.6), so PHP 8.3 is the website's version.
+PASS  PHPSource "php8.3-fpm" as expected on this side ("php8.3-fpm"); the live page ran PHP 8.3
+--- PASS: TestZZLibVersionProof (0.07s)
+PASS
+ok  	sifruno/internal/sitesource	0.076s
+--- go test exit (change): 0
+--- removed the temporary test: gone
+
+### 6. What the move's code makes of the same files: base f5189c6 (internal/sitesource, temporary zz_libversion_proof_test.go; expects PHPSource "" with the two PHP-FPM 8.x stand-ins)
+httpd -M: PHP module of PHP 8 (list read: true)
+after Inherit: ModPHP "/etc/httpd/conf.d/php.conf line 8" (the main server's handler line), PHPValue.ModPHP true, PHPHandler "", PHPSource ""
+PHPLibrary: Written "modules/libphp.so" At "/etc/httpd/conf.modules.d/20-php.conf line 4" File "/etc/httpd/modules/libphp.so" Major 8
+the move asks the old server (migrate_server.go modPHPPackages' condition): true
+  ModPHPPackagesCommand run here as uid 0 answered (exit 0, 276 bytes):
+    | == /etc/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+    | file /usr/lib64/httpd/modules/libphp.so is not owned by any package
+    | == /usr/lib64/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+    | file /usr/lib64/httpd/modules/libphp.so is not owned by any package
+  ParseModPHPPackages: {Path:/etc/httpd/modules/libphp.so Real:/usr/lib64/httpd/modules/libphp.so Packages:[]}
+  ParseModPHPPackages: {Path:/usr/lib64/httpd/modules/libphp.so Real:/usr/lib64/httpd/modules/libphp.so Packages:[]}
+FPMVersionsCommand run here answered "== /usr/sbin/php-fpm8.3 PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)"
+the live page printed PHP 8.3
+--- stand-ins: two PHP-FPM 8.x, Remi's 8.2 and 8.3: PHPSource ""
+  note [info] /etc/httpd/conf.d/blog.conf line 1: The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp.so (LoadModule in /etc/httpd/conf.modules.d/20-php.conf line 4), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM programs are PHP 8.2, 8.3, more than one of that major version, so which PHP version the website ran is not known, and this server's default PHP version is taken. Check the old server's (php -v there) and set the same here before cutover.
+PASS  PHPSource "" as expected on this side (""); the live page ran PHP 8.3
+--- this container's PHP-FPM (FPMVersionsCommand above): PHPSource "php8.3-fpm"
+  note [info] /etc/httpd/conf.d/blog.conf line 1: The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp.so (LoadModule in /etc/httpd/conf.modules.d/20-php.conf line 4), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover.
+PASS  PHPSource "php8.3-fpm" as expected on this side ("php8.3-fpm"); the live page ran PHP 8.3
+--- PASS: TestZZLibVersionProof (0.06s)
+PASS
+ok  	sifruno/internal/sitesource	0.066s
+--- go test exit (base f5189c6): 0
+--- removed the temporary test: gone
+
+### 7. Clean up: remove what this run made outside the scratch folder (rm of files, rmdir of empty folders, by literal path)
+$ rm -- /usr/lib64/httpd/modules/libphp.so
+  [exit 0]
+$ rmdir /usr/lib64/httpd/modules /usr/lib64/httpd
+  [exit 0]
+$ rm -- /etc/httpd/modules
+  [exit 0]
+$ rmdir /etc/httpd
+  [exit 0]
+$ rm -- /tmp/b10u01-www/blog/index.php
+  [exit 0]
+$ rmdir /tmp/b10u01-www/blog /tmp/b10u01-www
+  [exit 0]
+--- after:
+/etc/httpd: absent
+/usr/lib64/httpd: absent
+/usr/lib/httpd: absent
+/tmp/b10u01-www: absent
+$ ls -la /usr/lib64
+  total 8
+  drwxr-xr-x  2 root root 4096 Dec  8 21:51 .
+  drwxr-xr-x 12 root root 4096 Jan  2  1980 ..
+  lrwxrwxrwx  1 root root   44 Nov  5 17:18 ld-linux-x86-64.so.2 -> ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+  [exit 0]
+$ ls -la /usr/lib/apache2/modules | grep libphp
+  -rw-r--r-- 1 root root 5664648 Nov 18 23:42 libphp8.3.so
+--- the command on this server without RHEL's folders (Debian's folder only):
+[exit 0]
+  == /usr/lib/apache2/modules/libphp8.3.so /usr/lib/apache2/modules/libphp8.3.so
+  X-Powered-By: PHP/8.3.6
+
+git status of the worktree:
+   M internal/hostaccounts/migrate_modphpversion_test.go
+   M internal/hostaccounts/migrate_server.go
+   M internal/sitesource/discover.go
+   M internal/sitesource/modphpversion_test.go
+   M internal/sitesource/server.go
+   M internal/sitesource/vhostmodphp_test.go
+  ?? internal/sitesource/libversion_test.go
+
+### Processes left
+$ pgrep -a -f apache2
+  (none)

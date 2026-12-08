@@ -1,0 +1,192 @@
+package sitesource
+
+// Temporary proof test for u02-apache-define (run.sh copies it into
+// internal/sitesource as zz_define_proof_test.go and removes it). It reads
+// what the live Apache listed (httpd -t -D DUMP_INCLUDES, httpd -M) and the
+// files it read, with the run's conf folder named /etc/apache2, parses them
+// as the move does, and checks what the move takes and carries against
+// what Apache and PHP did.
+
+import (
+	"os"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func zzdLive(t *testing.T, file string) map[string]string {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{}
+	for _, l := range strings.Split(string(b), "\n") {
+		name, rest, ok := strings.Cut(l, "=")
+		if !ok || strings.ContainsAny(name, " <") {
+			continue
+		}
+		values[name] = strings.Trim(rest, "'")
+	}
+	return values
+}
+
+// zzdLine is the 1-based line of text that holds s.
+func zzdLine(t *testing.T, text, s string) int {
+	t.Helper()
+	for i, l := range strings.Split(text, "\n") {
+		if strings.Contains(l, s) {
+			return i + 1
+		}
+	}
+	t.Fatalf("no line holds %q", s)
+	return 0
+}
+
+func TestZZDefineProof(t *testing.T) {
+	run, www := os.Getenv("PROOF_RUN"), os.Getenv("PROOF_WWW")
+	if run == "" || www == "" {
+		t.Skip("PROOF_RUN and PROOF_WWW not set")
+	}
+	conf := run + "/conf"
+	etc := func(s string) string { return strings.ReplaceAll(s, conf, "/etc/apache2") }
+	w := func(s string) string { return strings.ReplaceAll(s, www, "W") }
+	list, err := os.ReadFile(run + "/includes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods, err := os.ReadFile(run + "/modules.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{}
+	for _, l := range strings.Split(string(list), "\n") {
+		if i := strings.Index(l, conf+"/"); i >= 0 {
+			b, err := os.ReadFile(strings.TrimSpace(l[i:]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			texts[etc(strings.TrimSpace(l[i:]))] = etc(string(b))
+		}
+	}
+	inc, err := ParseApacheIncludes([]byte(etc(string(list))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadedMods := ParseApacheModules(mods)
+	m, err := ParseApacheMainLoaded(inc, answerFor(inc, texts), loadedMods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := "/etc/apache2/sites/blog.conf"
+	admin := "/etc/apache2/conf.d/admin.conf"
+	sites, err := ParseApacheLoaded(site, []byte(texts[site]), loadedMods)
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("%v %+v", err, sites)
+	}
+	m.Inherit(sites)
+	s := sites[0]
+	t.Logf("parser: names %q, DocumentRoot %q", s.Names, w(s.Root))
+	t.Logf("parser: ModPHP %q PHPHandler %q mod_php %v, %d refused", s.ModPHP, s.PHPHandler, s.PHPValue.ModPHP, len(s.Refused))
+	type carry struct {
+		value string
+		at    string
+	}
+	carried := map[string]carry{}
+	for _, p := range s.PHPValue.Settings {
+		t.Logf("parser: carried %s=%s from %s line %d", p.Name, p.Value, p.File, p.Line)
+		carried[p.Name] = carry{p.Value, p.File + " line " + strconv.Itoa(p.Line)}
+	}
+	for _, n := range s.Notes {
+		t.Logf("parser: note [%s] %s: %s", n.Part, n.Where, w(n.Text))
+	}
+	for _, n := range s.Refused {
+		t.Logf("parser: refused %s: %s", n.Where, w(n.Text))
+	}
+	// noteOn is the note naming a line for the setting, "" for none.
+	noteOn := func(name string) string {
+		for _, n := range s.Notes {
+			if strings.Contains(n.Text, " "+name+" ") || strings.Contains(n.Text, " "+name+":") {
+				return n.Text
+			}
+		}
+		return ""
+	}
+
+	root := zzdLive(t, run+"/live-root.txt")
+	sub := zzdLive(t, run+"/live-sub.txt")
+	plain := zzdLive(t, run+"/live-plain.txt")
+	pass, fail := 0, 0
+	check := func(ok bool, what string) {
+		if ok {
+			t.Logf("PASS  %s", w(what))
+			pass++
+			return
+		}
+		t.Logf("FAIL  %s", w(what))
+		fail++
+	}
+	// The names and folder Apache read (apache2 -S, DOCUMENT_ROOT).
+	check(slices.Equal(s.Names, []string{"blog.test", "www.blog.test"}), "names "+strings.Join(s.Names, ", ")+": Apache served blog.test and www.blog.test from this virtual host")
+	check(s.Root == root["DOCUMENT_ROOT"] && sub["DOCUMENT_ROOT"] == root["DOCUMENT_ROOT"], "DocumentRoot "+s.Root+": PHP saw DOCUMENT_ROOT "+root["DOCUMENT_ROOT"])
+	check(s.PHPValue.ModPHP && s.ModPHP != "" && len(s.Refused) == 0, "the site's PHP is mod_php, from the main server's SetHandler ${PHPHANDLER}, nothing refused")
+
+	// Every setting the page printed: what the move carries against what
+	// PHP applied at the DocumentRoot.
+	var names []string
+	for n := range root {
+		if n != "DOCUMENT_ROOT" {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		live, base := root[n], plain[n]
+		if c, ok := carried[n]; ok {
+			check(live == c.value, "carried "+n+"="+c.value+": PHP applied "+live)
+			continue
+		}
+		switch {
+		case live == base:
+			check(true, "not carried "+n+": PHP applied the same to plain.test, a site with no PHP line of its own ("+live+")")
+		case noteOn(n) != "":
+			check(true, "not carried "+n+", named in a note: PHP applied "+live+" (php.ini's own "+base+"); the move names the line and does not carry it")
+		default:
+			check(false, "not carried "+n+", no note: PHP applied "+live+" (php.ini's own "+base+")")
+		}
+	}
+
+	// The cases of the slice.
+	vh := texts[site]
+	at := func(s string) string { return site + " line " + strconv.Itoa(zzdLine(t, vh, s)) }
+	for _, k := range []struct{ name, value, at, why string }{
+		{"memory_limit", "160M", at("memory_limit ${MEM}"), "${MEM}: the second Define (160M), not the first (150M) nor the one in the skipped <IfModule rewrite_module> (999M), in <Directory ${DOCROOT}>, DOCROOT from ${SITE} from ${WEB}"},
+		{"max_input_vars", "4444", at("max_input_vars ${MIXED}"), "${MIXED} from Define Mixed: the name's case does not count"},
+		{"max_file_uploads", "13", at("max_file_uploads ${NESTED}"), "${NESTED} from a Define inside the main server's <Directory ${SITE}>"},
+		{"post_max_size", "41M", at("post_max_size 41M"), "the virtual host's top-level line, of a site whose DocumentRoot is ${DOCROOT}"},
+		{"upload_max_filesize", "30M", admin + " line " + strconv.Itoa(zzdLine(t, texts[admin], "upload_max_filesize 30M")), "the main server's <Directory ${SITE}>, above the DocumentRoot"},
+	} {
+		c, ok := carried[k.name]
+		check(ok && c.value == k.value && c.at == k.at && root[k.name] == k.value, "expected carried "+k.name+"="+k.value+" from "+k.at+": "+k.why+" (live "+root[k.name]+")")
+	}
+	const envTail = ", so Apache took the value from its environment, or kept the text as written where that has none, and Sifruno does not read Apache's environment (Debian's apache2ctl fills it from /etc/apache2/envvars)"
+	for _, k := range []struct{ name, why, live string }{
+		{"user_agent", "Apache puts in the value of ${LATE} as it reads the line, and Sifruno does not know that value: no Define line Apache read before the line gives it a value" + envTail, "used before its Define: Apache kept ${LATE} as written"},
+		{"max_input_nesting_level", "Apache puts in the value of ${GONE} as it reads the line, and Sifruno does not know that value: UnDefine GONE (/etc/apache2/conf.d/00-defines.conf line 11) took it away before the line" + envTail, "after UnDefine: Apache kept ${GONE} as written"},
+		{"max_input_time", "Apache's main server sets this with ${GONE} in the line. Apache puts in the value of ${GONE} as it reads the line, and Sifruno does not know that value: UnDefine GONE (/etc/apache2/conf.d/00-defines.conf line 11) took it away before the line" + envTail, "the main server's line after UnDefine"},
+	} {
+		_, ok := carried[k.name]
+		note := noteOn(k.name)
+		check(!ok && strings.Contains(note, k.why), "expected not carried, variable not known: "+k.name+" ("+k.live+"; PHP shows "+root[k.name]+", php.ini's "+plain[k.name]+")")
+	}
+	_, ok := carried["default_socket_timeout"]
+	check(!ok && strings.Contains(noteOn("default_socket_timeout"), "it is inside <Directory "+www+"/www/blog/public/sub> ("), "expected not carried, part of the site only: default_socket_timeout in <Directory ${SITE}/public/sub> (live: "+root["default_socket_timeout"]+" at the DocumentRoot, "+sub["default_socket_timeout"]+" in /sub)")
+	check(root["user_agent"] == "${LATE}", "live: user_agent is ${LATE} as written: the Define LATE after the sites came too late")
+	check(sub["default_socket_timeout"] == "66" && root["default_socket_timeout"] == plain["default_socket_timeout"], "live: <Directory ${SITE}/public/sub> applied in /sub only")
+	t.Logf("%d passed, %d failed", pass, fail)
+	if fail > 0 {
+		t.Fail()
+	}
+}

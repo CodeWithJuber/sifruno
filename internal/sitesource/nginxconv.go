@@ -67,8 +67,11 @@ type Conversion struct {
 	Front *Front
 }
 
-// TLSFiles are the certificate and key files a server block names.
-type TLSFiles struct{ Certificate, Key string }
+// TLSFiles are the certificate and key files a server block names, and
+// Chain the file a virtual host names for the certificate's CA chain apart
+// from the certificate file (Apache's SSLCertificateChainFile or
+// SSLCACertificateFile; "" for none).
+type TLSFiles struct{ Certificate, Key, Chain string }
 
 // harmless directives change caching, logging, compression or headers, or
 // set what Sifruno sets itself (listen, server names, root, TLS). They do

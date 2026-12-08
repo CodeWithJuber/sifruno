@@ -22,13 +22,19 @@ interface PendingStateChange { accountId: string; state: "active" | "suspended";
 const accountError = (error: unknown) => error instanceof AccountsApiError ? error.message : "The panel could not confirm the change. Your form values are kept.";
 const stateLabel = (state: Account["state"]) => state.replaceAll("_", " ");
 const utf8Bytes = (value: string) => new TextEncoder().encode(value.trim()).length;
+// The server keeps a reason of up to 500 bytes on one line. A plain letter is
+// one byte; an accented or non-Latin letter is two or more, so the counter
+// under the field counts what is used, not letters.
+const reasonRule = "Write a reason on one line. It holds 500 plain letters; accented and non-Latin letters take more room.";
+// The service that changes hosting accounts is the one the Server page lists
+// as "Panel helper", so the same name is used here.
 function capabilityCopy(capability: AccountsCapability, fresh: boolean): string {
-  if (!fresh) return "Checking the account service again. Changes wait until the list is fresh.";
-  if (capability.available) return "The account service is ready.";
+  if (!fresh) return "Checking again whether hosting accounts can be changed. Changes wait until the list is fresh.";
+  if (capability.available) return "Hosting accounts can be changed.";
   if (capability.reason === ACCOUNT_RECOVERY_REQUIRED) return "A hosting account needs recovery. The list stays readable; changes are off until it is reviewed.";
-  if (capability.reason === "linux_broker_not_configured") return "This server has no account service set up, so hosting accounts cannot be made here.";
-  if (capability.reason === "linux_broker_unavailable") return "The account service does not answer, so no change can be confirmed. Check again in a moment.";
-  return "The account service's state could not be confirmed. Check again before changing hosting accounts.";
+  if (capability.reason === "linux_broker_not_configured") return "This panel is not connected to the Panel helper, so hosting accounts cannot be made or changed here.";
+  if (capability.reason === "linux_broker_unavailable") return "The Panel helper does not answer, so no change can be confirmed. Check again in a moment, or see it on the Server page.";
+  return "Whether hosting accounts can be changed could not be confirmed. Check again before changing them.";
 }
 
 // An error as the panel shows it: what happened (the action that failed),
@@ -42,7 +48,7 @@ function nextStep(status: number, code: string): string {
   if (status === 409) return "Refresh the list, check the hosting account, then try again.";
   if (status === 422) return "Check the username, domain and reason, then try again.";
   if (status === 429) return "Wait a minute before signing in again.";
-  if (status === 503) return "Check that the account service runs, then refresh the list.";
+  if (status === 503) return "Check on the Server page that the Panel helper runs, then refresh the list.";
   if (status === 0 && code === "invalid_response") return "Reload the page. If it happens again, the panel and the server may be different versions.";
   if (status === 0) return "Check that Sifruno is running and this computer is online, then refresh.";
   return "Refresh the list and try again.";
@@ -257,7 +263,7 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
     const cleanReason = createReason.trim();
     if (!/^[a-z][a-z0-9_]{2,31}$/.test(cleanUsername)) { setError(say("Use 3–32 lowercase letters, digits or underscores, starting with a letter.", "The hosting account was not created.", undefined, "Correct the username, then try again.")); document.getElementById("account-username")?.focus(); return; }
     if (!validAccountDomain(cleanDomain)) { setError(say("Enter a lowercase domain such as example.com, with no trailing dot and no IP address.", "The hosting account was not created.", undefined, "Correct the domain, then try again.")); document.getElementById("account-domain")?.focus(); return; }
-    if (!validAccountReason(cleanReason)) { setError(say("Give a reason of 1 to 500 bytes, with no control characters.", "The hosting account was not created.", undefined, "Shorten or correct the reason, then try again.")); document.getElementById("account-create-reason")?.focus(); return; }
+    if (!validAccountReason(cleanReason)) { setError(say(reasonRule, "The hosting account was not created.", undefined, "Shorten the reason or put it on one line, then try again.")); document.getElementById("account-create-reason")?.focus(); return; }
     if (!cleanDomain || !cleanReason || !session?.authenticated || !capability?.available || recoveryBlocked) return;
     invalidatePreview();
     setBusy("Creating the hosting account"); setError(undefined); setNotice(undefined);
@@ -273,7 +279,7 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
   async function confirmStateChange(event: React.FormEvent) {
     event.preventDefault();
     if (!pending || !session?.authenticated || !canMutate || !pending.reason.trim() || busy) return;
-    if (!validAccountReason(pending.reason)) { setError(say("Give a reason of 1 to 500 bytes, with no control characters.", "The hosting account was not changed.", undefined, "Shorten or correct the reason, then confirm again.")); document.getElementById("account-state-reason")?.focus(); return; }
+    if (!validAccountReason(pending.reason)) { setError(say(reasonRule, "The hosting account was not changed.", undefined, "Shorten the reason or put it on one line, then confirm again.")); document.getElementById("account-state-reason")?.focus(); return; }
     if (recoveryBlocked) { setError(say("Changes are off while a hosting account needs recovery.", "The hosting account was not changed.", undefined, "Resolve the recovery, then refresh the list.")); return; }
     const current = accounts.find((account) => account.id === pending.accountId);
     if (!current) { setError(say("This hosting account is no longer in the list.", "The hosting account was not changed.", undefined, "Refresh the list and choose the hosting account again.")); return; }
@@ -351,10 +357,10 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
             <div role="status" className="text-foreground">Preview read just now; it can change.</div>
             <dl className="grid w-full gap-3 @xl:grid-cols-2">
               <div className="flex min-w-0 flex-col gap-1"><dt className="text-xs text-muted-foreground">Profile</dt><dd className="wrap-anywhere text-foreground">{webPreview.profile}</dd></div>
-              <div className="flex min-w-0 flex-col gap-1"><dt className="text-xs text-muted-foreground">Snapshot accounts</dt><dd className="text-foreground">{webPreview.accounts} total · {webPreview.active_accounts} active · {webPreview.suspended_accounts} suspended</dd></div>
+              <div className="flex min-w-0 flex-col gap-1"><dt className="text-xs text-muted-foreground">Hosting accounts in this preview</dt><dd className="text-foreground">{webPreview.accounts} total · {webPreview.active_accounts} active · {webPreview.suspended_accounts} suspended</dd></div>
             </dl>
             <details className="w-full">
-              <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Snapshot fingerprints</summary>
+              <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Technical details</summary>
               <dl className="mt-2 grid gap-3">
                 <div className="flex min-w-0 flex-col gap-1"><dt className="text-xs text-muted-foreground">Profile SHA-256</dt><dd><code className="font-mono text-xs break-all text-foreground">{webPreview.profile_sha256}</code></dd></div>
                 <div className="flex min-w-0 flex-col gap-1"><dt className="text-xs text-muted-foreground">Snapshot SHA-256</dt><dd><code className="font-mono text-xs break-all text-foreground">{webPreview.snapshot_sha256}</code></dd></div>
@@ -390,7 +396,7 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
             <div className="flex items-baseline justify-between gap-3 p-4 pb-3"><h2 id="accounts-list-heading" className="text-sm">All hosting accounts</h2>{hasFreshList && <span className="text-sm text-muted-foreground">{filtered.length}{query.trim() && <> of {accounts.length}</>}</span>}</div>
             <div className="relative mx-3 mb-3">
               <Search className="pointer-events-none absolute top-1/2 inset-s-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input type="search" aria-label="Search hosting accounts" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="User, domain, UID or home…" autoComplete="off" spellCheck={false} className="ps-9" />
+              <Input type="search" aria-label="Search hosting accounts" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Username, domain, UID or home folder…" autoComplete="off" spellCheck={false} className="ps-9" />
             </div>
             <ul className="m-0 flex max-h-120 list-none flex-col gap-1 overflow-y-auto overscroll-contain px-2 pb-2" aria-labelledby="accounts-list-heading">
               {filtered.map((account) => <li key={account.id}>
@@ -441,13 +447,13 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
           <div className="flex min-w-0 flex-col gap-2">
             <label htmlFor="account-domain" className="text-sm font-medium text-foreground">Domain</label>
             <Input id="account-domain" value={domain} onChange={(event) => setDomain(event.target.value)} placeholder="example.com…" required maxLength={253} translate="no" autoCapitalize="none" autoComplete="off" spellCheck={false} disabled={Boolean(busy)} aria-invalid={Boolean(domain.trim()) && !domainValid} aria-describedby="account-domain-help" />
-            <div id="account-domain-help" className={`text-xs ${Boolean(domain.trim()) && !domainValid ? "text-destructive" : "text-muted-foreground"}`}>{Boolean(domain.trim()) && !domainValid ? "Use lowercase DNS labels (2 or more), without a trailing dot or IP address." : "A label only; DNS and the website are not changed."}</div>
+            <div id="account-domain-help" className={`text-xs ${Boolean(domain.trim()) && !domainValid ? "text-destructive" : "text-muted-foreground"}`}>{Boolean(domain.trim()) && !domainValid ? "Use lowercase DNS labels (2 or more), without a trailing dot or IP address." : "A note only: no website or DNS is set up for it."}</div>
           </div>
         </div>
         <div className="flex min-w-0 flex-col gap-2">
           <label htmlFor="account-create-reason" className="text-sm font-medium text-foreground">Reason</label>
           <Textarea id="account-create-reason" value={createReason} onChange={(event) => setCreateReason(event.target.value)} required maxLength={500} rows={2} disabled={Boolean(busy)} aria-invalid={Boolean(createReason.trim()) && !createReasonValid} aria-describedby="account-create-reason-help" className="text-sm" />
-          <div id="account-create-reason-help" className={`text-xs ${Boolean(createReason.trim()) && !createReasonValid ? "text-destructive" : "text-muted-foreground"}`}><span className="tabular-nums">{createReasonBytes}/500</span> bytes</div>
+          <div id="account-create-reason-help" className={`text-xs ${Boolean(createReason.trim()) && !createReasonValid ? "text-destructive" : "text-muted-foreground"}`}><span className="tabular-nums">{createReasonBytes} of 500</span> used</div>
         </div>
         {error && <ProblemAlert problem={problemFor(error)} testId="account-create-problem" />}
         <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => setCreateOpen(false)}>Cancel</Button><Button type="submit" disabled={!canMutate}><Busy when={busy === "Creating the hosting account"} />Create hosting account</Button></div>
@@ -459,12 +465,21 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
         return <form onSubmit={confirmStateChange} className="flex flex-col gap-3">
           <h2 id="account-state-title">{pending.state === "suspended" ? "Suspend this hosting account?" : "Activate this hosting account?"}</h2>
           <div className="text-sm text-foreground wrap-anywhere">{account ? <><strong className="font-semibold">{account.username}</strong> · {account.domain} · current revision {account.revision}</> : "This hosting account is no longer in the list."}</div>
-          <div className="text-sm text-muted-foreground wrap-anywhere">{pending.state === "suspended" ? "New sign-ins to it are blocked. Running websites, email and databases keep running." : "Sign-ins to it are allowed again. Its password stays locked and it has no shell."}</div>
+          {/* Suspending a hosting account is the same change as Suspend website: its
+              website stops answering and its processes end. Databases and email are
+              left alone, and a customer login is a separate thing. */}
+          <div className="flex flex-col gap-2 text-sm text-muted-foreground wrap-anywhere" data-testid="account-state-effect">{pending.state === "suspended" ? <>
+            <div>If this hosting account has a website, the website stops: visitors see an error page at once. Its running processes end: PHP, cron jobs and open SFTP sessions. New sign-ins to it are blocked.</div>
+            <div>Nothing is deleted. Its files, databases and email are not changed, and Activate brings it back. A customer login that can open its website can still sign in to the panel.</div>
+          </> : <>
+            <div>If this hosting account has a website, it answers visitors again. Sign-ins to it are allowed again.</div>
+            <div>Its password stays locked and it has no shell.</div>
+          </>}</div>
           {error && <ProblemAlert problem={problemFor(error)} testId="account-state-problem" />}
           <div className="flex min-w-0 flex-col gap-2">
             <label htmlFor="account-state-reason" className="text-sm font-medium text-foreground">Reason</label>
             <Textarea id="account-state-reason" value={pending.reason} onChange={(event) => setPending({ ...pending, reason: event.target.value })} required maxLength={500} rows={3} disabled={!canMutate} aria-invalid={Boolean(pending.reason.trim()) && !validAccountReason(pending.reason)} aria-describedby="account-state-reason-help" className="text-sm" />
-            <div id="account-state-reason-help" className={`text-xs ${Boolean(pending.reason.trim()) && !validAccountReason(pending.reason) ? "text-destructive" : "text-muted-foreground"}`}><span className="tabular-nums">{utf8Bytes(pending.reason)}/500</span> bytes</div>
+            <div id="account-state-reason-help" className={`text-xs ${Boolean(pending.reason.trim()) && !validAccountReason(pending.reason) ? "text-destructive" : "text-muted-foreground"}`}><span className="tabular-nums">{utf8Bytes(pending.reason)} of 500</span> used</div>
           </div>
           <div className="mt-2 flex flex-wrap justify-end gap-2">{error && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => { invalidatePreview(); setError(undefined); setRefreshAttempt((value) => value + 1); }}><RefreshCw aria-hidden="true" />Refresh</Button>}<Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => setPending(undefined)}>Cancel</Button><Button type="submit" variant={pending.state === "suspended" ? "destructive" : "default"} disabled={!canMutate || !account}><Busy when={busy === "Updating account state"} />{`Confirm ${pending.state === "suspended" ? "suspension" : "activation"}`}</Button></div>
         </form>;

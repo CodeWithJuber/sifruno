@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Menu } from "@base-ui/react/menu";
 import { cn } from "cn";
-import { ArrowRightLeft, CircleAlert, CircleCheck, ExternalLink, Globe, MoreHorizontal, Plus, RefreshCw, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, CircleAlert, CircleCheck, ExternalLink, Globe, MoreHorizontal, Plus, RefreshCw, Search, SearchX, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,10 +15,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight as SharedStatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { listCustomers } from "@/lib/customers-api";
+import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website, WebsiteDeleted, WebsiteDetail } from "@/lib/websites-api";
-import { certificateFact, stateFact } from "@/lib/website-view";
-import type { Fact, Tone } from "@/lib/website-view";
+import {
+  certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, stateFact, websiteFilterActive, websiteFilterWords,
+  websiteListFilter, websiteListSearch, websitesCountText, websiteStatusOptions,
+} from "@/lib/website-view";
+import type { Fact, Tone, WebsiteCustomerFilter, WebsiteListFilter, WebsiteStatusFilter } from "@/lib/website-view";
+import { contactYourHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { useSiteActions } from "@/websites/use-site-actions";
 import type { SiteAction } from "@/websites/use-site-actions";
@@ -129,7 +135,61 @@ export function ActionMenu({ label, actions, testId }: { label: string; actions:
   </Menu.Root>;
 }
 
+// ---- Filters kept in the address ------------------------------------------------
+
+// A list's search and filters, kept in the address so a reload or a shared
+// link shows the same list. The screen works on its own copy, which changes
+// at once; the address follows without a new history step (while typing, a
+// moment later, so a key press is not a navigation). When the address
+// changes from elsewhere (a link, the menu), the copy takes it over once the
+// person has stopped changing it.
+const typingPauseMs = 250;
+const settleMs = 600;
+
+export function useAddressFilter<F>(read: (search: Readonly<Record<string, unknown>>) => F, write: (filter: F) => Record<string, string | undefined>): [F, (next: F, typing?: boolean) => void] {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const search = useRouterState({ select: (s) => s.location.search as Record<string, unknown> });
+  const inAddress = read(search);
+  const addressKey = JSON.stringify(write(inAddress));
+  const [filter, setFilter] = useState(inAddress);
+  const latest = useRef({ navigate, pathname, write, inAddress });
+  latest.current = { navigate, pathname, write, inAddress };
+  const changedAt = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    let wait: number | undefined;
+    const adopt = () => {
+      const left = settleMs - (Date.now() - changedAt.current);
+      if (left > 0) { wait = window.setTimeout(adopt, left); return; }
+      setFilter((current) => JSON.stringify(latest.current.write(current)) === addressKey ? current : latest.current.inAddress);
+    };
+    adopt();
+    return () => window.clearTimeout(wait);
+  }, [addressKey]);
+  // A change still waiting when the person leaves the list is dropped: it
+  // must not bring them back.
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const change = useCallback((next: F, typing = false) => {
+    changedAt.current = Date.now();
+    setFilter(next);
+    window.clearTimeout(timer.current);
+    const send = () => {
+      const { navigate: go, pathname: to, write: toSearch } = latest.current;
+      void go({ to, search: (prev: Record<string, unknown>) => ({ ...prev, ...toSearch(next) }), replace: true, resetScroll: false });
+    };
+    if (typing) timer.current = window.setTimeout(send, typingPauseMs); else send();
+  }, []);
+  return [filter, change];
+}
+
 // ---- Websites list ------------------------------------------------------------
+
+// Whose website each row is, for the admin: the customer logins that can
+// open it, still being read, or not read (the list works without them).
+type CustomerColumn = { state: "ready"; whose: ReadonlyMap<string, readonly string[]> } | { state: "reading" } | { state: "failed" };
+
+const customersRoute = "GET /api/v1/session/customers";
 
 export function WebsitesList() {
   const { viewer } = useShell();
@@ -139,26 +199,75 @@ export function WebsitesList() {
   const canCreate = viewer.can("POST /api/v1/websites/wordpress");
   const canMove = viewer.can("POST /api/v1/websites/migrations/whm");
   const canStatic = viewer.can("GET /api/v1/sites");
+  // Only an admin's own session may read the customer logins. A customer,
+  // and an admin viewing as one, never asks for them and has no Customer
+  // column or filter.
+  const showCustomers = !viewer.restricted && viewer.can(customersRoute);
+  const customers = useRead(undefined, (signal) => listCustomers({ signal }), "The customer logins could not be loaded.", showCustomers);
+  const whose = useMemo(() => customers.data ? loginsByWebsite(customers.data.items) : undefined, [customers.data]);
+  const column: CustomerColumn | undefined = !showCustomers ? undefined : whose ? { state: "ready", whose } : customers.problem ? { state: "failed" } : { state: "reading" };
+
+  const [asked, setFilter] = useAddressFilter(websiteListFilter, websiteListSearch);
+  // A filter the viewer has no control for, or that cannot be answered
+  // because the customers were not read, is not applied: the list never
+  // hides a website for a reason it does not show.
+  const filter: WebsiteListFilter = column && column.state !== "failed" ? asked : { ...asked, customer: "any" };
+  const active = websiteFilterActive(filter);
+  // While the customers are still being read, a search (it also finds their
+  // names) or "No customer" cannot be answered yet. The list waits, so no
+  // row shows that is about to go.
+  const waiting = column?.state === "reading" && active && (filter.customer === "none" || filter.query.trim() !== "");
+  const shown = sites ? filterWebsites(sites, filter, whose) : [];
+  const clear = () => setFilter(noWebsiteFilter);
   const empty = sites?.length === 0;
   return <div className="flex w-full flex-col gap-4" data-testid="websites-page">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="text-sm text-muted-foreground tabular-nums" data-testid="websites-count">
-        {sites?.length ? (sites.length === 1 ? "1 website" : `${sites.length} websites`) : ""}
+      <div className="text-sm text-muted-foreground tabular-nums" role="status" data-testid="websites-count">
+        {sites ? websitesCountText(shown.length, sites.length, active && !waiting) : ""}
       </div>
       {(canMove || canCreate) && !empty && <div className="flex flex-wrap items-center gap-2">
         {canMove && <Link to="/websites/move" className={linkButton("outline")} data-testid="move-website-link"><ArrowRightLeft aria-hidden="true" />Move a website here</Link>}
         {canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>}
       </div>}
     </div>
+    {sites && (sites.length >= searchFromRows || websiteFilterActive(asked)) && <ListFilter asked={asked} column={column} onChange={setFilter} onClear={clear} />}
     {problem && (sites
       ? <ProblemAlert problem={{ ...problem, next: `${problem.next} The list is from the last successful read.` }} onRetry={retry} />
       : <ProblemAlert problem={problem} onRetry={retry} />)}
-    {!sites && loading && <ListLoading />}
-    {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} />}
-    {sites && sites.length > 0 && <SiteTable sites={sites} />}
+    {showCustomers && customers.problem && sites && sites.length > 0 && <ProblemAlert testId="website-customers-problem" onRetry={customers.retry} problem={{
+      ...customers.problem,
+      what: "The customers of these websites could not be read.",
+      next: `${customers.problem.next} ${whose ? "The Customer column is from the last successful read." : `Every website is still listed${asked.customer === "none" ? ", so the No customer filter is not applied" : ""}.`}`,
+    }} />}
+    {(!sites && loading || sites && waiting) && <ListLoading />}
+    {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} restricted={viewer.restricted} />}
+    {sites && sites.length > 0 && !waiting && shown.length === 0 && <NoMatch filter={filter} total={sites.length} onClear={clear} />}
+    {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} column={column} />}
     {canStatic && <div className="text-sm text-muted-foreground">
       Older static sites: <Link to="/websites/static" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="static-sites-link">Static sites (old)</Link>
     </div>}
+  </div>;
+}
+
+// The search box and the filters. The Customer filter is the admin's; while
+// the customers could not be read it cannot be answered, and the problem
+// above the list says so.
+function ListFilter({ asked, column, onChange, onClear }: { asked: WebsiteListFilter; column: CustomerColumn | undefined; onChange: (next: WebsiteListFilter, typing?: boolean) => void; onClear: () => void }) {
+  return <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Find a website" data-testid="websites-filter">
+    <div className="relative min-w-0 grow basis-64">
+      <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+      <Input type="search" name="website-search" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={100} className="ps-9"
+        aria-label={column ? "Search websites by domain or customer" : "Search websites by domain"} placeholder={column ? "Domain or customer…" : "Domain…"}
+        value={asked.query} onChange={(event) => onChange({ ...asked, query: event.target.value }, true)} data-testid="websites-search" />
+    </div>
+    <NativeSelect aria-label="Status" value={asked.status} onChange={(event) => onChange({ ...asked, status: event.target.value as WebsiteStatusFilter })} data-testid="websites-status-filter">
+      {websiteStatusOptions.map((option) => <NativeSelectOption key={option.value} value={option.value}>{option.label}</NativeSelectOption>)}
+    </NativeSelect>
+    {column && <NativeSelect aria-label="Customer" value={asked.customer} disabled={column.state === "failed"} onChange={(event) => onChange({ ...asked, customer: event.target.value as WebsiteCustomerFilter })} data-testid="websites-customer-filter">
+      <NativeSelectOption value="any">Any customer</NativeSelectOption>
+      <NativeSelectOption value="none">No customer</NativeSelectOption>
+    </NativeSelect>}
+    {websiteFilterActive(asked) && <Button type="button" variant="ghost" onClick={onClear} data-testid="websites-clear">Clear</Button>}
   </div>;
 }
 
@@ -171,18 +280,50 @@ function ListLoading() {
   </div>;
 }
 
-function NoWebsites({ canCreate, canMove }: { canCreate: boolean; canMove: boolean }) {
+function NoWebsites({ canCreate, canMove, restricted }: { canCreate: boolean; canMove: boolean; restricted: boolean }) {
   return <Empty className={`${panel} border-dashed py-12`} data-testid="websites-empty">
     <EmptyHeader>
       <EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia>
       <EmptyTitle><h2 className="text-sm font-medium">No websites yet</h2></EmptyTitle>
-      <EmptyDescription>{canCreate ? "Create a WordPress or PHP website, or move one here." : "Ask whoever gave you this login to add your websites."}</EmptyDescription>
+      <EmptyDescription>{canCreate ? "Create a WordPress or PHP website, or move one here."
+        : nextStepFor(restricted, "This sign-in cannot create websites.", `${onlyYourHostCan("add a website to your login")} ${contactYourHost}`)}</EmptyDescription>
     </EmptyHeader>
     {(canCreate || canMove) && <EmptyContent className="flex-row flex-wrap justify-center gap-2">
       {canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>}
       {canMove && <Link to="/websites/move" className={linkButton("outline")} data-testid="empty-move-website"><ArrowRightLeft aria-hidden="true" />Move a website here</Link>}
     </EmptyContent>}
   </Empty>;
+}
+
+// The search and filters left nothing. It says what was asked, that the
+// websites are still there, and offers the way back.
+function NoMatch({ filter, total, onClear }: { filter: WebsiteListFilter; total: number; onClear: () => void }) {
+  return <Empty className={`${panel} border-dashed py-12`} data-testid="websites-no-match">
+    <EmptyHeader>
+      <EmptyMedia variant="icon"><SearchX aria-hidden="true" /></EmptyMedia>
+      <EmptyTitle><h2 className="text-sm font-medium">No website matches</h2></EmptyTitle>
+      <EmptyDescription className="wrap-anywhere">{total === 1 ? "The only website does not match" : `None of the ${total} websites matches`} {websiteFilterWords(filter)}.</EmptyDescription>
+    </EmptyHeader>
+    <EmptyContent><Button type="button" variant="outline" onClick={onClear} data-testid="websites-clear-empty">Clear search and filters</Button></EmptyContent>
+  </Empty>;
+}
+
+// Who can open the website: each customer login as a link to it on the
+// Customers screen, or "No customer" in plain words. More than two names
+// are counted; that link shows them all there.
+function CustomerCell({ site, column }: { site: Website; column: CustomerColumn }) {
+  // A name stays in one piece unless it is longer than the column can spare.
+  const link = "inline-block max-w-40 align-bottom break-words text-primary underline-offset-4 hover:underline";
+  const plain = "whitespace-nowrap text-muted-foreground";
+  if (column.state === "reading") return <span className={plain}>Reading…</span>;
+  if (column.state === "failed") return <span className={plain}>Could not be read</span>;
+  const names = column.whose.get(site.account_id) ?? [];
+  if (names.length === 0) return <span className={plain}>{customerLabel(names)}</span>;
+  const { shown, more } = customerNames(names);
+  return <span>
+    {shown.map((name, index) => <span key={name}>{index > 0 && " and "}<Link to="/customers" search={{ q: name }} className={link} translate="no" data-testid="website-customer-link"><bdi>{name}</bdi><span className="sr-only">, customer of {site.domain}</span></Link></span>)}
+    {more > 0 && <> and <Link to="/customers" search={{ q: site.domain }} className={`${link} whitespace-nowrap`} data-testid="website-customer-more">{more} more<span className="sr-only"> customers of {site.domain}</span></Link></>}
+  </span>;
 }
 
 // The website's other domains and redirects under its name, when it has any.
@@ -201,7 +342,7 @@ function OtherDomains({ site }: { site: Website }) {
 const stacked = "@max-[62rem]:block";
 const stackedCell = `${stacked} @max-[62rem]:grid @max-[62rem]:grid-cols-[6rem_minmax(0,1fr)] @max-[62rem]:items-center @max-[62rem]:gap-x-3 @max-[62rem]:px-0 @max-[62rem]:py-1 @max-[62rem]:before:content-[attr(data-label)] @max-[62rem]:before:text-muted-foreground`;
 
-function SiteTable({ sites }: { sites: Website[] }) {
+function SiteTable({ sites, column }: { sites: Website[]; column: CustomerColumn | undefined }) {
   return <div className={`${panel} @container`}>
     {/* Focusable so a keyboard can scroll it if the table is ever wider than the panel. */}
     <div className="overflow-x-auto p-2 @max-[62rem]:p-3" role="region" aria-label="Your websites" tabIndex={0}>
@@ -210,6 +351,7 @@ function SiteTable({ sites }: { sites: Website[] }) {
         <TableHeader className="@max-[62rem]:hidden">
           <TableRow className="hover:bg-transparent">
             <TableHead scope="col">Website</TableHead>
+            {column && <TableHead scope="col">Customer</TableHead>}
             <TableHead scope="col">Status</TableHead>
             <TableHead scope="col">Certificate</TableHead>
             <TableHead scope="col">PHP</TableHead>
@@ -221,10 +363,15 @@ function SiteTable({ sites }: { sites: Website[] }) {
         <tbody className={`${stacked} @max-[62rem]:flex @max-[62rem]:flex-col @max-[62rem]:gap-3`}>
           {sites.map((site) => <TableRow key={site.account_id} data-testid="website-row" data-domain={site.domain} data-account-id={site.account_id}
             className={`${stacked} @max-[62rem]:relative @max-[62rem]:rounded-lg @max-[62rem]:border @max-[62rem]:border-border @max-[62rem]:p-3 @max-[62rem]:hover:bg-transparent`}>
-            <th scope="row" className={`px-3 py-2 text-start align-middle font-medium text-foreground ${stacked} @max-[62rem]:px-0 @max-[62rem]:pt-0 @max-[62rem]:pe-10 @max-[62rem]:pb-2`}>
+            {/* In the table the name keeps room for about 18 letters (24 once the panel is wider), so the
+                Customer column does not squeeze a short domain onto two lines. */}
+            <th scope="row" className={`px-3 py-2 text-start align-middle font-medium text-foreground @min-[62rem]:min-w-40 @min-[66rem]:min-w-52 ${stacked} @max-[62rem]:px-0 @max-[62rem]:pt-0 @max-[62rem]:pe-10 @max-[62rem]:pb-2`}>
               <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="wrap-anywhere text-primary underline-offset-4 hover:underline" translate="no" data-testid="website-name-link">{site.domain}</Link>
               <OtherDomains site={site} />
             </th>
+            {/* Straight after the name, so a stacked row (a phone) shows the customer under it. */}
+            {column && <TableCell data-label="Customer" className={`${stackedCell} whitespace-normal`} data-testid="website-customer"
+              data-customers={column.state === "ready" ? customerLabel(column.whose.get(site.account_id) ?? []) : column.state}><CustomerCell site={site} column={column} /></TableCell>}
             <TableCell data-label="Status" className={stackedCell}><StatusBadge state={site.state} /></TableCell>
             <TableCell data-label="Certificate" className={`${stackedCell} whitespace-normal`} data-testid="website-https" data-https={site.https.on ? "on" : "off"}>
               {site.state === "partly_deleted" ? <span className="text-muted-foreground">None</span> : <StatusLight fact={certificateFact(site.https)} />}
@@ -362,7 +509,15 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
         <SettingRow title={s.suspended ? "Resume website" : "Suspend website"} state={s.suspended ? "Suspended: visitors see an error page."
           : canChangeState ? "Visitors see an error page. Nothing is deleted."
           : s.partly ? "The hosting account is already deleted."
-          : "The hosting account needs a check by whoever runs this server first."}>
+          : viewer.restricted ? `The hosting account needs a check first. ${onlyYourHostCan("check it")}`
+          : <span className="flex flex-col gap-1" data-testid="state-needs-check">
+            <span>The hosting account needs a check first. Until then it cannot be suspended or resumed.</span>
+            {/* The service's name and its log stay under Technical details. */}
+            <details>
+              <summary className="w-fit cursor-pointer underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
+              <span className="mt-1 block">The Panel helper logs the step that needs a check. On the server: <code translate="no" className="font-mono text-xs wrap-anywhere">journalctl -u sifruno-broker</code></span>
+            </details>
+          </span>}>
           {canChangeState && <BusyButton variant="outline" busy={s.busy === "state"} busyLabel={s.suspended ? "Resuming…" : "Suspending…"} disabled={busy} onClick={s.suspended ? s.toggleState : () => setSuspending(true)} data-testid="change-state">
             {s.suspended ? "Resume website" : "Suspend website"}
           </BusyButton>}
@@ -376,13 +531,18 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
         </SettingRow>
       </div>}
 
-      {/* Suspending takes the website offline at once, so it asks first; Resume undoes it. */}
+      {/* Suspending takes the website offline at once, so it asks first; Resume undoes it.
+          It is not the same as turning a customer's sign-in off, and the dialog says which this is. */}
       <Dialog open={suspending} onOpenChange={setSuspending}>
         <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="suspend-website-dialog">
           <DialogHeader>
             <DialogTitle className="wrap-anywhere leading-snug">Suspend <bdi translate="no">{site.domain}</bdi>?</DialogTitle>
-            <DialogDescription className="text-start">Visitors see an error page and the hosting account cannot sign in. Nothing is deleted; Resume brings it back.</DialogDescription>
+            <DialogDescription className="text-start">Visitors see an error page at once. Its PHP, cron jobs and open SFTP sessions stop, and its hosting account cannot sign in. Nothing is deleted; Resume brings it back.</DialogDescription>
           </DialogHeader>
+          <div className="text-sm text-muted-foreground" data-testid="suspend-login-note">
+            A customer login that can open this website keeps working: the customer can still sign in to the panel and read or download the files, but not change them.
+            {!viewer.restricted && viewer.can(customersRoute) && <> To stop the sign-in too, turn it off on <Link to="/customers" search={{ q: site.domain }} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="suspend-customers-link">Customers</Link>.</>}
+          </div>
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />} data-testid="cancel-suspend">Keep it live</DialogClose>
             <Button type="button" variant="destructive" onClick={() => { setSuspending(false); s.toggleState(); }} data-testid="confirm-suspend">Suspend website</Button>

@@ -3,34 +3,43 @@ import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Menu } from "@base-ui/react/menu";
-import { Check, CircleCheck, Copy, Ellipsis, Eye, Globe, Link2, LoaderCircle, Plus, Power, Trash2, UserRound, Users } from "lucide-react";
-import { Alert, AlertTitle } from "@/components/ui/alert";
+import { Check, CircleCheck, Copy, Ellipsis, Eye, Globe, Info, Link2, LoaderCircle, Plus, Power, Search, SearchX, Trash2, UserRound, Users } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PanelTrustNote } from "@/components/panel-trust-note";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
-import { formatDateTime } from "@/lib/format";
+import { formatBytes, formatDateTime } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { checkUsername, checkWebsites, createCustomer, CustomersApiError, listCustomers, loginState, newSetupLink, removeCustomer, setCustomerDisabled, setCustomerWebsites, setupLinkURL } from "@/lib/customers-api";
 import type { CustomerList, CustomerLogin, CustomerSetupLink } from "@/lib/customers-api";
-import { customerFieldFor, websitesLine } from "@/lib/people";
+import { customerFieldFor, filterLogins, loginDisk, loginWebsites, onlyLoginOf, searchFromAddress, unownedWords, websitesCount, websitesSummary } from "@/lib/people";
+import type { LoginWebsites } from "@/lib/people";
+import { searchFromRows, stateFact } from "@/lib/website-view";
 import { listWebsites, WebsitesApiError } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
+import { useAddressFilter } from "@/WebsitesPage";
 
-// Customers: the list of Customer logins first, one line each, with its
-// state and the one everyday action (View as customer); the rarer changes
-// sit in the row's menu. A new login is made in a dialog, which then shows
-// its one-time setup link, so the link stays where the admin is looking.
-// The link lives only in that dialog's state. Coloured text uses div or
-// span, as on the other new screens.
+// Customers: the list of Customer logins first, one line each: its
+// websites by name, how many, the disk they use together and whether the
+// customer can sign in, with the one everyday action (View as customer);
+// the rarer changes sit in the row's menu. A new login is made in a dialog,
+// which then shows its one-time setup link, so the link stays where the
+// admin is looking. The link lives only in that dialog's state. Coloured
+// text uses div or span, as on the other new screens.
+//
+// Two things here are easy to take for each other, so every text names
+// which it is. Turning sign-in off stops the customer signing in to the
+// panel; their websites keep running. Suspending a website (its Settings
+// tab) takes it offline; the customer can still sign in.
 
 const panel = "rounded-lg border border-border bg-card";
 
@@ -45,6 +54,9 @@ function problemFrom(error: unknown, what: string): Problem {
 // A change the admin confirms in the dialog. "off" signs the customer out,
 // so it is confirmed; turning a login on again is not.
 type Change = { kind: "websites" | "link" | "remove" | "off"; login: CustomerLogin };
+// What was done, and after a removed login how many websites no customer
+// login can open any more.
+type Notice = { text: string; unowned: number };
 type Outcome<T> = { ok: true; value: T } | { ok: false; problem: Problem; field?: "username" | "websites" };
 
 // The Customers page's state and verbs: the logins and the websites they can
@@ -55,12 +67,16 @@ function useCustomers() {
   const { revision, setPageResource } = shell;
   const [list, setList] = useState<CustomerList>();
   const [sites, setSites] = useState<Website[]>([]);
+  // False until the websites were read once: until then a login's websites
+  // are a number, not names, and none is called removed.
+  const [sitesRead, setSitesRead] = useState(false);
   const [problem, setProblem] = useState<Problem>();
   const [sitesProblem, setSitesProblem] = useState<Problem>();
   const [loading, setLoading] = useState(true);
   const [loadedAt, setLoadedAt] = useState<Date>();
   const [attempt, setAttempt] = useState(0);
-  const [notice, setNotice] = useState("");
+  const [said, setSaid] = useState<Notice>();
+  const setNotice = (text: string, unowned = 0) => setSaid(text ? { text, unowned } : undefined);
   const [busy, setBusy] = useState("");
 
   useEffect(() => {
@@ -72,7 +88,7 @@ function useCustomers() {
       (error: unknown) => { if (live) { setProblem(problemFrom(error, "The customer logins could not be loaded.")); setLoading(false); } },
     );
     listWebsites({ signal: controller.signal }).then(
-      (next) => { if (live) { setSites(next); setSitesProblem(undefined); } },
+      (next) => { if (live) { setSites(next); setSitesRead(true); setSitesProblem(undefined); } },
       (error: unknown) => { if (live) setSitesProblem(problemFrom(error, "The websites could not be loaded.")); },
     );
     return () => { live = false; controller.abort(); };
@@ -82,8 +98,11 @@ function useCustomers() {
   }, [list, loading, problem, loadedAt, setPageResource]);
 
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
-  const domains = useMemo(() => new Map(sites.map((site) => [site.account_id, site.domain])), [sites]);
-  const domainOf = useCallback((id: string) => domains.get(id), [domains]);
+  const byId = useMemo(() => new Map(sites.map((site) => [site.account_id, site])), [sites]);
+  const siteOf = useCallback((id: string) => byId.get(id), [byId]);
+  const domainOf = useCallback((id: string) => byId.get(id)?.domain, [byId]);
+  // The websites only this login can open, by name where the list has them.
+  const unownedAfter = useCallback((login: CustomerLogin) => onlyLoginOf(login.username, list?.items ?? []).filter((id) => !sitesRead || byId.has(id)), [list, sitesRead, byId]);
 
   const viewAs = async (login: CustomerLogin) => {
     setBusy(login.username); setProblem(undefined);
@@ -93,7 +112,7 @@ function useCustomers() {
   const turnOn = async (login: CustomerLogin) => {
     setBusy(login.username); setProblem(undefined); setNotice("");
     try { await setCustomerDisabled(login.username, false); setNotice(`${login.username} can sign in again.`); reload(); }
-    catch (error) { setProblem(problemFrom(error, "The login was not turned on.")); }
+    catch (error) { setProblem(problemFrom(error, "Sign-in was not turned on.")); }
     finally { setBusy(""); }
   };
   const create = async (username: string, websites: string[]): Promise<Outcome<CustomerSetupLink>> => {
@@ -111,18 +130,24 @@ function useCustomers() {
       let value: CustomerLogin | CustomerSetupLink;
       if (kind === "websites") { value = await setCustomerWebsites(login.username, websites); setNotice(`${login.username} now has ${websites.length === 1 ? "1 website" : `${websites.length} websites`}.`); }
       else if (kind === "link") { value = await newSetupLink(login.username); setNotice(""); }
-      else if (kind === "off") { value = await setCustomerDisabled(login.username, true); setNotice(`${login.username} is signed out and cannot sign in until you turn the login on.`); }
-      else { value = await removeCustomer(login.username); setNotice(`Removed ${login.username}. Its websites stay on the server.`); }
+      else if (kind === "off") {
+        value = await setCustomerDisabled(login.username, true);
+        setNotice(`${login.username} is signed out and cannot sign in until you turn sign-in on again. ${login.websites.length === 1 ? "Their website is not changed and keeps" : "Their websites are not changed and keep"} running.`);
+      } else {
+        const unowned = unownedAfter(login).length;
+        value = await removeCustomer(login.username);
+        setNotice(`Removed ${login.username}'s login. Nothing on the server was deleted${unowned === 0 ? "." : unowned === 1 ? "; 1 website now has no customer." : `; ${unowned} websites now have no customer.`}`, unowned);
+      }
       reload();
       return { ok: true, value };
     } catch (error) {
-      const what = kind === "websites" ? "The websites were not changed." : kind === "link" ? "No new setup link was made." : kind === "off" ? "The login was not turned off." : "The login was not removed.";
+      const what = kind === "websites" ? "The websites were not changed." : kind === "link" ? (login.setup === "done" ? "Sign-in was not reset, and no link was made." : "No new setup link was made.") : kind === "off" ? "Sign-in was not turned off." : "The login was not removed.";
       return { ok: false, problem: problemFrom(error, what) };
     }
   };
 
   const full = list ? list.items.length >= list.capacity : false;
-  return { list, sites, loading, problem, sitesProblem, notice, busy, full, domainOf, reload, viewAs, turnOn, create, apply };
+  return { list, sites, sitesRead, loading, problem, sitesProblem, notice: said, busy, full, siteOf, domainOf, unownedAfter, reload, viewAs, turnOn, create, apply };
 }
 
 // ---- Pieces -----------------------------------------------------------------
@@ -131,7 +156,7 @@ function useCustomers() {
 function WebsitePicker({ sites, selected, onChange, error }: { sites: readonly Website[]; selected: readonly string[]; onChange: (next: string[]) => void; error?: string }) {
   const id = useId();
   if (sites.length === 0) return <div className="flex flex-col items-start gap-2 text-sm text-foreground">
-    <span>Make a website first, then give a login to it.</span>
+    <span>Create the customer's website first, then give this login access to it.</span>
     <Link to="/websites/new" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}><Plus aria-hidden="true" data-icon="inline-start" />New website</Link>
   </div>;
   return <FieldSet className="gap-2" aria-describedby={error ? `${id}-error` : undefined} aria-invalid={error ? true : undefined} data-invalid={error ? true : undefined}>
@@ -245,17 +270,57 @@ function NewLoginForm({ sites, taken, create, onCreated, onCancel }: {
   </form>;
 }
 
-const changeText = {
-  websites: { title: (name: string) => `Websites for ${name}`, done: "Save websites", what: "" },
-  link: { title: (name: string) => `New setup link for ${name}?`, done: "Make new link", what: "" },
-  off: { title: (name: string) => `Turn off ${name}?`, done: "Turn off", what: "The customer is signed out at once and cannot sign in until you turn the login on. Their websites keep running." },
-  remove: { title: (name: string) => `Remove ${name}?`, done: "Remove login", what: "The customer is signed out and cannot sign in again. Their websites stay on the server." },
-} as const;
+// What a change is called and what it does, said before it is done. A
+// login that finished setup gets "Reset sign-in": a new link then replaces
+// its password, authenticator app and passkeys. One that has not is only
+// sent a new link.
+function changeWords({ kind, login }: Change): { title: string; done: string; keep: string; description: string } {
+  const reset = login.setup === "done";
+  switch (kind) {
+    case "websites": return { title: "Websites for", done: "Save websites", keep: "Cancel", description: "The change applies to the customer's next click." };
+    case "link": return reset
+      ? { title: "Reset sign-in for", done: "Reset and make link", keep: "Cancel", description: "The customer's password, authenticator app and passkeys stop working and their sessions end. They choose new ones from a setup link, which you send them." }
+      : { title: "New setup link for", done: "Make new link", keep: "Cancel", description: "The old link stops working." };
+    case "off": return { title: "Turn off sign-in for", done: "Turn off sign-in", keep: "Keep sign-in on", description: "The customer is signed out now and cannot sign in to the panel until you turn sign-in on again." };
+    case "remove": return { title: "Remove the login of", done: "Remove login", keep: "Keep the login", description: "The customer is signed out and cannot sign in again." };
+  }
+}
 
-// A change to one login: its websites, a new setup link, turning it off or
-// removing it. Each names what it does before it does it.
-function ChangeForm({ change, sites, apply, onDone, onCancel }: {
-  change: Change; sites: readonly Website[];
+const inlineLink = "wrap-anywhere text-primary underline underline-offset-4 hover:decoration-2";
+
+// What turning sign-in off, or removing the login, does not do: it does not
+// suspend or delete a website. The websites are named with their state, each
+// a link to its Settings tab, where Suspend website is.
+function WebsitesStay({ kind, info, read, unowned }: { kind: "off" | "remove"; info: LoginWebsites; read: boolean; unowned: readonly string[] }) {
+  // Not read: every website the login was given counts as missing.
+  const count = read ? info.sites.length : info.missing;
+  const many = count !== 1;
+  const none = count === 0;
+  return <Alert variant="info" data-testid={`${kind}-websites`}>
+    <Info aria-hidden="true" />
+    <AlertTitle>{none ? "This login has no websites on this server" : kind === "off" ? `This does not suspend ${many ? "their websites" : "their website"}` : `${many ? "Their websites stay" : "Their website stays"} on the server`}</AlertTitle>
+    {!none && <AlertDescription className="flex flex-col gap-2">
+      <div>{kind === "off"
+        ? `${many ? "They are" : "It is"} not changed: a live website stays live for visitors, and its cron jobs and SFTP keys keep working.`
+        : `Nothing is deleted and ${many ? "they are" : "it is"} not changed: a live website stays live for visitors.`}</div>
+      {info.sites.length > 0 && <ul className="m-0 flex max-h-40 list-none flex-col gap-1 overflow-y-auto p-0" aria-label={many ? "Their websites" : "Their website"}>
+        {info.sites.map((site) => <li key={site.id} className="flex flex-wrap items-baseline gap-x-2" data-testid="stay-website" data-state={site.state}>
+          <Link to="/websites/sites/$accountId/settings" params={{ accountId: site.id }} className={inlineLink}><bdi translate="no">{site.domain}</bdi><span className="sr-only">, settings</span></Link>
+          <span className="text-muted-foreground">{stateFact(site.state).text}{kind === "remove" && unowned.includes(site.id) ? " · no other customer login" : ""}</span>
+        </li>)}
+      </ul>}
+      {!read && <div>{websitesCount(count)}; {many ? "their names" : "its name"} could not be read.</div>}
+      {kind === "off"
+        ? <div>{read ? `To take a website offline instead, open ${many ? "its link above" : "the link above"} and use Suspend website.` : "To take a website offline instead, open it from Websites and use Suspend website on its Settings tab."}</div>
+        : read && info.sites.length > 0 && <div data-testid="remove-unowned">{unownedWords(unowned.length, info.sites.length)}</div>}
+    </AlertDescription>}
+  </Alert>;
+}
+
+// A change to one login: its websites, a new setup link, turning sign-in
+// off or removing it. Each names what it does before it does it.
+function ChangeForm({ change, sites, info, sitesRead, unowned, apply, onDone, onCancel }: {
+  change: Change; sites: readonly Website[]; info: LoginWebsites; sitesRead: boolean; unowned: readonly string[];
   apply: (change: Change, websites: string[]) => Promise<Outcome<CustomerLogin | CustomerSetupLink>>;
   onDone: (result: CustomerLogin | CustomerSetupLink) => void; onCancel: () => void;
 }) {
@@ -273,23 +338,21 @@ function ChangeForm({ change, sites, apply, onDone, onCancel }: {
     if (outcome.ok) { onDone(outcome.value); return; }
     setProblem(outcome.problem); setBusy(false);
   };
-  const text = changeText[kind];
-  const description = kind === "link"
-    ? (login.setup === "done" ? "The customer's password and authenticator app stop working and their sessions end. They choose new ones from the link." : "The old link stops working.")
-    : kind === "websites" ? "The change applies to the customer's next click." : text.what;
+  const words = changeWords(change);
   const destructive = kind === "remove" || kind === "off";
   return <form method="post" noValidate onSubmit={(event) => void submit(event)} className="grid gap-4" data-testid={`${kind}-form`}>
     <DialogHeader>
-      <DialogTitle className="leading-snug wrap-anywhere">{text.title(login.username)}</DialogTitle>
-      <DialogDescription className="text-start">{description}</DialogDescription>
+      <DialogTitle className="leading-snug wrap-anywhere">{words.title} <bdi translate="no">{login.username}</bdi>{kind === "websites" ? "" : "?"}</DialogTitle>
+      <DialogDescription className="text-start">{words.description}</DialogDescription>
     </DialogHeader>
     {kind === "websites" && <WebsitePicker sites={sites} selected={picked} onChange={(next) => { setPicked(next); if (sitesError) setSitesError(checkWebsites(next)); }} error={sitesError} />}
+    {(kind === "off" || kind === "remove") && <WebsitesStay kind={kind} info={info} read={sitesRead} unowned={unowned} />}
     {problem && <ProblemAlert problem={problem} testId={`${kind}-problem`} />}
     <DialogFooter>
-      <Button type="button" variant="outline" autoFocus={kind !== "websites"} disabled={busy} onClick={onCancel}>{destructive ? "Keep the login" : "Cancel"}</Button>
+      <Button type="button" variant="outline" autoFocus={kind !== "websites"} disabled={busy} onClick={onCancel}>{words.keep}</Button>
       <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={busy} data-testid={`confirm-${kind}`}>
         {busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : kind === "remove" ? <Trash2 aria-hidden="true" data-icon="inline-start" /> : kind === "off" ? <Power aria-hidden="true" data-icon="inline-start" /> : kind === "link" ? <Link2 aria-hidden="true" data-icon="inline-start" /> : <Check aria-hidden="true" data-icon="inline-start" />}
-        {busy ? "Saving…" : text.done}
+        {busy ? "Saving…" : words.done}
       </Button>
     </DialogFooter>
   </form>;
@@ -309,11 +372,11 @@ function RowMenu({ login, disabled, onChange, onTurnOn }: { login: CustomerLogin
       <Menu.Positioner align="end" sideOffset={4} className="z-50 outline-none">
         <Menu.Popup className="min-w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none">
           <Menu.Item className={menuItem} onClick={() => onChange({ kind: "websites", login })}><Globe aria-hidden="true" />Change websites</Menu.Item>
-          <Menu.Item className={menuItem} onClick={() => onChange({ kind: "link", login })} data-testid="new-link"><Link2 aria-hidden="true" />New setup link</Menu.Item>
+          <Menu.Item className={menuItem} onClick={() => onChange({ kind: "link", login })} data-testid="new-link"><Link2 aria-hidden="true" />{login.setup === "done" ? "Reset sign-in" : "New setup link"}</Menu.Item>
           {login.disabled
-            ? <Menu.Item className={menuItem} onClick={onTurnOn} data-testid="turn-on"><Power aria-hidden="true" />Turn on</Menu.Item>
-            : <Menu.Item className={menuItem} onClick={() => onChange({ kind: "off", login })} data-testid="turn-off"><Power aria-hidden="true" />Turn off</Menu.Item>}
-          <Menu.Item className={`${menuItemBase} text-destructive`} onClick={() => onChange({ kind: "remove", login })} data-testid="remove-login"><Trash2 aria-hidden="true" />Remove</Menu.Item>
+            ? <Menu.Item className={menuItem} onClick={onTurnOn} data-testid="turn-on"><Power aria-hidden="true" />Turn on sign-in</Menu.Item>
+            : <Menu.Item className={menuItem} onClick={() => onChange({ kind: "off", login })} data-testid="turn-off"><Power aria-hidden="true" />Turn off sign-in</Menu.Item>}
+          <Menu.Item className={`${menuItemBase} text-destructive`} onClick={() => onChange({ kind: "remove", login })} data-testid="remove-login"><Trash2 aria-hidden="true" />Remove login</Menu.Item>
         </Menu.Popup>
       </Menu.Positioner>
     </Menu.Portal>
@@ -322,45 +385,65 @@ function RowMenu({ login, disabled, onChange, onTurnOn }: { login: CustomerLogin
 
 const tones: Record<ReturnType<typeof loginState>["tone"], "success" | "warning" | "outline"> = { ready: "success", waiting: "outline", attention: "warning", off: "outline" };
 
-// One row per login: name, websites, state, then the actions. A table from
-// a wide container down; on a phone each row stacks into a short card.
-function LoginTable({ list, domainOf, busy, onViewAs, onTurnOn, onChange }: {
-  list: CustomerList; domainOf: (id: string) => string | undefined; busy: string;
+// A login's websites in its row: the first two by name, each a link to the
+// website, then how many more (a link to the Websites list searched for this
+// customer), and under them the count and what needs a look.
+function LoginSites({ login, info, read }: { login: CustomerLogin; info: LoginWebsites; read: boolean }) {
+  const link = "wrap-anywhere text-primary underline-offset-4 hover:underline";
+  const first = info.sites.slice(0, 2);
+  const more = info.sites.length - first.length;
+  return <span className="flex flex-col gap-1">
+    {first.length > 0 && <span>
+      {first.map((site, index) => <span key={site.id}>{index > 0 && ", "}<Link to="/websites/sites/$accountId" params={{ accountId: site.id }} className={link}><bdi translate="no">{site.domain}</bdi></Link></span>)}
+      {more > 0 && <> and <Link to="/websites" search={{ q: login.username }} className={link} data-testid="login-more-websites">{more} more<span className="sr-only"> websites of {login.username}</span></Link></>}
+    </span>}
+    <span className="text-xs text-muted-foreground tabular-nums" data-testid="login-websites-count">{websitesSummary(info, read)}</span>
+  </span>;
+}
+
+// One row per login: name, websites, the disk they use, sign-in, then the
+// actions. A table while the container has room for its columns; narrower
+// (a phone) each row stacks into a short card, where the disk line names
+// itself because the column heading is gone. In a card the sign-in state sits
+// beside the name and moves under it when the two do not fit on one line. A
+// name is never split unless it is longer than its column can spare.
+function LoginTable({ rows, sitesRead, busy, onViewAs, onTurnOn, onChange }: {
+  rows: readonly { login: CustomerLogin; info: LoginWebsites }[]; sitesRead: boolean; busy: string;
   onViewAs: (login: CustomerLogin) => void; onTurnOn: (login: CustomerLogin) => void; onChange: (change: Change) => void;
 }) {
   return <div className="@container">
-    <table className="w-full text-sm @max-xl:block" aria-labelledby="logins-heading" data-testid="logins-list">
-      <thead className="@max-xl:hidden">
+    <table className="w-full text-sm @max-3xl:block" aria-labelledby="logins-heading" data-testid="logins-list">
+      <thead className="@max-3xl:hidden">
         <tr className="border-b border-border text-start text-xs text-muted-foreground">
           <th scope="col" className="h-10 px-3 text-start font-medium">Customer</th>
           <th scope="col" className="h-10 px-3 text-start font-medium">Websites</th>
-          <th scope="col" className="h-10 px-3 text-start font-medium">State</th>
+          <th scope="col" className="h-10 px-3 text-start font-medium">Disk used</th>
+          <th scope="col" className="h-10 px-3 text-start font-medium">Sign-in</th>
           <th scope="col" className="h-10 px-3 text-end font-medium"><span className="sr-only">Actions</span></th>
         </tr>
       </thead>
-      <tbody className="@max-xl:flex @max-xl:flex-col @max-xl:gap-2">
-        {list.items.map((login) => {
+      <tbody className="@max-3xl:flex @max-3xl:flex-col @max-3xl:gap-2">
+        {rows.map(({ login, info }) => {
           const state = loginState(login);
-          const line = websitesLine(login.websites, domainOf);
-          return <tr key={login.username} className="border-b border-border last:border-0 @max-xl:grid @max-xl:grid-cols-[minmax(0,1fr)_auto] @max-xl:gap-x-3 @max-xl:gap-y-1 @max-xl:rounded-lg @max-xl:border @max-xl:p-3 @max-xl:last:border" data-testid="login-row" data-username={login.username}>
-            <th scope="row" className="px-3 py-2 text-start font-medium @max-xl:p-0">
-              <span className="flex min-w-0 items-center gap-2"><UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><bdi className="wrap-anywhere text-foreground" translate="no">{login.username}</bdi></span>
+          const disk = loginDisk(info, sitesRead, formatBytes);
+          return <tr key={login.username} className="border-b border-border last:border-0 @max-3xl:flex @max-3xl:flex-wrap @max-3xl:items-center @max-3xl:gap-x-3 @max-3xl:gap-y-1 @max-3xl:rounded-lg @max-3xl:border @max-3xl:p-3 @max-3xl:last:border" data-testid="login-row" data-username={login.username}>
+            <th scope="row" className="px-3 py-2 text-start font-medium @max-3xl:order-1 @max-3xl:min-w-0 @max-3xl:grow @max-3xl:p-0">
+              <span className="flex max-w-48 min-w-0 items-center gap-2 @max-3xl:max-w-none"><UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><bdi className="min-w-0 break-words text-foreground" translate="no" data-testid="login-name">{login.username}</bdi></span>
             </th>
-            <td className="px-3 py-2 text-foreground @max-xl:col-span-2 @max-xl:row-start-2 @max-xl:p-0">
-              {line.names.length === 0 && line.removed === 0 ? <span className="text-muted-foreground">None</span> : <>
-                {line.names.map((name, index) => <span key={name}>{index > 0 && ", "}<Link to="/websites/sites/$accountId" params={{ accountId: login.websites.find((id) => domainOf(id) === name) ?? "" }} className="wrap-anywhere text-primary underline-offset-4 hover:underline" translate="no">{name}</Link></span>)}
-                {line.more > 0 && <span className="text-muted-foreground"> and {line.more} more</span>}
-                {line.removed > 0 && <span className="text-muted-foreground">{line.names.length > 0 ? ", " : ""}{line.removed === 1 ? "1 removed website" : `${line.removed} removed websites`}</span>}
-              </>}
+            <td className="px-3 py-2 text-foreground @max-3xl:order-3 @max-3xl:basis-full @max-3xl:p-0" data-testid="login-websites"><LoginSites login={login} info={info} read={sitesRead} /></td>
+            <td className="px-3 py-2 @max-3xl:order-4 @max-3xl:basis-full @max-3xl:p-0" data-testid="login-disk">
+              <span className="hidden text-muted-foreground @max-3xl:inline">Disk used: </span>
+              <span className={disk.known ? "whitespace-nowrap text-foreground tabular-nums" : "text-muted-foreground"}>{disk.text}</span>
+              {disk.note && <span className="block text-xs text-muted-foreground @max-3xl:inline"><span className="hidden @max-3xl:inline"> (</span>{disk.note}<span className="hidden @max-3xl:inline">)</span></span>}
             </td>
-            <td className="px-3 py-2 @max-xl:col-start-2 @max-xl:row-start-1 @max-xl:p-0">
+            <td className="px-3 py-2 @max-3xl:order-2 @max-3xl:max-w-full @max-3xl:p-0">
               <span className="flex flex-wrap items-center gap-2">
                 <Badge variant={tones[state.tone]} data-testid="login-state">{state.label}</Badge>
                 {login.setup === "pending" && login.setup_expires_at && !login.disabled && <span className="text-xs text-muted-foreground tabular-nums">until <time dateTime={login.setup_expires_at}>{formatDateTime(login.setup_expires_at)}</time></span>}
               </span>
             </td>
-            <td className="px-3 py-2 @max-xl:col-span-2 @max-xl:row-start-3 @max-xl:p-0 @max-xl:pt-1">
-              <span className="flex items-center justify-end gap-2 @max-xl:justify-start">
+            <td className="px-3 py-2 @max-3xl:order-5 @max-3xl:basis-full @max-3xl:p-0 @max-3xl:pt-1">
+              <span className="flex items-center justify-end gap-2 @max-3xl:justify-start">
                 <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => onViewAs(login)} data-testid="view-as">
                   {busy === login.username ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}View as customer<span className="sr-only"> {login.username}</span>
                 </Button>
@@ -380,7 +463,13 @@ type DialogState = { view: "new" } | { view: "change"; change: Change } | { view
 
 export function Customers() {
   const model = useCustomers();
-  const { list, sites, loading, problem, sitesProblem, notice, busy, full } = model;
+  const { list, sites, sitesRead, loading, problem, sitesProblem, notice, busy, full } = model;
+  // The search is kept in the address (?q=), so the Websites list can link
+  // to one customer here and a reload keeps what was typed.
+  const [query, setQuery] = useAddressFilter(searchFromAddress, (text: string) => ({ q: text.trim() ? text : undefined }));
+  const searching = query.trim() !== "";
+  const found = useMemo(() => list ? filterLogins(list.items, query, model.domainOf) : [], [list, query, model.domainOf]);
+  const rows = useMemo(() => found.map((login) => ({ login, info: loginWebsites(login.websites, model.siteOf) })), [found, model.siteOf]);
   const [dialog, setDialog] = useState<DialogState>();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [round, setRound] = useState(0);
@@ -397,14 +486,29 @@ export function Customers() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-baseline gap-3">
           <h2 id="logins-heading" ref={listHeading} tabIndex={-1} className="outline-none">Customer logins</h2>
-          {list && <span className="text-sm text-muted-foreground tabular-nums" data-testid="logins-count">{list.items.length} of {list.capacity}</span>}
+          {list && <span className="text-sm text-muted-foreground tabular-nums" data-testid="logins-count">{list.items.length} of at most {list.capacity}</span>}
         </div>
         {newButton}
       </div>
       {full && <Alert variant="info"><Users aria-hidden="true" /><AlertTitle>This panel keeps at most {list?.capacity} logins. Remove an unused one to add another.</AlertTitle></Alert>}
-      {notice && <Alert variant="success" role="status" data-testid="customers-notice"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
+      {notice && <Alert variant="success" role="status" data-testid="customers-notice">
+        <CircleCheck aria-hidden="true" />
+        <AlertTitle className="wrap-anywhere">{notice.text}</AlertTitle>
+        {notice.unowned > 0 && <AlertDescription><Link to="/websites" search={{ customer: "none" }} className={inlineLink} data-testid="show-no-customer">Show websites with no customer</Link></AlertDescription>}
+      </Alert>}
       {sitesProblem && <ProblemAlert problem={sitesProblem} onRetry={model.reload} testId="customer-sites-problem" />}
       {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={model.reload} testId="customers-problem" />}
+      {list && (list.items.length >= searchFromRows || searching) && <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Find a customer login" data-testid="logins-filter">
+        <div className="relative min-w-0 grow basis-64">
+          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input type="search" name="login-search" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={100} className="ps-9" aria-label="Search customer logins by username or website" placeholder="Username or website…"
+            value={query} onChange={(event) => setQuery(event.target.value, true)} data-testid="logins-search" />
+        </div>
+        {searching && <>
+          <span className="text-sm text-muted-foreground tabular-nums" role="status" data-testid="logins-shown">{found.length} of {list.items.length === 1 ? "1 login" : `${list.items.length} logins`}</span>
+          <Button type="button" variant="ghost" onClick={() => setQuery("")} data-testid="logins-clear">Clear</Button>
+        </>}
+      </div>}
       {!list
         ? loading && <div className="flex flex-col gap-3" aria-busy="true"><span className="sr-only">Loading the customer logins…</span><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></div>
         : list.items.length === 0
@@ -415,13 +519,23 @@ export function Customers() {
               <EmptyDescription>A customer signs in with their own login and sees only their websites.</EmptyDescription>
             </EmptyHeader>
           </Empty>
-          : <LoginTable list={list} domainOf={model.domainOf} busy={busy} onViewAs={(login) => void model.viewAs(login)} onTurnOn={(login) => void model.turnOn(login)} onChange={(change) => open({ view: "change", change })} />}
+          : rows.length === 0
+            ? <Empty className="border border-dashed border-border py-8" data-testid="logins-no-match">
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><SearchX aria-hidden="true" /></EmptyMedia>
+                <EmptyTitle>No customer login matches</EmptyTitle>
+                <EmptyDescription className="wrap-anywhere">None of your {list.items.length === 1 ? "1 login" : `${list.items.length} logins`} has &quot;{query.trim()}&quot; in its username or in the name of one of its websites.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent><Button type="button" variant="outline" onClick={() => setQuery("")} data-testid="logins-clear-empty">Clear search</Button></EmptyContent>
+            </Empty>
+            : <LoginTable rows={rows} sitesRead={sitesRead} busy={busy} onViewAs={(login) => void model.viewAs(login)} onTurnOn={(login) => void model.turnOn(login)} onChange={(change) => open({ view: "change", change })} />}
     </section>
     {/* The link view keeps the dialog open against a stray click outside. */}
     <Dialog open={dialogOpen} disablePointerDismissal={dialog?.view === "link"} onOpenChange={(next) => { if (!next) close(); }} onOpenChangeComplete={(next) => { if (!next) setDialog(undefined); }}>
       <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="customer-dialog" finalFocus={() => dialog?.view === "link" ? listHeading.current ?? true : true}>
         {dialog?.view === "new" && <NewLoginForm key={round} sites={sites} taken={list?.items.map((item) => item.username) ?? []} create={model.create} onCreated={showLink} onCancel={close} />}
         {dialog?.view === "change" && <ChangeForm key={round} change={dialog.change} sites={sites} apply={model.apply} onCancel={close}
+          info={loginWebsites(dialog.change.login.websites, model.siteOf)} sitesRead={sitesRead} unowned={model.unownedAfter(dialog.change.login)}
           onDone={(result) => { if ("setup_link" in result) showLink(result); else close(); }} />}
         {dialog?.view === "link" && <SetupLinkView key={round} link={dialog.link} onDone={close} />}
       </DialogContent>

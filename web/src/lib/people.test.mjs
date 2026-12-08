@@ -59,3 +59,117 @@ test("the nightly backup time becomes the next instant, in any zone", () => {
   assert.equal(people.nightlyInstant("2:30", "UTC", now), undefined);
   assert.equal(people.nightlyInstant("02:30", "Not/AZone", now), undefined);
 });
+
+// ---- The Customers list ---------------------------------------------------------
+
+const gb = 1024 ** 3;
+const listedSites = new Map([
+  [id("a"), { account_id: id("a"), domain: "shop.example.com", state: "active", usage: { disk_used_bytes: 2 * gb } }],
+  [id("b"), { account_id: id("b"), domain: "blog.example.com", state: "suspended", usage: { disk_used_bytes: gb } }],
+  [id("c"), { account_id: id("c"), domain: "new.example.org", state: "active" }],
+]);
+const siteOf = (key) => listedSites.get(key);
+const domainOf = (key) => listedSites.get(key)?.domain;
+const logins = [
+  { username: "alice", websites: [id("a"), id("b")] },
+  { username: "bob", websites: [id("b")] },
+  { username: "carol", websites: [id("c"), id("d")] },
+  { username: "dave", websites: [] },
+];
+
+test("a login's websites are named, counted and their disk use added up", () => {
+  assert.deepEqual(people.loginWebsites([id("a"), id("b")], siteOf), {
+    sites: [{ id: id("b"), domain: "blog.example.com", state: "suspended" }, { id: id("a"), domain: "shop.example.com", state: "active" }],
+    missing: 0, diskBytes: 3 * gb, diskReported: 2,
+  });
+});
+
+test("a website that reports no disk use is not counted as zero", () => {
+  const mixed = people.loginWebsites([id("a"), id("c")], siteOf);
+  assert.equal(mixed.diskBytes, 2 * gb);
+  assert.equal(mixed.diskReported, 1);
+  assert.equal(mixed.sites.length, 2);
+  const none = people.loginWebsites([id("c")], siteOf);
+  assert.equal(none.diskReported, 0);
+  assert.equal(none.diskBytes, 0);
+});
+
+test("websites the list does not have are counted, not named", () => {
+  const partly = people.loginWebsites([id("c"), id("d")], siteOf);
+  assert.deepEqual(partly.sites.map((site) => site.domain), ["new.example.org"]);
+  assert.equal(partly.missing, 1);
+  // The websites list could not be read: every website is missing, none is named.
+  assert.deepEqual(people.loginWebsites([id("a"), id("b")], () => undefined), { sites: [], missing: 2, diskBytes: 0, diskReported: 0 });
+  assert.deepEqual(people.loginWebsites([], siteOf), { sites: [], missing: 0, diskBytes: 0, diskReported: 0 });
+});
+
+test("a count of websites is written out", () => {
+  assert.equal(people.websitesCount(0), "0 websites");
+  assert.equal(people.websitesCount(1), "1 website");
+  assert.equal(people.websitesCount(12), "12 websites");
+});
+
+test("the line under a login's websites says how many and which need a look", () => {
+  assert.equal(people.websitesSummary(people.loginWebsites([id("a")], siteOf), true), "1 website");
+  assert.equal(people.websitesSummary(people.loginWebsites([id("a"), id("b")], siteOf), true), "2 websites · 1 suspended");
+  assert.equal(people.websitesSummary(people.loginWebsites([id("c"), id("d")], siteOf), true), "1 website · 1 deleted");
+  assert.equal(people.websitesSummary(people.loginWebsites([id("d")], siteOf), true), "No websites · 1 deleted");
+  assert.equal(people.websitesSummary(people.loginWebsites([], siteOf), true), "No websites");
+  const review = (key) => ({ account_id: key, domain: `${key[0]}.example.com`, state: "recovery_required" });
+  assert.equal(people.websitesSummary(people.loginWebsites([id("a"), id("e")], (key) => key === id("e") ? review(key) : siteOf(key)), true), "2 websites · 1 needs attention");
+  assert.equal(people.websitesSummary(people.loginWebsites([id("e"), id("f")], review), true), "2 websites · 2 need attention");
+  // The websites list was not read: only the number given to the login is known.
+  assert.equal(people.websitesSummary(people.loginWebsites([id("a"), id("b")], () => undefined), false), "2 websites, names not read");
+  assert.equal(people.websitesSummary(people.loginWebsites([], () => undefined), false), "No websites");
+});
+
+test("disk use is a total, or says why there is none", () => {
+  const format = (bytes) => `${bytes / gb} GB`;
+  assert.deepEqual(people.loginDisk(people.loginWebsites([id("a"), id("b")], siteOf), true, format), { text: "3 GB", known: true, note: "" });
+  assert.deepEqual(people.loginDisk(people.loginWebsites([id("a"), id("c")], siteOf), true, format), { text: "2 GB", known: true, note: "1 of 2 websites reported" });
+  assert.deepEqual(people.loginDisk(people.loginWebsites([id("c")], siteOf), true, format), { text: "Not reported", known: false, note: "" });
+  assert.deepEqual(people.loginDisk(people.loginWebsites([], siteOf), true, format), { text: "None", known: false, note: "" });
+  assert.deepEqual(people.loginDisk(people.loginWebsites([id("a")], () => undefined), false, format), { text: "Not read", known: false, note: "" });
+});
+
+test("the search text is read from the address", () => {
+  assert.equal(people.searchFromAddress({}), "");
+  assert.equal(people.searchFromAddress({ q: "alice" }), "alice");
+  assert.equal(people.searchFromAddress({ q: 12 }), "12");
+  assert.equal(people.searchFromAddress({ q: false }), "false");
+  assert.equal(people.searchFromAddress({ q: ["alice"] }), "");
+  assert.equal(people.searchFromAddress({ q: "x".repeat(300) }).length, 100);
+});
+
+test("a search finds a login by its username or by one of its websites", () => {
+  const names = (found) => found.map((login) => login.username);
+  assert.deepEqual(people.filterLogins(logins, "", domainOf), logins);
+  assert.deepEqual(people.filterLogins(logins, "   ", domainOf), logins);
+  assert.deepEqual(names(people.filterLogins(logins, "ALI", domainOf)), ["alice"]);
+  assert.deepEqual(names(people.filterLogins(logins, "blog.example.com", domainOf)), ["alice", "bob"]);
+  assert.deepEqual(names(people.filterLogins(logins, "example.org", domainOf)), ["carol"]);
+  // Every word must be found.
+  assert.deepEqual(names(people.filterLogins(logins, "alice shop", domainOf)), ["alice"]);
+  assert.deepEqual(names(people.filterLogins(logins, "bob shop", domainOf)), []);
+  // A website without a name (deleted since) matches nothing, also not an empty word.
+  assert.deepEqual(names(people.filterLogins(logins, "dave", domainOf)), ["dave"]);
+  assert.deepEqual(people.filterLogins(logins, "nobody", domainOf), []);
+});
+
+test("removing a login names the websites that would have no customer", () => {
+  assert.deepEqual(people.onlyLoginOf("alice", logins), [id("a")]);
+  assert.deepEqual(people.onlyLoginOf("bob", logins), []);
+  assert.deepEqual(people.onlyLoginOf("carol", logins), [id("c"), id("d")]);
+  assert.deepEqual(people.onlyLoginOf("dave", logins), []);
+  assert.deepEqual(people.onlyLoginOf("nobody", logins), []);
+});
+
+test("before a login is removed, the dialog says whether its websites keep a customer", () => {
+  assert.equal(people.unownedWords(0, 0), "");
+  assert.equal(people.unownedWords(0, 1), "Another customer login can still open it.");
+  assert.equal(people.unownedWords(0, 3), "Another customer login can still open each of them.");
+  assert.equal(people.unownedWords(1, 1), "After this, no customer login can open it.");
+  assert.equal(people.unownedWords(3, 3), "After this, no customer login can open any of them.");
+  assert.equal(people.unownedWords(1, 3), "After this, no customer login can open 1 of them.");
+  assert.equal(people.unownedWords(2, 3), "After this, no customer login can open 2 of them.");
+});

@@ -104,3 +104,115 @@ test("only the checklist lines that need the person are kept", () => {
   assert.deepEqual(view.needsAttention(noBackup, "2026-11-24T08:00:00Z", now), [], "a new website's first backup is not due yet");
   assert.equal(view.needsAttention(noBackup, "2026-11-20T08:00:00Z", now).length, 1);
 });
+
+// ---- The websites list: search, filters, the address and the Customer column ----
+
+const customersLib = await import(moduleURL(read("./website-customers.ts")));
+const siteId = (letter) => letter.repeat(32);
+const listed = (letter, domain, state = "active", aliases = []) => ({ account_id: siteId(letter), domain, state, aliases: aliases.map((name) => ({ name, https: "on" })) });
+const listedSites = [
+  listed("a", "blog.example.com"),
+  listed("b", "shop.example.com", "suspended"),
+  listed("c", "old.example.org", "recovery_required"),
+  listed("d", "bakery.example.net", "active", ["www.bakery.example.net", "cakes.example.net"]),
+  listed("e", "gone.example.org", "partly_deleted"),
+  listed("f", "new.example.com", "something_new"),
+];
+const whose = customersLib.loginsByWebsite([
+  { username: "alice", websites: [siteId("a"), siteId("d")] },
+  { username: "bob", websites: [siteId("d")] },
+  { username: "carol", websites: [siteId("b")] },
+]);
+const domains = (sites) => sites.map((site) => site.domain);
+const filter = (change = {}) => ({ ...view.noWebsiteFilter, ...change });
+
+test("the address is read into a filter, and anything unknown is no filter", () => {
+  assert.deepEqual(view.websiteListFilter({}), view.noWebsiteFilter);
+  assert.deepEqual(view.websiteListFilter({ q: "shop", status: "suspended", customer: "none" }), { query: "shop", status: "suspended", customer: "none" });
+  // The router reads ?q=12 as a number and ?q=true as a boolean.
+  assert.equal(view.websiteListFilter({ q: 12 }).query, "12");
+  assert.equal(view.websiteListFilter({ q: true }).query, "true");
+  assert.deepEqual(view.websiteListFilter({ q: ["a"], status: "deleted", customer: "alice" }), view.noWebsiteFilter);
+  assert.deepEqual(view.websiteListFilter({ status: 1, customer: null }), view.noWebsiteFilter);
+  assert.equal(view.websiteListFilter({ q: "x".repeat(300) }).query.length, 100);
+});
+
+test("the address keeps only what differs from the whole list, and round-trips", () => {
+  assert.deepEqual(view.websiteListSearch(view.noWebsiteFilter), { q: undefined, status: undefined, customer: undefined });
+  assert.deepEqual(view.websiteListSearch(filter({ query: "   " })), { q: undefined, status: undefined, customer: undefined });
+  const chosen = { query: "shop ", status: "attention", customer: "none" };
+  assert.deepEqual(view.websiteListSearch(chosen), { q: "shop ", status: "attention", customer: "none" });
+  assert.deepEqual(view.websiteListFilter(view.websiteListSearch(chosen)), chosen);
+  for (const option of view.websiteStatusOptions) assert.equal(view.websiteListFilter({ status: option.value }).status, option.value);
+});
+
+test("a filter is active when it can hide a website", () => {
+  assert.equal(view.websiteFilterActive(view.noWebsiteFilter), false);
+  assert.equal(view.websiteFilterActive(filter({ query: "  " })), false);
+  assert.equal(view.websiteFilterActive(filter({ query: "a" })), true);
+  assert.equal(view.websiteFilterActive(filter({ status: "live" })), true);
+  assert.equal(view.websiteFilterActive(filter({ customer: "none" })), true);
+});
+
+test("every state is in exactly one status choice", () => {
+  assert.equal(view.websiteStatusGroup("active"), "live");
+  assert.equal(view.websiteStatusGroup("suspended"), "suspended");
+  for (const state of ["recovery_required", "partly_deleted", "something_new", ""]) assert.equal(view.websiteStatusGroup(state), "attention", state);
+  const counted = ["live", "suspended", "attention"].map((status) => view.filterWebsites(listedSites, filter({ status })).length);
+  assert.deepEqual(counted, [2, 1, 3]);
+  assert.equal(counted.reduce((sum, count) => sum + count, 0), listedSites.length);
+  assert.deepEqual(view.websiteStatusOptions.map((option) => option.label), ["All statuses", "Live", "Suspended", "Needs attention"]);
+});
+
+test("search narrows by name and other domains, whatever the case, and keeps the order", () => {
+  assert.deepEqual(view.filterWebsites(listedSites, view.noWebsiteFilter), listedSites);
+  assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ query: "EXAMPLE.org" }))), ["old.example.org", "gone.example.org"]);
+  assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ query: " cakes " }))), ["bakery.example.net"]);
+  // Every word must be found, in any of the website's names.
+  assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ query: "bakery www" }))), ["bakery.example.net"]);
+  assert.deepEqual(view.filterWebsites(listedSites, filter({ query: "bakery shop" })), []);
+  assert.deepEqual(view.filterWebsites(listedSites, filter({ query: "nothing-like-this" })), []);
+  assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ query: "example", status: "suspended" }))), ["shop.example.com"]);
+});
+
+test("with the customers known, a search finds their names and No customer can be filtered for", () => {
+  assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ query: "alice" }), whose)), ["blog.example.com", "bakery.example.net"]);
+  assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ query: "bob" }), whose)), ["bakery.example.net"]);
+  assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ customer: "none" }), whose)), ["old.example.org", "gone.example.org", "new.example.com"]);
+  assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ customer: "none", status: "attention", query: "old" }), whose)), ["old.example.org"]);
+});
+
+test("without the customers, nothing is hidden for a reason the list cannot show", () => {
+  // A customer's own list, or the customers could not be read.
+  assert.deepEqual(view.filterWebsites(listedSites, filter({ customer: "none" })), listedSites);
+  assert.deepEqual(view.filterWebsites(listedSites, filter({ query: "alice" })), []);
+  // An empty map is an answer: no website has a customer.
+  assert.deepEqual(view.filterWebsites(listedSites, filter({ customer: "none" }), new Map()), listedSites);
+});
+
+test("the count says how many of how many while a filter is on", () => {
+  assert.equal(view.websitesCountText(0, 0, false), "");
+  assert.equal(view.websitesCountText(1, 1, false), "1 website");
+  assert.equal(view.websitesCountText(12, 12, false), "12 websites");
+  assert.equal(view.websitesCountText(3, 12, true), "3 of 12 websites");
+  assert.equal(view.websitesCountText(0, 12, true), "0 of 12 websites");
+  assert.equal(view.websitesCountText(1, 1, true), "1 of 1 website");
+  assert.equal(view.websitesCountText(12, 12, true), "12 of 12 websites");
+});
+
+test("an empty result says what was asked", () => {
+  assert.equal(view.websiteFilterWords(filter({ query: " shop " })), 'the search "shop"');
+  assert.equal(view.websiteFilterWords(filter({ status: "attention" })), "the status Needs attention");
+  assert.equal(view.websiteFilterWords(filter({ customer: "none" })), '"No customer"');
+  assert.equal(view.websiteFilterWords({ query: "shop", status: "suspended", customer: "none" }), 'the search "shop", the status Suspended, "No customer"');
+  assert.equal(view.websiteFilterWords(view.noWebsiteFilter), "");
+});
+
+test("the Customer column's names read the same as the shared label", () => {
+  const spoken = ({ shown, more }) => shown.length === 0 ? "No customer" : more > 0 ? `${shown.join(" and ")} and ${more} more` : shown.join(" and ");
+  for (const names of [[], ["alice"], ["alice", "bob"], ["alice", "bob", "carol"], ["alice", "bob", "carol", "dave", "erin"]]) {
+    assert.equal(spoken(view.customerNames(names)), customersLib.customerLabel(names), names.join(","));
+  }
+  assert.deepEqual(view.customerNames(["alice", "bob", "carol"]), { shown: ["alice"], more: 2 });
+  assert.deepEqual(view.customerNames(whose.get(siteId("d"))), { shown: ["alice", "bob"], more: 0 });
+});

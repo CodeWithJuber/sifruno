@@ -62,3 +62,103 @@ export function nightlyInstant(nightlyAt: string, zone: string, now = Date.now()
   }
   return undefined;
 }
+
+// ---- The Customers list ---------------------------------------------------------
+
+interface ListedSite { account_id: string; domain: string; state: string; usage?: { disk_used_bytes: number } }
+interface ListedLogin { username: string; websites: readonly string[] }
+
+// One customer login's websites, as the Customers list shows them: each by
+// its domain, in name order; how many the websites list does not have; and
+// the disk they use together.
+export interface LoginWebsites {
+  sites: { id: string; domain: string; state: string }[];
+  // Given to the login, but not in the websites list: deleted since, or the
+  // list could not be read. The screen knows which and says so.
+  missing: number;
+  // The sum over the websites that report disk use, and how many do. The
+  // list reports it only when the server measured it in time.
+  diskBytes: number;
+  diskReported: number;
+}
+
+export function loginWebsites(ids: readonly string[], siteOf: (id: string) => ListedSite | undefined): LoginWebsites {
+  const found = ids.map(siteOf).filter((site): site is ListedSite => Boolean(site));
+  const reported = found.filter((site) => site.usage !== undefined && Number.isFinite(site.usage.disk_used_bytes));
+  return {
+    sites: found.map((site) => ({ id: site.account_id, domain: site.domain, state: site.state })).sort((a, b) => a.domain.localeCompare(b.domain)),
+    missing: ids.length - found.length,
+    diskBytes: reported.reduce((sum, site) => sum + (site.usage?.disk_used_bytes ?? 0), 0),
+    diskReported: reported.length,
+  };
+}
+
+// "3 websites", for a count beside the names.
+export function websitesCount(count: number): string {
+  return count === 1 ? "1 website" : `${count} websites`;
+}
+
+// The line under a login's websites: how many there are, and what the admin
+// should know about them before reading "sign-in turned off" as "offline".
+// read: whether the websites list was read. Without it only the number of
+// websites given to the login is known.
+export function websitesSummary(info: LoginWebsites, read: boolean): string {
+  if (!read) return info.missing === 0 ? "No websites" : `${websitesCount(info.missing)}, names not read`;
+  const suspended = info.sites.filter((site) => site.state === "suspended").length;
+  const attention = info.sites.filter((site) => site.state !== "active" && site.state !== "suspended").length;
+  return [
+    info.sites.length === 0 ? "No websites" : websitesCount(info.sites.length),
+    ...(suspended ? [`${suspended} suspended`] : []),
+    ...(attention ? [attention === 1 ? "1 needs attention" : `${attention} need attention`] : []),
+    // Given to the login, but no longer on the server.
+    ...(info.missing ? [`${info.missing} deleted`] : []),
+  ].join(" · ");
+}
+
+// The disk a login's websites use together, in words. format writes bytes
+// the way the panel does (lib/format). A website that reported nothing is
+// not counted as zero: the note says how many did report.
+export function loginDisk(info: LoginWebsites, read: boolean, format: (bytes: number) => string): { text: string; known: boolean; note: string } {
+  if (!read) return { text: "Not read", known: false, note: "" };
+  if (info.sites.length === 0) return { text: "None", known: false, note: "" };
+  if (info.diskReported === 0) return { text: "Not reported", known: false, note: "" };
+  return { text: format(info.diskBytes), known: true, note: info.diskReported < info.sites.length ? `${info.diskReported} of ${info.sites.length} websites reported` : "" };
+}
+
+// The search text in the address (?q=). The router reads ?q=12 as a number
+// and ?q=true as a boolean; both are text someone typed.
+export function searchFromAddress(search: Readonly<Record<string, unknown>>): string {
+  const value = search.q;
+  return (typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : "").slice(0, 100);
+}
+
+// The logins a search leaves, in the order given. Every word typed must be
+// in the username or in the domain of one of the login's websites, so the
+// admin can look a customer up by either.
+export function filterLogins<T extends ListedLogin>(logins: readonly T[], query: string, domainOf: (id: string) => string | undefined): T[] {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return [...logins];
+  return logins.filter((login) => {
+    const fields = [login.username, ...login.websites.map((id) => domainOf(id) ?? "")].map((value) => value.toLowerCase());
+    return terms.every((term) => fields.some((field) => field.includes(term)));
+  });
+}
+
+// The websites only this login can open. Removing the login leaves them
+// with no customer, which the admin should hear before, not find later.
+export function onlyLoginOf(username: string, logins: readonly ListedLogin[]): string[] {
+  const mine = logins.find((login) => login.username === username)?.websites ?? [];
+  const others = new Set(logins.filter((login) => login.username !== username).flatMap((login) => [...login.websites]));
+  return mine.filter((id) => !others.has(id));
+}
+
+// What removing a login means for its websites, said before it is done:
+// whether another customer login can still open them. unowned of the login's
+// total websites can be opened by this login only.
+export function unownedWords(unowned: number, total: number): string {
+  if (total === 0) return "";
+  if (unowned === 0) return total === 1 ? "Another customer login can still open it." : "Another customer login can still open each of them.";
+  if (total === 1) return "After this, no customer login can open it.";
+  if (unowned === total) return "After this, no customer login can open any of them.";
+  return `After this, no customer login can open ${unowned} of them.`;
+}

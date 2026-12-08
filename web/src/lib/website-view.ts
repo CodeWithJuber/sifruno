@@ -90,3 +90,114 @@ export function aliasFact(https: AliasHttps): Pick<Fact, "tone" | "text"> {
 export function needsAttention(lines: HealthLine[], createdAt?: string, now: Date = new Date()): HealthLine[] {
   return lines.filter((line) => (line.state === "attention" || line.state === "problem") && !(line.id === "backups" && line.state === "attention" && line.detail.startsWith("No backup yet") && isNew(createdAt, now)));
 }
+
+// ---- The websites list ----------------------------------------------------------
+
+// Search and filters for the list of websites. They are kept in the address
+// (?q=, ?status=, ?customer=), so a reload or a shared link shows the same
+// list. Only what the list already knows is offered: a website's name and
+// other domains, its state and, for an admin, the customer logins that can
+// open it.
+
+export type WebsiteStatusFilter = "all" | "live" | "suspended" | "attention";
+export type WebsiteCustomerFilter = "any" | "none";
+export interface WebsiteListFilter { query: string; status: WebsiteStatusFilter; customer: WebsiteCustomerFilter }
+
+export const noWebsiteFilter: WebsiteListFilter = { query: "", status: "all", customer: "any" };
+
+// A list with fewer rows than this is read at a glance and gets no search
+// box, unless the address already carries a filter.
+export const searchFromRows = 2;
+
+// The status filter's choices. Every state is in exactly one of them: Live
+// (active), Suspended, and Needs attention for the rest (needs review,
+// partly deleted, or a state this panel does not know).
+export const websiteStatusOptions: readonly { value: WebsiteStatusFilter; label: string }[] = [
+  { value: "all", label: "All statuses" },
+  { value: "live", label: "Live" },
+  { value: "suspended", label: "Suspended" },
+  { value: "attention", label: "Needs attention" },
+];
+
+export function websiteStatusGroup(state: string): Exclude<WebsiteStatusFilter, "all"> {
+  return state === "active" ? "live" : state === "suspended" ? "suspended" : "attention";
+}
+
+const maxQuery = 100;
+// One value of the address's search part. The router reads ?q=12 as a
+// number and ?q=true as a boolean; both are text someone typed.
+const searchText = (value: unknown): string => typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : "";
+// The words of a search, lowercase. Every word must be found.
+const words = (query: string): string[] => query.toLowerCase().split(/\s+/).filter(Boolean);
+
+// What the address asks for. A value it does not know reads as no filter,
+// so an old or mistyped link still shows the list.
+export function websiteListFilter(search: Readonly<Record<string, unknown>>): WebsiteListFilter {
+  const status = searchText(search.status);
+  return {
+    query: searchText(search.q).slice(0, maxQuery),
+    status: status === "live" || status === "suspended" || status === "attention" ? status : "all",
+    customer: searchText(search.customer) === "none" ? "none" : "any",
+  };
+}
+
+// The filter as the address keeps it: only what differs from the whole
+// list. undefined takes the key out of the address.
+export function websiteListSearch(filter: WebsiteListFilter): { q: string | undefined; status: string | undefined; customer: string | undefined } {
+  return {
+    q: filter.query.trim() ? filter.query.slice(0, maxQuery) : undefined,
+    status: filter.status === "all" ? undefined : filter.status,
+    customer: filter.customer === "any" ? undefined : filter.customer,
+  };
+}
+
+export function websiteFilterActive(filter: WebsiteListFilter): boolean {
+  return filter.query.trim() !== "" || filter.status !== "all" || filter.customer !== "any";
+}
+
+interface ListedWebsite { account_id: string; domain: string; state: string; aliases: readonly { name: string }[] }
+
+// The websites the search and filters leave, in the order given. customers
+// is each website's ID to the usernames of the customer logins that can open
+// it. Without it (a customer's own list, or the customers could not be read)
+// the customer filter is not applied and names are not searched: the list
+// never hides a website for a reason it cannot show.
+export function filterWebsites<T extends ListedWebsite>(sites: readonly T[], filter: WebsiteListFilter, customers?: ReadonlyMap<string, readonly string[]>): T[] {
+  const terms = words(filter.query);
+  return sites.filter((site) => {
+    if (filter.status !== "all" && websiteStatusGroup(site.state) !== filter.status) return false;
+    const names = customers?.get(site.account_id) ?? [];
+    if (customers && filter.customer === "none" && names.length > 0) return false;
+    if (terms.length === 0) return true;
+    const fields = [site.domain, ...site.aliases.map((alias) => alias.name), ...names].map((value) => value.toLowerCase());
+    return terms.every((term) => fields.some((field) => field.includes(term)));
+  });
+}
+
+// What was asked, for the sentence that says nothing matches ("None of
+// the 12 websites matches …"): the search "shop", the status Suspended,
+// "No customer".
+export function websiteFilterWords(filter: WebsiteListFilter): string {
+  const query = filter.query.trim();
+  return [
+    ...(query ? [`the search "${query}"`] : []),
+    ...(filter.status !== "all" ? [`the status ${websiteStatusOptions.find((option) => option.value === filter.status)?.label ?? filter.status}`] : []),
+    ...(filter.customer === "none" ? ['"No customer"'] : []),
+  ].join(", ");
+}
+
+// "12 websites", or "3 of 12 websites" while a search or filter is on, so
+// the count never reads as the whole list when it is not.
+export function websitesCountText(shown: number, total: number, filtered: boolean): string {
+  if (total === 0) return "";
+  const all = total === 1 ? "1 website" : `${total} websites`;
+  return filtered ? `${shown} of ${all}` : all;
+}
+
+// The Customer column of one website, as names that can each be a link. It
+// reads the same as customerLabel (lib/website-customers): one or two names
+// in full, then the first name "and N more".
+export function customerNames(usernames: readonly string[]): { shown: string[]; more: number } {
+  if (usernames.length <= 2) return { shown: [...usernames], more: 0 };
+  return { shown: [usernames[0]], more: usernames.length - 1 };
+}

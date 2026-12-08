@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"sifruno/internal/cpsource"
+	"sifruno/internal/htaccess"
 	"sifruno/internal/sitemodel"
 	"sifruno/internal/sitesource"
 )
@@ -418,5 +422,104 @@ func TestServerPlanJudgesTheSitesLinks(t *testing.T) {
 	f.listErr = &MigrationError{Step: "fetch", Detail: "Some files or folders in /var/www/blog cannot be read by their owner nginx."}
 	if _, err = s.planMigration(ctx, m.ID, in, "test operator"); !errors.As(err, &failed) || failed.Step != "fetch" {
 		t.Fatalf("a listing that failed: %v", err)
+	}
+}
+
+// scannedSite is the scan of a document root holding files, as the
+// preflight's staged copy holds them.
+func scannedSite(t *testing.T, files map[string]string) htaccess.SiteResult {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := htaccess.Scan(dir, htaccess.LayoutSingle, htaccess.DefaultLimits())
+	if err != nil || len(report.Sites) != 1 {
+		t.Fatalf("scan: %v %+v", err, report)
+	}
+	return report.Sites[0]
+}
+
+// PHP-FPM applies nginx's PHP_VALUE first and the document root's
+// .user.ini after it, so a name both set carries the .user.ini's value.
+func TestServerPHPSettingsLayAsPHPFPMAppliesThem(t *testing.T) {
+	site := scannedSite(t, map[string]string{".user.ini": "memory_limit = 512M\nopen_basedir = /var/www\n"})
+	nginx := sitesource.ServerSite{Server: "nginx", PHPPass: "unix:/run/php-fpm/www.sock",
+		PHPValue: htaccess.PHPValueSettings("conf.d/blog.conf", 6, "memory_limit=256M\nupload_max_filesize=64M\nauto_prepend_file=/var/www/blog/waf.php")}
+	conv := htaccess.ConvertSite(site)
+	items := serverPHPSettings(&conv, site, nginx)
+	want := []htaccess.PHPSetting{{File: ".user.ini", Line: 1, Name: "memory_limit", Value: "512M"}, {File: "conf.d/blog.conf", Line: 6, Name: "upload_max_filesize", Value: "64M"}}
+	if !conv.Native || !reflect.DeepEqual(conv.PHPSettings, want) {
+		t.Fatalf("settings = %+v", conv.PHPSettings)
+	}
+	if len(items) != 1 || items[0].Text != "The PHP setting open_basedir in the website's .user.ini is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here." || items[0].Where != ".user.ini line 2" {
+		t.Fatalf("not carried = %+v", items)
+	}
+	if !slices.ContainsFunc(conv.Warnings, func(w htaccess.FileWarning) bool {
+		return w.File == "conf.d/blog.conf" && w.Directive == "auto_prepend_file"
+	}) {
+		t.Fatalf("PHP_VALUE's firewall is not a warning: %+v", conv.Warnings)
+	}
+	// An Apache site whose handler names PHP-FPM: the root .htaccess first.
+	both := scannedSite(t, map[string]string{".htaccess": "php_value max_input_vars 2000\nphp_value memory_limit 128M\n", ".user.ini": "memory_limit = 512M\n"})
+	conv = htaccess.ConvertSite(both)
+	if items := serverPHPSettings(&conv, both, sitesource.ServerSite{Server: "apache", PHPSource: "php8.2-fpm"}); len(items) != 0 ||
+		!reflect.DeepEqual(conv.PHPSettings, []htaccess.PHPSetting{{File: ".htaccess", Line: 1, Name: "max_input_vars", Value: "2000"}, {File: ".user.ini", Line: 1, Name: "memory_limit", Value: "512M"}}) {
+		t.Fatalf("apache with PHP-FPM: %+v %+v", conv.PHPSettings, items)
+	}
+}
+
+// A .user.ini PHP never read does not carry, and the plan says so; a
+// conversion that is not Native is left as it is.
+func TestServerPHPSettingsOnlyWherePHPFPMReadThem(t *testing.T) {
+	site := scannedSite(t, map[string]string{".htaccess": "php_value memory_limit 128M\n", ".user.ini": "memory_limit = 512M\n"})
+	conv := htaccess.ConvertSite(site)
+	items := serverPHPSettings(&conv, site, sitesource.ServerSite{Server: "apache"})
+	if !reflect.DeepEqual(conv.PHPSettings, []htaccess.PHPSetting{{File: ".htaccess", Line: 1, Name: "memory_limit", Value: "128M"}}) {
+		t.Fatalf("settings = %+v", conv.PHPSettings)
+	}
+	if len(items) != 1 || items[0].Where != ".user.ini" || !strings.Contains(items[0].Text, "names no PHP-FPM for the site, and only PHP-FPM reads that file") {
+		t.Fatalf("not carried = %+v", items)
+	}
+	refused := htaccess.SiteConversion{PHPSettings: []htaccess.PHPSetting{{Name: "memory_limit", Value: "128M"}}}
+	nginx := sitesource.ServerSite{Server: "nginx", PHPPass: "127.0.0.1:9000", PHPValue: htaccess.PHPValueSettings("conf.d/blog.conf", 6, "memory_limit=256M\nauto_prepend_file=/waf.php")}
+	if items := serverPHPSettings(&refused, site, nginx); items != nil || len(refused.PHPSettings) != 1 || refused.PHPSettings[0].Value != "128M" || len(refused.Warnings) != 0 {
+		t.Fatalf("a refused conversion changed: %+v %+v", refused, items)
+	}
+}
+
+func TestServerPlanCarriesThePHPSettingsPHPFPMRead(t *testing.T) {
+	s, f, m := serverMigrate(t)
+	f.answers[sitesource.NginxDumpCommand] = strings.Replace(serverDump, "include fastcgi_params; }",
+		`include fastcgi_params; fastcgi_param PHP_VALUE "memory_limit=256M \n upload_max_filesize=64M \n auto_prepend_file=/var/www/blog/waf.php"; }`, 1)
+	f.site = scannedSite(t, map[string]string{".user.ini": "memory_limit = 2G\nopen_basedir = /var/www\n"})
+	plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+	if err != nil || plan.Tier != "native" {
+		t.Fatalf("plan = %+v %v", plan, err)
+	}
+	moved := map[string]MigrationFolder{}
+	for _, c := range plan.Converted {
+		moved[c.Path] = c
+	}
+	if c := moved["memory_limit"]; c.File != ".user.ini" || c.Rule != "PHP setting 2G" {
+		t.Errorf("memory_limit = %+v", c)
+	}
+	if c := moved["upload_max_filesize"]; !strings.HasSuffix(c.File, "blog.conf") || c.Rule != "PHP setting 64M" {
+		t.Errorf("upload_max_filesize = %+v", c)
+	}
+	warnings := strings.Join(plan.TierWarnings, "\n")
+	for _, want := range []string{".user.ini line 1 (memory_limit): the old server let the site's PHP use 2G of memory", "/etc/nginx/conf.d/blog.conf line 6 (auto_prepend_file): the old server's nginx handed PHP_VALUE"} {
+		if !strings.Contains(warnings, want) {
+			t.Errorf("warnings lack %q:\n%s", want, warnings)
+		}
+	}
+	notes := ""
+	for _, item := range plan.NotCarried {
+		notes += item.Where + ": " + item.Text + "\n"
+	}
+	if !strings.Contains(notes, ".user.ini line 2: The PHP setting open_basedir in the website's .user.ini is not carried") {
+		t.Errorf("not carried:\n%s", notes)
 	}
 }

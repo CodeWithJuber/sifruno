@@ -856,6 +856,9 @@ func (s *store) planTier(ctx context.Context, m migrationRecord, home string, sr
 		return err
 	}
 	conv := htaccess.ConvertSite(site)
+	if src != nil {
+		plan.NotCarried = append(plan.NotCarried, serverPHPSettings(&conv, site, src.site)...)
+	}
 	plan.Tier, plan.TierCauses = string(htaccess.VerdictNative), []string{}
 	if !conv.Native {
 		plan.Tier, plan.TierCauses = string(htaccess.VerdictCompat), append([]string{}, site.Causes...)
@@ -948,7 +951,7 @@ func tierWarnings(conv htaccess.SiteConversion, phpSource string) []string {
 		}
 		memory := DefaultLimits.MemoryMiB
 		if mib, ok := olsweb.PHPSizeMiB(s.Value); !ok || mib > memory {
-			add(tierWhere(".htaccess", s.Line, s.Name) + fmt.Sprintf(": the old server let the site's PHP use %s of memory (-1 is no limit), but a website's PHP here may use at most its plan's %d MiB, so the copy runs with memory_limit %dM. Check the pages that need the most memory before cutover.", s.Value, memory, memory))
+			add(tierWhere(settingFile(s), s.Line, s.Name) + fmt.Sprintf(": the old server let the site's PHP use %s of memory (-1 is no limit), but a website's PHP here may use at most its plan's %d MiB, so the copy runs with memory_limit %dM. Check the pages that need the most memory before cutover.", s.Value, memory, memory))
 		}
 	}
 	for _, p := range conv.PHP {

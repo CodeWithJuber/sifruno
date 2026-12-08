@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"path"
 	"slices"
 	"strconv"
@@ -690,6 +691,51 @@ func (s *store) serverCertificate(ctx context.Context, m migrationRecord, r reco
 	}
 	defer clear(key)
 	return cpsource.VhostSSL{Certificate: string(cert), Key: string(key)}, nil
+}
+
+// serverPHPSettings lays the PHP settings a site from another server sets
+// outside its root .htaccess over the ones the scan converted from it, in
+// the order PHP-FPM applies them: nginx's PHP_VALUE, then the document
+// root's .user.ini, which PHP reads later in the request (php-src
+// fpm_main.c: init_request_info, then php_request_startup). The .user.ini
+// carries only for a site whose PHP is PHP-FPM, which reads it; mod_php
+// does not. A PHP_VALUE line that made PHP run a file before or after
+// every script becomes one of the conversion's warnings, which the plan
+// lists for a person to check before cutover; the .user.ini's come from
+// the scan already (UserINIWarnings). It returns what the plan lists as
+// not carried. A conversion that is not Native carries nothing, so it is
+// left as it is.
+func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
+	if !conv.Native {
+		return nil
+	}
+	conv.Warnings = append(conv.Warnings, site.PHPValue.Warnings...)
+	later := [][]htaccess.PHPSetting{site.PHPValue.Settings}
+	ini := scanned.UserINIPHP
+	var items []sitemodel.Item
+	switch {
+	case readsUserINI(site):
+		later = append(later, ini.Settings)
+		for _, w := range ini.NotCarried {
+			text := "A line of the website's .user.ini is not carried: " + w.Reason + "."
+			if w.Directive != "" {
+				text = "The PHP setting " + clipText(w.Directive, 64) + " in the website's .user.ini is not carried: " + strings.TrimSuffix(w.Reason, ".") + "."
+			}
+			items = append(items, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)})
+		}
+	case len(ini.Settings) > 0 || len(ini.NotCarried) > 0:
+		items = append(items, sitemodel.Item{Part: "php", Text: "The website's .user.ini sets PHP settings, but the old server's configuration names no PHP-FPM for the site, and only PHP-FPM reads that file, so they are not carried. If the site needs them, set them again in the website's PHP settings.", Where: ".user.ini"})
+	}
+	conv.PHPSettings = htaccess.MergePHPSettings(conv.PHPSettings, later...)
+	return items
+}
+
+// readsUserINI reports a site whose PHP the old server runs through PHP-FPM
+// (or another FastCGI PHP), which reads .user.ini: nginx hands it to PHP
+// with fastcgi_pass, an Apache handler names a PHP-FPM socket, or the
+// server's only PHP-FPM serves it.
+func readsUserINI(site sitesource.ServerSite) bool {
+	return site.PHPSource != "" || site.PHPPass != ""
 }
 
 // leftOutItems names the .htaccess files an nginx site holds, which the

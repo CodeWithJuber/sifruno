@@ -384,3 +384,46 @@ func TestServerListingReadsWhatTheStagedWalkReads(t *testing.T) {
 		}
 	}
 }
+
+// The preflight fetches the .htaccess files and the root's .user.ini, and
+// for an nginx site keeps that file beside nginx's converted rules.
+func TestServerPreflightKeepsTheRootUserINI(t *testing.T) {
+	src := serverSource{site: sitesource.ServerSite{Server: "nginx", DocRoot: "/var/www/blog"}, owner: sitesource.Owner{Name: "nginx", UID: 995}}
+	args, ok := serverHtaccessArgs("/usr/bin/ssh", "source.example.test", src, "/stage/found")
+	ini, dirs := slices.Index(args, "--include=/.user.ini"), slices.Index(args, "--include=*/")
+	if !ok || ini < 0 || ini > dirs || !slices.Equal(args[dirs:dirs+3], []string{"--include=*/", "--include=.htaccess", "--exclude=*"}) {
+		t.Fatalf("args = %v", args)
+	}
+	for _, tc := range []struct {
+		name string
+		make func(found string) error
+		kept bool
+	}{
+		{"a file", func(found string) error {
+			return os.WriteFile(filepath.Join(found, ".user.ini"), []byte("memory_limit = 512M\n"), 0o644)
+		}, true},
+		{"a link", func(found string) error { return os.Symlink("/etc/php.ini", filepath.Join(found, ".user.ini")) }, true},
+		{"a folder", func(found string) error { return os.MkdirAll(filepath.Join(found, ".user.ini", "sub"), 0o755) }, false},
+		{"none", func(string) error { return nil }, false},
+	} {
+		dir := t.TempDir()
+		for _, d := range []string{"found", "htaccess/public_html"} {
+			if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tc.make(filepath.Join(dir, "found")); err != nil {
+			t.Fatal(err)
+		}
+		stage, err := os.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = keepUserINI(int(stage.Fd()))
+		stage.Close()
+		_, kept := os.Lstat(filepath.Join(dir, "htaccess/public_html/.user.ini"))
+		if err != nil || (kept == nil) != tc.kept {
+			t.Errorf("%s: err %v, kept %v", tc.name, err, kept == nil)
+		}
+	}
+}

@@ -260,9 +260,18 @@ func migrationMoved(conv htaccess.SiteConversion) []MigrationFolder {
 		out = append(out, MigrationFolder{File: ".htaccess", Path: p.URL, Rule: fmt.Sprintf("error page for %d", p.Status)})
 	}
 	for _, s := range conv.PHPSettings {
-		out = append(out, MigrationFolder{File: ".htaccess", Path: s.Name, Rule: "PHP setting " + s.Value})
+		out = append(out, MigrationFolder{File: settingFile(s), Path: s.Name, Rule: "PHP setting " + s.Value})
 	}
 	return out
+}
+
+// settingFile names the file a carried PHP setting came from: the root
+// .htaccess, the document root's .user.ini, or nginx's configuration.
+func settingFile(s htaccess.PHPSetting) string {
+	if s.File == "" {
+		return ".htaccess"
+	}
+	return s.File
 }
 
 func ruleText(rule htaccess.FolderRule) string {

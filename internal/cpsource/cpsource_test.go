@@ -160,20 +160,72 @@ func TestAccountsGetTheirMainDomainsPHP(t *testing.T) {
 
 func TestParseDatabasesAndUsers(t *testing.T) {
 	dbs := `{"apiversion":3,"func":"list_databases","module":"Mysql","result":{"data":[{"database":"shopone_wp","disk_usage":673,"users":["shopone_wpuser"]}],"errors":null,"messages":null,"metadata":{"transformed":1},"status":1,"warnings":null}}`
-	items, err := ParseDatabases([]byte(dbs), "shopone")
-	if err != nil || !reflect.DeepEqual(items, []Database{{Name: "shopone_wp", Users: []string{"shopone_wpuser"}}}) {
-		t.Fatalf("databases: %+v %v", items, err)
+	items, left, err := ParseDatabases([]byte(dbs), "shopone")
+	if err != nil || len(left) != 0 || !reflect.DeepEqual(items, []Database{{Name: "shopone_wp", Users: []string{"shopone_wpuser"}}}) {
+		t.Fatalf("databases: %+v %+v %v", items, left, err)
 	}
-	if _, err := ParseDatabases([]byte(strings.Replace(dbs, `"shopone_wp"`, `"wordpress"`, 1)), "shopone"); !errors.Is(err, ErrUnprefixed) {
-		t.Errorf("an unprefixed database: %v", err)
-	}
-	if _, err := ParseDatabases([]byte(strings.Replace(dbs, `"status":1`, `"status":0`, 1)), "shopone"); err == nil {
+	if _, _, err := ParseDatabases([]byte(strings.Replace(dbs, `"status":1`, `"status":0`, 1)), "shopone"); err == nil {
 		t.Error("a failed call read as an answer")
 	}
 	users := `{"apiversion":3,"func":"list_users","module":"Mysql","result":{"data":[{"databases":["shopone_wp"],"shortuser":"wpuser","user":"shopone_wpuser"}],"errors":null,"status":1}}`
-	names, err := ParseDatabaseUsers([]byte(users), "shopone")
+	names, leftUsers, err := ParseDatabaseUsers([]byte(users), "shopone")
+	if err != nil || len(leftUsers) != 0 || !reflect.DeepEqual(names, []string{"shopone_wpuser"}) {
+		t.Fatalf("users: %v %+v %v", names, leftUsers, err)
+	}
+}
+
+// A database or user whose name Sifruno cannot hold stays on the old
+// server and is listed; the rest of the account still moves. The first case
+// is a real one: cPanel's "Restore a MySQL Database" given a whole backup
+// file made a database named after the file.
+func TestParseDatabasesLeavesOutNamesItCannotHold(t *testing.T) {
+	dbs := `{"result":{"data":[` +
+		`{"database":"shopone_wp","users":["shopone_wpuser","shopone_bad-user"]},` +
+		`{"database":"shopone_backup-5.26.2024_17-48-04_other1.tar","users":["shopone_wpuser"]},` +
+		`{"database":"wordpress","users":["shopone_bad-user"]}` +
+		`],"status":1}}`
+	items, left, err := ParseDatabases([]byte(dbs), "shopone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(items, []Database{{Name: "shopone_wp", Users: []string{"shopone_wpuser"}}}) {
+		t.Errorf("databases: %+v", items)
+	}
+	want := []LeftOut{
+		{User: true, Name: "shopone_bad-user"},
+		{Name: "shopone_backup-5.26.2024_17-48-04_other1.tar"},
+		{Name: "wordpress", Unprefixed: true},
+	}
+	if !reflect.DeepEqual(left, want) {
+		t.Fatalf("left out: %+v", left)
+	}
+	for _, c := range []struct {
+		l    LeftOut
+		want []string
+	}{
+		{left[1], []string{`The database "shopone_backup-5.26.2024_17-48-04_other1.tar" stays on the old server and is not copied: its name holds characters other than letters, digits and _`, "The rest of the website moves without it.", "export it there (phpMyAdmin, Export) and import it into a new database on the website's Databases tab."}},
+		{left[2], []string{`The database "wordpress" stays on the old server`, "does not start with the account's name and _ (shopone_), as every database name here does", "rename it on the old server to start with shopone_ and move the website again, or export it there"}},
+		{left[0], []string{`The database user "shopone_bad-user" is not copied, nor its grants: its name holds characters other than letters, digits and _, or is longer than 47 characters`, "make a database user on the website's Databases tab"}},
+		{LeftOut{User: true, Name: "wpuser", Unprefixed: true}, []string{"as every database user name here does"}},
+	} {
+		text := c.l.Text("shopone")
+		for _, w := range c.want {
+			if !strings.Contains(text, w) {
+				t.Errorf("%+v: %q lacks %q", c.l, text, w)
+			}
+		}
+	}
+	users := `{"result":{"data":[{"user":"shopone_wpuser"},{"user":"shopone_bad-user"},{"user":"other_ro"},{"user":"shopone_` + strings.Repeat("x", 41) + `"}],"status":1}}`
+	names, leftUsers, err := ParseDatabaseUsers([]byte(users), "shopone")
 	if err != nil || !reflect.DeepEqual(names, []string{"shopone_wpuser"}) {
 		t.Fatalf("users: %v %v", names, err)
+	}
+	if !reflect.DeepEqual(leftUsers, []LeftOut{{User: true, Name: "shopone_bad-user"}, {User: true, Name: "other_ro", Unprefixed: true}, {User: true, Name: "shopone_" + strings.Repeat("x", 41)}}) {
+		t.Errorf("users left out: %+v", leftUsers)
+	}
+	// A name with a control character is shown without it.
+	if _, left, _ := ParseDatabases([]byte(`{"result":{"data":[{"database":"shopone_a\u0007b","users":[]}],"status":1}}`), "shopone"); len(left) != 1 || left[0].Name != "shopone_ab" {
+		t.Errorf("control character: %+v", left)
 	}
 }
 

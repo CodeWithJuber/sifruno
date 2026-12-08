@@ -625,6 +625,15 @@
 
 ### Fixed
 
+- Moving a website from a cPanel server no longer stops when one of the
+  account's databases has a name Sifruno cannot hold, such as
+  `user_backup-5.26.2024_17-48-04_x.tar`, which cPanel's "Restore a MySQL
+  Database" makes when it is given a whole backup file. That database (or
+  database user) stays on the old server, the plan says so with what to do,
+  and the rest of the website moves. Before, the whole move failed with "a
+  database name lacks the account's prefix", although the name had the
+  prefix.
+
 - The panel sends its scripts as `text/javascript` on every server. Its
   file server took the type from the host's MIME table, and AlmaLinux 9's
   `/etc/mime.types` (from `mailcap`, which Apache installs) says

@@ -1661,8 +1661,10 @@ root step. The design, with the owner's choices recorded from Jev on
   file's one account has its `userdata` `phpversion`);
   `POST /v1/migrations/{id}/plan` (`username`, `reason`) reads one: its
   domain, home and document root (which must be `<home>/public_html`), PHP
-  package, databases and users (which must carry the `<user>_` prefix),
-  each user's hash and grants, its crontab, the address the source sees
+  package, databases and users (a database or user whose name lacks the
+  `<user>_` prefix, or holds other characters than letters, digits and _,
+  stays on the old server with a `not_carried` note saying why and what to
+  do; the rest still moves), each user's hash and grants, its crontab, the address the source sees
   this server come from (`client_address`, empty when its sshd does not
   say: verify then fails every folder open to some addresses only), and
   the tier. For the tier

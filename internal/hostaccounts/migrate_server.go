@@ -262,10 +262,14 @@ func (s *store) apacheMain(ctx context.Context, m migrationRecord, mods sitesour
 
 // serverPHP reads the PHP-FPM pools and versions; a server whose answer
 // cannot be read leaves the sites' versions unknown, which the plan notes.
+// The pools' answer may come to maxFPMPoolsAnswer: up to
+// sitesource.MaxFPMFiles files of pool lines, then the ExecStart lines of
+// up to sitesource.MaxFPMUnits units Plesk starts its domains' own
+// PHP-FPMs with, which on a large Plesk server pass 1 MiB together.
 func (s *store) serverPHP(ctx context.Context, m migrationRecord) ([]sitesource.FPMPool, map[string]string) {
 	var pools []sitesource.FPMPool
 	versions := map[string]string{}
-	if out, code, _, err := s.serverCommand(ctx, m, sitesource.FPMPoolsCommand, 1<<20); err == nil && code == 0 {
+	if out, code, _, err := s.serverCommand(ctx, m, sitesource.FPMPoolsCommand, maxFPMPoolsAnswer); err == nil && code == 0 {
 		pools = sitesource.ParseFPMPools(out)
 	}
 	if out, code, _, err := s.serverCommand(ctx, m, sitesource.FPMVersionsCommand, 64<<10); err == nil && code == 0 {
@@ -273,6 +277,10 @@ func (s *store) serverPHP(ctx context.Context, m migrationRecord) ([]sitesource.
 	}
 	return pools, versions
 }
+
+// maxFPMPoolsAnswer bounds the answer serverPHP reads to
+// sitesource.FPMPoolsCommand.
+const maxFPMPoolsAnswer = 4 << 20
 
 // serverOwner reads who owns the site's document root, which must be a
 // folder.

@@ -18,7 +18,7 @@ import (
 )
 
 // A migration from another Linux server (docs/migration-design.md, adapter
-// 3): Plesk, DirectAdmin, HestiaCP or a plain server with Apache or nginx
+// 3): Plesk, DirectAdmin, HestiaCP, VestaCP or a plain server with Apache or nginx
 // and PHP-FPM, and CyberPanel's OpenLiteSpeed with LSPHP. The broker signs
 // in with the migration's key exactly as for cPanel (the same key, host
 // key pin, expiry and removal), but asks the web server itself what it
@@ -712,21 +712,22 @@ func (s *store) serverCertificate(ctx context.Context, m migrationRecord, r reco
 }
 
 // tlsFileName names a certificate or key file in a refusal: the file the
-// block names, and the copy read instead when there is one.
+// block names, and the panel's copy read instead when there is one.
 func tlsFileName(file, read string) string {
 	if read != "" && read != file {
-		return "HestiaCP's copy " + read + " of " + file
+		return sitesource.TLSCopyPanel(read) + "'s copy " + read + " of " + file
 	}
 	return file
 }
 
 // serverTLSFile reads one certificate or key file the site's block names,
 // at most sitesource.MaxTLSFile, from the file sitesource.TLSRead names for
-// it, once the path a check must pass first (HestiaCP's copy) has passed.
+// it, once the path a check must pass first (HestiaCP's or VestaCP's copy)
+// has passed.
 func (s *store) serverTLSFile(ctx context.Context, m migrationRecord, file string) ([]byte, error) {
 	read, check, err := sitesource.TLSRead(file)
 	if err != nil {
-		return nil, &MigrationError{Step: "source", Detail: installDetail([]byte("The certificate file " + file + " is outside the folders Sifruno reads certificates from: /etc/letsencrypt, /etc/pki, /etc/ssl, the web server's own, Plesk's var/certificates, DirectAdmin's users' domains folders and HestiaCP's users' conf/web/DOMAIN/ssl."))}
+		return nil, &MigrationError{Step: "source", Detail: installDetail([]byte("The certificate file " + file + " is outside the folders Sifruno reads certificates from: /etc/letsencrypt, /etc/pki, /etc/ssl, the web server's own, Plesk's var/certificates, DirectAdmin's users' domains folders, HestiaCP's users' conf/web/DOMAIN/ssl and VestaCP's users' conf/web/ssl.DOMAIN files."))}
 	}
 	if check {
 		if err := s.serverTLSPath(ctx, m, file, read); err != nil {
@@ -751,8 +752,8 @@ func (s *store) serverTLSFile(ctx context.Context, m migrationRecord, file strin
 	return out, nil
 }
 
-// serverTLSPath checks the way to HestiaCP's own copy of a certificate or
-// key file before root reads it: sitesource.TLSRead says why that copy is
+// serverTLSPath checks the way to HestiaCP's or VestaCP's own copy of a
+// certificate or key file before root reads it: sitesource.TLSRead says why that copy is
 // read, and ParseTLSPath what passes.
 func (s *store) serverTLSPath(ctx context.Context, m migrationRecord, file, read string) error {
 	command, err := sitesource.TLSPathCommand(file)
@@ -770,7 +771,7 @@ func (s *store) serverTLSPath(ctx context.Context, m migrationRecord, file, read
 	var changeable *sitesource.PathError
 	switch err := sitesource.ParseTLSPath(out, file); {
 	case errors.As(err, &changeable):
-		return &MigrationError{Step: "source", Detail: installDetail([]byte(changeable.Folder + ", on the way to HestiaCP's copy of " + file + ", is a link, is not a plain folder or file, or a user other than root may change it, so it could lead root to another file. Give it to root and take others' write away on the old server, then try again."))}
+		return &MigrationError{Step: "source", Detail: installDetail([]byte(changeable.Folder + ", on the way to " + sitesource.TLSCopyPanel(read) + "'s copy of " + file + ", is a link, is not a plain folder or file, or a user other than root may change it, so it could lead root to another file. Give it to root and take others' write away on the old server, then try again."))}
 	case err != nil:
 		return &MigrationError{Step: "source", Detail: installDetail([]byte("The owners of the folders on the way to " + name + " could not be read: a user without a name, or a name this version does not take."))}
 	}
@@ -882,7 +883,7 @@ func certificateBlocks(data []byte) []*pem.Block {
 // chain file; a CA file that is the certificate file adds nothing.
 //
 // A chain or CA file that cannot be used (outside the folders TLSRead
-// allows, on a way to HestiaCP's copy that root alone does not hold, not
+// allows, on a way to a panel's copy that root alone does not hold, not
 // on the old server, larger than sitesource.MaxTLSFile, without a
 // CERTIFICATE block, or with more certificates than the certificate step
 // reads, maxBundleCertificates) is a source error that names it and says what to do

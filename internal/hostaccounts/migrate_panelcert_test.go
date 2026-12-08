@@ -342,7 +342,7 @@ func TestMoveCopiesDirectAdminCertificate(t *testing.T) {
 		apacheOnly(t, f, daConf, vhost("/usr/local/directadmin/data/users/fred/domains/blog.example.test.php.conf"))
 	})
 	_, err = s.migrateCertificate(context.Background(), r.Account.ID, MigrateCertificateInput{Migration: m.ID, ExpectedRevision: r.Account.Revision, Reason: "Move a website here"}, "test operator")
-	sourceRefusal(t, err, p.key, "is outside the folders Sifruno reads certificates from", "Plesk's var/certificates, DirectAdmin's users' domains folders and HestiaCP's users' conf/web/DOMAIN/ssl")
+	sourceRefusal(t, err, p.key, "is outside the folders Sifruno reads certificates from", "Plesk's var/certificates, DirectAdmin's users' domains folders, HestiaCP's users' conf/web/DOMAIN/ssl and VestaCP's users' conf/web/ssl.DOMAIN files")
 	if strings.Contains(strings.Join(f.commands, "\n"), ".php.conf") {
 		t.Fatal("a file outside the certificate files was read")
 	}

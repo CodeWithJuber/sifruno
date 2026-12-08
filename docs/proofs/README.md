@@ -630,6 +630,17 @@ What this run does not show:
 - **A real GitHub release.** None exists. The download from GitHub's release address, its redirect to GitHub's file storage, and the API's answer for a published release were not seen; the tag in the answer was read only from stand-in JSON.
 - **The REUSE check as CI runs it.** CI runs reuse 6. The reuse 2.1.0 that Ubuntu ships cannot read `REUSE.toml`, so the new files were checked by hand: they fall under its `**` annotation only.
 
+## The panel's own files: the same types on every host
+
+Run 2026-12-08 on AlmaLinux 9.9, as root, in a throwaway container (not the dev VM, and no Sifruno install), with Go 1.27.1 and the host's own `/etc/mime.types` from `mailcap` 2.1.49, which says `application/javascript` for `.js`. The panel's handler (`api.New`, built with [serve.go.txt](static-content-type/serve.go.txt)) served a small built panel on a loopback port, and curl read each file's type, with and without gzip; then the static-file tests ran on that host. Script [run.sh](static-content-type/run.sh).
+
+- **Before, on `195ae50`.** Scripts went out as `application/javascript`, gzip or not; stylesheets as `text/css; charset=utf-8`, and the SVG as `image/svg+xml`. `TestStaticGzipWhenAccepted` failed there with `script served as "application/javascript"`: [alma9-before-transcript.txt](static-content-type/alma9-before-transcript.txt).
+- **After, with this change.** Scripts went out as `text/javascript; charset=utf-8` on the same host, and the other types as before; all 9 static-file tests passed, the new one included: [alma9-after-transcript.txt](static-content-type/alma9-after-transcript.txt).
+
+Each server was stopped by its process number, and none was left. The script, with this change, gave the same types on Ubuntu 24.04, whose `media-types` already says `text/javascript`; the base was not run there (its tests pass in CI on Ubuntu).
+
+What this run does not show: a browser loading the built panel on AlmaLinux (browsers run `application/javascript` scripts too, so this changes the header, not whether the panel works), and the dev VM itself.
+
 ## A move from another Linux server: mod_php's version from its library, and Apache's `Define` variables
 
 Run 2026-12-08, as root, in two throwaway places: an Ubuntu 24.04 container (Apache 2.4.58, mod_php 8.3.6 from `libapache2-mod-php8.3`) and an AlmaLinux 9.9 container (Apache 2.4.62, Remi's `php` and `php82-php` 8.2.36 installed with dnf), both with Go 1.27.1. Neither is the dev VM, and no Sifruno was installed on either. The transcripts name the commits as they were when the runs were made: `72e39ba` and `4a758c4` are the library change, `8f5742e` on this branch, and `7e1b23b` is the `Define` change, `1c3b262` on this branch. The branch was moved onto `main` after the runs; the files under `internal/` and `cmd/` did not change with that move (`git diff 7e1b23b 1c3b262 -- internal cmd` is empty). Trailing spaces and carriage returns were stripped from the saved transcripts. The four Apache files in [alma9-files/](server-move-modphp-define/alma9-files) are the packages' own files with their comment lines emptied, so the line numbers in the transcripts hold; the livecheck below gave the same transcript from them, byte for byte.

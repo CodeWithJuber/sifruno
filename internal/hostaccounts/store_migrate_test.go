@@ -139,7 +139,11 @@ func (f *fakeMigrate) Remote(_ context.Context, m migrationRecord, command strin
 	if stdout == nil {
 		return []byte(answer), 0, nil
 	}
-	io.WriteString(stdout, answer)
+	// The engine's run returns what stopped stdout, such as the broker's
+	// limit on an answer.
+	if _, err := io.WriteString(stdout, answer); err != nil {
+		return nil, -1, err
+	}
 	return nil, 0, nil
 }
 func (f *fakeMigrate) Preflight(context.Context, migrationRecord, string, backupLeftover) (htaccess.SiteResult, bool, error) {

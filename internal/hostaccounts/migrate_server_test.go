@@ -73,6 +73,7 @@ func serverMigrate(t *testing.T) (*store, *fakeMigrate, Migration) {
 	for command, answer := range map[string]string{
 		sitesource.NginxDumpCommand:    serverDump,
 		sitesource.ApacheVhostsCommand: "",
+		sitesource.OLSConfigCommand:    "",
 		sitesource.FPMPoolsCommand:     "== /etc/php-fpm.d/www.conf\nlisten = /run/php-fpm/www.sock\n",
 		sitesource.FPMVersionsCommand:  "== /usr/sbin/php-fpm PHP 8.2.13 (fpm-fcgi) (built: Nov 21 2023)\n",
 		stat:                           serverStat,
@@ -213,7 +214,7 @@ func TestServerWithoutAWebServerSaysSo(t *testing.T) {
 	f.answers[sitesource.NginxDumpCommand] = ""
 	_, err := s.migrationSites(context.Background(), m.ID)
 	var failed *MigrationError
-	if !errors.As(err, &failed) || failed.Step != "source" || !strings.Contains(failed.Detail, "neither nginx") {
+	if !errors.As(err, &failed) || failed.Step != "source" || !strings.Contains(failed.Detail, "none of nginx (/usr/sbin/nginx), Apache (/usr/sbin/httpd or apache2ctl) and OpenLiteSpeed") {
 		t.Fatalf("no web server: %v", err)
 	}
 	f.answers[sitesource.NginxDumpCommand] = serverDump

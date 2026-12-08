@@ -607,6 +607,12 @@
 
 ### Fixed
 
+- The panel sends its scripts as `text/javascript` on every server. Its
+  file server took the type from the host's MIME table, and AlmaLinux 9's
+  `/etc/mime.types` (from `mailcap`, which Apache installs) says
+  `application/javascript`, so the same build went out with another type
+  there than on Ubuntu. Scripts, stylesheets, SVG and JSON now carry the
+  panel's own types, whatever the host's table says.
 - A move's comparison lines keep the site's own words: a page title in any
   script, an accented letter or a typographic dash, and the arrow in
   "status 200 → 404", where they used to lose every character that was not

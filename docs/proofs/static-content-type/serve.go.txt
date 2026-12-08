@@ -1,0 +1,21 @@
+// serve answers HTTP on ADDR with the panel's own handler (api.New) and DIR
+// as its built files, the way sifruno serves web/dist, until it is stopped.
+// run.sh copies this file into a main package inside the repository, builds
+// it and removes it again.
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+
+	"sifruno/internal/api"
+)
+
+func main() {
+	if len(os.Args) != 3 {
+		log.Fatal("usage: serve DIR ADDR")
+	}
+	srv := &http.Server{Addr: os.Args[2], Handler: api.New(api.Options{UI: os.DirFS(os.Args[1])})}
+	log.Fatal(srv.ListenAndServe())
+}

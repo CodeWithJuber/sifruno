@@ -38,7 +38,7 @@ func TestProofServerPoolSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	var site sitesource.ServerSite
-	for _, s := range sitesource.ServerSites(nginx, nil) {
+	for _, s := range sitesource.ServerSites(nginx, nil, nil) {
 		if s.Domain == "blog.example.test" {
 			site = s
 		}

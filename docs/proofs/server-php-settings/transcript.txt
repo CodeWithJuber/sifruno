@@ -11,6 +11,10 @@
 # phpproof}; it rebuilds the site, runs both servers, and stops them at the end. A PASS or FAIL line with two
 # spaces is a check this proof made.
 #
+# Rerun on 2026-12-08 at branch claude/server-move-leftovers, with the harness's ServerSites call given the
+# third argument PR #56 added: the output below is that rerun's. It differs from the first run only in one
+# plan note added since: the website's PHP-FPM pool is in none of the folders Sifruno reads pools from.
+#
 # Evidence (seen in this run):
 #   - PHP-FPM applied the .user.ini over PHP_VALUE for the same name, and PHP_VALUE for the rest (section 2).
 #   - The plan carries exactly the values PHP-FPM applied, names each one's file, lists open_basedir as not
@@ -114,6 +118,7 @@ PASS  below /sub/, its own .user.ini's 64M applies (a folder's .user.ini, not ca
     converted: .user.ini  date.timezone  PHP setting Asia/Karachi
     converted: .user.ini  session.gc_maxlifetime  PHP setting 7200
     check before cutover: /var/www/phpproof/conf.d/blog.conf line 10 (auto_prepend_file): the old server's nginx handed PHP_VALUE to the website's PHP-FPM, which made PHP run a file before every script (auto_prepend_file), often a security plugin's firewall such as Wordfence's. This server does not carry PHP settings that name files, so that file does not run after the move and the firewall's extended protection is off. Check the plugin's firewall settings on the copy before cutover.
+    not carried: /var/www/phpproof/conf.d/blog.conf line 1: The website's PHP-FPM pool (unix:/run/php/proof.sock) is in none of the pool folders Sifruno reads (/etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d, Plesk's /opt/plesk/php/X.Y/etc/php-fpm.d and DirectAdmin's /usr/local/directadmin/data/users/USER/php), so any PHP settings it sets are not carried. If the site needs them, set them again in the website's PHP settings.
     not carried: /var/www/phpproof/conf.d/blog.conf line 1: The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.3 only, so that is its version.
     not carried: .user.ini line 9: The PHP setting open_basedir in the website's .user.ini is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here.
     vhost: date.timezone = Asia/Karachi (flag false)
@@ -127,7 +132,7 @@ PASS  below /sub/, its own .user.ini's 64M applies (a folder's .user.ini, not ca
     vhost: upload_max_filesize = 128M (flag false)
   --- PASS: TestProofServerPHPSettings (0.10s)
   PASS
-  ok  	sifruno/internal/hostaccounts	0.112s
+  ok  	sifruno/internal/hostaccounts	0.122s
 PASS  date.timezone: the copy carries 'Asia/Karachi'; PHP-FPM applied 'Asia/Karachi'
 PASS  display_errors: the copy carries 'off'; PHP-FPM applied ''
 PASS  error_reporting: the copy carries '22527'; PHP-FPM applied '22527'

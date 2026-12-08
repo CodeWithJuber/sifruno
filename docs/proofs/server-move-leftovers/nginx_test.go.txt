@@ -1,0 +1,39 @@
+package sitesource
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+)
+
+// TestProofNginxHTTPPHPValue reads nginx -T's answer in PROOF_DUMP as the
+// broker reads it on a move (ParseNginxDump, ServerSites) and prints, for
+// each website, the PHP_VALUE settings Sifruno carries and its notes on
+// PHP_VALUE lines.
+func TestProofNginxHTTPPHPValue(t *testing.T) {
+	dump, err := os.ReadFile(os.Getenv("PROOF_DUMP"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := ParseNginxDump(dump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range ServerSites(files, nil, nil) {
+		if len(s.PHPValue.Settings) == 0 {
+			fmt.Printf("SITE %s carries no PHP_VALUE setting\n", s.Domain)
+		}
+		for _, p := range s.PHPValue.Settings {
+			fmt.Printf("SITE %s carries %s=%s from %s line %d\n", s.Domain, p.Name, p.Value, p.File, p.Line)
+		}
+		for _, line := range strings.Split(items(s.Notes), "\n") {
+			if strings.Contains(line, "PHP_VALUE") {
+				fmt.Printf("NOTE %s %s\n", s.Domain, line)
+			}
+		}
+		if len(s.Refused) > 0 {
+			fmt.Printf("REFUSED %s %s\n", s.Domain, strings.ReplaceAll(items(s.Refused), "\n", " | "))
+		}
+	}
+}

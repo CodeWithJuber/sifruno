@@ -414,3 +414,23 @@ What this run does not show:
 - the dev VM, or a real CyberPanel server (CyberPanel itself was not installed);
 - a WordPress site and its database, the copy itself, the move's cutover onto this server's OpenLiteSpeed, and the Move page in a browser;
 - the SSH connection: the commands ran on the machine itself.
+
+## A move from another Linux server: nginx's http-level PHP_VALUE and a locked PHP setting
+
+Run 2026-12-08 in the same throwaway Ubuntu 24.04 container, as root, with nginx 1.24.0 and PHP-FPM 8.3.6 from Ubuntu's archive, OpenLiteSpeed 1.9.5 and LSPHP 8.3.37 from LiteSpeed's repository, and Go 1.27.1, on branch `claude/server-move-leftovers`.
+
+- **nginx's `http` block.** Six websites share one `http` block that sets `PHP_VALUE` twice around their include. Each website sets `fastcgi_param` lines at a different level, or none. The broker's own code read `nginx -T`'s answer and carried 123M for the website that set none, the server's 77M and the location's 99M where those set one, and nothing for the three whose own `fastcgi_param` lines kept the `http` block's out. PHP-FPM applied exactly those values, and its own 128M where nothing was carried.
+- **A locked setting.** olsweb's `Render` wrote one website's `phpIniOverride` with `php_admin_value` and `php_admin_flag` for the two settings the old server locked, and the same settings as `php_value` and `php_flag`, as it wrote them before. On OpenLiteSpeed, the website's `ini_set` was refused for the two locked settings and changed the two others. The old block let it change all four.
+
+12 checks passed, none failed. Transcript and the proof script: [server-move-leftovers/](server-move-leftovers/transcript.txt).
+
+The first run, before each request got a fresh PHP-FPM worker (`pm.max_requests = 1`), answered 123M for a website whose nginx sent no `PHP_VALUE`: a worker keeps the value one request set for the requests after it. That first attempt's output is not committed; the script's comment, this transcript's header and `docs/migration-design.md` record it.
+
+The same day, three earlier proofs ran again on this branch. [server-openlitespeed](server-openlitespeed/transcript.txt) and [server-fpm-pool-settings](server-fpm-pool-settings/transcript.txt) now show their `php_admin` settings planned as locked, and [server-php-settings](server-php-settings/transcript.txt) one note added since its first run. Each passed with no `FAIL` line. The two PHP-FPM harnesses needed `ServerSites`' third argument, which the OpenLiteSpeed work added.
+
+What this run does not show:
+
+- the dev VM, or a real Plesk, DirectAdmin, HestiaCP or CyberPanel server;
+- the certificates in a panel's folder, which unit tests cover;
+- a move's copy and cutover onto this server, and the Move page in a browser;
+- the SSH connection: nothing in this proof used it.

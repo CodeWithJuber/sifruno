@@ -213,6 +213,13 @@
 
 ### Added
 
+- Move a website here, from another Linux server: a website that is not
+  WordPress can move with its database. The Move page asks for the
+  database's name, user and password; Sifruno signs in to the old
+  server's database with them to check that the database is the
+  website's, copies it under the account's name, and names the new
+  database and user to put in the website's configuration before
+  cutover. The password is sent once and kept nowhere.
 - SFTP keys: a website's Files tab has an SFTP access section with the
   server, username and website folder to copy, and its SSH keys (type,
   comment, fingerprint). Add SSH key takes a pasted public key and says

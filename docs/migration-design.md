@@ -702,14 +702,25 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   hash from wp-config.php's `DB_PASSWORD` and keeps neither, and the copy
   points the staged wp-config.php at the new names (`DB_NAME`, `DB_USER`,
   `DB_HOST` 'localhost'), changing nothing else.
-- **Where the password is not readable.** A site with no wp-config.php, one
-  whose `DB_` values are built from code or the environment, or one whose
-  database is on another server moves without its database, and the
-  summary says so before anything is made. Typing the database's details
-  in the panel, which this design names for such sites, is not built yet:
-  their configuration names the old database and user, which the account's
-  prefix renames, so a typed password alone would not keep the site
-  working; the person copies such a database by hand.
+- **Where the password is not readable.** A site with no wp-config.php
+  moves its database when the person types the database's name, its user
+  and the user's password on the Move page (all three or none). The panel
+  holds them in memory for that move only: the page sends them once, as
+  `database_name`, `database_user` and `database_password`, and clears
+  them; the move job hands them to the broker's plan and to the database's
+  copy as `typed_database` and drops them when the run ends, and no job
+  record holds the password. The broker proves the database is the
+  site's exactly as it does with wp-config.php's values (not the server's
+  own schema, not root, the typed user signs in with the typed password,
+  and has a grant on that database), and proves it again before the
+  dump. Sifruno does not change such a site's configuration, so the plan
+  names the database and user it gets here under the account's prefix,
+  to put in the site's configuration before cutover, or says both names
+  are kept when they start with the account's name already. Seen on
+  MariaDB 10.11.14 (`docs/proofs/server-move-chain-db`). A WordPress
+  site whose `DB_` values are built from code or the environment, or a
+  database on another server, still moves without its database, and the
+  summary says so before anything is made; the person copies it by hand.
 - **Who reads the files.** rsync's sender, and the reads of wp-config.php,
   run as the document root's owner (`runuser -u`), as root only when root
   owns the folder; a document root outside `/var/www`, `/srv`, `/home` and
@@ -792,8 +803,7 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its
-OpenLiteSpeed configuration instead), a database typed in for a site that
-is not WordPress, and a chain or CA file set for Apache's main server
+OpenLiteSpeed configuration instead), and a chain or CA file set for Apache's main server
 outside the virtual host, which the virtual host inherits (the step then
 refuses a leaf without its chain as untrusted). PHP settings a move from
 another Linux server still leaves behind, each named in the plan:

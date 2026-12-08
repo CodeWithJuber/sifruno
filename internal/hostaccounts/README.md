@@ -1988,6 +1988,16 @@ root over the migration's SSH with every path checked first:
   `caching_sha2_password` too. A database wp-config.php does not name
   plainly, one on another server, or one the site does not prove is its
   own does not move, and the plan says why.
+  A site with no wp-config.php moves a database the admin typed in the
+  panel: the plan and `migrate-database` take `typed_database` (`name`,
+  `user`, `password`), refused for a WordPress site, a cPanel move and a
+  backup file. The broker proves it is the site's with the same checks,
+  the typed password on standard input only (`typedServerDatabase`),
+  carries it under the account's prefix with the hash made from that
+  password, and proves it again before the dump. The site's own
+  configuration is not changed: the plan names the new database and user
+  to put there before cutover. The password is in no plan, error,
+  command or record.
   The folder owner's crontab is read
   (never root's). The website's links meet the link rule every Source's
   links meet (`archiveLinks`) before anything is made or staged: the

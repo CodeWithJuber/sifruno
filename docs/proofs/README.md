@@ -451,3 +451,21 @@ What this run does not show:
 - `httpd -S`: the harness hands each Apache virtual host to the step as the test website's (its ServerName becomes `blog.example.test`, with that website's alias and document root);
 - a move's copy and cutover onto this server: the copied chain is what the certificate step staged for install, not what a web server here served;
 - the SSH connection: nothing in this proof used it.
+
+## A move from another Linux server: mod_php's virtual host lines, PHP-FPM's include lines and DirectAdmin's OpenLiteSpeed
+
+Run 2026-12-08 in a throwaway Ubuntu 24.04 container, as root, with Apache 2.4.58, mod_php 8.3.6, PHP-FPM 8.3.6 and OpenSSL 3.0.13 from Ubuntu's archive, OpenLiteSpeed 1.9.5 with LSPHP 8.3.37 from LiteSpeed's repository, and Go 1.27.1, on branch `claude/server-move-modphp-pools`.
+
+- **mod_php.** Nine websites on one Apache with mod_php set `php_value`, `php_flag`, `php_admin_value` and `php_admin_flag` lines in their virtual hosts: an admin line under a `.htaccess` that tries to change it, two lines for one name in either order and of either kind, a line in `<Directory>` and in `<IfModule>`, a name in capitals, a site handed to PHP-FPM, and `engine off`. Each website's `index.php` printed `memory_limit` and `max_execution_time` and tried `ini_set` on both. The broker's own code planned each website from its virtual host; every value the plan carries is the one mod_php applied, locked exactly where `ini_set` was refused. Every line mod_php applied that the copy does not carry (the `<Directory>` and `<IfModule>` lines) is named in the plan. The `engine off` site, whose PHP Apache sent as text, is refused.
+- **PHP-FPM's include lines.** Debian's `php-fpm.conf` was swapped for one that includes pool files from a folder below `/etc`, one of them including another, a section named like an earlier pool in other case, and a folder outside `/etc`. The broker's real `FPMPoolsCommand` ran here. For the two pools it read, each of the four settings checked is the one PHP-FPM applied, from the file the plan names. For the pool behind the include line outside `/etc`, the plan carries nothing and names that line.
+- **DirectAdmin's OpenLiteSpeed.** `/usr/local/lsws/conf/httpd_config.conf` became a link to a `/etc/openlitespeed/httpd_config.conf` that reaches a user's `/usr/local/directadmin/data/users/dabob/openlitespeed.conf` through `include` lines, written for the proof from DirectAdmin's and LiteSpeed's public documentation (no DirectAdmin file was used). The user's domain has an `-80` virtual host on public_html and an `-443` one on private_html, a link to public_html, with DirectAdmin's script handler for `.inc` and `.php`, a `phpIniOverride` and a `.user.ini` that LSPHP reads. OpenLiteSpeed ran `settings.inc` as PHP. The broker's real `OLSConfigCommand` and listing ran here: the domain is listed once, from public_html, and moves; the server's own virtual host on `/var/www/html` does not. The three settings checked are the ones LSPHP applied, the `.user.ini`'s two and the virtual host's locked one. The plan names the `.inc` files once. On the same OpenLiteSpeed, Sifruno's own rules answered 403 for `/config.inc` and `/includes/db.INC` and served `/inc/`, `/includes/`, `/a.inc.txt` and `/incoming.html`, as their Go reading does.
+
+41 checks passed, none failed. Transcript and the proof script: [server-move-modphp-pools/](server-move-modphp-pools/transcript.txt).
+
+What this run does not show:
+
+- the dev VM, or a real DirectAdmin server: its layout here is the public documentation's, and how DirectAdmin includes each user's file is not documented;
+- `httpd -S` for the mod_php sites: the harness hands each virtual host to the plan as the test website's (its ServerName becomes `blog.example.test` and its DocumentRoot `/var/www/blog`, keeping its line numbers);
+- a server whose own configuration hands PHP to PHP-FPM beside a loaded mod_php, where the plan asks a person to check the carried settings;
+- a move's copy and cutover onto this server, and the Move page in a browser;
+- the SSH connection: the broker's commands ran on this machine.

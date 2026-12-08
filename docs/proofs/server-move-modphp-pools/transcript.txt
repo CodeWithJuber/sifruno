@@ -1,0 +1,352 @@
+## 1. An Apache virtual host's PHP lines, for a website whose PHP is mod_php
+# mod_php keeps the last line for a name in a section, whatever its kind; a php_admin line locks the
+# setting; a .htaccess php_value goes over the virtual host's php_value but not its php_admin line;
+# a line inside <Directory> applies to that folder only (php-src sapi/apache2handler/apache_config.c).
+# mod_php runs only the scripts handed to it, so a website whose PHP is PHP-FPM ignores these lines.
+  Server version: Apache/2.4.58 (Ubuntu)
+  PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)
+  mod_php's own memory_limit and max_execution_time (/etc/php/8.3/apache2/php.ini): 128M, 30
+  PHP-FPM's (/etc/php/8.3/fpm/php.ini): 128M, 30
+  The virtual hosts, on Apache at 127.0.0.1:8299 (the whole file is $WORK/apache/httpd.conf):
+  - a.example.test
+      php_value memory_limit 111M
+      php_admin_value max_execution_time 17
+  - b.example.test
+      php_value memory_limit 111M
+      php_value memory_limit 122M
+  - c.example.test
+      php_value max_execution_time 25
+      <Directory /srv/sifruno-proof-modphp-pools/c/sub>
+          php_value memory_limit 133M
+      </Directory>
+  - d.example.test
+      php_admin_value memory_limit 155M
+      php_value memory_limit 66M
+  - e.example.test
+      php_value memory_limit 66M
+      php_admin_value memory_limit 155M
+      php_flag display_errors on
+  - f.example.test
+      <FilesMatch \.php$>
+          SetHandler "proxy:unix:/run/sifruno-proof-modphp-pools/proof.sock|fcgi://localhost"
+      </FilesMatch>
+      php_value memory_limit 111M
+      php_admin_value max_execution_time 17
+  - g.example.test
+      php_admin_flag engine off
+  - h.example.test
+      php_value max_execution_time 21
+      <IfModule mod_php.c>
+          php_value memory_limit 144M
+      </IfModule>
+  - i.example.test
+      php_value Memory_Limit 50M
+      php_value max_execution_time 22
+  a.example.test's .htaccess: php_value memory_limit 99M; php_value max_execution_time 44
+
+  Each website's index.php prints memory_limit and max_execution_time, tries ini_set on each, and
+  names the PHP that ran it. What PHP applied, beside what Sifruno carries from the same files by the
+  broker's own code (modphp_test.go.txt). A carried setting's value and lock should match PHP's;
+  where PHP applied a line the copy does not carry, the plan should name that line:
+  a.example.test:
+      Sifruno: SITE carries memory_limit=99M from .htaccess
+      Sifruno: SITE carries max_execution_time=17 locked from /etc/apache2/sites-enabled/a.conf
+      Sifruno: NOTE /etc/apache2/sites-enabled/a.conf line 1: The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the virtual host's PHP settings are carried, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.
+      Sifruno: NOTE .htaccess line 2: The PHP setting max_execution_time in the website's .htaccess is not carried: the website's virtual host on the old server sets it with a php_admin line (/etc/apache2/sites-enabled/a.conf line 5), which a .htaccess line cannot change, so the line did nothing there.
+      Sifruno: NOTE $WORK/fpm/pool.conf [proof]: The PHP-FPM pool $WORK/fpm/pool.conf [proof] did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=99M took max_execution_time=17 refused
+PASS  a.example.test: memory_limit: the copy carries what PHP applied (99M took)
+PASS  a.example.test: max_execution_time: the copy carries what PHP applied (17 refused)
+  b.example.test:
+      Sifruno: SITE carries memory_limit=122M from /etc/apache2/sites-enabled/b.conf
+      Sifruno: NOTE /etc/apache2/sites-enabled/b.conf line 4: The PHP setting memory_limit in the website's virtual host is not carried: a later line of the virtual host (line 5) sets it again, and mod_php keeps the later line.
+      Sifruno: NOTE /etc/apache2/sites-enabled/b.conf line 1: The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the virtual host's PHP settings are carried, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.
+      Sifruno: NOTE $WORK/fpm/pool.conf [proof]: The PHP-FPM pool $WORK/fpm/pool.conf [proof] did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=122M took max_execution_time=30 took
+PASS  b.example.test: memory_limit: the copy carries what PHP applied (122M took)
+PASS  b.example.test: max_execution_time: PHP applied its own default, and the copy carries none
+  c.example.test:
+      Sifruno: SITE carries max_execution_time=25 from /etc/apache2/sites-enabled/c.conf
+      Sifruno: NOTE /etc/apache2/sites-enabled/c.conf line 6: php_value memory_limit: it is inside <Directory $WWW/c/sub> (/etc/apache2/sites-enabled/c.conf line 5), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+      Sifruno: NOTE /etc/apache2/sites-enabled/c.conf line 1: The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the virtual host's PHP settings are carried, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.
+      Sifruno: NOTE $WORK/fpm/pool.conf [proof]: The PHP-FPM pool $WORK/fpm/pool.conf [proof] did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=128M took max_execution_time=25 took
+PASS  c.example.test: memory_limit: PHP applied its own default, and the copy carries none
+PASS  c.example.test: max_execution_time: the copy carries what PHP applied (25 took)
+  d.example.test:
+      Sifruno: SITE carries memory_limit=66M from /etc/apache2/sites-enabled/d.conf
+      Sifruno: NOTE /etc/apache2/sites-enabled/d.conf line 4: The PHP setting memory_limit in the website's virtual host is not carried: a later line of the virtual host (line 5) sets it again, and mod_php keeps the later line.
+      Sifruno: NOTE /etc/apache2/sites-enabled/d.conf line 1: The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the virtual host's PHP settings are carried, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.
+      Sifruno: NOTE $WORK/fpm/pool.conf [proof]: The PHP-FPM pool $WORK/fpm/pool.conf [proof] did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=66M took max_execution_time=30 took
+PASS  d.example.test: memory_limit: the copy carries what PHP applied (66M took)
+PASS  d.example.test: max_execution_time: PHP applied its own default, and the copy carries none
+  e.example.test:
+      Sifruno: SITE carries memory_limit=155M locked from /etc/apache2/sites-enabled/e.conf
+      Sifruno: SITE carries display_errors=on from /etc/apache2/sites-enabled/e.conf
+      Sifruno: NOTE /etc/apache2/sites-enabled/e.conf line 4: The PHP setting memory_limit in the website's virtual host is not carried: a later line of the virtual host (line 5) sets it again, and mod_php keeps the later line.
+      Sifruno: NOTE /etc/apache2/sites-enabled/e.conf line 1: The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the virtual host's PHP settings are carried, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.
+      Sifruno: NOTE $WORK/fpm/pool.conf [proof]: The PHP-FPM pool $WORK/fpm/pool.conf [proof] did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=155M refused max_execution_time=30 took
+PASS  e.example.test: memory_limit: the copy carries what PHP applied (155M refused)
+PASS  e.example.test: max_execution_time: PHP applied its own default, and the copy carries none
+  f.example.test:
+      Sifruno: NOTE /etc/apache2/sites-enabled/f.conf line 7: php_value memory_limit: the virtual host hands the website's PHP to PHP-FPM (proxy:unix:/run/sifruno-proof-modphp-pools/proof.sock|fcgi://localhost), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.
+      Sifruno: NOTE /etc/apache2/sites-enabled/f.conf line 8: php_admin_value max_execution_time: the virtual host hands the website's PHP to PHP-FPM (proxy:unix:/run/sifruno-proof-modphp-pools/proof.sock|fcgi://localhost), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.
+      PHP (fpm-fcgi): memory_limit=128M took max_execution_time=30 took
+PASS  f.example.test: memory_limit: PHP applied its own default, and the copy carries none
+PASS  f.example.test: max_execution_time: PHP applied its own default, and the copy carries none
+  g.example.test:
+      Sifruno: REFUSED /etc/apache2/sites-enabled/g.conf line 4: php_admin_flag engine off: the old server's mod_php ran none of this website's PHP files (with engine off it hands each request back to Apache, which answers with the file itself), and this server would run them. Sifruno does not move a website whose scripts were off.
+      Apache sent: <?php...
+PASS  g.example.test: mod_php ran none of the website's PHP (Apache sent the file itself), and the move refuses the website
+  h.example.test:
+      Sifruno: SITE carries max_execution_time=21 from /etc/apache2/sites-enabled/h.conf
+      Sifruno: NOTE /etc/apache2/sites-enabled/h.conf line 6: php_value memory_limit: it is inside <IfModule mod_php.c> (/etc/apache2/sites-enabled/h.conf line 5), which Apache reads only when that module is loaded (or, with !, is not), and Sifruno does not ask the old server's Apache which modules it loaded (PHP 8's is mod_php.c, PHP 7's mod_php7.c), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.
+      Sifruno: NOTE /etc/apache2/sites-enabled/h.conf line 1: The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the virtual host's PHP settings are carried, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.
+      Sifruno: NOTE $WORK/fpm/pool.conf [proof]: The PHP-FPM pool $WORK/fpm/pool.conf [proof] did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=144M took max_execution_time=21 took
+PASS  h.example.test: memory_limit: PHP applied 144M took from a line the copy does not carry, and the plan names that line
+PASS  h.example.test: max_execution_time: the copy carries what PHP applied (21 took)
+  i.example.test:
+      Sifruno: SITE carries max_execution_time=22 from /etc/apache2/sites-enabled/i.conf
+      Sifruno: NOTE /etc/apache2/sites-enabled/i.conf line 4: The PHP setting Memory_Limit in the website's virtual host is not carried: PHP reads a setting's name exactly as written, and Memory_Limit is not one, so it did nothing on the old server either.
+      Sifruno: NOTE /etc/apache2/sites-enabled/i.conf line 1: The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the virtual host's PHP settings are carried, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.
+      Sifruno: NOTE $WORK/fpm/pool.conf [proof]: The PHP-FPM pool $WORK/fpm/pool.conf [proof] did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=128M took max_execution_time=22 took
+PASS  i.example.test: memory_limit: PHP applied its own default, and the copy carries none
+PASS  i.example.test: max_execution_time: the copy carries what PHP applied (22 took)
+  c.example.test/sub/: PHP: memory_limit=133M took max_execution_time=25 took
+PASS  c.example.test: the <Directory> line applied in sub/ only; the copy does not carry it, and the plan names it
+
+## 2. PHP-FPM pools read through include lines, from a folder no pool folder list names
+# PHP-FPM reads its main configuration and, at each include line, the files the line's pattern names,
+# sorted, before the next line; one pool stays open across the files: an included file's lines before
+# its first section belong to the pool open at the include line, and the lines after the include line
+# to the last section the included files opened; a section named like an earlier pool, in any case,
+# is that pool again (php-src sapi/fpm/fpm/fpm_conf.c). Sifruno's FPMPoolsCommand reads Debian's
+# /etc/php/X.Y/fpm/php-fpm.conf and follows its include lines below /etc the same way, and names an
+# include line it does not follow. The proof's main configuration stands in Debian's place, the
+# installed one moved aside for the run:
+  /etc/php/8.3/fpm/php-fpm.conf:
+    [global]
+    pid = /run/sifruno-proof-modphp-pools/fpm.pid
+    error_log = /run/sifruno-proof-modphp-pools/fpm.log
+    include = /etc/sifruno-proof-fpm/pools/*.conf
+    include = /srv/sifruno-proof-fpm-outside/*.conf
+  /etc/sifruno-proof-fpm/pools/a.conf:
+    [a]
+    listen = /run/sifruno-proof-modphp-pools/a.sock
+    php_value[memory_limit] = 111M
+    include = /etc/sifruno-proof-fpm/extra/a-more.conf
+    php_admin_value[max_execution_time] = 19
+  /etc/sifruno-proof-fpm/extra/a-more.conf:
+    php_value[upload_max_filesize] = 7M
+    [b]
+    listen = /run/sifruno-proof-modphp-pools/b.sock
+    php_value[memory_limit] = 122M
+  /etc/sifruno-proof-fpm/pools/b2.conf:
+    [B]
+    php_value[memory_limit] = 133M
+    php_value[post_max_size] = 9M
+  /srv/sifruno-proof-fpm-outside/c.conf:
+    [c]
+    listen = /run/sifruno-proof-modphp-pools/c.sock
+    php_value[memory_limit] = 144M
+  php-fpm8.3 -tt, each pool's PHP lines as PHP-FPM read them:
+    [a] php_value[upload_max_filesize] = 7M
+    [a] php_value[memory_limit] = 111M
+    [b] php_value[post_max_size] = 9M
+    [b] php_value[memory_limit] = 133M
+    [b] php_value[memory_limit] = 122M
+    [b] php_admin_value[max_execution_time] = 19
+    [c] php_value[memory_limit] = 144M
+  Websites a, b and c on Apache at 127.0.0.1:8298 hand PHP files to pool a's, b's and c's socket.
+
+  The broker's own FPMPoolsCommand, run here (fpm_test.go.txt), answers:
+    => /etc/php/8.3/fpm/php-fpm.conf
+    1:[global]
+    4:include = /etc/sifruno-proof-fpm/pools/*.conf
+    => /etc/sifruno-proof-fpm/pools/a.conf
+    1:[a]
+    4:listen = /run/sifruno-proof-modphp-pools/a.sock
+    8:php_value[memory_limit] = 111M
+    9:include = /etc/sifruno-proof-fpm/extra/a-more.conf
+    => /etc/sifruno-proof-fpm/extra/a-more.conf
+    1:php_value[upload_max_filesize] = 7M
+    2:[b]
+    5:listen = /run/sifruno-proof-modphp-pools/b.sock
+    9:php_value[memory_limit] = 122M
+    <=
+    10:php_admin_value[max_execution_time] = 19
+    <=
+    => /etc/sifruno-proof-fpm/pools/b2.conf
+    1:[B]
+    2:php_value[memory_limit] = 133M
+    3:php_value[post_max_size] = 9M
+    <=
+    5:include = /srv/sifruno-proof-fpm-outside/*.conf
+    !! outside
+    <=
+
+  What PHP-FPM applied (memory_limit and max_execution_time with whether ini_set could still change
+  them; upload_max_filesize and post_max_size, which ini_set never changes), beside what the plan
+  carries. A carried setting's value and lock should match PHP-FPM's, and a setting the plan does not
+  carry should be PHP-FPM's own default (/etc/php/8.3/fpm/php.ini):
+  a.example.test: PHP-FPM (fpm-fcgi): memory_limit=111M took max_execution_time=30 took upload_max_filesize=7M post_max_size=8M
+      Sifruno: SITE carries memory_limit=111M from /etc/sifruno-proof-fpm/pools/a.conf
+      Sifruno: SITE carries upload_max_filesize=7M from /etc/sifruno-proof-fpm/extra/a-more.conf
+      Sifruno: NOTE /etc/php/8.3/fpm/php-fpm.conf line 5: The line include = /srv/sifruno-proof-fpm-outside/*.conf in PHP-FPM's configuration was not followed: PHP-FPM also reads the files this line names, and Sifruno did not: it names files outside the folders only root writes PHP-FPM's configuration in (/etc, /opt/plesk/php, /usr/local/phpXY, and DirectAdmin's users' php-fpmXY.conf files); a relative name is read below the folder PHP was built for, as PHP-FPM reads it. A PHP setting they give the pool is not carried; if the site needs it, set it again in the website's PHP settings.
+PASS  a.example.test: memory_limit: the copy gets what PHP-FPM applied (111M took from /etc/sifruno-proof-fpm/pools/a.conf)
+PASS  a.example.test: max_execution_time: the copy gets what PHP-FPM applied (30 took, PHP-FPM's default)
+PASS  a.example.test: upload_max_filesize: the copy gets what PHP-FPM applied (7M from /etc/sifruno-proof-fpm/extra/a-more.conf)
+PASS  a.example.test: post_max_size: the copy gets what PHP-FPM applied (8M, PHP-FPM's default)
+  b.example.test: PHP-FPM (fpm-fcgi): memory_limit=122M took max_execution_time=19 refused upload_max_filesize=2M post_max_size=9M
+      Sifruno: SITE carries memory_limit=122M from /etc/sifruno-proof-fpm/extra/a-more.conf
+      Sifruno: SITE carries max_execution_time=19 locked from /etc/sifruno-proof-fpm/pools/a.conf
+      Sifruno: SITE carries post_max_size=9M from /etc/sifruno-proof-fpm/pools/b2.conf
+      Sifruno: NOTE /etc/php/8.3/fpm/php-fpm.conf line 5: The line include = /srv/sifruno-proof-fpm-outside/*.conf in PHP-FPM's configuration was not followed: PHP-FPM also reads the files this line names, and Sifruno did not: it names files outside the folders only root writes PHP-FPM's configuration in (/etc, /opt/plesk/php, /usr/local/phpXY, and DirectAdmin's users' php-fpmXY.conf files); a relative name is read below the folder PHP was built for, as PHP-FPM reads it. A PHP setting they give the pool is not carried; if the site needs it, set it again in the website's PHP settings.
+PASS  b.example.test: memory_limit: the copy gets what PHP-FPM applied (122M took from /etc/sifruno-proof-fpm/extra/a-more.conf)
+PASS  b.example.test: max_execution_time: the copy gets what PHP-FPM applied (19 refused from /etc/sifruno-proof-fpm/pools/a.conf)
+PASS  b.example.test: upload_max_filesize: the copy gets what PHP-FPM applied (2M, PHP-FPM's default)
+PASS  b.example.test: post_max_size: the copy gets what PHP-FPM applied (9M from /etc/sifruno-proof-fpm/pools/b2.conf)
+  c.example.test: PHP-FPM (fpm-fcgi): memory_limit=144M took max_execution_time=30 took upload_max_filesize=2M post_max_size=8M
+      Sifruno: NOTE /etc/apache2/sites-enabled/c.conf line 1: The website's PHP-FPM pool (proxy:unix:/run/sifruno-proof-modphp-pools/c.sock|fcgi://localhost) is in none of the pool files Sifruno reads (the pool folders /etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d, Plesk's /opt/plesk/php/X.Y/etc/php-fpm.d and DirectAdmin's /usr/local/directadmin/data/users/USER/php, and what PHP-FPM's main configuration includes from folders only root writes), so any PHP settings it sets are not carried. PHP-FPM also read files through include lines Sifruno did not follow, and the pool may be in one of them: /etc/php/8.3/fpm/php-fpm.conf line 5: include = /srv/sifruno-proof-fpm-outside/*.conf. If the site needs them, set them again in the website's PHP settings.
+PASS  c.example.test: its pool came through an include line outside /etc; the plan carries nothing for it and names the line
+
+## 3. DirectAdmin's OpenLiteSpeed websites, on a real OpenLiteSpeed
+# DirectAdmin's CustomBuild with webserver=openlitespeed keeps OpenLiteSpeed's configuration in
+# /etc/openlitespeed (since 1.690) and each user's virtual hosts in
+# /usr/local/directadmin/data/users/USER/openlitespeed.conf, reached through include lines
+# (docs.directadmin.com, docs.openlitespeed.org/panel/directadmin). This proof writes such a layout
+# in its own words, for the user dabob and the domain da.example.test, makes
+# /usr/local/lsws/conf/httpd_config.conf a link to /etc/openlitespeed/httpd_config.conf, runs it, and
+# puts the package's file back at the end. No DirectAdmin file is used.
+  LiteSpeed/1.9.5 Open (BUILD built: Sun Nov 29 23:56:46 UTC 2026)
+  PHP 8.3.37 (litespeed) (built: Dec  4 2026 18:10:05)
+  /usr/local/lsws/conf/httpd_config.conf -> /etc/openlitespeed/httpd_config.conf
+  /etc/openlitespeed/httpd_config.conf:
+    include /etc/openlitespeed/httpd-defaults.conf
+    include /etc/openlitespeed/conf.d/*.conf
+    include /etc/openlitespeed/httpd-extprocessors.conf
+    include /etc/openlitespeed/httpd-scripthandler.conf
+    include /etc/openlitespeed/listeners.conf
+    include /etc/openlitespeed/httpd-vhosts.conf
+    include /etc/openlitespeed/directadmin-vhosts.conf
+  /etc/openlitespeed/httpd-extprocessors.conf:
+    extProcessor lsphp83 {
+      type                  lsapi
+      address               uds://tmp/lshttpd/lsphp83.sock
+      autoStart             1
+      path                  /usr/local/php83/bin/lsphp
+      include               /etc/openlitespeed/httpd-phplimits.conf
+    }
+  /etc/openlitespeed/httpd-phplimits.conf:
+    maxConns                5
+    env                     PHP_LSAPI_CHILDREN=5
+    env                     LSPHP_ENABLE_USER_INI=on
+    initTimeout             60
+    memSoftLimit            2047M
+    memHardLimit            2047M
+  /etc/openlitespeed/httpd-vhosts.conf:
+    virtualHost hostname {
+      vhRoot                /var/www
+      docRoot               /var/www/html
+      vhDomain              server.example.test
+    }
+    virtualHost rules {
+      vhRoot                /srv/sifruno-proof-da-rules
+      docRoot               /srv/sifruno-proof-da-rules
+      vhDomain              rules.example.test
+      rewrite {
+        enable              1
+        rules               <<<END_rules
+    RewriteRule (^|/)\.(ht|git|svn|hg) - [F,L,NC]
+    RewriteRule (^|/)\.env - [F,L,NC]
+    RewriteRule (^|/)\.user\.ini$ - [F,L,NC]
+    RewriteRule ^/?\.well-known/(.*/)?\. - [F,L,NC]
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
+    RewriteRule (^|/)\. - [F,L,NC]
+    RewriteRule \.(phtml|pht|phar|phps|php[0-9]+|inc)$ - [F,L,NC]
+    RewriteRule (\.(bak|orig|save|sql)|~)$ - [F,L,NC]
+    RewriteRule (^|/)\.?wp-config\.php(~|\.[^/]*)$ - [F,L,NC]
+    RewriteRule (^|/)wp-config\.(bak|old|orig|save|swp|txt)$ - [F,L,NC]
+    RewriteRule (^|/)wp-content/debug\.log$ - [F,L,NC]
+        END_rules
+      }
+    }
+  /etc/openlitespeed/directadmin-vhosts.conf:
+    include /usr/local/directadmin/data/users/dabob/openlitespeed.conf
+  /usr/local/directadmin/data/users/dabob/openlitespeed.conf, its first virtual host (the -443 one differs in listener,
+  docRoot and vhssl):
+    virtualHost da.example.test-80 {
+      user                  dabob
+      group                 dabob
+      vhRoot                /home/dabob
+      allowSymbolLink       1
+      enableScript          1
+      restrained            1
+      setUIDMode            2
+      docRoot               /home/dabob/domains/da.example.test/public_html
+      vhDomain              da.example.test
+      vhAliases             www.da.example.test
+      scripthandler {
+        add                 lsapi:lsphp83 inc
+        add                 lsapi:lsphp83 php
+      }
+      phpIniOverride {
+        php_admin_flag engine ON
+        php_admin_value open_basedir "/home/dabob/:/tmp/"
+        php_value memory_limit 256M
+        php_admin_value max_execution_time 120
+      }
+      rewrite {
+        enable              1
+        autoLoadHtaccess    1
+      }
+    }
+  /home/dabob/domains/da.example.test/public_html: index.php, settings.inc and .user.ini (memory_limit = 300M; max_input_vars = 4000; max_execution_time = 77);
+  private_html is a link to public_html.
+
+  What OpenLiteSpeed and LSPHP did:
+    http://da.example.test/index.php: memory_limit=300M took max_execution_time=120 refused max_input_vars=4000 open_basedir=/home/dabob/:/tmp/ sapi=litespeed
+    https://da.example.test/index.php: memory_limit=300M took max_execution_time=120 refused max_input_vars=4000 open_basedir=/home/dabob/:/tmp/ sapi=litespeed
+    http://da.example.test/settings.inc: ran as PHP
+PASS  the old server ran settings.inc as PHP: the virtual host hands .inc files to LSPHP
+
+  The broker's own commands, run here (da_test.go.txt), list the websites and plan da.example.test
+  from a copy of its public_html:
+    LIST da.example.test: aliases , folder /home/dabob/domains/da.example.test/public_html, owner dabob, PHP 8.3 (lsphp83), from /usr/local/directadmin/data/users/dabob/openlitespeed.conf line 1, movable true
+    LIST rules.example.test: aliases , folder /srv/sifruno-proof-da-rules, owner , PHP 8.3 (lsphp83), from /etc/openlitespeed/httpd-vhosts.conf line 6, movable false
+    REFUSED rules.example.test /etc/openlitespeed/httpd-vhosts.conf line 12: rules: rewrite rules written in the virtual host itself are not converted in this version, only those in the website's .htaccess files. Move them into the .htaccess file of the website's folder, or set them up again after the move.
+    LIST server.example.test: aliases , folder /var/www/html, owner , PHP 8.3 (), from /etc/openlitespeed/httpd-vhosts.conf line 1, movable false
+    REFUSED server.example.test /etc/openlitespeed/httpd-vhosts.conf line 1: The virtual host serves /var/www/html, where DirectAdmin keeps its own pages and web applications (such as those for the server's own name and its shared addresses), not a user's website, so Sifruno does not move it. A domain that pointed here can be added to its website on this server.
+    SITE da.example.test carries memory_limit=300M from .user.ini
+    SITE da.example.test carries max_execution_time=120 locked from /usr/local/directadmin/data/users/dabob/openlitespeed.conf
+    SITE da.example.test carries max_input_vars=4000 from .user.ini
+    NOTE da.example.test (php) /usr/local/directadmin/data/users/dabob/openlitespeed.conf line 13: The old server also ran .inc files as PHP; this server runs only .php files and refuses the others.
+    NOTE da.example.test (php) /usr/local/directadmin/data/users/dabob/openlitespeed.conf line 18: The PHP setting open_basedir in the website's OpenLiteSpeed virtual host is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here.
+    NOTE da.example.test (file) /usr/local/directadmin/data/users/dabob/openlitespeed.conf line 27: DirectAdmin served this website over https from /home/dabob/domains/da.example.test/private_html. Since version 1.650 it makes private_html a link to public_html for every domain, but a domain set up before then may keep other files there. This server serves public_html for http and https: check private_html before you move the website.
+    NOTE da.example.test (mail) : Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    NOTE da.example.test (rule) : OpenLiteSpeed applied only the rewrite rules of the website's .htaccess files. This server also applies the other .htaccess lines it converts (access rules, headers, error pages and redirects), so such lines, which did nothing on the old server, act here: check the converted lines before you move the website.
+    NOTE da.example.test (database) : The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied. Copy it by hand if it has one (the Databases tab makes one here).
+    NOTE da.example.test (php) .user.ini line 3: The PHP setting max_execution_time in the website's .user.ini is not carried: the website's OpenLiteSpeed virtual host on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there.
+PASS  da.example.test is listed once, from public_html, and moves: its -80 and -443 virtual hosts are one website
+PASS  the server's own name, served from /var/www/html, is not moved as a website
+PASS  the plan names the .inc files the old server ran as PHP, which the copy refuses
+PASS  da.example.test: memory_limit: the copy gets what LSPHP applied (300M from .user.ini)
+PASS  da.example.test: max_execution_time: the copy gets what LSPHP applied (120 from /usr/local/directadmin/data/users/dabob/openlitespeed.conf)
+PASS  da.example.test: max_input_vars: the copy gets what LSPHP applied (4000 from .user.ini)
+
+  Sifruno's rule for the copy's websites, on this OpenLiteSpeed (rules.example.test serves olsweb's
+  denyRules; every path asked for exists, so 403 is a rule's; Go's reading is TestDenyRules'):
+    7:RewriteRule \.(phtml|pht|phar|phps|php[0-9]+|inc)$ - [F,L,NC]
+PASS  rules.example.test/config.inc: OpenLiteSpeed and Go's reading both closed it
+PASS  rules.example.test/includes/db.INC: OpenLiteSpeed and Go's reading both closed it
+PASS  rules.example.test/inc/: OpenLiteSpeed and Go's reading both served it
+PASS  rules.example.test/includes/: OpenLiteSpeed and Go's reading both served it
+PASS  rules.example.test/a.inc.txt: OpenLiteSpeed and Go's reading both served it
+PASS  rules.example.test/incoming.html: OpenLiteSpeed and Go's reading both served it
+PASS  rules.example.test/x.php5: OpenLiteSpeed and Go's reading both closed it
+
+41 passed, 0 failed

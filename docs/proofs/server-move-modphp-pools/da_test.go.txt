@@ -1,0 +1,114 @@
+//go:build linux
+
+package hostaccounts
+
+// The proof's test for part 3 (docs/proofs/server-move-modphp-pools):
+// run.sh copies it into internal/hostaccounts for one run and removes it.
+// It lists the websites of the DirectAdmin-shaped OpenLiteSpeed run.sh
+// serves, with the broker's read-only SSH commands run on this machine,
+// which plays the old server, and plans the move of PROOF_SITE from the
+// copy of its document root in PROOF_STAGE. nginx and Apache are installed
+// here for the other parts, but a DirectAdmin server with OpenLiteSpeed
+// runs neither, so their listing commands answer as on a server without
+// them: nothing, exit 0.
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+
+	"sifruno/internal/cpsource"
+	"sifruno/internal/sitesource"
+)
+
+func TestProofDirectAdminOLS(t *testing.T) {
+	site, stage := os.Getenv("PROOF_SITE"), os.Getenv("PROOF_STAGE")
+	if site == "" || stage == "" {
+		t.Skip("proof only")
+	}
+	cut := func(command string) string { head, _, _ := strings.Cut(command, " -- "); return head + " -- " }
+	stat, _ := sitesource.StatCommand("/var/www/x")
+	du, _ := sitesource.DiskCommand("/var/www/x")
+	head, _ := sitesource.ConfigFileCommand("/etc/apache2/x")
+	owned, _ := sitesource.WPConfigCommand("/var/www/x", sitesource.Owner{Name: "x", UID: 1000})
+	asOwner, _, _ := strings.Cut(owned, " x ")
+	cron, _ := sitesource.CrontabCommand(sitesource.Owner{Name: "x", UID: 1000})
+	cronPrefix := strings.TrimSuffix(cron, "x")
+	fixed := []string{sitesource.OLSConfigCommand, sitesource.FPMPoolsCommand, sitesource.FPMVersionsCommand}
+	s, f, m := serverMigrate(t)
+	f.reply = func(command string, _ []byte) (string, int, bool) {
+		switch {
+		case command == sitesource.NginxDumpCommand || command == sitesource.ApacheVhostsCommand:
+			return "", 0, true
+		case command == cpsource.ClientAddressCommand():
+			return "127.0.0.1 50022 127.0.0.1 22\n", 0, true
+		case strings.HasPrefix(command, cronPrefix):
+			return "no crontab for " + strings.TrimPrefix(command, cronPrefix) + "\n", 1, true
+		}
+		local := slices.Contains(fixed, command) || strings.HasPrefix(command, cut(stat)) || strings.HasPrefix(command, cut(du)) ||
+			strings.HasPrefix(command, cut(head)) || strings.HasPrefix(command, asOwner+" ") && strings.HasSuffix(command, "/wp-config.php")
+		if !local {
+			fmt.Printf("NOTE - not run here, answered as an unknown command: %s\n", command)
+			return "", 0, false
+		}
+		cmd := exec.Command("/bin/sh", "-c", command)
+		var out, errOut bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errOut
+		var exit *exec.ExitError
+		switch err := cmd.Run(); {
+		case err == nil:
+			return out.String(), 0, true
+		case errors.As(err, &exit):
+			return errOut.String(), exit.ExitCode(), true
+		default:
+			return err.Error(), 1, true
+		}
+	}
+	ctx := context.Background()
+	listed, err := s.migrationSites(ctx, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := ""
+	for _, l := range listed {
+		fmt.Printf("LIST %s: aliases %s, folder %s, owner %s, PHP %s (%s), from %s, movable %v\n", l.Domain, strings.Join(l.Aliases, " "), l.DocRoot, l.Owner, l.PHP, l.PHPSource, l.Where, l.Movable)
+		for _, r := range l.Refused {
+			fmt.Printf("REFUSED %s %s: %s\n", l.Domain, r.Where, r.Text)
+		}
+		if l.Domain == site {
+			account = l.Account
+		}
+	}
+	if account == "" {
+		t.Fatalf("%s is not listed", site)
+	}
+	scanned, _, err := scanSite(stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.site = scanned
+	plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: account, Site: site, Reason: "Move a website here"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range plan.Converted {
+		v, ok := strings.CutPrefix(c.Rule, "PHP setting ")
+		if !ok {
+			continue
+		}
+		lock := ""
+		if open, locked := strings.CutSuffix(v, lockedPHPText); locked {
+			v, lock = open, " locked"
+		}
+		fmt.Printf("SITE %s carries %s=%s%s from %s\n", site, c.Path, v, lock, c.File)
+	}
+	for _, n := range plan.NotCarried {
+		fmt.Printf("NOTE %s (%s) %s: %s\n", site, n.Part, n.Where, n.Text)
+	}
+}

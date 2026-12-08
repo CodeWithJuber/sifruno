@@ -1,0 +1,82 @@
+package hostaccounts
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"testing"
+
+	"sifruno/internal/sitesource"
+)
+
+// TestProofFPMIncludes runs the broker's own FPMPoolsCommand and
+// FPMVersionsCommand on this machine, as on the old server, prints the
+// pools' answer, and plans a move of each website in PROOF_SITES from the
+// Apache configuration PROOF_CONF with that answer: httpd -S is answered
+// with the virtual host whose ServerName is SITE.example.test alone, as
+// /etc/apache2/sites-enabled/SITE.conf, its ServerName line made
+// blog.example.test and its DocumentRoot /var/www/blog, the test's old
+// server's. It prints each PHP setting the plan carries, with the file it
+// came from, and each PHP line the plan names as not carried.
+func TestProofFPMIncludes(t *testing.T) {
+	answer, err := exec.Command("/bin/sh", "-c", sitesource.FPMPoolsCommand).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(strings.TrimRight(string(answer), "\n"), "\n") {
+		fmt.Printf("POOLS %s\n", l)
+	}
+	versions, err := exec.Command("/bin/sh", "-c", sitesource.FPMVersionsCommand).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf, err := os.ReadFile(os.Getenv("PROOF_CONF"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vhosts := regexp.MustCompile(`(?s)<VirtualHost [^>]*>.*?</VirtualHost>`).FindAllString(string(conf), -1)
+	docRoot := regexp.MustCompile(`(?m)^(\s*)DocumentRoot\s+\S+`)
+	ctx := context.Background()
+	for _, site := range strings.Fields(os.Getenv("PROOF_SITES")) {
+		name := site + ".example.test"
+		var vhost string
+		for _, v := range vhosts {
+			if regexp.MustCompile(`(?m)^\s*ServerName\s+` + regexp.QuoteMeta(name) + `\s*$`).MatchString(v) {
+				vhost = v
+			}
+		}
+		if vhost == "" {
+			t.Fatalf("no virtual host for %s", name)
+		}
+		vhost = strings.Replace(vhost, "ServerName "+name, "ServerName blog.example.test", 1)
+		vhost = docRoot.ReplaceAllString(vhost, "${1}DocumentRoot /var/www/blog")
+		s, f, m := serverMigrate(t)
+		apacheOnly(t, f, "/etc/apache2/sites-enabled/"+site+".conf", vhost+"\n")
+		f.answers[sitesource.FPMPoolsCommand] = string(answer)
+		f.answers[sitesource.FPMVersionsCommand] = string(versions)
+		f.site = scannedSite(t, map[string]string{"index.php": "<?php\n"})
+		plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+		if err != nil {
+			t.Fatalf("%s: plan: %v", name, err)
+		}
+		for _, c := range plan.Converted {
+			v, ok := strings.CutPrefix(c.Rule, "PHP setting ")
+			if !ok {
+				continue
+			}
+			lock := ""
+			if open, locked := strings.CutSuffix(v, lockedPHPText); locked {
+				v, lock = open, " locked"
+			}
+			fmt.Printf("SITE %s carries %s=%s%s from %s\n", name, c.Path, v, lock, c.File)
+		}
+		for _, n := range plan.NotCarried {
+			if n.Part == "php" {
+				fmt.Printf("NOTE %s %s: %s\n", name, n.Where, n.Text)
+			}
+		}
+	}
+}

@@ -1,0 +1,8 @@
+# The move's code (195ae50) reads Remi's real conf.modules.d files from the AlmaLinux 9 run
+# (20-php.conf from php 8.2.36, 20-php82-php.conf from php82-php 8.2.36), one at a time and
+# both together, as the real Apache read them in section 5 of alma9-rpm-transcript.txt: with both,
+# Apache loaded 20-php.conf's libphp.so and skipped the second (AH01574 "module php_module is
+# already loaded, skipping").
+1 load files: LoadModule "/etc/httpd/conf.modules.d/20-php.conf line 10" names "modules/libphp.so"; file "/etc/httpd/modules/libphp.so"
+1 load files: LoadModule "/etc/httpd/conf.modules.d/20-php82-php.conf line 10" names "modules/libphp82.so"; file "/etc/httpd/modules/libphp82.so"
+2 load files: LoadModule "/etc/httpd/conf.modules.d/20-php.conf line 10" names "modules/libphp.so"; file "/etc/httpd/modules/libphp.so"

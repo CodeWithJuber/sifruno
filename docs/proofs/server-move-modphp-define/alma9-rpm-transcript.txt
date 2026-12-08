@@ -1,0 +1,207 @@
+# 2026-12-08T21:45:35Z on AlmaLinux 9.9 (Chartreuse Bobcat), kernel 6.8.0-151-generic, RPM version 4.16.1.3, uid 0
+# commit under test: 195ae50 Merge pull request #65 from CodeWithJuber/claude/server-move-modphp-notes
+
+## 1. The packages, the libraries they own and RHEL's modules link
+$ rpm -q httpd php php-cli php82-php
+httpd-2.4.62-13.el9_8.9.x86_64
+php-8.2.36-1.module_php.8.2.el9.remi.x86_64
+php-cli-8.2.36-1.module_php.8.2.el9.remi.x86_64
+php82-php-8.2.36-1.el9.remi.x86_64
+[exit 0]
+$ sh -c rpm -ql php php82-php | grep -E 'httpd/modules|conf.modules.d|conf.d/php'
+/etc/httpd/conf.d/php.conf
+/etc/httpd/conf.modules.d/20-php.conf
+/usr/lib64/httpd/modules/libphp.so
+/etc/httpd/conf.d/php82-php.conf
+/etc/httpd/conf.modules.d/20-php82-php.conf
+/opt/remi/php82/root/usr/lib64/httpd/modules
+/opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+/usr/lib64/httpd/modules/libphp82.so
+[exit 0]
+$ ls -l /etc/httpd/modules
+lrwxrwxrwx 1 root root 29 Oct 22 18:39 /etc/httpd/modules -> ../../usr/lib64/httpd/modules
+[exit 0]
+$ sh -c ls -l /usr/lib64/httpd/modules/ | grep -i php
+-rwxr-xr-x 1 root root 5587952 Nov 18 07:51 libphp.so
+lrwxrwxrwx 1 root root      54 Nov 18 07:56 libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+[exit 0]
+$ cat /etc/httpd/conf.modules.d/00-mpm.conf
+# Select the MPM module which should be used by uncommenting exactly
+# one of the following LoadModule lines.  See the httpd.conf(5) man
+# page for more information on changing the MPM.
+
+# prefork MPM: Implements a non-threaded, pre-forking web server
+# See: http://httpd.apache.org/docs/2.4/mod/prefork.html
+#
+# NOTE: If enabling prefork, the httpd_graceful_shutdown SELinux
+# boolean should be enabled, to allow graceful stop/shutdown.
+#
+#LoadModule mpm_prefork_module modules/mod_mpm_prefork.so
+
+# worker MPM: Multi-Processing Module implementing a hybrid
+# multi-threaded multi-process web server
+# See: http://httpd.apache.org/docs/2.4/mod/worker.html
+#
+#LoadModule mpm_worker_module modules/mod_mpm_worker.so
+
+# event MPM: A variant of the worker MPM with the goal of consuming
+# threads only for connections with active processing
+# See: http://httpd.apache.org/docs/2.4/mod/event.html
+#
+LoadModule mpm_event_module modules/mod_mpm_event.so
+[exit 0]
+$ cat /etc/httpd/conf.modules.d/20-php.conf
+#
+# PHP is an HTML-embedded scripting language which attempts to make it
+# easy for developers to write dynamically generated webpages.
+#
+
+# Cannot load both php5, php7 and php modules
+<IfModule !mod_php5.c>
+  <IfModule !mod_php7.c>
+    <IfModule prefork.c>
+      LoadModule php_module modules/libphp.so
+    </IfModule>
+  </IfModule>
+</IfModule>
+
+[exit 0]
+$ cat /etc/httpd/conf.modules.d/20-php82-php.conf
+#
+# PHP is an HTML-embedded scripting language which attempts to make it
+# easy for developers to write dynamically generated webpages.
+#
+
+# Cannot load both php5, php7 and php modules
+<IfModule !mod_php5.c>
+  <IfModule !mod_php7.c>
+    <IfModule prefork.c>
+      LoadModule php_module modules/libphp82.so
+    </IfModule>
+  </IfModule>
+</IfModule>
+
+[exit 0]
+
+## 2. Build the helpers from this proof folder's sources
+$ sh -c cd '/root/sifruno' && git status --short
+[exit 0]
+
+## 3. The command, exactly as server.go holds it (sha256 fe098183f1f42b865dbf195d3a50efa37de06839e7267f8e4e20ca26bd816bd5), run with bash -c as root
+$ bash -c "$(cat command.txt)" > modphp-answer.txt 2> modphp-answer.err
+[exit 0]
+--- stdout (380 bytes, bound 16384):
+== /etc/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+php 8.2.36
+== /etc/httpd/modules/libphp82.so /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+php82-php 8.2.36
+== /usr/lib64/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+php 8.2.36
+== /usr/lib64/httpd/modules/libphp82.so /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+php82-php 8.2.36
+--- stderr (0 bytes):
+--- rpm -qf on each library path, for comparison (not part of the command):
+$ rpm -qf --qf %{NAME} %{VERSION}\n -- /etc/httpd/modules/libphp.so
+php 8.2.36
+[exit 0]
+$ rpm -qf --qf %{NAME} %{VERSION}\n -- /etc/httpd/modules/libphp82.so
+php82-php 8.2.36
+[exit 0]
+$ rpm -qf --qf %{NAME} %{VERSION}\n -- /usr/lib64/httpd/modules/libphp82.so
+php82-php 8.2.36
+[exit 0]
+
+## 4. The commit's Go code reads the live answer with the packages' own Apache files
+### Remi's modular php: its conf.modules.d file and conf.d/php.conf
+$ /root/alma-work/livecheck /root/alma-evidence/modphp-answer.txt /etc/httpd/conf.modules.d/20-php.conf /etc/httpd/conf.d/php.conf
+LoadModule line: /etc/httpd/conf.modules.d/20-php.conf line 10 names modules/libphp.so
+file Apache opens: /etc/httpd/modules/libphp.so (PHP 8's module)
+parsed answer:
+  /etc/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.36}]
+  /etc/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+  /usr/lib64/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.36}]
+  /usr/lib64/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+
+with the live answer: ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.2-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp.so (LoadModule in /etc/httpd/conf.modules.d/20-php.conf line 10), and the old server's package manager (rpm) says package php 8.2.36 installed the file it leads to (/usr/lib64/httpd/modules/libphp.so), so PHP 8.2 is the website's version.
+
+without an answer (the old guess): ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.3-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp.so (LoadModule in /etc/httpd/conf.modules.d/20-php.conf line 10), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover.
+[exit 0]
+### Remi's php82 collection: its conf.modules.d file
+$ /root/alma-work/livecheck /root/alma-evidence/modphp-answer.txt /etc/httpd/conf.modules.d/20-php82-php.conf /etc/httpd/conf.d/php.conf
+LoadModule line: /etc/httpd/conf.modules.d/20-php82-php.conf line 10 names modules/libphp82.so
+file Apache opens: /etc/httpd/modules/libphp82.so (PHP 8's module)
+parsed answer:
+  /etc/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.36}]
+  /etc/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+  /usr/lib64/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.36}]
+  /usr/lib64/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+
+with the live answer: ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.2-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp82.so (LoadModule in /etc/httpd/conf.modules.d/20-php82-php.conf line 10), and the old server's package manager (rpm) says package php82-php 8.2.36 installed the file it leads to (/opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so), so PHP 8.2 is the website's version.
+
+without an answer (the old guess): ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.3-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphp82.so (LoadModule in /etc/httpd/conf.modules.d/20-php82-php.conf line 10), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover.
+[exit 0]
+
+## 5. A real Apache under prefork serves PHP from each library (port 8080, then everything put back)
+### 5a. 20-php.conf loads modules/libphp.so (Remi's php 8.2.36)
+$ httpd -t
+[Tue Dec 08 21:48:06.081650 2026] [so:warn] [pid 2475:tid 2475] AH01574: module php_module is already loaded, skipping
+AH00558: httpd: Could not reliably determine the server's fully qualified domain name, using 172.17.0.5. Set the 'ServerName' directive globally to suppress this message
+Syntax OK
+[exit 0]
+$ sh -c httpd -M 2>/dev/null | grep -E "mpm|php"
+ mpm_prefork_module (shared)
+ php_module (shared)
+[exit 0]
+[Tue Dec 08 21:48:08.696419 2026] [so:warn] [pid 2483:tid 2483] AH01574: module php_module is already loaded, skipping
+AH00558: httpd: Could not reliably determine the server's fully qualified domain name, using 172.17.0.5. Set the 'ServerName' directive globally to suppress this message
+$ curl -sS -D - -H Host: blog.example.test http://127.0.0.1:8080/index.php
+HTTP/1.1 200 OK
+Date: Tue, 08 Dec 2026 21:48:11 GMT
+Server: Apache/2.4.62 (AlmaLinux) PHP/8.2.36
+X-Powered-By: PHP/8.2.36
+Content-Length: 30
+Content-Type: text/html; charset=UTF-8
+
+PHP 8.2.36 via apache2handler
+[exit 0]
+[Tue Dec 08 21:48:11.829767 2026] [so:warn] [pid 2557:tid 2557] AH01574: module php_module is already loaded, skipping
+AH00558: httpd: Could not reliably determine the server's fully qualified domain name, using 172.17.0.5. Set the 'ServerName' directive globally to suppress this message
+### 5b. Only 20-php82-php.conf: modules/libphp82.so, the collection's library
+$ httpd -t
+AH00558: httpd: Could not reliably determine the server's fully qualified domain name, using 172.17.0.5. Set the 'ServerName' directive globally to suppress this message
+Syntax OK
+[exit 0]
+$ sh -c httpd -M 2>/dev/null | grep -E "mpm|php"
+ mpm_prefork_module (shared)
+ php_module (shared)
+[exit 0]
+AH00558: httpd: Could not reliably determine the server's fully qualified domain name, using 172.17.0.5. Set the 'ServerName' directive globally to suppress this message
+$ curl -sS -D - -H Host: blog.example.test http://127.0.0.1:8080/index.php
+HTTP/1.1 200 OK
+Date: Tue, 08 Dec 2026 21:48:17 GMT
+Server: Apache/2.4.62 (AlmaLinux) PHP/8.2.36
+X-Powered-By: PHP/8.2.36
+Content-Length: 30
+Content-Type: text/html; charset=UTF-8
+
+PHP 8.2.36 via apache2handler
+[exit 0]
+AH00558: httpd: Could not reliably determine the server's fully qualified domain name, using 172.17.0.5. Set the 'ServerName' directive globally to suppress this message
+
+## 6. Put back: the MPM file, Listen, and remove the page and its vhost
+$ rm -- /etc/httpd/conf.d/zz-blog.conf /var/www/blog/index.php
+[exit 0]
+$ rmdir /var/www/blog
+[exit 0]
+$ sh -c pgrep -c httpd || echo "no httpd running"
+0
+no httpd running
+[exit 0]

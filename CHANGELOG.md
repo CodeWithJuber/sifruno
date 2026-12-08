@@ -313,6 +313,24 @@
   names folders with a wildcard or a regular expression is no longer
   said to apply "there only": the plan says whether it applied to the
   website is not known and asks you to set the setting again if needed.
+- Move a website here, from another Linux server: an Apache website whose
+  PHP ran in mod_php from a library no package installed, such as a PHP
+  built from source or a copied `libphp.so`, now keeps its PHP version:
+  the move reads the version PHP built into that file. Before, with no
+  package to ask, it took the old server's PHP-FPM of that major version,
+  which may be another one.
+- Move a website here, from another Linux server: an Apache website
+  whose configuration uses variables, such as `Define SITE /var/www/blog`
+  with `DocumentRoot ${SITE}/public` and `<Directory ${SITE}>`, now moves
+  with its folder, its names and its PHP settings. The move puts in each
+  variable's value as Apache does, from the `Define` lines Apache read
+  before the line. Before, such a website was listed as `${blogname}`,
+  its folder was refused, and the PHP lines under `<Directory ${SITE}>`
+  were left behind. Where the move cannot know a value (the variable is
+  set after the line, taken away by `UnDefine`, or set only in Apache's
+  environment), it guesses nothing: the plan names the line and the
+  variable, and a website whose folder depends on one does not move
+  until the old server's line is changed.
 - SFTP keys: a website's Files tab has an SFTP access section with the
   server, username and website folder to copy, and its SSH keys (type,
   comment, fingerprint). Add SSH key takes a pasted public key and says

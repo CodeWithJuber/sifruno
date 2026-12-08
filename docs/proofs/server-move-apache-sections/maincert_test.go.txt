@@ -1,0 +1,637 @@
+package sitesource
+
+// Proof that ApacheMain.Inherit gives a virtual host the certificate,
+// key and chain Apache serves it, against a real Apache: maincert-run.sh
+// copies this file into internal/sitesource as proof_maincert_test.go,
+// runs it and removes it. Not a test of the suite.
+//
+// Each case writes an Apache configuration below a folder of its own (R,
+// the old server's / for its files), starts /usr/sbin/apache2 with -f on
+// it on a free loopback port, reads what Apache sends over TLS with Go's
+// crypto/tls (verifying against the case's own test root, never skipping
+// verification), stops that Apache and checks its processes are gone.
+// The parser then reads the same files the way the move does (httpd -t -D
+// DUMP_INCLUDES, FilesCommand, ParseApache, Inherit), with R left out of
+// every path, and the files it names are compared with what Apache sent.
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/pem"
+	"fmt"
+	"math/big"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+const proofApache = "/usr/sbin/apache2"
+
+// proofPKI is a test root and intermediate, and leaves they sign.
+type proofPKI struct {
+	root, mid       *x509.Certificate
+	midKey          crypto.Signer
+	pool            *x509.CertPool
+	rootPEM, midPEM string
+	serial          int64
+}
+
+func newProofPKI(t *testing.T) *proofPKI {
+	t.Helper()
+	rootKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	midKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	p := &proofPKI{midKey: midKey, serial: 10}
+	ca := func(serial int64, cn string, key crypto.Signer, parent *x509.Certificate, parentKey crypto.Signer) (*x509.Certificate, string) {
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: cn}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+			IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
+		if parent == nil {
+			parent, parentKey = tmpl, key
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, key.Public(), parentKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := x509.ParseCertificate(der)
+		return c, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	p.root, p.rootPEM = ca(1, "Proof Root", rootKey, nil, nil)
+	p.mid, p.midPEM = ca(2, "Proof Intermediate", midKey, p.root, rootKey)
+	p.pool = x509.NewCertPool()
+	p.pool.AddCert(p.root)
+	return p
+}
+
+// leaf is a certificate for names signed by the intermediate, with an
+// RSA key or, with ec, an ECDSA one: its PEM and its key's PEM.
+func (p *proofPKI) leaf(t *testing.T, cn string, ec bool, names ...string) (string, string) {
+	t.Helper()
+	var key crypto.Signer
+	var err error
+	if ec {
+		key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	} else {
+		key, err = rsa.GenerateKey(rand.Reader, 2048)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.serial++
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(p.serial), Subject: pkix.Name{CommonName: cn}, DNSNames: names, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, p.mid, key.Public(), p.midKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: k}))
+}
+
+// proofServer is one case's folder and Apache.
+type proofServer struct {
+	t         *testing.T
+	root, run string
+	port      int
+	conf      string
+}
+
+func newProofServer(t *testing.T) *proofServer {
+	t.Helper()
+	work := t.TempDir()
+	s := &proofServer{t: t, root: filepath.Join(work, "R"), run: filepath.Join(work, "run"), port: proofPort(t)}
+	s.conf = s.root + "/etc/httpd/conf/httpd.conf"
+	if err := os.MkdirAll(s.run, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func proofPort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// write writes a file below R (name as the old server names it).
+func (s *proofServer) write(name, text string) {
+	s.t.Helper()
+	file := s.root + name
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// base is the start of every case's httpd.conf: a private PidFile,
+// runtime folder, mutex folder and error log, absolute module paths, and
+// the case's loopback port.
+func (s *proofServer) base(listen string) []string {
+	if listen == "" {
+		listen = fmt.Sprintf("Listen 127.0.0.1:%d", s.port)
+	}
+	return []string{
+		"ServerName 127.0.0.1",
+		`PidFile "` + s.run + `/httpd.pid"`,
+		`DefaultRuntimeDir "` + s.run + `"`,
+		"Mutex file:" + s.run + " default",
+		`ErrorLog "` + s.run + `/error.log"`,
+		"LogLevel warn",
+		"User nobody",
+		"Group nogroup",
+		"LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so",
+		"LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so",
+		"LoadModule ssl_module /usr/lib/apache2/modules/mod_ssl.so",
+		listen,
+	}
+}
+
+// strip leaves R out of a text.
+func (s *proofServer) strip(b []byte) string { return strings.ReplaceAll(string(b), s.root, "") }
+
+// show logs a file of the configuration as the old server holds it.
+func (s *proofServer) show(name string) {
+	s.t.Helper()
+	text, err := os.ReadFile(s.root + name)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Logf("  %s:\n%s", name, proofIndent(s.strip(text)))
+}
+
+func proofIndent(text string) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = fmt.Sprintf("     %3d  %s", i+1, l)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// start starts this case's Apache and returns its stop, which also
+// checks every process of it is gone.
+func (s *proofServer) start() func() {
+	s.t.Helper()
+	if out, err := exec.Command(proofApache, "-f", s.conf, "-k", "start").CombinedOutput(); err != nil {
+		log, _ := os.ReadFile(s.run + "/error.log")
+		s.t.Fatalf("apache start: %v %s\n%s", err, out, log)
+	}
+	var pid int
+	for i := 0; ; i++ {
+		data, err := os.ReadFile(s.run + "/httpd.pid")
+		if err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		}
+		c, cerr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", s.port), time.Second)
+		if cerr == nil {
+			c.Close()
+		}
+		if pid > 0 && cerr == nil {
+			break
+		}
+		if i == 100 {
+			log, _ := os.ReadFile(s.run + "/error.log")
+			s.t.Fatalf("Apache did not come up: %v\n%s", cerr, log)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	s.t.Logf("  started %s -f %s -k start (pid %d, 127.0.0.1:%d)", proofApache, "R/etc/httpd/conf/httpd.conf", pid, s.port)
+	return func() {
+		s.t.Helper()
+		children := proofChildren(pid)
+		// By its process number: apache2 -k stop reads the configuration
+		// again first, and stops nothing once a file it names is gone.
+		syscall.Kill(pid, syscall.SIGTERM)
+		all := append([]int{pid}, children...)
+		for i := 0; ; i++ {
+			alive := 0
+			for _, p := range all {
+				if syscall.Kill(p, 0) == nil && !proofZombie(p) {
+					alive++
+				}
+			}
+			if alive == 0 {
+				break
+			}
+			if i == 100 {
+				syscall.Kill(pid, syscall.SIGKILL)
+				s.t.Fatalf("Apache pid %d still runs after SIGTERM", pid)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		out, _ := exec.Command("pgrep", "-f", s.conf).Output()
+		if len(bytes.TrimSpace(out)) != 0 {
+			s.t.Fatalf("processes of this case's Apache remain: %s", out)
+		}
+		s.t.Logf("  stopped: pids %v gone, pgrep -f R/etc/httpd/conf/httpd.conf finds none", all)
+	}
+}
+
+// proofChildren are the processes whose parent is pid.
+func proofChildren(pid int) []int {
+	out, _ := exec.Command("pgrep", "-P", strconv.Itoa(pid)).Output()
+	var kids []int
+	for _, f := range strings.Fields(string(out)) {
+		if n, err := strconv.Atoi(f); err == nil {
+			kids = append(kids, n)
+		}
+	}
+	return kids
+}
+
+func proofZombie(pid int) bool {
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return true
+	}
+	_, rest, _ := strings.Cut(string(data), ") ")
+	return strings.HasPrefix(rest, "Z")
+}
+
+// dial reads what Apache sends for name, verified against the case's
+// root alone; mod changes the client's settings.
+func (s *proofServer) dial(p *proofPKI, name string, mod func(*tls.Config)) ([]*x509.Certificate, error) {
+	cfg := &tls.Config{RootCAs: p.pool, ServerName: name}
+	if mod != nil {
+		mod(cfg)
+	}
+	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 3 * time.Second}, "tcp", fmt.Sprintf("127.0.0.1:%d", s.port), cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	return c.ConnectionState().PeerCertificates, nil
+}
+
+func proofChain(certs []*x509.Certificate) string {
+	var b strings.Builder
+	for i, c := range certs {
+		fmt.Fprintf(&b, "\n     %d s:%s i:%s (%s)", i, c.Subject.CommonName, c.Issuer.CommonName, c.PublicKeyAlgorithm)
+	}
+	return b.String()
+}
+
+// parsed reads the case the way the move does, with R left out of every
+// path, and gives the virtual hosts of vhostFile after Inherit.
+func (s *proofServer) parsed(vhostFile string) []ApacheSite {
+	s.t.Helper()
+	cmd := exec.Command(proofApache, "-f", s.conf, "-t", "-D", "DUMP_INCLUDES")
+	out, err := cmd.Output()
+	if err != nil {
+		s.t.Fatalf("DUMP_INCLUDES: %v %s", err, out)
+	}
+	list := s.strip(out)
+	s.t.Logf("  httpd -t -D DUMP_INCLUDES, R left out:\n%s", proofIndent(list))
+	inc, err := ParseApacheIncludes([]byte(list))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	command, ok := inc.FilesCommand()
+	if !ok {
+		s.t.Fatal("no files to read")
+	}
+	answer, err := exec.Command("/bin/sh", "-c", below(s.t, command, s.root)).Output()
+	if err != nil {
+		s.t.Fatalf("files: %v", err)
+	}
+	lines := strings.Split(string(answer), "\n")
+	for i, line := range lines {
+		if text, err := base64.StdEncoding.DecodeString(line); err == nil && line != "" && !strings.HasPrefix(line, "== ") {
+			lines[i] = base64.StdEncoding.EncodeToString([]byte(s.strip(text)))
+		}
+	}
+	m, err := ParseApacheMain(inc, []byte(s.strip([]byte(strings.Join(lines, "\n")))))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	text, err := os.ReadFile(s.root + vhostFile)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	sites, err := ParseApache(vhostFile, []byte(s.strip(text)))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	m.Inherit(sites)
+	return sites
+}
+
+// fileCerts are the certificates of a file the parser names (below R).
+func (s *proofServer) fileCerts(name string) []*x509.Certificate {
+	s.t.Helper()
+	data, err := os.ReadFile(s.root + name)
+	if err != nil {
+		s.t.Fatalf("the parser names %s, which is not there: %v", name, err)
+	}
+	var out []*x509.Certificate
+	for rest := data; ; {
+		b, next := pem.Decode(rest)
+		if b == nil {
+			return out
+		}
+		if b.Type == "CERTIFICATE" {
+			c, err := x509.ParseCertificate(b.Bytes)
+			if err != nil {
+				s.t.Fatal(err)
+			}
+			out = append(out, c)
+		}
+		rest = next
+	}
+}
+
+// pair checks the certificate and key files the parser names hold a
+// matching certificate and key.
+func (s *proofServer) pair(tlsFiles *TLSFiles) {
+	s.t.Helper()
+	cert, err := os.ReadFile(s.root + tlsFiles.Certificate)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	key, err := os.ReadFile(s.root + tlsFiles.Key)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if _, err := tls.X509KeyPair(cert, key); err != nil {
+		s.t.Fatalf("the certificate and key the parser names do not pair: %v", err)
+	}
+}
+
+func proofTLS(t *testing.T, site ApacheSite) {
+	t.Helper()
+	if site.TLS == nil {
+		t.Logf("  parser: %s line %d: TLS none", site.File, site.Line)
+	} else {
+		t.Logf("  parser: %s line %d: TLS %+v", site.File, site.Line, *site.TLS)
+	}
+	for _, n := range site.Notes {
+		t.Logf("    note (%s) %s: %s", n.Part, n.Where, n.Text)
+	}
+}
+
+func TestProofMainCertificateOnApache(t *testing.T) {
+	if _, err := os.Stat(proofApache); err != nil {
+		t.Skip("no Apache at " + proofApache)
+	}
+	version, _ := exec.Command(proofApache, "-v").Output()
+	t.Logf("%s", strings.SplitN(string(version), "\n", 2)[0])
+	const site = "site.example.test"
+	const vhost = "/etc/httpd/conf.d/site.conf"
+
+	t.Run("SSLEngine on and no certificate: the main server's", func(t *testing.T) {
+		p := newProofPKI(t)
+		s := newProofServer(t)
+		main, mainKey := p.leaf(t, "main server", false, site)
+		s.write("/etc/pki/tls/certs/main.crt", main)
+		s.write("/etc/pki/tls/private/main.key", mainKey)
+		s.write("/etc/pki/tls/certs/chain.crt", p.midPEM)
+		s.write("/etc/httpd/conf/httpd.conf", strings.Join(append(s.base(""),
+			"<IfModule ssl_module>",
+			"SSLCertificateFile "+s.root+"/etc/pki/tls/certs/main.crt",
+			"SSLCertificateKeyFile "+s.root+"/etc/pki/tls/private/main.key",
+			"SSLCertificateChainFile "+s.root+"/etc/pki/tls/certs/chain.crt",
+			"</IfModule>",
+			"Include "+s.root+vhost, ""), "\n"))
+		s.write(vhost, fmt.Sprintf("<VirtualHost 127.0.0.1:%d>\nServerName %s\nDocumentRoot /var/www/site\nSSLEngine on\n</VirtualHost>\n", s.port, site))
+		s.show("/etc/httpd/conf/httpd.conf")
+		s.show(vhost)
+		stop := s.start()
+		sent, err := s.dial(p, site, nil)
+		stop()
+		if err != nil {
+			t.Fatalf("TLS to Apache: %v", err)
+		}
+		t.Logf("  Apache sent, verified against the case's root:%s", proofChain(sent))
+		sites := s.parsed(vhost)
+		proofTLS(t, sites[0])
+		got := sites[0].TLS
+		if got == nil || !s.fileCerts(got.Certificate)[0].Equal(sent[0]) || !s.fileCerts(got.Chain)[0].Equal(sent[1]) || len(sent) != 2 {
+			t.Fatal("the parser's certificate or chain is not what Apache sent")
+		}
+		s.pair(got)
+		t.Logf("  same: the leaf in %s and the chain in %s are what Apache sent; the key in %s pairs with it", got.Certificate, got.Chain, got.Key)
+	})
+
+	t.Run("SSLEngine on and no certificate: the main server's file holds the key", func(t *testing.T) {
+		p := newProofPKI(t)
+		s := newProofServer(t)
+		main, mainKey := p.leaf(t, "main server, key in the file", true, site)
+		s.write("/etc/pki/tls/private/main.pem", main+p.midPEM+mainKey)
+		s.write("/etc/httpd/conf/httpd.conf", strings.Join(append(s.base(""),
+			"SSLCertificateFile "+s.root+"/etc/pki/tls/private/main.pem",
+			"Include "+s.root+vhost, ""), "\n"))
+		s.write(vhost, fmt.Sprintf("<VirtualHost 127.0.0.1:%d>\nServerName %s\nDocumentRoot /var/www/site\nSSLEngine optional\n</VirtualHost>\n", s.port, site))
+		s.show("/etc/httpd/conf/httpd.conf")
+		s.show(vhost)
+		stop := s.start()
+		// SSLEngine optional speaks http and upgrades on request (RFC
+		// 2817); a TLS client is not served.
+		_, errTLS := s.dial(p, site, nil)
+		stop()
+		t.Logf("  SSLEngine optional, a TLS ClientHello: %v", errTLS)
+		s.write(vhost, fmt.Sprintf("<VirtualHost 127.0.0.1:%d>\nServerName %s\nDocumentRoot /var/www/site\nSSLEngine on\n</VirtualHost>\n", s.port, site))
+		s.show(vhost)
+		stop = s.start()
+		sent, err := s.dial(p, site, nil)
+		stop()
+		if err != nil {
+			t.Fatalf("TLS to Apache: %v", err)
+		}
+		t.Logf("  Apache sent, verified against the case's root:%s", proofChain(sent))
+		sites := s.parsed(vhost)
+		proofTLS(t, sites[0])
+		got := sites[0].TLS
+		if got == nil || got.Key != got.Certificate || !s.fileCerts(got.Certificate)[0].Equal(sent[0]) {
+			t.Fatal("the parser's certificate is not what Apache sent, or its key is not that file")
+		}
+		s.pair(got)
+		t.Logf("  same: the leaf in %s is what Apache sent, and its key is in that file", got.Certificate)
+	})
+
+	t.Run("relative paths below the ServerRoot read after them", func(t *testing.T) {
+		p := newProofPKI(t)
+		s := newProofServer(t)
+		own, ownKey := p.leaf(t, "own, relative", false, site)
+		caLeaf, caKey := p.leaf(t, "CA file, relative", false, "ca.example.test")
+		decoy, decoyKey := p.leaf(t, "decoy", false, site, "ca.example.test")
+		s.write("/etc/httpd/ssl/own.crt", own)
+		s.write("/etc/httpd/ssl/own.key", ownKey)
+		s.write("/etc/httpd/ssl/chain.crt", p.midPEM)
+		s.write("/etc/httpd/ssl/ca-leaf.crt", caLeaf)
+		s.write("/etc/httpd/ssl/ca-leaf.key", caKey)
+		s.write("/etc/httpd/ssl/ca-bundle.crt", p.midPEM+p.rootPEM)
+		// The first ServerRoot holds a decoy at every name.
+		for _, name := range []string{"own.crt", "ca-leaf.crt", "chain.crt"} {
+			s.write("/opt/decoy/ssl/"+name, decoy)
+		}
+		for _, name := range []string{"own.key", "ca-leaf.key"} {
+			s.write("/opt/decoy/ssl/"+name, decoyKey)
+		}
+		s.write("/opt/decoy/ssl/ca-bundle.crt", p.midPEM)
+		s.write("/etc/httpd/conf/httpd.conf", strings.Join(append(append([]string{`ServerRoot "`+s.root+`/opt/decoy"`}, s.base("")...),
+			"Include "+s.root+vhost,
+			`ServerRoot "`+s.root+`/etc/httpd"`, ""), "\n"))
+		s.write(vhost, fmt.Sprintf("<VirtualHost 127.0.0.1:%d>\nServerName %s\nDocumentRoot /var/www/site\nSSLEngine on\nSSLCertificateFile ssl/own.crt\nSSLCertificateKeyFile ssl/own.key\nSSLCertificateChainFile ssl/chain.crt\n</VirtualHost>\n"+
+			"<VirtualHost 127.0.0.1:%d>\nServerName ca.example.test\nDocumentRoot /var/www/ca\nSSLEngine on\nSSLCertificateFile ssl/ca-leaf.crt\nSSLCertificateKeyFile ssl/ca-leaf.key\nSSLCACertificateFile ssl/ca-bundle.crt\n</VirtualHost>\n", s.port, site, s.port))
+		s.show("/etc/httpd/conf/httpd.conf")
+		s.show(vhost)
+		stop := s.start()
+		sent, err := s.dial(p, site, nil)
+		sentCA, errCA := s.dial(p, "ca.example.test", nil)
+		stop()
+		if err != nil || errCA != nil {
+			t.Fatalf("TLS to Apache: %v %v", err, errCA)
+		}
+		t.Logf("  Apache sent for %s:%s", site, proofChain(sent))
+		t.Logf("  Apache sent for ca.example.test:%s", proofChain(sentCA))
+		if sent[0].Subject.CommonName != "own, relative" || sentCA[0].Subject.CommonName != "CA file, relative" {
+			t.Fatal("Apache read the files below the first ServerRoot")
+		}
+		t.Logf("  so Apache read the relative paths below the last ServerRoot (line %d), read after them, not the decoy's", len(s.base(""))+3)
+		sites := s.parsed(vhost)
+		for _, st := range sites {
+			proofTLS(t, st)
+		}
+		a, b := sites[0].TLS, sites[1].TLS
+		if a == nil || b == nil || !s.fileCerts(a.Certificate)[0].Equal(sent[0]) || !s.fileCerts(a.Chain)[0].Equal(sent[1]) ||
+			!s.fileCerts(b.Certificate)[0].Equal(sentCA[0]) || len(sentCA) != 3 || !s.fileCerts(b.CA)[0].Equal(sentCA[1]) || !s.fileCerts(b.CA)[1].Equal(sentCA[2]) {
+			t.Fatal("the parser's paths do not name what Apache sent")
+		}
+		s.pair(a)
+		s.pair(b)
+		t.Logf("  same: %s, %s and %s, %s and %s hold what Apache sent", a.Certificate, a.Chain, b.Certificate, b.CA, b.Key)
+		// Without the last ServerRoot line Apache reads the paths below the
+		// first, and without any ServerRoot line below the root it was
+		// built with (apache2 -t only checks the configuration).
+		conf, _ := os.ReadFile(s.conf)
+		noRoot := strings.ReplaceAll(strings.ReplaceAll(string(conf), `ServerRoot "`+s.root+`/etc/httpd"`, ""), `ServerRoot "`+s.root+`/opt/decoy"`, "")
+		s.write("/etc/httpd/conf/httpd.conf", noRoot)
+		out, err := exec.Command(proofApache, "-f", s.conf, "-t").CombinedOutput()
+		t.Logf("  with no ServerRoot line, apache2 -t (exit %v):\n%s", err, proofIndent(s.strip(out)))
+		if err == nil || !strings.Contains(string(out), "'/etc/apache2/ssl/own.crt' does not exist") {
+			t.Fatal("Apache did not read the path below its built-in ServerRoot")
+		}
+		sites = s.parsed(vhost)
+		proofTLS(t, sites[0])
+		if sites[0].TLS.Certificate != "ssl/own.crt" || len(sites[0].Notes) != 3 {
+			t.Fatal("the parser did not leave the paths as written with a note each")
+		}
+	})
+
+	t.Run("the main server's certificates past the virtual host's own", func(t *testing.T) {
+		p := newProofPKI(t)
+		s := newProofServer(t)
+		first, firstKey := p.leaf(t, "main first (RSA)", false, site)
+		second, secondKey := p.leaf(t, "main second (RSA)", false, site)
+		own, ownKey := p.leaf(t, "own (RSA)", false, site)
+		s.write("/etc/pki/tls/certs/first.crt", first+p.midPEM)
+		s.write("/etc/pki/tls/private/first.key", firstKey)
+		s.write("/etc/pki/tls/certs/second.crt", second+p.midPEM)
+		s.write("/etc/pki/tls/private/second.key", secondKey)
+		s.write("/etc/pki/tls/certs/own.crt", own+p.midPEM)
+		s.write("/etc/pki/tls/private/own.key", ownKey)
+		s.write("/etc/httpd/conf/httpd.conf", strings.Join(append(s.base(""),
+			"SSLCertificateFile "+s.root+"/etc/pki/tls/certs/first.crt",
+			"SSLCertificateKeyFile "+s.root+"/etc/pki/tls/private/first.key",
+			"SSLCertificateFile "+s.root+"/etc/pki/tls/certs/second.crt",
+			"SSLCertificateKeyFile "+s.root+"/etc/pki/tls/private/second.key",
+			"Include "+s.root+vhost, ""), "\n"))
+		s.write(vhost, fmt.Sprintf("<VirtualHost 127.0.0.1:%d>\nServerName %s\nDocumentRoot /var/www/site\nSSLEngine on\nSSLCertificateFile %s\nSSLCertificateKeyFile %s\n</VirtualHost>\n", s.port, site, s.root+"/etc/pki/tls/certs/own.crt", s.root+"/etc/pki/tls/private/own.key"))
+		s.show("/etc/httpd/conf/httpd.conf")
+		s.show(vhost)
+		stop := s.start()
+		sent, err := s.dial(p, site, nil)
+		stop()
+		if err != nil {
+			t.Fatalf("TLS to Apache: %v", err)
+		}
+		t.Logf("  Apache sent:%s", proofChain(sent))
+		if sent[0].Subject.CommonName != "main second (RSA)" {
+			t.Fatal("Apache did not serve the main server's second certificate")
+		}
+		t.Log("  so the virtual host's own line took the main server's first place, and the main server's second, of the same kind of key, came after it and replaced it")
+		sites := s.parsed(vhost)
+		proofTLS(t, sites[0])
+		got := sites[0].TLS
+		if !s.fileCerts(got.Certificate)[0].Equal(s.fileCerts("/etc/pki/tls/certs/own.crt")[0]) || len(sites[0].Notes) != 1 || !strings.Contains(sites[0].Notes[0].Text, "/etc/pki/tls/certs/second.crt") {
+			t.Fatal("the parser does not keep the virtual host's own certificate with a note naming the main server's second")
+		}
+
+		// The second of another kind of key: a visitor gets the one its
+		// browser takes.
+		second, secondKey = p.leaf(t, "main second (ECDSA)", true, site)
+		s.write("/etc/pki/tls/certs/second.crt", second+p.midPEM)
+		s.write("/etc/pki/tls/private/second.key", secondKey)
+		stop = s.start()
+		rsaOnly, errRSA := s.dial(p, site, func(c *tls.Config) {
+			c.MaxVersion = tls.VersionTLS12
+			c.CipherSuites = []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}
+		})
+		ecOnly, errEC := s.dial(p, site, func(c *tls.Config) {
+			c.MaxVersion = tls.VersionTLS12
+			c.CipherSuites = []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256}
+		})
+		stop()
+		if errRSA != nil || errEC != nil {
+			t.Fatalf("TLS to Apache: %v %v", errRSA, errEC)
+		}
+		t.Logf("  with the main server's second an ECDSA certificate, a client taking RSA only got:%s", proofChain(rsaOnly))
+		t.Logf("  and a client taking ECDSA only got:%s", proofChain(ecOnly))
+		if rsaOnly[0].Subject.CommonName != "own (RSA)" || ecOnly[0].Subject.CommonName != "main second (ECDSA)" {
+			t.Fatal("Apache did not serve each kind of key its own certificate")
+		}
+	})
+
+	t.Run("no SSLEngine on a Listen line's https", func(t *testing.T) {
+		p := newProofPKI(t)
+		s := newProofServer(t)
+		main, mainKey := p.leaf(t, "main server", false, site)
+		s.write("/etc/pki/tls/certs/main.crt", main+p.midPEM)
+		s.write("/etc/pki/tls/private/main.key", mainKey)
+		s.write("/etc/httpd/conf/httpd.conf", strings.Join(append(s.base(fmt.Sprintf("Listen 127.0.0.1:%d https", s.port)),
+			"SSLCertificateFile "+s.root+"/etc/pki/tls/certs/main.crt",
+			"SSLCertificateKeyFile "+s.root+"/etc/pki/tls/private/main.key",
+			"Include "+s.root+vhost, ""), "\n"))
+		for _, address := range []string{"127.0.0.1", "*"} {
+			s.write(vhost, fmt.Sprintf("<VirtualHost %s:%d>\nServerName %s\nDocumentRoot /var/www/site\n</VirtualHost>\n", address, s.port, site))
+			s.show("/etc/httpd/conf/httpd.conf")
+			s.show(vhost)
+			stop := s.start()
+			sent, err := s.dial(p, site, nil)
+			stop()
+			if err != nil {
+				t.Logf("  <VirtualHost %s:%d>: no TLS: %v", address, s.port, err)
+			} else {
+				t.Logf("  <VirtualHost %s:%d>: Apache sent:%s", address, s.port, proofChain(sent))
+			}
+			if (err == nil) != (address == "127.0.0.1") {
+				t.Fatal("not as mod_ssl's source says")
+			}
+			sites := s.parsed(vhost)
+			proofTLS(t, sites[0])
+			if sites[0].TLS != nil || len(sites[0].Notes) != 1 || !strings.Contains(sites[0].Notes[0].Text, "sets no SSLEngine") {
+				t.Fatal("the parser did not note it")
+			}
+		}
+	})
+}

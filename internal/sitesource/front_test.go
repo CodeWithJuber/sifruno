@@ -576,12 +576,16 @@ func TestHestiaCPMovesAsApachesSite(t *testing.T) {
 	}
 	notes := items(s.Notes)
 	hasItems(t, strings.Split(notes, "\n"), []string{
-		"domains/example.com.conf line 14: location ~ /\\.(?!well-known\\/|file): nginx closed hidden files and folders (names that start with a dot) in front of Apache.",
 		"domains/example.com.conf line 29: expires: Cache lifetimes for files (expires) are not carried",
 		"domains/example.com.conf line 38: location /error/: the old server's panel served its own pages there (statistics or error pages) from /home/admin/web/example.com/document_errors/; they are not carried",
 		"domains/example.com.conf line 13: ScriptAlias /cgi-bin/: CGI scripts are not carried",
 		"domains/example.com.conf line 14: Alias /vstats/: the old server's panel served its own pages there",
 	})
+	// OpenLiteSpeed closes every hidden name here too (olsweb's
+	// denyRules), so HestiaCP's location for them carries as it is.
+	if strings.Contains(notes, "hidden") || strings.Contains(items(s.Refused), "hidden") {
+		t.Errorf("the hidden-file location is judged: %s", notes)
+	}
 	if strings.Contains(notes, "sent every http request to https") {
 		t.Fatalf("a redirect nobody made:\n%s", notes)
 	}

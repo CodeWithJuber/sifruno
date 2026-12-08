@@ -771,10 +771,6 @@ var (
 	// proxyName is a proxy_pass to a name: an upstream group defined
 	// elsewhere, or a host nginx looks up.
 	proxyName = regexp.MustCompile(`^https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?/?$`)
-	// closedHere are the hidden names OpenLiteSpeed closes for every site
-	// here (olsweb's denyRules): .ht*, .git*, .svn*, .hg*, .env* and
-	// .user.ini.
-	closedHere = regexp.MustCompile(`^(?:(?:ht|git|svn|hg|env)[A-Za-z]*|user\\\.ini)$`)
 	// directAdminWebapps are the files DirectAdmin includes in every
 	// site's server block so that phpMyAdmin and webmail answer under each
 	// domain (forum.directadmin.com/goto/post?id=276375 shows one): the
@@ -1088,7 +1084,7 @@ func (j *frontJudge) location(p placed, root string) {
 		j.note(p, label, "Plesk's site preview, a page of the old server's panel, is not carried.")
 		return
 	}
-	if j.hidden(p, label, mod, path, block) {
+	if j.hidden(mod, path, block) {
 		return
 	}
 	internal, passes, serves, refused := false, false, true, len(j.f.Refused)
@@ -1151,20 +1147,20 @@ func preview(block []placed) bool {
 // hidden judges a location that closes hidden files and folders (names
 // that start with a dot), as HestiaCP's template does for every site
 // (location ~ /\.(?!well-known\/|file) { deny all; return 404; }) and
-// DirectAdmin's for its own host. OpenLiteSpeed closes .ht*, .git*, .svn*,
-// .hg*, .env* and .user.ini for every site here; a location that closes
-// only those changes nothing, and one that closes more is noted with what
-// opens. It reports false for any other location.
-func (j *frontJudge) hidden(p placed, label, mod, path string, block []placed) bool {
+// DirectAdmin's for its own host. OpenLiteSpeed here closes every hidden
+// name for every site but /.well-known/ itself (olsweb's denyRules), so
+// such a location changes nothing: the move carries it as it is. It
+// reports false for any other location.
+func (j *frontJudge) hidden(mod, path string, block []placed) bool {
 	if mod != "~" && mod != "~*" {
 		return false
 	}
-	names, ok := hiddenNames(path)
+	if _, ok := hiddenNames(path); !ok {
+		return false
+	}
 	closes := false
 	for _, c := range block {
 		switch {
-		case !ok:
-			return false
 		case c.d.Name == "deny" && len(c.d.Args) == 1 && c.d.Args[0] == "all",
 			c.d.Name == "return" && len(c.d.Args) == 1 && (c.d.Args[0] == "403" || c.d.Args[0] == "404"):
 			closes = true
@@ -1173,16 +1169,7 @@ func (j *frontJudge) hidden(p placed, label, mod, path string, block []placed) b
 			return false
 		}
 	}
-	if !closes {
-		return false
-	}
-	for _, n := range names {
-		if !closedHere.MatchString(n) {
-			j.note(p, label, "nginx closed hidden files and folders (names that start with a dot) in front of Apache. OpenLiteSpeed here closes the .ht, .git, .svn, .hg and .env files and .user.ini of every website; any other hidden file in the website's folder opens to everyone. Remove such files from the folder if they must stay private.")
-			return true
-		}
-	}
-	return true
+	return closes
 }
 
 // hiddenNames reads a pattern whose every match is a name that starts

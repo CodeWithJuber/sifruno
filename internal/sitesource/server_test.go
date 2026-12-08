@@ -3,7 +3,9 @@ package sitesource
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -81,7 +83,7 @@ func dumpSites(t *testing.T) []ServerSite {
 	if len(files) != 4 || files[2].Name != "/etc/nginx/conf.d/blog.conf" {
 		t.Fatalf("files = %d", len(files))
 	}
-	return ServerSites(files, nil)
+	return ServerSites(files, nil, nil)
 }
 
 func TestNginxDumpGivesOneSitePerDomain(t *testing.T) {
@@ -121,7 +123,7 @@ func TestBlocksThatDifferRefuseTheSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites := ServerSites(files, nil)
+	sites := ServerSites(files, nil, nil)
 	if len(sites) != 1 || sites[0].Movable() || !strings.Contains(items(sites[0].Refused), "x.conf line 2: Another block for shop.example.com") {
 		t.Fatalf("sites = %+v", sites)
 	}
@@ -136,7 +138,7 @@ func TestBothWebServersNamingADomainIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites := ServerSites(files, apache)
+	sites := ServerSites(files, apache, nil)
 	if len(sites) != 1 || sites[0].Movable() || !strings.Contains(items(sites[0].Refused), "Both nginx (/etc/nginx/conf.d/x.conf line 1) and Apache (/etc/httpd/conf.d/shop.conf line 1) name shop.example.com") {
 		t.Fatalf("sites = %+v", sites)
 	}
@@ -157,7 +159,7 @@ func TestADocumentRootOutsideTheWebFoldersIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites := ServerSites(nil, apache)
+	sites := ServerSites(nil, apache, nil)
 	if len(sites) != 1 || sites[0].Movable() || !strings.Contains(items(sites[0].Refused), "is not below /var/www") {
 		t.Fatalf("sites = %+v", sites)
 	}
@@ -206,7 +208,7 @@ func TestApacheSitesMergeTheirTLSBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites := ServerSites(nil, append(plain, tls...))
+	sites := ServerSites(nil, append(plain, tls...), nil)
 	if len(sites) != 1 {
 		t.Fatalf("sites = %+v", sites)
 	}
@@ -415,7 +417,7 @@ func TestBlocksWithOtherPHPValuesRefuseTheSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites := ServerSites(files, nil)
+	sites := ServerSites(files, nil, nil)
 	if len(sites) != 2 || sites[0].Domain != "blog.example.com" || !sites[0].Movable() || len(sites[0].PHPValue.Settings) != 1 {
 		t.Fatalf("sites = %+v", sites)
 	}
@@ -486,6 +488,15 @@ func TestParseFPMPoolsIsBounded(t *testing.T) {
 	if len(s.PoolPHP.Settings) != 0 || !strings.Contains(items(s.Notes), "more PHP settings than Sifruno reads (128)") {
 		t.Fatalf("clipped pool: %+v", s)
 	}
+	// DirectAdmin's files, whose pools start at their section, keep the
+	// same bound.
+	b.Reset()
+	for i := range MaxFPMPools + 5 {
+		fmt.Fprintf(&b, "== /usr/local/directadmin/data/users/u%d/php/php-fpm83.conf\n1:[u%d]\n2:listen = /usr/local/php83/sockets/$pool.sock\n", i, i)
+	}
+	if pools := ParseFPMPools([]byte(b.String())); len(pools) != MaxFPMPools || pools[MaxFPMPools-1].Listen[0] != fmt.Sprintf("/usr/local/php83/sockets/u%d.sock", MaxFPMPools-1) {
+		t.Fatalf("%d DirectAdmin pools", len(pools))
+	}
 }
 
 func TestResolvePHPTakesThePoolsSettings(t *testing.T) {
@@ -536,5 +547,276 @@ func TestResolvePHPTakesThePoolsSettings(t *testing.T) {
 	other.ResolvePHP(pools, versions)
 	if other.Pool != "" || !strings.Contains(items(other.Notes), "is in none of the pool folders Sifruno reads") {
 		t.Fatalf("other = %+v", other)
+	}
+}
+
+// Pool files shaped as the hosting panels write them, as FPMPoolsCommand
+// prints them. Plesk's own PHP builds keep one pool per domain whose
+// socket is named relative to the pool's prefix (the file quoted in
+// talk.plesk.com/threads/access-system-environment-variables-with-php-fpm.360423;
+// the section stands on line 11, support.plesk.com/hc/en-us/articles/13499258674327).
+const pleskPoolAnswer = "== /opt/plesk/php/8.2/etc/php-fpm.d/example.com.conf\n" +
+	"11:[example.com]\n" +
+	"13:prefix = /var/www/vhosts/system/$pool\n" +
+	"17:listen = php-fpm.sock\n" +
+	"30:php_value[memory_limit] = 512M\n" +
+	"31:php_value[open_basedir] = \"/var/www/vhosts/example.com/:/tmp/\"\n"
+
+// DirectAdmin keeps one pool per user, named for the user, whose socket
+// names the pool (its php-fpm.conf template, quoted in
+// forum.directadmin.com/threads/php-setting-override-working-or-not.66772).
+const daPoolAnswer = "== /usr/local/directadmin/data/users/alice/php/php-fpm74.conf\n" +
+	"5:[alice]\n" +
+	"9:listen = /usr/local/php74/sockets/$pool.sock\n" +
+	"20:php_admin_value[sendmail_path] = /usr/sbin/sendmail -t -i -f alice@example.com\n"
+
+// poolSummary puts what a test checks of a pool on one line.
+func poolSummary(p FPMPool) string {
+	return fmt.Sprintf("%s [%s] %v prefix=%q version=%s php=%d", p.File, p.Name, p.Listen, p.Prefix, p.Version, len(p.PHP))
+}
+
+func TestParseFPMPoolsReadsThePanelsPools(t *testing.T) {
+	long := strings.Repeat("n", 64)
+	for _, c := range []struct {
+		name, answer string
+		want         []string
+	}{
+		{"Plesk: a socket below the pool's prefix, the version from the folder", pleskPoolAnswer, []string{
+			`/opt/plesk/php/8.2/etc/php-fpm.d/example.com.conf [example.com] [/var/www/vhosts/system/example.com/php-fpm.sock] prefix="/var/www/vhosts/system/example.com" version=8.2 php=2`,
+		}},
+		{"DirectAdmin: the user's pool, $pool in its socket, the version from the name", daPoolAnswer, []string{
+			`/usr/local/directadmin/data/users/alice/php/php-fpm74.conf [alice] [/usr/local/php74/sockets/alice.sock] prefix="" version=7.4 php=1`,
+		}},
+		{"DirectAdmin: a user's file speaks for no other pool", "== /usr/local/directadmin/data/users/alice/php/php-fpm81.conf\n" +
+			"1:listen = /usr/local/php81/sockets/bob.sock\n2:php_admin_value[disable_functions] = \"\"\n" +
+			"3:[bob]\n4:listen = /usr/local/php81/sockets/bob.sock\n5:php_admin_value[open_basedir] = none\n" +
+			"6:[alice]\n7:listen = /usr/local/php81/sockets/$pool.sock\n" +
+			"8:[global]\n9:listen = /usr/local/php81/sockets/x.sock\n", []string{
+			`/usr/local/directadmin/data/users/alice/php/php-fpm81.conf [alice] [/usr/local/php81/sockets/alice.sock] prefix="" version=8.1 php=0`,
+		}},
+		{"HestiaCP: Debian's folder (install/deb/php-fpm/multiphp.tpl, github.com/hestiacp/hestiacp)", "== /etc/php/8.3/fpm/pool.d/blog.example.com.conf\n" +
+			"8:[blog.example.com]\n9:listen = /run/php/php8.3-fpm-blog.example.com.sock\n22:php_admin_value[upload_tmp_dir] = /home/blog/tmp\n", []string{
+			`/etc/php/8.3/fpm/pool.d/blog.example.com.conf [blog.example.com] [/run/php/php8.3-fpm-blog.example.com.sock] prefix="" version=8.3 php=1`,
+		}},
+		{"a relative socket without a prefix stays as written", "== /etc/php-fpm.d/www.conf\n1:[www]\n2:listen = www.sock\n", []string{
+			`/etc/php-fpm.d/www.conf [www] [www.sock] prefix="" version= php=0`,
+		}},
+		{"a prefix relative to PHP-FPM's own leaves the socket as written", "== /etc/php-fpm.d/www.conf\n1:[www]\n2:prefix = pools/$pool\n3:listen = php-fpm.sock\n", []string{
+			`/etc/php-fpm.d/www.conf [www] [php-fpm.sock] prefix="pools/www" version= php=0`,
+		}},
+		{"addresses and ports are no sockets", "== /etc/php-fpm.d/www.conf\n1:[www]\n2:prefix = /srv/fpm/$pool\n3:listen = 127.0.0.1:9000\n4:listen = 9001\n5:listen = [::1]:9002\n6:listen = '/run/$pool.sock'\n", []string{
+			`/etc/php-fpm.d/www.conf [www] [127.0.0.1:9000 9001 [::1]:9002 /run/www.sock] prefix="/srv/fpm/www" version= php=0`,
+		}},
+		{"the last prefix counts, and a trailing slash or a dot names the same socket", "== /etc/php-fpm.d/www.conf\n1:[shop]\n2:prefix = /old\n3:prefix = \"/var/www/vhosts/system/$pool/\"\n4:listen = ./php-fpm.sock\n", []string{
+			`/etc/php-fpm.d/www.conf [shop] [/var/www/vhosts/system/shop/php-fpm.sock] prefix="/var/www/vhosts/system/shop/" version= php=0`,
+		}},
+		{"$pool before any section names no pool", "== /etc/php-fpm.d/a.conf\n1:listen = /run/$pool.sock\n", []string{
+			`/etc/php-fpm.d/a.conf [] [/run/$pool.sock] prefix="" version= php=0`,
+		}},
+		{"a name that would grow the prefix past the bound leaves it as written", "== /etc/php-fpm.d/a.conf\n1:[" + long + "]\n2:prefix = /" + strings.Repeat("$pool/", 100) + "\n3:listen = php-fpm.sock\n", []string{
+			"/etc/php-fpm.d/a.conf [" + long + "] [php-fpm.sock] prefix=\"/" + strings.Repeat("$pool/", 100) + "\" version= php=0",
+		}},
+	} {
+		var got []string
+		for _, p := range ParseFPMPools([]byte(c.answer)) {
+			got = append(got, poolSummary(p))
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestParseFPMVersionsReadsThePanelsPrograms(t *testing.T) {
+	versions := ParseFPMVersions([]byte("== /opt/plesk/php/8.2/sbin/php-fpm PHP 8.2.30 (fpm-fcgi) (built: Nov 20 2025 10:00:00)\n" +
+		"== /opt/plesk/php/8.3/sbin/php-fpm \n" +
+		"== /usr/local/php74/sbin/php-fpm74 PHP 7.4.33 (fpm-fcgi) (built: Nov  3 2022 13:00:00)\n" +
+		"== /usr/local/php81/sbin/php-fpm81 \n" +
+		"== /usr/local/php81/sbin/php-fpm \n" +
+		"== /opt/plesk/php/8.4/bin/php \n"))
+	want := map[string]string{
+		"/opt/plesk/php/8.2/sbin/php-fpm": "8.2",
+		"/opt/plesk/php/8.3/sbin/php-fpm": "8.3",
+		"/usr/local/php74/sbin/php-fpm74": "7.4",
+		"/usr/local/php81/sbin/php-fpm81": "8.1",
+	}
+	if !maps.Equal(versions, want) {
+		t.Fatalf("versions = %v", versions)
+	}
+}
+
+// A Plesk site's Apache handler (a generated configuration's
+// "SetHandler proxy:unix:/var/www/vhosts/system/DOMAIN/php-fpm.sock|fcgi://127.0.0.1:9000")
+// finds its pool through the prefix, and a DirectAdmin user's site finds
+// the pool its socket names; the pool a user's file declares for another
+// user is not there to be found.
+func TestResolvePHPFindsThePanelsPools(t *testing.T) {
+	pools := ParseFPMPools([]byte(pleskPoolAnswer + daPoolAnswer +
+		"== /usr/local/directadmin/data/users/mallory/php/php-fpm74.conf\n1:[bob]\n2:listen = /usr/local/php74/sockets/bob.sock\n3:php_admin_value[disable_functions] = \"\"\n"))
+	versions := map[string]string{"/opt/plesk/php/8.2/sbin/php-fpm": "8.2", "/usr/local/php74/sbin/php-fpm74": "7.4", "/usr/sbin/php-fpm": "8.0"}
+	for _, c := range []struct {
+		site              ServerSite
+		pool, source, php string
+	}{
+		{ServerSite{Server: "apache", PHPPass: "proxy:unix:/var/www/vhosts/system/example.com/php-fpm.sock|fcgi://127.0.0.1:9000"},
+			"/opt/plesk/php/8.2/etc/php-fpm.d/example.com.conf [example.com]", "php8.2-fpm", "memory_limit"},
+		{ServerSite{Server: "nginx", PHPPass: "unix:/usr/local/php74/sockets/alice.sock"},
+			"/usr/local/directadmin/data/users/alice/php/php-fpm74.conf [alice]", "php7.4-fpm", ""},
+		{ServerSite{Server: "apache", PHPPass: "proxy:unix:/usr/local/php74/sockets/bob.sock|fcgi://localhost"},
+			"", "", ""},
+	} {
+		s := c.site
+		s.ResolvePHP(pools, versions)
+		var names []string
+		for _, p := range s.PoolPHP.Settings {
+			names = append(names, p.Name)
+		}
+		if s.Pool != c.pool || s.PHPSource != c.source || strings.Join(names, ",") != c.php {
+			t.Errorf("%s: pool %q, source %q, settings %v", c.site.PHPPass, s.Pool, s.PHPSource, names)
+		}
+	}
+}
+
+// httpdSPlesk is httpd -S on a Plesk server: Apache behind nginx on 7080
+// and 7081, each domain's virtual host in the link Plesk keeps in
+// plesk.conf.d (talk.plesk.com/threads/lets-encrypt-extension.336954/page-8,
+// talk.plesk.com/threads/v-11-5-30-webmail-alias-horde-webmail-instead-of-webmail.296578).
+const httpdSPlesk = `VirtualHost configuration:
+*:7080                 is a NameVirtualHost
+         default server default (/etc/httpd/conf/plesk.conf.d/server.conf:75)
+         port 7080 namevhost default (/etc/httpd/conf/plesk.conf.d/server.conf:75)
+         port 7080 namevhost example.com (/etc/httpd/conf/plesk.conf.d/vhosts/example.com.conf:124)
+                 alias www.example.com
+                 alias ipv4.example.com
+*:7081                 is a NameVirtualHost
+         port 7081 namevhost example.com (/etc/httpd/conf/plesk.conf.d/vhosts/example.com.conf:10)
+                 alias www.example.com
+Syntax OK
+`
+
+func TestPleskVirtualHostsAreReadWhereHttpdSNamesThem(t *testing.T) {
+	files, err := ApacheFiles([]byte(httpdSPlesk))
+	if err != nil || !slices.Equal(files, []string{"/etc/httpd/conf/plesk.conf.d/server.conf", "/etc/httpd/conf/plesk.conf.d/vhosts/example.com.conf"}) {
+		t.Fatalf("files = %v %v", files, err)
+	}
+	for _, c := range []struct {
+		file string
+		read bool
+	}{
+		{"/etc/httpd/conf/plesk.conf.d/server.conf", true},
+		{"/etc/httpd/conf/plesk.conf.d/vhosts/example.com.conf", true},
+		{"/etc/apache2/plesk.conf.d/vhosts/example.com.conf", true},
+		{"/usr/local/directadmin/data/users/alice/httpd.conf", true},
+		// The files the links lead to are not named by httpd -S, and
+		// /var/www holds the websites' own files.
+		{"/var/www/vhosts/system/example.com/conf/last_httpd.conf", false},
+		{"/var/www/vhosts/system/example.com/conf/httpd.conf", false},
+		{"/var/www/vhosts/example.com/httpdocs/httpd.conf", false},
+		{"/etc/httpdx/conf/plesk.conf.d/server.conf", false},
+		{"/etc/httpd/conf/plesk.conf.d/vhosts/../../../../shadow", false},
+		{"/opt/plesk/php/8.2/etc/php-fpm.d/example.com.conf", false},
+	} {
+		command, err := ConfigFileCommand(c.file)
+		if (err == nil) != c.read {
+			t.Errorf("%s: read %v, want %v", c.file, err == nil, c.read)
+		}
+		if c.read && command != "/usr/bin/head -c 1048577 -- "+c.file {
+			t.Errorf("%s: command %q", c.file, command)
+		}
+	}
+}
+
+// below runs a command's for list below root instead of /: the same loop,
+// tests and grep, on files a test lays out.
+func below(t *testing.T, command, root string) string {
+	t.Helper()
+	head, rest, ok := strings.Cut(command, " in ")
+	list, body, ok2 := strings.Cut(rest, "; do ")
+	if !ok || !ok2 {
+		t.Fatalf("not a for loop: %s", command)
+	}
+	words := strings.Fields(list)
+	for i, w := range words {
+		words[i] = root + w
+	}
+	body = strings.ReplaceAll(body, "in /usr/local/directadmin/", "in "+root+"/usr/local/directadmin/")
+	return head + " in " + strings.Join(words, " ") + "; do " + body
+}
+
+// The commands themselves, run by a POSIX shell on the panels' folders laid
+// out below a temporary root: the globs find the panels' files, a link in a
+// DirectAdmin user's folder is not followed, and grep prints the prefix.
+func TestFPMCommandsFindThePanelsFiles(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/grep"); err != nil {
+		t.Skip("no /usr/bin/grep")
+	}
+	root := t.TempDir()
+	write := func(name, text string, mode os.FileMode) {
+		t.Helper()
+		at := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(at, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("/opt/plesk/php/8.2/etc/php-fpm.d/example.com.conf", "; ATTENTION!\n[example.com]\n; Don't override following options\nprefix = /var/www/vhosts/system/$pool\nuser = example\ngroup = psacln\n\nlisten = php-fpm.sock\nlisten.owner = root\nlisten.group = psaserv\nlisten.mode = 0660\nphp_value[memory_limit] = 512M\n", 0o644)
+	write("/usr/local/directadmin/data/users/alice/php/php-fpm74.conf", "\n[alice]\nuser = $pool\ngroup = $pool\n\nlisten = /usr/local/php74/sockets/$pool.sock\nlisten.owner = $pool\nlisten.mode = 660\n", 0o644)
+	write("/usr/local/directadmin/data/users/alice/php/php-fpm.conf.custom1", "[alice]\nlisten = /tmp/x.sock\n", 0o644)
+	write("/root/secret.conf", "[mallory]\nlisten = /usr/local/php81/sockets/$pool.sock\n", 0o600)
+	if err := os.MkdirAll(filepath.Join(root, "/usr/local/directadmin/data/users/mallory/php"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "/root/secret.conf"), filepath.Join(root, "/usr/local/directadmin/data/users/mallory/php/php-fpm81.conf")); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("/bin/sh", "-c", below(t, FPMPoolsCommand, root)).Output()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	var got []string
+	for _, p := range ParseFPMPools([]byte(strings.ReplaceAll(string(out), root, ""))) {
+		got = append(got, poolSummary(p))
+	}
+	want := []string{
+		`/opt/plesk/php/8.2/etc/php-fpm.d/example.com.conf [example.com] [/var/www/vhosts/system/example.com/php-fpm.sock] prefix="/var/www/vhosts/system/example.com" version=8.2 php=1`,
+		`/usr/local/directadmin/data/users/alice/php/php-fpm74.conf [alice] [/usr/local/php74/sockets/alice.sock] prefix="" version=7.4 php=0`,
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("pools:\n got %q\nwant %q\nanswer:\n%s", got, want, out)
+	}
+
+	program := "#!/bin/sh\necho 'PHP 8.2.30 (fpm-fcgi) (built: Nov 20 2025 10:00:00)'\n"
+	write("/opt/plesk/php/8.2/sbin/php-fpm", program, 0o755)
+	write("/usr/local/php74/sbin/php-fpm74", "#!/bin/sh\nexit 1\n", 0o755)
+	write("/usr/local/php74/sbin/php-fpm", program, 0o644)
+	out, err = exec.Command("/bin/sh", "-c", below(t, FPMVersionsCommand, root)).Output()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	versions := ParseFPMVersions([]byte(strings.ReplaceAll(string(out), root, "")))
+	if !maps.Equal(versions, map[string]string{"/opt/plesk/php/8.2/sbin/php-fpm": "8.2", "/usr/local/php74/sbin/php-fpm74": "7.4"}) {
+		t.Fatalf("versions = %v\nanswer:\n%s", versions, out)
+	}
+}
+
+// TestResolvePHPWithTwoPoolsOnOneAddress: only one of them can listen
+// there, so neither's settings carry and their versions must agree; a
+// socket written unix:/// is the same path.
+func TestResolvePHPWithTwoPoolsOnOneAddress(t *testing.T) {
+	pools := ParseFPMPools([]byte("== /etc/php/8.2/fpm/pool.d/a.conf\n1:[a]\n2:listen = /run/php/shop.sock\n3:php_value[memory_limit] = 256M\n" +
+		"== /etc/php/8.3/fpm/pool.d/b.conf\n1:[b]\n2:listen = /run/php/shop.sock\n3:php_value[memory_limit] = 512M\n" +
+		"== /etc/php/8.3/fpm/pool.d/c.conf\n1:[c]\n2:listen = /run/php/blog.sock\n3:php_value[memory_limit] = 128M\n"))
+	s := ServerSite{Server: "apache", Where: "shop.conf line 1", PHPPass: "proxy:unix:///run/php/shop.sock|fcgi://localhost"}
+	s.ResolvePHP(pools, nil)
+	if s.Pool != "" || len(s.PoolPHP.Settings) != 0 || s.PHPSource != "" ||
+		!strings.Contains(items(s.Notes), "Two PHP-FPM pools (/etc/php/8.2/fpm/pool.d/a.conf [a] and /etc/php/8.3/fpm/pool.d/b.conf [b]) name the address the website's PHP is handed to (/run/php/shop.sock)") {
+		t.Fatalf("pool %q, settings %+v, source %q, notes:\n%s", s.Pool, s.PoolPHP.Settings, s.PHPSource, items(s.Notes))
+	}
+	blog := ServerSite{Server: "nginx", PHPPass: "unix:///run/php//blog.sock"}
+	blog.ResolvePHP(pools, nil)
+	if blog.Pool != "/etc/php/8.3/fpm/pool.d/c.conf [c]" || blog.PHPSource != "php8.3-fpm" {
+		t.Fatalf("pool %q, source %q", blog.Pool, blog.PHPSource)
 	}
 }

@@ -378,19 +378,31 @@ func TestSecureListenerOnlyWithCertificates(t *testing.T) {
 
 // TestDenyRules runs the rendered rule patterns, with Go's regexp standing in
 // for OpenLiteSpeed's PCRE (the patterns use only syntax both share), against
-// paths WordPress must keep and paths that must be refused.
+// paths WordPress must keep and paths that must be refused. A RewriteCond
+// on the request's path, which must not match, holds for the rule after it.
 func TestDenyRules(t *testing.T) {
-	var patterns []*regexp.Regexp
-	for _, rule := range denyRules {
-		fields := strings.Fields(rule)
-		if len(fields) != 4 || fields[0] != "RewriteRule" || fields[2] != "-" || fields[3] != "[F,L,NC]" {
-			t.Fatalf("unexpected rule shape %q", rule)
+	type rule struct{ unless, pattern *regexp.Regexp }
+	var rules []rule
+	var unless *regexp.Regexp
+	for _, line := range denyRules {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[0] == "RewriteCond" && fields[1] == "%{REQUEST_URI}" && strings.HasPrefix(fields[2], "!") && unless == nil {
+			unless = regexp.MustCompile(fields[2][1:])
+			continue
 		}
-		patterns = append(patterns, regexp.MustCompile("(?i)"+fields[1]))
+		if len(fields) != 4 || fields[0] != "RewriteRule" || fields[2] != "-" || fields[3] != "[F,L,NC]" {
+			t.Fatalf("unexpected rule shape %q", line)
+		}
+		rules = append(rules, rule{unless, regexp.MustCompile("(?i)" + fields[1])})
+		unless = nil
+	}
+	if unless != nil {
+		t.Fatal("a RewriteCond ends the rules")
 	}
 	denied := func(path string) bool {
-		for _, p := range patterns {
-			if p.MatchString(path) {
+		for _, r := range rules {
+			uri := "/" + strings.TrimPrefix(path, "/")
+			if r.pattern.MatchString(path) && (r.unless == nil || !r.unless.MatchString(uri)) {
 				return true
 			}
 		}
@@ -410,6 +422,10 @@ func TestDenyRules(t *testing.T) {
 		// Backup copies and database dumps: source code and passwords.
 		"/index.php.bak", "/wp-content/plugins/x/x.php~", "/wp-login.php.save", "/wp-settings.php.orig",
 		"/backup.sql", "/db/DUMP.SQL", "/style.css.BAK", "/notes~",
+		// Every other hidden name, as HestiaCP's nginx closes them, and a
+		// hidden name below /.well-known/.
+		"/.npmrc", "/.DS_Store", "/wp-content/.bash_history", "/a/b/.cache/x.json", ".npmrc",
+		"/.well-known/.hidden", "/.well-known/acme-challenge/.x", "/.WELL-KNOWN/.x", "/.well-known-not/x",
 	} {
 		if !denied(path) {
 			t.Errorf("%s is not denied", path)
@@ -425,6 +441,7 @@ func TestDenyRules(t *testing.T) {
 		"/php5-notes/", "/photos.phtml-gallery/", "/phtml.html",
 		"/sql/", "/sql-tips/", "/bakery/", "/save-the-date/", "/original.jpg", "/a.sql.gz", "/backup.zip",
 		"/~user/", "/sql.html",
+		"/.well-known/acme-challenge/abc.def", "/.well-known/apple-app-site-association", "/a.b/c.d", "/wp-content/x.y.z/",
 	} {
 		if denied(path) {
 			t.Errorf("%s is denied but WordPress needs it", path)

@@ -18,10 +18,12 @@ import (
 
 // A migration from another Linux server (docs/migration-design.md, adapter
 // 3): Plesk, DirectAdmin, HestiaCP or a plain server with Apache or nginx
-// and PHP-FPM. The broker signs in with the migration's key exactly as for
-// cPanel (the same key, host key pin, expiry and removal), but asks the web
-// server itself what it serves: nginx -T and httpd -S name the virtual
-// hosts, and internal/sitesource reads them. Every command is one of
+// and PHP-FPM, and CyberPanel's OpenLiteSpeed with LSPHP. The broker signs
+// in with the migration's key exactly as for cPanel (the same key, host
+// key pin, expiry and removal), but asks the web server itself what it
+// serves: nginx -T and httpd -S name the virtual hosts, OpenLiteSpeed's
+// httpd_config.conf and virtual host files are read as they are, and
+// internal/sitesource reads them. Every command is one of
 // sitesource's fixed ones. Each step reads the site again by the account's
 // domain, so the panel names only the migration, the domain and the
 // account name here. The copy is the cPanel copy's from the staged files
@@ -98,8 +100,8 @@ func (s *store) serverCommand(ctx context.Context, m migrationRecord, command st
 
 // serverSites reads the old server's websites from its web servers' own
 // view of their configuration, then the PHP-FPM pools for their versions.
-// A server with neither nginx nor Apache, or with no website either names,
-// is a source error that says so.
+// A server with none of nginx, Apache and OpenLiteSpeed, or with no
+// website one of them names, is a source error that says so.
 func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesource.ServerSite, error) {
 	out, code, errOut, err := s.serverCommand(ctx, m, sitesource.NginxDumpCommand, cpsource.MaxOutput)
 	if err != nil {
@@ -147,10 +149,25 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 		}
 		apache = append(apache, sites...)
 	}
-	if !hasNginx && !hasApache {
-		return nil, &MigrationError{Step: "source", Detail: "The old server runs neither nginx (/usr/sbin/nginx) nor Apache (/usr/sbin/httpd or apache2ctl), so this way of moving does not apply to it. A cPanel server moves with the cPanel answer; a CyberPanel server runs OpenLiteSpeed, which this version does not read yet."}
+	out, code, errOut, err = s.serverCommand(ctx, m, sitesource.OLSConfigCommand, sitesource.MaxOLSAnswer+1)
+	if errors.Is(err, ErrUnavailable) {
+		return nil, &MigrationError{Step: "source", Detail: "OpenLiteSpeed's configuration files on the old server come to more than 16 MiB, more than this version reads."}
 	}
-	sites := sitesource.ServerSites(nginx, apache)
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		return nil, &MigrationError{Step: "source", Detail: "OpenLiteSpeed's configuration files on the old server could not be read.", Output: installDetail(errOut)}
+	}
+	ols, err := sitesource.ParseOLS(out)
+	if err != nil {
+		return nil, &MigrationError{Step: "source", Detail: installDetail([]byte("OpenLiteSpeed's configuration could not be read: "+err.Error())) + "."}
+	}
+	hasOLS := len(bytes.TrimSpace(out)) > 0
+	if !hasNginx && !hasApache && !hasOLS {
+		return nil, &MigrationError{Step: "source", Detail: "The old server runs none of nginx (/usr/sbin/nginx), Apache (/usr/sbin/httpd or apache2ctl) and OpenLiteSpeed (/usr/local/lsws), so this way of moving does not apply to it. A cPanel server moves with the cPanel answer."}
+	}
+	sites := sitesource.ServerSites(nginx, apache, ols)
 	if len(sites) == 0 {
 		return nil, &MigrationError{Step: "source", Detail: "The old server's web server names no website by its domain: no server_name or ServerName that is a plain domain."}
 	}
@@ -470,8 +487,11 @@ func serverNotCarried(x sitesource.ServerSite) []sitemodel.Item {
 	if len(x.Aliases) > 0 {
 		items = append(items, sitemodel.Item{Part: "domain", Text: "The site's other domains (" + strings.Join(x.Aliases, ", ") + ") are not added; this version moves the main domain. Add them on the website's Domains tab.", Where: x.Where})
 	}
-	if x.Server == "nginx" {
+	switch x.Server {
+	case "nginx":
 		items = append(items, sitemodel.Item{Part: "info", Text: ".htaccess files in the website's folder are left out: nginx does not read them, so they were not in force there. Its own rules come over instead."})
+	case "openlitespeed":
+		items = append(items, sitemodel.Item{Part: "rule", Text: "OpenLiteSpeed applied only the rewrite rules of the website's .htaccess files. This server also applies the other .htaccess lines it converts (access rules, headers, error pages and redirects), so such lines, which did nothing on the old server, act here: check the converted lines before you move the website."})
 	}
 	return items
 }
@@ -701,7 +721,11 @@ func (s *store) serverCertificate(ctx context.Context, m migrationRecord, r reco
 // document root's .user.ini, which PHP reads later in the request
 // (php_request_startup), except for a setting the pool set with a
 // php_admin line, which a .user.ini cannot change. The .user.ini carries
-// only for a site whose PHP is PHP-FPM, which reads it; mod_php does not.
+// only for a site whose PHP reads it (ServerSite.ReadsUserINI): PHP-FPM
+// does, mod_php does not. An OpenLiteSpeed site's virtual host lines take
+// the pool's place, as LSPHP applies them before its .user.ini (php-src
+// sapi/litespeed/lsapi_main.c), and its root .htaccess's PHP lines carry
+// nothing: OpenLiteSpeed reads only the rewrite rules of a .htaccess.
 // A pool or PHP_VALUE line that made PHP run a file before or after every
 // script becomes one of the conversion's warnings, which the plan lists
 // for a person to check before cutover; the .user.ini's come from the scan
@@ -712,18 +736,26 @@ func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResul
 	if !conv.Native {
 		return nil
 	}
+	var items []sitemodel.Item
+	source := "PHP-FPM pool"
+	if site.Server == "openlitespeed" {
+		source = "OpenLiteSpeed virtual host"
+		for _, p := range conv.PHPSettings {
+			items = append(items, sitemodel.Item{Part: "php", Text: "The PHP setting " + p.Name + " in the website's .htaccess is not carried: OpenLiteSpeed does not read PHP settings from .htaccess files, so the line did nothing on the old server.", Where: fmt.Sprintf("%s line %d", settingFile(p), p.Line)})
+		}
+		conv.PHPSettings = nil
+	}
 	pool := site.PoolPHP
 	conv.Warnings = append(conv.Warnings, pool.Warnings...)
 	conv.Warnings = append(conv.Warnings, site.PHPValue.Warnings...)
 	later := [][]htaccess.PHPSetting{pool.Settings, site.PHPValue.Settings}
 	ini := scanned.UserINIPHP
-	var items []sitemodel.Item
 	switch {
-	case readsUserINI(site):
+	case site.ReadsUserINI():
 		var read []htaccess.PHPSetting
 		for _, s := range ini.Settings {
 			if slices.Contains(pool.Locked, s.Name) {
-				items = append(items, sitemodel.Item{Part: "php", Text: "The PHP setting " + s.Name + " in the website's .user.ini is not carried: the website's PHP-FPM pool on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there.", Where: fmt.Sprintf("%s line %d", s.File, s.Line)})
+				items = append(items, sitemodel.Item{Part: "php", Text: "The PHP setting " + s.Name + " in the website's .user.ini is not carried: the website's " + source + " on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there.", Where: fmt.Sprintf("%s line %d", s.File, s.Line)})
 				continue
 			}
 			read = append(read, s)
@@ -736,19 +768,13 @@ func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResul
 			}
 			items = append(items, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)})
 		}
+	case (len(ini.Settings) > 0 || len(ini.NotCarried) > 0) && site.Server == "openlitespeed":
+		items = append(items, sitemodel.Item{Part: "php", Text: "The website's .user.ini sets PHP settings, but the old server's LSPHP reads that file only when its program's environment sets LSPHP_ENABLE_USER_INI to on, which the website's does not, so the settings did nothing there and are not carried.", Where: ".user.ini"})
 	case len(ini.Settings) > 0 || len(ini.NotCarried) > 0:
 		items = append(items, sitemodel.Item{Part: "php", Text: "The website's .user.ini sets PHP settings, but the old server's configuration names no PHP-FPM for the site, and only PHP-FPM reads that file, so they are not carried. If the site needs them, set them again in the website's PHP settings.", Where: ".user.ini"})
 	}
 	conv.PHPSettings = htaccess.MergePHPSettings(conv.PHPSettings, later...)
 	return items
-}
-
-// readsUserINI reports a site whose PHP the old server runs through PHP-FPM
-// (or another FastCGI PHP), which reads .user.ini: nginx hands it to PHP
-// with fastcgi_pass, an Apache handler names a PHP-FPM socket, or the
-// server's only PHP-FPM serves it.
-func readsUserINI(site sitesource.ServerSite) bool {
-	return site.PHPSource != "" || site.PHPPass != ""
 }
 
 // leftOutItems names the .htaccess files an nginx site holds, which the

@@ -1,0 +1,191 @@
+## 1. The old server, laid out as Plesk lays out a domain in proxy mode
+# nginx answers the visitor and passes every request on to Apache on 127.0.0.1:7080; Apache
+# hands .php files to the domain's own PHP-FPM pool through the socket Plesk names in its
+# prefix folder. The folders, file names, the pool's prefix and socket and the virtual hosts'
+# shape are Plesk's (docs.plesk.com, and the generated nginx.conf in internal/sitesource/front_test.go);
+# the PHP lines in the pool are this proof's. nginx listens on 127.0.0.1:8098 here, not :80.
+  nginx version: nginx/1.24.0 (Ubuntu)
+  Server version: Apache/2.4.58 (Ubuntu)
+  PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)
+  /opt/plesk/php/8.3/etc/php-fpm.d/example.test.conf (line numbers as grep -n gives them):
+    1:; the domain's pool, in Plesk's folder, with Plesk's prefix and socket name
+    2:[example.test]
+    3:prefix = /var/www/vhosts/system/$pool
+    4:user = www-data
+    5:group = www-data
+    7:listen = php-fpm.sock
+    8:listen.owner = www-data
+    9:listen.group = www-data
+    10:listen.mode = 0660
+    12:chdir = /
+    13:pm = ondemand
+    14:pm.max_children = 2
+    15:pm.process_idle_timeout = 10s
+    17:php_value[memory_limit] = 256M
+    18:php_value[upload_max_filesize] = 64M
+    19:php_value[post_max_size] = 64M
+    20:php_admin_value[max_execution_time] = 120
+    21:php_value[date.timezone] = Asia/Karachi
+    22:php_admin_flag[log_errors] = on
+    23:php_value[error_reporting] = E_ALL & ~E_NOTICE
+    24:php_admin_value[open_basedir] = "/var/www/vhosts/example.test/:/tmp/"
+  /etc/nginx/plesk.conf.d/vhosts/example.test.conf (line numbers as grep -n gives them):
+    1:server {
+    2:	listen 127.0.0.1:8098;
+    4:	server_name example.test;
+    5:	server_name www.example.test;
+    6:	server_name ipv4.example.test;
+    8:	client_max_body_size 128m;
+    10:	proxy_read_timeout 600;
+    12:	root "/var/www/vhosts/example.test/httpdocs";
+    13:	access_log "/var/www/vhosts/system/example.test/logs/proxy_access_log";
+    14:	error_log "/var/www/vhosts/system/example.test/logs/proxy_error_log";
+    16:	location / {
+    17:		proxy_pass http://127.0.0.1:7080;
+    18:		proxy_set_header Host             $host;
+    19:		proxy_set_header X-Real-IP        $remote_addr;
+    20:		proxy_set_header X-Forwarded-For  $proxy_add_x_forwarded_for;
+    21:		proxy_set_header X-Accel-Internal /internal-nginx-static-location;
+    22:		access_log off;
+    23:	}
+    25:	location /internal-nginx-static-location/ {
+    26:		alias /var/www/vhosts/example.test/httpdocs/;
+    27:		add_header X-Powered-By PleskLin;
+    28:		internal;
+    29:	}
+    31:	index index.html index.cgi index.pl index.php index.xhtml index.htm index.shtml;
+    33:	include "/var/www/vhosts/system/example.test/conf/vhost_nginx.conf";
+    34:}
+  /etc/apache2/plesk.conf.d/vhosts/example.test.conf (line numbers as grep -n gives them):
+    1:<VirtualHost 127.0.0.1:7080 >
+    2:	ServerName "example.test"
+    3:	ServerAlias "www.example.test"
+    4:	ServerAlias "ipv4.example.test"
+    5:	UseCanonicalName Off
+    6:	DocumentRoot "/var/www/vhosts/example.test/httpdocs"
+    7:	CustomLog /var/www/vhosts/system/example.test/logs/access_log combined
+    8:	ErrorLog "/var/www/vhosts/system/example.test/logs/error_log"
+    9:	<IfModule mod_suexec.c>
+    10:		SuexecUserGroup "www-data" "www-data"
+    11:	</IfModule>
+    12:	<IfModule mod_proxy_fcgi.c>
+    13:		<Files ~ (\.php$)>
+    14:			SetHandler proxy:unix:///var/www/vhosts/system/example.test/php-fpm.sock|fcgi://127.0.0.1:9000
+    15:		</Files>
+    16:	</IfModule>
+    17:</VirtualHost>
+  /var/www/vhosts/example.test/httpdocs/.user.ini:
+    memory_limit = 512M
+    max_input_vars = 4000
+
+## 2. What the old server answered (GET http://example.test/ through nginx, Apache and PHP-FPM)
+  HTTP/1.1 200 OK
+  Server: nginx/1.24.0 (Ubuntu)
+  {
+      "ran_by": "fpm-fcgi under Apache/2.4.58 (Ubuntu)",
+      "memory_limit": "512M",
+      "upload_max_filesize": "64M",
+      "post_max_size": "64M",
+      "max_execution_time": "120",
+      "date.timezone": "Asia/Karachi",
+      "log_errors": "1",
+      "error_reporting": "32759",
+      "max_input_vars": "4000",
+      "open_basedir": "/var/www/vhosts/example.test/:/tmp/"
+  }
+PASS  PHP-FPM ran the script for Apache, behind nginx
+PASS  memory_limit is the .user.ini's 512M, over the pool's php_value 256M
+PASS  max_input_vars is the .user.ini's 4000
+PASS  max_execution_time is the pool's php_admin_value 120
+PASS  upload_max_filesize is the pool's 64M
+PASS  error_reporting is the pool's E_ALL & ~E_NOTICE, 32759
+PASS  log_errors is the pool's php_admin_flag on
+PASS  the old server sent /.env to anyone who asked (Apache closes only .ht* by default); here it is closed (section 4)
+
+## 3. What Sifruno lists and plans, from those web servers and that pool
+# The broker's own code, as a test in its package (proof_test.go.txt). These SSH commands ran
+# on this machine, which plays the old server: nginx -T, apache2ctl -S, the reads of the
+# Apache files it names, the OpenLiteSpeed, PHP-FPM pool and version reads, stat, du and the
+# wp-config.php read (there is none, so no database sign-in runs). The crontab read is
+# answered empty, as cron is not installed here. The preflight's fetch is a real rsync with
+# serverHtaccessArgs' filter, read in place as Apache's.
+  === RUN   TestProofPanelServer
+  listed: example.test (aliases ipv4.example.test, www true) from apache, /etc/apache2/plesk.conf.d/vhosts/example.test.conf line 1
+    folder /var/www/vhosts/example.test/httpdocs, owner www-data, PHP 8.3 (php8.3-fpm), movable true
+    not carried (rule): /etc/nginx/plesk.conf.d/vhosts/example.test.conf line 8: client_max_body_size: client_max_body_size is not carried: uploads here are bounded by PHP's upload_max_filesize and post_max_size.
+    not carried (rule): /etc/nginx/plesk.conf.d/vhosts/example.test.conf line 27: add_header: Extra response headers (add_header) are not carried.
+    not carried (info): /etc/nginx/plesk.conf.d/vhosts/example.test.conf line 1: nginx in front of Apache is not carried: OpenLiteSpeed serves the website itself, from Apache's folder and with its .htaccess files.
+    not carried (php): /opt/plesk/php/8.3/etc/php-fpm.d/example.test.conf line 24: The PHP setting open_basedir in the website's PHP-FPM pool is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here.
+    not carried (mail): : Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    not carried (domain): /etc/apache2/plesk.conf.d/vhosts/example.test.conf line 1: The site's other domains (ipv4.example.test) are not added; this version moves the main domain. Add them on the website's Domains tab.
+  site: /etc/apache2/plesk.conf.d/vhosts/example.test.conf line 1, Apache's handler proxy:unix:///var/www/vhosts/system/example.test/php-fpm.sock|fcgi://127.0.0.1:9000
+    PHP-FPM pool: /opt/plesk/php/8.3/etc/php-fpm.d/example.test.conf [example.test], PHP php8.3-fpm
+    pool setting: memory_limit = 256M (/opt/plesk/php/8.3/etc/php-fpm.d/example.test.conf line 17)
+    pool setting: upload_max_filesize = 64M (/opt/plesk/php/8.3/etc/php-fpm.d/example.test.conf line 18)
+    pool setting: post_max_size = 64M (/opt/plesk/php/8.3/etc/php-fpm.d/example.test.conf line 19)
+    pool setting: max_execution_time = 120 (/opt/plesk/php/8.3/etc/php-fpm.d/example.test.conf line 20)
+    pool setting: date.timezone = Asia/Karachi (/opt/plesk/php/8.3/etc/php-fpm.d/example.test.conf line 21)
+    pool setting: log_errors = on (/opt/plesk/php/8.3/etc/php-fpm.d/example.test.conf line 22)
+    pool setting: error_reporting = 32759 (/opt/plesk/php/8.3/etc/php-fpm.d/example.test.conf line 23)
+    set with php_admin, which a .user.ini cannot change: max_execution_time, log_errors, open_basedir
+  rsync -rlt --prune-empty-dirs --one-file-system --timeout=300 --include=/.user.ini --include=*/ --include=.htaccess --exclude=* -- /var/www/vhosts/example.test/httpdocs/ $STAGE/found/
+    fetched: .user.ini
+  plan: tier native, PHP php8.3-fpm, 1 MiB used
+    not carried (rule): /etc/nginx/plesk.conf.d/vhosts/example.test.conf line 8: client_max_body_size: client_max_body_size is not carried: uploads here are bounded by PHP's upload_max_filesize and post_max_size.
+    not carried (rule): /etc/nginx/plesk.conf.d/vhosts/example.test.conf line 27: add_header: Extra response headers (add_header) are not carried.
+    not carried (info): /etc/nginx/plesk.conf.d/vhosts/example.test.conf line 1: nginx in front of Apache is not carried: OpenLiteSpeed serves the website itself, from Apache's folder and with its .htaccess files.
+    not carried (php): /opt/plesk/php/8.3/etc/php-fpm.d/example.test.conf line 24: The PHP setting open_basedir in the website's PHP-FPM pool is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here.
+    not carried (mail): : Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    not carried (domain): /etc/apache2/plesk.conf.d/vhosts/example.test.conf line 1: The site's other domains (ipv4.example.test) are not added; this version moves the main domain. Add them on the website's Domains tab.
+    not carried (database): : The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied. Copy it by hand if it has one (the Databases tab makes one here).
+    vhost: date.timezone = Asia/Karachi (flag false)
+    vhost: error_reporting = 32759 (flag false)
+    vhost: log_errors = on (flag true)
+    vhost: max_execution_time = 120 (flag false)
+    vhost: max_input_vars = 4000 (flag false)
+    vhost: memory_limit = 512M (flag false)
+    vhost: post_max_size = 64M (flag false)
+    vhost: upload_max_filesize = 64M (flag false)
+  ran on this machine: 10 of the broker's commands
+    for b in /usr/sbin/php-fpm /usr/sbin/php-fpm[0-9]* /opt/remi/php[0-9]*/root/usr/sbin/php-f...
+    /usr/bin/stat -c '%n|%F|%U|%u|%a' -- /var /var/www /var/www/vhosts /var/www/vhosts/example...
+    /usr/sbin/runuser -u www-data -- /usr/bin/head -c 262145 -- /var/www/vhosts/example.test/h...
+    if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/httpd -S 2>&1; elif [ -x /usr/sbin/apache2c...
+    /usr/bin/head -c 1048577 -- /etc/apache2/plesk.conf.d/vhosts/example.test.conf
+    /usr/bin/head -c 1048577 -- /etc/apache2/sites-enabled/000-default.conf
+    /usr/bin/du -s -m -x -- /var/www/vhosts/example.test/httpdocs
+    if [ -x /usr/sbin/nginx ]; then exec /usr/sbin/nginx -T; fi; exit 0
+    for f in /usr/local/lsws/conf/httpd_config.conf /usr/local/lsws/conf/vhosts/*/vhost.conf /...
+    for f in /etc/php-fpm.d/*.conf /etc/php/*/fpm/pool.d/*.conf /etc/opt/remi/php*/php-fpm.d/*...
+  --- PASS: TestProofPanelServer (0.44s)
+  PASS
+  ok  	sifruno/internal/hostaccounts	0.454s
+PASS  date.timezone: the copy carries 'Asia/Karachi'; the old server applied 'Asia/Karachi'
+PASS  error_reporting: the copy carries '32759'; the old server applied '32759'
+PASS  log_errors: the copy carries 'on'; the old server applied '1'
+PASS  max_execution_time: the copy carries '120'; the old server applied '120'
+PASS  max_input_vars: the copy carries '4000'; the old server applied '4000'
+PASS  memory_limit: the copy carries '512M'; the old server applied '512M'
+PASS  post_max_size: the copy carries '64M'; the old server applied '64M'
+PASS  upload_max_filesize: the copy carries '64M'; the old server applied '64M'
+      open_basedir: not carried; the old server applied '/var/www/vhosts/example.test/:/tmp/'
+
+## 4. HestiaCP's hidden-file location on a real nginx, beside the rule every website gets here
+# HestiaCP's nginx closes hidden names with: location ~ /\.(?!well-known\/|file) { deny all; return 404; }
+# (its template, as internal/sitesource/front_test.go holds it). Every file below exists, so
+# nginx's 404 is that location. Sifruno's answer is olsweb's denyRules as Go's regexp reads
+# them (the unit test's reading; OpenLiteSpeed itself is not run here).
+PASS  /index.html                      HestiaCP nginx: served  Sifruno: served
+PASS  /.env                            HestiaCP nginx: closed  Sifruno: closed
+PASS  /.git/config                     HestiaCP nginx: closed  Sifruno: closed
+PASS  /.htaccess                       HestiaCP nginx: closed  Sifruno: closed
+PASS  /.user.ini                       HestiaCP nginx: closed  Sifruno: closed
+PASS  /a/.npmrc                        HestiaCP nginx: closed  Sifruno: closed
+MORE  /.file                           HestiaCP nginx: served  Sifruno: closed
+MORE  /.filezilla                      HestiaCP nginx: served  Sifruno: closed
+PASS  /.well-known/security.txt        HestiaCP nginx: served  Sifruno: served
+PASS  /.well-known/acme-challenge/tok  HestiaCP nginx: served  Sifruno: served
+PASS  /.well-known/.hidden             HestiaCP nginx: closed  Sifruno: closed
+# PASS: the same answer. MORE: open on HestiaCP, closed here (every hidden name except
+# /.well-known/ is closed for every website). FAIL: any other pair, such as a name HestiaCP
+# closed that is open here.

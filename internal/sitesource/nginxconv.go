@@ -2,8 +2,11 @@ package sitesource
 
 import (
 	"fmt"
+	"net/netip"
+	"path"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -57,6 +60,10 @@ type Conversion struct {
 	// version (unix:/run/php-fpm/www.sock).
 	PHPPass string
 	TLS     *TLSFiles
+	// Front is set when the block passes the website's requests on to
+	// another web server (nginx in front of Apache): where to, and its own
+	// lines judged as lines in front of that server.
+	Front *Front
 }
 
 // TLSFiles are the certificate and key files a server block names.
@@ -164,7 +171,12 @@ func (v *converter) note(d *Directive, text string) {
 }
 
 // ConvertNginx converts one server block.
-func ConvertNginx(s Server) Conversion {
+func ConvertNginx(s Server) Conversion { return convertNginx(s, nil) }
+
+// convertNginx converts one server block; files are the files nginx -T
+// dumped by name, which the block's includes are read from when it sits in
+// front of another web server (nil: none read).
+func convertNginx(s Server, files map[string]*NginxFile) Conversion {
 	v := &converter{file: s.File}
 	// nginx merges the server level into a location whatever the order.
 	for _, d := range s.Body {
@@ -219,6 +231,7 @@ func ConvertNginx(s Server) Conversion {
 		v.c.Rewrites = append([]string{"RewriteEngine On"}, rules...)
 	}
 	v.phpValue()
+	v.c.Front = frontOf(s, files)
 	return v.c
 }
 
@@ -377,6 +390,9 @@ func (v *converter) location(d *Directive) {
 			return
 		case "allow", "deny":
 			v.refuse(c, "", "address lists in nginx are not converted yet; the folder would open to everyone.")
+			return
+		case "proxy_pass":
+			v.refuse(c, "", "nginx passes these requests on to another program ("+clip(strings.Join(c.Args, " "))+"); Sifruno moves the files a web server serves, and a website nginx passes on to Apache.")
 			return
 		default:
 			v.refuse(c, "", "Sifruno does not convert this directive, so the site would behave differently here.")
@@ -694,4 +710,612 @@ func clip(s string) string {
 		s = s[:80] + "…"
 	}
 	return s
+}
+
+// Front is a server block that passes the website's requests on to
+// another web server, as nginx in front of Apache does: Plesk's proxy mode
+// (docs.plesk.com/en-US/obsidian/administrator-guide/web-servers/apache-and-nginx-web-servers-linux/apache-and-nginx-configuration-files.68678/),
+// HestiaCP's nginx + Apache (github.com/hestiacp/hestiacp,
+// install/deb/templates/web/nginx/default.tpl and default.stpl) and
+// DirectAdmin's nginx_apache
+// (docs.directadmin.com/webservices/nginx_apache/customizing-nginx-apache.html).
+// Its catch-all, location / or, without one, the server's own try_files,
+// hands what nginx does not answer itself to Scheme://Host:Port. Each line
+// of the block is judged as a line in front of that server: one that only
+// serves the same folder's files, passes to the same server, sets proxy
+// headers, logs, compresses, sets caching headers or carries the
+// certificate leaves the website as the server behind it makes it (a note
+// at most); any other answered requests before that server saw them, and
+// is refused. ServerSites carries the website as the Apache virtual
+// host's when one for the same name listens there.
+type Front struct {
+	// Scheme is http or https, Host an IP address (IPv6 in brackets) or
+	// localhost, and Port the port the catch-all passes requests to.
+	Scheme string
+	Host   string
+	Port   int
+	// Pass is the catch-all's proxy_pass value as written; Where its line.
+	Pass, Where string
+	// Unusable says why the target is not one address and port a virtual
+	// host can be matched to (a variable, a socket, an upstream group's or
+	// a host's name); Host is empty then and no line is judged.
+	Unusable string
+	// HTTPSRedirect is set when the block sends every request to https
+	// before anything else answers it.
+	HTTPSRedirect bool
+	// Roots are the folders nginx serves the website's files from itself;
+	// each must be the document root of the server behind it.
+	Roots   []FrontRoot
+	Refused []sitemodel.Item
+	Notes   []sitemodel.Item
+}
+
+// FrontRoot is a folder nginx in front serves files from, as its root or
+// alias line names it: the document root itself, or, with Under (a plain
+// alias's prefix location), the folder at that path below it.
+type FrontRoot struct {
+	Directive, Folder, Under, Where string
+}
+
+// Bounds on judging one block in front: the directives read, includes
+// and all, and how deep includes may nest.
+const (
+	maxFrontDirectives = 4000
+	maxIncludeDepth    = 8
+)
+
+var (
+	// proxyTarget is a proxy_pass to one address and port, with at most
+	// the "/" that keeps the request's own path.
+	proxyTarget = regexp.MustCompile(`^(https?)://(\[[0-9A-Fa-f:.]+\]|[0-9.]+|localhost)(?::([0-9]{1,5}))?/?$`)
+	// proxyName is a proxy_pass to a name: an upstream group defined
+	// elsewhere, or a host nginx looks up.
+	proxyName = regexp.MustCompile(`^https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?/?$`)
+	// directAdminWebapps are the files DirectAdmin includes in every
+	// site's server block so that phpMyAdmin and webmail answer under each
+	// domain (forum.directadmin.com/goto/post?id=276375 shows one): the
+	// panel's applications, not the website's.
+	directAdminWebapps = map[string]bool{"/etc/nginx/webapps.conf": true, "/etc/nginx/webapps.ssl.conf": true}
+	// frontFine set how nginx itself runs in front; they change no answer.
+	frontFine = map[string]bool{
+		"index": true, "internal": true, "ssl": true, "disable_symlinks": true, "ssl_certificate": true, "ssl_certificate_key": true,
+		"client_body_buffer_size": true, "client_body_timeout": true, "client_header_timeout": true, "send_timeout": true,
+		"keepalive_requests": true, "large_client_header_buffers": true, "ssl_early_data": true, "ssl_buffer_size": true,
+	}
+)
+
+// visitorHost are the Host headers that pass on the name the visitor asked
+// for (nginx.org/en/docs/http/ngx_http_core_module.html#variables).
+var visitorHost = map[string]bool{"$host": true, "$http_host": true, "$server_name": true, "$host:$server_port": true}
+
+// frontChange ends a refusal of a line nginx answered requests with.
+const frontChange = "before Apache saw them, so moving only Apache's website would change the website."
+
+// placed is a directive and the file it is written in: an include brings
+// in another file's lines.
+type placed struct {
+	file string
+	d    *Directive
+}
+
+type frontJudge struct {
+	f     *Front
+	files map[string]*NginxFile
+	names []string
+	// named are the server's named locations; target is the catch-all's
+	// backend as "scheme://host:port"; count the directives read.
+	named  map[string]placed
+	target string
+	count  int
+}
+
+// frontOf judges a server block as nginx in front of another web server,
+// or answers nil when its catch-all passes nothing on.
+func frontOf(s Server, files map[string]*NginxFile) *Front {
+	j := &frontJudge{f: &Front{}, files: files, named: map[string]placed{}}
+	for name := range files {
+		j.names = append(j.names, name)
+	}
+	sort.Strings(j.names)
+	body := j.expand(s.File, s.Body, 0)
+	var all, try *placed
+	root := ""
+	for i, p := range body {
+		switch {
+		case p.d.Name == "location" && len(p.d.Args) == 1 && p.d.Args[0] == "/" && all == nil:
+			all = &body[i]
+		case p.d.Name == "location" && len(p.d.Args) == 1 && strings.HasPrefix(p.d.Args[0], "@"):
+			if _, seen := j.named[p.d.Args[0]]; !seen {
+				j.named[p.d.Args[0]] = p
+			}
+		case p.d.Name == "try_files" && try == nil:
+			try = &body[i]
+		case p.d.Name == "root" && len(p.d.Args) == 1:
+			root = p.d.Args[0]
+		}
+	}
+	pass, ok := j.catchAll(all, try)
+	if !ok {
+		return nil
+	}
+	f := j.f
+	f.Where, f.Pass = j.at(pass), clip(strings.Join(pass.d.Args, " "))
+	scheme, host, port, why := proxyOf(pass.d.Args)
+	if why != "" {
+		f.Unusable = why
+		return f
+	}
+	f.Scheme, f.Host, f.Port = scheme, host, port
+	j.target = scheme + "://" + host + ":" + strconv.Itoa(port)
+	for _, p := range body {
+		j.serverLine(p, root)
+	}
+	return f
+}
+
+// catchAll finds the proxy_pass the website's requests reach: location
+// /'s own, or the named location its try_files (or, without location /,
+// the server's) falls back to.
+func (j *frontJudge) catchAll(all, try *placed) (placed, bool) {
+	fallback := func(t placed) (placed, bool) {
+		if len(t.d.Args) == 0 {
+			return placed{}, false
+		}
+		if n, ok := j.named[t.d.Args[len(t.d.Args)-1]]; ok {
+			return passOf(n)
+		}
+		return placed{}, false
+	}
+	switch {
+	case all != nil:
+		if p, ok := passOf(*all); ok {
+			return p, true
+		}
+		for _, c := range all.d.Block {
+			if c.Name == "try_files" {
+				return fallback(placed{all.file, c})
+			}
+		}
+	case try != nil:
+		return fallback(*try)
+	}
+	return placed{}, false
+}
+
+func passOf(loc placed) (placed, bool) {
+	for _, c := range loc.d.Block {
+		if c.Name == "proxy_pass" {
+			return placed{loc.file, c}, true
+		}
+	}
+	return placed{}, false
+}
+
+// proxyOf reads a proxy_pass target as scheme, host and port, or says why
+// it is not one address and port.
+func proxyOf(args []string) (scheme, host string, port int, why string) {
+	if len(args) != 1 {
+		return "", "", 0, "not one address"
+	}
+	v := args[0]
+	switch {
+	case strings.Contains(v, "$"):
+		return "", "", 0, "a variable, so each request decides where it goes"
+	case strings.Contains(v, "unix:"):
+		return "", "", 0, "a socket, not an address and port"
+	}
+	m := proxyTarget.FindStringSubmatch(v)
+	if m == nil {
+		if proxyName.MatchString(v) {
+			return "", "", 0, "a name (an upstream group or a host), not an address"
+		}
+		return "", "", 0, "an address with a path, which changes the requests on the way"
+	}
+	scheme, host = m[1], strings.ToLower(m[2])
+	if host != "localhost" {
+		a, err := netip.ParseAddr(strings.Trim(host, "[]"))
+		if err != nil || a.Zone() != "" || a.Is6() != strings.HasPrefix(host, "[") {
+			return "", "", 0, "not an address"
+		}
+		host = a.String()
+		if a.Is6() {
+			host = "[" + host + "]"
+		}
+	}
+	port = 80
+	if scheme == "https" {
+		port = 443
+	}
+	if m[3] != "" {
+		port, _ = strconv.Atoi(m[3])
+		if port < 1 || port > 65535 {
+			return "", "", 0, "not a port"
+		}
+	}
+	return scheme, host, port, ""
+}
+
+func (j *frontJudge) at(p placed) string { return fmt.Sprintf("%s line %d", p.file, p.d.Line) }
+
+func (j *frontJudge) refuse(p placed, label, why string) {
+	if label == "" {
+		label = p.d.Name
+	}
+	j.f.Refused = append(j.f.Refused, sitemodel.Item{Part: "rule", Text: label + ": " + why, Where: j.at(p)})
+}
+
+func (j *frontJudge) note(p placed, label, text string) {
+	if label == "" {
+		label = p.d.Name
+	}
+	j.f.Notes = append(j.f.Notes, sitemodel.Item{Part: "rule", Text: label + ": " + text, Where: j.at(p)})
+}
+
+// expand lists a block's directives with each include replaced by the
+// lines of the files it names, as nginx reads them.
+func (j *frontJudge) expand(file string, list []*Directive, depth int) []placed {
+	var out []placed
+	for _, d := range list {
+		if j.count++; j.count > maxFrontDirectives {
+			if j.count == maxFrontDirectives+1 {
+				j.refuse(placed{file, d}, "", "the website's nginx configuration holds more than "+strconv.Itoa(maxFrontDirectives)+" lines, more than Sifruno reads for one website.")
+			}
+			return out
+		}
+		if d.Name == "include" {
+			out = append(out, j.include(placed{file, d}, depth)...)
+			continue
+		}
+		out = append(out, placed{file, d})
+	}
+	return out
+}
+
+// include reads the files an include names from nginx -T's dump, which
+// holds every file nginx read (nginx.org/en/docs/switches.html): a mask
+// that matches none of them made nginx read nothing. nginx reads a mask's
+// files in name order, and a relative name below its configuration
+// folder, /etc/nginx on the distributions' packages.
+func (j *frontJudge) include(p placed, depth int) []placed {
+	const notRead = "the file it names was not read, so what nginx did there in front of Apache is unknown."
+	if len(p.d.Args) != 1 {
+		j.refuse(p, "", notRead)
+		return nil
+	}
+	name := p.d.Args[0]
+	switch {
+	case knownIncludes.MatchString(name):
+		return nil
+	case directAdminWebapps[name]:
+		j.note(p, "", "DirectAdmin's own applications (phpMyAdmin, webmail), which every website on the old server answers under its address, are not carried; they belong to the old server's panel.")
+		return nil
+	case j.files == nil || depth >= maxIncludeDepth:
+		j.refuse(p, "", notRead)
+		return nil
+	}
+	if !strings.HasPrefix(name, "/") {
+		name = "/etc/nginx/" + name
+	}
+	if !strings.ContainsAny(name, "*?[") {
+		f, ok := j.files[name]
+		if !ok {
+			j.refuse(p, "", notRead)
+			return nil
+		}
+		return j.expand(name, f.Directives, depth+1)
+	}
+	if _, err := path.Match(name, ""); err != nil {
+		j.refuse(p, "", notRead)
+		return nil
+	}
+	var out []placed
+	for _, n := range j.names {
+		if ok, _ := path.Match(name, n); ok {
+			out = append(out, j.expand(n, j.files[n].Directives, depth+1)...)
+		}
+	}
+	return out
+}
+
+// serverLine judges one line of the server block; root is the server's.
+func (j *frontJudge) serverLine(p placed, root string) {
+	d := p.d
+	switch d.Name {
+	case "location":
+		j.location(p, root)
+	case "root":
+		j.root(p)
+	case "return":
+		if len(d.Args) == 2 && (d.Args[0] == "301" || d.Args[0] == "302") && httpsRedirect.MatchString(d.Args[1]) {
+			j.f.HTTPSRedirect = true
+			j.f.Notes = append(j.f.Notes, sitemodel.Item{Part: "rule", Text: "The old server sent every http request to https. Turn on Always use HTTPS on the website's page once it has a certificate.", Where: j.at(p)})
+			return
+		}
+		j.common(p)
+	case "if":
+		if antiReplay(d) {
+			return
+		}
+		j.common(p)
+	case "try_files":
+		j.tryFiles(p)
+	default:
+		j.common(p)
+	}
+}
+
+// antiReplay is HestiaCP's guard for TLS 1.3 early data
+// (install/deb/nginx/0rtt-anti-replay.conf in github.com/hestiacp/hestiacp):
+// it answers only requests sent in a handshake's early data that are not
+// safe to replay, asking the browser to send them again.
+func antiReplay(d *Directive) bool {
+	if len(d.Block) != 1 || d.Block[0].Name != "return" {
+		return false
+	}
+	r := d.Block[0].Args
+	switch strings.Join(d.Args, " ") {
+	case "($anti_replay = 307)":
+		return len(r) == 2 && r[0] == "307" && r[1] == "https://$host$request_uri"
+	case "($anti_replay = 425)":
+		return len(r) == 1 && r[0] == "425"
+	}
+	return false
+}
+
+// location judges one location in front; root is the folder it inherits.
+func (j *frontJudge) location(p placed, root string) {
+	mod, path := "", ""
+	switch len(p.d.Args) {
+	case 1:
+		path = p.d.Args[0]
+	case 2:
+		mod, path = p.d.Args[0], p.d.Args[1]
+	default:
+		j.refuse(p, "location", "its form is not one nginx documents.")
+		return
+	}
+	label := "location " + strings.TrimSpace(mod+" "+clip(path))
+	block := j.expand(p.file, p.d.Block, 0)
+	// Plesk answers its site preview under every site through its own
+	// web server on 127.0.0.1:8880 (as talk.plesk.com/threads/
+	// proxy-mode-off-bug-and-problems-with-nginx-config.340032/ shows):
+	// the panel's page, not the website's.
+	if mod == "^~" && path == "/plesk-site-preview/" && preview(block) {
+		j.note(p, label, "Plesk's site preview, a page of the old server's panel, is not carried.")
+		return
+	}
+	if j.hidden(mod, path, block) {
+		return
+	}
+	internal, passes, serves, refused := false, false, true, len(j.f.Refused)
+	for _, c := range block {
+		switch c.d.Name {
+		case "internal":
+			internal = true
+		case "proxy_pass":
+			passes, serves = true, false
+		case "alias", "return", "rewrite", "fastcgi_pass", "uwsgi_pass", "scgi_pass", "grpc_pass", "memcached_pass":
+			serves = false
+		case "root":
+			if len(c.d.Args) == 1 {
+				root = c.d.Args[0]
+			}
+		}
+	}
+	for _, c := range block {
+		switch c.d.Name {
+		case "location":
+			j.location(c, root)
+		case "root":
+			j.root(c)
+		case "alias":
+			j.alias(c, mod, path, internal)
+		case "proxy_pass":
+			j.pass(c)
+		case "try_files":
+			j.tryFiles(c)
+		case "fastcgi_pass", "uwsgi_pass", "scgi_pass", "grpc_pass", "memcached_pass":
+			j.refuse(c, "", "nginx handed these requests to "+clip(strings.Join(c.d.Args, " "))+" itself (PHP-FPM or another program) instead of passing them to Apache, so moving only Apache's website would change how they run.")
+		default:
+			j.common(c)
+		}
+	}
+	if serves && !passes && root == "" && len(j.f.Refused) == refused {
+		j.refuse(p, label, "nginx served these requests from its own default folder, not from Apache's, "+frontChange)
+	}
+}
+
+// preview reports a block that only passes requests to Plesk's own web
+// server.
+func preview(block []placed) bool {
+	pass := false
+	for _, c := range block {
+		switch {
+		case c.d.Name == "proxy_pass":
+			if len(c.d.Args) != 1 || c.d.Args[0] != "http://127.0.0.1:8880" {
+				return false
+			}
+			pass = true
+		case strings.HasPrefix(c.d.Name, "proxy_") || c.d.Name == "access_log":
+		default:
+			return false
+		}
+	}
+	return pass
+}
+
+// hidden judges a location that closes hidden files and folders (names
+// that start with a dot), as HestiaCP's template does for every site
+// (location ~ /\.(?!well-known\/|file) { deny all; return 404; }) and
+// DirectAdmin's for its own host. OpenLiteSpeed here closes every hidden
+// name for every site but /.well-known/ itself (olsweb's denyRules), so
+// such a location changes nothing: the move carries it as it is. It
+// reports false for any other location.
+func (j *frontJudge) hidden(mod, path string, block []placed) bool {
+	if mod != "~" && mod != "~*" {
+		return false
+	}
+	if _, ok := hiddenNames(path); !ok {
+		return false
+	}
+	closes := false
+	for _, c := range block {
+		switch {
+		case c.d.Name == "deny" && len(c.d.Args) == 1 && c.d.Args[0] == "all",
+			c.d.Name == "return" && len(c.d.Args) == 1 && (c.d.Args[0] == "403" || c.d.Args[0] == "404"):
+			closes = true
+		case c.d.Name == "access_log" || c.d.Name == "log_not_found":
+		default:
+			return false
+		}
+	}
+	return closes
+}
+
+// hiddenNames reads a pattern whose every match is a name that starts
+// with a dot (/\.NAME, /\.(A|B), /(\.A|\.B)) and lists the names after the
+// dot as written.
+func hiddenNames(pattern string) ([]string, bool) {
+	p := strings.TrimSuffix(pattern, "$")
+	switch {
+	case strings.HasPrefix(p, `/\.(`) && strings.HasSuffix(p, ")"):
+		return strings.Split(p[4:len(p)-1], "|"), true
+	case strings.HasPrefix(p, `/(`) && strings.HasSuffix(p, ")"):
+		var names []string
+		for _, a := range strings.Split(p[2:len(p)-1], "|") {
+			name, ok := strings.CutPrefix(a, `\.`)
+			if !ok {
+				return nil, false
+			}
+			names = append(names, name)
+		}
+		return names, true
+	case strings.HasPrefix(p, `/\.`) && len(p) > 3:
+		return []string{p[3:]}, true
+	}
+	return nil, false
+}
+
+// common judges a line that is not a location, root, alias, proxy_pass or
+// try_files.
+func (j *frontJudge) common(p placed) {
+	d := p.d
+	switch {
+	case d.Name == "proxy_set_header" && len(d.Args) == 2 && strings.EqualFold(d.Args[0], "Host") && !visitorHost[d.Args[1]]:
+		// Apache picks the virtual host by the Host header; another name
+		// there reached another of its websites.
+		j.refuse(p, "", "nginx passed these requests to Apache under another name ("+clip(d.Args[1])+"), so Apache may have answered them as another website; moving only this website's virtual host could change the website.")
+		return
+	case strings.HasPrefix(d.Name, "proxy_") && d.Name != "proxy_pass":
+		if d.Name == "proxy_cache" {
+			j.note(p, "", "nginx's cache in front of Apache is not carried; OpenLiteSpeed answers every request itself.")
+		}
+		return
+	case strings.HasPrefix(d.Name, "fastcgi_") && d.Name != "fastcgi_pass", frontFine[d.Name]:
+		return
+	case d.Name == "error_page":
+		j.errorPage(p)
+		return
+	}
+	if text, ok := harmless[d.Name]; ok {
+		if text != "" {
+			j.note(p, "", text)
+		}
+		return
+	}
+	switch d.Name {
+	case "proxy_pass":
+		j.pass(p)
+	case "return":
+		j.refuse(p, "", "nginx answered these requests itself (a redirect or a status of its own) "+frontChange)
+	case "rewrite":
+		j.refuse(p, "", "nginx rewrote these requests "+frontChange)
+	case "if":
+		j.refuse(p, "", "nginx decided on these requests by a condition "+frontChange)
+	case "allow", "deny":
+		j.refuse(p, "", "nginx let only some addresses in before Apache saw these requests; moving only Apache's website would open the folder to everyone.")
+	case "auth_basic", "auth_basic_user_file", "auth_request", "satisfy":
+		j.refuse(p, "", "nginx asked for a password before Apache saw these requests; moving only Apache's website would open the folder to everyone.")
+	default:
+		j.refuse(p, "", "Sifruno does not know what this line did in front of Apache, so moving only Apache's website could change the website.")
+	}
+}
+
+// same reports a proxy_pass to the catch-all's backend.
+func (j *frontJudge) same(p placed) bool {
+	scheme, host, port, why := proxyOf(p.d.Args)
+	return why == "" && scheme+"://"+host+":"+strconv.Itoa(port) == j.target
+}
+
+// fallsBack reports a named location that passes to the backend.
+func (j *frontJudge) fallsBack(name string) bool {
+	n, ok := j.named[name]
+	if !ok {
+		return false
+	}
+	p, ok := passOf(n)
+	return ok && j.same(p)
+}
+
+func (j *frontJudge) pass(p placed) {
+	if !j.same(p) {
+		j.refuse(p, "", "nginx passed these requests on to "+clip(strings.Join(p.d.Args, " "))+", not to the website's Apache, "+frontChange)
+	}
+}
+
+// tryFiles accepts nginx serving a file that exists from its folder and
+// passing the request to the backend (or answering 404) when none does.
+func (j *frontJudge) tryFiles(p placed) {
+	args := p.d.Args
+	if len(args) < 2 {
+		j.refuse(p, "", "it does not name what to try and a fallback.")
+		return
+	}
+	for _, a := range args[:len(args)-1] {
+		if a != "$uri" && a != "$uri/" {
+			j.refuse(p, "", "nginx tried "+clip(a)+" itself "+frontChange)
+			return
+		}
+	}
+	if last := args[len(args)-1]; last != "=404" && !j.fallsBack(last) {
+		j.refuse(p, "", "when no file matches, nginx falls back to "+clip(last)+", not to Apache, "+frontChange)
+	}
+}
+
+func (j *frontJudge) errorPage(p placed) {
+	if len(p.d.Args) < 2 || !j.fallsBack(p.d.Args[len(p.d.Args)-1]) {
+		j.refuse(p, "", "nginx answered errors with a page of its own, not Apache's, "+frontChange)
+	}
+}
+
+func (j *frontJudge) root(p placed) {
+	if len(p.d.Args) != 1 {
+		j.refuse(p, "", "its form is not one nginx documents.")
+		return
+	}
+	j.f.Roots = append(j.f.Roots, FrontRoot{Directive: p.d.Name, Folder: p.d.Args[0], Where: j.at(p)})
+}
+
+// alias accepts the internal location Plesk and DirectAdmin serve the
+// document root's static files from when Apache asks (proxy_set_header
+// X-Accel-Internal), and a plain prefix alias to the folder it names
+// anyway; HestiaCP's error pages are the panel's.
+func (j *frontJudge) alias(p placed, mod, path string, internal bool) {
+	if len(p.d.Args) != 1 {
+		j.refuse(p, "", "its form is not one nginx documents.")
+		return
+	}
+	folder := p.d.Args[0]
+	if want, ok := panelAliases[path]; ok && mod == "" && strings.HasSuffix(folder, want) {
+		j.note(p, "location "+clip(path), "the old server's panel served its own pages there (statistics or error pages) from "+clip(folder)+"; they are not carried, and this server shows its own.")
+		return
+	}
+	switch {
+	case internal:
+		j.f.Roots = append(j.f.Roots, FrontRoot{Directive: "alias", Folder: folder, Where: j.at(p)})
+	case (mod == "" || mod == "^~") && strings.HasPrefix(path, "/"):
+		j.f.Roots = append(j.f.Roots, FrontRoot{Directive: "alias", Folder: folder, Under: path, Where: j.at(p)})
+	default:
+		j.refuse(p, "", "nginx served these requests from another folder ("+clip(folder)+") "+frontChange)
+	}
 }

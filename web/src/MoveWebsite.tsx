@@ -72,7 +72,7 @@ const emptyLogin: WHMLogin = { address: "", token: "", password: "", ssh_port: "
 const sources: { value: MoveFrom; title: string; what: string; icon: typeof Server }[] = [
   { value: "cpanel", title: "cPanel server", what: "Sign in with WHM, or run one line as root.", icon: Server },
   { value: "archive", title: "cPanel backup file", what: "Upload the full backup file from cPanel.", icon: FileArchive },
-  { value: "server", title: "Another Linux server", what: "Apache or nginx with PHP-FPM, over SSH as root.", icon: Terminal },
+  { value: "server", title: "Another Linux server", what: "Apache or nginx with PHP-FPM, or OpenLiteSpeed (CyberPanel), over SSH as root.", icon: Terminal },
 ];
 
 export function MoveWebsite() {

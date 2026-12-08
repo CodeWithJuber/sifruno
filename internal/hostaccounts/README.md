@@ -1916,8 +1916,8 @@ command runs on any other server.
 ### From another Linux server
 
 `POST /v1/migrations` with `via: "server"` opens a migration to a server
-that is not cPanel (Plesk, DirectAdmin, HestiaCP, a plain Apache or nginx
-server with PHP-FPM) exactly as the SSH path does: its own key, the host
+that is not cPanel (Plesk, DirectAdmin, HestiaCP, CyberPanel, a plain
+Apache or nginx server with PHP-FPM) exactly as the SSH path does: its own key, the host
 keys read and one confirmed before any command runs, the same lifetime,
 finish and stale lines. Its key line goes onto the server only after the
 host key is confirmed, so one stopped or expired before then records no
@@ -1929,7 +1929,11 @@ root over the migration's SSH with every path checked first:
   file nginx read), `httpd -S` or `apache2ctl -S` (the files that hold
   virtual hosts, each then read with `head -c`, from `/etc/httpd`,
   `/etc/apache2` or DirectAdmin's users' folders only, at most 64 of 1 MiB),
-  the PHP-FPM pool files' section, `listen` and PHP setting lines and each
+  OpenLiteSpeed's `httpd_config.conf` and each virtual host's `vhost.conf`
+  or `vhconf.conf` below `/usr/local/lsws/conf` (no link, each at most
+  1 MiB, base64 so one file's lines cannot pass for another file, at most
+  16 MiB in all), the PHP-FPM pool files' section, `listen`, `prefix` and
+  PHP setting lines (Plesk's and DirectAdmin's pool folders too) and each
   `php-fpm -v`, `stat` of
   each document root (which must be a folder below `/var/www`, `/srv`,
   `/home` or `/usr/share/nginx/html`) and of every folder on its way, and
@@ -1943,6 +1947,13 @@ root over the migration's SSH with every path checked first:
   folder, owner, PHP, the database wp-config.php names, the name it gets
   here, and what does not move (`not_carried`) or stops it (`refused`,
   each with its file and line). No password or hash is in the answer.
+  A domain nginx passes on (`proxy_pass`) to an Apache virtual host for the
+  same name, at the address and port it listens on, is listed once, as
+  Apache's site, with a note that nginx in front is not carried; each
+  nginx line there is judged, and one that answered requests before
+  Apache saw them (a `return`, a `rewrite`, an `allow` or `deny`, PHP
+  handed to PHP-FPM by nginx) refuses the site, naming the line. A domain
+  that OpenLiteSpeed and nginx or Apache both name is refused.
 - `POST /v1/migrations/{id}/plan` with `site` (the domain) and `username`
   (the account name here) reads that site again. A site whose block has a
   line `sitesource` does not convert answers a plan that is not Native,
@@ -2000,6 +2011,19 @@ root over the migration's SSH with every path checked first:
      PHP-FPM, and not for a setting the pool locked with a `php_admin`
      line.
 
+  For an OpenLiteSpeed site the virtual host's `phpIniOverride` takes the
+  pool's place (`htaccess.OLSPHPSettings`), its `.user.ini` counts only
+  when the LSPHP program's `env` sets `LSPHP_ENABLE_USER_INI=on`, and the
+  `.htaccess` PHP lines are named as not carried, since OpenLiteSpeed
+  never read them. Its other `.htaccess` lines, which OpenLiteSpeed did
+  not apply either, are converted and applied here, and the plan says so.
+  An `error_reporting` value that is not a number (`E_ALL & ~E_NOTICE`)
+  is named as not carried with the number the old server's PHP made of
+  it: PHP reads the setting with C's `atoi`, and LSPHP passes the value
+  as it stands, so such a value was 0 there and the website reported no
+  errors. `docs/proofs/server-openlitespeed/transcript.txt` checks this
+  reading against a real OpenLiteSpeed 1.9.5 and LSPHP 8.3.37.
+
   The plan names the file and line each came from, and the copy
   (`placeFiles`) carries the same into the vhost's `phpIniOverride`.
 - `migrate-files` reads the site by the account's domain again and copies
@@ -2024,12 +2048,12 @@ root over the migration's SSH with every path checked first:
 
 Not carried from such a server yet: a database of a site that is not
 WordPress (no file says which one it uses), a WordPress database whose
-user is not a localhost user, PHP settings, mail, DNS and FTP,
-aliases (named, not added), a domain that nginx and Apache both name (nginx
-in front of Apache, as Plesk and HestiaCP run them), two blocks for one
-domain that serve it differently, a password folder whose document root is
-not a `public_html` (its user file cannot be found in the copy), and
-OpenLiteSpeed's own configuration (CyberPanel).
+user is not a localhost user, mail, DNS and FTP, aliases (named, not
+added), a domain that OpenLiteSpeed and nginx or Apache both name, two
+blocks for one domain that serve it differently, a certificate in a
+panel's own folder (Plesk's, HestiaCP's or DirectAdmin's), and a password
+folder whose document root is not a `public_html` (its user file cannot
+be found in the copy).
 
 ## Export
 

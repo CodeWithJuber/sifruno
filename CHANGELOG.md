@@ -4,6 +4,11 @@
 
 ### Changed
 
+- Every website now refuses every hidden file and folder (a name that
+  starts with a dot, such as `.npmrc` or `.DS_Store`), as HestiaCP does
+  for its sites; `/.well-known/` stays open for certificates and
+  `security.txt`. Before, only `.ht*`, `.git*`, `.svn*`, `.hg*`, `.env*` and
+  `.user.ini` were refused.
 - The menu names eight jobs (Home, Websites, Files, Customers, Backups,
   Server, Security, Settings), with the older screens folded under More
   and your Account at its foot. Home opens on "This server" (websites up,
@@ -275,6 +280,26 @@
   `docs/proofs/server-fpm-pool-settings/transcript.txt` runs a pool
   through nginx and PHP-FPM 8.3 with all four layers, and checks the
   reader line by line against PHP-FPM.
+- Move a website here from a Plesk, HestiaCP or DirectAdmin server that
+  runs nginx in front of Apache, and from a CyberPanel server's
+  OpenLiteSpeed. A domain nginx passes on to Apache moves as Apache's
+  site, with its folder, PHP, `.htaccess` files and certificate. A line in
+  nginx's block that answered visitors before Apache saw them (a redirect,
+  a closed folder, PHP run by nginx) stops the move and is named with its
+  file and line; the rest are notes. The PHP-FPM pool settings now come
+  from Plesk's and DirectAdmin's pool folders too. A CyberPanel website
+  brings its PHP version, folder, names, certificate and the PHP settings
+  of its virtual host, read as OpenLiteSpeed applied them; the
+  `.htaccess` PHP lines OpenLiteSpeed never read are named, not carried.
+  `docs/proofs/server-panel-servers/transcript.txt` runs a Plesk-shaped
+  nginx, Apache and PHP-FPM 8.3: the site is listed as Apache's, and every
+  PHP setting the plan carries is the one PHP-FPM applied.
+  `docs/proofs/server-openlitespeed/transcript.txt` runs CyberPanel-shaped
+  sites on a real OpenLiteSpeed 1.9.5 and LSPHP 8.3.37: every PHP setting
+  the plan carries is the one LSPHP applied. An `error_reporting` line
+  such as `E_ALL & ~E_NOTICE`, which LSPHP passes to PHP unread, is named
+  as not carried with what it did there: PHP read it as 0, so the website
+  reported no errors.
 - A QR code to scan with the authenticator app, on the first-run setup, on
   a customer's setup page and where Account changes the app. The panel
   draws it in the browser from the app's link (our own encoder, no new

@@ -43,15 +43,45 @@ const NginxDumpCommand = "if [ -x /usr/sbin/nginx ]; then exec /usr/sbin/nginx -
 const ApacheVhostsCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/httpd -S 2>&1; elif [ -x /usr/sbin/apache2ctl ]; then exec /usr/sbin/apache2ctl -S 2>&1; fi; exit 0"
 
 // FPMPoolsCommand prints, after a line "== FILE", each PHP-FPM pool file's
-// section, listen and PHP setting lines (php_value, php_flag,
+// section, prefix, listen and PHP setting lines (php_value, php_flag,
 // php_admin_value and php_admin_flag), each after its line number
-// ("12:listen = /run/php-fpm/www.sock"): RHEL's /etc/php-fpm.d, Debian's
-// /etc/php/X.Y/fpm/pool.d and Remi's /etc/opt/remi/phpXY/php-fpm.d.
-const FPMPoolsCommand = `for f in /etc/php-fpm.d/*.conf /etc/php/*/fpm/pool.d/*.conf /etc/opt/remi/php*/php-fpm.d/*.conf; do [ -f "$f" ] || continue; printf '== %s\n' "$f"; /usr/bin/grep -nE '^[[:space:]]*(\[|listen[[:space:]]*=|php_(admin_)?(value|flag)[[:space:]]*\[)' -- "$f"; done; exit 0`
+// ("12:listen = /run/php-fpm/www.sock"). It reads the distributions'
+// folders and the hosting panels' own:
+//
+//   - RHEL's /etc/php-fpm.d, Debian's /etc/php/X.Y/fpm/pool.d and Remi's
+//     /etc/opt/remi/phpXY/php-fpm.d. HestiaCP writes its pools into
+//     Debian's folder, one DOMAIN.conf each (func/domain.sh's
+//     prepare_web_backend, github.com/hestiacp/hestiacp), and Plesk the
+//     pools of the distribution's own PHP into the distribution's folder
+//     (stackoverflow.com/questions/39818999).
+//   - Plesk's own PHP builds: one pool per domain in
+//     /opt/plesk/php/X.Y/etc/php-fpm.d/DOMAIN.conf, which
+//     /opt/plesk/php/X.Y/etc/php-fpm.conf includes
+//     (support.plesk.com/hc/en-us/articles/13499258674327,
+//     talk.plesk.com/threads/migration-error-with-subscription.361621).
+//   - DirectAdmin's CustomBuild PHP: one pool per user in
+//     /usr/local/directadmin/data/users/USER/php/php-fpmXY.conf, which
+//     /usr/local/phpXY/etc/php-fpm.conf includes with
+//     "include=/usr/local/directadmin/data/users/*/php/php-fpmXY.conf"
+//     (forum.directadmin.com/threads/error-in-php-fpm-conf-70.52984,
+//     docs.directadmin.com/webservices/php/php-fpm.html). That folder
+//     may belong to the user
+//     (forum.directadmin.com/threads/multi-php-selection-all-on-php-fpm.60600),
+//     so a file there that is a link is skipped: root would read whatever
+//     the user pointed it at. A user who swaps the file for a link between
+//     the test and grep wins only a pool named for that user, as
+//     ParseFPMPools keeps no other from that folder.
+const FPMPoolsCommand = `for f in /etc/php-fpm.d/*.conf /etc/php/*/fpm/pool.d/*.conf /etc/opt/remi/php*/php-fpm.d/*.conf /opt/plesk/php/*/etc/php-fpm.d/*.conf /usr/local/directadmin/data/users/*/php/php-fpm[0-9][0-9].conf; do [ -f "$f" ] || continue; case "$f" in /usr/local/directadmin/*) [ -L "$f" ] && continue;; esac; printf '== %s\n' "$f"; /usr/bin/grep -nE '^[[:space:]]*(\[|listen[[:space:]]*=|prefix[[:space:]]*=|php_(admin_)?(value|flag)[[:space:]]*\[)' -- "$f"; done; exit 0`
 
 // FPMVersionsCommand prints each PHP-FPM program's path and the first line
-// of its -v: "== /usr/sbin/php-fpm PHP 8.2.13 (fpm-fcgi) ...".
-const FPMVersionsCommand = `for b in /usr/sbin/php-fpm /usr/sbin/php-fpm[0-9]* /opt/remi/php[0-9]*/root/usr/sbin/php-fpm; do [ -x "$b" ] || continue; v=$("$b" -v 2>/dev/null | /usr/bin/head -n 1); printf '== %s %s\n' "$b" "$v"; done; exit 0`
+// of its -v: "== /usr/sbin/php-fpm PHP 8.2.13 (fpm-fcgi) ...". Besides the
+// distributions' and Remi's programs it runs Plesk's
+// /opt/plesk/php/X.Y/sbin/php-fpm ("plesk bin php_handler --list",
+// talk.plesk.com/threads/php-version-for-customers.393224) and
+// DirectAdmin's /usr/local/phpXY/sbin/php-fpmXY (the php-fpmXY.service
+// CustomBuild installs,
+// forum.directadmin.com/threads/unknown-lvalue-in-php-fpm-service.68065).
+const FPMVersionsCommand = `for b in /usr/sbin/php-fpm /usr/sbin/php-fpm[0-9]* /opt/remi/php[0-9]*/root/usr/sbin/php-fpm /opt/plesk/php/[0-9]*/sbin/php-fpm /usr/local/php[0-9][0-9]/sbin/php-fpm[0-9][0-9]; do [ -x "$b" ] || continue; v=$("$b" -v 2>/dev/null | /usr/bin/head -n 1); printf '== %s %s\n' "$b" "$v"; done; exit 0`
 
 // Bounds of what the commands read.
 const (
@@ -71,7 +101,18 @@ var (
 	// $, backslash or anything else the old server's shell reads.
 	safePath = regexp.MustCompile(`^(/[A-Za-z0-9._@+-]+)+$`)
 	// apacheConfigDirs are where Apache configuration is read from: the
-	// distributions' own folders, and DirectAdmin's per-user files.
+	// distributions' own folders, and DirectAdmin's per-user files. Plesk
+	// needs no folder of its own: Apache includes each domain's virtual
+	// host as /etc/httpd/conf/plesk.conf.d/vhosts/DOMAIN.conf
+	// (/etc/apache2/plesk.conf.d/vhosts/ on Debian), a link to
+	// /var/www/vhosts/system/DOMAIN/conf/last_httpd.conf
+	// (docs.plesk.com/en-US/obsidian/administrator-guide/web-servers/apache-and-nginx-web-servers-linux/plesk-for-linux-apache-and-nginx-configuration-files.68678/),
+	// and httpd -S names the file by the link, as Apache opened it
+	// ("port 7081 namevhost domain.tld
+	// (/etc/httpd/conf/plesk.conf.d/vhosts/domain.tld.conf:10)",
+	// talk.plesk.com/threads/lets-encrypt-extension.336954/page-8). So no
+	// folder below /var/www, where the websites' own files are, is read
+	// as configuration.
 	apacheConfigDirs = []string{"/etc/httpd/", "/etc/apache2/", "/usr/local/directadmin/data/users/", "/usr/local/apache/conf/"}
 	// webRoots are where a document root may be: a site's files, never a
 	// system folder the copy would hand to a tenant.
@@ -303,10 +344,20 @@ func slicesContains(list []string, s string) bool {
 // ("" for RHEL's /etc/php-fpm.d, whose version is /usr/sbin/php-fpm's),
 // and its PHP setting lines in the order they stand. Clipped says it had
 // more than MaxPoolPHPLines of them, and PHP is not all it sets.
+//
+// Listen holds each listen value as PHP-FPM opens it: $pool replaced by
+// the pool's name, and a socket named relative to the pool's prefix put
+// below it, so Plesk's "listen = php-fpm.sock" under "prefix =
+// /var/www/vhosts/system/$pool" in pool [example.com] is
+// /var/www/vhosts/system/example.com/php-fpm.sock. Prefix is the pool's
+// prefix with $pool replaced. A relative socket in a pool without an
+// absolute prefix stays as written: PHP-FPM puts it below its global
+// prefix, which no pool file names.
 type FPMPool struct {
 	File    string
 	Name    string
 	Listen  []string
+	Prefix  string
 	Version string
 	PHP     []htaccess.PoolLine
 	Clipped bool
@@ -319,31 +370,56 @@ const (
 	MaxPoolPHPLines = 128
 )
 
+// maxPoolPath bounds a prefix or listen value once $pool is replaced in
+// it, as cleanPath bounds a path.
+const maxPoolPath = 4096
+
 var (
 	debianPool = regexp.MustCompile(`^/etc/php/([5-8])\.([0-9])/fpm/pool\.d/`)
 	remiPool   = regexp.MustCompile(`^/etc/opt/remi/php([5-8])([0-9])/php-fpm\.d/`)
+	pleskPool  = regexp.MustCompile(`^/opt/plesk/php/([5-8])\.([0-9])/etc/php-fpm\.d/`)
+	// daPool is a DirectAdmin user's pool file: the user's folder and the
+	// version its name carries.
+	daPool     = regexp.MustCompile(`^/usr/local/directadmin/data/users/([^/]+)/php/php-fpm([5-8])([0-9])\.conf$`)
 	fpmVersion = regexp.MustCompile(`PHP ([5-8])\.([0-9]{1,2})\.`)
-	fpmProgram = regexp.MustCompile(`^/opt/remi/php([5-8])([0-9])/`)
-	fpmSource  = regexp.MustCompile(`^php([5-9])\.([0-9])-fpm$`)
+	// fpmPrograms name the version in a program's path, for a program
+	// whose -v said none: Remi's, Plesk's and DirectAdmin's.
+	fpmPrograms = []*regexp.Regexp{
+		regexp.MustCompile(`^/opt/remi/php([5-8])([0-9])/`),
+		regexp.MustCompile(`^/opt/plesk/php/([5-8])\.([0-9])/sbin/php-fpm$`),
+		regexp.MustCompile(`^/usr/local/php([5-8])([0-9])/sbin/php-fpm[0-9]{2}$`),
+	}
+	// fpmSource is a site's PHP-FPM as ServerSite.PHPSource names it,
+	// "php8.2-fpm", or an OpenLiteSpeed site's LSPHP, "lsphp82".
+	fpmSource = regexp.MustCompile(`^(?:php([5-9])\.([0-9])-fpm|lsphp([5-8])([0-9]))$`)
 )
 
 // ParseFPMPools reads FPMPoolsCommand's answer. PHP-FPM's [global]
-// section is no pool, so its lines are left out.
+// section is no pool, so its lines are left out. A DirectAdmin user's
+// file gives only the pool named for that user: DirectAdmin writes one
+// "[|USER|]" pool there (its php-fpm.conf template, quoted in
+// forum.directadmin.com/threads/php-setting-override-working-or-not.66772),
+// so any other section, or a line before the first, would be a user's file
+// speaking for another pool.
 func ParseFPMPools(out []byte) []FPMPool {
 	var pools []FPMPool
 	var cur *FPMPool // the pool the lines read now belong to; nil past the bound or in [global]
-	file, version := "", ""
+	file, version, owner := "", "", ""
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
 		if f, ok := strings.CutPrefix(line, "== "); ok {
-			file, version = f, ""
+			file, version, owner = f, "", ""
 			if m := debianPool.FindStringSubmatch(file); m != nil {
 				version = m[1] + "." + m[2]
 			} else if m := remiPool.FindStringSubmatch(file); m != nil {
 				version = m[1] + "." + m[2]
+			} else if m := pleskPool.FindStringSubmatch(file); m != nil {
+				version = m[1] + "." + m[2]
+			} else if m := daPool.FindStringSubmatch(file); m != nil {
+				owner, version = m[1], m[2]+"."+m[3]
 			}
 			cur = nil
-			if len(pools) < MaxFPMPools {
+			if owner == "" && len(pools) < MaxFPMPools {
 				pools = append(pools, FPMPool{File: file, Version: version})
 				cur = &pools[len(pools)-1]
 			}
@@ -358,9 +434,9 @@ func ParseFPMPools(out []byte) []FPMPool {
 			name = strings.TrimSpace(name)
 			// cur is the last pool read, and an empty one before any
 			// section is the file's first: it takes this section's name.
-			empty := cur != nil && cur.File == file && cur.Name == "" && len(cur.Listen) == 0 && len(cur.PHP) == 0
+			empty := cur != nil && cur.File == file && cur.Name == "" && len(cur.Listen) == 0 && cur.Prefix == "" && len(cur.PHP) == 0
 			switch {
-			case name == "global":
+			case name == "global" || owner != "" && name != owner:
 				if empty {
 					pools = pools[:len(pools)-1]
 				}
@@ -387,15 +463,58 @@ func ParseFPMPools(out []byte) []FPMPool {
 			continue
 		}
 		name, value, ok := strings.Cut(text, "=")
-		if !ok || strings.TrimSpace(name) != "listen" {
+		if !ok {
 			continue
 		}
 		value = strings.Trim(strings.TrimSpace(value), `"'`)
-		if value != "" && len(cur.Listen) < 8 {
-			cur.Listen = append(cur.Listen, value)
+		switch strings.TrimSpace(name) {
+		case "listen":
+			if value != "" && len(cur.Listen) < 8 {
+				cur.Listen = append(cur.Listen, value)
+			}
+		case "prefix":
+			// PHP-FPM keeps a directive's last value.
+			cur.Prefix = value
 		}
 	}
+	for i := range pools {
+		pools[i].resolveListen()
+	}
 	return pools
+}
+
+// resolveListen puts the pool's listen values as PHP-FPM opens them
+// (php-src sapi/fpm/fpm/fpm_conf.c, PHP-8.3): fpm_conf_set_string replaces
+// $pool in every value with the pool's name as it reads the line, and
+// fpm_conf_process_all_pools puts a unix socket that does not start with
+// "/" below the pool's prefix (fpm_evaluate_full_path, which joins them
+// with a "/"). A value with a ":" or of digits only is an address or a
+// port, not a socket (fpm_sockets_domain_from_address in fpm_sockets.c).
+// php-fpm's own pool file says so too: "the variable $pool can be used in
+// any directive" and the prefix "only applies on ... 'listen' (unixsocket)"
+// (sapi/fpm/www.conf.in).
+func (p *FPMPool) resolveListen() {
+	p.Prefix = expandPool(p.Prefix, p.Name)
+	prefix := strings.HasPrefix(p.Prefix, "/") && !strings.Contains(p.Prefix, "$pool")
+	for i, l := range p.Listen {
+		l = expandPool(l, p.Name)
+		socket := !strings.Contains(l, ":") && strings.Trim(l, "0123456789") != ""
+		if socket && prefix && !strings.HasPrefix(l, "/") && len(p.Prefix)+1+len(l) <= maxPoolPath {
+			l = path.Join(p.Prefix, l)
+		}
+		p.Listen[i] = l
+	}
+}
+
+// expandPool replaces $pool with the pool's name. A value in no named pool
+// (PHP-FPM refuses it) or one that would grow past maxPoolPath stays as
+// written.
+func expandPool(value, name string) string {
+	n := strings.Count(value, "$pool")
+	if n == 0 || name == "" || len(value)+n*(len(name)-len("$pool")) > maxPoolPath {
+		return value
+	}
+	return strings.ReplaceAll(value, "$pool", name)
 }
 
 // numbered splits grep -n's "12:text" into the line number and the text;
@@ -438,8 +557,13 @@ func ParseFPMVersions(out []byte) map[string]string {
 		program, banner, _ := strings.Cut(rest, " ")
 		if m := fpmVersion.FindStringSubmatch(banner); m != nil {
 			versions[program] = m[1] + "." + m[2]
-		} else if m := fpmProgram.FindStringSubmatch(program); m != nil {
-			versions[program] = m[1] + "." + m[2]
+			continue
+		}
+		for _, re := range fpmPrograms {
+			if m := re.FindStringSubmatch(program); m != nil {
+				versions[program] = m[1] + "." + m[2]
+				break
+			}
 		}
 	}
 	return versions
@@ -520,8 +644,8 @@ func ParseDiskMiB(out []byte) (int64, error) {
 	return n, nil
 }
 
-// PHPVersion maps a source's PHP ("php8.2-fpm", or "" when nothing names
-// it) to a version this server can run the copy with (7.4 to 8.4,
+// PHPVersion maps a source's PHP ("php8.2-fpm", "lsphp82", or "" when
+// nothing names it) to a version this server can run the copy with (7.4 to 8.4,
 // cpsource.OnList). exact is false when they differ: older than 7.4
 // becomes 7.4, newer than 8.4 becomes 8.4, unknown becomes 8.3.
 func PHPVersion(source string) (version string, exact bool) {
@@ -529,7 +653,7 @@ func PHPVersion(source string) (version string, exact bool) {
 	if m == nil {
 		return cpsource.DefaultPHP, false
 	}
-	return cpsource.OnList(m[1] + "." + m[2])
+	return cpsource.OnList(m[1] + m[3] + "." + m[2] + m[4])
 }
 
 // AccountName is the account name a site from another server gets here

@@ -22,7 +22,9 @@
 // convertible, and ConvertSite refuses it naming the file, line and
 // directive. The scan also reads the site root's .user.ini, which this
 // server's PHP does not, and warns when it runs a file before or after
-// every script (phpsettings.go).
+// every script (phpsettings.go). It keeps that file's settings as PHP-FPM
+// reads them (phpini.go, which reads nginx's PHP_VALUE the same way) for a
+// move whose old server ran PHP-FPM; ConvertSite itself carries none.
 //
 // The package is read-only. It parses, classifies and converts files; it
 // does not rewrite or serve anything, and a verdict here is a pre-flight

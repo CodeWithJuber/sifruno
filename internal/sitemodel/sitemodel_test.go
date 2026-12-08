@@ -2,10 +2,12 @@ package sitemodel
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
 	"sifruno/internal/cpsource"
+	"sifruno/internal/htaccess"
 )
 
 func good() Site {
@@ -66,8 +68,8 @@ func TestSkipIsBounded(t *testing.T) {
 	}
 }
 
-func TestHtaccessSettingsBecomeUserINI(t *testing.T) {
-	htaccess := `# BEGIN cPanel-generated php ini directives
+func TestHtaccessSettingsCarryByTheCopysRule(t *testing.T) {
+	file := `# BEGIN cPanel-generated php ini directives
 <IfModule php8_module>
    php_flag display_errors Off
    php_value max_execution_time 300
@@ -80,49 +82,62 @@ func TestHtaccessSettingsBecomeUserINI(t *testing.T) {
    php_value memory_limit 512M
    php_value include_path ".:/opt/cpanel/ea-php82/root/usr/share/pear"
    php_flag zlib.output_compression maybe
+   php_value default_charset UTF-8
+   php_flag register_globals off
 </IfModule>
 RewriteEngine On
 `
 	var s Site
-	s.HtaccessSettings("public_html/.htaccess", []byte(htaccess))
-	got := string(s.PHP.UserINI())
-	want := `; PHP settings carried from the old server by Sifruno's move.
-date.timezone = Europe/London
-display_errors = Off
-error_reporting = E_ALL & ~E_NOTICE
-max_execution_time = 300
-memory_limit = 512M
-upload_max_filesize = 64M
-`
-	if got != want {
-		t.Fatalf("UserINI:\n%s\nwant:\n%s", got, want)
+	s.HtaccessSettings("public_html/.htaccess", []byte(file))
+	want := []Setting{
+		{Name: "display_errors", Value: "off", From: "public_html/.htaccess line 3"},
+		{Name: "max_execution_time", Value: "300", From: "public_html/.htaccess line 4"},
+		{Name: "memory_limit", Value: "512M", From: "public_html/.htaccess line 11"},
+		{Name: "upload_max_filesize", Value: "64M", From: "public_html/.htaccess line 6"},
+		{Name: "date.timezone", Value: "Europe/London", From: "public_html/.htaccess line 7"},
+	}
+	if !reflect.DeepEqual(s.PHP.Settings, want) {
+		t.Fatalf("settings\n%+v\nwant\n%+v", s.PHP.Settings, want)
+	}
+	for _, p := range s.PHP.Settings {
+		if _, ok, _ := htaccess.CarryPHP(p.Name, p.Value, p.Value == "on" || p.Value == "off"); !ok {
+			t.Errorf("%+v is not one the copy carries", p)
+		}
 	}
 	var texts []string
 	for _, item := range s.NotCarried {
 		texts = append(texts, item.Where+": "+item.Text)
 	}
 	joined := strings.Join(texts, "\n")
-	for _, w := range []string{"line 9: The PHP setting session.save_path is not one", "line 10: The PHP setting open_basedir is one only", "line 12: The PHP setting include_path is not one", "line 13: The PHP flag zlib.output_compression is not on or off"} {
+	for _, w := range []string{
+		"line 8: The PHP setting error_reporting is not carried: a value for error_reporting this server does not carry",
+		"line 10: The PHP setting open_basedir is one only",
+		"line 12: The PHP setting include_path is not carried: include_path names a file, folder or program",
+		"line 13: The PHP setting zlib.output_compression is not carried: a value",
+		"line 14: The PHP setting default_charset is not carried",
+	} {
 		if !strings.Contains(joined, w) {
 			t.Errorf("not carried lacks %q:\n%s", w, joined)
 		}
 	}
+	// cPanel's own session folder and Off for a removed setting do nothing
+	// on either server, so they are neither carried nor listed.
+	if strings.Contains(joined, "line 9") || strings.Contains(joined, "line 15") || len(s.NotCarried) != 5 {
+		t.Errorf("not carried:\n%s", joined)
+	}
 }
 
-func TestUserINIQuotesOnlyWhatItMust(t *testing.T) {
+func TestAddSettingTakesOnlyWhatTheCopyWrites(t *testing.T) {
 	var s Site
 	s.AddSetting("session.cookie_samesite", "Lax", "nginx line 4")
-	s.AddSetting("arg_separator.output", "&amp;", "nginx line 5")
-	s.AddSetting("default_charset", "UTF-8, x", "nginx line 6")
 	s.AddSetting("precision", `14"; auto_prepend_file="/tmp/x`, "nginx line 7")
-	got := string(s.PHP.UserINI())
-	if !strings.Contains(got, "session.cookie_samesite = Lax\n") || !strings.Contains(got, `default_charset = "UTF-8, x"`) || strings.Contains(got, "precision") || strings.Contains(got, "&amp;") {
-		t.Fatalf("UserINI:\n%s", got)
+	s.AddSetting("display_errors", "on", "nginx line 8")
+	s.AddSetting("error_reporting", "22527", "nginx line 9")
+	want := []Setting{{Name: "display_errors", Value: "on", From: "nginx line 8"}, {Name: "error_reporting", Value: "22527", From: "nginx line 9"}}
+	if !reflect.DeepEqual(s.PHP.Settings, want) || len(s.NotCarried) != 2 {
+		t.Fatalf("settings %+v, not carried %+v", s.PHP.Settings, s.NotCarried)
 	}
-	if len(s.NotCarried) != 2 {
-		t.Fatalf("NotCarried = %+v", s.NotCarried)
-	}
-	if (PHP{}).UserINI() != nil {
-		t.Fatal("no settings should give no file")
+	if strings.Contains(s.NotCarried[1].Text, "/tmp/x") {
+		t.Fatalf("a not carried value names the old server's path: %+v", s.NotCarried[1])
 	}
 }

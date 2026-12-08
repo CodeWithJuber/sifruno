@@ -61,9 +61,12 @@ import (
 //     8.1 to 8.4 this server runs, so PHP ignores the line on both servers
 //     (ignored).
 
-// PHPSetting is one php_value or php_flag line of the root .htaccess that
-// the vhost carries. Name is lower case. A flag's Value is "on" or "off".
+// PHPSetting is one PHP setting the vhost carries: a php_value or php_flag
+// line of the root .htaccess, or a line of a .user.ini or PHP_VALUE
+// (phpini.go). File and Line name where it came from. Name is lower case.
+// A flag's Value is "on" or "off".
 type PHPSetting struct {
+	File  string `json:"file,omitempty"`
 	Line  int    `json:"line"`
 	Name  string `json:"name"`
 	Value string `json:"value"`
@@ -209,15 +212,33 @@ func (c *classifier) convertPHP(name string, args []string, sc scope) (Handling,
 	if setting == "session.save_path" && name == "php_value" && cpanelSessions.MatchString(value) {
 		return HandlingSifruno, "cPanel's own session folder for its PHP package: this server's PHP keeps the site's sessions in its own session folder", nil
 	}
-	rule, ok := phpSettings[setting]
+	carried, ok, why := CarryPHP(setting, value, name == "php_flag")
 	if !ok {
-		return "", phpRefusal(setting, value), nil
+		return "", why, nil
 	}
-	v, flag, ok := phpValue(rule.shape, rule.minusOne, value, name == "php_flag")
+	return HandlingConverted, "PHP setting: OpenLiteSpeed does not read it from .htaccess, so this server writes it into the site's web server configuration, where the site's PHP reads it", &carried
+}
+
+// CarryPHP checks one setting against what this server carries into a
+// site's phpIniOverride: name (any case, as Apache passes it on), and value
+// as a php_value line gives it, or a php_flag line when flag. It returns
+// the setting as the vhost writes it; or, when it does not carry, why not.
+// A setting that does nothing on either server (Off for one PHP 5.4
+// removed, cPanel's own session folder) carries nothing, with no reason.
+func CarryPHP(name, value string, flag bool) (PHPSetting, bool, string) {
+	name = strings.ToLower(name)
+	if removedPHPSettings[name] && isOff(value) || name == "session.save_path" && !flag && cpanelSessions.MatchString(value) {
+		return PHPSetting{}, false, ""
+	}
+	rule, ok := phpSettings[name]
 	if !ok {
-		return "", "a value for " + setting + " this server does not carry: " + phpShapeText(rule.shape, rule.minusOne), nil
+		return PHPSetting{}, false, phpRefusal(name, value)
 	}
-	return HandlingConverted, "PHP setting: OpenLiteSpeed does not read it from .htaccess, so this server writes it into the site's web server configuration, where the site's PHP reads it", &PHPSetting{Name: setting, Value: v, Flag: flag}
+	v, isFlag, ok := phpValue(rule.shape, rule.minusOne, value, flag)
+	if !ok {
+		return PHPSetting{}, false, "a value for " + name + " this server does not carry: " + phpShapeText(rule.shape, rule.minusOne)
+	}
+	return PHPSetting{Name: name, Value: v, Flag: isFlag}, true, ""
 }
 
 // phpRefusal says why a setting outside the list does not move.
@@ -271,7 +292,7 @@ func sitePHPSettings(files []FileResult) ([]PHPSetting, *FileRefusal) {
 				continue
 			}
 			s := *g.PHPSetting
-			s.Line = g.Line
+			s.File, s.Line = f.Path, g.Line
 			replaced := false
 			for i := range out {
 				if out[i].Name == s.Name {

@@ -404,3 +404,21 @@ func TestNginxRulesConvertAsTheCopyConvertsThem(t *testing.T) {
 		t.Fatalf("conversion = %+v", conv)
 	}
 }
+
+func TestBlocksWithOtherPHPValuesRefuseTheSite(t *testing.T) {
+	files, err := ParseNginxDump([]byte("# configuration file /etc/nginx/conf.d/x.conf:\n" +
+		"server { listen 80; server_name shop.example.com; root /var/www/shop; location ~ \\.php$ { fastcgi_pass unix:/run/php/php8.2-fpm.sock; fastcgi_param PHP_VALUE \"memory_limit=256M\"; } }\n" +
+		"server { listen 443 ssl; server_name shop.example.com; root /var/www/shop; location ~ \\.php$ { fastcgi_pass unix:/run/php/php8.2-fpm.sock; fastcgi_param PHP_VALUE \"memory_limit=512M\"; } }\n" +
+		"server { listen 80; server_name blog.example.com; root /var/www/blog; location ~ \\.php$ { fastcgi_pass unix:/run/php/php8.2-fpm.sock; fastcgi_param PHP_VALUE \"memory_limit=256M\"; } }\n" +
+		"server { listen 443 ssl; server_name blog.example.com; root /var/www/blog; location ~ \\.php$ { fastcgi_pass unix:/run/php/php8.2-fpm.sock; fastcgi_param PHP_VALUE \"memory_limit=256M\"; } }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites := ServerSites(files, nil)
+	if len(sites) != 2 || sites[0].Domain != "blog.example.com" || !sites[0].Movable() || len(sites[0].PHPValue.Settings) != 1 {
+		t.Fatalf("sites = %+v", sites)
+	}
+	if sites[1].Movable() || !strings.Contains(items(sites[1].Refused), "x.conf line 2: Another block for shop.example.com") {
+		t.Fatalf("shop = %+v", sites[1])
+	}
+}

@@ -165,15 +165,15 @@ func addConverted(h *cpmove.Home, files map[string]string) error {
 	return nil
 }
 
-// serverHtaccessArgs copies only the document root's .htaccess files into
-// dest, keeping their folders, as the owner.
+// serverHtaccessArgs copies only the document root's .htaccess files, and
+// the .user.ini at its top, into dest, keeping their folders, as the owner.
 func serverHtaccessArgs(rsh, host string, src serverSource, dest string) ([]string, bool) {
 	sender, ok := serverSender(src.owner)
 	if !ok || !sitesource.ValidDocRoot(src.site.DocRoot) {
 		return nil, false
 	}
 	return []string{"--rsh=" + rsh, "--rsync-path=" + sender, "-rlt", "--prune-empty-dirs", "--one-file-system", "--timeout=300",
-		"--include=*/", "--include=.htaccess", "--exclude=*",
+		"--include=/.user.ini", "--include=*/", "--include=.htaccess", "--exclude=*",
 		"--", host + ":" + src.site.DocRoot + "/", dest + "/"}, true
 }
 
@@ -225,11 +225,32 @@ func (m *migrator) ServerPreflight(ctx context.Context, rec migrationRecord, src
 		if err != nil {
 			return htaccess.SiteResult{}, nil, err
 		}
+		// PHP-FPM read the root's .user.ini whatever nginx did, so the
+		// scan reads it beside nginx's rules (serverPHPSettings).
+		if err := keepUserINI(int(stage.Fd())); err != nil {
+			return htaccess.SiteResult{}, nil, ErrUnavailable
+		}
 	} else if unix.Renameat(int(stage.Fd()), "found", int(stage.Fd()), "htaccess/public_html") != nil {
 		return htaccess.SiteResult{}, nil, ErrUnavailable
 	}
 	site, _, err := scanSite(stagePath + "/htaccess/public_html")
 	return site, leftOut, err
+}
+
+// keepUserINI moves the fetched root .user.ini, a file or a link the scan
+// warns about, beside nginx's converted rules. A folder of that name is
+// left behind, with any .htaccess file below it.
+func keepUserINI(stage int) error {
+	var st unix.Stat_t
+	switch err := unix.Fstatat(stage, "found/.user.ini", &st, unix.AT_SYMLINK_NOFOLLOW); {
+	case errors.Is(err, unix.ENOENT):
+		return nil
+	case err != nil:
+		return err
+	case st.Mode&unix.S_IFMT == unix.S_IFDIR:
+		return nil
+	}
+	return unix.Renameat(stage, "found/.user.ini", stage, "htaccess/public_html/.user.ini")
 }
 
 // htaccessFiles lists the .htaccess files below dir by relative path, at
@@ -409,7 +430,7 @@ func (m *migrator) ServerFiles(ctx context.Context, rec migrationRecord, src ser
 	if err != nil {
 		return MigrateFilesResult{}, err
 	}
-	return m.placeMoved(ctx, stage, stagePath, src.stagedHome(), r, protect, moved)
+	return m.placeMoved(ctx, stage, stagePath, src.stagedHome(), r, protect, moved, &src.site)
 }
 
 // watchedRsync runs a copy's rsync while the staging disk is read every 2

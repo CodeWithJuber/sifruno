@@ -146,7 +146,10 @@ certificate. OpenLiteSpeed reads a site's `.htaccess` rewrite rules itself.
 - **PHP settings.** `php_value` and `php_flag` from the root `.htaccess`
   become the site's vhost `phpIniOverride`, written by the root broker
   (below). `disable_functions`, `open_basedir`, settings that name a file
-  and every `php_admin_*` line are refused, naming the line.
+  and every `php_admin_*` line are refused, naming the line. A move from
+  another Linux server also carries nginx's `fastcgi_param PHP_VALUE` and,
+  for PHP-FPM, the document root's `.user.ini` (PHP settings, "From another
+  Linux server").
 
 ## PHP settings
 
@@ -233,6 +236,35 @@ until a person accepts it, because the file it ran (often a firewall) does
 not run on the copy. The proof reads every carried setting back through
 PHP on the old server and the copy
 (`docs/proofs/real-server-2026-11-25/migrate-php-settings.txt`).
+
+**From another Linux server** (adapter 3): PHP-FPM applied more than the
+root `.htaccess` there, and the copy carries it, by the same list and
+refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
+
+- nginx's `fastcgi_param PHP_VALUE`, as the website's PHP location
+  received it: its own last one, else the server block's when the
+  location sets no `fastcgi_param` and includes none of `fastcgi_params`,
+  `fastcgi.conf` and `snippets/fastcgi-php.conf` (nginx inherits array
+  directives only then). PHP locations that hand PHP different values, a
+  value with an nginx variable, and `PHP_ADMIN_VALUE` are not carried, and
+  the plan names the line. `PHP_VALUE` that ran a file before or after
+  every script is a warning, as the `.user.ini`'s is.
+- The document root's `.user.ini` (`htaccess.UserINISettings`), read as
+  PHP reads INI: quoted values, `;` comments, `#` lines skipped, Off and
+  On words, `error_reporting` constant expressions, names exactly as
+  written; a `[PATH=]` or `[HOST=]` section is not carried. Only when the
+  old server's PHP for the site is PHP-FPM (`ServerSite.PHPSource` or
+  `PHPPass`): mod_php never read it, so the plan then says it was not
+  carried. The preflight fetches it with the `.htaccess` files
+  (`--include=/.user.ini`).
+
+For one name, the later wins, in PHP-FPM's order: the root `.htaccess`,
+then `PHP_VALUE`, then `.user.ini`, which PHP reads later in the request
+(php-src `fpm_main.c`: `init_request_info`, then `php_request_startup`).
+The plan's list of what converts names the file each setting came from.
+`docs/proofs/server-php-settings/transcript.txt` runs nginx 1.24 and
+PHP-FPM 8.3.6 with both, and every value the plan carries is the one PHP
+applied.
 
 ## PHP versions
 
@@ -424,6 +456,9 @@ output stays under Technical details.
 - PHP settings from the root `.htaccess` carried into the site's
   `phpIniOverride` on a move from a cPanel server or backup file, and the
   `.user.ini` firewall note.
+- On a move from another Linux server (2026-12-08), nginx's
+  `fastcgi_param PHP_VALUE` and the document root's `.user.ini` too (PHP
+  settings, "From another Linux server").
 - PHP versions 7.4 to 8.4 (PHP versions, above): the broker's install
   from a fixed list, the summary's choice on every source, the move's PHP
   step and its check before the web step, and the install on a website's
@@ -483,10 +518,11 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites, and its OpenLiteSpeed
 configuration is not read), a database typed in for a site that is not
-WordPress, nginx in front of Apache, and PHP settings on a move from another
-Linux server (`.user.ini` and nginx's `fastcgi_param PHP_VALUE`: the model
-reads them, `sitemodel.PHP`, but no copy applies them, and its own list is
-wider than the converter's).
+WordPress, and nginx in front of Apache. PHP settings a move from another
+Linux server still leaves behind: a PHP-FPM pool's own `php_value[...]`
+lines, an Apache virtual host's `php_value` lines (the plan names them), a
+`PHP_VALUE` at nginx's `http` level, and a `.user.ini` below the document
+root, which applied to its folder only.
 
 ## Not in this design yet
 

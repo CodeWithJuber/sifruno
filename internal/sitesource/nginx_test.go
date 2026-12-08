@@ -249,3 +249,101 @@ func TestNginxParserRefusesBrokenFiles(t *testing.T) {
 		t.Fatalf("the error names no line: %v", err)
 	}
 }
+
+// phpValueServer is a server block whose PHP_VALUE lines are where nginx
+// puts them: body is the server level, php the PHP location's block.
+func phpValueServer(t *testing.T, body, php string) Conversion {
+	t.Helper()
+	list := servers(t, "server {\n server_name shop.example.com;\n root /var/www/shop;\n"+body+"\n location ~ \\.php$ {\n fastcgi_pass unix:/run/php/php8.2-fpm.sock;\n"+php+"\n }\n}\n")
+	if len(list) != 1 {
+		t.Fatalf("servers = %d", len(list))
+	}
+	return ConvertNginx(list[0])
+}
+
+func TestPHPValueIsWhatNginxHandsPHP(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, php string
+		carried         string
+		notes           []string
+	}{
+		{"the location's own", "", `include fastcgi_params; fastcgi_param PHP_VALUE "memory_limit=256M";`, "memory_limit=256M", nil},
+		{"the location's last", "", `fastcgi_param PHP_VALUE "memory_limit=128M"; fastcgi_param PHP_VALUE "max_input_vars=3000";`, "max_input_vars=3000",
+			[]string{"line 7: This fastcgi_param PHP_VALUE is not carried: it never reached"}},
+		{"the server's, inherited", `fastcgi_param PHP_VALUE "post_max_size=64M";`, ``, "post_max_size=64M", nil},
+		{"the server's, inherited past other directives", `fastcgi_param PHP_VALUE "post_max_size=64M";`, `fastcgi_read_timeout 300;`, "post_max_size=64M", nil},
+		{"the server's, shadowed by an include", `fastcgi_param PHP_VALUE "post_max_size=64M";`, `include fastcgi_params;`, "",
+			[]string{"line 4: This fastcgi_param PHP_VALUE is not carried: it never reached"}},
+		{"the server's, shadowed by a param", `fastcgi_param PHP_VALUE "post_max_size=64M";`, `fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;`, "",
+			[]string{"line 4: This fastcgi_param PHP_VALUE is not carried: it never reached"}},
+		{"the server's, set after the location", "", `fastcgi_read_timeout 300;`, "", nil},
+	} {
+		c := phpValueServer(t, tc.body, tc.php)
+		var got []string
+		for _, s := range c.PHPValue.Settings {
+			got = append(got, s.Name+"="+s.Value)
+		}
+		if strings.Join(got, ",") != tc.carried {
+			t.Errorf("%s: carried %v, want %q", tc.name, got, tc.carried)
+		}
+		notes := items(c.Notes)
+		for _, w := range tc.notes {
+			if !strings.Contains(notes, w) {
+				t.Errorf("%s: notes lack %q:\n%s", tc.name, w, notes)
+			}
+		}
+		if len(tc.notes) == 0 && strings.Contains(notes, "PHP_VALUE") {
+			t.Errorf("%s: notes:\n%s", tc.name, notes)
+		}
+	}
+}
+
+func TestPHPValueAfterTheLocationStillReachesIt(t *testing.T) {
+	list := servers(t, "server {\n server_name shop.example.com;\n root /var/www/shop;\n location ~ \\.php$ { fastcgi_pass 127.0.0.1:9000; }\n fastcgi_param PHP_VALUE \"memory_limit=192M\";\n}\n")
+	c := ConvertNginx(list[0])
+	if len(c.PHPValue.Settings) != 1 || c.PHPValue.Settings[0].Value != "192M" || c.PHPValue.Settings[0].Line != 5 {
+		t.Fatalf("%+v", c.PHPValue)
+	}
+}
+
+func TestPHPLocationsThatDifferCarryNoPHPValue(t *testing.T) {
+	list := servers(t, `server {
+ server_name shop.example.com;
+ root /var/www/shop;
+ location ~ ^/admin/.*\.php$ { fastcgi_pass unix:/run/php/php8.2-fpm.sock; fastcgi_param PHP_VALUE "memory_limit=1G"; }
+ location ~ \.php$ { fastcgi_pass unix:/run/php/php8.2-fpm.sock; include fastcgi_params; }
+}
+`)
+	c := ConvertNginx(list[0])
+	if len(c.PHPValue.Settings) != 0 || !strings.Contains(items(c.Notes), "line 4: The PHP locations hand PHP different fastcgi_param PHP_VALUE settings") {
+		t.Fatalf("%+v %s", c.PHPValue, items(c.Notes))
+	}
+}
+
+func TestPHPValueWithoutPHPDidNothing(t *testing.T) {
+	list := servers(t, "server {\n server_name shop.example.com;\n root /var/www/shop;\n fastcgi_param PHP_VALUE \"memory_limit=1G\";\n location /files/ { fastcgi_param PHP_VALUE \"max_input_vars=9\"; }\n}\n")
+	c := ConvertNginx(list[0])
+	notes := items(c.Notes)
+	if len(c.PHPValue.Settings) != 0 || strings.Count(notes, "no location of the site hands requests to PHP") != 2 {
+		t.Fatalf("%+v\n%s", c.PHPValue, notes)
+	}
+}
+
+func TestPHPValueNotesAndWarnings(t *testing.T) {
+	c := phpValueServer(t, "", `fastcgi_param PHP_VALUE "open_basedir=/var/www/shop
+auto_prepend_file=/var/www/shop/wordfence-waf.php
+upload_max_filesize=64M";`)
+	if len(c.PHPValue.Settings) != 1 || len(c.PHPValue.NotCarried) != 1 || len(c.PHPValue.Warnings) != 1 {
+		t.Fatalf("%+v", c.PHPValue)
+	}
+	left := PHPValueItems(c.PHPValue)
+	if len(left) != 1 || left[0].Text != "The PHP setting open_basedir (fastcgi_param PHP_VALUE) is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here." ||
+		left[0].Where != "sites-enabled/example.com line 7" {
+		t.Fatalf("%+v", left)
+	}
+	var site sitemodel.Site
+	c.Apply(&site)
+	if len(site.PHP.Settings) != 1 || !strings.Contains(items(site.NotCarried), "auto_prepend_file") {
+		t.Fatalf("%+v", site)
+	}
+}

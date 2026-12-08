@@ -70,7 +70,12 @@ type SiteResult struct {
 	// UserINI warns about the site root's .user.ini: a file it makes PHP
 	// run before or after every script, which this server's PHP does not
 	// read (phpsettings.go).
-	UserINI    []FileWarning `json:"user_ini_warnings,omitempty"`
+	UserINI []FileWarning `json:"user_ini_warnings,omitempty"`
+	// UserINIPHP is what the site root's .user.ini sets, as PHP-FPM reads
+	// it (phpini.go). ConvertSite does not carry it: a cPanel site's PHP
+	// may not read .user.ini (DSO, LSAPI). A move from another server whose
+	// PHP-FPM read it does (hostaccounts).
+	UserINIPHP PHPINI `json:"-"`
 	nestedOnly bool
 }
 
@@ -275,7 +280,7 @@ func (s *scanner) scanSite(base string) SiteResult {
 				}
 				site.Files = append(site.Files, s.readFile(rel, urlPath))
 			case e.Name() == ".user.ini" && cur.rel == base && t.IsRegular():
-				site.UserINI = s.readUserINI(rel)
+				site.UserINI, site.UserINIPHP = s.readUserINI(rel)
 			case t&fs.ModeSymlink != 0:
 				if s.linkHidesDir(rel) {
 					site.SymlinkedDirs = append(site.SymlinkedDirs, rel)
@@ -367,14 +372,14 @@ func (s *scanner) readFile(rel, urlPath string) FileResult {
 	return ClassifyFile(rel, urlPath, data)
 }
 
-// readUserINI reads the site root's .user.ini the same way and warns about
-// what this server's PHP will not run.
-func (s *scanner) readUserINI(rel string) []FileWarning {
+// readUserINI reads the site root's .user.ini the same way, warns about
+// what this server's PHP will not run, and reads its settings.
+func (s *scanner) readUserINI(rel string) ([]FileWarning, PHPINI) {
 	data, cause, why := s.readRegular(rel)
 	if cause != "" {
-		return []FileWarning{userINIUnread(rel, why)}
+		return []FileWarning{userINIUnread(rel, why)}, PHPINI{}
 	}
-	return UserINIWarnings(rel, data)
+	return UserINIWarnings(rel, data), UserINISettings(rel, data)
 }
 
 // readRegular reads a regular file of at most MaxFileBytes, or returns the

@@ -318,7 +318,7 @@ func TestPHPSettingsBesideATypicalRoot(t *testing.T) {
 		t.Fatalf("a refused site carries %+v, warns %+v", got.PHPSettings, got.Warnings)
 	}
 	got = ConvertSite(siteOf(map[string]string{".htaccess": cpanelWordPress + "php_value upload_max_filesize 64M\nphp_flag display_errors Off\n"}))
-	want := []PHPSetting{{Line: lines + 1, Name: "upload_max_filesize", Value: "64M"}, {Line: lines + 2, Name: "display_errors", Value: "off", Flag: true}}
+	want := []PHPSetting{{File: ".htaccess", Line: lines + 1, Name: "upload_max_filesize", Value: "64M"}, {File: ".htaccess", Line: lines + 2, Name: "display_errors", Value: "off", Flag: true}}
 	if !got.Native || !reflect.DeepEqual(got.PHPSettings, want) || len(got.Warnings) != 0 {
 		t.Fatalf("%+v", got)
 	}

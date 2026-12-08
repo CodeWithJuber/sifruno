@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"sifruno/internal/cpsource"
+	"sifruno/internal/htaccess"
 	"sifruno/internal/sitemodel"
 )
 
@@ -29,6 +30,9 @@ type ServerSite struct {
 	PHPSource string
 	PHPPass   string
 	TLS       *TLSFiles
+	// PHPValue is what the fastcgi_param PHP_VALUE nginx hands the
+	// site's PHP sets (ConvertNginx); Apache sites have none.
+	PHPValue htaccess.PHPINI
 	// Htaccess holds an nginx site's converted rules as the .htaccess
 	// files OpenLiteSpeed and the copy's own scan read, by folder relative
 	// to the document root ("" for the root itself).
@@ -140,12 +144,8 @@ func cleanRoot(root string) string {
 func nginxBlock(s Server) ServerSite {
 	c := ConvertNginx(s)
 	where := fmt.Sprintf("%s line %d", s.File, s.Line)
-	site := ServerSite{Server: "nginx", Where: where, DocRoot: cleanRoot(s.Root), PHPSource: c.PHPSource, PHPPass: c.PHPPass, TLS: c.TLS,
-		Htaccess: nginxHtaccess(c, where), Refused: slices.Clone(c.Refused), Notes: slices.Clone(c.Notes)}
-	for _, p := range c.Settings {
-		site.Notes = append(site.Notes, sitemodel.Item{Part: "php", Text: "The PHP setting " + clip(p.Name) + " = " + clip(p.Value) + " (fastcgi_param PHP_VALUE) is not carried; set it again in the website's PHP settings.", Where: p.From})
-	}
-	return site
+	return ServerSite{Server: "nginx", Where: where, DocRoot: cleanRoot(s.Root), PHPSource: c.PHPSource, PHPPass: c.PHPPass, TLS: c.TLS, PHPValue: c.PHPValue,
+		Htaccess: nginxHtaccess(c, where), Refused: slices.Clone(c.Refused), Notes: append(slices.Clone(c.Notes), PHPValueItems(c.PHPValue)...)}
 }
 
 func apacheBlock(a ApacheSite) ServerSite {
@@ -173,6 +173,9 @@ func rules(s ServerSite) string {
 		b.WriteString(k + "\x00" + body + "\x00")
 	}
 	b.WriteString(s.PHPSource + "\x00" + s.PHPPass)
+	for _, p := range s.PHPValue.Settings {
+		b.WriteString("\x00" + p.Name + "=" + p.Value)
+	}
 	return b.String()
 }
 

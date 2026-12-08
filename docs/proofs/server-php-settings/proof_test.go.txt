@@ -1,0 +1,200 @@
+//go:build linux
+
+package hostaccounts
+
+// The proof's test (docs/proofs/server-php-settings): run.sh copies it into
+// internal/hostaccounts for one run and removes it. It makes the plan of a
+// move from the nginx and PHP-FPM the proof runs, from its real nginx -T, a
+// real rsync with the preflight's filter, and the real document root.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"sifruno/internal/htaccess"
+	"sifruno/internal/sitesource"
+)
+
+func TestProofServerPHPSettings(t *testing.T) {
+	dumpPath, stage, outPath := os.Getenv("PROOF_DUMP"), os.Getenv("PROOF_STAGE"), os.Getenv("PROOF_OUT")
+	if dumpPath == "" || stage == "" || outPath == "" {
+		t.Skip("proof only")
+	}
+	dump, err := os.ReadFile(dumpPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nginx, err := sitesource.ParseNginxDump(dump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var site sitesource.ServerSite
+	for _, s := range sitesource.ServerSites(nginx, nil) {
+		if s.Domain == "blog.example.test" {
+			site = s
+		}
+	}
+	fmt.Printf("site: %s %s root %s, fastcgi_pass %s\n", site.Domain, site.Where, site.DocRoot, site.PHPPass)
+	for _, s := range site.PHPValue.Settings {
+		fmt.Printf("  PHP_VALUE setting: %s = %s (%s line %d)\n", s.Name, s.Value, s.File, s.Line)
+	}
+	for _, w := range site.PHPValue.Warnings {
+		fmt.Printf("  PHP_VALUE warning: %s line %d (%s)\n", w.File, w.Line, w.Directive)
+	}
+
+	// The preflight's fetch: serverHtaccessArgs' own arguments, with the
+	// remote shell, sender and host taken off so rsync reads locally.
+	src := serverSource{site: site, owner: sitesource.Owner{Name: "www-data", UID: 33}}
+	args, ok := serverHtaccessArgs("/usr/bin/ssh", "source.example.test", src, stage+"/found")
+	if !ok {
+		t.Fatal("refused")
+	}
+	var local []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "--rsh=") || strings.HasPrefix(a, "--rsync-path=") {
+			continue
+		}
+		local = append(local, strings.TrimPrefix(a, "source.example.test:"))
+	}
+	for _, d := range []string{"found", "htaccess"} {
+		if err := os.MkdirAll(filepath.Join(stage, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fmt.Printf("rsync %s\n", strings.Join(local, " "))
+	if out, err := exec.Command("/usr/bin/rsync", local...).CombinedOutput(); err != nil {
+		t.Fatalf("rsync: %v %s", err, out)
+	}
+	_ = filepath.WalkDir(filepath.Join(stage, "found"), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(stage, p)
+			fmt.Printf("  fetched: %s\n", rel)
+		}
+		return nil
+	})
+
+	// ServerPreflight's nginx branch, step by step.
+	leftOut, err := htaccessFiles(filepath.Join(stage, "found"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(stage, "htaccess/public_html"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	public, err := os.Open(filepath.Join(stage, "htaccess/public_html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeConverted(public, site.Htaccess); err != nil {
+		t.Fatal(err)
+	}
+	public.Close()
+	dir, err := os.Open(stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keepUserINI(int(dir.Fd())); err != nil {
+		t.Fatal(err)
+	}
+	dir.Close()
+	_ = filepath.WalkDir(filepath.Join(stage, "htaccess"), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(stage, p)
+			fmt.Printf("  scanned: %s\n", rel)
+		}
+		return nil
+	})
+	fmt.Printf("  left out, as nginx never read them: %v\n", leftOut)
+	scanned, _, err := scanSite(filepath.Join(stage, "htaccess/public_html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The plan, as the panel asks for it, over the real nginx -T and the
+	// real PHP-FPM version and pool commands.
+	s, f, m := serverMigrate(t)
+	f.answers[sitesource.NginxDumpCommand] = string(dump)
+	for _, c := range []string{sitesource.FPMPoolsCommand, sitesource.FPMVersionsCommand} {
+		out, err := exec.Command("/bin/sh", "-c", c).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.answers[c] = string(out)
+	}
+	f.site = scanned
+	plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("plan: tier %s, PHP %s\n", plan.Tier, plan.PHPSource)
+	for _, c := range plan.Converted {
+		fmt.Printf("  converted: %s  %s  %s\n", c.File, c.Path, c.Rule)
+	}
+	for _, w := range plan.TierWarnings {
+		fmt.Printf("  check before cutover: %s\n", w)
+	}
+	for _, n := range plan.NotCarried {
+		if n.Part == "php" || strings.Contains(n.Text, "PHP") {
+			fmt.Printf("  not carried: %s: %s\n", n.Where, n.Text)
+		}
+	}
+
+	// What the copy would write into the vhost's phpIniOverride: the same
+	// conversion placeFiles makes, as web.go maps it.
+	conv := htaccess.ConvertSite(scanned)
+	serverPHPSettings(&conv, scanned, site)
+	carried := map[string]string{}
+	for _, p := range sitePHP(protectionPHP(conv), DefaultLimits.MemoryMiB) {
+		fmt.Printf("  vhost: %s = %s (flag %v)\n", p.Name, p.Value, p.Flag)
+		carried[p.Name] = p.Value
+	}
+	raw, _ := json.MarshalIndent(carried, "", "  ")
+	if err := os.WriteFile(outPath, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestProofUserINILines reads each corpus case as the copy reads a
+// document root's .user.ini, for comparison with PHP-FPM's own reading.
+func TestProofUserINILines(t *testing.T) {
+	in, outPath := os.Getenv("PROOF_CORPUS"), os.Getenv("PROOF_READ")
+	if in == "" || outPath == "" {
+		t.Skip("proof only")
+	}
+	var corpus []struct{ Text, Name string }
+	raw, err := os.ReadFile(in)
+	if err != nil || json.Unmarshal(raw, &corpus) != nil {
+		t.Fatal(err)
+	}
+	type read struct {
+		Carried    bool   `json:"carried"`
+		Value      string `json:"value"`
+		NotCarried string `json:"not_carried,omitempty"`
+		Warning    bool   `json:"warning,omitempty"`
+	}
+	var out []read
+	for _, c := range corpus {
+		ini := htaccess.UserINISettings(".user.ini", []byte(c.Text+"\n"))
+		r := read{Warning: len(ini.Warnings) > 0}
+		for _, s := range ini.Settings {
+			if s.Name == c.Name {
+				r.Carried, r.Value = true, s.Value
+			}
+		}
+		for _, w := range ini.NotCarried {
+			r.NotCarried = w.Reason
+		}
+		out = append(out, r)
+	}
+	raw, _ = json.Marshal(out)
+	if err := os.WriteFile(outPath, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

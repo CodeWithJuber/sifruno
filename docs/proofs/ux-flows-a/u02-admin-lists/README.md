@@ -9,7 +9,7 @@ Customers, the Hosting accounts and website suspend dialogs, a customer's
 own list and view-as at 390, 1280, 1300, 1340 and 1440 px.
 
 Result: `integrated-transcript.txt`, 232 PASS, 0 FAIL, on the branch with
-the customer Home and these lists together. The unit's own script opened a
+the customer Home, these lists and the website page together. The unit's own script opened a
 customer's list at "/"; with the customer Home in place it opens it at
 `/websites` (one line, marked in the script).
 

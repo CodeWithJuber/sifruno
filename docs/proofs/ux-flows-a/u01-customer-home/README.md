@@ -8,7 +8,8 @@ request was answered in the browser with synthetic JSON; the panel server,
 the root broker and the dev VM were not used.
 
 Result: `integrated-after-transcript.txt`, 217 PASS, 0 FAIL, on the branch
-with the customer Home, the change in `web/src/shell/views.tsx` that lets
+with the customer Home (rerun with the admin lists and the website page in
+place), the change in `web/src/shell/views.tsx` that lets
 Home decide by role, and the top bar's light reading the customer Home's
 own read. The admin's Home is compared word for word and pixel for pixel
 with a run of the same script on 0f3935c (screenshots not kept here).

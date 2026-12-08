@@ -1,4 +1,4 @@
-# u01-customer-home: "/" as each role, phase "after", build served at http://127.0.0.1:4100, opened at http://panel.example.test:4100
+# u01-customer-home: "/" as each role, phase "after", build served at http://127.0.0.1:4105, opened at http://panel.example.test:4105
 # Stand-in API answers (synthetic JSON answered in the browser). No panel server, no root broker, no dev VM.
 
 ## the admin, 390 px

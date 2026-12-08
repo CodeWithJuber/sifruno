@@ -1,4 +1,4 @@
-Preview server: http://127.0.0.1:4101 (pid 31639), serving web/dist of this branch
+Preview server: http://127.0.0.1:4106 (pid 27622), serving /home/user/sifruno-ux/web/dist
 Every /api answer is a stand-in from this script. No Sifruno server, broker or dev VM is used.
 
 == Admin · Websites list · 1440 px
@@ -271,5 +271,5 @@ PASS  admin, every width: on Customers the sign-in state never covers a name and
 NOTE  admin, every width: Customers is cards from 320 px, table from 1140 px
 PASS  admin, every width: Customers: no unexpected request and no page error
 
-Preview server stopped (pid 31639, exit 143).
+Preview server stopped (pid 27622, exit 143).
 TOTAL  232 passed, 0 failed

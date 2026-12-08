@@ -4,6 +4,19 @@
 
 ### Changed
 
+- A customer's login opens on its own Home: its websites with their state,
+  what needs its attention, and the jobs it can do, in words about "your
+  host" (never the server's internals). An admin's Home is unchanged.
+- The admin's Websites and Customers lists each have a search box, show
+  whose website it is, and say before a click what Suspend and Turn off
+  sign-in really do (a suspended website stops serving; its files,
+  databases and mail stay).
+- One website's page shows the admin whose website it is (each customer
+  login, with View as customer), shows both roles "Usage and limits" with
+  a warning from 80% full, and gives a customer a step it can take
+  wherever only the host can act ("Only your host can …"), with no button
+  to a screen it cannot open. "Open site" is now "Visit website".
+
 - A move's plan now says what a PHP setting it does not carry did and
   what to do: an extension or Zend extension (such as ionCube Loader)
   the site names, `allow_url_fopen`, uploads, the character set, OPcache

@@ -199,6 +199,13 @@ func loaded(names ...string) string {
 // after Inherit.
 func handled(t *testing.T, main, top string, files []confFile, mods, site string) ApacheSite {
 	t.Helper()
+	_, s := handledMain(t, main, top, files, mods, site)
+	return s
+}
+
+// handledMain is handled with the main server it read.
+func handledMain(t *testing.T, main, top string, files []confFile, mods, site string) (*ApacheMain, ApacheSite) {
+	t.Helper()
 	list := "Included configuration files:\n  (*) " + main + "\n"
 	texts := map[string]string{main: top}
 	for _, f := range files {
@@ -219,7 +226,7 @@ func handled(t *testing.T, main, top string, files []confFile, mods, site string
 		t.Fatalf("sites %+v %v", sites, err)
 	}
 	m.Inherit(sites)
-	return sites[0]
+	return m, sites[0]
 }
 
 // lineOf is the line of text that holds s, as "FILE line N".
@@ -342,7 +349,11 @@ func TestMainServerModPHPOnDebian(t *testing.T) {
 // were not given: modphpversion_test.go), takes the old server's PHP-FPM
 // version of the module's major version when there is one only, with a
 // note to check it; otherwise none, and the note says the version is not
-// known.
+// known. Without the module's major version (Apache did not list its
+// modules) every PHP-FPM counts. A site whose virtual host's own PHP lines
+// alone show mod_php (PHPValue.ModPHP) falls back the same way, with the
+// same note; it may still take the server's only pool, whose settings the
+// plan says did not run it.
 func TestModPHPVersionFromTheServersPHPFPM(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -351,22 +362,36 @@ func TestModPHPVersionFromTheServersPHPFPM(t *testing.T) {
 		source   string
 		note     string
 	}{
-		{"RHEL, one PHP", 8, map[string]string{"/usr/sbin/php-fpm": "8.3"}, "php8.3-fpm", "The website's PHP ran in Apache's mod_php. The file Apache loads it from does not name its version. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too"},
+		{"RHEL, one PHP", 8, map[string]string{"/usr/sbin/php-fpm": "8.3"}, "php8.3-fpm", "The website's PHP ran in Apache's mod_php. The file Apache loads it from does not name its version. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover."},
 		{"one of the same major", 8, map[string]string{"/usr/sbin/php-fpm7.4": "7.4", "/usr/sbin/php-fpm8.2": "8.2"}, "php8.2-fpm", "PHP-FPM is PHP 8.2, the only one"},
 		{"another major", 7, map[string]string{"/usr/sbin/php-fpm": "8.3"}, "", "The file Apache loads it from does not name its version. The old server's PHP-FPM programs are PHP 8.3, none of them PHP 7, the module's major version, so which PHP version the website ran is not known, and this server's default PHP version is taken."},
 		{"two of the same major", 8, map[string]string{"/usr/sbin/php-fpm8.2": "8.2", "/usr/sbin/php-fpm8.3": "8.3"}, "", "The old server's PHP-FPM programs are PHP 8.2, 8.3, more than one of that major version, so which PHP version the website ran is not known, and this server's default PHP version is taken."},
 		{"no PHP-FPM", 8, nil, "", "The old server runs no PHP-FPM whose version Sifruno could read either, so which PHP version the website ran is not known, and this server's default PHP version is taken."},
+		{"no list, one PHP", 0, map[string]string{"/usr/sbin/php-fpm": "8.3"}, "php8.3-fpm", "The website's PHP ran in Apache's mod_php. The file Apache loads it from does not name its version. The old server's PHP-FPM is PHP 8.3, the only one it runs, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover."},
+		{"no list, two PHP", 0, map[string]string{"/usr/sbin/php-fpm7.4": "7.4", "/usr/sbin/php-fpm8.3": "8.3"}, "", "The website's PHP ran in Apache's mod_php. The file Apache loads it from does not name its version. The old server's PHP-FPM programs are PHP 7.4, 8.3, more than one, so which PHP version the website ran is not known, and this server's default PHP version is taken. Check the old server's (php -v there) and set the same here before cutover."},
 	} {
-		s := ServerSite{Server: "apache", ModPHP: "/etc/httpd/conf.d/php.conf line 42", modPHP: tc.major, Where: "/etc/httpd/conf.d/blog.conf line 1"}
-		s.ResolvePHP([]FPMPool{{File: "/etc/php-fpm.d/www.conf", Name: "www", Listen: []string{"/run/php-fpm/www.sock"}}}, tc.versions)
-		if s.PHPSource != tc.source || s.Pool != "" || len(s.Notes) != 1 || s.Notes[0].Part != "info" || !strings.Contains(s.Notes[0].Text, tc.note) {
-			t.Errorf("%s: source %q pool %q notes:\n%s", tc.name, s.PHPSource, s.Pool, items(s.Notes))
+		for _, s := range []ServerSite{
+			{Server: "apache", ModPHP: "/etc/httpd/conf.d/php.conf line 42", modPHP: tc.major, Where: "/etc/httpd/conf.d/blog.conf line 1"},
+			{Server: "apache", PHPValue: htaccess.PHPINI{ModPHP: true}, modPHP: tc.major, Where: "/etc/httpd/conf.d/blog.conf line 1"},
+		} {
+			s.ResolvePHP([]FPMPool{{File: "/etc/php-fpm.d/www.conf", Name: "www", Listen: []string{"/run/php-fpm/www.sock"}}}, tc.versions)
+			pool := ""
+			if s.ModPHP == "" {
+				pool = "/etc/php-fpm.d/www.conf [www]"
+			}
+			if s.PHPSource != tc.source || s.Pool != pool || len(s.Notes) != 1 || s.Notes[0].Part != "info" || s.Notes[0].Where != s.Where || !strings.Contains(s.Notes[0].Text, tc.note) {
+				t.Errorf("%s (mod_php %q): source %q pool %q notes:\n%s", tc.name, s.ModPHP, s.PHPSource, s.Pool, items(s.Notes))
+			}
 		}
 	}
 	// A version its virtual host named stays, with no note.
-	s := ServerSite{Server: "apache", ModPHP: "/etc/httpd/conf.d/php.conf line 42", modPHP: 8, PHPSource: "php8.1-fpm"}
-	if s.ResolvePHP(nil, map[string]string{"/usr/sbin/php-fpm": "8.3"}); s.PHPSource != "php8.1-fpm" || len(s.Notes) != 0 {
-		t.Errorf("named: source %q notes:\n%s", s.PHPSource, items(s.Notes))
+	for _, s := range []ServerSite{
+		{Server: "apache", ModPHP: "/etc/httpd/conf.d/php.conf line 42", modPHP: 8, PHPSource: "php8.1-fpm"},
+		{Server: "apache", PHPValue: htaccess.PHPINI{ModPHP: true}, modPHP: 8, PHPSource: "php8.1-fpm"},
+	} {
+		if s.ResolvePHP(nil, map[string]string{"/usr/sbin/php-fpm": "8.3"}); s.PHPSource != "php8.1-fpm" || len(s.Notes) != 0 {
+			t.Errorf("named (mod_php %q): source %q notes:\n%s", s.ModPHP, s.PHPSource, items(s.Notes))
+		}
 	}
 }
 

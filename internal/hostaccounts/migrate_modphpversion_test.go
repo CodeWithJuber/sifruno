@@ -120,3 +120,57 @@ func TestServerPlanAsksNoPackageForAPHPFPMSite(t *testing.T) {
 		t.Errorf("a PHP-FPM site asked the package manager %d times, PHP %q", n, plan.Site.PHPSource)
 	}
 }
+
+// A move from a Debian server whose Apache loads mod_php from
+// /usr/lib/apache2/modules/libphp8.3.so, with no line of its own
+// configuration that hands PHP files to a handler, so the blog's virtual
+// host's own php_value line alone shows mod_php: the plan takes PHP 8.3
+// from the library's name, with a note naming its LoadModule line, not
+// the old guess, the server's only PHP-FPM (PHP 8.2), and the old
+// server's package manager is never asked.
+func TestServerPlanTakesAVirtualHostsModPHPVersionFromDebiansLibrary(t *testing.T) {
+	const load = "/etc/apache2/mods-enabled/php8.3.load"
+	s, f, m := serverMigrate(t)
+	vhost := "<VirtualHost *:443>\n    ServerName blog.example.test\n    DocumentRoot /var/www/blog\n    php_value max_input_vars 2000\n</VirtualHost>\n"
+	apacheOnly(t, f, debianBlogConf, vhost)
+	list := "Included configuration files:\n  (*) " + debianApacheConf + "\n    (1) /etc/apache2/mods-enabled/mpm_prefork.load\n    (1) " + load + "\n    (2) " + debianBlogConf + "\n"
+	inc, err := sitesource.ParseApacheIncludes([]byte(list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, _ := inc.FilesCommand()
+	f.answers[sitesource.ApacheIncludesCommand] = list
+	enc := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	f.answers[command] = "== " + debianApacheConf + "\n" + enc("IncludeOptional mods-enabled/*.load\nIncludeOptional sites-enabled/*.conf\n") + "\n" +
+		"== /etc/apache2/mods-enabled/mpm_prefork.load\n" + enc("LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so\n") + "\n" +
+		"== " + load + "\n" + enc("# Conflicts: php5\n# Depends: mpm_prefork\nLoadModule php_module /usr/lib/apache2/modules/libphp8.3.so\n") + "\n" +
+		"== " + debianBlogConf + "\n" + enc(vhost) + "\n"
+	f.answers[sitesource.ApacheModulesCommand] = "Loaded Modules:\n core_module (static)\n so_module (static)\n mpm_prefork_module (shared)\n php_module (shared)\n"
+	f.answers[sitesource.FPMVersionsCommand] = "== /usr/sbin/php-fpm8.2 PHP 8.2.13 (fpm-fcgi) (built: Nov 21 2023)\n"
+	f.site = scannedSite(t, map[string]string{"index.php": "<?php echo 1;\n"})
+	plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+	if err != nil || plan.Site == nil || plan.Site.Server != "apache" {
+		t.Fatalf("plan = %+v %v", plan, err)
+	}
+	notes := notesText(plan.NotCarried)
+	for _, line := range []string{
+		"info " + debianBlogConf + " line 1: The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines",
+		"info " + debianBlogConf + " line 1: The website's PHP ran in Apache's mod_php. Apache loads it from /usr/lib/apache2/modules/libphp8.3.so (LoadModule in " + load + " line 3), a file whose name says PHP 8.3, so PHP 8.3 is the website's version.",
+	} {
+		if !strings.Contains(notes, line) {
+			t.Errorf("not carried lacks %q:\n%s", line, notes)
+		}
+	}
+	if strings.Contains(notes, "PHP 8.2") || strings.Contains(notes, "package manager") {
+		t.Errorf("the old guess or the package manager is in the notes:\n%s", notes)
+	}
+	if plan.Site.PHPSource != "php8.3-fpm" || plan.PHPSource != plan.Site.PHPSource || plan.Site.PHP != "8.3" {
+		t.Errorf("PHP %q (%q, %q), want php8.3-fpm", plan.Site.PHPSource, plan.PHPSource, plan.Site.PHP)
+	}
+	if len(plan.Converted) != 1 || plan.Converted[0].Path != "max_input_vars" || plan.Converted[0].File != debianBlogConf {
+		t.Errorf("converted %+v", plan.Converted)
+	}
+	if n := count(f.commands, sitesource.ModPHPPackagesCommand); n != 0 {
+		t.Errorf("the package manager was asked %d times", n)
+	}
+}

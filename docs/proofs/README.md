@@ -434,3 +434,20 @@ What this run does not show:
 - the certificates in a panel's folder, which unit tests cover;
 - a move's copy and cutover onto this server, and the Move page in a browser;
 - the SSH connection: nothing in this proof used it.
+
+## A move from another Linux server: nginx's PHP_ADMIN_VALUE, an Apache chain file and VestaCP's certificates
+
+Run 2026-12-08 in a throwaway Ubuntu 24.04 container, as root, with nginx 1.24.0, PHP-FPM 8.3.6, Apache 2.4.58 and OpenSSL 3.0.13 from Ubuntu's archive, and Go 1.27.1, on branch `claude/server-move-certs-admin`.
+
+- **nginx's `PHP_ADMIN_VALUE`.** Five websites behind one nginx and PHP-FPM set `PHP_ADMIN_VALUE` and `PHP_VALUE` at the `http`, server and location levels, one with the admin line before the `PHP_VALUE` line naming the same setting, one whose location's `include fastcgi.conf` kept the server's line out, and one with a `[PATH=...]` line in its `PHP_VALUE`. Each website's `index.php` printed `memory_limit` and `max_execution_time` and tried `ini_set` on both. The broker's own code read `nginx -T`'s answer; for every website, every value it carries is the one PHP-FPM applied, carried locked exactly where PHP-FPM refused the `ini_set`. Where it carries nothing, PHP-FPM used its own `php.ini` value.
+- **An Apache chain file.** Seven virtual hosts on one Apache name a certificate from one root and intermediate with `SSLCertificateChainFile`, `SSLCACertificateFile`, both, or neither. `openssl s_client -showcerts` recorded what Apache sent. The certificate step ran with every file read by the broker's own read command on the same files. Where Apache's chain was whole (four hosts), the copy installs it without the root. Apache sent the leaf with the root alone for the host whose chain file is the root over a certificate file with the leaf and the intermediate; the copy installs the leaf and the intermediate from those files. The two hosts whose files hold no intermediate are refused as untrusted. `openssl verify` checked every chain against the root.
+- **VestaCP's older layout.** VestaCP's folders were made with the modes its installer and `v-add-user` give them, beside a decoy file of the same name in the user's home. Root read VestaCP's copy, by its SHA-256, after the broker's real `stat` passed. The read was refused, naming the folder, when that folder's group was another group with write access, or when the folder was a link. Without `/usr/local/vesta`, nothing was read.
+
+16 checks passed, none failed. Transcript and the proof script: [server-move-certs-admin/](server-move-certs-admin/transcript.txt).
+
+What this run does not show:
+
+- the dev VM, or a real VestaCP, HestiaCP or DirectAdmin server;
+- `httpd -S`: the harness hands each Apache virtual host to the step as the test website's (its ServerName becomes `blog.example.test`, with that website's alias and document root);
+- a move's copy and cutover onto this server: the copied chain is what the certificate step staged for install, not what a web server here served;
+- the SSH connection: nothing in this proof used it.

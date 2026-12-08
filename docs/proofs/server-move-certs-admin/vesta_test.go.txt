@@ -1,0 +1,60 @@
+package sitesource
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+// TestProofVestaCopy takes the certificate file a VestaCP block names
+// (PROOF_FILE) as the broker takes it on a move: TLSRead names the file
+// root reads, TLSPathCommand's stat answer, run here on this machine, must
+// pass ParseTLSPath, and only then does TLSFileCommand read it. It prints
+// each step and what was read, by its SHA-256.
+func TestProofVestaCopy(t *testing.T) {
+	file := os.Getenv("PROOF_FILE")
+	read, check, err := TLSRead(file)
+	if err != nil {
+		fmt.Printf("VERDICT refused before any read: %v\n", err)
+		return
+	}
+	fmt.Printf("READS %s (path checked first: %v, %s's copy)\n", read, check, TLSCopyPanel(read))
+	stat, err := TLSPathCommand(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("RUNS %s\n", stat)
+	out, err := exec.Command("/bin/sh", "-c", stat).Output()
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line != "" {
+			fmt.Printf("STAT %s\n", line)
+		}
+	}
+	if err != nil {
+		fmt.Printf("VERDICT not read: stat failed (%v)\n", err)
+		return
+	}
+	if err := ParseTLSPath(out, file); err != nil {
+		var changeable *PathError
+		if errors.As(err, &changeable) {
+			fmt.Printf("VERDICT not read: refused at %s\n", changeable.Folder)
+		} else {
+			fmt.Printf("VERDICT not read: %v\n", err)
+		}
+		return
+	}
+	head, err := TLSFileCommand(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("RUNS %s\n", head)
+	data, err := exec.Command("/bin/sh", "-c", head).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("VERDICT read %d bytes, sha256 %x\n", len(data), sha256.Sum256(data))
+}

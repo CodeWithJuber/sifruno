@@ -1,0 +1,119 @@
+package hostaccounts
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// TestProofApacheChain runs the certificate step of a move for each
+// virtual host in PROOF_CONF whose ServerName is one of PROOF_SITES
+// (SITE.example.test), with this machine as the old server's files:
+// every file the step reads is read by the broker's own command, run here
+// for real. httpd -S is answered with the virtual host alone, as the
+// website on this server: its ServerName line becomes blog.example.test
+// with the alias www.blog.example.test and the document root
+// /var/www/blog the test's old server has. The copy is checked
+// against PROOF_ROOT, the root the proof's certificates come from. It
+// prints the files read and the chain the copy installs, by common name,
+// and writes that chain to PROOF_OUT/SITE.pem.
+func TestProofApacheChain(t *testing.T) {
+	conf, err := os.ReadFile(os.Getenv("PROOF_CONF"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootPEM, err := os.ReadFile(os.Getenv("PROOF_ROOT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(rootPEM) {
+		t.Fatal("no root")
+	}
+	vhosts := regexp.MustCompile(`(?s)<VirtualHost [^>]*>.*?</VirtualHost>`).FindAllString(string(conf), -1)
+	tlsLine := regexp.MustCompile(`(?m)^\s*SSL(?:CertificateFile|CertificateKeyFile|CertificateChainFile|CACertificateFile)\s+(\S+)`)
+	for _, site := range strings.Fields(os.Getenv("PROOF_SITES")) {
+		name := site + ".example.test"
+		var vhost string
+		for _, v := range vhosts {
+			if regexp.MustCompile(`(?m)^\s*ServerName\s+` + regexp.QuoteMeta(name) + `\s*$`).MatchString(v) {
+				vhost = v
+			}
+		}
+		if vhost == "" {
+			t.Fatalf("no virtual host for %s", name)
+		}
+		vhost = strings.Replace(vhost, "ServerName "+name, "ServerName blog.example.test\n    ServerAlias www.blog.example.test\n    DocumentRoot /var/www/blog", 1)
+		s, f, m, r := panelSite(t, oldCertificate{roots: roots}, func(f *fakeMigrate) {
+			apacheOnly(t, f, "/etc/apache2/sites-enabled/"+site+".conf", vhost)
+			for _, l := range tlsLine.FindAllStringSubmatch(vhost, -1) {
+				command := readFile(t, l[1])
+				out, err := exec.Command("/bin/sh", "-c", command).Output()
+				if err != nil {
+					t.Fatalf("%s: %v", command, err)
+				}
+				f.answers[command] = string(out)
+			}
+		})
+		staging := &stagingNative{fakeNative: s.native.(*fakeNative)}
+		s.native = staging
+		got, err := moveCertificate(s, m, r)
+		for _, l := range tlsLine.FindAllStringSubmatch(vhost, -1) {
+			if n := count(f.commands, readFile(t, l[1])); n > 0 {
+				fmt.Printf("READS %s %s\n", name, strings.TrimSpace(l[0]))
+			}
+		}
+		switch {
+		case err != nil:
+			detail := err.Error()
+			var failed *MigrationError
+			if errors.As(err, &failed) {
+				detail = failed.Step + ": " + failed.Detail
+			}
+			fmt.Printf("REFUSED %s %s\n", name, strings.ReplaceAll(detail, "\n", " "))
+			continue
+		case !got.Copied:
+			fmt.Printf("REFUSED %s %s: %s\n", name, got.Refused, got.Detail)
+			continue
+		}
+		chain := staging.chain
+		var names []string
+		for rest := chain; ; {
+			var b *pem.Block
+			if b, rest = pem.Decode(rest); b == nil {
+				break
+			}
+			c, err := x509.ParseCertificate(b.Bytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, c.Subject.CommonName)
+		}
+		if err := os.WriteFile(filepath.Join(os.Getenv("PROOF_OUT"), site+".pem"), chain, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("COPY %s installs %s (issuer %s)\n", name, strings.Join(names, ", "), got.Issuer)
+	}
+}
+
+// stagingNative keeps the chain the certificate step stages for install,
+// which the store unstages once it is in.
+type stagingNative struct {
+	*fakeNative
+	chain []byte
+}
+
+func (n *stagingNative) StageCertificate(ctx context.Context, r record, chainPEM, keyPEM []byte) error {
+	if len(chainPEM) > 0 {
+		n.chain = append([]byte(nil), chainPEM...)
+	}
+	return n.fakeNative.StageCertificate(ctx, r, chainPEM, keyPEM)
+}

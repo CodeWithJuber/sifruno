@@ -1,0 +1,246 @@
+## 1. nginx's PHP_ADMIN_VALUE, on nginx and PHP-FPM
+# PHP-FPM applies a request's PHP_VALUE, then its PHP_ADMIN_VALUE, which locks what it sets
+# (init_request_info in sapi/fpm/fpm/fpm_main.c); nginx hands a PHP location the fastcgi_param
+# lines of the nearest level that sets any (ngx_http_fastcgi_merge_loc_conf).
+  nginx version: nginx/1.24.0 (Ubuntu)
+  PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)
+  PHP-FPM's own memory_limit and max_execution_time (/etc/php/8.3/fpm/php.ini): 128M, 30
+  nginx -T's answer, without fastcgi.conf's own lines and the temp paths:
+    # configuration file $WORK/nginx/conf/nginx.conf:
+    user nobody nogroup;
+    worker_processes 1;
+    pid $WORK/nginx/nginx.pid;
+    error_log $WORK/nginx/logs/error.log;
+    events { worker_connections 64; }
+    http {
+        access_log off;
+        include fastcgi.conf;
+        fastcgi_param PHP_ADMIN_VALUE "memory_limit=155M";
+        include $WORK/nginx/conf/sites/*.conf;
+    }
+    # configuration file $WORK/nginx/conf/fastcgi.conf:
+    # configuration file $WORK/nginx/conf/sites/a.conf:
+    server {
+        listen 127.0.0.1:8199;
+        server_name a.example.test;
+        root /srv/sifruno-proof-certs-admin/www;
+        location ~ \.php$ {
+            fastcgi_pass 127.0.0.1:9199;
+            include fastcgi.conf;
+            fastcgi_param PHP_ADMIN_VALUE "memory_limit=222M";
+            fastcgi_param PHP_VALUE "memory_limit=111M
+    max_execution_time=17";
+        }
+    }
+    # configuration file $WORK/nginx/conf/sites/b.conf:
+    server {
+        listen 127.0.0.1:8199;
+        server_name b.example.test;
+        root /srv/sifruno-proof-certs-admin/www;
+        include fastcgi.conf;
+        fastcgi_param PHP_ADMIN_VALUE "max_execution_time=33";
+        location ~ \.php$ {
+            fastcgi_pass 127.0.0.1:9199;
+        }
+    }
+    # configuration file $WORK/nginx/conf/sites/c.conf:
+    server {
+        listen 127.0.0.1:8199;
+        server_name c.example.test;
+        root /srv/sifruno-proof-certs-admin/www;
+        include fastcgi.conf;
+        fastcgi_param PHP_ADMIN_VALUE "max_execution_time=44";
+        location ~ \.php$ {
+            fastcgi_pass 127.0.0.1:9199;
+            include fastcgi.conf;
+        }
+    }
+    # configuration file $WORK/nginx/conf/sites/d.conf:
+    server {
+        listen 127.0.0.1:8199;
+        server_name d.example.test;
+        root /srv/sifruno-proof-certs-admin/www;
+        location ~ \.php$ {
+            fastcgi_pass 127.0.0.1:9199;
+        }
+    }
+    # configuration file $WORK/nginx/conf/sites/e.conf:
+    server {
+        listen 127.0.0.1:8199;
+        server_name e.example.test;
+        root /srv/sifruno-proof-certs-admin/www;
+        location ~ \.php$ {
+            fastcgi_pass 127.0.0.1:9199;
+            include fastcgi.conf;
+            fastcgi_param PHP_VALUE "[PATH=/nowhere/at/all]
+    memory_limit=333M";
+        }
+    }
+
+  Each site's index.php prints memory_limit and max_execution_time and tries ini_set on each.
+  What PHP-FPM did, beside what Sifruno carries, read from that nginx -T answer by the broker's
+  own code (nginx_test.go.txt); a carried setting's value and lock should match PHP-FPM's:
+  a.example.test: PHP-FPM: memory_limit=222M refused max_execution_time=17 took
+      Sifruno: carries memory_limit=222M locked from $WORK/nginx/conf/sites/a.conf line 9
+      Sifruno: carries max_execution_time=17 unlocked from $WORK/nginx/conf/sites/a.conf line 10
+      Sifruno: $WORK/nginx/conf/nginx.conf line 14: This fastcgi_param PHP_ADMIN_VALUE in nginx's http block is not carried: the website's PHP location sets fastcgi_param lines of its own (include fastcgi_params sets some), so nginx leaves the http block's out; it never reached the website's PHP.
+PASS  a.example.test: the copy gets what PHP-FPM applied, locked where it was
+  b.example.test: PHP-FPM: memory_limit=128M took max_execution_time=33 refused
+      Sifruno: carries max_execution_time=33 locked from $WORK/nginx/conf/sites/b.conf line 6
+      Sifruno: $WORK/nginx/conf/nginx.conf line 14: This fastcgi_param PHP_ADMIN_VALUE in nginx's http block is not carried: the website's server block sets fastcgi_param lines of its own, so nginx hands the PHP location those and leaves the http block's out; it never reached the website's PHP.
+PASS  b.example.test: the copy gets what PHP-FPM applied, locked where it was
+  c.example.test: PHP-FPM: memory_limit=128M took max_execution_time=30 took
+      Sifruno: carries no setting
+      Sifruno: $WORK/nginx/conf/nginx.conf line 14: This fastcgi_param PHP_ADMIN_VALUE in nginx's http block is not carried: the website's server block sets fastcgi_param lines of its own, so nginx hands the PHP location those and leaves the http block's out; it never reached the website's PHP.
+      Sifruno: $WORK/nginx/conf/sites/c.conf line 6: This fastcgi_param PHP_ADMIN_VALUE is not carried: it never reached the website's PHP, because the PHP location hands PHP its own fastcgi_param lines (nginx then leaves the server's out) or a later PHP_ADMIN_VALUE takes its place.
+PASS  c.example.test: the copy gets what PHP-FPM applied, locked where it was
+  d.example.test: PHP-FPM: memory_limit=155M refused max_execution_time=30 took
+      Sifruno: carries memory_limit=155M locked from $WORK/nginx/conf/nginx.conf line 14
+PASS  d.example.test: the copy gets what PHP-FPM applied, locked where it was
+  e.example.test: PHP-FPM: memory_limit=333M took max_execution_time=30 took
+      Sifruno: carries memory_limit=333M unlocked from $WORK/nginx/conf/sites/e.conf line 9
+      Sifruno: $WORK/nginx/conf/nginx.conf line 14: This fastcgi_param PHP_ADMIN_VALUE in nginx's http block is not carried: the website's PHP location sets fastcgi_param lines of its own (include fastcgi_params sets some), so nginx leaves the http block's out; it never reached the website's PHP.
+PASS  e.example.test: the copy gets what PHP-FPM applied, locked where it was
+
+## 2. A chain named in Apache's SSLCertificateChainFile or SSLCACertificateFile
+# mod_ssl sends the chain file's certificates when SSLCertificateChainFile is set, even over a chain
+# in the certificate file (it then reads only that file's first certificate); without a chain file,
+# the certificate file's own chain; without that, the chain OpenSSL builds from SSLCACertificateFile
+# (ssl_engine_init.c, ssl_init_server_certs). Sifruno reads the files by that rule and installs the
+# shortest chain that verifies, without the root.
+  Server version: Apache/2.4.58 (Ubuntu)
+  OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)
+  Made in /etc/ssl/sifruno-proof-certs-admin, a folder Sifruno reads certificates from:
+    root.pem: Sifruno Proof Root; int.pem: Sifruno Proof Intermediate, from the root;
+    leaf.pem and leaf.key: blog.example.test, from the intermediate;
+    leafchain.pem: the leaf, then the intermediate; cafile.pem: the intermediate, then the root.
+  The virtual hosts, on Apache at 127.0.0.1:8443:
+  - a.example.test
+      SSLCertificateFile leaf.pem
+      SSLCertificateKeyFile leaf.key
+      SSLCertificateChainFile int.pem
+  - b.example.test
+      SSLCertificateFile leaf.pem
+      SSLCertificateKeyFile leaf.key
+      SSLCACertificateFile cafile.pem
+  - c.example.test
+      SSLCertificateFile leafchain.pem
+      SSLCertificateKeyFile leaf.key
+      SSLCertificateChainFile root.pem
+  - d.example.test
+      SSLCertificateFile leaf.pem
+      SSLCertificateKeyFile leaf.key
+  - e.example.test
+      SSLCertificateFile leaf.pem
+      SSLCertificateKeyFile leaf.key
+      SSLCertificateChainFile int.pem
+      SSLCACertificateFile root.pem
+  - f.example.test
+      SSLCertificateFile leafchain.pem
+      SSLCertificateKeyFile leaf.key
+      SSLCACertificateFile root.pem
+  - g.example.test
+      SSLCertificateFile leaf.pem
+      SSLCertificateKeyFile leaf.key
+      SSLCACertificateFile root.pem
+
+  What Apache sends (openssl s_client -showcerts), beside what Sifruno reads and installs, by the
+  broker's own read commands run here on the same files (chain_test.go.txt); verified against the
+  proof root with openssl verify. Where Apache's chain is whole, the copy should install it without
+  the root; where it is broken, the copy should install a whole chain from the files the virtual
+  host names if they hold one, and otherwise refuse the certificate as untrusted:
+  a.example.test: Apache sends blog.example.test, Sifruno Proof Intermediate (whole)
+      Sifruno: READS SSLCertificateFile /etc/ssl/sifruno-proof-certs-admin/leaf.pem
+      Sifruno: READS SSLCertificateKeyFile /etc/ssl/sifruno-proof-certs-admin/leaf.key
+      Sifruno: READS SSLCertificateChainFile /etc/ssl/sifruno-proof-certs-admin/int.pem
+      Sifruno: COPY installs blog.example.test, Sifruno Proof Intermediate (issuer Sifruno Proof Intermediate)
+PASS  a.example.test: the copy serves the chain Apache sends, without the root
+  b.example.test: Apache sends blog.example.test, Sifruno Proof Intermediate, Sifruno Proof Root (whole)
+      Sifruno: READS SSLCertificateFile /etc/ssl/sifruno-proof-certs-admin/leaf.pem
+      Sifruno: READS SSLCertificateKeyFile /etc/ssl/sifruno-proof-certs-admin/leaf.key
+      Sifruno: READS SSLCACertificateFile /etc/ssl/sifruno-proof-certs-admin/cafile.pem
+      Sifruno: COPY installs blog.example.test, Sifruno Proof Intermediate (issuer Sifruno Proof Intermediate)
+PASS  b.example.test: the copy serves the chain Apache sends, without the root
+  c.example.test: Apache sends blog.example.test, Sifruno Proof Root (broken)
+      Sifruno: READS SSLCertificateFile /etc/ssl/sifruno-proof-certs-admin/leafchain.pem
+      Sifruno: READS SSLCertificateKeyFile /etc/ssl/sifruno-proof-certs-admin/leaf.key
+      Sifruno: READS SSLCertificateChainFile /etc/ssl/sifruno-proof-certs-admin/root.pem
+      Sifruno: COPY installs blog.example.test, Sifruno Proof Intermediate (issuer Sifruno Proof Intermediate)
+PASS  c.example.test: Apache's chain is broken; the copy serves a whole chain from the files the virtual host names
+  d.example.test: Apache sends blog.example.test (broken)
+      Sifruno: READS SSLCertificateFile /etc/ssl/sifruno-proof-certs-admin/leaf.pem
+      Sifruno: READS SSLCertificateKeyFile /etc/ssl/sifruno-proof-certs-admin/leaf.key
+      Sifruno: REFUSED untrusted: No certificate authority this server trusts vouches for it (it names Sifruno Proof Intermediate as its issuer), so visitors' browsers would warn about it.
+PASS  d.example.test: Apache's chain is broken and the files hold no whole chain; the copy is refused
+  e.example.test: Apache sends blog.example.test, Sifruno Proof Intermediate (whole)
+      Sifruno: READS SSLCertificateFile /etc/ssl/sifruno-proof-certs-admin/leaf.pem
+      Sifruno: READS SSLCertificateKeyFile /etc/ssl/sifruno-proof-certs-admin/leaf.key
+      Sifruno: READS SSLCertificateChainFile /etc/ssl/sifruno-proof-certs-admin/int.pem
+      Sifruno: COPY installs blog.example.test, Sifruno Proof Intermediate (issuer Sifruno Proof Intermediate)
+PASS  e.example.test: the copy serves the chain Apache sends, without the root
+  f.example.test: Apache sends blog.example.test, Sifruno Proof Intermediate (whole)
+      Sifruno: READS SSLCertificateFile /etc/ssl/sifruno-proof-certs-admin/leafchain.pem
+      Sifruno: READS SSLCertificateKeyFile /etc/ssl/sifruno-proof-certs-admin/leaf.key
+      Sifruno: COPY installs blog.example.test, Sifruno Proof Intermediate (issuer Sifruno Proof Intermediate)
+PASS  f.example.test: the copy serves the chain Apache sends, without the root
+  g.example.test: Apache sends blog.example.test (broken)
+      Sifruno: READS SSLCertificateFile /etc/ssl/sifruno-proof-certs-admin/leaf.pem
+      Sifruno: READS SSLCertificateKeyFile /etc/ssl/sifruno-proof-certs-admin/leaf.key
+      Sifruno: READS SSLCACertificateFile /etc/ssl/sifruno-proof-certs-admin/root.pem
+      Sifruno: REFUSED untrusted: No certificate authority this server trusts vouches for it (it names Sifruno Proof Intermediate as its issuer), so visitors' browsers would warn about it.
+PASS  g.example.test: Apache's chain is broken and the files hold no whole chain; the copy is refused
+
+## 3. A certificate in VestaCP's older layout is read from VestaCP's own copy
+# VestaCP's templates name /home/USER/conf/web/ssl.DOMAIN.EXT, a copy root makes in the user's
+# own home. Root reads VestaCP's copy /usr/local/vesta/data/users/USER/ssl/DOMAIN.EXT instead,
+# once stat shows every folder on the way root's, no link, and written by root alone.
+# Made here as VestaCP's installer and v-add-user make it (modes 755, 755, 750, 770, 770, 660):
+  VestaCP's copy of the key: sha256 ff32c29e42004603ff9fdb0dd25a0fced114805f042bd4a4390eb510f260371a
+  the file of that name in the home: sha256 5befb8d3cb0af01c4cd620cb506e22d0cf9d0b182e2a3bd11e93f346d695fe23
+  the way as VestaCP makes it:
+    READS /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key (path checked first: true, VestaCP's copy)
+    RUNS /usr/bin/stat -c '%n|%F|%U|%u|%g|%a' -- /usr /usr/local /usr/local/vesta /usr/local/vesta/data /usr/local/vesta/data/users /usr/local/vesta/data/users/vproof /usr/local/vesta/data/users/vproof/ssl /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key
+    STAT /usr|directory|root|0|0|755
+    STAT /usr/local|directory|root|0|0|755
+    STAT /usr/local/vesta|directory|root|0|0|755
+    STAT /usr/local/vesta/data|directory|root|0|0|755
+    STAT /usr/local/vesta/data/users|directory|root|0|0|750
+    STAT /usr/local/vesta/data/users/vproof|directory|root|0|0|770
+    STAT /usr/local/vesta/data/users/vproof/ssl|directory|root|0|0|770
+    STAT /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key|regular file|root|0|0|660
+    RUNS /usr/bin/head -c 65537 -- /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key
+    VERDICT read 241 bytes, sha256 ff32c29e42004603ff9fdb0dd25a0fced114805f042bd4a4390eb510f260371a
+PASS  root reads VestaCP's copy, not the file in the home
+  the ssl folder's group changed to nogroup (mode 770: nogroup may write in it):
+    READS /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key (path checked first: true, VestaCP's copy)
+    RUNS /usr/bin/stat -c '%n|%F|%U|%u|%g|%a' -- /usr /usr/local /usr/local/vesta /usr/local/vesta/data /usr/local/vesta/data/users /usr/local/vesta/data/users/vproof /usr/local/vesta/data/users/vproof/ssl /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key
+    STAT /usr|directory|root|0|0|755
+    STAT /usr/local|directory|root|0|0|755
+    STAT /usr/local/vesta|directory|root|0|0|755
+    STAT /usr/local/vesta/data|directory|root|0|0|755
+    STAT /usr/local/vesta/data/users|directory|root|0|0|750
+    STAT /usr/local/vesta/data/users/vproof|directory|root|0|0|770
+    STAT /usr/local/vesta/data/users/vproof/ssl|directory|root|0|65534|770
+    STAT /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key|regular file|root|0|0|660
+    VERDICT not read: refused at /usr/local/vesta/data/users/vproof/ssl
+PASS  a folder another group may write in stops the read, naming it
+  the ssl folder swapped for a link to a folder of the same files:
+    READS /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key (path checked first: true, VestaCP's copy)
+    RUNS /usr/bin/stat -c '%n|%F|%U|%u|%g|%a' -- /usr /usr/local /usr/local/vesta /usr/local/vesta/data /usr/local/vesta/data/users /usr/local/vesta/data/users/vproof /usr/local/vesta/data/users/vproof/ssl /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key
+    STAT /usr|directory|root|0|0|755
+    STAT /usr/local|directory|root|0|0|755
+    STAT /usr/local/vesta|directory|root|0|0|755
+    STAT /usr/local/vesta/data|directory|root|0|0|755
+    STAT /usr/local/vesta/data/users|directory|root|0|0|750
+    STAT /usr/local/vesta/data/users/vproof|directory|root|0|0|770
+    STAT /usr/local/vesta/data/users/vproof/ssl|symbolic link|root|0|0|777
+    STAT /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key|regular file|root|0|0|660
+    VERDICT not read: refused at /usr/local/vesta/data/users/vproof/ssl
+PASS  a link on the way stops the read, naming it
+  no /usr/local/vesta (not a VestaCP server):
+    READS /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key (path checked first: true, VestaCP's copy)
+    RUNS /usr/bin/stat -c '%n|%F|%U|%u|%g|%a' -- /usr /usr/local /usr/local/vesta /usr/local/vesta/data /usr/local/vesta/data/users /usr/local/vesta/data/users/vproof /usr/local/vesta/data/users/vproof/ssl /usr/local/vesta/data/users/vproof/ssl/vsite.example.test.key
+    STAT /usr|directory|root|0|0|755
+    STAT /usr/local|directory|root|0|0|755
+    VERDICT not read: stat failed (exit status 1)
+PASS  without VestaCP's copy nothing is read

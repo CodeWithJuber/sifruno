@@ -4,6 +4,13 @@
 
 ### Changed
 
+- A move's plan now says what a PHP setting it does not carry did and
+  what to do: an extension or Zend extension (such as ionCube Loader)
+  the site names, `allow_url_fopen`, uploads, the character set, OPcache
+  and settings PHP removed. For `short_open_tag` it warns that this
+  server's PHP has it off, so a file that opens with `<?` may show its
+  code. An Off line for `asp_tags`, which PHP 7.0 removed, is no longer
+  refused: it does nothing on either server.
 - Every website now refuses every hidden file and folder (a name that
   starts with a dot, such as `.npmrc` or `.DS_Store`), as HestiaCP does
   for its sites; `/.well-known/` stays open for certificates and
@@ -213,6 +220,29 @@
 
 ### Added
 
+- Move a website here, from another Linux server: a website that is not
+  WordPress can move with its database. The Move page asks for the
+  database's name, user and password; Sifruno signs in to the old
+  server's database with them to check that the database is the
+  website's, copies it under the account's name, and names the new
+  database and user to put in the website's configuration before
+  cutover. The password is sent once and kept nowhere.
+- Move a website here, from another Linux server: an Apache website whose
+  certificate chain is set once for the whole server, outside its virtual
+  host, now moves with that chain, as Apache sends it. Before, its
+  certificate was refused as untrusted. If that chain file cannot be
+  read, the move says which line of Apache's configuration names it.
+- Move a website here, from another Linux server: an Apache website whose
+  PHP ran in mod_php now keeps the PHP settings in its virtual host's
+  section for its folder and in a section for the PHP module Apache
+  loads. Sifruno asks Apache which PHP module it loads, so lines written
+  for an older PHP that the server no longer runs are not carried, and
+  the plan says they did nothing there.
+- Move a website here, from another Linux server: an Apache website that
+  uses the certificate set once for the whole server now moves with it,
+  and a certificate named by a path relative to Apache's folder is found
+  there. If Apache's folder is not known, the plan names the line to
+  change.
 - SFTP keys: a website's Files tab has an SFTP access section with the
   server, username and website folder to copy, and its SSH keys (type,
   comment, fingerprint). Add SSH key takes a pasted public key and says

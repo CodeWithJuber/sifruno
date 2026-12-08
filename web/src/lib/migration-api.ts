@@ -3,7 +3,7 @@ import type { ArchiveSource } from "./migration-archive";
 import { parseMovePhp } from "./migration-php";
 import type { MovePhp, PhpChoice } from "./migration-php";
 import { parseSites } from "./migration-server";
-import type { ServerSite } from "./migration-server";
+import type { ServerSite, TypedDatabaseFields } from "./migration-server";
 import { csrfToken, getWebsiteJob, parseJobResponse, problemError, readTimeoutMs, request, WordPressApiError } from "./wordpress-api";
 import type { WebsiteJob } from "./wordpress-api";
 
@@ -333,11 +333,14 @@ async function jobChange(what: string, url: string, body: unknown, signal?: Abor
 }
 
 // php is what to do when the site's PHP version is not installed here;
-// left out, the server installs it.
-export function startMigration(source: string, username: string, options: { signal?: AbortSignal; site?: string; php?: PhpChoice } = {}): Promise<WebsiteJob> {
+// left out, the server installs it. database is the database typed in
+// for a website on another Linux server that is not WordPress; its
+// password is sent once, here, and kept nowhere.
+export function startMigration(source: string, username: string, options: { signal?: AbortSignal; site?: string; php?: PhpChoice; database?: TypedDatabaseFields } = {}): Promise<WebsiteJob> {
   const body: Record<string, unknown> = { source, username };
   if (options.site) body.site = options.site;
   if (options.php) body.php = options.php;
+  if (options.database) Object.assign(body, options.database);
   return jobChange("The move was not started.", base, body, options.signal);
 }
 export function verifyMigration(id: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteJob> {

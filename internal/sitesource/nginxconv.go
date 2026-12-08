@@ -79,7 +79,16 @@ type Conversion struct {
 // chain in the certificate file. CA is SSLCACertificateFile, which mod_ssl
 // builds a chain from only when there is no chain file and the certificate
 // file holds only the leaf. apacheSite cites the sources.
-type TLSFiles struct{ Certificate, Key, Chain, CA string }
+//
+// ChainFrom and CAFrom say where the line naming Chain or CA stands when
+// it is not one of the virtual host's own lines ("" when it is): the line
+// of Apache's main server the virtual host inherits, or a line of a file
+// the virtual host includes, as "FILE line N" (ApacheMain.Inherit). A
+// message about the file names that line, as the virtual host does not.
+type TLSFiles struct {
+	Certificate, Key, Chain, CA string
+	ChainFrom, CAFrom           string
+}
 
 // harmless directives change caching, logging, compression or headers, or
 // set what Sifruno sets itself (listen, server names, root, TLS). They do

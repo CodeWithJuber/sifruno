@@ -31,15 +31,19 @@ import (
 // on: the document root lands as the account's public_html, nginx's rules
 // arrive as the .htaccess files the scan converts, and a WordPress
 // database keeps its password under the account's own prefix, with
-// wp-config.php pointed at the new names on the root-only staged copy.
+// wp-config.php pointed at the new names on the root-only staged copy. The
+// database of a site that is not WordPress moves the same way when the
+// admin types its name, user and password in the panel
+// (typedServerDatabase); that site's own configuration is not changed, and
+// the plan names the new names for the admin to put in it.
 
 // ViaServer is a migration from another Linux server.
 const ViaServer = "server"
 
 // MigrationSite is one website another Linux server's web server serves,
 // as the broker read it. Account is the name it gets here unless the admin
-// picks another; Database the one its wp-config.php names. It never holds
-// a password, a hash or a key.
+// picks another; Database the one its wp-config.php names, or in a plan the
+// one the admin typed in. It never holds a password, a hash or a key.
 type MigrationSite struct {
 	Domain      string           `json:"domain"`
 	Aliases     []string         `json:"aliases"`
@@ -129,6 +133,12 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	}
 	hasApache := len(bytes.TrimSpace(out)) > 0
 	var apache []sitesource.ApacheSite
+	var mods sitesource.ApacheModules
+	if hasApache {
+		if mods, err = s.apacheModules(ctx, m); err != nil {
+			return nil, err
+		}
+	}
 	for _, file := range files {
 		command, err := sitesource.ConfigFileCommand(file)
 		if err != nil {
@@ -144,7 +154,7 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 		if code != 0 {
 			return nil, &MigrationError{Step: "source", Detail: installDetail([]byte(file + " could not be read on the old server.")), Output: installDetail(errOut)}
 		}
-		sites, err := sitesource.ParseApache(file, data)
+		sites, err := sitesource.ParseApacheLoaded(file, data, mods)
 		if err != nil {
 			return nil, &MigrationError{Step: "source", Detail: installDetail([]byte("Apache's configuration could not be read: "+err.Error())) + "."}
 		}
@@ -164,6 +174,13 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	if err != nil {
 		return nil, &MigrationError{Step: "source", Detail: installDetail([]byte("OpenLiteSpeed's configuration could not be read: "+err.Error())) + "."}
 	}
+	if hasApache {
+		main, err := s.apacheMain(ctx, m)
+		if err != nil {
+			return nil, err
+		}
+		main.Inherit(apache)
+	}
 	hasOLS := len(bytes.TrimSpace(out)) > 0
 	if !hasNginx && !hasApache && !hasOLS {
 		return nil, &MigrationError{Step: "source", Detail: "The old server runs none of nginx (/usr/sbin/nginx), Apache (/usr/sbin/httpd or apache2ctl) and OpenLiteSpeed (/usr/local/lsws), so this way of moving does not apply to it. A cPanel server moves with the cPanel answer."}
@@ -177,6 +194,63 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 		sites[i].ResolvePHP(pools, versions)
 	}
 	return sites, nil
+}
+
+// apacheModules reads which PHP module the old server's Apache loads, from
+// its own list of loaded modules (httpd -M). An Apache that does not list
+// them, or a list that cannot be read, leaves that unknown: the PHP lines
+// in its virtual hosts' <IfModule> sections for PHP's module are then
+// judged without it (sitesource.ParseApache).
+func (s *store) apacheModules(ctx context.Context, m migrationRecord) (sitesource.ApacheModules, error) {
+	out, code, _, err := s.serverCommand(ctx, m, sitesource.ApacheModulesCommand, 64<<10)
+	switch {
+	case errors.Is(err, ErrUnavailable) || err == nil && code != 0:
+		return sitesource.ApacheModules{}, nil
+	case err != nil:
+		return sitesource.ApacheModules{}, err
+	}
+	return sitesource.ParseApacheModules(out), nil
+}
+
+// apacheMain reads the TLS lines Apache's main server sets outside its
+// virtual hosts, which a virtual host that sets none inherits
+// (sitesource.ApacheMain): the certificate and key of one that turns TLS
+// on without its own, the chain and CA lines, and the ServerRoot that a
+// relative path is read below. It reads the files Apache lists it reads
+// (httpd -t -D DUMP_INCLUDES), then those of them in its configuration
+// folders. An Apache that does not list its files, a list or files that
+// cannot be read, or files over 16 MiB in all do not stop the listing:
+// Inherit then notes, on each site with a certificate and no chain of its
+// own, that an inherited chain is not known, and on each relative path
+// that its ServerRoot is not known.
+func (s *store) apacheMain(ctx context.Context, m migrationRecord) (*sitesource.ApacheMain, error) {
+	out, code, _, err := s.serverCommand(ctx, m, sitesource.ApacheIncludesCommand, 4<<20)
+	switch {
+	case errors.Is(err, ErrUnavailable) || err == nil && code != 0:
+		out = nil
+	case err != nil:
+		return nil, err
+	}
+	inc, err := sitesource.ParseApacheIncludes(out)
+	if err != nil {
+		inc = nil
+	}
+	var files []byte
+	if command, ok := inc.FilesCommand(); ok {
+		data, code, _, err := s.serverCommand(ctx, m, command, sitesource.MaxApacheMainAnswer+1)
+		switch {
+		case errors.Is(err, ErrUnavailable): // each file is noted as not read
+		case err != nil:
+			return nil, err
+		case code == 0:
+			files = data
+		}
+	}
+	main, err := sitesource.ParseApacheMain(inc, files)
+	if err != nil {
+		return sitesource.ParseApacheMain(nil, nil)
+	}
+	return main, nil
 }
 
 // serverPHP reads the PHP-FPM pools and versions; a server whose answer
@@ -290,10 +364,68 @@ func (s *store) serverDatabaseOf(ctx context.Context, m migrationRecord, root st
 		d.problem = "Its database user " + clipText(c.User, 64) + " is too long to take the account's prefix here, or has characters this version does not take."
 		return d, nil
 	}
-	if d.problem, err = s.serverDatabaseOwned(ctx, m, c); err != nil {
+	if d.problem, err = s.serverDatabaseOwned(ctx, m, c, false); err != nil {
 		return nil, err
 	}
 	return d, nil
+}
+
+// typedServerDatabase is the database the admin typed in for a website
+// that is not WordPress, under the account's name here. Its name and user
+// pass the rules a wp-config.php's do (serverDatabaseOf), the user's
+// stricter, as SignInOptions takes it, and it moves only when the website
+// proves it is its own as a WordPress site does (serverDatabaseOwned): not
+// one of the server's own schemas, not root, and the typed user signs in
+// with the typed password and has a grant on it. The password goes to the
+// old server's database on standard input only, and into the hash the user
+// here is made with; problem says why the database does not move, and
+// never holds the password.
+func (s *store) typedServerDatabase(ctx context.Context, m migrationRecord, account string, t TypedDatabase) (*serverDatabase, error) {
+	c := sitesource.WPConfig{Name: t.Name, User: t.User, Password: t.Password, Host: "localhost"}
+	d := &serverDatabase{source: t.Name, sourceUser: t.User, hash: c.NativeHash()}
+	switch {
+	case t.Name == "" || t.User == "" || t.Password == "":
+		d.problem = "The database's name, its user or the user's password was left empty. Sifruno signs in to the old server's database with all three to check that the database is the website's own, so type the ones the website's configuration gives."
+	case !cpsource.DatabasePattern.MatchString(t.Name):
+		d.problem = "The database name typed in, " + clipText(t.Name, 64) + ", is not 1 to 64 letters, digits or _, the names this version copies, so it is not copied."
+	case !cpsource.DatabasePattern.MatchString(t.User):
+		d.problem = "The database user typed in, " + clipText(t.User, 64) + ", is not 1 to 64 letters, digits or _, the names this version takes, so the database " + t.Name + " is not copied."
+	}
+	if d.problem != "" {
+		return d, nil
+	}
+	var ok bool
+	if d.name, ok = sitesource.HereName(account, t.Name, 64); !ok {
+		d.problem = "The database name " + t.Name + " is too long to take the account's prefix here (" + account + "_): database names here are at most 64 characters. Rename the database on the old server, or choose a shorter account name."
+		return d, nil
+	}
+	if d.user, ok = sitesource.HereName(account, t.User, 47); !ok {
+		d.problem = "The database user " + t.User + " is too long to take the account's prefix here (" + account + "_): database users here are at most 47 characters. Rename the user on the old server, or choose a shorter account name."
+		return d, nil
+	}
+	var err error
+	if d.problem, err = s.serverDatabaseOwned(ctx, m, c, true); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// typedWordPress refuses a database typed in for a WordPress site: the
+// move reads that site's database from its wp-config.php, and points the
+// copy's wp-config.php at the new names.
+func typedWordPress(domain string) error {
+	return &MigrationError{Step: "database", Detail: "The website " + domain + " has a wp-config.php, so it moves as a WordPress site, with the database its wp-config.php names; a database is typed in only for a website that is not WordPress. Start the move again without one."}
+}
+
+// typedDatabaseItem is the plan's line for a database typed in: its names
+// here, and the website's own configuration, which Sifruno does not change.
+// When a name takes the account's prefix, the website must be given the
+// new names before cutover, or it cannot reach its database here.
+func typedDatabaseItem(d *serverDatabase) sitemodel.Item {
+	if d.name == d.source && d.user == d.sourceUser {
+		return sitemodel.Item{Part: "info", Text: "The database " + d.name + " and its user " + d.user + " keep their names here, with the same password, as both start with the account's name already. Sifruno does not change the website's own configuration, which needs no change for its database if it names localhost as the database server."}
+	}
+	return sitemodel.Item{Part: "database", Text: "Sifruno does not change the website's own configuration. Here its database is " + d.name + " and its user " + d.user + ", with the same password (on the old server " + d.source + " and " + d.sourceUser + "): names here start with the account's name. Before cutover, put " + d.name + " and " + d.user + " where the website's configuration names its database and user, with localhost as the database server, or the website cannot reach its database here."}
 }
 
 // systemDatabases are the database server's own schemas. No website owns
@@ -306,19 +438,27 @@ var systemDatabases = []string{"mysql", "information_schema", "performance_schem
 // The folder's owner writes wp-config.php and the dump runs as the
 // database's root, so without this a site could name another site's
 // database, or the server's own, and have it copied into the account
-// here. It returns why the database does not move, or "".
-func (s *store) serverDatabaseOwned(ctx context.Context, m migrationRecord, c sitesource.WPConfig) (string, error) {
+// here. typed says the admin typed the names and the password in the
+// panel (typedServerDatabase), which the reasons then name instead of
+// wp-config.php. It returns why the database does not move, or "".
+func (s *store) serverDatabaseOwned(ctx context.Context, m migrationRecord, c sitesource.WPConfig, typed bool) (string, error) {
 	for _, system := range systemDatabases {
 		if strings.EqualFold(c.Name, system) {
+			if typed {
+				return "The database typed in, " + c.Name + ", is the database server's own database, not a website's, so it is not copied. Type the database the website's configuration names.", nil
+			}
 			return "Its wp-config.php names " + c.Name + ", the database server's own database, not a website's, so no database is copied.", nil
 		}
 	}
 	// The sign-in runs as root, whom MariaDB's unix_socket and MySQL's
 	// auth_socket let in as the database's root with any password.
 	if strings.EqualFold(c.User, "root") {
+		if typed {
+			return "The user typed in is root, the database server's administrator, not a user of the website's own, so Sifruno cannot tell that the database " + c.Name + " is this site's. It is not copied. Type the user the website's configuration signs in with.", nil
+		}
 		return "Its wp-config.php signs in to the database as root, the database server's administrator, not a user of the website's own, so Sifruno cannot tell that the database " + c.Name + " is this site's. It is not copied.", nil
 	}
-	if problem, err := s.serverSignIn(ctx, m, c); problem != "" || err != nil {
+	if problem, err := s.serverSignIn(ctx, m, c, typed); problem != "" || err != nil {
 		return problem, err
 	}
 	sql, err := cpsource.GrantsSQL([]string{c.User})
@@ -346,15 +486,19 @@ func (s *store) serverDatabaseOwned(ctx context.Context, m migrationRecord, c si
 }
 
 // serverSignIn signs in to the old server's database as wp-config.php's
-// user with its password, over the move's SSH, as root on the old server,
-// the password on standard input only: whatever way the user signs in
-// (MySQL 8's caching_sha2_password too), the database itself says whether
-// the password is that user's. It returns why the database does not move,
-// or "".
-func (s *store) serverSignIn(ctx context.Context, m migrationRecord, c sitesource.WPConfig) (string, error) {
+// user with its password, or the ones the admin typed in (typed), over the
+// move's SSH, as root on the old server, the password on standard input
+// only: whatever way the user signs in (MySQL 8's caching_sha2_password
+// too), the database itself says whether the password is that user's. It
+// returns why the database does not move, or "".
+func (s *store) serverSignIn(ctx context.Context, m migrationRecord, c sitesource.WPConfig, typed bool) (string, error) {
+	from := "in wp-config.php"
+	if typed {
+		from = "typed in"
+	}
 	options, err := c.SignInOptions()
 	if err != nil {
-		return "The password in wp-config.php has a control character or is longer than 1 KiB, so Sifruno cannot hand it to the old server's database to check it. The database " + c.Name + " is not copied.", nil
+		return "The password " + from + " has a control character or is longer than 1 KiB, so Sifruno cannot hand it to the old server's database to check it. The database " + c.Name + " is not copied.", nil
 	}
 	defer clear(options)
 	stdout := &limitBuffer{max: 256}
@@ -364,6 +508,8 @@ func (s *store) serverSignIn(ctx context.Context, m migrationRecord, c sitesourc
 		return "", err
 	case code == 255:
 		return "", sshFailure("connect", out)
+	case (err != nil || code != 0 || !c.SignedIn(stdout.b)) && typed:
+		return "The password typed in does not sign in to the old server's database as the user " + c.User + " at localhost (a wrong password, no such user there, or a database that does not answer), so Sifruno cannot tell that the database " + c.Name + " is this site's. It is not copied; type the user and password the website's configuration gives.", nil
 	case err != nil || code != 0 || !c.SignedIn(stdout.b):
 		return "The password in wp-config.php does not sign in to the old server's database as the user " + c.User + " at localhost (a wrong password, no such user there, or a database that does not answer), so Sifruno cannot tell that the database " + c.Name + " is this site's. It is not copied; check that the site works on the old server.", nil
 	}
@@ -545,6 +691,9 @@ func (s *store) planServer(ctx context.Context, m migrationRecord, in MigrationP
 		}
 	}
 	if d := x.wp; d != nil {
+		if in.TypedDatabase != nil {
+			return MigrationPlan{}, typedWordPress(site.Domain)
+		}
 		plan.Site.WordPress = true
 		if d.moves() {
 			plan.Site.Database = d.source
@@ -555,8 +704,21 @@ func (s *store) planServer(ctx context.Context, m migrationRecord, in MigrationP
 		} else {
 			plan.NotCarried = append(plan.NotCarried, sitemodel.Item{Part: "database", Text: d.problem, Where: site.DocRoot + "/wp-config.php"})
 		}
+	} else if in.TypedDatabase != nil {
+		d, err := s.typedServerDatabase(ctx, m, in.Username, *in.TypedDatabase)
+		if err != nil {
+			return MigrationPlan{}, err
+		}
+		if !d.moves() {
+			return MigrationPlan{}, &MigrationError{Step: "database", Detail: d.problem}
+		}
+		plan.Site.Database = d.source
+		plan.Databases = append(plan.Databases, cpsource.Database{Name: d.name, Users: []string{d.user}})
+		plan.Users = append(plan.Users, cpsource.DatabaseUser{Name: d.user, Hash: d.hash,
+			Grants: []cpsource.Grant{{Database: d.name, Privileges: []string{"ALL PRIVILEGES"}}}})
+		plan.NotCarried = append(plan.NotCarried, typedDatabaseItem(d))
 	} else {
-		plan.NotCarried = append(plan.NotCarried, sitemodel.Item{Part: "database", Text: "The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied. Copy it by hand if it has one (the Databases tab makes one here)."})
+		plan.NotCarried = append(plan.NotCarried, sitemodel.Item{Part: "database", Text: "The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied. If it has one, move the website again and type the database's name, its user and the user's password, as the website's configuration gives them, or copy it by hand (the Databases tab makes one here)."})
 	}
 	if x.owner.UID > 0 {
 		if err := s.serverCron(ctx, m, x.owner, &plan); err != nil {
@@ -661,17 +823,30 @@ func (s *store) serverFiles(ctx context.Context, m migrationRecord, r record) (s
 }
 
 // serverSourceDatabase names the old server's database the account's
-// database is copied from: the one the site's wp-config.php names, whose
-// name here is the one asked for.
-func (s *store) serverSourceDatabase(ctx context.Context, m migrationRecord, r record, db string) (string, error) {
+// database is copied from: the one the site's wp-config.php names, or for
+// a site that is not WordPress the one the admin typed in, proved the
+// site's again (typedServerDatabase); its name here is the one asked for.
+func (s *store) serverSourceDatabase(ctx context.Context, m migrationRecord, r record, db string, typed *TypedDatabase) (string, error) {
 	x, err := s.serverCopySite(ctx, m, r)
 	if err != nil {
 		return "", err
 	}
-	if !x.wp.moves() || x.wp.name != db {
+	d := x.wp
+	switch {
+	case d != nil && typed != nil:
+		return "", typedWordPress(r.Account.Domain)
+	case typed != nil:
+		if d, err = s.typedServerDatabase(ctx, m, r.Account.Username, *typed); err != nil {
+			return "", err
+		}
+		if !d.moves() {
+			return "", &MigrationError{Step: "database", Detail: d.problem}
+		}
+	}
+	if !d.moves() || d.name != db {
 		return "", &MigrationError{Step: "database", Detail: "The old server's website " + r.Account.Domain + " names no database that becomes " + db + " here."}
 	}
-	return x.wp.source, nil
+	return d.source, nil
 }
 
 // serverCertificate reads the certificate and key files the site's block
@@ -913,12 +1088,12 @@ func (s *store) serverTLSChain(ctx context.Context, m migrationRecord, tls sites
 	if chain == tls.Certificate {
 		chain = ""
 	}
-	file, directive := chain, "SSLCertificateChainFile, for the certificate's chain"
+	file, directive, from := chain, "SSLCertificateChainFile, for the certificate's chain", tls.ChainFrom
 	if file == "" {
 		if own {
 			return "", nil
 		}
-		file, directive = tls.CA, "SSLCACertificateFile, which Apache builds the certificate's chain from"
+		file, directive, from = tls.CA, "SSLCACertificateFile, which Apache builds the certificate's chain from", tls.CAFrom
 	}
 	if file == "" || file == tls.Certificate {
 		return "", nil
@@ -933,7 +1108,13 @@ func (s *store) serverTLSChain(ctx context.Context, m migrationRecord, tls sites
 	case own:
 		return "", nil
 	}
-	return "", &MigrationError{Step: "source", Detail: unusable.Detail + " It is the file the virtual host names in " + directive + ", and the certificate file holds no chain of its own, so the certificate is not copied. Put the chain after the certificate in the certificate file on the old server, then try again.", Output: unusable.Output}
+	named := "the virtual host names in " + directive
+	if from != "" {
+		// A line outside the virtual host's own: the main server's, or a
+		// file it includes (sitesource.ApacheMain).
+		named = "named in " + directive + ", at " + from + ", outside the virtual host's own lines, which Apache applies to it"
+	}
+	return "", &MigrationError{Step: "source", Detail: unusable.Detail + " It is the file " + named + ", and the certificate file holds no chain of its own, so the certificate is not copied. Put the chain after the certificate in the certificate file on the old server, then try again.", Output: unusable.Output}
 }
 
 // maxBundleCertificates is the most certificates the certificate step

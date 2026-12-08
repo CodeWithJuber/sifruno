@@ -2,6 +2,7 @@ package wizard
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -145,6 +146,53 @@ func TestMovedCommandNamesTheNewFolder(t *testing.T) {
 	} {
 		if got := movedCommand(in, "/var/www/blog", "/home/blog/public_html"); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A website that is not WordPress moves with the database the admin typed
+// in: the plan and the database's copy both carry it, and the job record
+// never holds its password.
+func TestServerMoveCarriesATypedDatabase(t *testing.T) {
+	f := newMigrationFixture(t)
+	f.broker.via, f.broker.plan = hostaccounts.ViaServer, serverPlan()
+	f.broker.plan.Site.WordPress, f.broker.plan.Site.Database = false, "shopdb"
+	f.broker.plan.Databases = []cpsource.Database{{Name: "blog_shopdb", Users: []string{"blog_shop"}}}
+	f.broker.plan.Users = []cpsource.DatabaseUser{{Name: "blog_shop", Hash: testHash, Grants: []cpsource.Grant{{Database: "blog_shopdb", Privileges: []string{"ALL PRIVILEGES"}}}}}
+	const password = "typed-db-password-5150"
+	job, err := f.runner.StartMigration(context.Background(), MigrationInput{Source: sourceID, Username: "blog", Site: "blog.example.test",
+		Database: &hostaccounts.TypedDatabase{Name: "shopdb", User: "shop", Password: password}}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.runner.Wait()
+	done, _ := f.runner.Get(job.ID)
+	if done.State != StateSucceeded {
+		t.Fatalf("job: %+v %+v", done, done.Error)
+	}
+	want := []string{"plan shopdb shop " + password, "database shopdb shop " + password}
+	if !slices.Equal(f.broker.typed, want) {
+		t.Fatalf("typed: %q", f.broker.typed)
+	}
+	if !slices.Contains(f.order.all, "copy-db blog_shopdb") {
+		t.Fatalf("order: %q", f.order.all)
+	}
+	raw, _ := os.ReadFile(filepath.Join(f.dir, "jobs.json"))
+	if len(raw) == 0 || strings.Contains(string(raw), password) {
+		t.Fatal("the job record holds the typed password, or was not written")
+	}
+}
+
+// A database is typed in only for a website on another Linux server.
+func TestTypedDatabaseOnlyForAnotherLinuxServer(t *testing.T) {
+	for _, via := range []string{hostaccounts.ViaWHM, hostaccounts.ViaArchive, ""} {
+		f := newMigrationFixture(t)
+		f.broker.via, f.broker.pinned = via, true
+		_, err := f.runner.StartMigration(context.Background(), MigrationInput{Source: sourceID, Username: "shopone",
+			Database: &hostaccounts.TypedDatabase{Name: "shopdb", User: "shop", Password: "pw"}}, "test operator")
+		var refusal *Refusal
+		if !errors.As(err, &refusal) || !strings.Contains(err.Error(), "only for a website on another Linux server") || len(f.broker.typed) != 0 {
+			t.Fatalf("%q: %v %q", via, err, f.broker.typed)
 		}
 	}
 }

@@ -11,8 +11,8 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { checkSourceHost, checkSourcePort } from "@/lib/migration-api";
 import type { RootLogin } from "@/lib/migration-api";
-import { checkAccountName, checkPrivateKey, checkRootPassword, serverName } from "@/lib/migration-server";
-import type { SiteItem } from "@/lib/migration-server";
+import { checkAccountName, checkPrivateKey, checkRootPassword, checkTypedDatabase, serverName, takesTypedDatabase, typedDatabaseFields } from "@/lib/migration-server";
+import type { SiteItem, TypedDatabase } from "@/lib/migration-server";
 import { moveSteps } from "@/lib/move-page";
 import { CopyBlock, FingerprintChoice, MoveStage, PhpChoiceField, ProblemBox, StopConfirm, focusFirst } from "@/MoveParts";
 import { acts, useServerMove } from "@/move-state";
@@ -26,7 +26,9 @@ import { TechnicalDetails } from "@/NewWebsite";
 // root's password or a private key (useServerMove keeps it until it is
 // sent, then clears it). The panel then reads the websites the web server
 // serves and shows, for the one picked, what moves and what will not,
-// before anything is made here.
+// before anything is made here. For a website that is not WordPress the
+// admin may type its database's name, user and password; the screen holds
+// them until the move starts, then clears them.
 
 const steps = moveSteps.server;
 type Way = "command" | "password" | "key";
@@ -35,6 +37,7 @@ const ways: { value: Way; title: string }[] = [
   { value: "password", title: "Root's password" },
   { value: "key", title: "A private key root accepts" },
 ];
+const noDatabase: TypedDatabase = { name: "", user: "", password: "" };
 const how = <p>The key is removed from both servers when the move ends. Email, DNS and FTP accounts stay on the old server, and the old websites keep running until you change DNS.</p>;
 
 // One thing that does not move, or stops the move: plain words, and the
@@ -69,6 +72,11 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
   const [privateKey, setPrivateKey] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [showSecret, setShowSecret] = useState(false);
+  // The database typed in for a website that is not WordPress: in this
+  // state only, until the move starts or another website is picked.
+  const [database, setDatabase] = useState<TypedDatabase>(noDatabase);
+  const [showDbPassword, setShowDbPassword] = useState(false);
+  useEffect(() => { setDatabase(noDatabase); setShowDbPassword(false); }, [picked]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { headingRef.current?.focus(); }, [stage]);
   useEffect(() => { setTouched(false); setShowSecret(false); }, [stage, way, picked]);
@@ -80,7 +88,16 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
   const hostProblem = checkSourceHost(host), portProblem = checkSourcePort(port);
   const secretProblem = way === "password" ? checkRootPassword(password) : way === "key" ? checkPrivateKey(privateKey) : undefined;
   const forgetSecret = () => { setPassword(""); setPrivateKey(""); setPassphrase(""); setShowSecret(false); };
+  const forgetDatabase = () => { setDatabase(noDatabase); setShowDbPassword(false); };
   const accountProblem = checkAccountName(account);
+  const typed = Boolean(site && takesTypedDatabase(site));
+  const dbProblems = typed ? checkTypedDatabase(database) : {};
+  const dbField = (key: keyof TypedDatabase) => ({
+    value: database[key], onChange: (e: { target: { value: string } }) => { const value = e.target.value; setDatabase((d) => ({ ...d, [key]: value })); },
+    autoComplete: "off", autoCapitalize: "none", autoCorrect: "off", spellCheck: false,
+    "aria-invalid": touched && Boolean(dbProblems[key]),
+    "aria-describedby": touched && dbProblems[key] ? `move-db-${key}-help move-db-${key}-error` : `move-db-${key}-help`,
+  });
   const connect = (event: FormEvent) => {
     event.preventDefault();
     setTouched(true);
@@ -98,12 +115,15 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
   const start = (event: FormEvent) => {
     event.preventDefault();
     setTouched(true);
-    if (accountProblem) { focusFirst("move-account"); return; }
-    move.start();
+    if (accountProblem || dbProblems.name || dbProblems.user || dbProblems.password) {
+      focusFirst(Boolean(accountProblem) && "move-account", Boolean(dbProblems.name) && "move-db-name", Boolean(dbProblems.user) && "move-db-user", Boolean(dbProblems.password) && "move-db-password");
+      return;
+    }
+    move.start(typed ? typedDatabaseFields(database) : undefined, forgetDatabase);
   };
 
   const current = { connect: 0, confirm: 1, letin: 2, choose: 3 }[stage];
-  const stop = <StopConfirm label="Stop and remove the key" title="Stop this move?" busy={Boolean(busy)} onStop={() => move.cancel(forgetSecret)} testId="move-stop"
+  const stop = <StopConfirm label="Stop and remove the key" title="Stop this move?" busy={Boolean(busy)} onStop={() => move.cancel(() => { forgetSecret(); forgetDatabase(); })} testId="move-stop"
     what={`The panel deletes the key it made for this move, here and on ${source?.host ?? "the old server"} if it got there. Nothing is copied. To move a website from that server later, start again.`} />;
   const secretId = way === "password" ? "move-root-password" : "move-root-key";
   const stage_ = (props: { title: ReactNode; lead?: ReactNode; testId: string; children: ReactNode }) =>
@@ -227,7 +247,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
               <dt className="text-muted-foreground">Web server</dt><dd>{serverName(site)}{site.www && <>, also answers <bdi translate="no">www.{site.domain}</bdi></>}</dd>
               {site.doc_root && <><dt className="text-muted-foreground">Files</dt><dd className="break-words"><code translate="no">{site.doc_root}</code>{site.owner && <> (owner <code translate="no">{site.owner}</code>)</>}</dd></>}
               <dt className="text-muted-foreground">PHP</dt><dd data-testid="move-site-php">PHP {site.php_plan?.php ?? site.php}{site.php_source && ` (${site.php_source} on the old server)`}{site.php_plan && !site.php_plan.php_installed && ", not on this server yet"}</dd>
-              <dt className="text-muted-foreground">Database</dt><dd className="break-words">{site.database ? <><code translate="no">{site.database}</code>, with its user and password</> : "None found"}</dd>
+              <dt className="text-muted-foreground">Database</dt><dd className="break-words">{site.database ? <><code translate="no">{site.database}</code>, with its user and password</> : typed ? "Not read from the website: type it below if it has one" : "None found"}</dd>
               <dt className="text-muted-foreground">Certificate</dt><dd>{site.certificate ? "Copied if it is valid for 7 more days" : "None; http until the domain points here"}</dd>
             </dl></details>
             {site.refused.length > 0 && <Alert variant="warning" data-testid="move-site-refused">
@@ -251,6 +271,36 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
                 aria-invalid={touched && Boolean(accountProblem)} aria-describedby={touched && accountProblem ? "move-account-help move-account-error" : "move-account-help"} data-testid="move-account" />
               {touched && accountProblem && <FieldError id="move-account-error">{accountProblem}</FieldError>}
             </Field>}
+            {typed && <FieldSet className="max-w-xl" data-testid="move-site-database">
+              <FieldLegend variant="label">The website's database, if it has one</FieldLegend>
+              <FieldDescription>This website is not WordPress, so Sifruno cannot tell which database it uses. Type the ones its configuration gives: Sifruno signs in to the old server's database with them to check that the database is this website's, then copies it under the account's name. It does not change the website's configuration, so the move names what to put there. Leave all three empty to move the website without a database.</FieldDescription>
+              <FieldGroup className="sm:flex-row">
+                <Field data-invalid={touched && Boolean(dbProblems.name)} className="sm:flex-1">
+                  <FieldLabel htmlFor="move-db-name">Database name</FieldLabel>
+                  <FieldDescription id="move-db-name-help">On the old server</FieldDescription>
+                  <Input id="move-db-name" name="database-name" {...dbField("name")} data-testid="move-db-name" />
+                  {touched && dbProblems.name && <FieldError id="move-db-name-error">{dbProblems.name}</FieldError>}
+                </Field>
+                <Field data-invalid={touched && Boolean(dbProblems.user)} className="sm:flex-1">
+                  <FieldLabel htmlFor="move-db-user">Database user</FieldLabel>
+                  <FieldDescription id="move-db-user-help">The one the website signs in with</FieldDescription>
+                  <Input id="move-db-user" name="database-user" {...dbField("user")} data-testid="move-db-user" />
+                  {touched && dbProblems.user && <FieldError id="move-db-user-error">{dbProblems.user}</FieldError>}
+                </Field>
+              </FieldGroup>
+              <Field data-invalid={touched && Boolean(dbProblems.password)}>
+                <FieldLabel htmlFor="move-db-password">That user's password</FieldLabel>
+                <FieldDescription id="move-db-password-help">Sent once when the move starts. Never stored or shown again.</FieldDescription>
+                <div className="flex gap-2">
+                  {/* autocomplete off: this is the old website's database login, not one for this panel to save. */}
+                  <Input id="move-db-password" name="database-password" type={showDbPassword ? "text" : "password"} className="min-w-0 flex-1" {...dbField("password")} enterKeyHint="go" data-testid="move-db-password" />
+                  <Button type="button" variant="outline" className="shrink-0" aria-pressed={showDbPassword} aria-controls="move-db-password" onClick={() => setShowDbPassword((v) => !v)}>
+                    {showDbPassword ? <EyeOff aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}Show
+                  </Button>
+                </div>
+                {touched && dbProblems.password && <FieldError id="move-db-password-error">{dbProblems.password}</FieldError>}
+              </Field>
+            </FieldSet>}
           </div>}
         </div>
         {problem && <ProblemBox problem={problem} onRetry={retry} />}

@@ -1,0 +1,40 @@
+# 2026-12-08T16:53:10Z, /usr/bin/mariadb  Ver 15.1 Distrib 10.11.14-MariaDB, Ubuntu 24.04.5 LTS
+== MariaDB: shop has ALL on shopdb, other has ALL on otherdb (mysql.db, Host localhost)
+     other	otherdb
+     shop	shopdb
+== shopdb, typed with its own user shop and shop's password
+     plan: databases [blog_shopdb], users [blog_shop], site database "shopdb"
+PASS  the sign-in ran once as shop and root's grant query once, on MariaDB
+PASS  the plan carries shopdb as blog_shopdb with its user as blog_shop
+PASS  the hash the plan gives blog_shop is the one MariaDB stores for shop@localhost
+     NOTE (database): Sifruno does not change the website's own configuration. Here its database is blog_shopdb and its user blog_shop, with the same password (on the old server shopdb and shop): names here start with the account's name. Before cutover, put blog_shopdb and blog_shop where the website's configuration names its database and user, with localhost as the database server, or the website cannot reach its database here.
+PASS  the plan holds no typed password
+== shopdb with a wrong password for shop
+     refused: The password typed in does not sign in to the old server's database as the user shop at localhost (a wrong password, no such user there, or a database that does not answer), so Sifruno cannot tell that the database shopdb is this site's. It is not copied; type the user and password the website's configuration gives.
+PASS  the plan is refused: does not sign in
+PASS  MariaDB was asked
+PASS  the refusal holds no typed password
+== shopdb typed with another site's user, which signs in but has no grant on it
+     refused: The database user other has no grant on the database shopdb on the old server, so Sifruno cannot tell that the database is this site's. It is not copied.
+PASS  the plan is refused: has no grant on the database shopdb
+PASS  MariaDB was asked
+PASS  the refusal holds no typed password
+== shopdb typed with root
+     refused: The user typed in is root, the database server's administrator, not a user of the website's own, so Sifruno cannot tell that the database shopdb is this site's. It is not copied. Type the user the website's configuration signs in with.
+PASS  the plan is refused: the database server's administrator
+PASS  MariaDB was not asked
+PASS  the refusal holds no typed password
+== the server's own database mysql
+     refused: The database typed in, mysql, is the database server's own database, not a website's, so it is not copied. Type the database the website's configuration names.
+PASS  the plan is refused: the database server's own database
+PASS  MariaDB was not asked
+PASS  the refusal holds no typed password
+== a database that is not there
+     refused: The database user shop has no grant on the database nosuchdb on the old server, so Sifruno cannot tell that the database is this site's. It is not copied.
+PASS  the plan is refused: has no grant on the database nosuchdb
+PASS  MariaDB was asked
+PASS  the refusal holds no typed password
+PASS  any command the broker ran holds no typed password
+== cleanup
+     proof users left: 0
+     proof databases left: 0

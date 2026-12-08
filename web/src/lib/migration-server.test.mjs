@@ -58,3 +58,40 @@ test("the account name, password and key are checked before they are sent", () =
   assert.match(server.checkPrivateKey("ssh-ed25519 AAAAC3Nza root@x"), /public key/);
   assert.match(server.checkPrivateKey(""), /Paste/);
 });
+
+test("a database is typed in only for a website that moves and is not WordPress", () => {
+  assert.equal(server.takesTypedDatabase(site({ wordpress: false, database: "" })), true);
+  assert.equal(server.takesTypedDatabase(site()), false);
+  assert.equal(server.takesTypedDatabase(site({ wordpress: false, movable: false })), false);
+});
+
+test("a typed database is checked before it is sent, all three fields or none", () => {
+  const typed = { name: "shop", user: "shopuser", password: "fixture typed secret" };
+  assert.deepEqual(server.checkTypedDatabase(typed), {});
+  assert.deepEqual(server.checkTypedDatabase({ name: "", user: "", password: "" }), {});
+  const missing = server.checkTypedDatabase({ name: "shop", user: "", password: "" });
+  assert.equal(missing.name, undefined);
+  assert.match(missing.user, /Enter the database user/);
+  assert.match(missing.password, /Enter the password/);
+  assert.match(server.checkTypedDatabase({ ...typed, name: "shop-db" }).name, /letters, digits or _/);
+  assert.match(server.checkTypedDatabase({ ...typed, name: "sho%" }).name, /letters, digits or _/);
+  assert.match(server.checkTypedDatabase({ ...typed, name: "x".repeat(65) }).name, /1 to 64/);
+  assert.match(server.checkTypedDatabase({ ...typed, name: "MySQL" }).name, /server's own database/);
+  assert.match(server.checkTypedDatabase({ ...typed, name: "performance_schema" }).name, /server's own database/);
+  assert.match(server.checkTypedDatabase({ ...typed, user: "shop user" }).user, /letters, digits or _/);
+  assert.match(server.checkTypedDatabase({ ...typed, user: "Root" }).user, /administrator/);
+  assert.match(server.checkTypedDatabase({ ...typed, password: "a\tb" }).password, /line breaks and tabs/);
+  assert.match(server.checkTypedDatabase({ ...typed, password: "é".repeat(513) }).password, /at most 1024/);
+  // No problem text repeats the password.
+  for (const password of ["a\tb", "é".repeat(513), "fixture typed secret"]) {
+    for (const text of Object.values(server.checkTypedDatabase({ name: "mysql", user: "root", password }))) assert.ok(!text.includes(password));
+  }
+});
+
+test("the start sends the typed database as three fields, or nothing", () => {
+  const typed = { name: "shop", user: "shopuser", password: " spaces kept " };
+  assert.deepEqual(server.typedDatabaseFields(typed), { database_name: "shop", database_user: "shopuser", database_password: " spaces kept " });
+  assert.equal(server.typedDatabaseFields({ name: "", user: "", password: "" }), undefined);
+  assert.equal(JSON.stringify({ source: "s", username: "blog", site: "blog.example.com", ...server.typedDatabaseFields(typed) }),
+    '{"source":"s","username":"blog","site":"blog.example.com","database_name":"shop","database_user":"shopuser","database_password":" spaces kept "}');
+});

@@ -537,6 +537,7 @@ test("another Linux server is opened, keyed with one secret, listed and moved by
     await migrations.installKey(sourceId, { private_key: "-----BEGIN OPENSSH PRIVATE KEY-----", passphrase: "" });
     assert.equal((await migrations.listSites(sourceId))[0].domain, "blog.example.test");
     await migrations.startMigration(sourceId, "blog", { site: "blog.example.test" });
+    await migrations.startMigration(sourceId, "shop", { site: "shop.example.test", database: { database_name: "shopdb", database_user: "shop", database_password: "typed secret" } });
   });
   assert.deepEqual(posts.map((p) => [p.url, p.body]), [
     ["/api/v1/websites/migrations/sources", { host: "old.example.test", port: 22, via: "server" }],
@@ -544,6 +545,7 @@ test("another Linux server is opened, keyed with one secret, listed and moved by
     [`/api/v1/websites/migrations/sources/${sourceId}/install-key`, { private_key: "-----BEGIN OPENSSH PRIVATE KEY-----" }],
     [`/api/v1/websites/migrations/sources/${sourceId}/sites`, undefined],
     ["/api/v1/websites/migrations", { source: sourceId, username: "blog", site: "blog.example.test" }],
+    ["/api/v1/websites/migrations", { source: sourceId, username: "shop", site: "shop.example.test", database_name: "shopdb", database_user: "shop", database_password: "typed secret" }],
   ]);
   // A cPanel source is not taken for another Linux server.
   await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ source: { ...source, via: "" } }), async () => {

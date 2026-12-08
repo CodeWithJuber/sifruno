@@ -684,6 +684,11 @@ func (s *store) planMigration(ctx context.Context, id string, in MigrationPlanIn
 	}
 	work, cancel := backupContext(ctx, 10*time.Minute)
 	defer cancel()
+	// A database is typed in only for a website on another Linux server:
+	// a cPanel account's are listed by cPanel, a backup file's are in it.
+	if in.TypedDatabase != nil && m.Via != ViaServer {
+		return MigrationPlan{}, ErrInvalid
+	}
 	if m.Via == ViaArchive {
 		return s.planArchive(work, m, in)
 	}
@@ -1196,8 +1201,11 @@ func (s *store) migrateDatabase(ctx context.Context, id string, in MigrateDataba
 // sourceDatabase checks that the source holds the database under the
 // account of this name, the old server's list or the backup file's, and
 // names it there: the same name, but for another Linux server, whose
-// site's wp-config.php names it.
+// site's wp-config.php names it, or the admin typed it in.
 func (s *store) sourceDatabase(ctx context.Context, m migrationRecord, r record, in MigrateDatabaseInput) (string, error) {
+	if in.TypedDatabase != nil && m.Via != ViaServer {
+		return "", ErrInvalid
+	}
 	switch m.Via {
 	case ViaArchive:
 		if in.CPanel != nil {
@@ -1214,7 +1222,7 @@ func (s *store) sourceDatabase(ctx context.Context, m migrationRecord, r record,
 		if in.CPanel != nil {
 			return "", ErrInvalid
 		}
-		return s.serverSourceDatabase(ctx, m, r, in.Database)
+		return s.serverSourceDatabase(ctx, m, r, in.Database, in.TypedDatabase)
 	}
 	command, err := cpsource.DatabasesCommand(r.Account.Username)
 	if err != nil {

@@ -1,6 +1,7 @@
 package htaccess
 
 import (
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -56,10 +57,18 @@ import (
 //     package (/var/cpanel/php/sessions/ea-php81), which cPanel's MultiPHP
 //     INI Editor writes into the root .htaccess; this server's PHP keeps
 //     sessions in its own folder (handled);
-//   - an Off value for a setting PHP 5.4 removed (register_globals,
-//     magic_quotes_gpc, safe_mode ...): it names no setting on the PHP
-//     8.1 to 8.4 this server runs, so PHP ignores the line on both servers
-//     (ignored).
+//   - an Off value for a setting PHP 5.4 or 7.0 removed (register_globals,
+//     magic_quotes_gpc, safe_mode, asp_tags ...): it names no setting on
+//     the PHP 7.4 to 8.4 this server runs, so PHP ignores the line here, as
+//     on an old server with PHP that new (ignored).
+//
+// A line that refuses says why in words its reader can act on (phpRefusal):
+// what the setting did, what changes on this server, and what to check on
+// the copy before cutover. The reason is read after "The PHP setting X is
+// not carried: " (sitemodel, sitesource, hostaccounts) and after a refused
+// line's file, line and directive (hostaccounts tierRefusals, which keeps
+// printable ASCII and the last 512 bytes), so it is ASCII, ends without a
+// full stop and stays well under that.
 
 // PHPSetting is one PHP setting the vhost carries: a php_value or php_flag
 // line of the root .htaccess, or a line of a .user.ini, PHP_VALUE or an
@@ -136,12 +145,38 @@ var phpSettings = map[string]struct {
 	"date.timezone":            {phpTimeZone, false},
 }
 
-// removedPHPSettings were removed in PHP 5.4.0 (php.net, "Backward
-// Incompatible Changes" of the 5.3 to 5.4 migration guide).
+// removedPHPSettings are the removed settings (removedPHP) the PHP this
+// server runs, 7.4 to 8.4 (olsweb PHPVersions), has none of: those PHP 5.4
+// and 7.0 removed. An Off line for one does nothing here, so it is neither
+// carried nor refused. always_populate_raw_post_data is not one: its Off
+// was 0, which on PHP 5.6 still filled $HTTP_RAW_POST_DATA for some
+// requests.
 var removedPHPSettings = map[string]bool{
 	"register_globals": true, "register_long_arrays": true, "magic_quotes_gpc": true,
 	"magic_quotes_runtime": true, "magic_quotes_sybase": true, "safe_mode": true,
-	"allow_call_time_pass_reference": true,
+	"allow_call_time_pass_reference": true, "asp_tags": true,
+}
+
+// removedPHP are settings PHP removed that old sites still set, each with
+// the version that removed it and what it did. The versions are php-src's
+// UPGRADING notes of 5.4.0, 7.0.0 and 8.0.0. PHP 8.3's main/main.c still
+// names each but always_populate_raw_post_data and mbstring.func_overload,
+// and stops at startup when a php.ini sets one to a value that is not 0
+// ("Directive '%s' is no longer available in PHP"); PHP 8.3.6's ini_get
+// finds none of them. The PHP 7.4 this server runs still has the two PHP
+// 8.0 removed.
+var removedPHP = map[string]struct{ in, did string }{
+	"register_globals":               {"5.4", "made each request's variables, from its address, forms and cookies, global variables"},
+	"register_long_arrays":           {"5.4", "made the long request arrays such as $HTTP_POST_VARS"},
+	"magic_quotes_gpc":               {"5.4", "added a backslash before each quote in a request's address, form and cookie data"},
+	"magic_quotes_runtime":           {"5.4", "added a backslash before each quote in data read from files and databases"},
+	"magic_quotes_sybase":            {"5.4", "made magic quotes double a single quote instead of adding a backslash"},
+	"safe_mode":                      {"5.4", "kept each script to files with its own owner"},
+	"allow_call_time_pass_reference": {"5.4", "let code pass an argument by reference where it calls a function (&$x)"},
+	"asp_tags":                       {"7.0", "let PHP run code written between <% and %>, which PHP without it shows as text"},
+	"always_populate_raw_post_data":  {"7.0", "put each request's raw body in $HTTP_RAW_POST_DATA (php://input replaces it)"},
+	"mbstring.func_overload":         {"8.0", "made PHP's string functions, such as strlen and substr, work as their multibyte mb_ functions (older Bitrix sites need it)"},
+	"track_errors":                   {"8.0", "kept the last error message in $php_errormsg (error_get_last() replaces it)"},
 }
 
 var (
@@ -155,6 +190,9 @@ var (
 	// cpanelSessions is the folder cPanel's MultiPHP INI Editor names for
 	// a PHP package's sessions.
 	cpanelSessions = regexp.MustCompile(`^/var/cpanel/php/sessions/(?:ea|alt)-php[0-9]{2}/?$`)
+	// phpExtensionFile is the file name of an extension a reason may
+	// repeat, such as redis.so or ioncube_loader_lin_8.1.so.
+	phpExtensionFile = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
 )
 
 // CarriedPHPSetting reports whether this server carries a setting with
@@ -221,10 +259,14 @@ func (c *classifier) convertPHP(name string, args []string, sc scope) (Handling,
 	}
 	setting, value := strings.ToLower(args[0]), args[1]
 	if removedPHPSettings[setting] && isOff(value) {
-		return HandlingIgnored, "a PHP setting PHP 5.4 removed: PHP 8.1 to 8.4, which this server runs, has no such setting, so the line does nothing", nil
+		return HandlingIgnored, "a PHP setting PHP " + removedPHP[setting].in + " removed: the PHP this server runs has no such setting, so the line does nothing", nil
 	}
 	if !c.root || !movable(sc) {
-		return "", "a PHP setting in a folder's .htaccess or inside a section: on the old server it applied there only, and this server sets PHP options for the whole site", nil
+		why := "a PHP setting in a folder's .htaccess or inside a section: on the old server it applied there only, and this server sets PHP options for the whole site"
+		if setting == "short_open_tag" && !isOff(value) {
+			why += ". " + shortTagRisk
+		}
+		return "", why, nil
 	}
 	if setting == "session.save_path" && name == "php_value" && cpanelSessions.MatchString(value) {
 		return HandlingSifruno, "cPanel's own session folder for its PHP package: this server's PHP keeps the site's sessions in its own session folder", nil
@@ -253,12 +295,32 @@ func CarryPHP(name, value string, flag bool) (PHPSetting, bool, string) {
 	}
 	v, isFlag, ok := phpValue(rule.shape, rule.minusOne, value, flag)
 	if !ok {
-		return PHPSetting{}, false, "a value for " + name + " this server does not carry: " + phpShapeText(rule.shape, rule.minusOne)
+		return PHPSetting{}, false, phpValueRefusal(name, rule.shape, rule.minusOne)
 	}
 	return PHPSetting{Name: name, Value: v, Flag: isFlag}, true, ""
 }
 
-// phpRefusal says why a setting outside the list does not move.
+// shortTagRisk is what leaving a short_open_tag line behind risks. This
+// server's LSPHP has short_open_tag Off when nothing sets it (a running
+// server's site, docs/proofs/real-server-2026-11-25/migrate-php-settings.txt
+// part B; php.ini-production and php.ini-development have Off), and with it
+// Off PHP prints a file's code that opens with <? as text.
+const shortTagRisk = "This server's PHP has short_open_tag Off by default, so a PHP file that opens with <? rather than <?php may show its code as text: change those tags to <?php before cutover"
+
+// phpValueRefusal says why a value of a listed setting does not move: the
+// shape it must have, and for short_open_tag what is at stake.
+func phpValueRefusal(name string, shape phpShape, minusOne bool) string {
+	why := "a value for " + name + " this server does not carry: " + phpShapeText(shape, minusOne)
+	if name == "short_open_tag" {
+		why += ". " + shortTagRisk
+	}
+	return why
+}
+
+// phpRefusal says why a setting outside the list does not move: what it
+// did, what changes here and what to do, for the settings old sites set
+// most (WordPress's and its hosts' guides, cPanel's MultiPHP INI Editor,
+// Bitrix's requirements); and in general words for any other.
 func phpRefusal(setting, value string) string {
 	switch setting {
 	case "auto_prepend_file", "auto_append_file":
@@ -267,15 +329,66 @@ func phpRefusal(setting, value string) string {
 			when = "after"
 		}
 		return setting + " names a file PHP runs " + when + " every script, often a security plugin's firewall (such as Wordfence's extended protection). This server does not carry PHP settings that name files, so moving the site would turn that file off"
-	case "open_basedir", "disable_functions", "disable_classes":
+	case "open_basedir", "disable_functions", "disable_classes", "allow_url_fopen", "allow_url_include":
 		return setting + " is a security setting this server keeps for itself; a website does not set it here"
 	case "include_path", "sendmail_path", "session.save_path", "error_log", "upload_tmp_dir", "sys_temp_dir":
 		return setting + " names a file, folder or program of the old server, and this server does not carry PHP settings that name them"
+	case "extension":
+		// PHP-FPM loads it from a pool's line (php-src sapi/fpm/fpm/fpm_php.c);
+		// a .htaccess, .user.ini or LSPHP line loads nothing.
+		return "extension names a PHP extension for PHP to load" + phpExtensionName(value) + ". This server does not load extensions a website names: the website gets the extensions installed with its PHP version here. Check on the copy before cutover that the parts of the website that use it work"
+	case "zend_extension":
+		// main/php_ini.c loads one from a php.ini as PHP starts, and
+		// PHP-FPM's pool lines, a .user.ini and every other line set none.
+		return "zend_extension names a Zend extension for PHP to load" + phpExtensionName(value) + ", such as ionCube Loader, which runs encoded PHP files, or Xdebug. PHP loads one only from its php.ini files as it starts, and this server's PHP has the extensions installed with each version. Check on the copy before cutover that the website works: without ionCube Loader, its encoded files stop with an error"
+	case "default_charset", "mbstring.internal_encoding":
+		// With mbstring.internal_encoding empty, as here, PHP 5.6 and later
+		// read text in default_charset, which is UTF-8 here.
+		why := "default_charset names the character set PHP gives in each page's Content-Type header"
+		if setting == "mbstring.internal_encoding" {
+			why = "mbstring.internal_encoding names the character set PHP's mb_ functions read text in"
+		}
+		why += ". This server does not carry it, and its PHP uses UTF-8"
+		if strings.EqualFold(value, "UTF-8") || strings.EqualFold(value, "utf8") {
+			return why + ", as this line does, so nothing changes"
+		}
+		return why + ", so pages written in another character set may show some letters wrongly: check the website's pages on the copy before cutover"
+	case "file_uploads":
+		return "file_uploads is a setting this server keeps for itself, and its PHP takes uploaded files for every website"
+	}
+	if r, ok := removedPHP[setting]; ok {
+		why := setting + " " + r.did + ". PHP " + r.in + " removed it, so the line does nothing on PHP " + r.in + " or later"
+		if r.in == "8.0" {
+			why += ", and this server does not carry it for PHP 7.4 either"
+		} else {
+			why += ", which is all this server runs"
+		}
+		return why + ". If the old server's PHP was older than " + r.in + " and the website relies on it, update the website's code before cutover and check it on the copy"
 	}
 	if strings.ContainsAny(value, "/\\") {
 		return "a PHP setting whose value names a file or folder of the old server, which this server does not carry"
 	}
-	return "a PHP setting this server does not carry: only memory and upload sizes, time and input limits, error display and reporting, output buffering, session cookie settings and the time zone move"
+	switch {
+	case strings.HasPrefix(setting, "opcache."):
+		return setting + " tunes PHP's cache of compiled scripts (OPcache), a performance setting this server keeps for itself: the website runs with this server's values, and nothing needs doing"
+	case setting == "realpath_cache_size" || setting == "realpath_cache_ttl":
+		return setting + " tunes PHP's cache of file paths, a performance setting this server keeps for itself: the website runs with this server's values, and nothing needs doing"
+	case strings.HasPrefix(setting, "suhosin."):
+		return setting + " belongs to Suhosin, a security extension for PHP 5 that this server does not install, so the line does nothing here. If it raised a limit for large forms (such as WordPress menus), max_input_vars, which does carry, sets PHP's own limit"
+	}
+	return "a PHP setting this server does not carry, as it carries only memory and upload sizes, time and input limits, error display and reporting, output buffering and compression, short PHP tags, session lifetimes and cookies, and the time zone. Here the website runs with this server's PHP defaults for it instead: check on the copy before cutover that the website works"
+}
+
+// phpExtensionName is " (file)" for the file name an extension or
+// zend_extension line names, such as redis.so from
+// /usr/lib64/php/modules/redis.so, or "" when it is not one a reason may
+// repeat.
+func phpExtensionName(value string) string {
+	name := path.Base(strings.ReplaceAll(value, `\`, "/"))
+	if !phpExtensionFile.MatchString(name) {
+		return ""
+	}
+	return " (" + name + ")"
 }
 
 func phpShapeText(shape phpShape, minusOne bool) string {

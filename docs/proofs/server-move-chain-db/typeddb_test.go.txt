@@ -1,0 +1,126 @@
+package hostaccounts
+
+// Proof only, not part of the test suite: run.sh copies this file into
+// internal/hostaccounts, runs it and removes it. The broker plans a move of
+// a website that is not WordPress with a database typed in, and runs the
+// two commands that prove the database is the website's, its sign-in
+// (DatabaseSignInCommand, the password on standard input) and root's grant
+// query (cpsource.SQLCommand), on the real MariaDB of this machine instead
+// of over SSH. Every other command of the move is the test fake's answer.
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"sifruno/internal/cpsource"
+	"sifruno/internal/sitesource"
+)
+
+func TestProofTypedDatabaseOnMariaDB(t *testing.T) {
+	password, other := os.Getenv("SIFRUNO_PROOF_DB_PASSWORD"), os.Getenv("SIFRUNO_PROOF_DB_OTHER")
+	if password == "" || other == "" {
+		t.Skip("run by docs/proofs/server-move-chain-db/run.sh")
+	}
+	s, f, m, _ := typedMigrate(t)
+	delete(f.answers, cpsource.SQLCommand())
+	signIns, grants := 0, 0
+	f.reply = func(command string, stdin []byte) (string, int, bool) {
+		switch command {
+		case sitesource.DatabaseSignInCommand:
+			signIns++
+		case cpsource.SQLCommand():
+			grants++
+		default:
+			return "", 0, false
+		}
+		cmd := exec.Command("/bin/bash", "-c", command)
+		cmd.Stdin = bytes.NewReader(stdin)
+		out, err := cmd.CombinedOutput()
+		code := 0
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			code = exit.ExitCode()
+		} else if err != nil {
+			code = 1
+		}
+		return string(out), code, true
+	}
+	check := func(ok bool, what string) {
+		if ok {
+			fmt.Println("PASS ", what)
+		} else {
+			fmt.Println("FAIL ", what)
+			t.Fail()
+		}
+	}
+	secretFree := func(what string, values ...string) {
+		for _, v := range values {
+			if strings.Contains(v, password) || strings.Contains(v, other) {
+				check(false, what+" holds a typed password")
+				return
+			}
+		}
+		check(true, what+" holds no typed password")
+	}
+
+	fmt.Println("== shopdb, typed with its own user shop and shop's password")
+	plan, err := typedPlan(s, m, "blog", &TypedDatabase{Name: "shopdb", User: "shop", Password: password})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	stored, _ := exec.Command("/usr/bin/mariadb", "--batch", "--skip-column-names", "--raw", "-e", "SELECT authentication_string FROM mysql.user WHERE User='shop' AND Host='localhost'").Output()
+	fmt.Printf("     plan: databases %s, users %s, site database %q\n", names(plan.Databases), userNames(plan.Users), plan.Site.Database)
+	check(signIns == 1 && grants == 1, "the sign-in ran once as shop and root's grant query once, on MariaDB")
+	check(len(plan.Databases) == 1 && plan.Databases[0].Name == "blog_shopdb" && len(plan.Users) == 1 && plan.Users[0].Name == "blog_shop", "the plan carries shopdb as blog_shopdb with its user as blog_shop")
+	check(len(plan.Users) == 1 && plan.Users[0].Hash != "" && plan.Users[0].Hash == strings.TrimSpace(string(stored)), "the hash the plan gives blog_shop is the one MariaDB stores for shop@localhost")
+	for _, item := range plan.NotCarried {
+		if item.Part == "database" {
+			fmt.Println("     NOTE (database):", item.Text)
+		}
+	}
+	raw, _ := json.Marshal(plan)
+	secretFree("the plan", string(raw))
+
+	refused := func(title string, typed TypedDatabase, want string, signs bool) {
+		fmt.Println("== " + title)
+		before := signIns
+		_, err := typedPlan(s, m, "blog", &typed)
+		var failed *MigrationError
+		detail := ""
+		if errors.As(err, &failed) {
+			detail = failed.Detail
+		}
+		fmt.Println("     refused:", detail)
+		check(failed != nil && failed.Step == "database" && strings.Contains(detail, want), "the plan is refused: "+want)
+		check((signIns > before) == signs, map[bool]string{true: "MariaDB was asked", false: "MariaDB was not asked"}[signs])
+		secretFree("the refusal", err.Error())
+	}
+	refused("shopdb with a wrong password for shop", TypedDatabase{Name: "shopdb", User: "shop", Password: password + "-wrong"}, "does not sign in", true)
+	refused("shopdb typed with another site's user, which signs in but has no grant on it", TypedDatabase{Name: "shopdb", User: "other", Password: other}, "has no grant on the database shopdb", true)
+	refused("shopdb typed with root", TypedDatabase{Name: "shopdb", User: "root", Password: password}, "the database server's administrator", false)
+	refused("the server's own database mysql", TypedDatabase{Name: "mysql", User: "shop", Password: password}, "the database server's own database", false)
+	refused("a database that is not there", TypedDatabase{Name: "nosuchdb", User: "shop", Password: password}, "has no grant on the database nosuchdb", true)
+	secretFree("any command the broker ran", f.commands...)
+}
+
+func names(ds []cpsource.Database) []string {
+	out := []string{}
+	for _, d := range ds {
+		out = append(out, d.Name)
+	}
+	return out
+}
+
+func userNames(us []cpsource.DatabaseUser) []string {
+	out := []string{}
+	for _, u := range us {
+		out = append(out, u.Name)
+	}
+	return out
+}

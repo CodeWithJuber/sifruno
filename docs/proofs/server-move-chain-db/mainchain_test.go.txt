@@ -1,0 +1,258 @@
+package hostaccounts
+
+// Proof that a moved Apache site gets the chain its main server sets,
+// against a real Apache: mainchain-run.sh copies this file into
+// internal/hostaccounts as proof_mainchain_test.go, runs it and removes
+// it. Not a test of the suite.
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/base64"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"sifruno/internal/sitesource"
+)
+
+// TestProofMainServerChainOnApache: Apache's main server names the chain
+// file (in <IfModule ssl_module>), the virtual host names none and its
+// certificate file holds the leaf alone. A real Apache serves that site;
+// what it sends over TLS is the chain. The broker's commands then run on
+// the same files, the way the old server would answer them, and the move
+// copies the certificate with that chain, naming the main server's line.
+func TestProofMainServerChainOnApache(t *testing.T) {
+	apache := "/usr/sbin/apache2"
+	if _, err := os.Stat(apache); err != nil {
+		t.Skip("no Apache at " + apache)
+	}
+	old := newOldCertificate(t, leafSpec{dns: blogNames})
+	p := panelPEMOf(t, old)
+	work := t.TempDir()
+	root := filepath.Join(work, "R") // the old server's / for its files
+	port := freePort(t)
+	conf := root + "/etc/httpd/conf/httpd.conf"
+	vhost := root + chainConfFile
+	write := func(file, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(root+chainCert, p.leaf)
+	write(root+chainKey, p.key)
+	write(root+chainFile, p.mid)
+	write(root+"/var/www/blog/index.html", "blog\n")
+	run := filepath.Join(work, "run")
+	if err := os.MkdirAll(run, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(conf, strings.Join([]string{
+		`ServerRoot "` + root + `/etc/httpd"`,
+		"ServerName 127.0.0.1",
+		`PidFile "` + run + `/httpd.pid"`,
+		`DefaultRuntimeDir "` + run + `"`,
+		"Mutex file:" + run + " default",
+		`ErrorLog "` + run + `/error.log"`,
+		"LogLevel warn",
+		"User nobody",
+		"Group nogroup",
+		"LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so",
+		"LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so",
+		"LoadModule ssl_module /usr/lib/apache2/modules/mod_ssl.so",
+		fmt.Sprintf("Listen 127.0.0.1:%d", port),
+		"<IfModule ssl_module>",
+		"    SSLCertificateChainFile " + root + chainFile,
+		"</IfModule>",
+		"IncludeOptional conf.d/*.conf",
+		"",
+	}, "\n"))
+	write(vhost, strings.Join([]string{
+		fmt.Sprintf("<VirtualHost 127.0.0.1:%d>", port),
+		"    ServerName blog.example.test",
+		"    ServerAlias www.blog.example.test",
+		"    DocumentRoot " + root + "/var/www/blog",
+		"    SSLEngine on",
+		"    SSLCertificateFile " + root + chainCert,
+		"    SSLCertificateKeyFile " + root + chainKey,
+		"</VirtualHost>",
+		"",
+	}, "\n"))
+	version, _ := exec.Command(apache, "-v").Output()
+	t.Logf("%s", strings.SplitN(string(version), "\n", 2)[0])
+	t.Logf("main server: %s line 15: SSLCertificateChainFile %s (in <IfModule ssl_module>)", "/etc/httpd/conf/httpd.conf", chainFile)
+	t.Logf("virtual host: %s: SSLCertificateFile %s (the leaf alone), no chain or CA line", chainConfFile, chainCert)
+
+	// What Apache sends.
+	if out, err := exec.Command(apache, "-f", conf, "-k", "start").CombinedOutput(); err != nil {
+		t.Fatalf("apache start: %v %s", err, out)
+	}
+	// Stopped by its process number, not "-k stop", which reads the
+	// configuration again and fails once the proof has removed the chain
+	// file. Stopped once its TLS answer is read, and again on any failure.
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		pid, err := os.ReadFile(run + "/httpd.pid")
+		if err != nil {
+			t.Errorf("Apache's process number: %v", err)
+			return
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(string(pid)))
+		if err != nil || n <= 1 {
+			t.Errorf("Apache's process number %q", pid)
+			return
+		}
+		if err := syscall.Kill(n, syscall.SIGTERM); err != nil {
+			t.Errorf("stopping Apache: %v", err)
+			return
+		}
+		for i := 0; i < 50; i++ {
+			if syscall.Kill(n, 0) != nil {
+				t.Logf("== Apache stopped (process %d is gone)", n)
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Errorf("Apache (process %d) did not stop", n)
+	}
+	defer stop()
+	var state tls.ConnectionState
+	for i := 0; ; i++ {
+		c, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port), &tls.Config{RootCAs: old.roots, ServerName: "blog.example.test"})
+		if err == nil {
+			state = c.ConnectionState()
+			c.Close()
+			break
+		}
+		if i == 50 {
+			log, _ := os.ReadFile(run + "/error.log")
+			t.Fatalf("TLS to Apache: %v\n%s", err, log)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Logf("== Apache sent %d certificates, verified against the test root alone:", len(state.PeerCertificates))
+	for i, c := range state.PeerCertificates {
+		name := c.Subject.CommonName
+		if name == "" {
+			name = strings.Join(c.DNSNames, ",")
+		}
+		t.Logf("     %d s:%s i:%s", i, name, c.Issuer.CommonName)
+	}
+	if len(state.PeerCertificates) != 2 || state.PeerCertificates[1].Subject.CommonName != "Old Server Intermediate" {
+		t.Fatal("Apache did not send the leaf and the main server's chain")
+	}
+	stop()
+
+	// The broker's commands, answered from the same files.
+	strip := func(b []byte) string { return strings.ReplaceAll(string(b), root, "") }
+	listed := false
+	s, f, m, r := panelSite(t, old, func(f *fakeMigrate) {
+		f.answers[sitesource.NginxDumpCommand] = ""
+		f.reply = func(command string, _ []byte) (string, int, bool) {
+			var cmd *exec.Cmd
+			switch {
+			case command == sitesource.ApacheVhostsCommand:
+				cmd = exec.Command(apache, "-f", conf, "-S")
+			case command == sitesource.ApacheIncludesCommand:
+				cmd = exec.Command(apache, "-f", conf, "-t", "-D", "DUMP_INCLUDES")
+			case strings.Contains(command, " /etc/httpd/") || strings.Contains(command, " /etc/pki/"):
+				// As the old server's shell runs it, below the proof's root.
+				local := strings.NewReplacer(" /etc/httpd/", " "+root+"/etc/httpd/", " /etc/pki/", " "+root+"/etc/pki/").Replace(command)
+				cmd = exec.Command("/bin/bash", "-c", local)
+			default:
+				return "", 0, false
+			}
+			var out bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &out
+			err := cmd.Run()
+			code := 0
+			if exit, ok := err.(*exec.ExitError); ok {
+				code = exit.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if command == sitesource.ApacheIncludesCommand && !listed {
+				listed = true
+				t.Logf("== httpd -t -D DUMP_INCLUDES (exit %d), the proof's root left out:\n%s", code, indent(strip(out.Bytes())))
+			}
+			if strings.HasPrefix(command, "for f in /etc/httpd/") {
+				// The files' text is base64: the root comes out of the text.
+				lines := strings.Split(out.String(), "\n")
+				for i, line := range lines {
+					if text, err := base64.StdEncoding.DecodeString(line); err == nil && line != "" && !strings.HasPrefix(line, "== ") {
+						lines[i] = base64.StdEncoding.EncodeToString([]byte(strip(text)))
+					}
+				}
+				return strip([]byte(strings.Join(lines, "\n"))), code, true
+			}
+			return strip(out.Bytes()), code, true
+		}
+	})
+	sites, err := s.migrationSites(context.Background(), m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, site := range sites {
+		t.Logf("== plan lists %s", site.Domain)
+	}
+	got := copyCertificate(t, s, m, r, old)
+	t.Logf("== certificate step: copied=%t issuer=%q names=%s", got.Copied, got.Issuer, got.Certificate.Names)
+	if n := count(f.commands, readFile(t, chainFile)); n != 1 {
+		t.Fatalf("the main server's chain file was read %d times", n)
+	}
+	t.Logf("     the main server's chain file %s was read once; the certificate's issuer is the one Apache sent", chainFile)
+
+	// The same site with the main server's chain file gone is refused,
+	// naming the line.
+	if err := os.Remove(root + chainFile); err != nil {
+		t.Fatal(err)
+	}
+	s, _, m, r = panelSite(t, old, func(nf *fakeMigrate) {
+		nf.answers[sitesource.NginxDumpCommand] = ""
+		nf.reply = f.reply
+	})
+	_, err = moveCertificate(s, m, r)
+	var failed *MigrationError
+	if !asMigrationError(err, &failed) || !strings.Contains(failed.Detail, "at /etc/httpd/conf/httpd.conf line 15") {
+		t.Fatalf("not refused naming the line: %v", err)
+	}
+	t.Logf("== chain file removed, the step refuses:\n     %s", failed.Detail)
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func indent(s string) string {
+	return "     " + strings.ReplaceAll(strings.TrimRight(s, "\n"), "\n", "\n     ")
+}
+
+func asMigrationError(err error, target **MigrationError) bool {
+	e, ok := err.(*MigrationError)
+	if ok {
+		*target = e
+	}
+	return ok
+}

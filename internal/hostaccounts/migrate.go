@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 	"sifruno/internal/cpmove"
@@ -221,12 +222,38 @@ type MigrationPinInput struct {
 // MigrationPlanInput names the source account to read. CPanel is required
 // for a WHM migration and refused for an SSH one. For a migration from
 // another Linux server, Site is the domain of the website to read and
-// Username the account name it gets here.
+// Username the account name it gets here; TypedDatabase is the database
+// the admin typed in for a site that is not WordPress.
 type MigrationPlanInput struct {
-	Username string         `json:"username"`
-	Site     string         `json:"site,omitempty"`
-	CPanel   *CPanelAnswers `json:"cpanel,omitempty"`
-	Reason   string         `json:"reason"`
+	Username      string         `json:"username"`
+	Site          string         `json:"site,omitempty"`
+	CPanel        *CPanelAnswers `json:"cpanel,omitempty"`
+	TypedDatabase *TypedDatabase `json:"typed_database,omitempty"`
+	Reason        string         `json:"reason"`
+}
+
+// TypedDatabase is the database of a website on another Linux server that
+// is not WordPress, as the admin typed it in the panel: its name there, the
+// database user the website signs in with, and that user's password. The
+// broker proves the database is the website's with them, as it does with
+// what a WordPress site's wp-config.php gives (serverDatabaseOwned), and
+// copies it under the account's prefix; the website's own configuration is
+// not changed. Password is a credential: the panel holds it in memory for
+// the move only and sends it with the plan and the database's copy, and the
+// broker hands it to the old server's database on standard input only. It
+// is never logged, stored, or put in a plan, an error or a command.
+type TypedDatabase struct {
+	Name     string `json:"name"`
+	User     string `json:"user"`
+	Password string `json:"password"`
+}
+
+// validTypedDatabase bounds a typed database's request: absent, or
+// strings of a size the plan reads. What the plan then refuses (a name or
+// user with other characters, the server's own schema, root, a password
+// that does not sign in) it refuses in words.
+func validTypedDatabase(d *TypedDatabase) bool {
+	return d == nil || len(d.Name) <= 256 && len(d.User) <= 256 && len(d.Password) <= 4096 && utf8.ValidString(d.Name) && utf8.ValidString(d.User) && utf8.ValidString(d.Password)
 }
 
 // MigrationProbe is a URL from the converted .htaccess rules that verify
@@ -317,12 +344,15 @@ type MigrateFilesResult struct {
 }
 
 // MigrateDatabaseInput copies one source database of the account into the
-// database of the same name, which must already exist here.
+// database of the same name, which must already exist here. For a website
+// from another Linux server whose database the admin typed in, the plan's
+// TypedDatabase comes again: the copy proves it is the website's once more.
 type MigrateDatabaseInput struct {
 	Migration        string         `json:"migration"`
 	Database         string         `json:"database"`
 	ExpectedRevision uint64         `json:"expected_revision"`
 	CPanel           *CPanelAnswers `json:"cpanel,omitempty"`
+	TypedDatabase    *TypedDatabase `json:"typed_database,omitempty"`
 	Reason           string         `json:"reason"`
 }
 
@@ -394,7 +424,8 @@ func validMigrationPin(in MigrationPinInput, actor string) bool {
 }
 
 func validMigrationPlan(in MigrationPlanInput, actor string) bool {
-	return validUsername(in.Username) && (in.Site == "" || cpsource.ValidDomain(in.Site)) && validText(in.Reason, 500) && validText(actor, 120)
+	return validUsername(in.Username) && (in.Site == "" || cpsource.ValidDomain(in.Site)) && validTypedDatabase(in.TypedDatabase) && (in.TypedDatabase == nil || in.Site != "" && in.CPanel == nil) &&
+		validText(in.Reason, 500) && validText(actor, 120)
 }
 
 func validMigrateFiles(in MigrateFilesInput, actor string) bool {
@@ -402,7 +433,8 @@ func validMigrateFiles(in MigrateFilesInput, actor string) bool {
 }
 
 func validMigrateDatabase(in MigrateDatabaseInput, actor string) bool {
-	return idPattern.MatchString(in.Migration) && validDatabaseName(in.Database) && in.ExpectedRevision > 0 && validText(in.Reason, 500) && validText(actor, 120)
+	return idPattern.MatchString(in.Migration) && validDatabaseName(in.Database) && in.ExpectedRevision > 0 && validTypedDatabase(in.TypedDatabase) && (in.TypedDatabase == nil || in.CPanel == nil) &&
+		validText(in.Reason, 500) && validText(actor, 120)
 }
 
 // migrationRecord is the broker's own record of a migration: the source,

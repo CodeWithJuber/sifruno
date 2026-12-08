@@ -5,7 +5,7 @@ import type { MigrationSource, RootLogin, SourceAccount, StaleKey, WHMCertificat
 import type { ArchiveSource } from "@/lib/migration-archive";
 import { phpChoiceFor } from "@/lib/migration-php";
 import type { PhpChoice } from "@/lib/migration-php";
-import type { ServerSite } from "@/lib/migration-server";
+import type { ServerSite, TypedDatabaseFields } from "@/lib/migration-server";
 import { stoppedMessage } from "@/lib/move-page";
 import type { WebsiteJob } from "@/lib/wordpress-api";
 import { problemFrom } from "@/NewWebsite";
@@ -235,10 +235,14 @@ export function useServerMove(resumeId: string | undefined) {
       });
     },
     reread: () => { if (source) void run(acts.sites, () => readSites(source.id)); },
-    start: () => {
+    // database is what the admin typed for a website that is not
+    // WordPress. The screen holds it until the move starts; forget clears
+    // it then. A refused start keeps it, so it can be corrected.
+    start: (database: TypedDatabaseFields | undefined, forget: () => void) => {
       if (!source || !site || !site.movable) return;
       void run(acts.start, async () => {
-        const job = await startMigration(source.id, account, { site: site.domain, php: phpChoiceFor(site.php_plan, php) });
+        const job = await startMigration(source.id, account, { site: site.domain, php: phpChoiceFor(site.php_plan, php), database });
+        forget();
         void navigate({ to: "/websites/move/$jobId", params: { jobId: job.id } });
       });
     },

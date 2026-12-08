@@ -1,0 +1,258 @@
+# 2026-12-08T17:53:35Z, Apache/2.4.58 (Ubuntu), OpenSSL 3.0.13, Ubuntu 24.04.5 LTS, commit 52e2da7
+Server version: Apache/2.4.58 (Ubuntu)
+  /etc/httpd/conf/httpd.conf:
+               1  ServerName 127.0.0.1
+               2  PidFile "/tmp/TestProofMainCertificateOnApacheSSLEngine_on_and_no_certificate1780979589/001/run/httpd.pid"
+               3  DefaultRuntimeDir "/tmp/TestProofMainCertificateOnApacheSSLEngine_on_and_no_certificate1780979589/001/run"
+               4  Mutex file:/tmp/TestProofMainCertificateOnApacheSSLEngine_on_and_no_certificate1780979589/001/run default
+               5  ErrorLog "/tmp/TestProofMainCertificateOnApacheSSLEngine_on_and_no_certificate1780979589/001/run/error.log"
+               6  LogLevel warn
+               7  User nobody
+               8  Group nogroup
+               9  LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
+              10  LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+              11  LoadModule ssl_module /usr/lib/apache2/modules/mod_ssl.so
+              12  Listen 127.0.0.1:33717
+              13  <IfModule ssl_module>
+              14  SSLCertificateFile /etc/pki/tls/certs/main.crt
+              15  SSLCertificateKeyFile /etc/pki/tls/private/main.key
+              16  SSLCertificateChainFile /etc/pki/tls/certs/chain.crt
+              17  </IfModule>
+              18  Include /etc/httpd/conf.d/site.conf
+  /etc/httpd/conf.d/site.conf:
+               1  <VirtualHost 127.0.0.1:33717>
+               2  ServerName site.example.test
+               3  DocumentRoot /var/www/site
+               4  SSLEngine on
+               5  </VirtualHost>
+  started /usr/sbin/apache2 -f R/etc/httpd/conf/httpd.conf -k start (pid 31763, 127.0.0.1:33717)
+  stopped: pids [31763 31764 31765 31766] gone, pgrep -f R/etc/httpd/conf/httpd.conf finds none
+  Apache sent, verified against the case's root:
+             0 s:main server i:Proof Intermediate (RSA)
+             1 s:Proof Intermediate i:Proof Root (ECDSA)
+  httpd -t -D DUMP_INCLUDES, R left out:
+               1  Included configuration files:
+               2    (*) /etc/httpd/conf/httpd.conf
+               3      (18) /etc/httpd/conf.d/site.conf
+  parser: /etc/httpd/conf.d/site.conf line 1: TLS {Certificate:/etc/pki/tls/certs/main.crt Key:/etc/pki/tls/private/main.key Chain:/etc/pki/tls/certs/chain.crt CA: ChainFrom:/etc/httpd/conf/httpd.conf line 16 CAFrom:}
+    note (info) /etc/httpd/conf/httpd.conf line 14: The virtual host turns TLS on (SSLEngine on, /etc/httpd/conf.d/site.conf line 4) and names no certificate of its own. Apache served it the certificate in the main server's SSLCertificateFile /etc/pki/tls/certs/main.crt (/etc/httpd/conf/httpd.conf line 14), with the key from the main server's SSLCertificateKeyFile /etc/pki/tls/private/main.key (/etc/httpd/conf/httpd.conf line 15). The move copies that certificate.
+  same: the leaf in /etc/pki/tls/certs/main.crt and the chain in /etc/pki/tls/certs/chain.crt are what Apache sent; the key in /etc/pki/tls/private/main.key pairs with it
+  /etc/httpd/conf/httpd.conf:
+               1  ServerName 127.0.0.1
+               2  PidFile "/tmp/TestProofMainCertificateOnApacheSSLEngine_on_and_no_certificate3052856901/001/run/httpd.pid"
+               3  DefaultRuntimeDir "/tmp/TestProofMainCertificateOnApacheSSLEngine_on_and_no_certificate3052856901/001/run"
+               4  Mutex file:/tmp/TestProofMainCertificateOnApacheSSLEngine_on_and_no_certificate3052856901/001/run default
+               5  ErrorLog "/tmp/TestProofMainCertificateOnApacheSSLEngine_on_and_no_certificate3052856901/001/run/error.log"
+               6  LogLevel warn
+               7  User nobody
+               8  Group nogroup
+               9  LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
+              10  LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+              11  LoadModule ssl_module /usr/lib/apache2/modules/mod_ssl.so
+              12  Listen 127.0.0.1:43651
+              13  SSLCertificateFile /etc/pki/tls/private/main.pem
+              14  Include /etc/httpd/conf.d/site.conf
+  /etc/httpd/conf.d/site.conf:
+               1  <VirtualHost 127.0.0.1:43651>
+               2  ServerName site.example.test
+               3  DocumentRoot /var/www/site
+               4  SSLEngine optional
+               5  </VirtualHost>
+  started /usr/sbin/apache2 -f R/etc/httpd/conf/httpd.conf -k start (pid 31857, 127.0.0.1:43651)
+  stopped: pids [31857 31858 31859 31860] gone, pgrep -f R/etc/httpd/conf/httpd.conf finds none
+  SSLEngine optional, a TLS ClientHello: tls: first record does not look like a TLS handshake
+  /etc/httpd/conf.d/site.conf:
+               1  <VirtualHost 127.0.0.1:43651>
+               2  ServerName site.example.test
+               3  DocumentRoot /var/www/site
+               4  SSLEngine on
+               5  </VirtualHost>
+  started /usr/sbin/apache2 -f R/etc/httpd/conf/httpd.conf -k start (pid 31946, 127.0.0.1:43651)
+  stopped: pids [31946 31947 31948 31949] gone, pgrep -f R/etc/httpd/conf/httpd.conf finds none
+  Apache sent, verified against the case's root:
+             0 s:main server, key in the file i:Proof Intermediate (ECDSA)
+             1 s:Proof Intermediate i:Proof Root (ECDSA)
+  httpd -t -D DUMP_INCLUDES, R left out:
+               1  Included configuration files:
+               2    (*) /etc/httpd/conf/httpd.conf
+               3      (14) /etc/httpd/conf.d/site.conf
+  parser: /etc/httpd/conf.d/site.conf line 1: TLS {Certificate:/etc/pki/tls/private/main.pem Key:/etc/pki/tls/private/main.pem Chain: CA: ChainFrom: CAFrom:}
+    note (info) /etc/httpd/conf/httpd.conf line 13: The virtual host turns TLS on (SSLEngine on, /etc/httpd/conf.d/site.conf line 4) and names no certificate of its own. Apache served it the certificate in the main server's SSLCertificateFile /etc/pki/tls/private/main.pem (/etc/httpd/conf/httpd.conf line 13), with the key from that same file, as no SSLCertificateKeyFile stands in its place. The move copies that certificate.
+  same: the leaf in /etc/pki/tls/private/main.pem is what Apache sent, and its key is in that file
+  /etc/httpd/conf/httpd.conf:
+               1  ServerRoot "/opt/decoy"
+               2  ServerName 127.0.0.1
+               3  PidFile "/tmp/TestProofMainCertificateOnApacherelative_paths_below_the_Server3473935813/001/run/httpd.pid"
+               4  DefaultRuntimeDir "/tmp/TestProofMainCertificateOnApacherelative_paths_below_the_Server3473935813/001/run"
+               5  Mutex file:/tmp/TestProofMainCertificateOnApacherelative_paths_below_the_Server3473935813/001/run default
+               6  ErrorLog "/tmp/TestProofMainCertificateOnApacherelative_paths_below_the_Server3473935813/001/run/error.log"
+               7  LogLevel warn
+               8  User nobody
+               9  Group nogroup
+              10  LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
+              11  LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+              12  LoadModule ssl_module /usr/lib/apache2/modules/mod_ssl.so
+              13  Listen 127.0.0.1:45109
+              14  Include /etc/httpd/conf.d/site.conf
+              15  ServerRoot "/etc/httpd"
+  /etc/httpd/conf.d/site.conf:
+               1  <VirtualHost 127.0.0.1:45109>
+               2  ServerName site.example.test
+               3  DocumentRoot /var/www/site
+               4  SSLEngine on
+               5  SSLCertificateFile ssl/own.crt
+               6  SSLCertificateKeyFile ssl/own.key
+               7  SSLCertificateChainFile ssl/chain.crt
+               8  </VirtualHost>
+               9  <VirtualHost 127.0.0.1:45109>
+              10  ServerName ca.example.test
+              11  DocumentRoot /var/www/ca
+              12  SSLEngine on
+              13  SSLCertificateFile ssl/ca-leaf.crt
+              14  SSLCertificateKeyFile ssl/ca-leaf.key
+              15  SSLCACertificateFile ssl/ca-bundle.crt
+              16  </VirtualHost>
+  started /usr/sbin/apache2 -f R/etc/httpd/conf/httpd.conf -k start (pid 32040, 127.0.0.1:45109)
+  stopped: pids [32040 32041 32042 32043] gone, pgrep -f R/etc/httpd/conf/httpd.conf finds none
+  Apache sent for site.example.test:
+             0 s:own, relative i:Proof Intermediate (RSA)
+             1 s:Proof Intermediate i:Proof Root (ECDSA)
+  Apache sent for ca.example.test:
+             0 s:CA file, relative i:Proof Intermediate (RSA)
+             1 s:Proof Intermediate i:Proof Root (ECDSA)
+             2 s:Proof Root i:Proof Root (ECDSA)
+  so Apache read the relative paths below the last ServerRoot (line 15), read after them, not the decoy's
+  httpd -t -D DUMP_INCLUDES, R left out:
+               1  Included configuration files:
+               2    (*) /etc/httpd/conf/httpd.conf
+               3      (14) /etc/httpd/conf.d/site.conf
+  parser: /etc/httpd/conf.d/site.conf line 1: TLS {Certificate:/etc/httpd/ssl/own.crt Key:/etc/httpd/ssl/own.key Chain:/etc/httpd/ssl/chain.crt CA: ChainFrom: CAFrom:}
+  parser: /etc/httpd/conf.d/site.conf line 9: TLS {Certificate:/etc/httpd/ssl/ca-leaf.crt Key:/etc/httpd/ssl/ca-leaf.key Chain: CA:/etc/httpd/ssl/ca-bundle.crt ChainFrom: CAFrom:}
+  same: /etc/httpd/ssl/own.crt, /etc/httpd/ssl/chain.crt and /etc/httpd/ssl/ca-leaf.crt, /etc/httpd/ssl/ca-bundle.crt and /etc/httpd/ssl/ca-leaf.key hold what Apache sent
+  with no ServerRoot line, apache2 -t (exit exit status 1):
+               1  AH00112: Warning: DocumentRoot [/var/www/site] does not exist
+               2  AH00526: Syntax error on line 5 of /etc/httpd/conf.d/site.conf:
+               3  SSLCertificateFile: file '/etc/apache2/ssl/own.crt' does not exist or is empty
+  httpd -t -D DUMP_INCLUDES, R left out:
+               1  Included configuration files:
+               2    (*) /etc/httpd/conf/httpd.conf
+               3      (14) /etc/httpd/conf.d/site.conf
+  parser: /etc/httpd/conf.d/site.conf line 1: TLS {Certificate:ssl/own.crt Key:ssl/own.key Chain:ssl/chain.crt CA: ChainFrom: CAFrom:}
+    note (rule) /etc/httpd/conf.d/site.conf line 5: SSLCertificateFile ssl/own.crt: a relative path, which Apache reads below its ServerRoot, and the configuration sets no ServerRoot, so Apache read it below the one it was started with or built with (Debian and Ubuntu build in /etc/apache2), which Sifruno does not know, so Sifruno cannot read the file. Name the file by its full path in that line on the old server, then try again.
+    note (rule) /etc/httpd/conf.d/site.conf line 6: SSLCertificateKeyFile ssl/own.key: a relative path, which Apache reads below its ServerRoot, and the configuration sets no ServerRoot, so Apache read it below the one it was started with or built with (Debian and Ubuntu build in /etc/apache2), which Sifruno does not know, so Sifruno cannot read the file. Name the file by its full path in that line on the old server, then try again.
+    note (rule) /etc/httpd/conf.d/site.conf line 7: SSLCertificateChainFile ssl/chain.crt: a relative path, which Apache reads below its ServerRoot, and the configuration sets no ServerRoot, so Apache read it below the one it was started with or built with (Debian and Ubuntu build in /etc/apache2), which Sifruno does not know, so Sifruno cannot read the file. Name the file by its full path in that line on the old server, then try again.
+  /etc/httpd/conf/httpd.conf:
+               1  ServerName 127.0.0.1
+               2  PidFile "/tmp/TestProofMainCertificateOnApachethe_main_servers_certificates_2842756440/001/run/httpd.pid"
+               3  DefaultRuntimeDir "/tmp/TestProofMainCertificateOnApachethe_main_servers_certificates_2842756440/001/run"
+               4  Mutex file:/tmp/TestProofMainCertificateOnApachethe_main_servers_certificates_2842756440/001/run default
+               5  ErrorLog "/tmp/TestProofMainCertificateOnApachethe_main_servers_certificates_2842756440/001/run/error.log"
+               6  LogLevel warn
+               7  User nobody
+               8  Group nogroup
+               9  LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
+              10  LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+              11  LoadModule ssl_module /usr/lib/apache2/modules/mod_ssl.so
+              12  Listen 127.0.0.1:41129
+              13  SSLCertificateFile /etc/pki/tls/certs/first.crt
+              14  SSLCertificateKeyFile /etc/pki/tls/private/first.key
+              15  SSLCertificateFile /etc/pki/tls/certs/second.crt
+              16  SSLCertificateKeyFile /etc/pki/tls/private/second.key
+              17  Include /etc/httpd/conf.d/site.conf
+  /etc/httpd/conf.d/site.conf:
+               1  <VirtualHost 127.0.0.1:41129>
+               2  ServerName site.example.test
+               3  DocumentRoot /var/www/site
+               4  SSLEngine on
+               5  SSLCertificateFile /etc/pki/tls/certs/own.crt
+               6  SSLCertificateKeyFile /etc/pki/tls/private/own.key
+               7  </VirtualHost>
+  started /usr/sbin/apache2 -f R/etc/httpd/conf/httpd.conf -k start (pid 32141, 127.0.0.1:41129)
+  stopped: pids [32141 32142 32143 32144] gone, pgrep -f R/etc/httpd/conf/httpd.conf finds none
+  Apache sent:
+             0 s:main second (RSA) i:Proof Intermediate (RSA)
+             1 s:Proof Intermediate i:Proof Root (ECDSA)
+  so the virtual host's own line took the main server's first place, and the main server's second, of the same kind of key, came after it and replaced it
+  httpd -t -D DUMP_INCLUDES, R left out:
+               1  Included configuration files:
+               2    (*) /etc/httpd/conf/httpd.conf
+               3      (17) /etc/httpd/conf.d/site.conf
+  parser: /etc/httpd/conf.d/site.conf line 1: TLS {Certificate:/etc/pki/tls/certs/own.crt Key:/etc/pki/tls/private/own.key Chain: CA: ChainFrom: CAFrom:}
+    note (rule) /etc/httpd/conf/httpd.conf line 15: Apache also loads the main server's SSLCertificateFile /etc/pki/tls/certs/second.crt for this virtual host, as mod_ssl keeps the main server's certificate lines past the virtual host's own. A visitor gets the last certificate Apache loaded of the kind of key the visitor's browser takes (RSA or ECDSA), which may be that one; the move copies /etc/pki/tls/certs/own.crt only.
+  started /usr/sbin/apache2 -f R/etc/httpd/conf/httpd.conf -k start (pid 32235, 127.0.0.1:41129)
+  stopped: pids [32235 32236 32237 32238] gone, pgrep -f R/etc/httpd/conf/httpd.conf finds none
+  with the main server's second an ECDSA certificate, a client taking RSA only got:
+             0 s:own (RSA) i:Proof Intermediate (RSA)
+             1 s:Proof Intermediate i:Proof Root (ECDSA)
+  and a client taking ECDSA only got:
+             0 s:main second (ECDSA) i:Proof Intermediate (ECDSA)
+             1 s:Proof Intermediate i:Proof Root (ECDSA)
+  /etc/httpd/conf/httpd.conf:
+               1  ServerName 127.0.0.1
+               2  PidFile "/tmp/TestProofMainCertificateOnApacheno_SSLEngine_on_a_Listen_lines3660107451/001/run/httpd.pid"
+               3  DefaultRuntimeDir "/tmp/TestProofMainCertificateOnApacheno_SSLEngine_on_a_Listen_lines3660107451/001/run"
+               4  Mutex file:/tmp/TestProofMainCertificateOnApacheno_SSLEngine_on_a_Listen_lines3660107451/001/run default
+               5  ErrorLog "/tmp/TestProofMainCertificateOnApacheno_SSLEngine_on_a_Listen_lines3660107451/001/run/error.log"
+               6  LogLevel warn
+               7  User nobody
+               8  Group nogroup
+               9  LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
+              10  LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+              11  LoadModule ssl_module /usr/lib/apache2/modules/mod_ssl.so
+              12  Listen 127.0.0.1:33203 https
+              13  SSLCertificateFile /etc/pki/tls/certs/main.crt
+              14  SSLCertificateKeyFile /etc/pki/tls/private/main.key
+              15  Include /etc/httpd/conf.d/site.conf
+  /etc/httpd/conf.d/site.conf:
+               1  <VirtualHost 127.0.0.1:33203>
+               2  ServerName site.example.test
+               3  DocumentRoot /var/www/site
+               4  </VirtualHost>
+  started /usr/sbin/apache2 -f R/etc/httpd/conf/httpd.conf -k start (pid 32323, 127.0.0.1:33203)
+  stopped: pids [32323 32324 32325 32326] gone, pgrep -f R/etc/httpd/conf/httpd.conf finds none
+  <VirtualHost 127.0.0.1:33203>: Apache sent:
+             0 s:main server i:Proof Intermediate (RSA)
+             1 s:Proof Intermediate i:Proof Root (ECDSA)
+  httpd -t -D DUMP_INCLUDES, R left out:
+               1  Included configuration files:
+               2    (*) /etc/httpd/conf/httpd.conf
+               3      (15) /etc/httpd/conf.d/site.conf
+  parser: /etc/httpd/conf.d/site.conf line 1: TLS none
+    note (rule) /etc/httpd/conf.d/site.conf line 1: The virtual host sets no SSLEngine, and mod_ssl turns TLS on for such a virtual host when its address takes the https protocol of a Listen line (one for port 443, or one ending in https, with the same address and port) and a certificate holds for it, here the main server's SSLCertificateFile /etc/pki/tls/certs/main.crt (/etc/httpd/conf/httpd.conf line 13). Whether its address took that protocol is not known, so the certificate is not taken. If Apache served the virtual host a certificate this way, turn TLS on (SSLEngine on) and name the certificate and its key in the virtual host itself on the old server, then try again.
+  /etc/httpd/conf/httpd.conf:
+               1  ServerName 127.0.0.1
+               2  PidFile "/tmp/TestProofMainCertificateOnApacheno_SSLEngine_on_a_Listen_lines3660107451/001/run/httpd.pid"
+               3  DefaultRuntimeDir "/tmp/TestProofMainCertificateOnApacheno_SSLEngine_on_a_Listen_lines3660107451/001/run"
+               4  Mutex file:/tmp/TestProofMainCertificateOnApacheno_SSLEngine_on_a_Listen_lines3660107451/001/run default
+               5  ErrorLog "/tmp/TestProofMainCertificateOnApacheno_SSLEngine_on_a_Listen_lines3660107451/001/run/error.log"
+               6  LogLevel warn
+               7  User nobody
+               8  Group nogroup
+               9  LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
+              10  LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+              11  LoadModule ssl_module /usr/lib/apache2/modules/mod_ssl.so
+              12  Listen 127.0.0.1:33203 https
+              13  SSLCertificateFile /etc/pki/tls/certs/main.crt
+              14  SSLCertificateKeyFile /etc/pki/tls/private/main.key
+              15  Include /etc/httpd/conf.d/site.conf
+  /etc/httpd/conf.d/site.conf:
+               1  <VirtualHost *:33203>
+               2  ServerName site.example.test
+               3  DocumentRoot /var/www/site
+               4  </VirtualHost>
+  started /usr/sbin/apache2 -f R/etc/httpd/conf/httpd.conf -k start (pid 32417, 127.0.0.1:33203)
+  stopped: pids [32417 32418 32419 32421] gone, pgrep -f R/etc/httpd/conf/httpd.conf finds none
+  <VirtualHost *:33203>: no TLS: tls: first record does not look like a TLS handshake
+  httpd -t -D DUMP_INCLUDES, R left out:
+               1  Included configuration files:
+               2    (*) /etc/httpd/conf/httpd.conf
+               3      (15) /etc/httpd/conf.d/site.conf
+  parser: /etc/httpd/conf.d/site.conf line 1: TLS none
+    note (rule) /etc/httpd/conf.d/site.conf line 1: The virtual host sets no SSLEngine, and mod_ssl turns TLS on for such a virtual host when its address takes the https protocol of a Listen line (one for port 443, or one ending in https, with the same address and port) and a certificate holds for it, here the main server's SSLCertificateFile /etc/pki/tls/certs/main.crt (/etc/httpd/conf/httpd.conf line 13). Whether its address took that protocol is not known, so the certificate is not taken. If Apache served the virtual host a certificate this way, turn TLS on (SSLEngine on) and name the certificate and its key in the virtual host itself on the old server, then try again.
+--- PASS: TestProofMainCertificateOnApache (1.89s)
+    --- PASS: TestProofMainCertificateOnApache/SSLEngine_on_and_no_certificate:_the_main_server's (0.20s)
+    --- PASS: TestProofMainCertificateOnApache/SSLEngine_on_and_no_certificate:_the_main_server's_file_holds_the_key (0.24s)
+    --- PASS: TestProofMainCertificateOnApache/relative_paths_below_the_ServerRoot_read_after_them (0.51s)
+    --- PASS: TestProofMainCertificateOnApache/the_main_server's_certificates_past_the_virtual_host's_own (0.56s)
+    --- PASS: TestProofMainCertificateOnApache/no_SSLEngine_on_a_Listen_line's_https (0.37s)
+# after the run: apache2 processes started from this proof's folders: 0

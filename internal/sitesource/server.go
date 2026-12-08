@@ -2,6 +2,7 @@ package sitesource
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"path"
 	"regexp"
@@ -42,6 +43,57 @@ const NginxDumpCommand = "if [ -x /usr/sbin/nginx ]; then exec /usr/sbin/nginx -
 // it through apache2ctl, which reads the environment apache2 needs. It
 // prints nothing on a server with neither.
 const ApacheVhostsCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/httpd -S 2>&1; elif [ -x /usr/sbin/apache2ctl ]; then exec /usr/sbin/apache2ctl -S 2>&1; fi; exit 0"
+
+// ApacheIncludesCommand lists the files Apache reads, in the order it
+// opens them: httpd -t -D DUMP_INCLUDES ("show all included configuration
+// files" in httpd's usage, server/main.c of github.com/apache/httpd, which
+// has it at 2.4.23 and not at 2.4.20). Apache 2.4.58 printed, for a main
+// file whose line 14 is "Include conf.d/*.conf", where 10-one.conf has
+// "Include sub/x.conf" at its line 2, and whose line 15 is
+// "Include conf.d/20-two.conf":
+//
+//	Included configuration files:
+//	  (*) /etc/httpd/conf/httpd.conf
+//	    (14) /etc/httpd/conf.d/10-one.conf
+//	      (2) /etc/httpd/sub/x.conf
+//	    (2) /etc/httpd/conf.d/20-two.conf
+//	    (15) /etc/httpd/conf.d/20-two.conf
+//
+// Each file stands two spaces further in than the file that includes it,
+// after the line of that file that does: the last line of an Include
+// continued over several lines with a backslash. That line is right for
+// the first file of each Include only. Apache keeps one line number for
+// the list (ap_include_lineno, set by include_config in server/core.c), so
+// a second file of the same pattern carries the line of the last Include
+// Apache read before it, here 10-one.conf's line 2 (an IncludeOptional
+// that names nothing sets it too); ApacheMain places such files by the
+// pattern. A file included twice is named twice, a file included inside a
+// <VirtualHost> like any other, a folder's files and its folders' files,
+// in name order, below the line that names the folder; the files of an
+// Include in a section Apache skipped (an <IfModule> for a module it has
+// not loaded) or of an IncludeOptional pattern that names nothing are not
+// named. Apache stops at an Include 128 files deep, and a configuration
+// error ends the command with an exit status of 1, as it ends httpd -S.
+// The command runs Apache as ApacheVhostsCommand does, and prints nothing
+// on a server without it; an Apache older than 2.4.23 does not know the
+// define and prints no list either. Apache's own messages go to the error
+// output, which the broker keeps apart.
+const ApacheIncludesCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/httpd -t -D DUMP_INCLUDES; elif [ -x /usr/sbin/apache2ctl ]; then exec /usr/sbin/apache2ctl -t -D DUMP_INCLUDES; fi; exit 0"
+
+// ApacheModulesCommand lists the modules Apache loads: httpd -M, which is
+// -t -D DUMP_MODULES (httpd.apache.org/docs/2.4/programs/httpd.html).
+// Once Apache has read its whole configuration, mod_so's
+// dump_loaded_modules (modules/core/mod_so.c of github.com/apache/httpd,
+// 2.4.x) prints "Loaded Modules:", then each module built into httpd as
+// " NAME (static)" and each a LoadModule line loaded as " NAME (shared)",
+// NAME being the name that LoadModule line gave it. Apache 2.4.58 on
+// Ubuntu 24.04 with libapache2-mod-php8.3 printed " php_module (shared)"
+// among its 28 modules. A configuration error ends the command with an
+// exit status of 1 and no list, as it ends httpd -S. The command runs
+// Apache as ApacheVhostsCommand does, and prints nothing on a server
+// without it; Apache's own messages go to the error output, which the
+// broker keeps apart.
+const ApacheModulesCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/httpd -M; elif [ -x /usr/sbin/apache2ctl ]; then exec /usr/sbin/apache2ctl -M; fi; exit 0"
 
 // FPMPoolsCommand prints the PHP-FPM pools' section, prefix, listen, PHP
 // setting (php_value, php_flag, php_admin_value and php_admin_flag) and
@@ -688,6 +740,151 @@ func slicesContains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// ApacheIncludes is ApacheIncludesCommand's list as a tree: each file
+// Apache read, in the order it opened them, below the file that includes
+// it.
+type ApacheIncludes struct {
+	roots []*apacheInclude
+	// clipped says the list named more than maxApacheIncludes files, and
+	// the rest are left out.
+	clipped bool
+}
+
+// apacheInclude is one file of the list: its name, the line in brackets
+// before it (0 for a main file) and the files it includes.
+type apacheInclude struct {
+	file     string
+	line     int
+	children []*apacheInclude
+}
+
+// Bounds of the Apache files read for the main server's lines.
+const (
+	// maxApacheIncludes bounds the files of ApacheIncludesCommand's list,
+	// a file named twice counted twice.
+	maxApacheIncludes = 8192
+	// maxApacheIncludeDepth is the deepest Include Apache follows: 2.4.58
+	// listed 128 files below the main file and stopped with an error at
+	// the next.
+	maxApacheIncludeDepth = 128
+	// MaxApacheMainFiles bounds the files ApacheIncludes.FilesCommand
+	// reads, and MaxApacheMainAnswer its answer: the broker reads at most
+	// that and a byte, so a larger answer is seen as larger.
+	MaxApacheMainFiles  = 512
+	MaxApacheMainAnswer = 16 << 20
+)
+
+// apacheIncludeEntry is a line of ApacheIncludesCommand's list: two spaces
+// for each level and two more, the line in brackets ("*" for the main
+// file, dump_config_name in server/config.c) and the file's name, which
+// may hold spaces.
+var apacheIncludeEntry = regexp.MustCompile(`^((?:  )+)\((\*|[0-9]{1,7})\) (/.*)$`)
+
+// ParseApacheIncludes reads ApacheIncludesCommand's answer. Lines that are
+// not files of the list (its title) are passed over; a file deeper than
+// the one before it allows, or an answer that is not UTF-8 text, is
+// ErrServer. An empty answer is an empty list: no Apache, or one older
+// than 2.4.23.
+func ParseApacheIncludes(out []byte) (*ApacheIncludes, error) {
+	if !utf8.Valid(out) {
+		return nil, ErrServer
+	}
+	inc := &ApacheIncludes{}
+	var stack []*apacheInclude
+	count := 0
+	for _, line := range strings.Split(string(out), "\n") {
+		m := apacheIncludeEntry.FindStringSubmatch(strings.TrimRight(line, "\r"))
+		if m == nil {
+			continue
+		}
+		if count == maxApacheIncludes {
+			inc.clipped = true
+			break
+		}
+		count++
+		depth := len(m[1])/2 - 1
+		f := &apacheInclude{file: m[3]}
+		if m[2] == "*" {
+			if depth != 0 {
+				return nil, ErrServer
+			}
+			inc.roots = append(inc.roots, f)
+			stack = []*apacheInclude{f}
+			continue
+		}
+		if depth < 1 || depth > len(stack) || depth > maxApacheIncludeDepth {
+			return nil, ErrServer
+		}
+		f.line, _ = strconv.Atoi(m[2])
+		parent := stack[depth-1]
+		parent.children = append(parent.children, f)
+		stack = append(stack[:depth], f)
+	}
+	return inc, nil
+}
+
+// readable lists the files FilesCommand reads: each file of the list once,
+// in the list's order, that ConfigFileCommand would read (a plain path in
+// the configuration folders), at most MaxApacheMainFiles.
+func (inc *ApacheIncludes) readable() []string {
+	var files []string
+	seen := map[string]bool{}
+	var walk func([]*apacheInclude)
+	walk = func(list []*apacheInclude) {
+		for _, f := range list {
+			if !seen[f.file] && len(files) < MaxApacheMainFiles && cleanPath(f.file) && under(f.file, apacheConfigDirs) {
+				files = append(files, f.file)
+			}
+			seen[f.file] = true
+			walk(f.children)
+		}
+	}
+	if inc != nil {
+		walk(inc.roots)
+	}
+	return files
+}
+
+// FilesCommand reads, in one command, the files of the list that
+// ConfigFileCommand would read, each at most 1 MiB and a byte as
+// ConfigFileCommand reads it: a line "== FILE", then the file as one line
+// of base64, as OLSConfigCommand prints them. A name that is no longer a
+// file is passed over. Every name passed the strict path pattern
+// (cleanPath), so the old server's shell sees plain words. ok is false
+// when the list names no such file. ParseApacheMain reads the answer.
+func (inc *ApacheIncludes) FilesCommand() (command string, ok bool) {
+	files := inc.readable()
+	if len(files) == 0 {
+		return "", false
+	}
+	return "for f in " + strings.Join(files, " ") + `; do [ -f "$f" ] || continue; printf '== %s\n' "$f"; ` + headPath + " -c " + strconv.Itoa(maxConfigRead) + ` -- "$f" | /usr/bin/base64 -w 0; printf '\n'; done; exit 0`, true
+}
+
+// apacheMainAnswer splits FilesCommand's answer into its files. A name the
+// command did not ask for, one named twice, or a line that is not base64
+// is ErrServer.
+func apacheMainAnswer(out []byte, asked []string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	lines := strings.Split(string(out), "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimRight(lines[i], "\r")
+		if line == "" {
+			continue
+		}
+		name, ok := strings.CutPrefix(line, "== ")
+		if _, seen := files[name]; !ok || seen || !slices.Contains(asked, name) || i+1 == len(lines) {
+			return nil, ErrServer
+		}
+		i++
+		data, err := base64.StdEncoding.DecodeString(strings.TrimRight(lines[i], "\r"))
+		if err != nil {
+			return nil, ErrServer
+		}
+		files[name] = data
+	}
+	return files, nil
 }
 
 // FPMPool is one PHP-FPM pool, its [name] section: the file that section

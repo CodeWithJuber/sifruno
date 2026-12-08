@@ -59,3 +59,47 @@ func TestMoveFromAnotherLinuxServerRoutes(t *testing.T) {
 	}
 	runner.Wait()
 }
+
+// The database of a website that is not WordPress comes as three fields:
+// all three or none, the password never in an answer.
+func TestStartMigrationTakesATypedDatabase(t *testing.T) {
+	f, runner, spy := migrationFixture(t)
+	spy.pinned, spy.via = true, hostaccounts.ViaServer
+	cookie, csrf := websiteSignIn(t, f)
+	base := "/api/v1/websites/migrations"
+	start := map[string]any{"source": testSourceID, "username": "blog", "site": "blog.example.test"}
+	with := func(fields map[string]any) map[string]any {
+		body := map[string]any{}
+		for k, v := range start {
+			body[k] = v
+		}
+		for k, v := range fields {
+			body[k] = v
+		}
+		return body
+	}
+	for _, partial := range []map[string]any{{"database_name": "shopdb"}, {"database_name": "shopdb", "database_user": "shop"}, {"database_password": "partial-secret"}} {
+		if w := websiteRequest(f.handler, "POST", base, with(partial), cookie, csrf); w.Code != 422 || !strings.Contains(w.Body.String(), "all three") || strings.Contains(w.Body.String(), "partial-secret") {
+			t.Fatalf("%v: %d %s", partial, w.Code, w.Body.String())
+		}
+	}
+	long := strings.Repeat("overlong-secret-", 70)
+	if w := websiteRequest(f.handler, "POST", base, with(map[string]any{"database_name": "shopdb", "database_user": "shop", "database_password": long}), cookie, csrf); w.Code != 422 || strings.Contains(w.Body.String(), "overlong-secret") {
+		t.Fatalf("an over-long password: %d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "POST", base, with(map[string]any{"database_name": "shopdb", "database_user": "shop", "database_password": 5}), cookie, csrf); w.Code != 422 {
+		t.Fatalf("a number: %d %s", w.Code, w.Body.String())
+	}
+	if spy.typed != nil {
+		t.Fatalf("a refused request reached the plan: %+v", spy.typed)
+	}
+	const password = "typed-db-password-5150"
+	w := websiteRequest(f.handler, "POST", base, with(map[string]any{"database_name": "shopdb", "database_user": "shop", "database_password": password}), cookie, csrf)
+	if w.Code != 202 || strings.Contains(w.Body.String(), password) {
+		t.Fatalf("start: %d %s", w.Code, w.Body.String())
+	}
+	runner.Wait()
+	if spy.typed == nil || *spy.typed != (hostaccounts.TypedDatabase{Name: "shopdb", User: "shop", Password: password}) {
+		t.Fatalf("plan: %+v", spy.typed)
+	}
+}

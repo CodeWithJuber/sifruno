@@ -192,7 +192,32 @@ type ApacheMain struct {
 	// /usr/lib/apache2/modules/libphp8.3.so names mod_php's version, RHEL's
 	// modules/libphp.so does not (modPHPLib).
 	phpLib string
+	// phpLines are the main server's own php_value, php_flag,
+	// php_admin_value and php_admin_flag lines that may hold for every
+	// virtual host (apacheWalk.phpLine), in the order Apache read them, at
+	// most maxMainPHPLines; phpClipped says there were more. phpDoubts are
+	// notes on the main server's PHP lines in other sections, or in
+	// conditions Sifruno does not decide. Inherit gives them to the sites
+	// whose PHP was mod_php (mainPHP).
+	phpLines   []apacheMainPHPLine
+	phpClipped bool
+	phpDoubts  apacheDoubts
 }
+
+// apacheMainPHPLine is one of the main server's PHP lines that the walk
+// took (apacheWalk.phpLine): n in file, at the main server's top level
+// (sec nil), or in one <Directory> section, sec, that names one folder as
+// written, dir (literalDir), with no other section around the line.
+type apacheMainPHPLine struct {
+	n    *htaccess.Node
+	file string
+	sec  *apacheSection
+	dir  string
+}
+
+// maxMainPHPLines bounds the main server's PHP lines the walk takes, as
+// MaxPoolPHPLines bounds a PHP-FPM pool's.
+const maxMainPHPLines = 128
 
 // modPHPLib is the file name of a mod_php library that names its PHP
 // version: Debian's and Ubuntu's libapache2-mod-phpX.Y install
@@ -385,6 +410,9 @@ type apacheWalk struct {
 	// main server's level, outside every section and condition, by the
 	// name the line gives them ("proxy_fcgi_module").
 	loads map[string]bool
+	// sections counts the main server's sections the walk entered
+	// (apacheSection.seq).
+	sections int
 }
 
 // apacheConf is one file of the list as read: its sections and lines
@@ -422,10 +450,13 @@ type apacheAt struct {
 	sections []apacheSection
 }
 
-// apacheSection is a section the walk stands in, and the file it is in.
+// apacheSection is a section the walk stands in, and the file it is in;
+// seq counts the sections in the order the walk entered them, so a file
+// read twice gives each of its sections twice, as Apache does.
 type apacheSection struct {
 	n    *htaccess.Node
 	file string
+	seq  int
 }
 
 // dirSections apply their lines to some requests only. Apache refuses a
@@ -566,9 +597,15 @@ func (w *apacheWalk) nodes(p *apachePlace, nodes []*htaccess.Node, at apacheAt) 
 			w.line(p.f.file, n, name, at)
 		case apacheHandlerLines[name]:
 			w.handler(p.f.file, n, name, at)
+		case apachePHPLines[name]:
+			w.phpLine(p.f.file, n, at)
 		}
 	}
 }
+
+// apachePHPLines are mod_php's directives that set a PHP setting, in lower
+// case (php_dir_cmds in php-src sapi/apache2handler/apache_config.c).
+var apachePHPLines = map[string]bool{"php_value": true, "php_flag": true, "php_admin_value": true, "php_admin_flag": true}
 
 // apacheMainLines are the TLS directives the walk takes, in lower case.
 var apacheMainLines = map[string]bool{
@@ -578,7 +615,7 @@ var apacheMainLines = map[string]bool{
 
 // apacheHandlerLines are the directives the walk takes for the handler of
 // PHP files (apacheWalk.handler), in lower case.
-var apacheHandlerLines = map[string]bool{"sethandler": true, "addhandler": true, "removehandler": true, "loadmodule": true}
+var apacheHandlerLines = map[string]bool{"sethandler": true, "addhandler": true, "removehandler": true, "addtype": true, "loadmodule": true}
 
 // place takes the files Apache read for the Include line l: none unless
 // the next file not yet placed carries l's line, as the first file of each
@@ -657,7 +694,8 @@ func (w *apacheWalk) enter(file string, n *htaccess.Node, name string, at apache
 		w.m.vhosts[key] = lines
 		return apacheAt{vhost: lines, key: key}
 	case dirSections[name]:
-		at.sections = append(slices.Clip(at.sections), apacheSection{n, file})
+		w.sections++
+		at.sections = append(slices.Clip(at.sections), apacheSection{n: n, file: file, seq: w.sections})
 		return at
 	case name == "ifmodule" && len(n.Args) == 1:
 		module, not := strings.CutPrefix(n.Args[0], "!")
@@ -841,14 +879,32 @@ const vhostHandlerNote = " Sifruno did not weigh the handler the old server's ow
 // the walk read it (apacheWalk.handler): files is the last SetHandler in a
 // <Files> or <FilesMatch> section that names every PHP file (filesFor)
 // and stands in no other section, top the last SetHandler outside every
-// section, and add the last AddHandler for .php outside every section;
-// nil for none. doubts are the lines that may have set a handler all the
-// same, by the step of Apache's merge they count at (doubtFiles to
+// section, add the last AddHandler for .php outside every section, and
+// addType the last AddType for .php outside every section, whatever type
+// it names; nil for none. doubts are the lines that may have set a handler
+// all the same, by the step of Apache's merge they count at (doubtFiles to
 // doubtAny), and unread the files Sifruno did not read.
+//
+// An AddType line gives a file its type, not its handler: mod_mime's
+// find_ct sets r->content_type from an extension's AddType and r->handler
+// from its AddHandler (modules/http/mod_mime.c of github.com/apache/httpd,
+// 2.4.58), and ap_invoke_handler hands a request with no handler set to
+// the handler named as its type ("if (!r->handler) ... handler =
+// r->content_type", server/config.c). So AddType application/x-httpd-php
+// .php hands PHP files to mod_php, as RHEL's and older Debian's guides
+// had it, when no AddHandler or SetHandler holds for them; an AddHandler
+// for .php goes over it wherever each stands (the virtual host's own
+// merges over the main server's per extension, overlay_extension_mappings
+// in mod_mime.c, which keeps the main server's handler beside the virtual
+// host's type). Apache 2.4.58 with mod_php 8.3.6 ran a PHP file with
+// either AddType alone, in the main server or the virtual host, served it
+// as text with neither, and showed it as source with AddHandler
+// application/x-httpd-php-source .php before AddType
+// application/x-httpd-php .php.
 type apacheMainPHP struct {
-	files, top, add *apacheHandler
-	doubts          [doubtLevels]apacheDoubts
-	unread          apacheDoubts
+	files, top, add, addType *apacheHandler
+	doubts                   [doubtLevels]apacheDoubts
+	unread                   apacheDoubts
 }
 
 // apacheHandler is a handler line: the handler as Apache applies it (in
@@ -872,6 +928,10 @@ const (
 	// doubtAdd is an AddHandler or RemoveHandler for .php in a section or
 	// whose condition is not known.
 	doubtAdd
+	// doubtType is an AddType for .php that names mod_php's type, in a
+	// section or whose condition is not known: it counts only where no
+	// AddHandler goes over it.
+	doubtType
 	// doubtAny is a line Apache applies after every <Files> section of the
 	// main server and the virtual host: in a <Location> or <If>, or in a
 	// <Files> section inside another section.
@@ -887,11 +947,14 @@ type apacheDoubts struct {
 	more int
 }
 
-// apacheDoubt is a note on a line that may have set a handler. dir is the
-// folder of the <Directory> section it stands in when that section names
-// one folder as written (literalDir), "" otherwise; add says the line is
-// an AddHandler or RemoveHandler in no <If>, <ElseIf> or <Else> section,
-// which a virtual host's late AddHandler goes over (apacheSitePHP.late).
+// apacheDoubt is a note on a line that may have set a handler, or a PHP
+// setting (ApacheMain.phpDoubts). dir is the folder of the <Directory>
+// section it stands in when that section names one folder as written
+// (literalDir), or for a PHP line the folder its path names before its
+// first wildcard (dirFolder), "" otherwise; add says the line is an
+// AddHandler, RemoveHandler or AddType in no <If>, <ElseIf> or <Else>
+// section, which a virtual host's late AddHandler goes over
+// (apacheSitePHP.late).
 type apacheDoubt struct {
 	item sitemodel.Item
 	dir  string
@@ -951,6 +1014,102 @@ func withinDir(folder, dir string) bool {
 	return folder == dir || dir == "/" || strings.HasPrefix(folder, dir+"/")
 }
 
+// dirFolder is the folder a <Directory> section names as written
+// (literalDir), or, for one whose path has a wildcard, the folder its path
+// names before the first part with a wildcard or variable ("/home" for
+// Debian's <Directory /home/*/public_html>); "" for any other section.
+// ap_directory_walk matches a wildcard section against as many parts of a
+// file's path as the section's path has, part by part (apr_fnmatch with
+// APR_FNM_PATHNAME, server/request.c of github.com/apache/httpd, 2.4.58),
+// so such a section holds for no file outside that folder.
+func dirFolder(sec *htaccess.Node) string {
+	if d := literalDir(sec); d != "" {
+		return d
+	}
+	if !strings.EqualFold(sec.Name, "directory") || len(sec.Args) != 1 || !strings.HasPrefix(sec.Args[0], "/") {
+		return ""
+	}
+	var parts []string
+	for _, part := range strings.Split(sec.Args[0], "/")[1:] {
+		if strings.ContainsAny(part, "*?[\\$%~") {
+			break
+		}
+		parts = append(parts, part)
+	}
+	return path.Clean("/" + strings.Join(parts, "/"))
+}
+
+// siteRoot is the site's DocumentRoot as a clean absolute path, "" when it
+// is not one folder as written (empty, relative, or with a wildcard or
+// variable).
+func siteRoot(s *ApacheSite) string {
+	if r := s.Root; strings.HasPrefix(r, "/") && !strings.ContainsAny(r, "*?[\\$%~") {
+		return path.Clean(r)
+	}
+	return ""
+}
+
+// phpLine takes a php_value, php_flag, php_admin_value or php_admin_flag
+// line of Apache's main server (ApacheMain.phpLines). mod_php keeps such a
+// line in the configuration of the section it stands in (real_value_hnd in
+// php-src sapi/apache2handler/apache_config.c, PHP-8.3): the main server's
+// own at its top level, which every virtual host's configuration is
+// merged over (ap_fixup_virtual_hosts in server/config.c of
+// github.com/apache/httpd, 2.4.58), or a <Directory> section's, which
+// every virtual host shares (merge_core_server_configs in server/core.c
+// appends the virtual host's <Directory> sections to the main server's).
+// So a line at the top level, also inside <IfModule> sections the walk
+// decided hold, may hold for every virtual host, and one in a <Directory>
+// section that names one folder as written for those whose DocumentRoot
+// is that folder or below it (mainPHP decides). A line in any other
+// section (<Files>, <Location>, <If>, a <Directory> with a wildcard or a
+// regular expression, or a section within a <Directory>), or in a
+// condition the walk does not decide, is a note for the sites it may hold
+// for (phpDoubts). A line Apache refuses, without a setting and one value
+// (TAKE2 in php_dir_cmds), is not taken: Apache would not have started. A
+// virtual host's own lines are apacheSite's; those of a file a virtual
+// host includes are not read.
+func (w *apacheWalk) phpLine(file string, n *htaccess.Node, at apacheAt) {
+	if at.skip || at.vhost != nil || len(n.Args) != 2 {
+		return
+	}
+	m := w.m
+	where := fmt.Sprintf("%s line %d", file, n.Line)
+	dir := ""
+	if len(at.sections) > 0 {
+		dir = dirFolder(at.sections[0].n)
+	}
+	text := n.Name + " " + clip(strings.Join(n.Args, " ")) + ": Apache's main server sets this "
+	const again = " It is not carried; if the site needs the setting, set it again in the website's PHP settings."
+	switch {
+	case at.cond != nil:
+		m.phpDoubts.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: text + "inside " + at.condText() + "." + again, Where: where}, dir: dir})
+	case len(at.sections) == 0 || len(at.sections) == 1 && literalDir(at.sections[0].n) != "":
+		if len(m.phpLines) == maxMainPHPLines {
+			m.phpClipped = true
+			return
+		}
+		l := apacheMainPHPLine{n: n, file: file}
+		if len(at.sections) == 1 {
+			sec := at.sections[0]
+			l.sec, l.dir = &sec, dir
+		}
+		m.phpLines = append(m.phpLines, l)
+	default:
+		// The section to name: the first that is not a <Directory> for
+		// one folder.
+		sec := at.sections[len(at.sections)-1]
+		if i := slices.IndexFunc(at.sections, func(s apacheSection) bool { return literalDir(s.n) == "" }); i >= 0 {
+			sec = at.sections[i]
+		}
+		why := ", which applies to the files or requests it names only, so on the old server the line applied there only, and this server sets PHP options for the whole site. It is not carried."
+		if name := strings.ToLower(sec.n.Name); name == "directory" || name == "directorymatch" {
+			why = ", which names folders with a wildcard or a regular expression, and Sifruno does not match those against the website's folder, so whether the line applied to the website is not known." + again
+		}
+		m.phpDoubts.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: text + "in " + sectionAt(sec.n, sec.file) + why, Where: where}, dir: dir})
+	}
+}
+
 // vhostHandler keeps the first note on a virtual host (key, vhostKey) that
 // includes a file which may set its own handler for PHP files.
 func (w *apacheWalk) vhostHandler(key string, item sitemodel.Item) {
@@ -959,8 +1118,9 @@ func (w *apacheWalk) vhostHandler(key string, item sitemodel.Item) {
 	}
 }
 
-// handler takes a SetHandler, AddHandler, RemoveHandler or LoadModule line
-// (name in lower case) for the main server's handler of PHP files
+// handler takes a SetHandler, AddHandler, RemoveHandler, AddType or
+// LoadModule line (name in lower case) for the main server's handler of PHP
+// files
 // (apacheMainPHP) and its <IfModule> sections (loads). In a file a virtual
 // host includes, which apacheSite does not read, a line that may hand PHP
 // files to a handler is a note on the virtual host instead.
@@ -983,7 +1143,7 @@ func (w *apacheWalk) handler(file string, n *htaccess.Node, name string, at apac
 	sure := at.cond == nil && !variable
 	doubt := func(level int, how string) {
 		x := apacheDoubt{item: sitemodel.Item{Part: "php", Text: n.Name + " " + clip(strings.Join(n.Args, " ")) + ": Apache's main server sets this " + how + "." + handlerAdvice, Where: where}}
-		x.add = name == "addhandler" || name == "removehandler"
+		x.add = name == "addhandler" || name == "removehandler" || name == "addtype"
 		for _, sec := range at.sections {
 			if ifSection(sec.n) {
 				x.add = false
@@ -1020,6 +1180,20 @@ func (w *apacheWalk) handler(file string, n *htaccess.Node, name string, at apac
 			doubt(doubtAdd, "outside its virtual hosts, and Sifruno does not follow how a RemoveHandler line merges, so which handler ran the website's PHP files is not known")
 		default:
 			doubt(doubtAdd, unknown)
+		}
+	case "addtype":
+		// The type of the last AddType for .php holds, whatever it names
+		// (RHEL's php.conf sets text/html); one elsewhere counts only when
+		// it may hand PHP files to mod_php (apacheMainPHP).
+		switch {
+		case len(n.Args) < 2 || !phpExtension(n.Args[1:]):
+		case sure && len(at.sections) == 0:
+			php.addType = &apacheHandler{value: strings.ToLower(n.Args[0]), where: where}
+		case !modPHPHandlers[strings.ToLower(n.Args[0])]:
+		case len(at.sections) > 0:
+			doubt(doubtType, "in "+sectionAt(at.sections[0].n, at.sections[0].file)+", which applies to some files or requests only, so which handler ran the website's PHP files is not known")
+		default:
+			doubt(doubtType, unknown)
 		}
 	case "sethandler":
 		if len(n.Args) != 1 {
@@ -1391,6 +1565,7 @@ func (m *ApacheMain) Inherit(sites []ApacheSite) {
 	for i := range sites {
 		s := &sites[i]
 		m.handler(s)
+		m.mainPHP(s)
 		var at apacheCertWhere
 		if m.listed {
 			at = m.certificate(s)
@@ -1471,7 +1646,7 @@ func (m *ApacheMain) handler(s *ApacheSite) {
 	}
 	mp := &m.php
 	var h *apacheHandler
-	levels := []int{doubtFiles, doubtTop, doubtDir, doubtAdd, doubtAny}
+	levels := []int{doubtFiles, doubtTop, doubtDir, doubtAdd, doubtType, doubtAny}
 	switch {
 	case mp.files != nil:
 		h, levels = mp.files, []int{doubtFiles, doubtAny}
@@ -1479,19 +1654,22 @@ func (m *ApacheMain) handler(s *ApacheSite) {
 		levels = []int{doubtFiles, doubtDir, doubtAny}
 	case mp.top != nil:
 		h, levels = mp.top, []int{doubtFiles, doubtTop, doubtDir, doubtAny}
-	case p.add == nil:
-		h = mp.add
+	case p.add != nil:
+		// The virtual host's own AddHandler goes over every AddType
+		// (apacheMainPHP).
+		levels = []int{doubtFiles, doubtTop, doubtDir, doubtAdd, doubtAny}
+	case mp.add != nil:
+		h, levels = mp.add, []int{doubtFiles, doubtTop, doubtDir, doubtAdd, doubtAny}
+	case p.addType == nil && mp.addType != nil && modPHPHandlers[mp.addType.value]:
+		h = mp.addType
 	}
 	// A doubt holds for the site unless it stands in a <Directory> section
 	// for a folder that neither holds the site's DocumentRoot nor is below
 	// it, so holds none of the site's files (literalDir), or is an
-	// AddHandler or RemoveHandler line outside every <If> section that the
-	// virtual host's late AddHandler goes over, when no SetHandler of the
-	// main server goes over that in turn (core_override_type).
-	root := ""
-	if r := s.Root; strings.HasPrefix(r, "/") && !strings.ContainsAny(r, "*?[\\$%~") {
-		root = path.Clean(r)
-	}
+	// AddHandler, RemoveHandler or AddType line outside every <If> section
+	// that the virtual host's late AddHandler goes over, when no SetHandler
+	// of the main server goes over that in turn (core_override_type).
+	root := siteRoot(s)
 	late := h == nil && p.late != nil && !p.lateOff
 	keep := func(x apacheDoubt) bool {
 		return !(late && x.add) && (x.dir == "" || root == "" || withinDir(root, x.dir) || withinDir(x.dir, root))
@@ -1548,19 +1726,83 @@ func (m *ApacheMain) handler(s *ApacheSite) {
 		s.PHPSource = "php" + v[1] + "." + v[2] + "-fpm"
 	}
 	how := "with SetHandler outside every section (" + h.where + "), which goes over an AddHandler line"
-	if h.in != "" {
+	switch {
+	case h.in != "":
 		how = "in " + h.in + ", which Apache applies after the virtual host's lines outside such a section"
+	case h == mp.add:
+		how = "with AddHandler outside every section (" + h.where + "), which goes over an AddType line wherever each stands"
 	}
-	for _, lost := range []*htaccess.Node{p.set, p.add} {
-		if lost == nil || h == mp.add {
+	// The virtual host's own lines lose to h; under the main server's
+	// AddType (mp.addType) it has none (the switch above).
+	for _, lost := range []*htaccess.Node{p.set, p.add, p.addType} {
+		if lost == nil {
 			continue
 		}
 		s.note(sitemodel.Item{Part: "php", Text: lost.Name + " " + clip(strings.Join(lost.Args, " ")) + ": Apache's main server hands PHP files to " + clip(h.value) + " " + how + ", so this line did not hand the website's PHP files to its handler. Sifruno judges the website's PHP by the main server's line.", Where: fmt.Sprintf("%s line %d", s.File, lost.Line)})
 	}
+	// readPHP marks PHPValue.ModPHP for a site whose ModPHP is set.
 	s.rejudge(run)
-	if s.ModPHP != "" {
-		s.PHPValue.ModPHP = true
+}
+
+// mainPHP gives the site the PHP lines of Apache's main server that hold
+// for it (apacheSitePHP.main) and notes on those that may (mainNotes), and
+// judges its PHP lines again by them (readPHP, which merges them under the
+// virtual host's for a site whose PHP was mod_php, and leaves them out for
+// any other). A line holds for the site when it stands outside every
+// section, or in a <Directory> section for the site's DocumentRoot or a
+// folder above it: ap_directory_walk merges every <Directory> section for
+// a folder of the path asked for, the root's included, and the site's
+// every file lies below its DocumentRoot (server/request.c of
+// github.com/apache/httpd, 2.4.58). One for a folder below the
+// DocumentRoot applied to that part of the site only, and one for a
+// folder that holds none of the site's files to none of them. A note of
+// the walk (ApacheMain.phpDoubts) is shown to the sites it may hold for,
+// as handler shows its doubts. A site Apache did not list its files for
+// gets nothing.
+func (m *ApacheMain) mainPHP(s *ApacheSite) {
+	p := s.php
+	if p == nil || !m.listed || m.vhosts[vhostKey(s.File, s.Line)] == nil {
+		return
 	}
+	root := siteRoot(s)
+	loc := fmt.Sprintf("%s line %d", s.File, s.Line)
+	var lines []apacheMainPHPLine
+	var below apacheDoubts
+	for _, l := range m.phpLines {
+		if l.dir == "" || root != "" && withinDir(root, l.dir) {
+			lines = append(lines, l)
+			continue
+		}
+		text := l.n.Name + " " + clip(strings.Join(l.n.Args, " ")) + ": Apache's main server sets this in " + sectionAt(l.sec.n, l.sec.file)
+		where := fmt.Sprintf("%s line %d", l.file, l.n.Line)
+		switch {
+		case root == "":
+			below.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: text + ", and the website's DocumentRoot (" + clip(s.Root) + ") is not one folder as written, so whether the line applied to the website is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.", Where: where}})
+		case withinDir(l.dir, root):
+			below.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: text + ", a folder of the website, so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.", Where: where}})
+		}
+	}
+	keep := func(x apacheDoubt) bool {
+		return x.dir == "" || root == "" || withinDir(root, x.dir) || withinDir(x.dir, root)
+	}
+	notes, more := below.shown(func(apacheDoubt) bool { return true })
+	items, n := m.phpDoubts.shown(keep)
+	notes, more = append(notes, items...), more+n
+	if len(notes) > maxTLSDoubts {
+		notes, more = notes[:maxTLSDoubts], more+len(notes)-maxTLSDoubts
+	}
+	if more > 0 {
+		notes = append(notes, sitemodel.Item{Part: "php", Text: fmt.Sprintf("%d more PHP lines of Apache's main server may apply to part of the website, or under a condition Sifruno does not decide, as the notes above say; none of them is carried.", more), Where: loc})
+	}
+	if m.phpClipped {
+		lines = nil
+		notes = append(notes, sitemodel.Item{Part: "php", Text: fmt.Sprintf("Apache's main server sets more PHP lines than Sifruno reads (%d), so none of them is carried. If the site needs them, set them again in the website's PHP settings.", maxMainPHPLines), Where: loc})
+	}
+	if len(lines) == 0 && len(notes) == 0 && len(p.main) == 0 && len(p.mainNotes) == 0 {
+		return
+	}
+	p.main, p.mainNotes = lines, notes
+	s.rejudge(p.run)
 }
 
 // apacheCertWhere is where the certificate and key lines that hold for a

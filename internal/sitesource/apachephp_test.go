@@ -578,3 +578,23 @@ func TestLoadedModulesDecidePHPModuleSections(t *testing.T) {
 		})
 	}
 }
+
+// A virtual host's AddType that gives .php mod_php's type hands its PHP
+// files to mod_php as an AddHandler would (Apache 2.4.58 with mod_php
+// 8.3.6 ran a PHP file with it alone), so the line is not refused and the
+// site's PHP lines carry; mod_mime reads the extension without its dot and
+// in any case. Any other AddType is not converted, as before.
+func TestVirtualHostAddTypeForModPHP(t *testing.T) {
+	for _, line := range []string{"AddType application/x-httpd-php .php", "AddType APPLICATION/X-HTTPD-PHP .phtml PHP"} {
+		s := phpSectionVhost(t, "/var/www/blog", []string{line, "php_value max_input_vars 4444"})
+		if len(s.Refused) != 0 || !s.PHPValue.ModPHP || phpSettingsText(s.PHPValue) != "5 max_input_vars=4444" || len(s.Notes) != 0 {
+			t.Errorf("%s: refused %v mod_php %v settings %q notes %v", line, s.Refused, s.PHPValue.ModPHP, phpSettingsText(s.PHPValue), s.Notes)
+		}
+	}
+	for _, line := range []string{"AddType text/html .php", "AddType application/x-httpd-php .phtml", "AddType application/x-httpd-php"} {
+		s := phpSectionVhost(t, "/var/www/blog", []string{line})
+		if len(s.Refused) != 1 || s.Refused[0].Text != "AddType: Sifruno does not convert this line of a virtual host." {
+			t.Errorf("%s: refused %v", line, s.Refused)
+		}
+	}
+}

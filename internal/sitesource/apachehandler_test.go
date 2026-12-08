@@ -664,6 +664,8 @@ func TestMainServerAddHandlerThatMayHold(t *testing.T) {
 		{"main <If> in a <Directory>", ifInDir, late, 4},
 		{"older virtual host", dirOf("/var/www"), older, 3},
 		{"older virtual host, its folder", dirOf("/var/www/blog/"), older, 3},
+		// A folder below the document root holds some of the site's files.
+		{"older virtual host, a folder of its own", dirOf("/var/www/blog/wp-admin"), older, 3},
 	} {
 		s := daServer(t, tc.hostname, tc.vhost...)
 		if !strings.HasPrefix(s.PHPHandler, daBlogSock+" ") {

@@ -920,8 +920,8 @@ func (d apacheDoubts) shown(keep func(apacheDoubt) bool) (items []sitemodel.Item
 // wildcards or variables. Apache matches such a section to the folder of
 // the file asked for and every folder below it (ap_directory_walk in
 // server/request.c of github.com/apache/httpd, 2.4.58), so it holds for
-// no file of a site whose DocumentRoot is neither that folder nor below
-// it (withinDir).
+// no file of a site whose DocumentRoot is neither that folder, below it
+// nor above it (withinDir).
 func literalDir(sec *htaccess.Node) string {
 	if !strings.EqualFold(sec.Name, "directory") || len(sec.Args) != 1 {
 		return ""
@@ -1442,8 +1442,9 @@ func (m *ApacheMain) Inherit(sites []ApacheSite) {
 // mod_php on an Apache that lists no PHP module, or SetHandler none for
 // PHP files), the site keeps what its virtual host alone shows, with
 // notes naming them. A doubt that cannot hold for the site is left out:
-// a line in a <Directory> section for a folder the site's files are not
-// in, and, under the virtual host's late AddHandler for .php
+// a line in a <Directory> section for a folder that holds none of the
+// site's files (neither its DocumentRoot, a folder above it nor one below
+// it), and, under the virtual host's late AddHandler for .php
 // (apacheSitePHP.late) with no SetHandler of the main server over it, an
 // AddHandler or RemoveHandler outside every <If> section. A site Apache
 // did not list its files for keeps it too, without a note.
@@ -1467,7 +1468,8 @@ func (m *ApacheMain) handler(s *ApacheSite) {
 		h = mp.add
 	}
 	// A doubt holds for the site unless it stands in a <Directory> section
-	// for a folder the site's files are not in (literalDir), or is an
+	// for a folder that neither holds the site's DocumentRoot nor is below
+	// it, so holds none of the site's files (literalDir), or is an
 	// AddHandler or RemoveHandler line outside every <If> section that the
 	// virtual host's late AddHandler goes over, when no SetHandler of the
 	// main server goes over that in turn (core_override_type).
@@ -1477,7 +1479,7 @@ func (m *ApacheMain) handler(s *ApacheSite) {
 	}
 	late := h == nil && p.late != nil && !p.lateOff
 	keep := func(x apacheDoubt) bool {
-		return !(late && x.add) && (x.dir == "" || root == "" || withinDir(root, x.dir))
+		return !(late && x.add) && (x.dir == "" || root == "" || withinDir(root, x.dir) || withinDir(x.dir, root))
 	}
 	var notes []sitemodel.Item
 	more := 0

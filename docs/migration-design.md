@@ -215,7 +215,7 @@ the settings and limits the broker checks; it is not done.
 `date.timezone` (a time zone name). The later line for a setting wins; at
 most 32 settings. cPanel's `session.save_path` for its own session folder
 does nothing here (this server's PHP keeps sessions in its own), and Off
-for a setting PHP 5.4 removed does nothing on either server; neither
+for a setting PHP 5.4 or 7.0 removed does nothing on either server; neither
 refuses.
 
 **What refuses, naming the line:** `auto_prepend_file`,

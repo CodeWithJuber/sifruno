@@ -212,14 +212,17 @@ func (s *store) apacheModules(ctx context.Context, m migrationRecord) (sitesourc
 	return sitesource.ParseApacheModules(out), nil
 }
 
-// apacheMain reads the chain and CA lines Apache's main server sets
-// outside its virtual hosts, which a virtual host that sets none inherits
-// (sitesource.ApacheMain): the files Apache lists it reads (httpd -t -D
-// DUMP_INCLUDES), then those of them in its configuration folders. An
-// Apache that does not list its files, a list or files that cannot be
-// read, or files over 16 MiB in all do not stop the listing: Inherit then
-// notes, on each site with a certificate and no chain of its own, that
-// an inherited chain is not known.
+// apacheMain reads the TLS lines Apache's main server sets outside its
+// virtual hosts, which a virtual host that sets none inherits
+// (sitesource.ApacheMain): the certificate and key of one that turns TLS
+// on without its own, the chain and CA lines, and the ServerRoot that a
+// relative path is read below. It reads the files Apache lists it reads
+// (httpd -t -D DUMP_INCLUDES), then those of them in its configuration
+// folders. An Apache that does not list its files, a list or files that
+// cannot be read, or files over 16 MiB in all do not stop the listing:
+// Inherit then notes, on each site with a certificate and no chain of its
+// own, that an inherited chain is not known, and on each relative path
+// that its ServerRoot is not known.
 func (s *store) apacheMain(ctx context.Context, m migrationRecord) (*sitesource.ApacheMain, error) {
 	out, code, _, err := s.serverCommand(ctx, m, sitesource.ApacheIncludesCommand, 4<<20)
 	switch {

@@ -1,6 +1,9 @@
 package htaccess
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // PHP settings an OpenLiteSpeed virtual host sets for its website: the
 // php_value, php_flag, php_admin_value and php_admin_flag lines of its
@@ -28,6 +31,11 @@ import "strings"
 //     one a .user.ini or ini_set cannot change.
 //   - engine with a value that starts with 0 makes LSPHP answer
 //     "Forbidden: PHP engine is disable." to every script.
+//   - PHP reads error_reporting with C's atoi (Zend/zend.c
+//     OnUpdateErrorReporting): the number at the value's start, and 0
+//     when it starts with none, as E_ALL & ~E_NOTICE does. Such a value
+//     does not carry, and its reason says what PHP made of it
+//     (olsReporting).
 //
 // LSPHP reads a website's .user.ini only when its environment sets
 // LSPHP_ENABLE_USER_INI to on (lsapi_main.c PHP_MINIT_FUNCTION(litespeed)).
@@ -85,10 +93,39 @@ func OLSPHPSettings(file string, lines []PoolLine) (out PoolPHP, off *PoolLine) 
 			carried.File, carried.Line = file, l.Line
 			out.Settings = mergeSetting(out.Settings, carried)
 		case why != "":
+			if name == "error_reporting" && !flag {
+				why += olsReporting(value)
+			}
 			out.skip(file, l.Line, name, why)
 		}
 	}
 	return out, off
+}
+
+// olsReporting says what the old server's PHP made of an error_reporting
+// value that does not carry: the number atoi reads at its start. It says
+// nothing of one of ten digits or more, whose number atoi does not define.
+func olsReporting(value string) string {
+	rest := strings.TrimLeft(value, " \t\n\v\f\r")
+	sign := ""
+	if rest != "" && (rest[0] == '+' || rest[0] == '-') {
+		if rest[0] == '-' {
+			sign = "-"
+		}
+		rest = rest[1:]
+	}
+	digits := len(rest) - len(strings.TrimLeft(rest, "0123456789"))
+	if digits > 9 {
+		return ""
+	}
+	n, _ := strconv.Atoi(sign + rest[:digits])
+	if digits == 0 {
+		n = 0
+	}
+	if n == 0 {
+		return ". LSPHP gives PHP the value as it stands, and PHP reads only a number at its start, so error_reporting was 0 on the old server: the website reported no errors at all. Here it gets this server's default until you set it"
+	}
+	return ". LSPHP gives PHP the value as it stands, and PHP reads only a number at its start, so error_reporting was " + strconv.Itoa(n) + " on the old server. Here it gets this server's default until you set it"
 }
 
 // olsValue is a value as PHPConfig::parse leaves it: white space trimmed,

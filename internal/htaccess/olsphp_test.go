@@ -101,7 +101,8 @@ func TestOLSPHPSettingsThatDoNotCarry(t *testing.T) {
 	if want := []string{"error_reporting", "open_basedir", "mbstring.language", "memory_limit"}; !reflect.DeepEqual(notCarried, want) {
 		t.Fatalf("not carried %q (%+v), want %q", notCarried, got.NotCarried, want)
 	}
-	if !strings.Contains(got.NotCarried[0].Reason, "whole number") || !strings.Contains(got.NotCarried[1].Reason, "security setting") {
+	if !strings.Contains(got.NotCarried[0].Reason, "whole number") || !strings.Contains(got.NotCarried[0].Reason, "was 0 on the old server: the website reported no errors at all") ||
+		!strings.Contains(got.NotCarried[1].Reason, "security setting") {
 		t.Fatalf("reasons %+v", got.NotCarried)
 	}
 	if want := []string{"error_log", "session.save_path"}; !reflect.DeepEqual(got.Own, want) {
@@ -112,6 +113,44 @@ func TestOLSPHPSettingsThatDoNotCarry(t *testing.T) {
 	}
 	if len(got.Warnings) != 1 || got.Warnings[0].Line != 9 || !strings.HasPrefix(got.Warnings[0].Reason, "the old server's OpenLiteSpeed virtual host set it, which made PHP run a file before every script") {
 		t.Fatalf("warnings %+v", got.Warnings)
+	}
+}
+
+// TestOLSPHPReporting: PHP reads error_reporting with C's atoi, so an
+// error_reporting value that does not carry was the number at its start
+// on the old server, as LSPHP 8.3.37 showed with ini_set (the proof in
+// docs/proofs/server-openlitespeed).
+func TestOLSPHPReporting(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{
+		{`"E_ALL & ~E_NOTICE"`, "was 0 on the old server: the website reported no errors at all"},
+		{"E_ALL", "was 0 on the old server: the website reported no errors at all"},
+		{"0x10", "was 0 on the old server: the website reported no errors at all"},
+		{`"32767 & ~8"`, "was 32767 on the old server."},
+		{"1e3", "was 1 on the old server."},
+		{`"+8 junk"`, "was 8 on the old server."},
+		{"-0 x", "was 0 on the old server: the website reported no errors at all"},
+		{"1234567890 & 1", ""},
+	} {
+		got, _ := OLSPHPSettings("/usr/local/lsws/conf/vhosts/a.example/vhost.conf", olsLines(5, "php_value error_reporting "+tc.value))
+		if len(got.Settings) != 0 || len(got.NotCarried) != 1 {
+			t.Fatalf("%s: settings %+v, not carried %+v", tc.value, got.Settings, got.NotCarried)
+		}
+		reason := got.NotCarried[0].Reason
+		if tc.want == "" {
+			if strings.Contains(reason, "on the old server") {
+				t.Fatalf("%s: reason %q names a number atoi does not define", tc.value, reason)
+			}
+			continue
+		}
+		if !strings.Contains(reason, tc.want) || !strings.HasSuffix(reason, "Here it gets this server's default until you set it") {
+			t.Fatalf("%s: reason %q, want %q", tc.value, reason, tc.want)
+		}
+	}
+	// A number that carries says nothing more, and a php_flag line's value
+	// is 0 or 1, which carries.
+	got, _ := OLSPHPSettings("/usr/local/lsws/conf/vhosts/a.example/vhost.conf", olsLines(5, "php_value error_reporting 22527"))
+	if len(got.Settings) != 1 || got.Settings[0].Value != "22527" || len(got.NotCarried) != 0 {
+		t.Fatalf("22527: %+v", got)
 	}
 }
 

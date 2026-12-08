@@ -1,0 +1,275 @@
+Preview server: http://127.0.0.1:4101 (pid 31639), serving web/dist of this branch
+Every /api answer is a stand-in from this script. No Sifruno server, broker or dev VM is used.
+
+== Admin · Websites list · 1440 px
+PASS  admin websites 1440: all 12 websites are listed and the count says so
+PASS  admin websites 1440: the customers were read once, from the admin's route
+PASS  admin websites 1440: every row has a Customer cell
+PASS  admin websites 1440: the table has a Customer column heading
+PASS  admin websites 1440: a website on two logins names both
+PASS  admin websites 1440: each name links to that customer on Customers
+PASS  admin websites 1440: the two websites without a customer say "No customer" plainly
+PASS  admin websites 1440: no sideways scrolling
+PASS  admin websites 1440: no name or "No customer" is split over two lines, and the table does not scroll sideways in its panel
+PASS  admin websites 1440: typing narrows the list by another domain of the website
+PASS  admin websites 1440: the box keeps what was typed and the focus while the address follows
+PASS  admin websites 1440: the search ignores case and matches the name
+PASS  admin websites 1440: a customer's name finds that customer's websites
+PASS  admin websites 1440: emptying the box shows everything again and takes q out of the address
+PASS  admin websites 1440: Status "Suspended" leaves the suspended website
+PASS  admin websites 1440: the status is in the address
+PASS  admin websites 1440: Status "Needs attention" leaves the website that needs review
+PASS  admin websites 1440: "No customer" leaves the two websites nobody can open
+PASS  admin websites 1440: the customer filter is in the address
+PASS  admin websites 1440: filters combine: live and no customer
+PASS  admin websites 1440: a reload keeps the address
+PASS  admin websites 1440: after the reload the same filter is on: controls, rows and count
+PASS  admin websites 1440: no sideways scrolling with filters on
+PASS  admin websites 1440: nothing matching says "No website matches" and what was asked
+PASS  admin websites 1440: the count is honest when nothing matches
+PASS  admin websites 1440: no sideways scrolling in the empty result
+PASS  admin websites 1440: Clear brings all 12 back
+PASS  admin websites 1440: Clear empties the address
+PASS  admin websites 1440: the Clear beside the filters does the same
+PASS  admin websites 1440: a shared link opens with its search and filter
+PASS  admin websites 1440: a customer's name opens Customers searched for that customer
+PASS  admin websites 1440: no unexpected request and no page error
+
+== Admin · Websites list when the customers cannot be read · 1440 px
+PASS  admin websites, customers unread 1440: all 12 websites are still listed, counted as the whole list
+PASS  admin websites, customers unread 1440: the Customer column says it could not be read
+PASS  admin websites, customers unread 1440: the problem says what happened, why and what next
+PASS  admin websites, customers unread 1440: the Customer filter is off while it cannot be answered
+PASS  admin websites, customers unread 1440: search by name still works
+PASS  admin websites, customers unread 1440: no sideways scrolling
+PASS  admin websites, customers unread 1440: Try again reads the customers, the problem goes and the filter is applied
+PASS  admin websites, customers unread 1440: no page error
+
+== Admin · Customers list and its dialogs · 1440 px
+PASS  admin customers 1440: the four logins are listed
+PASS  admin customers 1440: a login's websites are named, not IDs, with how many
+PASS  admin customers 1440: the count says when a website is suspended
+PASS  admin customers 1440: disk use is the total across the login's websites
+PASS  admin customers 1440: a website that reported no disk use is said, not counted as zero
+PASS  admin customers 1440: no name is split and the sign-in state does not cover a name
+PASS  admin customers 1440: sign-in reads set up, link waiting, turned off and link expired
+PASS  admin customers 1440: the columns are Customer, Websites, Disk used, Sign-in
+PASS  admin customers 1440: "and 1 more" opens the Websites list searched for the customer
+PASS  admin customers 1440: no sideways scrolling
+PASS  admin customers 1440: a website's name finds every login that can open it
+PASS  admin customers 1440: the search is in the address and a reload keeps it
+PASS  admin customers 1440: nothing matching says so, with a way back
+PASS  admin customers 1440: Clear search shows the four logins again
+PASS  admin customers 1440: a login that has not finished setup is offered "New setup link"
+PASS  admin customers 1440: the menu names the job: Reset sign-in, Turn off sign-in, Remove login
+PASS  admin customers 1440: the dialog says what turning sign-in off does
+PASS  admin customers 1440: and what it does not do: the websites are not suspended
+PASS  admin customers 1440: it lists the login's websites with their state
+PASS  admin customers 1440: it points to suspending a website, with a link to each one's Settings
+PASS  admin customers 1440: the safe button keeps sign-in on, and has the focus
+PASS  admin customers 1440: no sideways scrolling with the dialog open
+PASS  admin customers 1440: confirming sends only the sign-in change, with the session's CSRF token
+PASS  admin customers 1440: the notice repeats that the websites keep running
+PASS  admin customers 1440: the row now reads "Sign-in turned off"
+PASS  admin customers 1440: no website change was sent
+PASS  admin customers 1440: Remove says the websites stay and that no customer login will open them
+PASS  admin customers 1440: Reset sign-in says the password, authenticator app and passkeys stop working
+PASS  admin customers 1440: only the one sign-in change was posted
+PASS  admin customers 1440: no unexpected request and no page error
+
+== Admin · Hosting accounts suspend dialog · 1440 px
+PASS  admin hosting accounts 1440: the search placeholder uses the screen's own words
+PASS  admin hosting accounts 1440: the dialog says the website stops answering
+PASS  admin hosting accounts 1440: it says the processes end and sign-ins are blocked
+PASS  admin hosting accounts 1440: it says what is left alone and how to undo it
+PASS  admin hosting accounts 1440: the wrong sentence is gone
+PASS  admin hosting accounts 1440: the reason counter has no "bytes"
+PASS  admin hosting accounts 1440: no sideways scrolling with the dialog open
+PASS  admin hosting accounts 1440: Activate says the website answers again
+PASS  admin hosting accounts 1440: nothing was changed on the stand-in
+PASS  admin hosting accounts 1440: no page error
+
+== Admin · Suspend website dialog · 1440 px
+PASS  admin suspend website 1440: the website's Settings tab shows Suspend website
+PASS  admin suspend website 1440: the dialog says what stops
+PASS  admin suspend website 1440: it says a customer login keeps working, and where to stop the sign-in
+PASS  admin suspend website 1440: no sideways scrolling with the dialog open
+PASS  admin suspend website 1440: nothing was changed on the stand-in
+PASS  admin suspend website 1440: a website that needs a check says so on its Settings tab
+PASS  admin suspend website 1440: its main line has no service name or command, and the log is under closed Technical details
+PASS  admin suspend website 1440: opened, Technical details names the Panel helper's log
+PASS  admin suspend website 1440: no sideways scrolling on the Settings tab
+NOTE  admin suspend website 1440: the website page also asked for GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/usage, GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups, GET /api/v1/websites/sites/00000000000000000000000000000000/usage, GET /api/v1/websites/sites/00000000000000000000000000000000/backups (answered 404 here)
+
+== Customer · Websites list · 1440 px
+PASS  customer websites 1440: Websites lists only this customer's three websites
+PASS  customer websites 1440: there is no Customer column, cell or filter
+PASS  customer websites 1440: the search box asks for a domain only
+PASS  customer websites 1440: search narrows its own list
+PASS  customer websites 1440: another customer's name finds nothing
+PASS  customer websites 1440: the status filter works for a customer too
+PASS  customer websites 1440: no sideways scrolling
+PASS  customer websites 1440: a link with the admin's "No customer" filter still shows all of its websites
+PASS  customer websites 1440: no request was made to the customers route
+PASS  customer websites 1440: no unexpected request and no page error
+
+== Admin viewing as a customer · Websites list · 1440 px
+PASS  view-as websites 1440: Websites lists only this customer's three websites
+PASS  view-as websites 1440: there is no Customer column, cell or filter
+PASS  view-as websites 1440: the search box asks for a domain only
+PASS  view-as websites 1440: search narrows its own list
+PASS  view-as websites 1440: another customer's name finds nothing
+PASS  view-as websites 1440: the status filter works for a customer too
+PASS  view-as websites 1440: no sideways scrolling
+PASS  view-as websites 1440: a link with the admin's "No customer" filter still shows all of its websites
+PASS  view-as websites 1440: no request was made to the customers route
+PASS  view-as websites 1440: no unexpected request and no page error
+
+== Customer · no websites yet · 1440 px
+PASS  customer empty 1440: it says who can act, with the your-host words
+PASS  customer empty 1440: no search box for an empty list, no customers request
+PASS  customer empty 1440: no sideways scrolling
+
+== Admin · Websites list · 390 px
+PASS  admin websites 390: all 12 websites are listed and the count says so
+PASS  admin websites 390: the customers were read once, from the admin's route
+PASS  admin websites 390: every row has a Customer cell
+PASS  admin websites 390: a website on two logins names both
+PASS  admin websites 390: each name links to that customer on Customers
+PASS  admin websites 390: the two websites without a customer say "No customer" plainly
+PASS  admin websites 390: on a phone the customer is under the name, before the status, with its label
+PASS  admin websites 390: no sideways scrolling
+PASS  admin websites 390: no name or "No customer" is split over two lines, and the table does not scroll sideways in its panel
+PASS  admin websites 390: typing narrows the list by another domain of the website
+PASS  admin websites 390: the box keeps what was typed and the focus while the address follows
+PASS  admin websites 390: the search ignores case and matches the name
+PASS  admin websites 390: a customer's name finds that customer's websites
+PASS  admin websites 390: emptying the box shows everything again and takes q out of the address
+PASS  admin websites 390: Status "Suspended" leaves the suspended website
+PASS  admin websites 390: the status is in the address
+PASS  admin websites 390: Status "Needs attention" leaves the website that needs review
+PASS  admin websites 390: "No customer" leaves the two websites nobody can open
+PASS  admin websites 390: the customer filter is in the address
+PASS  admin websites 390: filters combine: live and no customer
+PASS  admin websites 390: a reload keeps the address
+PASS  admin websites 390: after the reload the same filter is on: controls, rows and count
+PASS  admin websites 390: no sideways scrolling with filters on
+PASS  admin websites 390: nothing matching says "No website matches" and what was asked
+PASS  admin websites 390: the count is honest when nothing matches
+PASS  admin websites 390: no sideways scrolling in the empty result
+PASS  admin websites 390: Clear brings all 12 back
+PASS  admin websites 390: Clear empties the address
+PASS  admin websites 390: the Clear beside the filters does the same
+PASS  admin websites 390: a shared link opens with its search and filter
+PASS  admin websites 390: a customer's name opens Customers searched for that customer
+PASS  admin websites 390: no unexpected request and no page error
+
+== Admin · Websites list when the customers cannot be read · 390 px
+PASS  admin websites, customers unread 390: all 12 websites are still listed, counted as the whole list
+PASS  admin websites, customers unread 390: the Customer column says it could not be read
+PASS  admin websites, customers unread 390: the problem says what happened, why and what next
+PASS  admin websites, customers unread 390: the Customer filter is off while it cannot be answered
+PASS  admin websites, customers unread 390: search by name still works
+PASS  admin websites, customers unread 390: no sideways scrolling
+PASS  admin websites, customers unread 390: Try again reads the customers, the problem goes and the filter is applied
+PASS  admin websites, customers unread 390: no page error
+
+== Admin · Customers list and its dialogs · 390 px
+PASS  admin customers 390: the four logins are listed
+PASS  admin customers 390: a login's websites are named, not IDs, with how many
+PASS  admin customers 390: the count says when a website is suspended
+PASS  admin customers 390: disk use is the total across the login's websites
+PASS  admin customers 390: a website that reported no disk use is said, not counted as zero
+PASS  admin customers 390: no name is split and the sign-in state does not cover a name
+PASS  admin customers 390: sign-in reads set up, link waiting, turned off and link expired
+PASS  admin customers 390: on a phone the disk line names itself
+PASS  admin customers 390: "and 1 more" opens the Websites list searched for the customer
+PASS  admin customers 390: no sideways scrolling
+PASS  admin customers 390: a website's name finds every login that can open it
+PASS  admin customers 390: the search is in the address and a reload keeps it
+PASS  admin customers 390: nothing matching says so, with a way back
+PASS  admin customers 390: Clear search shows the four logins again
+PASS  admin customers 390: a login that has not finished setup is offered "New setup link"
+PASS  admin customers 390: the menu names the job: Reset sign-in, Turn off sign-in, Remove login
+PASS  admin customers 390: the dialog says what turning sign-in off does
+PASS  admin customers 390: and what it does not do: the websites are not suspended
+PASS  admin customers 390: it lists the login's websites with their state
+PASS  admin customers 390: it points to suspending a website, with a link to each one's Settings
+PASS  admin customers 390: the safe button keeps sign-in on, and has the focus
+PASS  admin customers 390: no sideways scrolling with the dialog open
+PASS  admin customers 390: confirming sends only the sign-in change, with the session's CSRF token
+PASS  admin customers 390: the notice repeats that the websites keep running
+PASS  admin customers 390: the row now reads "Sign-in turned off"
+PASS  admin customers 390: no website change was sent
+PASS  admin customers 390: Remove says the websites stay and that no customer login will open them
+PASS  admin customers 390: Reset sign-in says the password, authenticator app and passkeys stop working
+PASS  admin customers 390: only the one sign-in change was posted
+PASS  admin customers 390: no unexpected request and no page error
+
+== Admin · Hosting accounts suspend dialog · 390 px
+PASS  admin hosting accounts 390: the search placeholder uses the screen's own words
+PASS  admin hosting accounts 390: the dialog says the website stops answering
+PASS  admin hosting accounts 390: it says the processes end and sign-ins are blocked
+PASS  admin hosting accounts 390: it says what is left alone and how to undo it
+PASS  admin hosting accounts 390: the wrong sentence is gone
+PASS  admin hosting accounts 390: the reason counter has no "bytes"
+PASS  admin hosting accounts 390: no sideways scrolling with the dialog open
+PASS  admin hosting accounts 390: Activate says the website answers again
+PASS  admin hosting accounts 390: nothing was changed on the stand-in
+PASS  admin hosting accounts 390: no page error
+
+== Admin · Suspend website dialog · 390 px
+PASS  admin suspend website 390: the website's Settings tab shows Suspend website
+PASS  admin suspend website 390: the dialog says what stops
+PASS  admin suspend website 390: it says a customer login keeps working, and where to stop the sign-in
+PASS  admin suspend website 390: no sideways scrolling with the dialog open
+PASS  admin suspend website 390: nothing was changed on the stand-in
+PASS  admin suspend website 390: a website that needs a check says so on its Settings tab
+PASS  admin suspend website 390: its main line has no service name or command, and the log is under closed Technical details
+PASS  admin suspend website 390: opened, Technical details names the Panel helper's log
+PASS  admin suspend website 390: no sideways scrolling on the Settings tab
+NOTE  admin suspend website 390: the website page also asked for GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/usage, GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups, GET /api/v1/websites/sites/00000000000000000000000000000000/usage, GET /api/v1/websites/sites/00000000000000000000000000000000/backups (answered 404 here)
+
+== Customer · Websites list · 390 px
+PASS  customer websites 390: Websites lists only this customer's three websites
+PASS  customer websites 390: there is no Customer column, cell or filter
+PASS  customer websites 390: the search box asks for a domain only
+PASS  customer websites 390: search narrows its own list
+PASS  customer websites 390: another customer's name finds nothing
+PASS  customer websites 390: the status filter works for a customer too
+PASS  customer websites 390: no sideways scrolling
+PASS  customer websites 390: a link with the admin's "No customer" filter still shows all of its websites
+PASS  customer websites 390: no request was made to the customers route
+PASS  customer websites 390: no unexpected request and no page error
+
+== Admin viewing as a customer · Websites list · 390 px
+PASS  view-as websites 390: Websites lists only this customer's three websites
+PASS  view-as websites 390: there is no Customer column, cell or filter
+PASS  view-as websites 390: the search box asks for a domain only
+PASS  view-as websites 390: search narrows its own list
+PASS  view-as websites 390: another customer's name finds nothing
+PASS  view-as websites 390: the status filter works for a customer too
+PASS  view-as websites 390: no sideways scrolling
+PASS  view-as websites 390: a link with the admin's "No customer" filter still shows all of its websites
+PASS  view-as websites 390: no request was made to the customers route
+PASS  view-as websites 390: no unexpected request and no page error
+
+== Customer · no websites yet · 390 px
+PASS  customer empty 390: it says who can act, with the your-host words
+PASS  customer empty 390: no search box for an empty list, no customers request
+PASS  customer empty 390: no sideways scrolling
+
+== Admin · both lists at 32 widths from 320 to 1920 px, with a 32-letter username and a 61-letter domain
+PASS  admin, every width: Websites never scrolls sideways
+PASS  admin, every width: the Websites table never scrolls sideways inside its panel
+PASS  admin, every width: Websites never splits a customer name of up to 16 letters, a website name of the fixture (16 to 18 letters), or "No customer"
+NOTE  admin, every width: Websites is cards from 320 px, table from 1300 px
+PASS  admin, every width: Websites: no unexpected request and no page error
+PASS  admin, every width: Customers never scrolls sideways
+PASS  admin, every width: Customers never splits a customer name of up to 16 letters, a website name of the fixture (16 to 18 letters), or "No customer"
+PASS  admin, every width: on Customers the sign-in state never covers a name and no cell leaves the window
+NOTE  admin, every width: Customers is cards from 320 px, table from 1140 px
+PASS  admin, every width: Customers: no unexpected request and no page error
+
+Preview server stopped (pid 31639, exit 143).
+TOTAL  232 passed, 0 failed

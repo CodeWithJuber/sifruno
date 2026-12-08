@@ -205,6 +205,15 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 	}
 	visit(vh.Children)
 	s.Names = append(s.Names, aliases...)
+	// Without SSLCertificateKeyFile, mod_ssl reads the key from the
+	// SSLCertificateFile file ("the end-entity certificate's private key
+	// can also be added to the certificate file instead of using a separate
+	// SSLCertificateKeyFile directive",
+	// httpd.apache.org/docs/2.4/mod/mod_ssl.html#sslcertificatefile), as
+	// Plesk's virtual hosts have it (pleskTLSDirs).
+	if s.TLS != nil && s.TLS.Certificate != "" && s.TLS.Key == "" {
+		s.TLS.Key = s.TLS.Certificate
+	}
 	return s
 }
 

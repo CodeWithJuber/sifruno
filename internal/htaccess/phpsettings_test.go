@@ -160,15 +160,15 @@ func TestCPanelINIBlockMovesWithItsSettings(t *testing.T) {
 	// Each setting once, in the order it first appears, from its last line.
 	lines := strings.Count(cpanelWordPress, "\n")
 	want := []PHPSetting{
-		{Line: lines + 18, Name: "display_errors", Value: "off", Flag: true},
-		{Line: lines + 19, Name: "max_execution_time", Value: "300"},
-		{Line: lines + 20, Name: "max_input_time", Value: "600"},
-		{Line: lines + 21, Name: "max_input_vars", Value: "3000"},
-		{Line: lines + 22, Name: "memory_limit", Value: "512M"},
-		{Line: lines + 23, Name: "post_max_size", Value: "128M"},
-		{Line: lines + 24, Name: "session.gc_maxlifetime", Value: "1440"},
-		{Line: lines + 26, Name: "upload_max_filesize", Value: "128M"},
-		{Line: lines + 27, Name: "zlib.output_compression", Value: "off", Flag: true},
+		{File: ".htaccess", Line: lines + 18, Name: "display_errors", Value: "off", Flag: true},
+		{File: ".htaccess", Line: lines + 19, Name: "max_execution_time", Value: "300"},
+		{File: ".htaccess", Line: lines + 20, Name: "max_input_time", Value: "600"},
+		{File: ".htaccess", Line: lines + 21, Name: "max_input_vars", Value: "3000"},
+		{File: ".htaccess", Line: lines + 22, Name: "memory_limit", Value: "512M"},
+		{File: ".htaccess", Line: lines + 23, Name: "post_max_size", Value: "128M"},
+		{File: ".htaccess", Line: lines + 24, Name: "session.gc_maxlifetime", Value: "1440"},
+		{File: ".htaccess", Line: lines + 26, Name: "upload_max_filesize", Value: "128M"},
+		{File: ".htaccess", Line: lines + 27, Name: "zlib.output_compression", Value: "off", Flag: true},
 	}
 	if !reflect.DeepEqual(got.PHPSettings, want) {
 		t.Fatalf("settings\n%+v\nwant\n%+v", got.PHPSettings, want)
@@ -182,7 +182,7 @@ func TestCPanelINIBlockMovesWithItsSettings(t *testing.T) {
 
 func TestLaterPHPLineWins(t *testing.T) {
 	got := ConvertSite(siteOf(map[string]string{".htaccess": "php_value memory_limit 128M\nphp_flag display_errors on\nphp_value memory_limit 256M\n"}))
-	want := []PHPSetting{{Line: 3, Name: "memory_limit", Value: "256M"}, {Line: 2, Name: "display_errors", Value: "on", Flag: true}}
+	want := []PHPSetting{{File: ".htaccess", Line: 3, Name: "memory_limit", Value: "256M"}, {File: ".htaccess", Line: 2, Name: "display_errors", Value: "on", Flag: true}}
 	if !got.Native || !reflect.DeepEqual(got.PHPSettings, want) {
 		t.Fatalf("%+v", got.PHPSettings)
 	}

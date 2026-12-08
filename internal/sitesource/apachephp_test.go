@@ -263,6 +263,11 @@ const (
 	partOnly    = ", so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried."
 	overTop     = " sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands."
 	notMine     = "The PHP setting "
+	// notMatched follows "php_value NAME: the virtual host sets this in
+	// SECTION (WHERE)" for a <Directory> with a wildcard or a regular
+	// expression, or a <DirectoryMatch> (patternDir): Apache applied it as
+	// far as it matched, and Sifruno does not match it.
+	notMatched = ", which names folders with a wildcard or a regular expression, and Sifruno does not match those against the website's folder, so whether the line applied to the website is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings."
 	// olderPHP follows "Sifruno counts the PHP lines in the virtual
 	// host's <IfModule> sections for PHP N's module, the first SECTION".
 	olderPHP = ", as applied: Apache reads them only when that module is loaded, the virtual host names no other PHP version's module, and the old server's Apache did not list the modules it loads (httpd -M), so Sifruno takes the old server's PHP to be PHP %d. If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover."
@@ -381,20 +386,25 @@ func TestModPHPLinesInSectionsForTheWholeSite(t *testing.T) {
 		{name: "quotes and a trailing slash on the DocumentRoot line", root: "\"/var/www/blog/\"", body: []string{"<Directory \"/var/www/blog\">", mem, "</Directory>"},
 			modPHP: true, settings: "5 memory_limit=144M"},
 		// A <Directory> for a folder above the document root applies to the
-		// whole site too (apachevhostdir_test.go has its cases).
-		{name: "other folders", body: []string{met, "<Directory /var/www/blo>", mem, "</Directory>", "<Directory /var/www/blog/sub>", "    php_value upload_max_filesize 64M", "</Directory>", "<Directory /var/www>", "    php_value post_max_size 70M", "</Directory>", "<Directory /var/www/blog//>", "    php_value max_input_vars 2000", "</Directory>"},
+		// whole site too, and a path counts as Apache cleans it
+		// (apachevhostdir_test.go has their cases).
+		{name: "other folders", body: []string{met, "<Directory /var/www/blo>", mem, "</Directory>", "<Directory /var/www/blog/sub>", "    php_value upload_max_filesize 64M", "</Directory>", "<Directory /var/www>", "    php_value post_max_size 70M", "</Directory>"},
 			modPHP: true, settings: "4 max_execution_time=21, 12 post_max_size=70M",
 			notes: []string{
 				"6: php_value memory_limit: it is inside <Directory /var/www/blo> (" + at(5) + ")" + partOnly,
 				"9: php_value upload_max_filesize: it is inside <Directory /var/www/blog/sub> (" + at(8) + ")" + partOnly,
-				"15: php_value max_input_vars: it is inside <Directory /var/www/blog//> (" + at(14) + ")" + partOnly,
 			}},
+		{name: "the document root written with //", body: []string{met, "<Directory /var/www/blog//>", mem, "</Directory>"},
+			modPHP: true, settings: "4 max_execution_time=21, 6 memory_limit=144M"},
+		// Apache matched these against each request's folders as far as the
+		// pattern went; Sifruno does not, so whether they applied is not
+		// known.
 		{name: "wildcard, regular expression, DirectoryMatch", body: []string{met, "<Directory /var/www/blo*>", mem, "</Directory>", "<Directory ~ \"^/var/www/blog$\">", "    php_value upload_max_filesize 64M", "</Directory>", "<DirectoryMatch \"^/var/www/blog/?$\">", "    php_value post_max_size 70M", "</DirectoryMatch>"},
 			modPHP: true, settings: "4 max_execution_time=21",
 			notes: []string{
-				"6: php_value memory_limit: it is inside <Directory /var/www/blo*> (" + at(5) + ")" + partOnly,
-				"9: php_value upload_max_filesize: it is inside <Directory ~ ^/var/www/blog$> (" + at(8) + ")" + partOnly,
-				"12: php_value post_max_size: it is inside <DirectoryMatch ^/var/www/blog/?$> (" + at(11) + ")" + partOnly,
+				"6: php_value memory_limit: the virtual host sets this in <Directory /var/www/blo*> (" + at(5) + ")" + notMatched,
+				"9: php_value upload_max_filesize: the virtual host sets this in <Directory ~ ^/var/www/blog$> (" + at(8) + ")" + notMatched,
+				"12: php_value post_max_size: the virtual host sets this in <DirectoryMatch ^/var/www/blog/?$> (" + at(11) + ")" + notMatched,
 			}},
 		{name: "a section inside the document root's Directory", body: []string{met, "<Directory /var/www/blog>", "<Files wp-login.php>", mem, "</Files>", "</Directory>"},
 			modPHP: true, settings: "4 max_execution_time=21",

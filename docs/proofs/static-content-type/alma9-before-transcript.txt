@@ -1,0 +1,59 @@
+# 2026-12-08T22:06:35Z on AlmaLinux 9.9 (Chartreuse Bobcat), go version go1.27.1 linux/amd64, uid 0
+# code: 195ae50 Merge pull request #65 from CodeWithJuber/claude/server-move-modphp-notes
+
+## 1. The host's MIME table
+$ sh -c rpm -qf /etc/mime.types 2>/dev/null || dpkg -S /etc/mime.types 2>/dev/null || echo "no package owns /etc/mime.types"
+mailcap-2.1.49-5.el9.noarch
+[exit 0]
+$ sh -c grep -E '\s(js|mjs|css|svg|json)(\s|$)' /etc/mime.types
+application/javascript				js
+application/json				json
+image/svg+xml					svg svgz
+text/css					css
+[exit 0]
+
+## 2. Build the panel's handler
+
+## 3. A built panel in miniature, served on 127.0.0.1:18931
+$ curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' http://127.0.0.1:18931/assets/index-AbC123.js
+  HTTP/1.1 200 OK
+  Content-Encoding: gzip
+  Content-Type: application/javascript
+$ curl -s -o /dev/null -D - http://127.0.0.1:18931/assets/index-AbC123.js
+  HTTP/1.1 200 OK
+  Content-Type: application/javascript
+$ curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' http://127.0.0.1:18931/assets/index-DeF456.css
+  HTTP/1.1 200 OK
+  Content-Encoding: gzip
+  Content-Type: text/css; charset=utf-8
+$ curl -s -o /dev/null -D - http://127.0.0.1:18931/assets/index-DeF456.css
+  HTTP/1.1 200 OK
+  Content-Type: text/css; charset=utf-8
+$ curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' http://127.0.0.1:18931/brand/logo.svg
+  HTTP/1.1 200 OK
+  Content-Encoding: gzip
+  Content-Type: image/svg+xml
+$ curl -s -o /dev/null -D - http://127.0.0.1:18931/brand/logo.svg
+  HTTP/1.1 200 OK
+  Content-Type: image/svg+xml
+$ kill 14086
+[exit 0]
+serve (14086) stopped
+$ sh -c pgrep -x serve || echo "no process named serve"
+no process named serve
+[exit 0]
+
+## 4. The static-file tests, with this host's mime.types
+    static_files_test.go:122: script served as "application/javascript"
+--- FAIL: TestStaticGzipWhenAccepted (0.12s)
+--- PASS: TestStaticPlainWhenGzipNotAccepted (0.12s)
+--- PASS: TestStaticHeadMatchesGet (0.03s)
+--- PASS: TestStaticRangeServesThePlainFile (0.13s)
+--- PASS: TestStaticIndexKeepsRevalidating (0.11s)
+--- PASS: TestStaticMissingFile (0.02s)
+--- PASS: TestStaticCompressesOnceAndFollowsChanges (0.35s)
+--- PASS: TestStaticGzipConcurrentFirstRequests (0.04s)
+FAIL
+FAIL	sifruno/internal/api	1.030s
+FAIL
+[exit 1]

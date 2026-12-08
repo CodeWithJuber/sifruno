@@ -573,3 +573,14 @@ What this run does not show:
 - a `<Directory>` whose path has a variable (`${NAME}`), which keeps the older "applied there only" note;
 - a library note for a site the main server hands to mod_php, whose version the library's name gives without one, as before;
 - the SSH connection: the move's commands ran on this machine.
+
+## The panel's own files: the same types on every host
+
+Run 2026-12-08 on AlmaLinux 9.9, as root, in a throwaway container (not the dev VM, and no Sifruno install), with Go 1.27.1 and the host's own `/etc/mime.types` from `mailcap` 2.1.49, which says `application/javascript` for `.js`. The panel's handler (`api.New`, built with [serve.go.txt](static-content-type/serve.go.txt)) served a small built panel on a loopback port, and curl read each file's type, with and without gzip; then the static-file tests ran on that host. Script [run.sh](static-content-type/run.sh).
+
+- **Before, on `195ae50`.** Scripts went out as `application/javascript`, gzip or not; stylesheets as `text/css; charset=utf-8`, and the SVG as `image/svg+xml`. `TestStaticGzipWhenAccepted` failed there with `script served as "application/javascript"`: [alma9-before-transcript.txt](static-content-type/alma9-before-transcript.txt).
+- **After, with this change.** Scripts went out as `text/javascript; charset=utf-8` on the same host, and the other types as before; all 9 static-file tests passed, the new one included: [alma9-after-transcript.txt](static-content-type/alma9-after-transcript.txt).
+
+Each server was stopped by its process number, and none was left. The script, with this change, gave the same types on Ubuntu 24.04, whose `media-types` already says `text/javascript`; the base was not run there (its tests pass in CI on Ubuntu).
+
+What this run does not show: a browser loading the built panel on AlmaLinux (browsers run `application/javascript` scripts too, so this changes the header, not whether the panel works), and the dev VM itself.

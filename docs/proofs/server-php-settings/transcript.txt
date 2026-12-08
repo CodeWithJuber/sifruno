@@ -1,0 +1,222 @@
+# Carry the PHP settings nginx and PHP-FPM applied, on a move from another Linux server, 2026-12-08
+# Branch server-move-php-settings at ae7d36a: 15ff4d8 reads PHP settings from a .user.ini and from nginx's
+# PHP_VALUE with the .htaccess converter's own list; 947bbc8 makes the website model use that list; e02e7ec
+# reads the PHP_VALUE nginx hands the website's PHP location; 9ac928a carries both on the move, in PHP-FPM's
+# order (root .htaccess, then PHP_VALUE, then .user.ini); ae7d36a keeps the start of a long cutover warning,
+# which this proof's first run showed cut ("ww/phpproof/conf.d/blog.conf line 10 ...").
+#
+# Where: a disposable Ubuntu 24.04.5 container (the session's own), as root, with nginx 1.24.0, PHP-FPM
+# 8.3.6 and rsync 3.2.8 from Ubuntu's archive standing in for the old server. Go 1.27.1. Every line below
+# is the output of docs/proofs/server-php-settings/run.sh, run once from an empty /var/www/{blog,difftest,
+# phpproof}; it rebuilds the site, runs both servers, and stops them at the end. A PASS or FAIL line with two
+# spaces is a check this proof made.
+#
+# Evidence (seen in this run):
+#   - PHP-FPM applied the .user.ini over PHP_VALUE for the same name, and PHP_VALUE for the rest (section 2).
+#   - The plan carries exactly the values PHP-FPM applied, names each one's file, lists open_basedir as not
+#     carried with its line, and makes PHP_VALUE's auto_prepend_file a check before cutover (section 3).
+#   - The preflight's own rsync filter fetched the root .user.ini and the .htaccess files, and not the
+#     .user.ini below /sub/ (section 3).
+#   - Sifruno's .user.ini reader and PHP-FPM agree on 29 of 33 single-line cases; the other 4 are two
+#     settings the copy refuses on purpose and two sections that made PHP-FPM fail the request (section 4).
+#   - PHP_VALUE stays in a PHP-FPM worker after the request that set it (section 5).
+# Inference (not seen here):
+#   - That OpenLiteSpeed applies the carried phpIniOverride as PHP-FPM did: the 2026-11-27 proof read every
+#     one of these settings back through LSPHP from a vhost's phpIniOverride (docs/migration-design.md, PHP
+#     settings), and this slice does not change how the broker writes it.
+#   - That a [PATH=] or [HOST=] section breaks the request on every PHP-FPM: seen on 8.3.6 only.
+#
+# Not run here: the dev VM (no KVM in this container) and a move through the panel's API onto an installed
+# Sifruno with OpenLiteSpeed; SSH (the fetch ran rsync locally with the preflight's filter); an Apache
+# site with PHP-FPM, whose .user.ini path is the same scan and is covered by unit tests only
+# (TestServerPHPSettingsLayAsPHPFPMAppliesThem, TestServerPHPSettingsOnlyWherePHPFPMReadThem); the copy
+# step's placeFiles, which runs the same serverPHPSettings over the staged copy (unit tests only).
+
+## 1. The old server: nginx and PHP-FPM
+  nginx version: nginx/1.24.0 (Ubuntu)
+  PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)
+  rsync  version 3.2.8  protocol version 31
+  the website's block, as nginx -T prints it:
+    server {
+        listen 127.0.0.1:8089;
+        server_name blog.example.test;
+        root /var/www/blog;
+        index index.php;
+        location / { try_files $uri $uri/ /index.php?$args; }
+        location ~ \.php$ {
+            include /etc/nginx/fastcgi_params;
+            fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+            fastcgi_param PHP_VALUE "memory_limit=256M \n upload_max_filesize=64M \n post_max_size=64M \n max_input_vars=2000 \n auto_prepend_file=/var/www/blog/waf.php";
+            fastcgi_pass unix:/run/php/proof.sock;
+        }
+    }
+  its document root's .user.ini (cat -A shows the line ends):
+    ; settings the old host's control panel wrote$
+    memory_limit = 512M$
+    upload_max_filesize = "128M"   ; quoted, with a comment$
+    error_reporting = E_ALL & ~E_DEPRECATED & ~E_STRICT$
+    display_errors = Off$
+    max_execution_time = 120$
+    date.timezone = Asia/Karachi$
+    # a hash line, which PHP 7 and later skip$
+    open_basedir = /var/www/blog$
+    session.gc_maxlifetime = 7200$
+  and /var/www/blog/sub/.user.ini: memory_limit = 64M
+
+## 2. What PHP-FPM applied on the old server (GET http://blog.example.test/ through its nginx)
+  {
+      "memory_limit": "512M",
+      "upload_max_filesize": "128M",
+      "post_max_size": "64M",
+      "max_input_vars": "2000",
+      "error_reporting": "22527",
+      "display_errors": "",
+      "max_execution_time": "120",
+      "date.timezone": "Asia/Karachi",
+      "open_basedir": "/var/www/blog",
+      "session.gc_maxlifetime": "7200",
+      "auto_prepend_file": "/var/www/blog/waf.php",
+      "waf_ran": true
+  }
+PASS  memory_limit is the .user.ini's 512M, not PHP_VALUE's 256M: .user.ini comes later
+PASS  upload_max_filesize is the .user.ini's 128M, not PHP_VALUE's 64M
+PASS  post_max_size is PHP_VALUE's 64M, which the .user.ini does not set
+PASS  PHP_VALUE's auto_prepend_file ran before the script
+PASS  below /sub/, its own .user.ini's 64M applies (a folder's .user.ini, not carried)
+
+## 3. The plan Sifruno makes of the move, from that nginx -T and that folder
+# The broker's own code, as a test in its package (proof_test.go.txt): the website from nginx -T
+# (sitesource), the preflight's fetch by rsync with serverHtaccessArgs' own filter (the remote shell,
+# sender and host taken off), ServerPreflight's nginx steps (writeConverted, keepUserINI), the scan,
+# and planMigration. The plan's other SSH answers (stat, wp-config.php, du, crontab, the database
+# sign-in) are the unit tests' fixture's; the PHP-FPM pool and version commands run here.
+  === RUN   TestProofServerPHPSettings
+  site: blog.example.test /var/www/phpproof/conf.d/blog.conf line 1 root /var/www/blog, fastcgi_pass unix:/run/php/proof.sock
+    PHP_VALUE setting: memory_limit = 256M (/var/www/phpproof/conf.d/blog.conf line 10)
+    PHP_VALUE setting: upload_max_filesize = 64M (/var/www/phpproof/conf.d/blog.conf line 10)
+    PHP_VALUE setting: post_max_size = 64M (/var/www/phpproof/conf.d/blog.conf line 10)
+    PHP_VALUE setting: max_input_vars = 2000 (/var/www/phpproof/conf.d/blog.conf line 10)
+    PHP_VALUE warning: /var/www/phpproof/conf.d/blog.conf line 10 (auto_prepend_file)
+  rsync -rlt --prune-empty-dirs --one-file-system --timeout=300 --include=/.user.ini --include=*/ --include=.htaccess --exclude=* -- /var/www/blog/ $STAGE/found/
+    fetched: found/.user.ini
+    fetched: found/old/.htaccess
+    scanned: htaccess/public_html/.htaccess
+    scanned: htaccess/public_html/.user.ini
+    left out, as nginx never read them: [old/.htaccess]
+  plan: tier native, PHP php8.3-fpm
+    converted: .user.ini  memory_limit  PHP setting 512M
+    converted: .user.ini  upload_max_filesize  PHP setting 128M
+    converted: /var/www/phpproof/conf.d/blog.conf  post_max_size  PHP setting 64M
+    converted: /var/www/phpproof/conf.d/blog.conf  max_input_vars  PHP setting 2000
+    converted: .user.ini  error_reporting  PHP setting 22527
+    converted: .user.ini  display_errors  PHP setting off
+    converted: .user.ini  max_execution_time  PHP setting 120
+    converted: .user.ini  date.timezone  PHP setting Asia/Karachi
+    converted: .user.ini  session.gc_maxlifetime  PHP setting 7200
+    check before cutover: /var/www/phpproof/conf.d/blog.conf line 10 (auto_prepend_file): the old server's nginx handed PHP_VALUE to the website's PHP-FPM, which made PHP run a file before every script (auto_prepend_file), often a security plugin's firewall such as Wordfence's. This server does not carry PHP settings that name files, so that file does not run after the move and the firewall's extended protection is off. Check the plugin's firewall settings on the copy before cutover.
+    not carried: /var/www/phpproof/conf.d/blog.conf line 1: The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.3 only, so that is its version.
+    not carried: .user.ini line 9: The PHP setting open_basedir in the website's .user.ini is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here.
+    vhost: date.timezone = Asia/Karachi (flag false)
+    vhost: display_errors = off (flag true)
+    vhost: error_reporting = 22527 (flag false)
+    vhost: max_execution_time = 120 (flag false)
+    vhost: max_input_vars = 2000 (flag false)
+    vhost: memory_limit = 512M (flag false)
+    vhost: post_max_size = 64M (flag false)
+    vhost: session.gc_maxlifetime = 7200 (flag false)
+    vhost: upload_max_filesize = 128M (flag false)
+  --- PASS: TestProofServerPHPSettings (0.10s)
+  PASS
+  ok  	sifruno/internal/hostaccounts	0.112s
+PASS  date.timezone: the copy carries 'Asia/Karachi'; PHP-FPM applied 'Asia/Karachi'
+PASS  display_errors: the copy carries 'off'; PHP-FPM applied ''
+PASS  error_reporting: the copy carries '22527'; PHP-FPM applied '22527'
+PASS  max_execution_time: the copy carries '120'; PHP-FPM applied '120'
+PASS  max_input_vars: the copy carries '2000'; PHP-FPM applied '2000'
+PASS  memory_limit: the copy carries '512M'; PHP-FPM applied '512M'
+PASS  post_max_size: the copy carries '64M'; PHP-FPM applied '64M'
+PASS  session.gc_maxlifetime: the copy carries '7200'; PHP-FPM applied '7200'
+PASS  upload_max_filesize: the copy carries '128M'; PHP-FPM applied '128M'
+      auto_prepend_file: not carried; PHP-FPM applied '/var/www/blog/waf.php'
+      open_basedir: not carried; PHP-FPM applied '/var/www/blog'
+      waf_ran: not carried; PHP-FPM applied True
+
+## 4. Sifruno's .user.ini reader beside PHP-FPM's, one .user.ini at a time
+# Each case is written alone as /var/www/difftest/.user.ini (a site with no PHP_VALUE); PHP-FPM's
+# value is ini_get through nginx, 1.2 s after the write (PHP-FPM keeps a .user.ini for the rest of
+# the second it read it, whatever user_ini.cache_ttl says), and its default is the same read with
+# no .user.ini. Sifruno's is htaccess.UserINISettings. PASS: the same value, or neither applies it.
+# REFUSED: PHP applied it and the copy refuses it, with the reason the plan gives. NOTE: PHP-FPM
+# failed the request, so no working site has the line.
+  PASS     memory_limit = 512M
+             the copy carries '512M', PHP-FPM applied '512M'
+  PASS     memory_limit = "768M"
+             the copy carries '768M', PHP-FPM applied '768M'
+  PASS     memory_limit = '1G' ; a comment
+             the copy carries '1G', PHP-FPM applied '1G'
+  PASS     memory_limit=96M;a comment
+             the copy carries '96M', PHP-FPM applied '96M'
+  PASS     memory_limit = -1
+             the copy carries '-1', PHP-FPM applied '-1'
+  PASS     Memory_Limit = 64M
+             not carried, and PHP-FPM kept its default '256M'
+  PASS     # memory_limit = 64M
+             not carried, and PHP-FPM kept its default '256M'
+  PASS     display_errors = Off
+             the copy carries 'off', PHP-FPM applied ''
+  PASS     display_errors = on
+             the copy carries 'on', PHP-FPM applied '1'
+  PASS     display_errors = yes
+             the copy carries 'on', PHP-FPM applied '1'
+  PASS     display_errors = none
+             the copy carries 'off', PHP-FPM applied ''
+  PASS     display_errors = 1
+             the copy carries 'on', PHP-FPM applied '1'
+  PASS     error_reporting = E_ALL & ~E_DEPRECATED & ~E_STRICT
+             the copy carries '22527', PHP-FPM applied '22527'
+  PASS     error_reporting = E_ALL ^ E_NOTICE
+             the copy carries '32759', PHP-FPM applied '32759'
+  PASS     error_reporting = (E_ERROR | E_WARNING) & ~E_WARNING
+             the copy carries '1', PHP-FPM applied '1'
+  PASS     error_reporting = E_WARNING | E_ERROR & E_ERROR
+             the copy carries '1', PHP-FPM applied '1'
+  REFUSED  error_reporting = ~E_NOTICE
+             PHP-FPM applied '-9'; the copy refuses it: a value for error_reporting this server does not carry: it must be a whole number, or -1
+  PASS     error_reporting = -1
+             the copy carries '-1', PHP-FPM applied '-1'
+  PASS     error_reporting = 6135
+             the copy carries '6135', PHP-FPM applied '6135'
+  PASS     max_execution_time = 300
+             the copy carries '300', PHP-FPM applied '300'
+  PASS     date.timezone = "Europe/London"
+             the copy carries 'Europe/London', PHP-FPM applied 'Europe/London'
+  PASS     date.timezone = Asia/Karachi ; a comment
+             the copy carries 'Asia/Karachi', PHP-FPM applied 'Asia/Karachi'
+  PASS     upload_max_filesize = 50M
+             the copy carries '50M', PHP-FPM applied '50M'
+  PASS     post_max_size = 20M
+             the copy carries '20M', PHP-FPM applied '20M'
+  PASS     max_input_vars = "3000" ; quoted
+             the copy carries '3000', PHP-FPM applied '3000'
+  PASS     session.gc_maxlifetime = 1440
+             the copy carries '1440', PHP-FPM applied '1440'
+  PASS     short_open_tag = Off
+             the copy carries 'off', PHP-FPM applied ''
+  PASS     output_buffering = 4096
+             the copy carries '4096', PHP-FPM applied '4096'
+  REFUSED  open_basedir = /var/www/difftest
+             PHP-FPM applied '/var/www/difftest'; the copy refuses it: open_basedir is a security setting this server keeps for itself; a website does not set it here
+  PASS     disable_functions = exec
+             not carried, and PHP-FPM kept its default ''
+  NOTE     [HOST=diff.example.test] / memory_limit = 200M
+             PHP-FPM answered 502 (the request failed); the copy carries nothing
+  NOTE     [PATH=/var/www/difftest] / memory_limit = 200M
+             PHP-FPM answered 502 (the request failed); the copy carries nothing
+  PASS     [plain] / memory_limit = 200M
+             the copy carries '200M', PHP-FPM applied '200M'
+  totals: NOTE 2, PASS 29, REFUSED 2
+
+## 5. PHP_VALUE stays in a PHP-FPM worker after the request that set it
+  a fresh PHP-FPM, the site with no PHP_VALUE: {"name":"memory_limit","value":"128M"}
+  after four of the blog's requests, the same: {"name":"memory_limit","value":"256M"}
+  (the copy carries a site's own PHP_VALUE only, never what another site's left in a worker)

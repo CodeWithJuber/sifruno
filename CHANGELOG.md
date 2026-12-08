@@ -253,6 +253,16 @@
   `caching_sha2_password` moves too; the database's root user never
   counts), and a website folder another user could point elsewhere with
   a link is refused.
+- A website moved from another Linux server keeps the PHP settings
+  PHP-FPM applied there: nginx's `fastcgi_param PHP_VALUE` and the
+  website folder's `.user.ini` (`memory_limit`, upload sizes,
+  `error_reporting` and the rest of the list a `.htaccess` carries), in
+  the order PHP applied them, so a value both set comes from the
+  `.user.ini`. A setting this server does not carry is named with its file
+  and line, a `.user.ini` the old server's PHP never read is not carried,
+  and a `PHP_VALUE` that ran a firewall before every script is a warning
+  to check before cutover. `docs/proofs/server-php-settings/transcript.txt`
+  compares every carried value with what nginx and PHP-FPM 8.3 applied.
 - A QR code to scan with the authenticator app, on the first-run setup, on
   a customer's setup page and where Account changes the app. The panel
   draws it in the browser from the app's link (our own encoder, no new

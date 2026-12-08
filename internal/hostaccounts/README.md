@@ -1980,11 +1980,18 @@ root over the migration's SSH with every path checked first:
   are named as the copy stages them, below `public_html`. The refusals are
   the other Sources' own, with "the website's folder" where theirs name
   the home.
-  For the tier the document root's `.htaccess` files are
-  fetched as its owner and scanned, as for cPanel; for an nginx site its
-  converted rules (`sitesource.ConvertNginx`) are written as the
-  `.htaccess` files the scan converts instead, and the `.htaccess` files
-  nginx never read are named as left out.
+  For the tier the document root's `.htaccess` files, and the
+  `.user.ini` at its top, are fetched as its owner and scanned, as for
+  cPanel; for an nginx site its converted rules
+  (`sitesource.ConvertNginx`) are written as the `.htaccess` files the
+  scan converts instead, with that `.user.ini` beside them, and the
+  `.htaccess` files nginx never read are named as left out. The PHP
+  settings PHP-FPM applied there are laid over the root `.htaccess`'s in
+  PHP-FPM's order (`serverPHPSettings`): nginx's `fastcgi_param PHP_VALUE`
+  as the PHP location received it, then the `.user.ini`, which counts
+  only when the site's PHP there is PHP-FPM. The plan names the file each
+  came from, and the copy (`placeFiles`) carries the same into the
+  vhost's `phpIniOverride`.
 - `migrate-files` reads the site by the account's domain again and copies
   its document root with rsync, the sender as the folder's owner
   (`runuser -u OWNER -- /usr/bin/rsync`, root only when root owns the

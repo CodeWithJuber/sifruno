@@ -1,0 +1,165 @@
+package hostaccounts
+
+// Proof that the move judges a website's PHP by the handler Apache's main
+// server hands PHP files to, and finds a Plesk domain's own PHP-FPM pool,
+// against a real Apache and PHP-FPM: run.sh copies this file into
+// internal/hostaccounts as zz_proof_test.go, runs it once per case and
+// removes it. Not a test of the suite.
+//
+// Each case is laid out below a folder of its own, PROOF_ROOT (R, the old
+// server's / for its files), and run.sh has started Apache with -f
+// PROOF_CONF on it. Here the broker's own code plans a move of the case's
+// one website, blog.example.test, with the old server's commands answered
+// from that layout, R left out of every path and every file's text:
+//
+//   - httpd -t -D DUMP_INCLUDES and httpd -M by /usr/sbin/apache2 -f
+//     PROOF_CONF itself, and the files the move then reads by the move's
+//     own command (ApacheIncludes.FilesCommand), run below R;
+//   - httpd -S and the virtual host's file as apacheOnly gives them (the
+//     file is PROOF_VHOST);
+//   - PHP-FPM's pools by the move's own FPMPoolsCommand, run with R set;
+//   - PHP-FPM's versions by PROOF_VERSIONS, the text run.sh gives;
+//   - the document root's files by a scan of R/var/www/blog.
+//
+// It prints the plan's PHP version (PHPSOURCE, quoted), each PHP setting it
+// carries (SITE), each PHP line it names as not carried (NOTE) and its
+// notes on which PHP ran the website (INFO).
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"sifruno/internal/sitesource"
+)
+
+func TestProofMainPHPPlan(t *testing.T) {
+	root, conf, vhost := os.Getenv("PROOF_ROOT"), os.Getenv("PROOF_CONF"), os.Getenv("PROOF_VHOST")
+	if root == "" || conf == "" || vhost == "" {
+		t.Fatal("PROOF_ROOT, PROOF_CONF and PROOF_VHOST are run.sh's")
+	}
+	strip := func(b []byte) string { return strings.ReplaceAll(string(b), root, "") }
+	apache := func(args ...string) []byte {
+		out, err := exec.Command("/usr/sbin/apache2", append([]string{"-f", conf}, args...)...).Output()
+		if err != nil {
+			t.Fatalf("apache2 %v: %v %s", args, err, out)
+		}
+		return out
+	}
+	list := strip(apache("-t", "-D", "DUMP_INCLUDES"))
+	modules := string(apache("-M"))
+	inc, err := sitesource.ParseApacheIncludes([]byte(list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, ok := inc.FilesCommand()
+	if !ok {
+		t.Fatal("the list names no file to read")
+	}
+	answer, err := exec.Command("/bin/sh", "-c", proofBelow(t, command, root)).Output()
+	if err != nil {
+		t.Fatalf("files: %v", err)
+	}
+	lines := strings.Split(string(answer), "\n")
+	for i, line := range lines {
+		if text, err := base64.StdEncoding.DecodeString(line); err == nil && line != "" && !strings.HasPrefix(line, "== ") {
+			lines[i] = base64.StdEncoding.EncodeToString([]byte(strip(text)))
+		}
+	}
+	files := strip([]byte(strings.Join(lines, "\n")))
+	pools, err := exec.Command("/bin/sh", "-c", proofPoolsBelow(t, root)).Output()
+	if err != nil {
+		t.Fatalf("pools: %v", err)
+	}
+	vhostText, err := os.ReadFile(root + vhost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("INCLUDES %s\n", strings.Join(strings.Fields(list), " "))
+	fmt.Printf("MODULES %s\n", strings.Join(strings.Fields(modules), " "))
+	fmt.Printf("POOLS %s\n", strings.ReplaceAll(strings.TrimSpace(strip(pools)), "\n", " | "))
+
+	s, f, m := serverMigrate(t)
+	apacheOnly(t, f, vhost, strip(vhostText))
+	f.answers[sitesource.ApacheModulesCommand] = modules
+	f.answers[sitesource.ApacheIncludesCommand] = list
+	f.answers[command] = files
+	f.answers[sitesource.FPMPoolsCommand] = strip(pools)
+	f.answers[sitesource.FPMVersionsCommand] = os.Getenv("PROOF_VERSIONS")
+	docs := map[string]string{}
+	for _, n := range []string{"index.php", ".htaccess", ".user.ini"} {
+		if b, err := os.ReadFile(filepath.Join(root, "var/www/blog", n)); err == nil {
+			docs[n] = string(b)
+		}
+	}
+	f.site = scannedSite(t, docs)
+	ctx := context.Background()
+	const name = "blog.example.test"
+	sites, err := s.migrationSites(ctx, m.ID)
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("sites = %+v %v", sites, err)
+	}
+	if !sites[0].Movable {
+		for _, r := range sites[0].Refused {
+			fmt.Printf("REFUSED %s %s: %s\n", name, r.Where, r.Text)
+		}
+		return
+	}
+	plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "blog", Site: name, Reason: "Move a website here"}, "test operator")
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	fmt.Printf("PHPSOURCE %s %q\n", name, plan.PHPSource)
+	for _, c := range plan.Converted {
+		v, ok := strings.CutPrefix(c.Rule, "PHP setting ")
+		if !ok {
+			continue
+		}
+		lock := ""
+		if open, locked := strings.CutSuffix(v, lockedPHPText); locked {
+			v, lock = open, " locked"
+		}
+		fmt.Printf("SITE %s carries %s=%s%s from %s\n", name, c.Path, v, lock, c.File)
+	}
+	for _, n := range plan.NotCarried {
+		switch {
+		case n.Part == "php":
+			fmt.Printf("NOTE %s %s: %s\n", name, n.Where, n.Text)
+		case n.Part == "info" && (strings.Contains(n.Text, "mod_php") || strings.Contains(n.Text, "PHP-FPM")):
+			fmt.Printf("INFO %s %s: %s\n", name, n.Where, n.Text)
+		}
+	}
+}
+
+// proofBelow is the move's files command run on the files below root: the
+// for loop's words get root in front (sitesource's test helper below).
+func proofBelow(t *testing.T, command, root string) string {
+	t.Helper()
+	head, rest, ok := strings.Cut(command, " in ")
+	list, body, ok2 := strings.Cut(rest, "; do ")
+	if !ok || !ok2 {
+		t.Fatalf("not a for loop: %s", command)
+	}
+	words := strings.Fields(list)
+	for i, w := range words {
+		words[i] = root + w
+	}
+	body = strings.ReplaceAll(body, "in /usr/local/directadmin/", "in "+root+"/usr/local/directadmin/")
+	return head + " in " + strings.Join(words, " ") + "; do " + body
+}
+
+// proofPoolsBelow is FPMPoolsCommand with the old server's root R set to
+// root (sitesource's test helper fpmPoolsBelow).
+func proofPoolsBelow(t *testing.T, root string) string {
+	t.Helper()
+	command, ok := strings.CutPrefix(sitesource.FPMPoolsCommand, "R=; ")
+	if !ok || strings.Count(sitesource.FPMPoolsCommand, "R=") != 1 {
+		t.Fatal("FPMPoolsCommand does not set R first")
+	}
+	return "R=" + root + "; " + command
+}

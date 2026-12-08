@@ -243,6 +243,20 @@
   and a certificate named by a path relative to Apache's folder is found
   there. If Apache's folder is not known, the plan names the line to
   change.
+- Move a website here, from another Linux server: an Apache website now
+  keeps the PHP settings of the PHP that really ran it. Sifruno reads which
+  PHP the server's own Apache configuration hands PHP files to, such as
+  Debian's PHP-FPM configuration enabled beside mod_php, RHEL's
+  `php.conf` or DirectAdmin's. Where that was PHP-FPM, the website keeps
+  that PHP-FPM's settings, and the plan says the virtual host's mod_php
+  lines did nothing there. Before, those lines were carried. Where that
+  was mod_php, the website keeps mod_php's PHP version, from the module
+  file Apache loads, and the plan asks you to check it where that file
+  does not name it.
+- Move a website here, from another Linux server: a Plesk website with a
+  PHP-FPM of its own keeps that PHP-FPM's PHP settings. Plesk's files do
+  not say which PHP version runs it, so on a server with several the plan
+  asks you to check it in Plesk.
 - SFTP keys: a website's Files tab has an SFTP access section with the
   server, username and website folder to copy, and its SSH keys (type,
   comment, fingerprint). Add SSH key takes a pasted public key and says

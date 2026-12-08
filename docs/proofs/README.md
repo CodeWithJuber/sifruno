@@ -500,3 +500,25 @@ What this run does not show:
 - an `<IfModule>` for another module, an `<IfDefine>` or an `<IfVersion>` around PHP lines, which the plan names as not known: unit tests only;
 - a `pkcs11:` certificate, and Debian's built-in `ServerRoot`, which the plan names: unit tests only;
 - the SSH connection: the broker's commands ran on this machine.
+
+## A move from another Linux server: the PHP handler Apache's main server sets, and Plesk's own PHP-FPM for a domain
+
+Run 2026-12-08 in a throwaway Ubuntu 24.04 container, as root, with Apache 2.4.58, mod_php 8.3.6 (`libapache2-mod-php8.3`) and PHP-FPM 8.3.6 (`php8.3-fpm`) from Ubuntu's archive, and Go 1.27.1, on branch `claude/server-move-main-php`.
+
+Six cases, each a real Apache and PHP-FPM of the proof's own below a folder of its own, laid out as a distribution or panel lays them out, with one website. Its `index.php` printed what PHP applied and which PHP ran it (`PHP_SAPI`). Beside it, the move's plan, by the repository's own code from the same files, gave the PHP settings it carries and its PHP version:
+
+- **Debian with mod_php and `php8.3-fpm.conf` both enabled**: PHP-FPM ran the site, so the plan carries the pool's `memory_limit` (locked) and `max_input_vars`, and names the virtual host's `php_value` lines as having done nothing there.
+- **The same with the virtual host's own `<FilesMatch>` for mod_php**: mod_php ran the site, so the plan carries the virtual host's lines and no pool's.
+- **Debian with PHP-FPM only**: the plan carries the pool `php8.3-fpm.conf` names, one of two.
+- **RHEL with mod_php loaded**: RHEL's `php.conf` hands PHP to mod_php. The plan carries the virtual host's line and names `php.conf`. mod_php is loaded from `modules/libphp.so`, as RHEL names it, so the plan takes PHP-FPM's 8.3 with a note to check it.
+- **RHEL without mod_php**: `php.conf` hands PHP to `www.sock`, so the plan carries that pool's settings, one of two.
+- **Plesk's dedicated PHP-FPM for a domain**: a real PHP-FPM started as Plesk's unit starts it (`--fpm-config`, no `-p`), with the file in the shape Plesk generates, on the socket below its `prefix`. The plan carries its settings, the locked one locked. It takes no PHP version, since the server runs 8.2 and 8.3 and the file names none, and says so.
+
+Every process was stopped by the number in its own pid file, and none was left. 61 checks passed, none failed: [transcript.txt](server-move-main-php/transcript.txt), script [run.sh](server-move-main-php/run.sh), test [plan_test.go.txt](server-move-main-php/plan_test.go.txt). The same script on the commit before the change (`4b22f49`, with the RHEL test file the script reads its `php.conf` from) failed 12 checks. The plan carried the virtual host's lines that PHP-FPM never read, carried no pool where the main server named one, and gave Plesk's domain PHP 8.2 from `/usr/sbin/php-fpm`: [before-transcript.txt](server-move-main-php/before-transcript.txt).
+
+What this run does not show:
+
+- the dev VM, or a real Plesk, DirectAdmin or RHEL server: Plesk's file and RHEL's `php.conf` are laid out from their published shape, and DirectAdmin's handler lines are unit tests only, against Apache's merge order. The subagent checked that order on this Apache with two PHP-FPM pools; that run is not saved here;
+- a `<Directory>` with wildcards, an `<IfDefine>` or another condition around a handler line, which the plan names as not known: unit tests only;
+- Plesk's per-domain `etc/php.ini`, and the PHP version its unit starts that PHP-FPM with, which the move does not read;
+- the SSH connection: the broker's commands ran on this machine.

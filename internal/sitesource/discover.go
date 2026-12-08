@@ -33,7 +33,15 @@ type ServerSite struct {
 	// handler ("lsapi:NAME").
 	PHPSource string
 	PHPPass   string
-	TLS       *TLSFiles
+	// ModPHP is where the old server's own Apache configuration hands an
+	// Apache site's PHP files to mod_php ("FILE line N",
+	// ApacheSite.ModPHP): its PHP was mod_php, so it has no PHP-FPM pool
+	// (ResolvePHP).
+	ModPHP string
+	// modPHP is the PHP version whose module the old server's Apache
+	// lists, when ModPHP is set (ApacheSite.modPHP).
+	modPHP int
+	TLS    *TLSFiles
 	// PHPValue is what the fastcgi_param PHP_VALUE and PHP_ADMIN_VALUE
 	// nginx hands the site's PHP set together (Conversion.PHPValue):
 	// PHP_ADMIN_VALUE's settings are locked (Admin) and laid over
@@ -71,8 +79,13 @@ type ServerSite struct {
 // environment sets LSPHP_ENABLE_USER_INI to on (OLSSite.UserINI), which
 // CyberPanel's do not.
 func (s ServerSite) ReadsUserINI() bool {
-	if s.Server == "openlitespeed" {
+	switch {
+	case s.Server == "openlitespeed":
 		return s.userINI
+	case s.ModPHP != "" || s.PHPValue.ModPHP:
+		// mod_php's version may be known (ResolvePHP), and it still reads
+		// no .user.ini.
+		return false
 	}
 	return s.PHPSource != "" || s.PHPPass != ""
 }
@@ -200,7 +213,7 @@ func nginxBlock(s Server, dump map[string]*NginxFile) ServerSite {
 }
 
 func apacheBlock(a ApacheSite) ServerSite {
-	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, TLS: a.TLS, PHPValue: a.PHPValue,
+	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, ModPHP: a.ModPHP, modPHP: a.modPHP, TLS: a.TLS, PHPValue: a.PHPValue,
 		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes), listen: slices.Clone(a.Addresses)}
 }
 
@@ -247,7 +260,7 @@ func rules(s ServerSite) string {
 		_, body, _ := strings.Cut(s.Htaccess[k], "\n")
 		b.WriteString(k + "\x00" + body + "\x00")
 	}
-	b.WriteString(s.PHPSource + "\x00" + s.PHPPass)
+	b.WriteString(s.PHPSource + "\x00" + s.PHPPass + "\x00" + strconv.FormatBool(s.ModPHP != ""))
 	for _, p := range slices.Concat(s.PHPValue.Settings, s.PoolPHP.Settings) {
 		// A locked setting is not one the website's code may change.
 		b.WriteString("\x00" + p.Name + "=" + p.Value + "\x00" + strconv.FormatBool(p.Admin))
@@ -625,10 +638,22 @@ func listens(pool FPMPool, address string) bool {
 // to are left alone: only one of them can listen there, and which one is
 // not known. It names the site's PHP version when the handler does not:
 // the pool's, or the server's only PHP-FPM's. With several and no pool,
-// the version stays unknown.
+// the version stays unknown. A site whose PHP the old server's own
+// configuration hands to mod_php (ModPHP) has no pool, and the server's
+// only PHP-FPM's version unless its virtual host named one.
 func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 	// OpenLiteSpeed runs LSPHP itself, with no PHP-FPM pool.
 	if s.Server == "openlitespeed" {
+		return
+	}
+	// mod_php runs in Apache, with no PHP-FPM pool, and Sifruno does not
+	// read its version: the server's only PHP-FPM is most often the same
+	// PHP (one php package on RHEL, one phpX.Y on Debian), so the note
+	// asks to check it.
+	if s.ModPHP != "" {
+		if s.PHPSource == "" {
+			s.modPHPVersion(versions)
+		}
 		return
 	}
 	address := socketOf(s.PHPPass)
@@ -644,7 +669,7 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 	case len(matched) > 1:
 		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "Two PHP-FPM pools (" + clip(poolName(matched[0])) + " and " + clip(poolName(matched[1])) + ") name the address the website's PHP is handed to (" + clip(address) + "). Only one of them can listen there, and which one is not known, so no pool's PHP settings are carried. If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
 	case address != "":
-		text := "The website's PHP-FPM pool (" + clip(s.PHPPass) + ") is in none of the pool files Sifruno reads (the pool folders /etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d, Plesk's /opt/plesk/php/X.Y/etc/php-fpm.d and DirectAdmin's /usr/local/directadmin/data/users/USER/php, and what PHP-FPM's main configuration includes from folders only root writes), so any PHP settings it sets are not carried."
+		text := "The website's PHP-FPM pool (" + clip(s.PHPPass) + ") is in none of the pool files Sifruno reads (the pool folders /etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d, Plesk's /opt/plesk/php/X.Y/etc/php-fpm.d and DirectAdmin's /usr/local/directadmin/data/users/USER/php, the /var/www/vhosts/system/DOMAIN/etc/php-fpm.conf Plesk writes for a domain it gives a PHP-FPM of its own, and what PHP-FPM's main configuration includes from folders only root writes), so any PHP settings it sets are not carried."
 		if lines := unfollowed(pools); len(lines) > 0 {
 			text += " PHP-FPM also read files through include lines Sifruno did not follow, and the pool may be in one of them: " + strings.Join(lines, "; ") + "."
 		}
@@ -662,7 +687,7 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 		version := ""
 		for _, p := range matched {
 			v := p.Version
-			if v == "" {
+			if v == "" && !pleskOwnPool(p) {
 				v = versions["/usr/sbin/php-fpm"]
 			}
 			if version != "" && v != version {
@@ -675,21 +700,82 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 			s.PHPSource = "php" + version + "-fpm"
 			return
 		}
+		if len(matched) == 1 && pleskOwnPool(matched[0]) {
+			s.pleskOwnVersion(matched[0], versions)
+			return
+		}
 	}
 	// An nginx block without fastcgi_pass runs no PHP at all.
 	if s.Server == "nginx" && s.PHPPass == "" {
 		return
 	}
+	if distinct := phpVersions(versions); len(distinct) == 1 {
+		s.PHPSource = "php" + distinct[0] + "-fpm"
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's block names no PHP-FPM pool of its own; the old server runs PHP " + distinct[0] + " only, so that is its version.", Where: s.Where})
+	}
+}
+
+// modPHPVersion gives a site whose PHP ran in mod_php (ModPHP), when
+// neither its virtual host nor the library Apache loads named the version,
+// the old server's PHP-FPM version of the same major version as the module
+// Apache lists, when there is one only, with a note to check it: one php
+// package on RHEL builds both. Otherwise the version is not known, and the
+// note says so.
+func (s *ServerSite) modPHPVersion(versions map[string]string) {
+	var same []string
+	for _, v := range phpVersions(versions) {
+		if s.modPHP == 0 || strings.HasPrefix(v, strconv.Itoa(s.modPHP)+".") {
+			same = append(same, v)
+		}
+	}
+	if len(same) == 1 {
+		s.PHPSource = "php" + same[0] + "-fpm"
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's PHP ran in Apache's mod_php, and the file Apache loads it from does not name its version. The old server's PHP-FPM is PHP " + same[0] + ", the only one of that major version, so that is taken as the website's version: check that mod_php was PHP " + same[0] + " too (php -v on the old server) before cutover.", Where: s.Where})
+		return
+	}
+	s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's PHP ran in Apache's mod_php, and neither the file Apache loads it from nor the old server's PHP-FPM programs say which PHP version it is, so this server's default PHP version is taken. Check the old server's (php -v there) and set the same here before cutover.", Where: s.Where})
+}
+
+// phpVersions is the PHP versions the old server's PHP-FPM programs are
+// (FPMVersionsCommand), each once, in order.
+func phpVersions(versions map[string]string) []string {
 	distinct := []string{}
 	for _, v := range versions {
 		if !slices.Contains(distinct, v) {
 			distinct = append(distinct, v)
 		}
 	}
+	slices.Sort(distinct)
+	return distinct
+}
+
+// pleskOwnPool reports the pool of the PHP-FPM Plesk runs for one domain,
+// from /var/www/vhosts/system/DOMAIN/etc/php-fpm.conf, which names no PHP
+// version: Plesk starts it with the /opt/plesk/php/X.Y/sbin/php-fpm of the
+// version chosen for the domain (FPMPool, FPMPoolsCommand).
+func pleskOwnPool(p FPMPool) bool {
+	return strings.HasPrefix(p.File, "/var/www/vhosts/system/")
+}
+
+// pleskOwnVersion gives a site whose PHP ran in the PHP-FPM Plesk runs for
+// its domain (pleskOwnPool) the one PHP version the old server runs; with
+// several, the version is not known, and the note says so. The files read
+// do not say which of them Plesk started it with, so /usr/sbin/php-fpm's,
+// the version given to a pool that names none, is not taken: Plesk's own
+// PHP is in /opt/plesk/php.
+func (s *ServerSite) pleskOwnVersion(p FPMPool, versions map[string]string) {
+	distinct := phpVersions(versions)
+	text := "The website's PHP ran in the PHP-FPM Plesk runs for its domain (" + clip(p.File) + "), and that file does not say which PHP version Plesk started it with"
 	if len(distinct) == 1 {
 		s.PHPSource = "php" + distinct[0] + "-fpm"
-		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's block names no PHP-FPM pool of its own; the old server runs PHP " + distinct[0] + " only, so that is its version.", Where: s.Where})
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: text + "; the old server runs PHP " + distinct[0] + " only, so that is its version.", Where: s.Where})
+		return
 	}
+	text += "; the old server runs PHP " + strings.Join(distinct, ", ") + ", so the website's version is not known. Check it in Plesk (the domain's PHP Settings) and set the same here before cutover."
+	if len(distinct) == 0 {
+		text = "The website's PHP ran in the PHP-FPM Plesk runs for its domain (" + clip(p.File) + "), and neither that file nor the old server's PHP-FPM programs say which PHP version it is. Check it in Plesk (the domain's PHP Settings) and set the same here before cutover."
+	}
+	s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: text, Where: s.Where})
 }
 
 // poolName is a pool as the notes name it: "FILE [NAME]".

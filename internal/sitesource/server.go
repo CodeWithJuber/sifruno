@@ -159,9 +159,47 @@ const ApacheModulesCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/htt
 //     talk.plesk.com/threads/migration-error-with-subscription.361621).
 //     Its program is /opt/plesk/php/X.Y/sbin/php-fpm, so PHP was built for
 //     /opt/plesk/php/X.Y, whose etc is the default configuration folder.
-//     A domain Plesk gives a PHP-FPM of its own reads
-//     /var/www/vhosts/system/DOMAIN/etc/php-fpm.conf instead (the same
-//     thread), which is not read here.
+//   - Plesk's dedicated PHP-FPM, the "Dedicated FPM application" among a
+//     domain's PHP handlers
+//     (docs.plesk.com/en/administrator-documentation/website-management/web-hosting/php-management/choosing-the-php-handler/):
+//     a PHP-FPM of the domain's own, which reads
+//     /var/www/vhosts/system/DOMAIN/etc/php-fpm.conf instead of the file
+//     above. Its unit, plesk-phpXY-fpm_DOMAIN_N.service, runs
+//     "/opt/plesk/php/X.Y/sbin/php-fpm -c
+//     /var/www/vhosts/system/DOMAIN/etc/php.ini --fpm-config
+//     /var/www/vhosts/system/DOMAIN/etc/php-fpm.conf --nodaemonize"
+//     (talk.plesk.com/threads/is-there-a-way-to-restart-reset-opcache-periodically-or-invalidate-not-accessed-files-dedicated-fpm-handler.363837),
+//     and ps names its master "php-fpm: master process
+//     (/var/www/vhosts/system/DOMAIN/etc/php-fpm.conf)" and its pool
+//     "php-fpm: pool DOMAIN"
+//     (talk.plesk.com/threads/opcache-preloading.370363). So PHP was built
+//     for /opt/plesk/php/X.Y here too, started without -p, but the file's
+//     path does not say which X.Y. Plesk generates the file: [global] with
+//     error_log and log_level, then one pool named for the domain with
+//     "prefix = /var/www/vhosts/system/$pool", "listen = php-fpm.sock" and
+//     the domain's php_value lines, and no include line, as Plesk's staff
+//     printed it from Plesk Obsidian 18.0.69
+//     (talk.plesk.com/threads/plesk-does-not-generate-the-dedicated-phpfpm8-1-pool-serverd-by-nginx-it-fails-silently-leaving-a-broken-stack-behind.377920)
+//     and a user from 18.0.42 (the thread above). Its header sends changes
+//     to the panel's PHP settings or to the [php-fpm-pool-settings]
+//     section of /var/www/vhosts/system/DOMAIN/conf/php.ini, and Plesk's
+//     staff say the same ("Plesk allows changing only settings specified
+//     under [php-fpm-pool-settings] section for both shared and dedicated
+//     php-fpm pools",
+//     talk.plesk.com/threads/customize-global-section-of-php-fpm-conf-in-php-fpm-dedicated-mode.364621);
+//     Plesk writes them into the pool's generated file (php_settings -u
+//     does so for a shared pool's,
+//     talk.plesk.com/threads/access-system-environment-variables-with-php-fpm.360423,
+//     and the same for this file is inferred). So the file holds what Plesk
+//     last wrote for the pool, which PHP-FPM runs from its last start or
+//     reload; conf/php.ini is not among the files the unit above hands
+//     PHP-FPM. Plesk's table of a domain's system folders gives
+//     /var/www/vhosts/system/DOMAIN to root with group psaserv and its etc
+//     to root alone, mode 755
+//     (docs.plesk.com/en/for-hosters-and-providers/advanced-admin-linux/virtual-hosts-configuration/website-directory-structure/virtual-host-structure-linux/),
+//     and the ls -la in the 18.0.69 thread shows the same owners and
+//     php-fpm.conf root's, mode 644: the website's user, the pool's, owns
+//     none of them. The php.ini named with -c is not read here.
 //   - DirectAdmin's CustomBuild PHP: /usr/local/phpXY/etc/php-fpm.conf,
 //     which includes one pool per user with
 //     "include=/usr/local/directadmin/data/users/*/php/php-fpmXY.conf"
@@ -189,7 +227,10 @@ const ApacheModulesCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/htt
 //   - a relative value is put below the main configuration's PHP_PREFIX,
 //     as above, and the value must then be below a folder only root writes
 //     on such servers: /etc, /opt/plesk/php or /usr/local/phpXY, or be
-//     DirectAdmin's users' php-fpmXY.conf files.
+//     DirectAdmin's users' php-fpmXY.conf files. In the files a Plesk
+//     domain's own PHP-FPM reads, whose PHP_PREFIX is
+//     /opt/plesk/php/X.Y for an X.Y no path names, a relative value is not
+//     followed ("!! prefix").
 //   - each file it names must be a regular file named in plain characters.
 //     In DirectAdmin's users' folders it must be USER/php/php-fpmXY.conf
 //     itself, and not a link: root would read whatever the user pointed it
@@ -197,7 +238,18 @@ const ApacheModulesCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/htt
 //     wins only a pool named for that user, as ParseFPMPools keeps no
 //     other from that folder. An include line in such a file, which its
 //     user may write, is never followed.
-//   - at most five files deep, as PHP-FPM, and MaxFPMFiles files in all.
+//   - at most five files deep, as PHP-FPM, and MaxFPMFiles files in all,
+//     main configurations among them.
+//
+// A Plesk domain's php-fpm.conf is read as a main configuration of its
+// own, after the others, only when DOMAIN is made of letters, digits, "."
+// and "-" and does not start with "."; when neither the domain's folder,
+// its etc nor the file is a link; and when all three are root's (test -O,
+// as the command runs as root), as Plesk lays them out above. Its PHP's
+// version is not known from it. Past MaxFPMFiles the command reads no
+// further main configuration and prints "!! limit" outside any file;
+// ParseFPMPools has no pool to name it on, so a site whose pool was not
+// read gets the note of a handler no pool listens at.
 //
 // An include line that is not followed is followed by "!! WHY" ("!! link
 // FILE" for a link), which ParseFPMPools turns into a note on that
@@ -224,17 +276,21 @@ const FPMPoolsCommand = `R=; export LC_ALL=C; N=$(printf '\n_'); N=${N%_}; n=0; 
 	`case $1 in "$R"/usr/local/directadmin/*) printf '!! tenant\n'; continue;; esac; ` +
 	`[ "$2" -lt 5 ] || { printf '!! depth\n'; continue; }; ` +
 	`v=${v#*=}; v=${v%%;*}; v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}; ` +
-	`case $v in \"?*\"|\'?*\') v=${v#?}; v=${v%?};; esac; case $v in ''|/*) ;; *) v=$3/$v;; esac; ` +
+	`case $v in \"?*\"|\'?*\') v=${v#?}; v=${v%?};; esac; case $v in ''|/*) ;; *) [ -n "$3" ] || { printf '!! prefix\n'; continue; }; v=$3/$v;; esac; ` +
 	`case $v in ''|*[!A-Za-z0-9._/@+*?-]*|*/.*|*//*) printf '!! pattern\n'; continue;; esac; ` +
 	`case $v in /etc/*|/opt/plesk/php/*|/usr/local/php[0-9][0-9]/*|/usr/local/directadmin/data/users/*/php/php-fpm[0-9][0-9].conf) ;; *) printf '!! outside\n'; continue;; esac; ` +
 	`set +f; for m in $R$v; do [ -f "$m" ] || continue; f=${m#"$R"}; ` +
 	`case $f in *[!A-Za-z0-9._/@+-]*) printf '!! pattern\n'; continue;; /usr/local/directadmin/data/users/*/*/*/*) printf '!! outside\n'; continue;; ` +
 	`/usr/local/directadmin/*) [ -L "$m" ] && { printf '!! link %s\n' "$f"; continue; };; esac; ` +
 	`[ $n -lt 1000 ] || { printf '!! limit\n'; break; }; n=$((n+1)); fpm_read "$m" $(($2+1)) "$3"; done; done; printf '<=\n'; }; ` +
-	// Each PHP-FPM's main configuration, with the folder PHP was built for.
-	`for c in $R/etc/php-fpm.conf $R/etc/php/*/fpm/php-fpm.conf $R/etc/opt/remi/php*/php-fpm.conf $R/opt/plesk/php/*/etc/php-fpm.conf $R/usr/local/php[0-9][0-9]/etc/php-fpm.conf; do ` +
-	`[ -f "$c" ] || continue; f=${c#"$R"}; case $f in /etc/opt/remi/*) p=${f%/php-fpm.conf}; p=/opt/remi/${p##*/}/root/usr;; /etc/*) p=/usr;; *) p=${f%/etc/php-fpm.conf};; esac; ` +
-	`n=$((n+1)); fpm_read "$c" 1 "$p"; done; ` +
+	// Each PHP-FPM's main configuration, with the folder PHP was built for,
+	// and each Plesk domain's own, whose folder is not known ("").
+	`for c in $R/etc/php-fpm.conf $R/etc/php/*/fpm/php-fpm.conf $R/etc/opt/remi/php*/php-fpm.conf $R/opt/plesk/php/*/etc/php-fpm.conf $R/usr/local/php[0-9][0-9]/etc/php-fpm.conf $R/var/www/vhosts/system/*/etc/php-fpm.conf; do ` +
+	`[ -f "$c" ] || continue; f=${c#"$R"}; case $f in /etc/opt/remi/*) p=${f%/php-fpm.conf}; p=/opt/remi/${p##*/}/root/usr;; /etc/*) p=/usr;; ` +
+	`/var/www/*) p=; d=${c%/etc/php-fpm.conf}; case ${d##*/} in .*|*[!A-Za-z0-9.-]*) continue;; esac; ` +
+	`{ [ -L "$d" ] || [ -L "$d/etc" ] || [ -L "$c" ]; } && continue; [ -O "$d" ] && [ -O "$d/etc" ] && [ -O "$c" ] || continue;; ` +
+	`*) p=${f%/etc/php-fpm.conf};; esac; ` +
+	`[ $n -lt 1000 ] || { printf '!! limit\n'; break; }; n=$((n+1)); fpm_read "$c" 1 "$p"; done; ` +
 	// The pool folders whose main configuration is not there.
 	`set +f; unset IFS; for f in $R/etc/php-fpm.d/*.conf $R/etc/php/*/fpm/pool.d/*.conf $R/etc/opt/remi/php*/php-fpm.d/*.conf $R/opt/plesk/php/*/etc/php-fpm.d/*.conf $R/usr/local/directadmin/data/users/*/php/php-fpm[0-9][0-9].conf; do ` +
 	`[ -f "$f" ] || continue; case $f in "$R"/usr/local/directadmin/*) [ -L "$f" ] && continue; c=${f##*/php-fpm}; c=$R/usr/local/php${c%.conf}/etc/php-fpm.conf;; ` +
@@ -889,7 +945,9 @@ func apacheMainAnswer(out []byte, asked []string) (map[string][]byte, error) {
 
 // FPMPool is one PHP-FPM pool, its [name] section: the file that section
 // first stands in, where it listens, the PHP version its PHP-FPM is ("" for
-// RHEL's, whose version is /usr/sbin/php-fpm's), and its PHP setting lines
+// RHEL's, whose version is /usr/sbin/php-fpm's, and for the one Plesk runs
+// for a domain from /var/www/vhosts/system/DOMAIN/etc/php-fpm.conf, which
+// names no version), and its PHP setting lines
 // in the order PHP-FPM read them, each line from another file naming that
 // file (htaccess.PoolLine.File). Clipped says it had more than
 // MaxPoolPHPLines of them, and PHP is not all it sets. After them come the
@@ -976,6 +1034,7 @@ var fpmUnread = map[string]string{
 	"link":    "a file it names is a link in a DirectAdmin user's folder, which that user may change, so Sifruno does not read it",
 	"limit":   "Sifruno reads at most " + strconv.Itoa(MaxFPMFiles) + " PHP-FPM configuration files from one server, and the files before it came to that",
 	"nomain":  "no PHP-FPM main configuration (php-fpm.conf) is where its distribution keeps it for this pool's folder, so Sifruno does not know how PHP-FPM reads the line",
+	"prefix":  "its value is a relative name, which PHP-FPM reads below the folder its PHP was built for, and the PHP-FPM Plesk runs for one domain is /opt/plesk/php/X.Y/sbin/php-fpm for an X.Y its configuration does not name, so Sifruno does not know which folder that is",
 }
 
 // unreadReason is the reason an include line that was not followed does
@@ -1007,7 +1066,11 @@ func unreadReason(word, file string) string {
 // pool again. A DirectAdmin user's file starts in no pool, and when it
 // opens none, the pool open before it is open after it. When the main
 // configuration is read, its include lines not followed ("!! WHY") are
-// named on each of its pools. A file read on its own ("== FILE") keeps its
+// named on each of its pools. A Plesk domain's own php-fpm.conf is such a
+// main configuration, its pools' version unknown; its relative listen,
+// "php-fpm.sock" below "prefix = /var/www/vhosts/system/$pool", is put
+// below the prefix as any pool's is. A "!! limit" outside any file names
+// no line, and is left out. A file read on its own ("== FILE") keeps its
 // pools to itself, as before, and names its own include lines on the pool
 // they stand in.
 func ParseFPMPools(out []byte) []FPMPool {

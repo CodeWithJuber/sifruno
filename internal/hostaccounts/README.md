@@ -1940,9 +1940,13 @@ root over the migration's SSH with every path checked first:
   16 MiB in all; `include` lines followed only to files the command
   printed), each PHP-FPM's main configuration and the files its `include`
   lines name below `/etc`, `/opt/plesk/php`, `/usr/local/phpXY` or
-  DirectAdmin's users' `php-fpmXY.conf` files (at most five deep and 1000
-  files; an include line in a DirectAdmin user's file is not followed, and
-  each line not followed is named), else the pool folders file by file:
+  DirectAdmin's users' `php-fpmXY.conf` files, and the
+  `/var/www/vhosts/system/DOMAIN/etc/php-fpm.conf` Plesk writes for a
+  domain it gives a PHP-FPM of its own, when root owns it, its `etc` and
+  the domain's folder, with no link (at most five deep and 1000 files; an
+  include line in a DirectAdmin user's file, or a relative one in Plesk's
+  per-domain file, is not followed, and each line not followed is named),
+  else the pool folders file by file:
   each pool's section, `listen`, `prefix` and PHP setting lines, and each
   `php-fpm -v`, `stat` of
   each document root (which must be a folder below `/var/www`, `/srv`,
@@ -2061,6 +2065,30 @@ root over the migration's SSH with every path checked first:
   note asking to check. A line in any other section is named as not
   carried. `docs/proofs/server-move-apache-sections/transcript.txt` checks
   this reading against Apache 2.4.58 with mod_php 8.3.6.
+
+  Which PHP ran an Apache site is first judged by the handler Apache's
+  main server gives PHP files (`ApacheMain.handler`, read by
+  `ParseApacheMainLoaded` from the files `httpd -t -D DUMP_INCLUDES`
+  lists): its `SetHandler` and `AddHandler` lines for PHP files at the top
+  level and in `<Files>`, `<FilesMatch>`, `<Directory>` and `<IfModule>`
+  sections, merged under the virtual host's as Apache merges them, with a
+  section for a module held exactly when `httpd -M` lists it and, for a
+  shared one, its `LoadModule` line came first. Debian's `php8.x-fpm.conf`
+  enabled beside mod_php hands PHP files to PHP-FPM, RHEL's `php.conf`
+  hands them to `www.sock` unless mod_php is loaded, and DirectAdmin's
+  virtual host `AddHandler` in `<If "-f %{REQUEST_FILENAME}">` goes over
+  its main server's. Where the main server's line hands PHP to PHP-FPM,
+  the site's pool is the one at that socket and the virtual host's PHP
+  lines are named as having done nothing; where it hands PHP to mod_php
+  (`ServerSite.ModPHP`), no pool is taken, the plan names the line, and
+  the version is the one the `LoadModule` line's library names
+  (Debian's `libphp8.3.so`) or else, with a note to check it, the
+  server's only PHP-FPM of the same major version. A line Sifruno cannot
+  judge (a condition, a pattern, a `<Directory>` with wildcards that may
+  hold the site's files) is a note, and the virtual host decides alone.
+  A Plesk domain's own PHP-FPM names no version, so the site takes the
+  server's only one, or none with a note. `docs/proofs/server-move-main-php/transcript.txt`
+  checks this against Apache 2.4.58 with mod_php 8.3.6 and PHP-FPM 8.3.6.
 
   The plan names the file and line each came from, and says which ones
   the old server locked with a `php_admin` line. The copy (`placeFiles`)

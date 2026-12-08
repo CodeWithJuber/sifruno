@@ -20,6 +20,9 @@ regexes = [
   '''\.Stats\(\)\.KeyN > MaxGenerations''',
   # OpenLiteSpeed handler names in generated vhost configuration.
   '''^\s*add\s+lsapi:sifruno-[0-9a-z-]+\s''',
+  # A made-up CyberPanel handler name (lsapi: and the name of a child
+  # domain's PHP program) in internal/sitesource/ols_test.go.
+  '''lsapi:examp12345678[\s"]''',
   # Prose in lab/hostwebruntime-serving-host/README.md.
   '''keys, duplicate/foreign markers''',
   # The fake WHM API token in internal/whmsource/whmtest and

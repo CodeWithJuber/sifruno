@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"sifruno/internal/acme"
 	"sifruno/internal/dbhost"
@@ -1022,6 +1024,36 @@ func scrub(text string, secrets ...string) string {
 		}
 	}
 	return clip(strings.Join(strings.Fields(string(b)), " "))
+}
+
+// scrubLine makes one line of a move's comparison safe for the job record
+// without losing the site's own words. Unlike scrub, it keeps every printable
+// character, in any script, so a page title and verify's arrow read as the
+// site and the report wrote them; it drops control and format characters
+// (bidirectional overrides and zero-width marks among them) and bytes that
+// are not UTF-8, so a title cannot reorder or hide the line it sits in. White
+// space folds to single spaces, and the line is cut to technicalLimit bytes
+// between two characters. The lines come from verify's report, which never
+// holds a password, so nothing is redacted.
+func scrubLine(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		switch {
+		case unicode.IsSpace(r):
+			b.WriteByte(' ')
+		case r != utf8.RuneError && unicode.IsPrint(r):
+			b.WriteRune(r)
+		}
+	}
+	line := strings.Join(strings.Fields(b.String()), " ")
+	if len(line) <= technicalLimit {
+		return line
+	}
+	cut := technicalLimit
+	for cut > 0 && !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+	return line[:cut]
 }
 
 func clip(text string) string {

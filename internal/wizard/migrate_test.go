@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"sifruno/internal/acme"
 	"sifruno/internal/cpsource"
@@ -736,6 +737,40 @@ func TestVerifyDifferencesSayWhatToDo(t *testing.T) {
 	f = newMigrationFixture(t)
 	if v = f.migrate(t).Migration.Verify; v.Why != "" || v.Next != "" {
 		t.Fatalf("a matching copy: %+v", v)
+	}
+}
+
+// #52: the comparison lines keep the site's own words, in any script, and
+// verify's arrow, but no character that could reorder or hide the line.
+func TestVerifyLinesKeepTheSiteWords(t *testing.T) {
+	f := newMigrationFixture(t)
+	f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 3 failed check(s)", Counts: migrateverify.Counts{PagesCompared: 3, PagesFail: 3}, Pages: []migrateverify.PageResult{
+		{Path: "/", Result: migrateverify.Fail, Reason: `title differs: "Магазин — Café" → "Магазин – Café"`},
+		{Path: "/about/", Result: migrateverify.Fail, Reason: "status 200 → 404"},
+		{Path: "/spoof/", Result: migrateverify.Fail, Reason: "title differs: \"a\u202egnp.exe\u2066x\u200fy\x1b[2J\tz\u00a0w\xff\" → \"b\""},
+	}}
+	want := []string{
+		`FAIL page /: title differs: "Магазин — Café" → "Магазин – Café"`,
+		"FAIL page /about/: status 200 → 404",
+		`FAIL page /spoof/: title differs: "agnp.exexy[2J z w" → "b"`,
+	}
+	if v := f.migrate(t).Migration.Verify; !slices.Equal(v.Lines, want) {
+		t.Fatalf("lines:\n%q\nwant\n%q", v.Lines, want)
+	}
+}
+
+func TestScrubLineClipsBetweenCharacters(t *testing.T) {
+	long := strings.Repeat("é", technicalLimit) // two bytes each
+	got := scrubLine(long)
+	if len(got) > technicalLimit || !utf8.ValidString(got) || got != strings.Repeat("é", technicalLimit/2) {
+		t.Fatalf("clipped to %d bytes, valid %v", len(got), utf8.ValidString(got))
+	}
+	odd := "x" + long
+	if got = scrubLine(odd); len(got) != technicalLimit-1 || !utf8.ValidString(got) {
+		t.Fatalf("an odd cut: %d bytes, valid %v", len(got), utf8.ValidString(got))
+	}
+	if got = scrubLine("  a \n\n b\u3000c  "); got != "a b c" {
+		t.Fatalf("white space: %q", got)
 	}
 }
 

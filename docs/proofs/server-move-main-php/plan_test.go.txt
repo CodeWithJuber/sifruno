@@ -21,7 +21,7 @@ package hostaccounts
 //   - PHP-FPM's versions by PROOF_VERSIONS, the text run.sh gives;
 //   - the document root's files by a scan of R/var/www/blog.
 //
-// It prints the plan's PHP version (PHPSOURCE), each PHP setting it
+// It prints the plan's PHP version (PHPSOURCE, quoted), each PHP setting it
 // carries (SITE), each PHP line it names as not carried (NOTE) and its
 // notes on which PHP ran the website (INFO).
 
@@ -114,7 +114,7 @@ func TestProofMainPHPPlan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
-	fmt.Printf("PHPSOURCE %s %s\n", name, plan.PHPSource)
+	fmt.Printf("PHPSOURCE %s %q\n", name, plan.PHPSource)
 	for _, c := range plan.Converted {
 		v, ok := strings.CutPrefix(c.Rule, "PHP setting ")
 		if !ok {

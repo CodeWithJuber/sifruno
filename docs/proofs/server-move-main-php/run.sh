@@ -221,7 +221,7 @@ run() {
         local text=${e#note }
         check "$(grep -E '^(NOTE|INFO) ' "$work/$c.log" | grep -cF -- "$text" | sed 's/^[1-9][0-9]*$/named/')" named "$c: the plan says: ...$text...";;
       phpsource\ *)
-        check "$(sed -n 's/^PHPSOURCE blog.example.test *//p' "$work/$c.log")" "${e#phpsource }" "$c: the plan's PHP version is '${e#phpsource }'";;
+        check "$(sed -n 's/^PHPSOURCE blog.example.test "\(.*\)"$/\1/p' "$work/$c.log")" "${e#phpsource }" "$c: the plan's PHP version is '${e#phpsource }'";;
     esac
   done
   say

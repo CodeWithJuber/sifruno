@@ -47,10 +47,10 @@ var (
 	apacheHarmless = map[string]bool{
 		"servername": true, "serveralias": true, "documentroot": true, "serveradmin": true, "errorlog": true, "customlog": true,
 		"transferlog": true, "loglevel": true, "sslengine": true, "sslcertificatefile": true, "sslcertificatekeyfile": true,
-		"sslcertificatechainfile": true, "sslprotocol": true, "sslciphersuite": true, "sslhonorcipherorder": true,
+		"sslprotocol": true, "sslciphersuite": true, "sslhonorcipherorder": true,
 		"suexecusergroup": true, "assignuserid": true, "directoryindex": true, "options": true, "allowoverride": true,
 		"protocols": true, "keepalive": true, "usecanonicalname": true, "header": true, "addhandler": true, "sethandler": true,
-		"includeoptional": true, "sslcacertificatefile": true,
+		"includeoptional": true,
 		// SSLRequireSSL refuses plain http, which a TLS virtual host
 		// never gets.
 		"sslrequiressl": true,
@@ -108,6 +108,10 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 	}
 	at := func(n *htaccess.Node) string { return fmt.Sprintf("%s line %d", file, n.Line) }
 	var aliases []string
+	// chain, ca and caPath are the virtual host's SSLCertificateChainFile,
+	// SSLCACertificateFile and SSLCACertificatePath lines, if any.
+	var chain, ca string
+	var caPath *sitemodel.Item
 	var visit func([]*htaccess.Node)
 	visit = func(nodes []*htaccess.Node) {
 		for _, n := range nodes {
@@ -162,6 +166,50 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 				} else {
 					s.TLS.Key = arg(0)
 				}
+			// The certificate's chain, which mod_ssl sends after the leaf
+			// (modules/ssl/ssl_engine_init.c in github.com/apache/httpd,
+			// 2.4.x and 2.4.58 alike). With SSLCertificateChainFile set,
+			// ssl_init_ctx_cert_chain loads its certificates as the
+			// context's extra chain (use_certificate_chain,
+			// SSL_CTX_add_extra_chain_cert) and ssl_init_server_certs reads
+			// only the first certificate of SSLCertificateFile
+			// (SSL_CTX_use_certificate_file); without it, it reads the
+			// whole file (SSL_CTX_use_certificate_chain_file), whose other
+			// certificates are then the certificate's own chain.
+			// SSLCACertificateFile and SSLCACertificatePath fill the verify
+			// store (modssl_CTX_load_verify_locations), and OpenSSL builds a
+			// chain from that store only when the certificate has no chain
+			// of its own and the context no extra chain (ssl_add_cert_chain
+			// in ssl/statem/statem_lib.c, github.com/openssl/openssl,
+			// openssl-3.0); mod_ssl does not set SSL_MODE_NO_AUTO_CHAIN. So
+			// the chain file is what is sent when it is set, even over a
+			// chain in the certificate file, and the CA file counts only
+			// when there is neither. Apache 2.4.58 with OpenSSL 3.0.13 sent
+			// exactly that (the proof run at integration). Releases before
+			// 2.4.8 read only the first certificate of SSLCertificateFile
+			// (SSL_read_X509 in 2.4.6's ssl_engine_pphrase.c, then
+			// SSL_CTX_use_certificate), so there a chain in the certificate
+			// file was never sent and the CA file counted over it
+			// ("SSLCertificateChainFile became obsolete with version 2.4.8",
+			// httpd.apache.org/docs/2.4/mod/mod_ssl.html); the certificate
+			// step installs only a path it verifies, so that chain is still
+			// safe to offer it. A line the virtual host does not set it takes
+			// from the main server (cfgMergeString in ssl_engine_config.c),
+			// which this parser, reading the virtual host alone, does not
+			// see: the certificate step then has the certificate file's
+			// certificates only.
+			case "sslcertificatechainfile":
+				chain = arg(0)
+			case "sslcacertificatefile":
+				ca = arg(0)
+			case "sslcacertificatepath":
+				// A folder of hashed links, which only a verify store reads,
+				// not a file the broker's commands read. Without client
+				// certificates (SSLVerifyClient none) it serves Apache only
+				// to build the certificate's chain, so it is a note: the
+				// certificate step refuses a leaf it cannot verify, and the
+				// note says why and what to do.
+				caPath = &sitemodel.Item{Part: "rule", Text: n.Name + " " + clip(arg(0)) + ": Sifruno does not read the certificates in this folder. If the certificate file holds no chain and SSLCACertificateFile does not hold it either, Apache may have built the certificate's chain from this folder, and then the certificate is not copied. To carry it, put the chain after the certificate in its file on the old server.", Where: at(n)}
 			case "sethandler", "addhandler":
 				joined := strings.Join(n.Args, " ")
 				if m := apachePHP.FindStringSubmatch(joined); m != nil && s.PHPSource == "" {
@@ -213,6 +261,14 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 	// Plesk's virtual hosts have it (pleskTLSDirs).
 	if s.TLS != nil && s.TLS.Certificate != "" && s.TLS.Key == "" {
 		s.TLS.Key = s.TLS.Certificate
+	}
+	// A chain or CA file goes with a certificate; alone it serves nothing.
+	// The CA folder builds no chain once a chain file is set.
+	if s.TLS != nil {
+		s.TLS.Chain, s.TLS.CA = chain, ca
+		if caPath != nil && chain == "" {
+			s.Notes = append(s.Notes, *caPath)
+		}
 	}
 	return s
 }

@@ -1,20 +1,23 @@
 package htaccess
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
 
 // PHP settings written as INI text: a document root's .user.ini, and
-// nginx's fastcgi_param PHP_VALUE. PHP-FPM reads both (php-src
-// sapi/fpm/fpm/fpm_main.c, PHP-8.3): init_request_info parses PHP_VALUE
-// with zend_parse_ini_string and ZEND_INI_SCANNER_NORMAL, and
-// sapi_cgi_activate, which runs later in php_request_startup, reads each
-// .user.ini from the document root down to the script's folder with the
-// same scanner and applies it at PHP_INI_PERDIR. So for one setting a
-// .user.ini wins over PHP_VALUE. Apache's mod_php reads neither, so these
-// carry only for a site whose PHP runs through PHP-FPM; the caller
-// decides that (a cPanel move carries none of them).
+// nginx's fastcgi_param PHP_VALUE and PHP_ADMIN_VALUE. PHP-FPM reads all
+// three (php-src sapi/fpm/fpm/fpm_main.c, PHP-8.3): init_request_info
+// parses PHP_VALUE and then PHP_ADMIN_VALUE with zend_parse_ini_string and
+// ZEND_INI_SCANNER_NORMAL, and sapi_cgi_activate, which runs later in
+// php_request_startup, reads each .user.ini from the document root down to
+// the script's folder with the same scanner and applies it at
+// PHP_INI_PERDIR. So for one setting PHP_ADMIN_VALUE wins over PHP_VALUE,
+// and a .user.ini wins over PHP_VALUE but not over PHP_ADMIN_VALUE, which
+// locks the setting (PHPAdminValueSettings). Apache's mod_php reads none
+// of them, so these carry only for a site whose PHP runs through PHP-FPM;
+// the caller decides that (a cPanel move carries none of them).
 //
 // A setting carries by the root .htaccess's own rule (phpsettings.go): the
 // same names, the same value shapes, into the same phpIniOverride. Only
@@ -32,20 +35,30 @@ import (
 //     ! and brackets, the binary operators of equal precedence from left
 //     to right;
 //   - names are matched exactly, as PHP looks them up, and a line in a
-//     [PATH=...] or [HOST=...] section applied to that path or host only.
+//     .user.ini's [PATH=...] or [HOST=...] section applied to that path or
+//     host only. In nginx's PHP_VALUE and PHP_ADMIN_VALUE a section line
+//     does nothing: fastcgi_ini_parser in sapi/fpm/fpm/fpm_main.c takes
+//     classic entries only and drops a section with a log line, so the
+//     lines after it applied to every request (seen on PHP-FPM 8.3.6:
+//     memory_limit under [PATH=/nowhere] and under [HOST=other.example]
+//     both reached a request for another path and host) and carry.
 //
 // A value that names another setting or an environment variable (${...})
 // does not carry. auto_prepend_file and auto_append_file are warnings, not
 // notes: the file they name, often a firewall, does not run on the copy.
 
-// PHPINI is what a .user.ini or PHP_VALUE set for the whole site: the
-// settings this server carries, each once with its last line, in the order
-// they first appear; each other setting line with why it does not move;
-// and a warning for each file PHP ran before or after every script.
+// PHPINI is what a .user.ini, or nginx's PHP_VALUE and PHP_ADMIN_VALUE,
+// set for the whole site: the settings this server carries, each once with
+// its last line, in the order they first appear; each other setting line
+// with why it does not move; and a warning for each file PHP ran before or
+// after every script. AdminNotCarried are the lines of a PHP_ADMIN_VALUE
+// that do not move, kept apart from NotCarried so that each names its own
+// fastcgi_param; only PHPAdminValueSettings and PHPValueAndAdmin fill it.
 type PHPINI struct {
-	Settings   []PHPSetting
-	NotCarried []FileWarning
-	Warnings   []FileWarning
+	Settings        []PHPSetting
+	NotCarried      []FileWarning
+	AdminNotCarried []FileWarning
+	Warnings        []FileWarning
 }
 
 // MaxININotCarried bounds the lines PHPINI names as not carried.
@@ -54,7 +67,7 @@ const MaxININotCarried = 64
 // UserINISettings reads a document root's .user.ini, named file.
 func UserINISettings(file string, data []byte) PHPINI {
 	lines := strings.Split(strings.TrimPrefix(string(data), "\xef\xbb\xbf"), "\n")
-	return readPHPINI(file, lines, func(i int) int { return i + 1 }, false)
+	return readPHPINI(file, lines, func(i int) int { return i + 1 }, "")
 }
 
 // PHPValueSettings reads the value of one fastcgi_param PHP_VALUE
@@ -62,14 +75,61 @@ func UserINISettings(file string, data []byte) PHPINI {
 // its variables' values in for each request, so a line that names one
 // ($document_root) does not carry.
 func PHPValueSettings(file string, line int, value string) PHPINI {
-	return readPHPINI(file, strings.Split(value, "\n"), func(int) int { return line }, true)
+	return readPHPINI(file, strings.Split(value, "\n"), func(int) int { return line }, "PHP_VALUE")
 }
 
-// readPHPINI reads INI lines; nginx says they are a PHP_VALUE's.
-func readPHPINI(file string, lines []string, lineOf func(int) int, nginx bool) PHPINI {
+// PHPAdminValueSettings reads the value of one fastcgi_param
+// PHP_ADMIN_VALUE directive at line of file as PHPValueSettings reads a
+// PHP_VALUE, and marks each setting it carries locked (Admin). PHP-FPM
+// reads both the same way (php-src PHP-8.3): init_request_info in
+// sapi/fpm/fpm/fpm_main.c parses each with the same zend_parse_ini_string
+// call and ZEND_INI_SCANNER_NORMAL, and fastcgi_ini_parser hands each
+// entry to fpm_php_apply_defines_ex (sapi/fpm/fpm/fpm_php.c), PHP_VALUE's
+// with ZEND_INI_USER and PHP_ADMIN_VALUE's with ZEND_INI_SYSTEM. That
+// passes on to fpm_php_zend_ini_alter_master, which sets the value whatever
+// the setting's lock and, for ZEND_INI_SYSTEM only, sets its modifiable to
+// ZEND_INI_SYSTEM: the website's .user.ini, applied at PHP_INI_PERDIR, and
+// its own ini_set then no longer change it (Zend/zend_ini.c
+// zend_alter_ini_entry_ex refuses a mode the setting's modifiable lacks).
+// The copy writes such a setting as php_admin_value or php_admin_flag,
+// which locks it the same way. Its lines that do not carry are
+// AdminNotCarried; its warnings say PHP_ADMIN_VALUE named the file.
+func PHPAdminValueSettings(file string, line int, value string) PHPINI {
+	out := readPHPINI(file, strings.Split(value, "\n"), func(int) int { return line }, "PHP_ADMIN_VALUE")
+	for i := range out.Settings {
+		out.Settings[i].Admin = true
+	}
+	out.AdminNotCarried, out.NotCarried = out.NotCarried, nil
+	return out
+}
+
+// PHPValueAndAdmin is what nginx's fastcgi_param PHP_VALUE and
+// PHP_ADMIN_VALUE set together, read by PHPValueSettings and
+// PHPAdminValueSettings: PHP_ADMIN_VALUE's settings laid over PHP_VALUE's
+// by mergeSetting's rule, as init_request_info applies PHP_ADMIN_VALUE
+// after PHP_VALUE, so a setting both name takes PHP_ADMIN_VALUE's value
+// and lock. Both's lines that do not carry stay. A PHP_VALUE warning
+// stays unless PHP_ADMIN_VALUE names a file for the same setting too: PHP
+// ran that one instead.
+func PHPValueAndAdmin(value, admin PHPINI) PHPINI {
+	out := PHPINI{Settings: MergePHPSettings(value.Settings, admin.Settings), NotCarried: value.NotCarried, AdminNotCarried: admin.AdminNotCarried}
+	for _, w := range value.Warnings {
+		if !slices.ContainsFunc(admin.Warnings, func(a FileWarning) bool { return a.Directive == w.Directive }) {
+			out.Warnings = append(out.Warnings, w)
+		}
+	}
+	out.Warnings = append(out.Warnings, admin.Warnings...)
+	return out
+}
+
+// readPHPINI reads INI lines: a .user.ini's, or with param those of the
+// value of nginx's fastcgi_param of that name (PHP_VALUE or
+// PHP_ADMIN_VALUE).
+func readPHPINI(file string, lines []string, lineOf func(int) int, param string) PHPINI {
 	how := "the old server's PHP-FPM read the website's .user.ini"
+	nginx := param != ""
 	if nginx {
-		how = "the old server's nginx handed PHP_VALUE to the website's PHP-FPM"
+		how = "the old server's nginx handed " + param + " to the website's PHP-FPM"
 	}
 	var out PHPINI
 	special := false
@@ -80,8 +140,12 @@ func readPHPINI(file string, lines []string, lineOf func(int) int, nginx bool) P
 		case line == "" || line[0] == ';' || line[0] == '#':
 			continue
 		case line[0] == '[':
-			section := strings.ToUpper(strings.TrimPrefix(line, "["))
-			special = strings.HasPrefix(section, "PATH") || strings.HasPrefix(section, "HOST")
+			// PHP-FPM drops a section in a fastcgi_param's value and keeps
+			// the lines after it.
+			if !nginx {
+				section := strings.ToUpper(strings.TrimPrefix(line, "["))
+				special = strings.HasPrefix(section, "PATH") || strings.HasPrefix(section, "HOST")
+			}
 			continue
 		}
 		key, rest, ok := strings.Cut(line, "=")
@@ -169,8 +233,10 @@ func (out *PHPINI) read(file string, at int, name, rest, how string, nginx, flag
 // pool's php_admin line with fpm_php_zend_ini_alter_master, which changes
 // the value but sets modifiable only for ZEND_INI_SYSTEM (php-src
 // sapi/fpm/fpm/fpm_php.c, PHP-8.3), so the setting stays the
-// administrator's with PHP_VALUE's value. A .user.ini line for a locked
-// setting never gets here (serverPHPSettings leaves it out).
+// administrator's with PHP_VALUE's value. A locked s, as PHP_ADMIN_VALUE's
+// are (PHPValueAndAdmin), brings its lock with its value. A .user.ini line
+// for a setting the pool locked never gets here (serverPHPSettings leaves
+// it out).
 func mergeSetting(list []PHPSetting, s PHPSetting) []PHPSetting {
 	for i := range list {
 		if list[i].Name == s.Name {

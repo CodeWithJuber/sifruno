@@ -28,12 +28,14 @@ import (
 //     sits in; try_files $uri $uri/ FALLBACK becomes the usual
 //     front-controller rules;
 //   - the PHP location tells that the site runs PHP, which version its
-//     socket names, and the fastcgi_param PHP_VALUE nginx hands PHP: the
-//     location's own last one, or, when the location sets no fastcgi_param
-//     of its own (include fastcgi_params sets some), the server's, or,
-//     when the server sets none either, nginx's http block's, as nginx
-//     inherits array directives. php-fpm keeps the last PHP_VALUE it is
-//     handed. A PHP_VALUE that never reaches PHP is a note.
+//     socket names, and the fastcgi_param PHP_VALUE and PHP_ADMIN_VALUE
+//     nginx hands PHP: the location's own last one of each, or, when the
+//     location sets no fastcgi_param of its own (include fastcgi_params
+//     sets some), the server's, or, when the server sets none either,
+//     nginx's http block's, as nginx inherits array directives. php-fpm
+//     keeps the last one of each name it is handed, and applies
+//     PHP_ADMIN_VALUE's settings after PHP_VALUE's, locked (phpParams). A
+//     PHP_VALUE or PHP_ADMIN_VALUE that never reaches PHP is a note.
 //
 // The rewrite lines are Apache's syntax for the document root's .htaccess,
 // which OpenLiteSpeed reads (internal/htaccess, doc.go): a per-directory
@@ -47,9 +49,12 @@ type Conversion struct {
 	Rewrites  []string
 	Redirects []sitemodel.Redirect
 	Folders   []string
-	// PHPValue is what the PHP_VALUE nginx hands the site's PHP sets
-	// (htaccess.PHPValueSettings): what carries, what does not and why,
-	// and the files it made PHP run before or after every script.
+	// PHPValue is what the fastcgi_param PHP_VALUE and PHP_ADMIN_VALUE
+	// nginx hands the site's PHP set together (htaccess.PHPValueAndAdmin):
+	// PHP_ADMIN_VALUE's settings, locked (Admin), laid over PHP_VALUE's;
+	// what does not carry and why, PHP_ADMIN_VALUE's lines apart
+	// (AdminNotCarried); and the files they made PHP run before or after
+	// every script.
 	PHPValue      htaccess.PHPINI
 	Refused       []sitemodel.Item
 	Notes         []sitemodel.Item
@@ -67,8 +72,14 @@ type Conversion struct {
 	Front *Front
 }
 
-// TLSFiles are the certificate and key files a server block names.
-type TLSFiles struct{ Certificate, Key string }
+// TLSFiles are the certificate and key files a server block names, and the
+// files of CA certificates an Apache virtual host names apart from the
+// certificate file ("" for none). Chain is SSLCertificateChainFile: when
+// it is set, mod_ssl sends its certificates after the leaf, even over a
+// chain in the certificate file. CA is SSLCACertificateFile, which mod_ssl
+// builds a chain from only when there is no chain file and the certificate
+// file holds only the leaf. apacheSite cites the sources.
+type TLSFiles struct{ Certificate, Key, Chain, CA string }
 
 // harmless directives change caching, logging, compression or headers, or
 // set what Sifruno sets itself (listen, server names, root, TLS). They do
@@ -128,14 +139,22 @@ var (
 
 // Apply puts the conversion into the website model: its rules, its PHP
 // settings, and every refused or noted line. A refusal makes the site not
-// Native: it does not move until a person deals with that line.
+// Native: it does not move until a person deals with that line. The model
+// holds no lock, so a setting PHP_ADMIN_VALUE locked does not move there,
+// as a .htaccess's php_admin lines do not (Site.HtaccessSettings): it
+// would become one the website's own code may change.
 func (c Conversion) Apply(site *sitemodel.Site) {
 	site.Rules.Rewrites = append([]string{}, c.Rewrites...)
 	site.Rules.Redirects = append([]sitemodel.Redirect{}, c.Redirects...)
 	site.Rules.Folders = append([]string{}, c.Folders...)
 	site.Rules.Native = len(c.Refused) == 0
 	for _, s := range c.PHPValue.Settings {
-		site.AddSetting(s.Name, s.Value, fmt.Sprintf("%s line %d", s.File, s.Line))
+		where := fmt.Sprintf("%s line %d", s.File, s.Line)
+		if s.Admin {
+			site.Skip("php", "The PHP setting "+clip(s.Name)+" (fastcgi_param PHP_ADMIN_VALUE) is one only the old server's administrator could set; it does not move to the website's own settings.", where)
+			continue
+		}
+		site.AddSetting(s.Name, s.Value, where)
 	}
 	for _, item := range PHPValueItems(c.PHPValue) {
 		site.Skip(item.Part, item.Text, item.Where)
@@ -157,20 +176,14 @@ type converter struct {
 	// nginx's http block is read from.
 	files map[string]*NginxFile
 	c     Conversion
-	// values are the server's and its locations' PHP_VALUE lines in file
-	// order; serverValue is the server level's last one, and serverParams
-	// says the server level sets fastcgi_param lines of its own; reaching
-	// are what each PHP location hands PHP (nil for none).
-	values       []*Directive
-	serverValue  *Directive
+	// params is what the converter tracks of each of phpParams, by its index
+	// there; serverParams says the server level sets fastcgi_param lines of
+	// its own, of any name.
+	params       [len(phpParams)]phpParam
 	serverParams bool
-	reaching     []*Directive
 	// http is what nginx's http block hands a server that sets no
-	// fastcgi_param, read once a PHP location needs it; httpUnknown is set
-	// when a PHP location takes the http block's lines and Sifruno could
-	// not read the block whole after its last PHP_VALUE.
-	http        *httpParams
-	httpUnknown bool
+	// fastcgi_param, read once a PHP location needs it.
+	http *httpParams
 	// late are the front-controller rules, which come last.
 	late []string
 	// rules are every rule before them, in file order.
@@ -203,8 +216,8 @@ func convertNginx(s Server, files map[string]*NginxFile) Conversion {
 		switch {
 		case d.Name == "fastcgi_param":
 			v.serverParams = true
-			if len(d.Args) >= 2 && d.Args[0] == "PHP_VALUE" {
-				v.serverValue = d
+			if i := phpParamOf(d); i >= 0 {
+				v.params[i].server = d
 			}
 		case d.Name == "include" && len(d.Args) == 1 && paramIncludes.MatchString(d.Args[0]):
 			v.serverParams = true
@@ -264,74 +277,133 @@ func convertNginx(s Server, files map[string]*NginxFile) Conversion {
 // paramIncludes are the stock files that set fastcgi_param lines.
 var paramIncludes = regexp.MustCompile(`^(/etc/nginx/)?(fastcgi_params|fastcgi\.conf|snippets/fastcgi-php\.conf)$`)
 
-// differentPHPValues is the note on each PHP_VALUE line of a site whose PHP
-// locations hand PHP different ones.
-const differentPHPValues = "The PHP locations hand PHP different fastcgi_param PHP_VALUE settings, so none of them is carried; set them again in the website's PHP settings."
+// phpParams are the fastcgi_param names PHP-FPM reads PHP settings from,
+// in the order it applies them, and how each one's value is read
+// (php-src PHP-8.3): init_request_info in sapi/fpm/fpm/fpm_main.c parses
+// PHP_VALUE and then PHP_ADMIN_VALUE with the same zend_parse_ini_string
+// call, and fastcgi_ini_parser hands each entry to fpm_php_apply_defines_ex
+// (sapi/fpm/fpm/fpm_php.c), PHP_VALUE's with ZEND_INI_USER and
+// PHP_ADMIN_VALUE's with ZEND_INI_SYSTEM, which locks the setting
+// (htaccess.PHPAdminValueSettings). PHP-FPM keeps the last param of each
+// name nginx hands it (fcgi_hash_set in main/fastcgi.c puts a later value
+// over an earlier one of the same name), and nginx hands on a level's
+// fastcgi_param lines by level, whatever their names (inherited), so a
+// location that sets either one sets fastcgi_param.
+var phpParams = [...]struct {
+	name string
+	read func(file string, line int, value string) htaccess.PHPINI
+}{
+	{"PHP_VALUE", htaccess.PHPValueSettings},
+	{"PHP_ADMIN_VALUE", htaccess.PHPAdminValueSettings},
+}
 
-// phpValue reads the PHP_VALUE that reaches the site's PHP, when every PHP
-// location hands PHP the same one, and notes each other PHP_VALUE line.
-// nginx's http block's lines are the site's only when it has a PHP
-// location: a block with none (the http-to-https one beside it) hands PHP
-// nothing, and a note there would contradict the site's.
+// phpParamOf is the index in phpParams of the name a fastcgi_param line
+// with a value sets, or -1.
+func phpParamOf(d *Directive) int {
+	if len(d.Args) < 2 {
+		return -1
+	}
+	for i, p := range phpParams {
+		if d.Args[0] == p.name {
+			return i
+		}
+	}
+	return -1
+}
+
+// phpParam is what the converter tracks of one of phpParams: its lines at
+// the server level and in the server's locations, in file order; server,
+// the server level's last one; reaching, the one each PHP location hands
+// PHP (nil for none); and httpUnknown, set when a PHP location takes the
+// http block's lines and Sifruno could not read the block whole after the
+// last line of this name.
+type phpParam struct {
+	lines       []*Directive
+	server      *Directive
+	reaching    []*Directive
+	httpUnknown bool
+}
+
+// differentPHP is the note on each line of a param of phpParams, named
+// name, of a site whose PHP locations hand PHP different ones.
+func differentPHP(name string) string {
+	return "The PHP locations hand PHP different fastcgi_param " + name + " settings, so none of them is carried; set them again in the website's PHP settings."
+}
+
+// phpValue reads what each of phpParams that reaches the site's PHP sets
+// (phpParam), and lays PHP_ADMIN_VALUE's settings over PHP_VALUE's, as
+// PHP-FPM applies them (htaccess.PHPValueAndAdmin).
 func (v *converter) phpValue() {
+	v.c.PHPValue = htaccess.PHPValueAndAdmin(v.phpParam(0), v.phpParam(1))
+}
+
+// phpParam reads the line of phpParams[i] that reaches the site's PHP,
+// when every PHP location hands PHP the same one, and notes each other
+// line of that name. nginx's http block's lines are the site's only when
+// it has a PHP location: a block with none (the http-to-https one beside
+// it) hands PHP nothing, and a note there would contradict the site's.
+func (v *converter) phpParam(i int) htaccess.PHPINI {
+	p, name := &v.params[i], phpParams[i].name
 	var reaching *Directive
 	same := true
-	for i, d := range v.reaching {
-		if i == 0 {
+	for j, d := range p.reaching {
+		if j == 0 {
 			reaching = d
 		} else if d != reaching && (d == nil || reaching == nil || d.Args[1] != reaching.Args[1]) {
 			same = false
 		}
 	}
 	var http []placed
-	if len(v.reaching) > 0 {
-		http = v.httpLevel().values
+	if len(p.reaching) > 0 {
+		http = v.httpLevel()[i].lines
 	}
-	for _, p := range http {
+	for _, h := range http {
 		switch {
-		case !same && slices.Contains(v.reaching, p.d):
-			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: differentPHPValues, Where: p.at()})
-		case !slices.Contains(v.reaching, p.d):
-			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: v.httpMissed(p, http), Where: p.at()})
+		case !same && slices.Contains(p.reaching, h.d):
+			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: differentPHP(name), Where: h.at()})
+		case !slices.Contains(p.reaching, h.d):
+			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: v.httpMissed(i, h, http), Where: h.at()})
 		}
 	}
-	if v.httpUnknown {
-		u := v.http.unread
-		v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: u.d.Name + ": " + v.http.why + ", so the fastcgi_param PHP_VALUE nginx's http block hands the website's PHP (a PHP location of the website sets no fastcgi_param of its own, and nor does its server block) is not known, and none from the http block is carried. If the website needs PHP settings the old server set there, set them again in the website's PHP settings.", Where: u.at()})
+	if p.httpUnknown {
+		u := v.http[i]
+		v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: u.unread.d.Name + ": " + u.why + ", so the fastcgi_param " + name + " nginx's http block hands the website's PHP (a PHP location of the website sets no fastcgi_param of its own, and nor does its server block) is not known, and none from the http block is carried. If the website needs PHP settings the old server set there, set them again in the website's PHP settings.", Where: u.unread.at()})
 	}
 	if !same {
-		for _, d := range v.values {
-			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: differentPHPValues, Where: v.at(d.Line)})
+		for _, d := range p.lines {
+			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: differentPHP(name), Where: v.at(d.Line)})
 		}
-		return
+		return htaccess.PHPINI{}
 	}
-	for _, d := range v.values {
+	for _, d := range p.lines {
 		switch {
-		case slices.Contains(v.reaching, d):
-		case len(v.reaching) == 0:
-			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: "This fastcgi_param PHP_VALUE is not carried: no location of the site hands requests to PHP, so it did nothing there.", Where: v.at(d.Line)})
+		case slices.Contains(p.reaching, d):
+		case len(p.reaching) == 0:
+			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: "This fastcgi_param " + name + " is not carried: no location of the site hands requests to PHP, so it did nothing there.", Where: v.at(d.Line)})
 		default:
-			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: "This fastcgi_param PHP_VALUE is not carried: it never reached the website's PHP, because the PHP location hands PHP its own fastcgi_param lines (nginx then leaves the server's out) or a later PHP_VALUE takes its place.", Where: v.at(d.Line)})
+			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: "This fastcgi_param " + name + " is not carried: it never reached the website's PHP, because the PHP location hands PHP its own fastcgi_param lines (nginx then leaves the server's out) or a later " + name + " takes its place.", Where: v.at(d.Line)})
 		}
 	}
-	if reaching != nil {
-		file := v.file
-		if i := slices.IndexFunc(http, func(p placed) bool { return p.d == reaching }); i >= 0 {
-			file = http[i].file
-		}
-		v.c.PHPValue = htaccess.PHPValueSettings(file, reaching.Line, reaching.Args[1])
+	if reaching == nil {
+		return htaccess.PHPINI{}
 	}
+	file := v.file
+	if j := slices.IndexFunc(http, func(h placed) bool { return h.d == reaching }); j >= 0 {
+		file = http[j].file
+	}
+	return phpParams[i].read(file, reaching.Line, reaching.Args[1])
 }
 
-// httpMissed says why a PHP_VALUE line of nginx's http block, one of
-// http, reached none of the site's PHP locations.
-func (v *converter) httpMissed(p placed, http []placed) string {
-	const notCarried = "This fastcgi_param PHP_VALUE in nginx's http block is not carried: "
+// httpMissed says why a line of phpParams[i] in nginx's http block, one
+// of http, reached none of the site's PHP locations.
+func (v *converter) httpMissed(i int, p placed, http []placed) string {
+	name := phpParams[i].name
+	notCarried := "This fastcgi_param " + name + " in nginx's http block is not carried: "
 	switch {
 	case p.d != http[len(http)-1].d:
-		return notCarried + "a later fastcgi_param PHP_VALUE in the http block takes its place, so it never reached the website's PHP."
-	case v.httpUnknown:
-		return notCarried + "Sifruno could not read the http block whole after it (" + v.http.unread.at() + "), where a later PHP_VALUE may take its place, so what reached the website's PHP is not known."
+		return notCarried + "a later fastcgi_param " + name + " in the http block takes its place, so it never reached the website's PHP."
+	case v.params[i].httpUnknown:
+		return notCarried + "Sifruno could not read the http block whole after it (" + v.http[i].unread.at() + "), where a later " + name + " may take its place, so what reached the website's PHP is not known."
 	case v.serverParams:
 		return notCarried + "the website's server block sets fastcgi_param lines of its own, so nginx hands the PHP location those and leaves the http block's out; it never reached the website's PHP."
 	default:
@@ -339,12 +411,16 @@ func (v *converter) httpMissed(p placed, http []placed) string {
 	}
 }
 
-// httpParams are the fastcgi_param PHP_VALUE lines of nginx's http block,
-// in the order nginx reads them, includes and all. unread is where, after
-// the last of them, Sifruno could not read the block on, and why: a later
-// PHP_VALUE may be there.
-type httpParams struct {
-	values []placed
+// httpParams are nginx's http block's lines of each of phpParams, by its
+// index there.
+type httpParams [len(phpParams)]httpParam
+
+// httpParam are the fastcgi_param lines of one of phpParams in nginx's
+// http block, in the order nginx reads them, includes and all. unread is
+// where, after the last of them, Sifruno could not read the block on, and
+// why: a later line of that name may be there.
+type httpParam struct {
+	lines  []placed
 	unread *placed
 	why    string
 }
@@ -363,29 +439,29 @@ func (v *converter) httpLevel() *httpParams {
 	return v.http
 }
 
-// inherited is the PHP_VALUE a PHP location that sets no fastcgi_param of
-// its own hands PHP: the server level's last one when the server sets any
-// fastcgi_param, else nginx's http block's last one. nginx merges each
-// level's fastcgi_param lines into the next only when the next sets none
-// ("if and only if there are no fastcgi_param directives defined on the
-// current level", nginx.org/en/docs/http/ngx_http_fastcgi_module.html#fastcgi_param):
+// inherited is the line of phpParams[i] a PHP location that sets no
+// fastcgi_param of its own hands PHP: the server level's last one when the
+// server sets any fastcgi_param, of any name, else nginx's http block's
+// last one. nginx merges each level's fastcgi_param lines into the next
+// only when the next sets none ("if and only if there are no fastcgi_param
+// directives defined on the current level", nginx.org/en/docs/http/ngx_http_fastcgi_module.html#fastcgi_param):
 // ngx_http_fastcgi_merge_loc_conf in src/http/modules/ngx_http_fastcgi_module.c
 // takes the outer level's params_source only while its own is NULL, and
 // ngx_http_merge_servers in src/http/ngx_http.c merges the http level into
 // each server and then the server into its locations. A location inside
 // another is refused before it gets here, so no enclosing location is
 // between them.
-func (v *converter) inherited() *Directive {
+func (v *converter) inherited(i int) *Directive {
 	if v.serverParams {
-		return v.serverValue
+		return v.params[i].server
 	}
-	h := v.httpLevel()
+	h := &v.httpLevel()[i]
 	if h.unread != nil {
-		v.httpUnknown = true
+		v.params[i].httpUnknown = true
 		return nil
 	}
-	if n := len(h.values); n > 0 {
-		return h.values[n-1].d
+	if n := len(h.lines); n > 0 {
+		return h.lines[n-1].d
 	}
 	return nil
 }
@@ -402,8 +478,8 @@ func (v *converter) inherited() *Directive {
 // files its includes read, in the order nginx reads them, wherever they
 // sit among its server blocks: ngx_http_block merges the http level into
 // each server once the whole block is read. The stock files a
-// configuration includes (knownIncludes) set no PHP_VALUE and are not
-// read, as in a location.
+// configuration includes (knownIncludes) set no PHP_VALUE or
+// PHP_ADMIN_VALUE and are not read, as in a location.
 func readHTTP(files map[string]*NginxFile) httpParams {
 	var h httpParams
 	var names []string
@@ -432,11 +508,13 @@ type httpReader struct {
 	work  int
 }
 
-// stop records where reading stopped, unless an earlier stop since the
-// last PHP_VALUE already says so.
+// stop records where reading stopped for each of phpParams, unless an
+// earlier stop since its last line already says so.
 func (r *httpReader) stop(p placed, why string) {
-	if r.h.unread == nil {
-		r.h.unread, r.h.why = &p, why
+	for i := range r.h {
+		if r.h[i].unread == nil {
+			r.h[i].unread, r.h[i].why = &p, why
+		}
 	}
 }
 
@@ -449,11 +527,12 @@ func (r *httpReader) read(file string, list []*Directive, depth int) bool {
 			return false
 		}
 		switch {
-		case d.Name == "fastcgi_param" && len(d.Args) >= 2 && d.Args[0] == "PHP_VALUE":
-			// php-fpm keeps the last PHP_VALUE, so what stopped reading
-			// before this one cannot change what PHP got.
-			r.h.values = append(r.h.values, placed{file, d})
-			r.h.unread, r.h.why = nil, ""
+		case d.Name == "fastcgi_param" && phpParamOf(d) >= 0:
+			// php-fpm keeps the last line of each name, so what stopped
+			// reading before this one cannot change what PHP got of it.
+			h := &r.h[phpParamOf(d)]
+			h.lines = append(h.lines, placed{file, d})
+			h.unread, h.why = nil, ""
 		case d.Name != "include":
 		case len(d.Args) == 1 && knownIncludes.MatchString(d.Args[0]):
 		case len(d.Args) != 1:
@@ -511,20 +590,26 @@ func includeFiles(name string, files map[string]*NginxFile, names []string) ([]s
 	return out, true
 }
 
-// PHPValueItems are the PHP_VALUE settings that do not carry, as items.
-// Its Warnings, the files PHP ran before or after every script, are the
-// caller's: a move keeps them until a person accepts them.
+// PHPValueItems are the PHP_VALUE and PHP_ADMIN_VALUE settings that do
+// not carry, as items, each naming its fastcgi_param. Its Warnings, the
+// files PHP ran before or after every script, are the caller's: a move
+// keeps them until a person accepts them.
 func PHPValueItems(p htaccess.PHPINI) []sitemodel.Item {
 	var out []sitemodel.Item
-	for _, w := range p.NotCarried {
-		text := "A line of fastcgi_param PHP_VALUE is not carried: " + w.Reason + "."
-		if w.Directive != "" {
-			text = "The PHP setting " + clip(w.Directive) + " (fastcgi_param PHP_VALUE) is not carried: " + w.Reason
-			if !strings.HasSuffix(text, ".") {
-				text += "."
+	for _, list := range []struct {
+		param string
+		lines []htaccess.FileWarning
+	}{{"PHP_VALUE", p.NotCarried}, {"PHP_ADMIN_VALUE", p.AdminNotCarried}} {
+		for _, w := range list.lines {
+			text := "A line of fastcgi_param " + list.param + " is not carried: " + w.Reason + "."
+			if w.Directive != "" {
+				text = "The PHP setting " + clip(w.Directive) + " (fastcgi_param " + list.param + ") is not carried: " + w.Reason
+				if !strings.HasSuffix(text, ".") {
+					text += "."
+				}
 			}
+			out = append(out, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)})
 		}
-		out = append(out, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)})
 	}
 	return out
 }
@@ -545,15 +630,11 @@ func (v *converter) include(d *Directive) bool {
 	return false
 }
 
+// fastcgiParam records a line of one of phpParams at the server level or
+// in a location.
 func (v *converter) fastcgiParam(d *Directive) {
-	if len(d.Args) < 2 {
-		return
-	}
-	switch d.Args[0] {
-	case "PHP_VALUE":
-		v.values = append(v.values, d)
-	case "PHP_ADMIN_VALUE":
-		v.note(d, "PHP_ADMIN_VALUE holds settings only the server may set; they do not move to the website's own settings.")
+	if i := phpParamOf(d); i >= 0 {
+		v.params[i].lines = append(v.params[i].lines, d)
 	}
 }
 
@@ -896,24 +977,27 @@ func (v *converter) tryFiles(d *Directive, cond string) {
 // socket names, and its settings. Anything else in it is refused.
 func (v *converter) php(d *Directive, label string, pass *Directive, block []*Directive) {
 	v.c.PHP = true
-	// The PHP_VALUE this location hands PHP: its own last one when it sets
-	// any fastcgi_param itself, else what it inherits.
-	own, value := false, (*Directive)(nil)
+	// The line of each of phpParams this location hands PHP: its own last
+	// one when it sets any fastcgi_param itself, of any name, else what it
+	// inherits.
+	own, last := false, [len(phpParams)]*Directive{}
 	for _, c := range block {
 		switch {
 		case c.Name == "fastcgi_param":
 			own = true
-			if len(c.Args) >= 2 && c.Args[0] == "PHP_VALUE" {
-				value = c
+			if i := phpParamOf(c); i >= 0 {
+				last[i] = c
 			}
 		case c.Name == "include" && len(c.Args) == 1 && paramIncludes.MatchString(c.Args[0]):
 			own = true
 		}
 	}
-	if !own {
-		value = v.inherited()
+	for i := range v.params {
+		if !own {
+			last[i] = v.inherited(i)
+		}
+		v.params[i].reaching = append(v.params[i].reaching, last[i])
 	}
-	v.reaching = append(v.reaching, value)
 	if len(pass.Args) == 1 {
 		v.c.PHPPass = pass.Args[0]
 		if m := phpSocket.FindStringSubmatch(pass.Args[0]); m != nil {

@@ -34,8 +34,10 @@ type ServerSite struct {
 	PHPSource string
 	PHPPass   string
 	TLS       *TLSFiles
-	// PHPValue is what the fastcgi_param PHP_VALUE nginx hands the
-	// site's PHP sets (ConvertNginx); Apache sites have none.
+	// PHPValue is what the fastcgi_param PHP_VALUE and PHP_ADMIN_VALUE
+	// nginx hands the site's PHP set together (Conversion.PHPValue):
+	// PHP_ADMIN_VALUE's settings are locked (Admin) and laid over
+	// PHP_VALUE's, as PHP-FPM applies them. Apache sites have none.
 	PHPValue htaccess.PHPINI
 	// Pool names the PHP-FPM pool that serves the site ("FILE [NAME]"),
 	// and PoolPHP is what its php_value, php_flag, php_admin_value and
@@ -245,7 +247,8 @@ func rules(s ServerSite) string {
 	}
 	b.WriteString(s.PHPSource + "\x00" + s.PHPPass)
 	for _, p := range slices.Concat(s.PHPValue.Settings, s.PoolPHP.Settings) {
-		b.WriteString("\x00" + p.Name + "=" + p.Value)
+		// A locked setting is not one the website's code may change.
+		b.WriteString("\x00" + p.Name + "=" + p.Value + "\x00" + strconv.FormatBool(p.Admin))
 	}
 	return b.String()
 }

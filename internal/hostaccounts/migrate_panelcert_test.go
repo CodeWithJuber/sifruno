@@ -285,7 +285,8 @@ func TestMoveCopiesPleskCertificate(t *testing.T) {
 // TestMoveCopiesDirectAdminCertificate: DirectAdmin's Apache names the
 // domain's .cert, or .cert.combined with the chain in it, and .key in the
 // user's domains folder. A .cert holds the leaf alone; its chain is the
-// .cacert beside it, read as the CA bundle. A .cert.combined needs none.
+// .cacert the virtual host names in SSLCACertificateFile, read as the CA
+// bundle. A .cert.combined needs none.
 func TestMoveCopiesDirectAdminCertificate(t *testing.T) {
 	const daConf = "/usr/local/directadmin/data/users/fred/httpd.conf"
 	const base = "/usr/local/directadmin/data/users/fred/domains/blog.example.test"
@@ -319,9 +320,9 @@ func TestMoveCopiesDirectAdminCertificate(t *testing.T) {
 		t.Fatal("the .cacert was read beside a .cert.combined")
 	}
 
-	// A .cert without the .cacert beside it has no chain, and the
-	// certificate step says no authority this server trusts vouches for
-	// the leaf alone.
+	// A .cert whose .cacert, named in SSLCACertificateFile, is not there
+	// has no chain: the refusal names the file and says what to do, rather
+	// than the certificate step refusing the leaf alone as untrusted.
 	old = newOldCertificate(t, leafSpec{dns: blogNames})
 	p = panelPEMOf(t, old)
 	s, _, m, r = panelSite(t, old, func(f *fakeMigrate) {
@@ -331,16 +332,17 @@ func TestMoveCopiesDirectAdminCertificate(t *testing.T) {
 		f.fails[readFile(t, base+".cacert")] = fakeFailure{out: "/usr/bin/head: cannot open '" + base + ".cacert' for reading: No such file or directory", code: 1}
 	})
 	got, err := s.migrateCertificate(context.Background(), r.Account.ID, MigrateCertificateInput{Migration: m.ID, ExpectedRevision: r.Account.Revision, Reason: "Move a website here"}, "test operator")
-	if err != nil || got.Copied || got.Refused != "untrusted" {
-		t.Fatalf("no chain: %+v %v", got, err)
+	if got.Copied {
+		t.Fatalf("no chain: %+v", got)
 	}
+	sourceRefusal(t, err, p.key, base+".cacert", "It is the file the virtual host names in SSLCACertificateFile", "Put the chain after the certificate in the certificate file on the old server, then try again.")
 
 	// A DirectAdmin file the templates do not write is not read.
 	s, f, m, r = panelSite(t, old, func(f *fakeMigrate) {
 		apacheOnly(t, f, daConf, vhost("/usr/local/directadmin/data/users/fred/domains/blog.example.test.php.conf"))
 	})
 	_, err = s.migrateCertificate(context.Background(), r.Account.ID, MigrateCertificateInput{Migration: m.ID, ExpectedRevision: r.Account.Revision, Reason: "Move a website here"}, "test operator")
-	sourceRefusal(t, err, p.key, "is outside the folders Sifruno reads certificates from", "Plesk's var/certificates, DirectAdmin's users' domains folders and HestiaCP's users' conf/web/DOMAIN/ssl")
+	sourceRefusal(t, err, p.key, "is outside the folders Sifruno reads certificates from", "Plesk's var/certificates, DirectAdmin's users' domains folders, HestiaCP's users' conf/web/DOMAIN/ssl and VestaCP's users' conf/web/ssl.DOMAIN files")
 	if strings.Contains(strings.Join(f.commands, "\n"), ".php.conf") {
 		t.Fatal("a file outside the certificate files was read")
 	}

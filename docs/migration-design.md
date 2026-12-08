@@ -254,10 +254,22 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   with the files it includes, from nginx's one top-level `http` block;
   where it cannot be read whole, or an earlier `PHP_VALUE` there is
   replaced by a later one, the plan says which line was not carried.
-  PHP locations that hand PHP different values, a value with an nginx
-  variable, and `PHP_ADMIN_VALUE` are not carried, and the plan names the
-  line. `PHP_VALUE` that ran a file before or after
-  every script is a warning, as the `.user.ini`'s is.
+  PHP locations that hand PHP different values and a value with an nginx
+  variable are not carried, and the plan names the line. `PHP_VALUE` that
+  ran a file before or after every script is a warning, as the
+  `.user.ini`'s is.
+- nginx's `fastcgi_param PHP_ADMIN_VALUE`, by the same rule for which
+  level's lines reach the PHP location (2026-12-08). PHP-FPM applies a
+  request's `PHP_VALUE`, then its `PHP_ADMIN_VALUE`, which sets the
+  setting at system level and locks it (`init_request_info` in
+  `sapi/fpm/fpm/fpm_main.c`), so where both name one the admin value
+  wins whatever the lines' order. The copy carries it locked, as a
+  pool's `php_admin_value`, and a `.user.ini` line for that setting is
+  not carried: it did nothing there. A `[PATH=...]` or `[HOST=...]` line in
+  either value does not limit the lines after it: PHP-FPM drops the
+  section line and applies the rest to every request, so the rest is
+  carried. All of this was seen on nginx 1.24 with PHP-FPM 8.3.6
+  (`docs/proofs/server-move-certs-admin`).
 - The document root's `.user.ini` (`htaccess.UserINISettings`), read as
   PHP reads INI: quoted values, `;` comments, `#` lines skipped, Off and
   On words, `error_reporting` constant expressions, names exactly as
@@ -662,29 +674,53 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   without `SSLCertificateKeyFile` takes the key from the certificate
   file, as mod_ssl does, and the file is read once and parted into the
   certificates and the one private key (none, or two, refuses, naming the
-  file). A DirectAdmin `DOMAIN.cert` takes `DOMAIN.cacert` beside it as
-  its chain. HestiaCP's files sit in the user's own home
+  file). HestiaCP's files sit in the user's own home
   (`/home/USER/conf/web/DOMAIN/ssl`), where the user could put a link in
   root's way, so root reads HestiaCP's copy of them instead,
   `/usr/local/hestia/data/users/USER/ssl/DOMAIN.EXT`, once `stat` shows
   every folder on the way and the file root's, no link, and written by
   root alone; else the certificate step refuses, naming the part that
-  failed. A Plesk nginx
+  failed. VestaCP's templates name the older layout
+  `/home/USER/conf/web/ssl.DOMAIN.EXT`, also in the user's home, so root
+  reads VestaCP's copy `/usr/local/vesta/data/users/USER/ssl/DOMAIN.EXT`
+  by the same checks. A Plesk nginx
   block's `ssl_client_certificate` no longer refuses the site: nginx asks
   visitors for a certificate only under `ssl_verify_client`, which still
   refuses it. This comes from each panel's documentation, forums and
-  source; no Plesk, DirectAdmin or HestiaCP server was run.
+  source; no Plesk, DirectAdmin, HestiaCP or VestaCP server was run.
+  VestaCP's folders were made in a container with the modes its installer
+  gives them, and the broker's own `stat` read them
+  (`docs/proofs/server-move-certs-admin`).
+- **A chain in Apache's chain or CA file** (2026-12-08). mod_ssl sends
+  the certificates of `SSLCertificateChainFile` whenever it is set, even
+  over a chain in the certificate file, of which it then reads only the
+  first certificate (`ssl_init_server_certs`); without one, the
+  certificate file's own chain; without that, the chain OpenSSL builds
+  from `SSLCACertificateFile` (`ssl_add_cert_chain`). The certificate
+  step reads those files by that rule, from the same folders and with the
+  same checks as the certificate, and installs the shortest chain that
+  verifies, without the root. A file it needs but cannot use (outside the
+  folders, missing, over 64 KiB such as a system CA bundle, with no
+  certificate or more than 16) stops the step, naming the file and the
+  line, and says to put the chain in the certificate file. Beside a
+  certificate file with a chain of its own, the step goes on with that
+  chain. Where Apache sent a broken chain, such as the root as the chain
+  file over a certificate file with the leaf and the intermediate, the
+  copy installs the whole chain those files hold. `SSLCACertificatePath`,
+  a folder, is a note. This replaces the `DOMAIN.cacert` that was guessed
+  beside a DirectAdmin `DOMAIN.cert`: DirectAdmin's Apache names it in
+  `SSLCACertificateFile`, and its nginx names `DOMAIN.cert.combined`. Seen
+  on Apache 2.4.58 with OpenSSL 3.0.13 (`docs/proofs/server-move-certs-admin`).
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its
 OpenLiteSpeed configuration instead), a database typed in for a site that
-is not WordPress, a certificate in VestaCP's older home layout, and a
-chain named only in Apache's `SSLCACertificateFile` or
-`SSLCertificateChainFile` (except DirectAdmin's `.cacert`). PHP settings a
-move from another Linux server still leaves behind:
+is not WordPress, and a chain or CA file set for Apache's main server
+outside the virtual host, which the virtual host inherits (the step then
+refuses a leaf without its chain as untrusted). PHP settings a move from
+another Linux server still leaves behind:
 
 - an Apache virtual host's `php_value` lines (the plan names them);
-- nginx's `PHP_ADMIN_VALUE` (the plan names it);
 - a `.user.ini` below the document root, which applied to its folder only;
 - a pool file outside the pool folders `FPMPoolsCommand` reads, or one a
   pool file `include`s.

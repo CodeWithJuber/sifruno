@@ -111,6 +111,21 @@ func TestUserINISectionsForOnePathOrHost(t *testing.T) {
 	}
 }
 
+// PHP-FPM drops a section line in a fastcgi_param's value
+// (fastcgi_ini_parser), so the lines after it applied to every request.
+func TestNginxParamSectionsApplyEverywhere(t *testing.T) {
+	value := "max_execution_time=17\n[PATH=/nowhere/at/all]\nmemory_limit=333M\n[HOST=other.example]\nmax_input_vars=9000"
+	got := PHPValueSettings("site.conf", 12, value)
+	want := []PHPSetting{{File: "site.conf", Line: 12, Name: "max_execution_time", Value: "17"}, {File: "site.conf", Line: 12, Name: "memory_limit", Value: "333M"}, {File: "site.conf", Line: 12, Name: "max_input_vars", Value: "9000"}}
+	if !reflect.DeepEqual(got.Settings, want) || len(got.NotCarried) != 0 {
+		t.Fatalf("%+v", got)
+	}
+	admin := PHPAdminValueSettings("site.conf", 13, "[HOST=other.example]\nmemory_limit=444M")
+	if len(admin.Settings) != 1 || admin.Settings[0].Name != "memory_limit" || admin.Settings[0].Value != "444M" || !admin.Settings[0].Admin || len(admin.AdminNotCarried) != 0 {
+		t.Fatalf("%+v", admin)
+	}
+}
+
 func TestUserINIFirewallIsAWarning(t *testing.T) {
 	got := UserINISettings(".user.ini", []byte(wordfenceUserINI))
 	if len(got.Settings) != 0 || len(got.NotCarried) != 0 || len(got.Warnings) != 1 {

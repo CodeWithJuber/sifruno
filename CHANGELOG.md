@@ -318,12 +318,37 @@
 - Move a website whose certificate is in Plesk's, DirectAdmin's or
   HestiaCP's own folder. Plesk's one file holding the key, the
   certificate and its CA's is parted as the web server read it, a
-  DirectAdmin certificate takes its `.cacert` as the chain, and HestiaCP's
+  DirectAdmin certificate takes the chain its Apache names (the
+  `.cacert`) or its nginx's `.cert.combined` holds, and HestiaCP's
   is read from HestiaCP's own copy outside the user's home, after a check
   that only root could have changed the way to it. A Plesk nginx site
   whose certificate has a CA file no longer stops at its
   `ssl_client_certificate` line. No real panel server was run for this;
   unit tests cover it.
+- A website moved from another Linux server keeps a PHP setting its nginx
+  locked: a `fastcgi_param PHP_ADMIN_VALUE` that reached the website's PHP
+  is carried as a locked setting, over its `PHP_VALUE` and pool, as
+  PHP-FPM applied it, and a `.user.ini` line for that setting, which did
+  nothing there, is named as not carried. Before, the plan named
+  `PHP_ADMIN_VALUE` and left it behind. The lines after a `[PATH=...]` or
+  `[HOST=...]` line in nginx's `PHP_VALUE` now move too: PHP-FPM applied
+  them to every request. `docs/proofs/server-move-certs-admin/transcript.txt`
+  runs five websites on nginx 1.24 and PHP-FPM 8.3: each carries the
+  value PHP-FPM applied, locked where PHP-FPM refused the website's
+  `ini_set`.
+- Move a website whose Apache names its certificate's chain in
+  `SSLCertificateChainFile` or `SSLCACertificateFile`: the step reads the
+  file mod_ssl sent the chain from and installs the shortest chain that
+  verifies. A chain file it needs but cannot use, such as a system CA
+  bundle or a file outside the certificate folders, stops the step and
+  names the file. Before, a certificate file with the leaf alone was
+  refused as untrusted. The same
+  proof runs seven such sites on Apache 2.4.58: where Apache's chain was
+  whole, the copy installs it without the root.
+- Move a website whose certificate is in VestaCP's older home layout
+  (`/home/USER/conf/web/ssl.DOMAIN.crt`): root reads VestaCP's own copy
+  in `/usr/local/vesta`, after the same check as HestiaCP's. No VestaCP
+  server was run; the proof made its folders with VestaCP's modes.
 - A QR code to scan with the authenticator app, on the first-run setup, on
   a customer's setup page and where Account changes the app. The panel
   draws it in the browser from the app's link (our own encoder, no new

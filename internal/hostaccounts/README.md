@@ -2009,10 +2009,12 @@ root over the migration's SSH with every path checked first:
   2. nginx's `fastcgi_param PHP_VALUE`, as the PHP location received it,
      from the location, its server block or nginx's `http` block, the
      nearest that sets any `fastcgi_param`. It changes a locked setting's
-     value and leaves the lock;
+     value and leaves the lock. Its `PHP_ADMIN_VALUE`, by the same rule,
+     goes over it and locks the setting, as PHP-FPM applies it after
+     `PHP_VALUE`;
   3. the `.user.ini`, which counts only when the site's PHP there is
      PHP-FPM, and not for a setting the pool locked with a `php_admin`
-     line.
+     line or nginx with `PHP_ADMIN_VALUE`.
 
   For an OpenLiteSpeed site the virtual host's `phpIniOverride` takes the
   pool's place (`htaccess.OLSPHPSettings`), its `.user.ini` counts only
@@ -2053,17 +2055,23 @@ root over the migration's SSH with every path checked first:
   the web server's folders, Plesk's `var/certificates` and a DirectAdmin
   user's `domains` folder only (`sitesource.TLSRead`), and checks them as
   an SSH move's. A file that is both, as Plesk's, is read once and parted
-  into its certificates and its one private key. For HestiaCP's files in
-  the user's home it reads HestiaCP's own copy below
-  `/usr/local/hestia/data/users`, after `stat` shows each folder on the way
-  and the file root's alone, no link (`TLSPathCommand`, `ParseTLSPath`).
+  into its certificates and its one private key. For HestiaCP's and
+  VestaCP's files in the user's home it reads the panel's own copy below
+  `/usr/local/hestia/data/users` or `/usr/local/vesta/data/users`, after
+  `stat` shows each folder on the way and the file root's alone, no link
+  (`TLSPathCommand`, `ParseTLSPath`). An Apache site's
+  `SSLCertificateChainFile` is read whenever it is set, and its
+  `SSLCACertificateFile` only without one and beside a certificate file
+  with the leaf alone, as mod_ssl sends the chain (`serverTLSChain`); the
+  certificate step installs the shortest chain that verifies. A chain or
+  CA file the copy needs but cannot use stops it, naming the file.
 
 Not carried from such a server yet: a database of a site that is not
 WordPress (no file says which one it uses), a WordPress database whose
 user is not a localhost user, mail, DNS and FTP, aliases (named, not
 added), a domain that OpenLiteSpeed and nginx or Apache both name, two
-blocks for one domain that serve it differently, a certificate in
-VestaCP's older home layout, and a password
+blocks for one domain that serve it differently, a chain or CA file set
+for Apache's main server outside the virtual host, and a password
 folder whose document root is not a `public_html` (its user file cannot
 be found in the copy).
 

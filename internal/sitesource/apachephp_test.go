@@ -222,12 +222,19 @@ const phpSectionFile = "/etc/apache2/sites-enabled/blog.conf"
 // its place) and whose lines from line 4 on are body.
 func phpSectionVhost(t *testing.T, root string, body []string) ApacheSite {
 	t.Helper()
+	return phpSectionVhostLoaded(t, root, body, ApacheModules{})
+}
+
+// phpSectionVhostLoaded is phpSectionVhost on an Apache whose list of
+// loaded modules said mods.
+func phpSectionVhostLoaded(t *testing.T, root string, body []string, mods ApacheModules) ApacheSite {
+	t.Helper()
 	third := "DocumentRoot " + root
 	if root == "-" {
 		third = "# no DocumentRoot"
 	}
 	vhost := "<VirtualHost *:80>\n    ServerName blog.example.test\n    " + third + "\n    " + strings.Join(body, "\n    ") + "\n</VirtualHost>\n"
-	sites, err := ParseApache(phpSectionFile, []byte(vhost))
+	sites, err := ParseApacheLoaded(phpSectionFile, []byte(vhost), mods)
 	if err != nil || len(sites) != 1 {
 		t.Fatalf("%v %+v", err, sites)
 	}
@@ -251,14 +258,14 @@ func phpSettingsText(p htaccess.PHPINI) string {
 // The notes the cases below expect, after "LINE: ".
 const (
 	didNothing8 = ", which Apache skips while PHP 8's module is loaded. Apache took this virtual host's other PHP lines, so a PHP module was loaded, and the virtual host names no other PHP version's, so the line did nothing on the old server. It is not carried."
-	twoVersions = " module is loaded, and this virtual host names the Apache modules of more than one PHP version. Sifruno does not ask the old server's Apache which one it loaded, so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings."
-	notKnownMod = ", which Apache reads only when that module is loaded (or, with !, is not), and Sifruno does not ask the old server's Apache which modules it loaded (PHP 8's is mod_php.c, PHP 7's mod_php7.c), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings."
+	twoVersions = " module is loaded, and this virtual host names the Apache modules of more than one PHP version. The old server's Apache did not list the modules it loads (httpd -M), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings."
+	notKnownMod = ", which Apache reads only when that module is loaded (or, with !, is not), and the old server's Apache did not list the modules it loads (httpd -M; PHP 8's is php_module in mod_php.c, PHP 7's php7_module in mod_php7.c), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings."
 	partOnly    = ", so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried."
 	overTop     = " sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands."
 	notMine     = "The PHP setting "
 	// olderPHP follows "Sifruno counts the PHP lines in the virtual
 	// host's <IfModule> sections for PHP N's module, the first SECTION".
-	olderPHP = ", as applied: Apache reads them only when that module is loaded, and the virtual host names no other PHP version's module, so Sifruno takes the old server's PHP to be PHP %d. If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover."
+	olderPHP = ", as applied: Apache reads them only when that module is loaded, the virtual host names no other PHP version's module, and the old server's Apache did not list the modules it loads (httpd -M), so Sifruno takes the old server's PHP to be PHP %d. If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover."
 )
 
 // mod_php applies a line inside an <IfModule> for PHP's module as one
@@ -438,6 +445,135 @@ func TestModPHPLinesInSectionsForTheWholeSite(t *testing.T) {
 				t.Errorf("refused:\n%s", refused)
 			case tc.refused != "" && (len(a.Refused) != 1 || !strings.HasPrefix(refused, phpSectionFile+" line "+line+": "+text)):
 				t.Errorf("refused:\n%s\nwant line %s %q", refused, line, text)
+			}
+		})
+	}
+}
+
+// apacheModulesUbuntu is what httpd -M (apache2ctl -M) printed on Ubuntu
+// 24.04's Apache 2.4.58 with libapache2-mod-php8.3, its own warning about
+// the server's name going to the error output.
+const apacheModulesUbuntu = `Loaded Modules:
+ core_module (static)
+ so_module (static)
+ watchdog_module (static)
+ http_module (static)
+ log_config_module (static)
+ logio_module (static)
+ version_module (static)
+ unixd_module (static)
+ access_compat_module (shared)
+ alias_module (shared)
+ auth_basic_module (shared)
+ authn_core_module (shared)
+ authn_file_module (shared)
+ authz_core_module (shared)
+ authz_host_module (shared)
+ authz_user_module (shared)
+ autoindex_module (shared)
+ deflate_module (shared)
+ dir_module (shared)
+ env_module (shared)
+ filter_module (shared)
+ mime_module (shared)
+ mpm_prefork_module (shared)
+ negotiation_module (shared)
+ php_module (shared)
+ reqtimeout_module (shared)
+ setenvif_module (shared)
+ status_module (shared)
+`
+
+func TestParseApacheModulesNamesTheLoadedPHPModule(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		out  string
+		want ApacheModules
+	}{
+		{"Ubuntu 24.04 with mod_php 8.3", apacheModulesUbuntu, ApacheModules{Known: true, PHP: 8}},
+		{"PHP 7's module", "Loaded Modules:\n core_module (static)\n php7_module (shared)\n", ApacheModules{Known: true, PHP: 7}},
+		{"PHP 5's module built in", "Loaded Modules:\n core_module (static)\n php5_module (static)\n", ApacheModules{Known: true, PHP: 5}},
+		{"no PHP module", "Loaded Modules:\n core_module (static)\n proxy_fcgi_module (shared)\n", ApacheModules{Known: true}},
+		{"the same module named twice", "Loaded Modules:\n php_module (shared)\n php_module (shared)\n", ApacheModules{Known: true, PHP: 8}},
+		{"two PHP versions' modules", "Loaded Modules:\n php7_module (shared)\n php_module (shared)\n", ApacheModules{}},
+		{"a source file name is not a module's name in the list", "Loaded Modules:\n mod_php.c (shared)\n", ApacheModules{Known: true}},
+		{"a module named before the list", " php_module (shared)\nLoaded Modules:\n core_module (static)\n", ApacheModules{Known: true}},
+		{"a line that is not a module's", "Loaded Modules:\n php_module (loaded)\n php_module\n", ApacheModules{Known: true}},
+		{"no list: a server without Apache", "", ApacheModules{}},
+		{"no list: an Apache that printed something else", "Syntax OK\n php_module (shared)\n", ApacheModules{}},
+	} {
+		if got := ParseApacheModules([]byte(tc.out)); got != tc.want {
+			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// With Apache's list of loaded modules read, a PHP line inside an
+// <IfModule> for PHP's module applied exactly when that condition held
+// under the list: no guess from the virtual host's own sections, and no
+// note on what Sifruno took the old server's PHP to be. Apache 2.4.58 with
+// mod_php 8.3.6 skipped the lines in <IfModule mod_php7.c>.
+func TestLoadedModulesDecidePHPModuleSections(t *testing.T) {
+	const met = "php_value max_execution_time 21"
+	const mem = "    php_value memory_limit 144M"
+	at := func(line int) string { return fmt.Sprintf("%s line %d", phpSectionFile, line) }
+	php8 := ApacheModules{Known: true, PHP: 8}
+	php7 := ApacheModules{Known: true, PHP: 7}
+	const listsPHP8 = ", and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server. It is not carried."
+	for _, tc := range []struct {
+		name     string
+		mods     ApacheModules
+		body     []string
+		modPHP   bool
+		settings string
+		notes    []string
+	}{
+		{name: "PHP 7's section on PHP 8, beside a top-level line", mods: php8, body: []string{met, "<IfModule mod_php7.c>", mem, "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"6: php_value memory_limit: it is inside <IfModule mod_php7.c> (" + at(5) + "), which Apache reads only when PHP 7's module is loaded" + listsPHP8}},
+		{name: "PHP 7's section on PHP 8, alone", mods: php8, body: []string{"<IfModule php7_module>", mem, "</IfModule>"},
+			notes: []string{"5: php_value memory_limit: it is inside <IfModule php7_module> (" + at(4) + "), which Apache reads only when PHP 7's module is loaded" + listsPHP8}},
+		{name: "PHP 8's section alone carries", mods: php8, body: []string{"<IfModule mod_php.c>", mem, "</IfModule>"},
+			modPHP: true, settings: "5 memory_limit=144M"},
+		{name: "negated: another version's holds, the loaded one's does not", mods: php8, body: []string{met, "<IfModule !mod_php7.c>", mem, "</IfModule>", "<IfModule !php_module>", "    php_value upload_max_filesize 64M", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21, 6 memory_limit=144M",
+			notes: []string{"9: php_value upload_max_filesize: it is inside <IfModule !php_module> (" + at(8) + "), which Apache reads only when PHP 8's module is not loaded" + listsPHP8}},
+		{name: "two PHP versions' sections on PHP 7", mods: php7, body: []string{met, "<IfModule mod_php7.c>", mem, "</IfModule>", "<IfModule mod_php.c>", "    php_value memory_limit 155M", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21, 6 memory_limit=144M",
+			notes: []string{"9: php_value memory_limit: it is inside <IfModule mod_php.c> (" + at(8) + "), which Apache reads only when PHP 8's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 7's module, php7_module, so the line did nothing on the old server. It is not carried."}},
+		{name: "nested: both must hold", mods: php8, body: []string{met, "<IfModule mod_php.c>", "<IfModule mod_php7.c>", mem, "</IfModule>", "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"7: php_value memory_limit: it is inside <IfModule mod_php7.c> (" + at(6) + "), which Apache reads only when PHP 7's module is loaded" + listsPHP8}},
+		{name: "no PHP module loaded", mods: ApacheModules{Known: true}, body: []string{"<IfModule mod_php.c>", mem, "</IfModule>"},
+			notes: []string{"5: php_value memory_limit: it is inside <IfModule mod_php.c> (" + at(4) + "), which Apache reads only when PHP 8's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names no PHP module, so the line did nothing on the old server. It is not carried."}},
+		{name: "another module's IfModule stays not known", mods: php8, body: []string{met, "<IfModule mod_rewrite.c>", mem, "</IfModule>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"6: php_value memory_limit: it is inside <IfModule mod_rewrite.c> (" + at(5) + "), which Apache reads only when that module is loaded (or, with !, is not), and Sifruno reads the old server's list of loaded modules (httpd -M) for PHP's module only, so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings."}},
+		{name: "PHP 7's section on PHP 7 carries with no note", mods: php7, body: []string{"<Directory /var/www/blog>", "    " + met, "</Directory>", "<IfModule mod_php7.c>", mem, "</IfModule>"},
+			modPHP: true, settings: "5 max_execution_time=21, 8 memory_limit=144M"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := phpSectionVhostLoaded(t, "/var/www/blog", tc.body, tc.mods)
+			if a.PHPValue.ModPHP != tc.modPHP || phpSettingsText(a.PHPValue) != tc.settings {
+				t.Errorf("mod_php %v, settings %q; want %v, %q", a.PHPValue.ModPHP, phpSettingsText(a.PHPValue), tc.modPHP, tc.settings)
+			}
+			notes := items(a.Notes)
+			for _, want := range tc.notes {
+				line, text, _ := strings.Cut(want, ": ")
+				if !strings.Contains(notes, phpSectionFile+" line "+line+": "+text) {
+					t.Errorf("notes lack line %s %q:\n%s", line, text, notes)
+				}
+			}
+			if len(a.Notes) != len(tc.notes) {
+				t.Errorf("%d notes, want %d:\n%s", len(a.Notes), len(tc.notes), notes)
+			}
+			for _, n := range a.Notes {
+				if n.Part != "php" {
+					t.Errorf("note part %q, want php: %s", n.Part, n.Text)
+				}
+			}
+			if len(a.Refused) != 0 {
+				t.Errorf("refused:\n%s", items(a.Refused))
 			}
 		})
 	}

@@ -133,6 +133,12 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	}
 	hasApache := len(bytes.TrimSpace(out)) > 0
 	var apache []sitesource.ApacheSite
+	var mods sitesource.ApacheModules
+	if hasApache {
+		if mods, err = s.apacheModules(ctx, m); err != nil {
+			return nil, err
+		}
+	}
 	for _, file := range files {
 		command, err := sitesource.ConfigFileCommand(file)
 		if err != nil {
@@ -148,7 +154,7 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 		if code != 0 {
 			return nil, &MigrationError{Step: "source", Detail: installDetail([]byte(file + " could not be read on the old server.")), Output: installDetail(errOut)}
 		}
-		sites, err := sitesource.ParseApache(file, data)
+		sites, err := sitesource.ParseApacheLoaded(file, data, mods)
 		if err != nil {
 			return nil, &MigrationError{Step: "source", Detail: installDetail([]byte("Apache's configuration could not be read: "+err.Error())) + "."}
 		}
@@ -188,6 +194,22 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 		sites[i].ResolvePHP(pools, versions)
 	}
 	return sites, nil
+}
+
+// apacheModules reads which PHP module the old server's Apache loads, from
+// its own list of loaded modules (httpd -M). An Apache that does not list
+// them, or a list that cannot be read, leaves that unknown: the PHP lines
+// in its virtual hosts' <IfModule> sections for PHP's module are then
+// judged without it (sitesource.ParseApache).
+func (s *store) apacheModules(ctx context.Context, m migrationRecord) (sitesource.ApacheModules, error) {
+	out, code, _, err := s.serverCommand(ctx, m, sitesource.ApacheModulesCommand, 64<<10)
+	switch {
+	case errors.Is(err, ErrUnavailable) || err == nil && code != 0:
+		return sitesource.ApacheModules{}, nil
+	case err != nil:
+		return sitesource.ApacheModules{}, err
+	}
+	return sitesource.ParseApacheModules(out), nil
 }
 
 // apacheMain reads the chain and CA lines Apache's main server sets

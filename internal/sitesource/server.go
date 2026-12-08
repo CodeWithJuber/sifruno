@@ -80,6 +80,21 @@ const ApacheVhostsCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/http
 // output, which the broker keeps apart.
 const ApacheIncludesCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/httpd -t -D DUMP_INCLUDES; elif [ -x /usr/sbin/apache2ctl ]; then exec /usr/sbin/apache2ctl -t -D DUMP_INCLUDES; fi; exit 0"
 
+// ApacheModulesCommand lists the modules Apache loads: httpd -M, which is
+// -t -D DUMP_MODULES (httpd.apache.org/docs/2.4/programs/httpd.html).
+// Once Apache has read its whole configuration, mod_so's
+// dump_loaded_modules (modules/core/mod_so.c of github.com/apache/httpd,
+// 2.4.x) prints "Loaded Modules:", then each module built into httpd as
+// " NAME (static)" and each a LoadModule line loaded as " NAME (shared)",
+// NAME being the name that LoadModule line gave it. Apache 2.4.58 on
+// Ubuntu 24.04 with libapache2-mod-php8.3 printed " php_module (shared)"
+// among its 28 modules. A configuration error ends the command with an
+// exit status of 1 and no list, as it ends httpd -S. The command runs
+// Apache as ApacheVhostsCommand does, and prints nothing on a server
+// without it; Apache's own messages go to the error output, which the
+// broker keeps apart.
+const ApacheModulesCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/httpd -M; elif [ -x /usr/sbin/apache2ctl ]; then exec /usr/sbin/apache2ctl -M; fi; exit 0"
+
 // FPMPoolsCommand prints the PHP-FPM pools' section, prefix, listen, PHP
 // setting (php_value, php_flag, php_admin_value and php_admin_flag) and
 // include lines, each after its line number

@@ -86,8 +86,17 @@ var (
 
 // ParseApache reads the virtual hosts of one Apache configuration file.
 // Its syntax is .htaccess syntax (internal/htaccess's parser); a file with
-// a structural problem is refused, as Apache refuses it.
+// a structural problem is refused, as Apache refuses it. Which PHP module
+// the old server's Apache loads is not known; ParseApacheLoaded is told.
 func ParseApache(name string, data []byte) ([]ApacheSite, error) {
+	return ParseApacheLoaded(name, data, ApacheModules{})
+}
+
+// ParseApacheLoaded is ParseApache for an Apache whose list of loaded
+// modules (ParseApacheModules) has been read: the PHP lines in its
+// virtual hosts' <IfModule> sections for PHP's module are then carried or
+// not as that list decides (readPHP).
+func ParseApacheLoaded(name string, data []byte, mods ApacheModules) ([]ApacheSite, error) {
 	f, err := htaccess.Parse(data)
 	if err != nil {
 		return nil, &ParseError{File: name, Line: 0, Reason: "the file is larger than 1 MiB"}
@@ -103,7 +112,7 @@ func ParseApache(name string, data []byte) ([]ApacheSite, error) {
 				continue
 			}
 			if strings.EqualFold(n.Name, "VirtualHost") {
-				out = append(out, apacheSite(name, n))
+				out = append(out, apacheSite(name, n, mods))
 				continue
 			}
 			if strings.EqualFold(n.Name, "IfModule") || strings.EqualFold(n.Name, "IfDefine") {
@@ -115,7 +124,7 @@ func ParseApache(name string, data []byte) ([]ApacheSite, error) {
 	return out, nil
 }
 
-func apacheSite(file string, vh *htaccess.Node) ApacheSite {
+func apacheSite(file string, vh *htaccess.Node, mods ApacheModules) ApacheSite {
 	s := ApacheSite{File: file, Line: vh.Line}
 	for _, a := range vh.Args {
 		if len(s.Addresses) < maxAddresses && len(a) <= 64 {
@@ -282,7 +291,7 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 		}
 	}
 	visit(vh.Children, apacheScope{})
-	s.readPHP(file, php, other, versions)
+	s.readPHP(file, php, other, versions, mods)
 	s.Names = append(s.Names, aliases...)
 	// Without SSLCertificateKeyFile, mod_ssl reads the key from the
 	// SSLCertificateFile file ("the end-entity certificate's private key
@@ -354,6 +363,52 @@ var phpModules = map[string]int{
 	"php5_module": 5, "mod_php5.c": 5,
 	"php7_module": 7, "mod_php7.c": 7,
 	"php_module": 8, "mod_php.c": 8,
+}
+
+// ApacheModules is what the old server's Apache said of PHP in its list
+// of loaded modules (ApacheModulesCommand): Known when the list was read,
+// and PHP, the PHP version whose module it names, 0 for none.
+type ApacheModules struct {
+	Known bool
+	PHP   int
+}
+
+// ParseApacheModules reads ApacheModulesCommand's answer: the lines after
+// "Loaded Modules:", each " NAME (static)" or " NAME (shared)", where NAME
+// is the name the module's LoadModule line gave it, the one <IfModule>
+// also matches (phpModules). An answer without that line, as from a
+// server without Apache, or one that names the modules of two PHP
+// versions, leaves the modules unknown.
+func ParseApacheModules(out []byte) ApacheModules {
+	var m ApacheModules
+	for _, line := range strings.Split(string(out), "\n") {
+		if line == "Loaded Modules:" {
+			m.Known = true
+			continue
+		}
+		name, kind, ok := strings.Cut(strings.TrimPrefix(line, " "), " ")
+		if !m.Known || !ok || kind != "(static)" && kind != "(shared)" || !strings.HasSuffix(name, "_module") {
+			continue
+		}
+		if v, ok := phpModules[name]; ok {
+			if m.PHP != 0 && m.PHP != v {
+				return ApacheModules{}
+			}
+			m.PHP = v
+		}
+	}
+	return m
+}
+
+// phpModuleName is the name of the PHP version's module that Apache's list
+// of loaded modules shows ("php_module" for PHP 8).
+func phpModuleName(version int) string {
+	for name, v := range phpModules {
+		if v == version && strings.HasSuffix(name, "_module") {
+			return name
+		}
+	}
+	return ""
 }
 
 // phpModuleCond reads an <IfModule> that names PHP's Apache module with
@@ -440,7 +495,8 @@ func otherPHPHandler(name string, args []string, sc apacheScope) bool {
 // readPHP decides what the virtual host's PHP lines did on the old server
 // and carries the ones mod_php applied to the whole site (PHPValue);
 // versions are the PHP versions whose module the virtual host's <IfModule>
-// sections name (phpModules).
+// sections name (phpModules), and mods what Apache's list of loaded
+// modules said of PHP.
 //
 // The website's PHP is mod_php when the virtual host hands PHP files to no
 // other handler (PHP-FPM's proxy, or otherPHPHandler's) and Apache took one
@@ -493,33 +549,38 @@ func otherPHPHandler(name string, args []string, sc apacheScope) bool {
 // .htaccess. Apache 2.4.58 with mod_php 8.3.6 applied exactly this.
 //
 // A line inside an <IfModule> for PHP's module (phpModules) applied as the
-// same line outside it when its condition held. A line Apache took outside
-// every condition shows a PHP module was loaded, but each PHP version's
-// module has its own names, and the move does not ask the old server's
-// Apache which it loaded. When the virtual host's <IfModule> sections name
-// one PHP version's module only, Sifruno takes that version's to be the
-// loaded one, as a virtual host is written for its server's PHP: a line in
-// <IfModule mod_php.c> then applied as a top-level one and carries, and a
-// line in <IfModule !mod_php.c> never did. That one is not carried, with a
-// note that it did nothing: the note shows a person what Sifruno took the
-// old server's PHP to be, which a server upgraded to another PHP without
-// its virtual hosts would belie. Lines carried from a section for PHP 5's
-// or 7's module get an info note for the same reason: Apache 2.4.58 with
-// mod_php 8.3.6 skipped the lines in <IfModule mod_php7.c>. When the
-// sections name more than one version's module, or no line shows a PHP
-// module was loaded, whether such a line applied is not known, so it is
-// not carried, and the plan names it. Lines inside the conditions of
+// same line outside it when its condition held. The move reads which PHP
+// module the old server's Apache loads from Apache's own list of loaded
+// modules (mods, ApacheModulesCommand), and each condition then held or
+// did not: a line in <IfModule mod_php7.c> on an Apache that loads PHP 8's
+// php_module did nothing, as Apache 2.4.58 with mod_php 8.3.6 skipped such
+// lines, and is not carried, with a note that names the list's PHP module.
+//
+// When that list could not be read, a line Apache took outside every
+// condition still shows a PHP module was loaded, but each PHP version's
+// module has its own names. When the virtual host's <IfModule> sections
+// name one PHP version's module only, Sifruno then takes that version's to
+// be the loaded one, as a virtual host is written for its server's PHP: a
+// line in <IfModule mod_php.c> then applied as a top-level one and
+// carries, and a line in <IfModule !mod_php.c> never did. That one is not
+// carried, with a note that it did nothing: the note shows a person what
+// Sifruno took the old server's PHP to be, which a server upgraded to
+// another PHP without its virtual hosts would belie. Lines carried from a
+// section for PHP 5's or 7's module get an info note for the same reason.
+// When the sections name more than one version's module, or no line shows
+// a PHP module was loaded, whether such a line applied is not known, so it
+// is not carried, and the plan names it. Lines inside the conditions of
 // several sections count only when all of them held.
 //
 // A line in any other section (apacheScope) applied to that part of the
 // site only, so it is not carried: Apache 2.4.58 with mod_php 8.3.6 did not
 // apply a <Directory> line for a folder of the site at its root. Nor is
-// one in another <IfModule>, an <IfDefine> or an <IfVersion>, whose
-// condition on the old server is not known. A line of a site whose PHP is
+// one in an <IfModule> for a module other than PHP's, an <IfDefine> or an
+// <IfVersion>, whose condition on the old server Sifruno does not decide. A line of a site whose PHP is
 // PHP-FPM did nothing there: mod_php runs only the requests handed to it
 // (php_handler declines the rest), and PHP-FPM does not read Apache's
 // configuration.
-func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node, versions map[int]bool) {
+func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node, versions map[int]bool, mods ApacheModules) {
 	at := func(n *htaccess.Node) string { return fmt.Sprintf("%s line %d", file, n.Line) }
 	section := func(n *htaccess.Node) string {
 		return "<" + n.Name + " " + clip(strings.Join(n.Args, " ")) + "> (" + at(n) + ")"
@@ -553,15 +614,25 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node,
 	// loaded says Apache took a line for the whole site outside every
 	// condition, so it had a PHP module loaded; version is then the PHP
 	// version whose module that was, when the <IfModule> sections name one.
+	// Apache's own list of loaded modules (mods), when it was read, names
+	// the version instead, and nothing is taken from the sections.
 	loaded := false
 	for _, l := range lines {
 		loaded = loaded || s.PHPHandler == "" && other == nil && part(l.scope) == nil && len(l.scope.conds) == 0 && len(l.n.Args) == 2
 	}
 	version := 0
-	if loaded && len(versions) == 1 {
+	switch {
+	case mods.Known:
+		version = mods.PHP
+	case loaded && len(versions) == 1:
 		for v := range versions {
 			version = v
 		}
+	}
+	// loads says what the list of loaded modules showed of PHP.
+	loads := "names no PHP module"
+	if version != 0 {
+		loads = "names " + phpVersionOf(version) + " module, " + phpModuleName(version)
 	}
 	// whole are the lines mod_php applied to the whole site, and older the
 	// first <IfModule> for PHP 5's or 7's module around one of them. The
@@ -578,9 +649,9 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node,
 		for _, c := range sc.conds {
 			v, not, ok := phpModuleCond(c)
 			switch {
-			case ok && v == version && not:
+			case ok && mods.Known && (v == version) == not, ok && !mods.Known && v == version && not:
 				off = cmp.Or(off, c)
-			case ok && v == version:
+			case ok && (mods.Known || v == version):
 			default:
 				unknown = cmp.Or(unknown, c)
 			}
@@ -592,6 +663,13 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node,
 			note(n, "the virtual host hands PHP files to "+clip(strings.Join(other.Args, " "))+" ("+at(other)+"), not to mod_php, the one PHP that reads these lines, so what the line did on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case part(sc) != nil:
 			note(n, "it is inside "+section(part(sc))+", so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.")
+		case off != nil && mods.Known:
+			v, not, _ := phpModuleCond(off)
+			when := "is loaded"
+			if not {
+				when = "is not loaded"
+			}
+			note(n, "it is inside "+section(off)+", which Apache reads only when "+phpVersionOf(v)+" module "+when+", and the list of modules the old server's Apache loads (httpd -M) "+loads+", so the line did nothing on the old server. It is not carried.")
 		case off != nil:
 			note(n, "it is inside "+section(off)+", which Apache skips while "+phpVersionOf(version)+" module is loaded. Apache took this virtual host's other PHP lines, so a PHP module was loaded, and the virtual host names no other PHP version's, so the line did nothing on the old server. It is not carried.")
 		case unknown != nil && loaded && phpModuleNamed(unknown):
@@ -600,22 +678,26 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node,
 			if not {
 				when = "is not loaded"
 			}
-			note(n, "it is inside "+section(unknown)+", which Apache reads only when "+phpVersionOf(v)+" module "+when+", and this virtual host names the Apache modules of more than one PHP version. Sifruno does not ask the old server's Apache which one it loaded, so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+			note(n, "it is inside "+section(unknown)+", which Apache reads only when "+phpVersionOf(v)+" module "+when+", and this virtual host names the Apache modules of more than one PHP version. The old server's Apache did not list the modules it loads (httpd -M), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case unknown != nil && strings.EqualFold(unknown.Name, "IfModule"):
-			note(n, "it is inside "+section(unknown)+", which Apache reads only when that module is loaded (or, with !, is not), and Sifruno does not ask the old server's Apache which modules it loaded (PHP 8's is mod_php.c, PHP 7's mod_php7.c), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+			why := "the old server's Apache did not list the modules it loads (httpd -M; PHP 8's is php_module in mod_php.c, PHP 7's php7_module in mod_php7.c)"
+			if mods.Known {
+				why = "Sifruno reads the old server's list of loaded modules (httpd -M) for PHP's module only"
+			}
+			note(n, "it is inside "+section(unknown)+", which Apache reads only when that module is loaded (or, with !, is not), and "+why+", so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case unknown != nil:
 			note(n, "it is inside "+section(unknown)+", which Apache reads only when its condition holds, and whether it held on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case len(n.Args) != 2:
 			note(n, "a line without a setting name and one value, which Apache refuses. It is not carried.")
 		default:
 			whole = append(whole, l)
-			if len(sc.conds) > 0 && version < 8 {
+			if len(sc.conds) > 0 && version < 8 && !mods.Known {
 				older = cmp.Or(older, sc.conds[0])
 			}
 		}
 	}
 	if older != nil {
-		notes = append(notes, lined{older.Line, sitemodel.Item{Part: "info", Text: "Sifruno counts the PHP lines in the virtual host's <IfModule> sections for " + phpVersionOf(version) + " module, the first " + section(older) + ", as applied: Apache reads them only when that module is loaded, and the virtual host names no other PHP version's module, so Sifruno takes the old server's PHP to be PHP " + strconv.Itoa(version) + ". If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover.", Where: at(older)}})
+		notes = append(notes, lined{older.Line, sitemodel.Item{Part: "info", Text: "Sifruno counts the PHP lines in the virtual host's <IfModule> sections for " + phpVersionOf(version) + " module, the first " + section(older) + ", as applied: Apache reads them only when that module is loaded, the virtual host names no other PHP version's module, and the old server's Apache did not list the modules it loads (httpd -M), so Sifruno takes the old server's PHP to be PHP " + strconv.Itoa(version) + ". If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover.", Where: at(older)}})
 	}
 	if top := mergePHP(whole, notCarried); len(top) > 0 {
 		var off *htaccess.PoolLine

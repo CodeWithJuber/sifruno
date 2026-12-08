@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -108,7 +109,7 @@ func TestOLSTestScopesToChangedVhosts(t *testing.T) {
 		{"this change's missing docroot", stock + docrootGone(mine), 1, false},
 	}
 	for _, c := range cases {
-		if got := olsTestPasses([]byte(c.out), c.code, changed, nil); got != c.ok {
+		if got := olsTestPasses([]byte(c.out), c.code, changed, nil, nil); got != c.ok {
 			t.Errorf("%s: passes %v, want %v", c.name, got, c.ok)
 		}
 	}
@@ -181,18 +182,92 @@ func TestJudgedVhostsExcuseOnlyABrokenTenantsDocRoot(t *testing.T) {
 		{"a rewritten healthy vhost's warning", failed + missing + line("WARN", other, "path /home/otheracct/public_html/ does not exist"), 1, false},
 	}
 	for _, c := range cases {
-		if got := olsTestPasses([]byte(c.out), c.code, strict, gone); got != c.ok {
+		if got := olsTestPasses([]byte(c.out), c.code, strict, gone, nil); got != c.ok {
 			t.Errorf("%s: passes %v, want %v", c.name, got, c.ok)
 		}
 	}
 	// Judged as rewritten in full, or without the store naming it, the
 	// missing document root fails the change.
 	ok := stock + failed + missing
-	if olsTestPasses([]byte(ok), 1, everything, nil) {
+	if olsTestPasses([]byte(ok), 1, everything, nil, nil) {
 		t.Fatal("judged in full, the broken tenant's vhost passed")
 	}
-	if strict, gone := judgedVhosts(everything, "", nil, sites); olsTestPasses([]byte(ok), 1, strict, gone) {
+	if strict, gone := judgedVhosts(everything, "", nil, sites); olsTestPasses([]byte(ok), 1, strict, gone, nil) {
 		t.Fatal("without the store naming it, the broken vhost passed")
+	}
+}
+
+// A tenant can remove a PHP folder after the broker found it and before
+// `openlitespeed -t` reads the config. OpenLiteSpeed 1.9.5 then prints one
+// [ERROR] for that folder's context (the per-folder PHP research and the
+// broker's PHP-folder proof; time and process ID are placeholders). That
+// line, and only that line, does not decide the change.
+func TestOLSTestExcusesOnlyAPHPFolderGoneSinceTheCheck(t *testing.T) {
+	mine, other, paused := olsweb.NamePrefix+"uaaaa", olsweb.NamePrefix+"ubbbb", olsweb.NamePrefix+"ucccc"
+	settings := []olsweb.PHPSetting{{Name: "memory_limit", Value: "256M"}}
+	sites := []olsweb.Site{
+		{Name: "uaaaa", DocRoot: "/home/mineacct/public_html", PHPFolders: []olsweb.PHPFolder{{Path: "/blog/", Settings: settings}, {Path: "/blog/wp-admin/", Settings: settings}}},
+		{Name: "ubbbb", DocRoot: "/home/otheracct/public_html", PHPFolders: []olsweb.PHPFolder{{Path: "/shop/", Settings: settings}}},
+		{Name: "ucccc", DocRoot: "/home/pausedacct/public_html", Suspended: true, PHPFolders: []olsweb.PHPFolder{{Path: "/old/", Settings: settings}}},
+	}
+	// Every vhost judged in full: the change's own site, or a render that
+	// rewrote them all.
+	strict := map[string]bool{mine: true, other: true, paused: true}
+	folderGone := phpFolderGoneLines(sites)
+	if len(folderGone) != 3 {
+		t.Fatalf("lines for an active site's PHP folders only: %v", folderGone)
+	}
+	line := func(level, context, text string) string {
+		if context != "" {
+			context = "[config:server:vhosts:vhost:" + context + "] "
+		}
+		return "2026-12-08 19:41:35.445569 [" + level + "] [1] " + context + text + "\n"
+	}
+	gone := func(vhost, path, docRoot string) string {
+		return line("ERROR", vhost+":context:"+path, "path is not accessible: "+docRoot+path)
+	}
+	stock := line("WARN", "Example", "Uid of /usr/local/lsws/Example/html/ is 0, smaller than minimum requirement 11, use server uid!")
+	blog := gone(mine, "/blog/", "/home/mineacct/public_html")
+	cases := []struct {
+		name string
+		out  string
+		code int
+		ok   bool
+	}{
+		{"a PHP folder gone since the check", blog, 2, true},
+		{"beside the stock warning", stock + blog, 2, true},
+		{"two PHP folders gone", blog + gone(mine, "/blog/wp-admin/", "/home/mineacct/public_html"), 2, true},
+		{"two vhosts' PHP folders gone", blog + gone(other, "/shop/", "/home/otheracct/public_html"), 2, true},
+		{"a path that is not one of its PHP folders", gone(mine, "/cart/", "/home/mineacct/public_html"), 2, false},
+		{"another vhost's PHP folder", gone(mine, "/shop/", "/home/mineacct/public_html"), 2, false},
+		{"another vhost's PHP folder under its document root", gone(mine, "/shop/", "/home/otheracct/public_html"), 2, false},
+		{"another document root", gone(mine, "/blog/", "/home/otheracct/public_html"), 2, false},
+		{"a suspended site's folder", gone(paused, "/old/", "/home/pausedacct/public_html"), 2, false},
+		{"as a warning", line("WARN", mine+":context:/blog/", "path is not accessible: /home/mineacct/public_html/blog/"), 1, false},
+		{"another warning in the folder's context", line("WARN", mine+":context:/blog/", "path is too long: /home/mineacct/public_html/blog/"), 1, false},
+		{"another error in the folder's context", line("ERROR", mine+":context:/blog/", "path is too long: /home/mineacct/public_html/blog/"), 2, false},
+		{"in the vhost's own context", line("ERROR", mine, "path is not accessible: /home/mineacct/public_html/blog/"), 2, false},
+		{"without a context", line("ERROR", "", "path is not accessible: /home/mineacct/public_html/blog/"), 2, false},
+		{"a vhost that is not the broker's", gone("Example", "/blog/", "/home/mineacct/public_html"), 2, false},
+		{"another error alongside", blog + line("ERROR", mine, "something else is wrong"), 2, false},
+		{"a server error alongside", blog + line("ERROR", "", "bad config"), 2, false},
+		{"a warning of the vhost alongside", blog + line("WARN", mine, "something else is wrong"), 2, false},
+		{"an exit status the lines do not explain", blog, 3, false},
+	}
+	for _, c := range cases {
+		if got := olsTestPasses([]byte(c.out), c.code, strict, nil, folderGone); got != c.ok {
+			t.Errorf("%s: passes %v, want %v", c.name, got, c.ok)
+		}
+	}
+	// Without the rendered folders, the line fails the change as before.
+	if olsTestPasses([]byte(blog), 2, strict, nil, nil) {
+		t.Fatal("the line passed without the folders the vhost was rendered with")
+	}
+	// After the broker's check left a folder out, its line fails again.
+	kept := slices.Clone(sites)
+	kept[0].PHPFolders = kept[0].PHPFolders[1:]
+	if olsTestPasses([]byte(blog), 2, strict, nil, phpFolderGoneLines(kept)) {
+		t.Fatal("the line passed for a folder the vhost was not rendered with")
 	}
 }
 
@@ -282,7 +357,7 @@ func TestRootOnlyWebAccessFollowsNoLink(t *testing.T) {
 func TestOLSOutputOnThisHost(t *testing.T) {
 	path := os.Getenv("SIFRUNO_OLS_TEST_OUTPUT")
 	if path == "" {
-		t.Skip("set SIFRUNO_OLS_TEST_OUTPUT, _CODE, _CHANGED and _WANT to judge a saved openlitespeed -t run")
+		t.Skip("set SIFRUNO_OLS_TEST_OUTPUT, _CODE, _CHANGED and _WANT (and _DOCROOT_GONE or _PHP_FOLDERS) to judge a saved openlitespeed -t run")
 	}
 	out, err := os.ReadFile(path)
 	if err != nil {
@@ -306,9 +381,23 @@ func TestOLSOutputOnThisHost(t *testing.T) {
 		}
 		docRootGone[vhost] = path
 	}
+	// _PHP_FOLDERS is VHOST=DOCROOT=PATH,PATH...: the PHP folders a broker
+	// vhost was rendered with, and its document root as rendered.
+	var sites []olsweb.Site
+	if v := os.Getenv("SIFRUNO_OLS_TEST_PHP_FOLDERS"); v != "" {
+		parts := strings.SplitN(v, "=", 3)
+		if len(parts) != 3 || !strings.HasPrefix(parts[0], olsweb.NamePrefix) {
+			t.Fatalf("SIFRUNO_OLS_TEST_PHP_FOLDERS=%q is not VHOST=DOCROOT=PATH,PATH...", v)
+		}
+		site := olsweb.Site{Name: strings.TrimPrefix(parts[0], olsweb.NamePrefix), DocRoot: parts[1]}
+		for _, path := range strings.Split(parts[2], ",") {
+			site.PHPFolders = append(site.PHPFolders, olsweb.PHPFolder{Path: path})
+		}
+		sites = append(sites, site)
+	}
 	want := os.Getenv("SIFRUNO_OLS_TEST_WANT") == "pass"
-	if got := olsTestPasses(out, code, changed, docRootGone); got != want {
-		t.Fatalf("exit %d, rewritten vhosts %v, document roots gone %v: passes %v, want %v", code, changed, docRootGone, got, want)
+	if got := olsTestPasses(out, code, changed, docRootGone, phpFolderGoneLines(sites)); got != want {
+		t.Fatalf("exit %d, rewritten vhosts %v, document roots gone %v, PHP folders %+v: passes %v, want %v", code, changed, docRootGone, sites, got, want)
 	}
 }
 

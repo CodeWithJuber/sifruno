@@ -172,6 +172,7 @@ func webSites(items []record, except string, access map[string]siteAccess) []ols
 			HtaccessRedirects: protection.Redirects,
 			ErrorPages:        protection.ErrorPages,
 			PHPSettings:       sitePHP(protection.PHPSettings, limits.MemoryMiB),
+			PHPFolders:        sitePHPFolders(protection.PHPFolders, limits.MemoryMiB),
 			DocRoot:           r.Account.PublicHTML,
 			PHPVersion:        w.PHPVersion,
 			Suspended:         state == "suspended",

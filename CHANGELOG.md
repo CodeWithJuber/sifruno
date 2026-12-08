@@ -220,6 +220,23 @@
 
 ### Added
 
+- Install with one command: `curl -fsSL https://get.hostlelo.com | sudo bash`
+  runs `scripts/install/get.sh` on a fresh AlmaLinux 9 server. It checks
+  the server, then downloads the latest release (or the tag `--version`
+  names) from GitHub Releases over HTTPS only. It checks the tarball's
+  SHA-256 before unpacking it and every file against the release's
+  `SHA256SUMS`, then runs the release's `install.sh` with the options
+  given and removes what it downloaded. A download cut off part-way runs
+  nothing.
+
+  `deploy/cloudflare/get-hostlelo` is the Cloudflare Worker that serves
+  get.sh at `get.hostlelo.com`, from a pinned release tag or commit, with
+  an optional SHA-256 pin. When it cannot serve the script, it answers
+  with one that says why and exits 1. It has no dependencies and holds no
+  secret; its README says how to deploy it.
+
+  The one-liner works once the first release is published and the Worker
+  is deployed. The README is rewritten around it.
 - Move a website here, from another Linux server: a website that is not
   WordPress can move with its database. The Move page asks for the
   database's name, user and password; Sifruno signs in to the old

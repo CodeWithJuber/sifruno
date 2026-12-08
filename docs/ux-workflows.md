@@ -12,7 +12,7 @@ The audits were made by reading the code at `195ae50` and public documentation. 
 
 ## What is wrong today, in one page
 
-1. **A customer's first screen is the admin's.** `HomeScreen` shows the admin's Home to every signed-in viewer: the server's readings, the admin's "Get started" steps and "New website".
+1. **A customer has no Home of its own.** At "/" a customer gets the Websites list under the heading "Home" (`HomeView` in `web/src/shell/views.tsx` sends a restricted viewer there before `HomeScreen` is asked): no word on what needs its attention, its usage or who to ask. The audit had this as the admin's Home; a browser run in batch ux-flows-a showed the list.
 2. **A customer is sent where it cannot go.** "Resume the website in Settings" is said to a customer who has no Settings. Fix links and error next steps point into admin screens. The audit counts at least nine such dead ends.
 3. **Nobody owns a website.** A customer login holds a list of websites; a website can sit on several logins or on none. No screen says whose website it is, and the Websites list has no search, no filter and no Customer column.
 4. **There is no "New customer" job.** The Admin makes a website, then a login, then pastes a 24-hour link into its own email. WHM, Plesk and DirectAdmin do this on one form.
@@ -103,7 +103,7 @@ Slices that change only the panel's screens, over the API as it is:
 
 | Slice | For | State |
 |---|---|---|
-| A customer's own Home | Customer | in batch ux-flows-a |
+| A customer's own Home | Customer | built in batch ux-flows-a |
 | Search, filter and a Customer column on Websites; a clearer Customers list; correct suspend wording | Admin | in batch ux-flows-a |
 | One website's page: whose it is and View as customer for the Admin; no dead ends, "your host", usage against limits for the Customer | both | in batch ux-flows-a |
 | New customer as one flow over the existing calls, with Copy message | Admin | next |
@@ -139,7 +139,7 @@ These are new features, not fixes to what Phase 1 already promises. Per `AGENTS.
 
 Checked in the code at `19487b1` on 2026-12-08, by reading, not in a browser:
 
-- `web/src/shell/Home.tsx`: `HomeScreen` returns the admin's Home for every signed-in viewer.
+- `web/src/shell/Home.tsx` and `views.tsx`: a customer at "/" got the Websites list, not the admin's Home (seen in a browser with stand-in API answers in batch ux-flows-a; the audit had said the admin's Home).
 - `web/src/SiteFiles.tsx` and `web/src/SiteDomains.tsx`: "Resume the website in Settings to change them." has no role check.
 - `web/src/Accounts.tsx`: the suspend dialog says "Running websites, email and databases keep running."; whether that is true is being checked against the broker's README in batch ux-flows-a.
 - "whoever runs this server" and its two variants appear in 16 files under `web/src` and `internal`.

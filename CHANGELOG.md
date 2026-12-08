@@ -257,6 +257,22 @@
   PHP-FPM of its own keeps that PHP-FPM's PHP settings. Plesk's files do
   not say which PHP version runs it, so on a server with several the plan
   asks you to check it in Plesk.
+- Move a website here, from another Linux server: a Plesk website with a
+  PHP-FPM of its own now keeps its PHP version on a server with several.
+  Sifruno reads it from the service Plesk starts that PHP-FPM with, which
+  runs `/opt/plesk/php/X.Y`. The domain's own `php.ini` is not carried:
+  Plesk writes it as a whole `php.ini` with the server's settings merged
+  in, and the domain's settings are in the PHP-FPM settings the move
+  carries. The plan names that file.
+- Move a website here, from another Linux server: an Apache website whose
+  PHP ran in mod_php now keeps the PHP settings Apache's own configuration
+  gave every website, such as a `php_admin_value memory_limit` in
+  `apache2.conf`, under the website's own as mod_php applied them. A
+  setting the server locked stays locked. Lines that point PHP at the old
+  server's own session or cache folders, as RHEL's `php.conf` does, are
+  named and not carried. `AddType application/x-httpd-php .php` is now
+  read as mod_php, in the server's configuration or the website's, and a
+  website's such line is no longer refused.
 - SFTP keys: a website's Files tab has an SFTP access section with the
   server, username and website folder to copy, and its SSH keys (type,
   comment, fingerprint). Add SSH key takes a pasted public key and says

@@ -2086,9 +2086,29 @@ root over the migration's SSH with every path checked first:
   server's only PHP-FPM of the same major version. A line Sifruno cannot
   judge (a condition, a pattern, a `<Directory>` with wildcards that may
   hold the site's files) is a note, and the virtual host decides alone.
-  A Plesk domain's own PHP-FPM names no version, so the site takes the
-  server's only one, or none with a note. `docs/proofs/server-move-main-php/transcript.txt`
-  checks this against Apache 2.4.58 with mod_php 8.3.6 and PHP-FPM 8.3.6.
+  A Plesk domain's own PHP-FPM names no version in its file, so the site
+  takes the one the systemd unit Plesk starts it with runs
+  (`plesk-phpXY-fpm_DOMAIN_N.service`, read by `FPMPoolsCommand` with its
+  `ExecStart` lines), else the server's only one, or none with a note. The
+  `php.ini` that unit names is not carried, and the plan names it.
+  `docs/proofs/server-move-main-php/transcript.txt` checks this against
+  Apache 2.4.58 with mod_php 8.3.6 and PHP-FPM 8.3.6.
+
+  For a mod_php site the main server's own `php_value`, `php_flag`,
+  `php_admin_value` and `php_admin_flag` lines count too: those at its top
+  level, in `<IfModule>` sections that hold, and in a `<Directory>` for
+  the site's DocumentRoot or a folder above it. They are laid under the
+  virtual host's as mod_php merges them (`mergePHP`): the main server's
+  top level, then the virtual host's, then the `<Directory>` sections by
+  the length of their path, the main server's first for one folder; a
+  `php_admin` line locks its setting against every later one. A line
+  that names the old server's own session, cache, log or temporary folder
+  is named and not carried, as a pool's is, and one in any other section
+  or condition is a note. A PHP-FPM site gets one note that those lines did
+  nothing for it. `AddType application/x-httpd-php .php` hands PHP files to
+  mod_php as `AddHandler` does where no handler line holds for them.
+  `docs/proofs/server-move-main-phpvalue/transcript.txt` checks both
+  against Apache 2.4.58 with mod_php 8.3.6 and PHP-FPM 8.3.6.
 
   The plan names the file and line each came from, and says which ones
   the old server locked with a `php_admin` line. The copy (`placeFiles`)

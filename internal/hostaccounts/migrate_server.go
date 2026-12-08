@@ -204,12 +204,15 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	return sites, nil
 }
 
-// modPHPPackages asks the old server's package manager which package
-// installed each mod_php library in RHEL's module folders
-// (sitesource.ModPHPPackagesCommand), when Apache loads mod_php from a
-// file Sifruno knows (lib.File) and a site whose PHP ran in mod_php has
-// no version yet: sitesource.ServerSite.ModPHPPackage takes the version
-// from the package that installed that file. A server without rpm answers
+// modPHPPackages asks the old server which PHP each mod_php library in its
+// module folders is (sitesource.ModPHPPackagesCommand, a fixed read-only
+// command): which package installed it, in RHEL's folders, and which
+// version PHP built into it, there and in Debian's. It asks only when
+// Apache loads mod_php from a file Sifruno knows (lib.File) and a site
+// whose PHP ran in mod_php has no version yet:
+// sitesource.ServerSite.ModPHPPackage takes the version from the package
+// that installed that file, or else from the version built into it. A
+// server without the files, or without /usr/bin/readlink, answers
 // nothing; a command that fails, or an answer over
 // sitesource.MaxModPHPAnswer, is no answer either, and the site's version
 // falls back on its PHP-FPM's, as the plan's note says.

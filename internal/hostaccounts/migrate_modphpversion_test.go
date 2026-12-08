@@ -59,9 +59,9 @@ func rhelModPHPServer(t *testing.T, f *fakeMigrate, vhost string) {
 // loaded from modules/libphp.so: the plan takes the PHP version of the
 // package rpm says installed that file (through the /etc/httpd/modules
 // link, the file in /usr/lib64/httpd/modules), not the old server's only
-// PHP-FPM's. When rpm names no package, or the command fails or says too
-// much, the plan falls back on the PHP-FPM's version, and its note says
-// why.
+// PHP-FPM's. When rpm names no package and the file holds no version PHP
+// built into it, or the command fails or says too much, the plan falls
+// back on the PHP-FPM's version, and its note says why.
 func TestServerPlanTakesModPHPsVersionFromItsPackage(t *testing.T) {
 	const (
 		lib  = "/etc/httpd/modules/libphp.so"
@@ -71,7 +71,9 @@ func TestServerPlanTakesModPHPsVersionFromItsPackage(t *testing.T) {
 	owned := "== " + lib + " " + real + "\nphp 8.2.27\n== " + real + " " + real + "\nphp 8.2.27\n"
 	loads := "The website's PHP ran in Apache's mod_php. Apache loads it from " + lib + " (LoadModule in " + at + "), and the old server's package manager (rpm) "
 	taken := loads + "says package php 8.2.27 installed the file it leads to (" + real + "), so PHP 8.2 is the website's version."
-	fallback := loads + "did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover."
+	guess := " The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover."
+	fallback := loads + "did not name a package that installed that file. The old server's answer did not hold the version PHP built into that file either." + guess
+	noBuilt := loads + "did not name a package that installed that file. The file it leads to (" + real + ") itself holds no version PHP built into it (X-Powered-By: PHP/X.Y.Z) either." + guess
 	for _, tc := range []struct {
 		name, answer string
 		// unanswered leaves the command without an answer: the fake
@@ -81,7 +83,7 @@ func TestServerPlanTakesModPHPsVersionFromItsPackage(t *testing.T) {
 	}{
 		{"rpm names PHP's package", owned, false, "8.2", taken},
 		{"no rpm", "", false, "8.3", fallback},
-		{"no package owns it", "== " + lib + " " + real + "\nfile " + real + " is not owned by any package\n", false, "8.3", fallback},
+		{"no package owns it", "== " + lib + " " + real + "\nfile " + real + " is not owned by any package\n", false, "8.3", noBuilt},
 		{"the command fails", "", true, "8.3", fallback},
 		{"an answer over the bound", owned + strings.Repeat("#", sitesource.MaxModPHPAnswer), false, "8.3", fallback},
 	} {
@@ -172,5 +174,59 @@ func TestServerPlanTakesAVirtualHostsModPHPVersionFromDebiansLibrary(t *testing.
 	}
 	if n := count(f.commands, sitesource.ModPHPPackagesCommand); n != 0 {
 		t.Errorf("the package manager was asked %d times", n)
+	}
+}
+
+// A move from a RHEL server whose mod_php library, modules/libphp.so, no
+// package owns (rpm's "not owned" line), on a server with two PHP-FPM
+// versions of PHP 8, where the old guess cannot decide: the plan takes the
+// version PHP built into the library itself (X-Powered-By: PHP/8.2.27),
+// with a note naming the file and its LoadModule line. Without that
+// string, or with one of another major version, the version is not known
+// and the note says why. The old server is asked once.
+func TestServerPlanTakesModPHPsVersionBuiltIntoItsLibrary(t *testing.T) {
+	const (
+		lib  = "/etc/httpd/modules/libphp.so"
+		real = "/usr/lib64/httpd/modules/libphp.so"
+		at   = "/etc/httpd/conf.modules.d/20-php.conf line 4"
+	)
+	answer := func(built ...string) string {
+		block := "file " + real + " is not owned by any package\n"
+		for _, v := range built {
+			block += "X-Powered-By: PHP/" + v + "\n"
+		}
+		return "== " + lib + " " + real + "\n" + block + "== " + real + " " + real + "\n" + block
+	}
+	loads := "The website's PHP ran in Apache's mod_php. Apache loads it from " + lib + " (LoadModule in " + at + "), and the old server's package manager (rpm) did not name a package that installed that file. The file it leads to (" + real + ") itself holds "
+	unknown := " The old server's PHP-FPM programs are PHP 8.2, 8.3, more than one of that major version, so which PHP version the website ran is not known, and this server's default PHP version is taken. Check the old server's (php -v there) and set the same here before cutover."
+	for _, tc := range []struct {
+		name, answer, php, note string
+	}{
+		{"PHP 8.2 built in", answer("8.2.27"), "8.2", loads + "the version PHP built into it, in the header it sends (X-Powered-By: PHP/8.2.27), so PHP 8.2 is the website's version."},
+		{"PHP 8.3 built in", answer("8.3.19"), "8.3", loads + "the version PHP built into it, in the header it sends (X-Powered-By: PHP/8.3.19), so PHP 8.3 is the website's version."},
+		{"none built in", answer(), "", loads + "no version PHP built into it (X-Powered-By: PHP/X.Y.Z) either." + unknown},
+		{"another major version", answer("7.4.33"), "", loads + "the version PHP built into it, in the header it sends (X-Powered-By: PHP/7.4.33). That is PHP 7, while the old server's Apache loads PHP 8's module (php_module), so that version is not taken either." + unknown},
+	} {
+		s, f, m := serverMigrate(t)
+		rhelModPHPServer(t, f, "<VirtualHost *:443>\n    ServerName blog.example.test\n    DocumentRoot /var/www/blog\n</VirtualHost>\n")
+		f.answers[sitesource.FPMVersionsCommand] = "== /opt/remi/php82/root/usr/sbin/php-fpm PHP 8.2.27 (fpm-fcgi) (built: Dec 17 2024 10:00:00)\n== /opt/remi/php83/root/usr/sbin/php-fpm PHP 8.3.19 (fpm-fcgi) (built: Mar 12 2025 10:00:00)\n"
+		f.answers[sitesource.ModPHPPackagesCommand] = tc.answer
+		f.site = scannedSite(t, map[string]string{"index.php": "<?php echo 1;\n"})
+		plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+		if err != nil || plan.Site == nil || plan.Site.Server != "apache" {
+			t.Fatalf("%s: plan = %+v %v", tc.name, plan, err)
+		}
+		// With no version known the plan takes this server's default PHP.
+		source := ""
+		if tc.php != "" {
+			source = "php" + tc.php + "-fpm"
+		}
+		notes := notesText(plan.NotCarried)
+		if plan.Site.PHPSource != source || plan.PHPSource != source || tc.php != "" && plan.Site.PHP != tc.php || !strings.Contains(notes, "info "+modPHPConf+" line 1: "+tc.note) {
+			t.Errorf("%s: PHP %q (%q), notes:\n%s\nwant %q and %q", tc.name, plan.Site.PHPSource, plan.Site.PHP, notes, tc.php, tc.note)
+		}
+		if n := count(f.commands, sitesource.ModPHPPackagesCommand); n != 1 {
+			t.Errorf("%s: the old server was asked %d times", tc.name, n)
+		}
 	}
 }

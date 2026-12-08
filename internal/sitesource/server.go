@@ -373,22 +373,28 @@ const (
 // forum.directadmin.com/threads/unknown-lvalue-in-php-fpm-service.68065).
 const FPMVersionsCommand = `for b in /usr/sbin/php-fpm /usr/sbin/php-fpm[0-9]* /opt/remi/php[0-9]*/root/usr/sbin/php-fpm /opt/plesk/php/[0-9]*/sbin/php-fpm /usr/local/php[0-9][0-9]/sbin/php-fpm[0-9][0-9]; do [ -x "$b" ] || continue; v=$("$b" -v 2>/dev/null | /usr/bin/head -n 1); printf '== %s %s\n' "$b" "$v"; done; exit 0`
 
-// ModPHPPackagesCommand asks the old server's package manager which
-// package installed each mod_php library in RHEL's module folders
-// (modPHPDirs), whose name does not always give PHP's version
-// (modules/libphp.so). For each libphp*.so there, at most maxModPHPFiles,
-// it prints a line "== FILE REAL", FILE as the folder's pattern found it
-// and REAL the file it is once readlink -f has followed every link on the
-// way, then rpm's answer for REAL: "NAME VERSION" for each package that
-// owns it, at most maxModPHPOwners lines. A name with anything but plain
-// characters is passed over, so each line reads one way. It reads nothing
-// else, changes nothing, and prints nothing on a server without
-// /usr/bin/rpm; Debian and Ubuntu name the version in the file itself
-// (modPHPLib), and keep it elsewhere. ParseModPHPPackages reads the
-// answer.
+// ModPHPPackagesCommand asks the old server which PHP each mod_php library
+// in its module folders is, whose name does not always give PHP's version
+// (RHEL's modules/libphp.so): the package manager, which package installed
+// it, in RHEL's folders (modPHPDirs), and the file itself, which version
+// PHP built into it, there and in Debian's (debianModPHPDir). For each
+// libphp*.so in those folders, at most maxModPHPFiles, it prints a line
+// "== FILE REAL", FILE as the folder's pattern found it and REAL the file
+// it is once readlink -f has followed every link on the way; then, for a
+// file in RHEL's folders on a server with /usr/bin/rpm, rpm's answer for
+// REAL: "NAME VERSION" for each package that owns it, at most
+// maxModPHPOwners lines; then each different "X-Powered-By: PHP/VERSION"
+// REAL holds, VERSION the digits and dots that follow, at most 16, in at
+// most maxModPHPVersions lines. A name with anything but plain characters
+// is passed over, so each line reads one way, and a version line is never
+// a package line: its first word holds a colon, which ParseModPHPPackages
+// takes in no package name (rpmWord). It reads nothing else, changes
+// nothing, and prints nothing on a server without /usr/bin/readlink (one
+// without a merged /usr keeps it in /bin) or without the files.
+// ParseModPHPPackages reads the answer.
 //
-// What the command meets (each package's header read with rpm -qp, its
-// files with rpm -qpl):
+// What the command meets from the package manager (each package's header
+// read with rpm -qp, its files with rpm -qpl):
 //
 //   - httpd links /etc/httpd/modules to ../..%{_libdir}/httpd/modules
 //     (httpd.spec of gitlab.com/redhat/centos-stream/rpms/httpd, branch
@@ -431,28 +437,79 @@ const FPMVersionsCommand = `for b in /usr/sbin/php-fpm /usr/sbin/php-fpm[0-9]* /
 //
 // Run as root on a test machine with rpm 4.18.2 (Ubuntu 24.04's, not
 // RHEL's), with test packages php 8.2.27 and php82-php 8.2.36 laid out as
-// above and the /etc/httpd/modules link, the command printed each file
-// twice, through the link and in /usr/lib64/httpd/modules, with its
-// owner, and rpm's "not owned" line for a libphp7.so no package owned. It
-// printed nothing and exited 0 with /usr/bin/rpm hidden, and without the
-// folders. Not confirmed: rpm on a real RHEL, CentOS or AlmaLinux server
-// (4.11 on 7, 4.14 on 8, 4.16 on 9), a 32-bit server's
-// /usr/lib/httpd/modules, and mod_php packaged by others (IUS, Amazon
-// Linux).
-const ModPHPPackagesCommand = `export LC_ALL=C; [ -x /usr/bin/rpm ] && [ -x /usr/bin/readlink ] || exit 0; n=0; for f in /etc/httpd/modules/libphp*.so /usr/lib64/httpd/modules/libphp*.so /usr/lib/httpd/modules/libphp*.so; do [ -f "$f" ] || continue; r=$(/usr/bin/readlink -f -- "$f") || continue; case $f$r in *[!A-Za-z0-9._/@+-]*) continue;; esac; n=$((n+1)); [ "$n" -gt 16 ] && break; printf '== %s %s\n' "$f" "$r"; /usr/bin/rpm -qf --qf '%{NAME} %{VERSION}\n' -- "$r" 2>/dev/null | /usr/bin/head -n 4; done; exit 0`
+// above and the /etc/httpd/modules link, the command's earlier form (rpm
+// alone) printed each file twice, through the link and in
+// /usr/lib64/httpd/modules, with its owner, and rpm's "not owned" line for
+// a libphp7.so no package owned. It printed nothing and exited 0 with
+// /usr/bin/rpm hidden, and without the folders. Not confirmed: rpm on a
+// real RHEL, CentOS or AlmaLinux server (4.11 on 7, 4.14 on 8, 4.16 on 9),
+// a 32-bit server's /usr/lib/httpd/modules, and mod_php packaged by others
+// (IUS, Amazon Linux).
+//
+// The version PHP builds into the file: main/SAPI.h defines
+// SAPI_PHP_VERSION_HEADER as "X-Powered-By: PHP/" PHP_VERSION, one string
+// literal, and main/main.c's php_request_startup hands it to
+// sapi_add_header, so the library holds it as one string. Both read the
+// same at the php-src release tags php-5.4.0 and 5.4.45, 5.5.0 and
+// 5.5.38, 5.6.0 and 5.6.40, 7.0.0 and 7.0.33, 7.1.0 and 7.1.33, 7.2.0
+// and 7.2.34, 7.3.0 and 7.3.33, 7.4.0 and 7.4.33, 8.0.0 and 8.0.30, 8.1.0
+// and 8.1.31, 8.2.0 and 8.2.27, 8.3.0 and 8.3.6, 8.4.0 and 8.4.1
+// (github.com/php/php-src); up to 7.2 main.c holds two
+// php_request_startup, one for APACHE_HOOKS, each with the same literal.
+// PHP_VERSION is MAJOR.MINOR.RELEASE followed by PHP_EXTRA_VERSION
+// (configure.in up to 7.1, then configure.ac), which distributions may
+// set, so the command prints the digits and dots only (X.Y.Z).
+//
+// Read with grep from the packages' files (rpm2archive or dpkg-deb -x,
+// nothing run), each library held the string once: CentOS 7's php 5.4.16
+// libphp5.so "PHP/5.4.16" (vault.centos.org); AlmaLinux 8's php 7.4.33
+// libphp7.so "PHP/7.4.33" and php 8.2.36 libphp.so "PHP/8.2.36"
+// (repo.almalinux.org); Debian 8's libapache2-mod-php5
+// 5.6.33+dfsg-0+deb8u1 libphp5.so "PHP/5.6.33-0+deb8u1" and Debian 9's
+// libapache2-mod-php7.0 7.0.33-0+deb9u8 libphp7.0.so
+// "PHP/7.0.33-0+deb9u8" (archive.debian.org); Ubuntu 24.04's
+// libapache2-mod-php8.3 8.3.6-0ubuntu0.24.04.14 libphp8.3.so
+// "PHP/8.3.6". A PHP built from source installs libphp.so (libphp7.so,
+// libphp5.so) where apxs -q LIBEXECDIR says Apache's modules are
+// (INSTALL_IT in sapi/apache2handler/config.m4): /usr/lib/apache2/modules
+// on Debian (exp_libexecdir in apache2-dev's config_vars.mk), whose own
+// packages name the version in the file's name since PHP 7.0
+// (libphp7.0.so; modPHPLib) but not before (libphp5.so). So the command
+// reads that folder's files for their built-in version too; no rpm
+// package installed them, so it does not ask rpm about them.
+//
+// Run as root on Ubuntu 24.04 with rpm 4.18.2, a copy of its libphp8.3.so
+// as /usr/lib64/httpd/modules/libphp.so and the /etc/httpd/modules link,
+// the command printed each RHEL path with rpm's "not owned" line and
+// "X-Powered-By: PHP/8.3.6", and Debian's libphp8.3.so with its version
+// and no rpm line; with /usr/bin/rpm hidden, the same without rpm's
+// lines. Not confirmed: grep on a real RHEL or Debian server, and a PHP
+// built with a PHP_VERSION of another form.
+const ModPHPPackagesCommand = `export LC_ALL=C; [ -x /usr/bin/readlink ] || exit 0; n=0; for f in /etc/httpd/modules/libphp*.so /usr/lib64/httpd/modules/libphp*.so /usr/lib/httpd/modules/libphp*.so /usr/lib/apache2/modules/libphp*.so; do [ -f "$f" ] || continue; r=$(/usr/bin/readlink -f -- "$f") || continue; case $f$r in *[!A-Za-z0-9._/@+-]*) continue;; esac; n=$((n+1)); [ "$n" -gt 16 ] && break; printf '== %s %s\n' "$f" "$r"; case $f in /usr/lib/apache2/modules/*) ;; *) [ -x /usr/bin/rpm ] && /usr/bin/rpm -qf --qf '%{NAME} %{VERSION}\n' -- "$r" 2>/dev/null | /usr/bin/head -n 4;; esac; [ -x /usr/bin/grep ] && /usr/bin/grep -a -o -e 'X-Powered-By: PHP/[0-9][0-9.]\{0,15\}' -- "$r" 2>/dev/null | /usr/bin/sort -u | /usr/bin/head -n 2; done; exit 0`
 
 // Bounds of ModPHPPackagesCommand's answer: the command holds the first
-// two numbers, and the broker reads at most MaxModPHPAnswer bytes, so a
+// three numbers, and the broker reads at most MaxModPHPAnswer bytes, so a
 // larger answer is no answer.
 const (
-	maxModPHPFiles  = 16
-	maxModPHPOwners = 4
-	MaxModPHPAnswer = 16 << 10
+	maxModPHPFiles    = 16
+	maxModPHPOwners   = 4
+	maxModPHPVersions = 2
+	MaxModPHPAnswer   = 16 << 10
 )
 
-// modPHPDirs are the folders ModPHPPackagesCommand asks about, as its
-// patterns name them.
+// modPHPDirs are the folders ModPHPPackagesCommand asks rpm about, as its
+// patterns name them, and debianModPHPDir the folder whose libraries it
+// reads only for the version PHP built into them.
 var modPHPDirs = []string{"/etc/httpd/modules", "/usr/lib64/httpd/modules", "/usr/lib/httpd/modules"}
+
+const debianModPHPDir = "/usr/lib/apache2/modules"
+
+// modPHPHeader is the start of the string PHP builds its version into
+// (SAPI_PHP_VERSION_HEADER), as ModPHPPackagesCommand prints it, and
+// builtVersion what may follow it there: the digits and dots grep takes.
+const modPHPHeader = "X-Powered-By: PHP/"
+
+var builtVersion = regexp.MustCompile(`^[0-9][0-9.]{0,15}$`)
 
 // Bounds of what the commands read.
 const (
@@ -1798,12 +1855,15 @@ func ParseFPMVersions(out []byte) map[string]string {
 }
 
 // ModPHPFile is one mod_php library ModPHPPackagesCommand asked the old
-// server's package manager about: Path as the command's pattern found it,
-// Real the file it is once every link on the way is followed, and the
-// packages rpm says own Real, in its order.
+// server about: Path as the command's pattern found it, Real the file it
+// is once every link on the way is followed, the packages rpm says own
+// Real, in its order, and the versions PHP built into Real (VERSION of
+// each "X-Powered-By: PHP/VERSION" it holds, SAPI_PHP_VERSION_HEADER), each
+// once, at most maxModPHPVersions.
 type ModPHPFile struct {
 	Path, Real string
 	Packages   []RPMPackage
+	Versions   []string
 }
 
 // RPMPackage is a package as rpm's --qf '%{NAME} %{VERSION}' names it:
@@ -1819,10 +1879,12 @@ var rpmWord = regexp.MustCompile(`^[A-Za-z0-9._+~^-]{1,128}$`)
 // ParseModPHPPackages reads ModPHPPackagesCommand's answer: each line
 // "== PATH REAL" whose two paths are plain absolute paths (cleanPath), at
 // most maxModPHPFiles and each PATH once, with the "NAME VERSION" lines
-// after it, at most maxModPHPOwners. Any other line, as rpm's "file FILE
-// is not owned by any package", is passed over, and so are the lines
-// after a file line passed over. An empty answer, as from a server
-// without rpm, is no files.
+// after it, at most maxModPHPOwners, and the "X-Powered-By: PHP/VERSION"
+// lines whose VERSION is digits and dots (builtVersion), each VERSION once
+// and at most maxModPHPVersions. Any other line, as rpm's "file FILE is
+// not owned by any package", is passed over, and so are the lines after a
+// file line passed over. An empty answer, as from a server without
+// readlink, is no files.
 func ParseModPHPPackages(out []byte) []ModPHPFile {
 	var files []ModPHPFile
 	at := -1
@@ -1834,6 +1896,12 @@ func ParseModPHPPackages(out []byte) []ModPHPFile {
 			if ok && cleanPath(file) && cleanPath(real) && len(files) < maxModPHPFiles && !slices.ContainsFunc(files, func(f ModPHPFile) bool { return f.Path == file }) {
 				files = append(files, ModPHPFile{Path: file, Real: real})
 				at = len(files) - 1
+			}
+			continue
+		}
+		if v, ok := strings.CutPrefix(line, modPHPHeader); ok {
+			if at >= 0 && builtVersion.MatchString(v) && !slices.Contains(files[at].Versions, v) && len(files[at].Versions) < maxModPHPVersions {
+				files[at].Versions = append(files[at].Versions, v)
 			}
 			continue
 		}

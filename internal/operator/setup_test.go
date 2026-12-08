@@ -149,7 +149,9 @@ func TestAdminLoginPasswordCodeReplayAndRestart(t *testing.T) {
 	now = now.Add(totpPeriod * time.Second)
 	for _, body := range []string{
 		adminLoginBody("admin", "wrong password here", codeAt(t, secret, now)),
-		adminLoginBody("nobody", "a long enough password", codeAt(t, secret, now)),
+		// A made-up name outside the admin's bucket: in it, this try would
+		// use one of the admin's five, and the replay below would answer 429.
+		adminLoginBody(nameInBucket(t, m, "admin", false), "a long enough password", codeAt(t, secret, now)),
 		adminLoginBody("admin", "a long enough password", "123456"),
 	} {
 		w := opRequest(h, "POST", "/api/v1/session/login", body, nil, "")

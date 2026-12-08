@@ -221,7 +221,9 @@ func TestCustomerSetsUpSignsInAndIsTurnedOffResetAndRemoved(t *testing.T) {
 	}
 	wrong := []string{
 		adminLoginBody("alice", "not the password at all", codeAt(t, secret, clock.now.Add(30*time.Second))),
-		adminLoginBody("nobody", customerPassword, codeAt(t, secret, clock.now.Add(30*time.Second))),
+		// A made-up name outside alice's bucket: in it, this would be the
+		// sixth try and answer 429.
+		adminLoginBody(nameInBucket(t, m, "alice", false), customerPassword, codeAt(t, secret, clock.now.Add(30*time.Second))),
 	}
 	for _, body := range wrong {
 		if w := opRequest(h, "POST", "/api/v1/session/login", body, nil, ""); w.Code != 401 || problemCode(t, w.Body.Bytes()) != "invalid_credentials" {

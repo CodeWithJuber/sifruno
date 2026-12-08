@@ -1,22 +1,169 @@
-# Sifruno
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logos/sifruno-logo-on-dark.svg">
+    <img src="assets/brand/logos/sifruno-logo-primary.svg" alt="Sifruno" width="240">
+  </picture>
+</p>
 
-[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
-[![Source checks](https://github.com/CodeWithJuber/sifruno/actions/workflows/source-checks.yml/badge.svg?branch=main)](https://github.com/CodeWithJuber/sifruno/actions/workflows/source-checks.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/CodeWithJuber/sifruno/badge)](https://scorecard.dev/viewer/?uri=github.com/CodeWithJuber/sifruno)
+<p align="center">
+  <b>An open source hosting control panel for Linux servers.</b><br>
+  WordPress and PHP websites on OpenLiteSpeed, with SSL, backups and moves from cPanel, from one panel.
+</p>
 
-Sifruno is an open source hosting control panel for Linux servers, written in Go with a React web panel. The goal: a new user gets a WordPress site live in two minutes, a developer deploys an app in any language with `git push`, and an AI agent can do the same through the API. The first customer is HostLelo itself.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg" alt="License: AGPL-3.0-only"></a>
+  <a href="https://github.com/CodeWithJuber/sifruno/actions/workflows/source-checks.yml"><img src="https://github.com/CodeWithJuber/sifruno/actions/workflows/source-checks.yml/badge.svg?branch=main" alt="Source checks"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/CodeWithJuber/sifruno"><img src="https://api.scorecard.dev/projects/github.com/CodeWithJuber/sifruno/badge" alt="OpenSSF Scorecard"></a>
+</p>
 
-**Status: Phase 1, not yet for paying customers.** Sifruno installs with one command on a new AlmaLinux 9 server and hosts WordPress and PHP sites on OpenLiteSpeed. It has the New website wizard with SSL, a page per website with tabs, databases with one-click phpMyAdmin, a file manager, cron jobs, logs and usage, per-account limits, off-server backups with a restore drill, customer logins, a WHMCS module, and moving a website from a cPanel server. The scripts that prove each one on an AlmaLinux 9 server are in `scripts/devvm/proofs/`, and saved runs are in [docs/proofs/](docs/proofs/README.md). Before a paying customer: a person reviews the root broker, sign-in and permissions code (commits marked "needs human review"), and migration is proven on HostLelo's own cPanel servers. There is no published release yet.
+Sifruno is written in Go, with a React web panel. The goal:
 
-![The panel's Home page on the design system: the sidebar, and Get started with 3 of 5 steps done, on a test server](docs/proofs/ui-followups/home-1440-light.webp)
+- a new user gets a WordPress site live in two minutes;
+- a developer deploys an app in any language with `git push`;
+- an AI agent can do the same through the API.
+
+The first customer is HostLelo itself.
+
+> [!IMPORTANT]
+> **Status: Phase 1, not yet for paying customers.** Sifruno installs on a fresh AlmaLinux 9 server and hosts WordPress and PHP sites. There is no published release yet.
+>
+> Two things come before a paying customer:
+>
+> - a person reviews the root broker, sign-in and permissions code (the commits marked "needs human review");
+> - moving websites is proven on HostLelo's own cPanel servers.
+
+![The panel's Home page: the sidebar, and Get started with 3 of 5 steps done, on a test server](docs/proofs/ui-followups/home-1440-light.webp)
+
+## Contents
+
+- [Quick install](#quick-install)
+- [Requirements](#requirements)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [How it works](#how-it-works)
+- [Documentation](#documentation)
+- [Upgrade and uninstall](#upgrade-and-uninstall)
+- [Develop from source](#develop-from-source)
+- [Contributing](#contributing)
+- [Security](#security)
+- [Licence](#licence)
+
+## Quick install
+
+> [!NOTE]
+> The one-line installer works once the first release is published on GitHub and `get.hostlelo.com` is deployed. Until then, the command installs nothing.
+>
+> To install today, build the release yourself and run its installer, as [docs/installation.md](docs/installation.md#build-the-release) describes. It takes a few more commands.
+
+On a fresh AlmaLinux 9 server, as root, once `/home` is ready (see [Requirements](#requirements)):
+
+```bash
+curl -fsSL https://get.hostlelo.com | sudo bash
+```
+
+Without options, the panel answers only on the server itself, at `http://127.0.0.1:8080/`. To also reach it from other machines over HTTPS on port 8443, and to turn on Let's Encrypt certificates, name the panel's host and an email address at a domain you own:
+
+```bash
+curl -fsSL https://get.hostlelo.com | sudo bash -s -- --panel-host panel.example.com --acme-email you@your-domain
+```
+
+**Prefer to read it before you run it?** Download it, read it, then run it:
+
+```bash
+curl -fsSL -o get.sh https://get.hostlelo.com
+less get.sh
+sudo bash get.sh --dry-run   # checks the server and the release, prints the plan, changes nothing
+sudo bash get.sh
+```
+
+What the installer does, in order:
+
+1. **Checks the server:** root, AlmaLinux 9, x86_64, and the tools it needs.
+2. **Downloads the release.** It fetches the latest release from [GitHub Releases](https://github.com/CodeWithJuber/sifruno/releases) over HTTPS only, into a folder only root can open.
+3. **Checks the tarball** against its published SHA-256 before unpacking it.
+4. **Checks every file** against the release's `SHA256SUMS`.
+5. **Runs the release's own `install.sh`.** That script checks the server again, changes nothing if a check fails, and prints the first-run and rollback steps when it is done.
+
+A download that is cut off part-way runs nothing. `get.sh --help` lists its options, including `--version TAG` to install a given release and `--sha256 HEX` to require a SHA-256 you trust.
+
+Keep your SSH session open until you have signed in again in a second one: the installer turns off password sign-in over SSH. Then follow [First run](docs/installation.md#first-run).
+
+`get.hostlelo.com` is a small Cloudflare Worker ([deploy/cloudflare/get-hostlelo](deploy/cloudflare/get-hostlelo/README.md)). It serves [`scripts/install/get.sh`](scripts/install/get.sh) from this repository at a pinned release tag; the release itself comes straight from GitHub.
+
+## Requirements
+
+- **The system:** AlmaLinux 9 on x86_64, freshly installed, with root access. Other systems are refused.
+- **SSH:** a key for root, or for a member of `wheel`. The installer refuses to run without one, so you are not locked out.
+- **`/home`:** on its own XFS filesystem, mounted with user quota, and empty. Each website's disk limit is an XFS quota. [Set up /home](docs/installation.md#set-up-home) shows how.
+- **Ports:** 80 and 443 for websites, and 8443 for the panel from other machines. The installer opens them in firewalld when it runs; a firewall in front of the server you open yourself.
+
+## Features
+
+Each of these runs on an AlmaLinux 9 server today. The scripts that prove them are in `scripts/devvm/proofs/`, and saved runs with transcripts and screenshots are in [docs/proofs/](docs/proofs/README.md).
+
+- **New website wizard.** It makes a WordPress site, installed and ready to sign in to, or an empty PHP site, with a Let's Encrypt certificate. On a test server it put a WordPress site live over HTTPS in 28.9 seconds.
+- **A page per website.** Tabs for Overview, Domains and SSL, Files, Databases, Backups, Cron jobs, Logs and Settings.
+- **Domains:** other domains and redirects for a website.
+- **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
+- **Files:** a file manager in the browser, and SFTP with keys.
+- **Cron jobs, logs and usage** for each website.
+- **Limits:** per-account disk limits, enforced by XFS quota. Each account runs under its own Linux user, isolated from the others.
+- **Backups:** off-server, with restic, plus a restore drill that tests a backup. A website can also be downloaded as a cPanel backup file.
+- **Moving websites in:** from a cPanel server with WHM, from a cPanel backup file, or from another Linux server over SSH.
+- **Sign-in and customers:** admin sign-in with a password and an authenticator app; customers sign in to their own websites.
+- **WHMCS:** a provisioning module that creates, suspends, unsuspends and terminates accounts.
+- **The plugins' rules:** the access rules WordPress plugins ship in `.htaccess` are applied to OpenLiteSpeed automatically.
+- **The panel over HTTPS** on its own name, with a Let's Encrypt certificate it renews by itself.
+
+## Screenshots
+
+From a throwaway AlmaLinux 9 test server, with its address masked.
+
+| A website's page | New website |
+| --- | --- |
+| ![A WordPress website's Overview tab: live, HTTPS, backed up, disk use and recent activity](docs/proofs/ux-websites/after/overview-1440-light.webp) | ![The New website form: WordPress or PHP site, domain, title, PHP version and the WordPress sign-in](docs/proofs/ux-websites/after/new-wordpress-1440-light.webp) |
+
+More screenshots, at desktop and phone widths in light and dark, are with the [saved proof runs](docs/proofs/README.md).
 
 ## How it works
 
-The panel (`sifruno`) runs as an unprivileged user. Every change to the host goes through the root broker (`hostbroker`), which accepts only a fixed list of typed operations over a local socket: create an account, give a site its web server configuration, install WordPress, back up and restore, and so on. Websites run on OpenLiteSpeed with LSPHP, each under its own Linux user with an XFS disk quota; databases are MariaDB; backups use restic.
+- **The panel** (`sifruno`) runs as an unprivileged user.
+- **The root broker** (`hostbroker`) makes every change to the host. It accepts only a fixed list of typed operations over a local socket: create an account, give a site its web server configuration, install WordPress, back up and restore, and so on. The panel and its API reach the host only through that list.
+- **Websites** run on OpenLiteSpeed with LSPHP, each under its own Linux user with an XFS disk quota.
+- **Databases** are MariaDB. **Backups** use restic.
 
-## Install
+## Documentation
 
-To install on a server, follow [docs/installation.md](docs/installation.md): build the release, copy it to a new AlmaLinux 9 server whose `/home` is its own XFS filesystem with quota, and run the installer. To run the panel on your own machine for development, build from source on Linux with Go 1.27.1 and Node.js 24.19.0:
+| Guide | What it covers |
+| --- | --- |
+| [Installation](docs/installation.md) | Server requirements, `/home`, the installer, first run, the firewall, rollback, and running from source |
+| [Proofs](docs/proofs/README.md) | Saved runs, with transcripts and screenshots, of every feature on AlmaLinux 9 |
+| [Dev VM](scripts/devvm/README.md) | The AlmaLinux 9 guest the hosting proofs run on |
+| [Moving websites](docs/migration-design.md) | How a move from cPanel or another server works |
+| [Design system](docs/design-system.md) and [brand](docs/brand-guidelines.md) | The panel's components, tokens and the V3 brand |
+| [get.hostlelo.com](deploy/cloudflare/get-hostlelo/README.md) | The Worker that serves the one-line installer, and how to deploy it |
+
+## Upgrade and uninstall
+
+**Upgrade.** Run the installer again. The same one-liner installs the latest release, or a given one with `-s -- --version TAG`. It does the following:
+
+- replaces the programs and the panel UI;
+- adds what the new release needs;
+- skips steps that are already done.
+
+Websites and databases stay as they are. A saved upgrade run is in [docs/proofs/phase1-upgrade-install.txt](docs/proofs/phase1-upgrade-install.txt).
+
+**Uninstall.** There is no uninstall command yet. At the end of every run, the installer prints the rollback steps for that server; [Roll back](docs/installation.md#roll-back) lists them. They do three things:
+
+- stop and remove Sifruno's services;
+- put back the system files it changed, from their backups;
+- close the ports it opened.
+
+Packages, the `sifpanel` user, websites and databases stay until you remove them by hand.
+
+## Develop from source
+
+To run the panel on your own machine for development, build from source on Linux with Go 1.27.1 and Node.js 24.19.0:
 
 ```bash
 git clone https://github.com/CodeWithJuber/sifruno.git
@@ -29,9 +176,9 @@ go build -buildvcs=false -o bin/panelctl ./cmd/panelctl
 ./bin/sifruno --listen 127.0.0.1:8080 --sites-listen 127.0.0.1:8082 --state "$HOME/.sifruno-state" --ui web/dist
 ```
 
-Then open `http://127.0.0.1:8080`. The [installation guide](docs/installation.md) covers sign-in, the CLI, Windows and troubleshooting. To run the hosting proofs on a real AlmaLinux 9 guest, see the [dev VM guide](scripts/devvm/README.md).
+Then open `http://127.0.0.1:8080`. This private loopback panel installs no services and hosts nothing. The [installation guide](docs/installation.md#run-from-source-on-your-own-machine) covers sign-in, the CLI, Windows and troubleshooting. To run the hosting proofs on a real AlmaLinux 9 guest, see the [dev VM guide](scripts/devvm/README.md). The checks CI runs are listed in [`.github/workflows/source-checks.yml`](.github/workflows/source-checks.yml).
 
-## Where things are
+### Where things are
 
 | Path | What it holds |
 | --- | --- |
@@ -39,7 +186,8 @@ Then open `http://127.0.0.1:8080`. The [installation guide](docs/installation.md
 | `cmd/`, `internal/` | Go server, CLI, root broker and hosting packages |
 | `web/` | Panel UI (React, TypeScript, Tailwind, shadcn/ui) |
 | `integrations/whmcs/` | The WHMCS provisioning module |
-| `scripts/install/`, `scripts/devvm/` | The installer and release build, and the dev VM with its proofs |
+| `scripts/install/`, `scripts/devvm/` | The one-line installer (`get.sh`), the server installer and release build, and the dev VM with its proofs |
+| `deploy/cloudflare/` | The Cloudflare Worker behind `get.hostlelo.com` |
 | [docs/](docs/README.md) | Installation guide, brand guidelines and saved proof runs |
 | `lab/` | Older characterization harnesses and their review receipts |
 

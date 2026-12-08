@@ -360,10 +360,11 @@ var (
 	// /usr/local/lsws/conf before (forum.directadmin.com/goto/
 	// post?id=295392: "include /usr/local/lsws/conf/httpd-alias.conf").
 	olsDirectAdminAliases = map[string]bool{"/etc/openlitespeed/httpd-alias.conf": true, "/usr/local/lsws/conf/httpd-alias.conf": true}
-	// olsDeniedPHPSuffixes are the PHP suffixes other than .php that
-	// Sifruno's vhost refuses with 403 (internal/olsweb denyRules), so a
-	// file there is never sent with its source.
-	olsDeniedPHPSuffixes = regexp.MustCompile(`^(phtml|pht|phar|phps|php[0-9]+)$`)
+	// olsDeniedPHPSuffixes are the suffixes other than .php that Sifruno's
+	// vhost refuses with 403 (internal/olsweb denyRules), so a file there
+	// is never sent with its source: PHP's other suffixes, and .inc, which
+	// DirectAdmin's virtual hosts hand to LSPHP.
+	olsDeniedPHPSuffixes = regexp.MustCompile(`(?i)^(phtml|pht|phar|phps|php[0-9]+|inc)$`)
 	// olsVhostKeys are what a virtualhost block in httpd_config.conf sets
 	// (src/http/httpvhost.cpp configVHost and dist/conf/httpd_config.conf.in):
 	// where its files and settings are, and how its scripts run.

@@ -634,7 +634,11 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 	case len(matched) > 1:
 		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "Two PHP-FPM pools (" + clip(poolName(matched[0])) + " and " + clip(poolName(matched[1])) + ") name the address the website's PHP is handed to (" + clip(address) + "). Only one of them can listen there, and which one is not known, so no pool's PHP settings are carried. If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
 	case address != "":
-		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "The website's PHP-FPM pool (" + clip(s.PHPPass) + ") is in none of the pool folders Sifruno reads (/etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d, Plesk's /opt/plesk/php/X.Y/etc/php-fpm.d and DirectAdmin's /usr/local/directadmin/data/users/USER/php), so any PHP settings it sets are not carried. If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
+		text := "The website's PHP-FPM pool (" + clip(s.PHPPass) + ") is in none of the pool files Sifruno reads (the pool folders /etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d, Plesk's /opt/plesk/php/X.Y/etc/php-fpm.d and DirectAdmin's /usr/local/directadmin/data/users/USER/php, and what PHP-FPM's main configuration includes from folders only root writes), so any PHP settings it sets are not carried."
+		if lines := unfollowed(pools); len(lines) > 0 {
+			text += " PHP-FPM also read files through include lines Sifruno did not follow, and the pool may be in one of them: " + strings.Join(lines, "; ") + "."
+		}
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: text + " If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
 	case s.Server == "apache" && len(pools) == 1:
 		s.usePool(pools[0])
 	case s.Server == "apache" && slices.ContainsFunc(pools, func(p FPMPool) bool { return len(p.PHP) > 0 }):
@@ -686,6 +690,32 @@ func poolName(p FPMPool) string {
 	return p.File + " [" + p.Name + "]"
 }
 
+// unfollowed names the include lines of the server's PHP-FPM that Sifruno
+// did not follow, each once and at most maxFPMUnread, as "FILE line N:
+// include = VALUE" (ParseFPMPools puts them on the pools that PHP-FPM read
+// with them).
+func unfollowed(pools []FPMPool) []string {
+	var out []string
+	for _, p := range pools {
+		for _, l := range p.PHP {
+			if l.Reason == "" || !strings.HasPrefix(l.Directive, "include = ") {
+				continue
+			}
+			file := l.File
+			if file == "" {
+				file = p.File
+			}
+			if at := clip(file) + " line " + strconv.Itoa(l.Line) + ": " + clip(l.Directive); !slices.Contains(out, at) {
+				if len(out) == maxFPMUnread {
+					return append(out, "and more")
+				}
+				out = append(out, at)
+			}
+		}
+	}
+	return out
+}
+
 // usePool takes the PHP settings of the pool that serves the site, and
 // notes the lines that do not carry.
 func (s *ServerSite) usePool(p FPMPool) {
@@ -710,6 +740,9 @@ func clippedPHP(source, where string) sitemodel.Item {
 func (s *ServerSite) settingNotes(source, where string) {
 	for _, w := range s.PoolPHP.NotCarried {
 		text := "The PHP setting " + clip(w.Directive) + " in the website's " + source + " is not carried: " + strings.TrimSuffix(w.Reason, ".") + "."
+		if strings.HasPrefix(w.Directive, "include = ") {
+			text = "The line " + clip(w.Directive) + " in PHP-FPM's configuration was not followed: " + strings.TrimSuffix(w.Reason, ".") + "."
+		}
 		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)})
 	}
 	if own := s.PoolPHP.Own; len(own) > 0 {

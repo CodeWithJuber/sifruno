@@ -248,8 +248,8 @@ func TestParseFPMPoolsNamesTheIncludesNotFollowed(t *testing.T) {
 	zz.ResolvePHP(pools, map[string]string{"/usr/sbin/php-fpm": "8.3"})
 	text := items(zz.Notes)
 	if len(zz.Notes) != 3 || zz.Notes[0].Where != "/etc/php-fpm.d/www.conf line 4" ||
-		!strings.Contains(text, "The PHP setting include = /srv/pools/*.conf ; the sites in the website's PHP-FPM pool is not carried: PHP-FPM also reads the files this line names, and Sifruno did not: it names files outside the folders only root writes PHP-FPM's configuration in") ||
-		!strings.Contains(text, "/etc/php-fpm.d/www.conf line 5: The PHP setting include = /etc/php-fpm.d/sites/*.conf in the website's PHP-FPM pool is not carried: PHP-FPM also reads the files this line names, and Sifruno did not: Sifruno reads at most 1000 PHP-FPM configuration files") ||
+		!strings.Contains(text, "The line include = /srv/pools/*.conf ; the sites in PHP-FPM's configuration was not followed: PHP-FPM also reads the files this line names, and Sifruno did not: it names files outside the folders only root writes PHP-FPM's configuration in") ||
+		!strings.Contains(text, "/etc/php-fpm.d/www.conf line 5: The line include = /etc/php-fpm.d/sites/*.conf in PHP-FPM's configuration was not followed: PHP-FPM also reads the files this line names, and Sifruno did not: Sifruno reads at most 1000 PHP-FPM configuration files") ||
 		!strings.Contains(text, "set it again in the website's PHP settings.") {
 		t.Fatalf("zz notes:\n%s", text)
 	}

@@ -545,7 +545,7 @@ func TestResolvePHPTakesThePoolsSettings(t *testing.T) {
 	// A handler no pool file listens at: its settings are not known.
 	other := ServerSite{Server: "nginx", PHPPass: "unix:/opt/plesk/php/8.2/run/shop.sock"}
 	other.ResolvePHP(pools, versions)
-	if other.Pool != "" || !strings.Contains(items(other.Notes), "is in none of the pool folders Sifruno reads") {
+	if other.Pool != "" || !strings.Contains(items(other.Notes), "is in none of the pool files Sifruno reads") {
 		t.Fatalf("other = %+v", other)
 	}
 }

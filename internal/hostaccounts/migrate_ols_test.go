@@ -304,13 +304,21 @@ func TestServerListsDirectAdminSites(t *testing.T) {
 		}
 	}
 
-	// DirectAdmin hands .inc files to LSPHP too, which this server would
-	// send as they are, so such a website stays where it is.
+	// DirectAdmin hands .inc files to LSPHP too; this server refuses them
+	// with 403 (internal/olsweb denyRules), so the website moves and the
+	// listing names them.
 	s, f, m := directAdminMigrate(t, true)
 	f.answers[sitesource.OLSConfigCommand] = daAnswer(strings.ReplaceAll(daVhost(true), "    add lsapi:lsphp81 php\n",
 		"    add lsapi:lsphp81 inc\n    add lsapi:lsphp81 php\n"))
-	if sites, err = s.migrationSites(context.Background(), m.ID); err != nil || len(sites) != 1 || sites[0].Movable {
+	if sites, err = s.migrationSites(context.Background(), m.ID); err != nil || len(sites) != 1 || !sites[0].Movable {
 		t.Fatalf("with .inc: %+v %v", sites, err)
+	}
+	named := false
+	for _, item := range sites[0].NotCarried {
+		named = named || strings.Contains(item.Text, "The old server also ran .inc files as PHP")
+	}
+	if !named {
+		t.Errorf("with .inc, not carried = %+v", sites[0].NotCarried)
 	}
 }
 

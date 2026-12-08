@@ -233,12 +233,13 @@ func TestParseOLSReadsDirectAdminSites(t *testing.T) {
 		t.Errorf("example.com-80 = %+v", s)
 	}
 	handler := olsLineOf(t, daBob, "    add lsapi:lsphp81 inc")
-	if want := fmt.Sprintf("%s line %d: scripthandler: the old server ran .inc files as PHP; this server would send them as files, with their source code.", daUserFile, handler); items(s.Refused) != want {
-		t.Errorf("refused:\n%s\nwant\n%s", items(s.Refused), want)
+	if len(s.Refused) != 0 {
+		t.Errorf("refused:\n%s", items(s.Refused))
 	}
 	want := strings.Join([]string{
 		"/etc/openlitespeed/httpd-alias.conf line 1: DirectAdmin answered /roundcube/, /roundcube/config/ on this website with its own web applications in /var/www/html. They are not the website's and are not moved; on this server those paths are the website's own.",
 		olsAt(t, daUserFile, daBob, "    RewriteRule ^/") + ": " + daProxied,
+		fmt.Sprintf("%s line %d: The old server also ran .inc files as PHP; this server runs only .php files and refuses the others.", daUserFile, handler),
 		fmt.Sprintf("%s line %d: The old server also ran .phtml files as PHP; this server runs only .php files and refuses the others.", daUserFile, handler+2),
 		fmt.Sprintf("%s line %d: The old server also ran .php81 files as PHP; this server runs only .php files and refuses the others.", daUserFile, handler+3),
 	}, "\n")
@@ -320,8 +321,10 @@ func TestDirectAdminSitesMoveAsOpenLiteSpeedRunsThem(t *testing.T) {
 		}
 	}
 
-	// DirectAdmin hands .inc files to PHP, and this server would send them.
-	if site := daSites(t, daFiles())["example.com"]; site.Movable() || !strings.Contains(items(site.Refused), "scripthandler: the old server ran .inc files as PHP") {
+	// DirectAdmin hands .inc files to PHP; this server refuses them with
+	// 403, as its other PHP suffixes (internal/olsweb denyRules), so they
+	// are never sent with their source, and the plan names them.
+	if site := daSites(t, daFiles())["example.com"]; !site.Movable() || !strings.Contains(items(site.Notes), "The old server also ran .inc files as PHP; this server runs only .php files and refuses the others.") {
 		t.Errorf("example.com with .inc = %+v", site)
 	}
 

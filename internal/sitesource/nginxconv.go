@@ -3,9 +3,11 @@ package sitesource
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
+	"sifruno/internal/htaccess"
 	"sifruno/internal/olsweb"
 	"sifruno/internal/sitemodel"
 )
@@ -23,7 +25,11 @@ import (
 //     sits in; try_files $uri $uri/ FALLBACK becomes the usual
 //     front-controller rules;
 //   - the PHP location tells that the site runs PHP, which version its
-//     socket names, and its fastcgi_param PHP_VALUE settings.
+//     socket names, and the fastcgi_param PHP_VALUE nginx hands PHP: the
+//     location's own last one, or, when the location sets no fastcgi_param
+//     of its own (include fastcgi_params sets some), the server's, as
+//     nginx inherits array directives. php-fpm keeps the last PHP_VALUE it
+//     is handed. A PHP_VALUE that never reaches PHP is a note.
 //
 // The rewrite lines are Apache's syntax for the document root's .htaccess,
 // which OpenLiteSpeed reads (internal/htaccess, doc.go): a per-directory
@@ -34,10 +40,13 @@ import (
 
 // Conversion is one server block converted.
 type Conversion struct {
-	Rewrites      []string
-	Redirects     []sitemodel.Redirect
-	Folders       []string
-	Settings      []sitemodel.Setting
+	Rewrites  []string
+	Redirects []sitemodel.Redirect
+	Folders   []string
+	// PHPValue is what the PHP_VALUE nginx hands the site's PHP sets
+	// (htaccess.PHPValueSettings): what carries, what does not and why,
+	// and the files it made PHP run before or after every script.
+	PHPValue      htaccess.PHPINI
 	Refused       []sitemodel.Item
 	Notes         []sitemodel.Item
 	HTTPSRedirect bool
@@ -109,8 +118,14 @@ func (c Conversion) Apply(site *sitemodel.Site) {
 	site.Rules.Redirects = append([]sitemodel.Redirect{}, c.Redirects...)
 	site.Rules.Folders = append([]string{}, c.Folders...)
 	site.Rules.Native = len(c.Refused) == 0
-	for _, s := range c.Settings {
-		site.AddSetting(s.Name, s.Value, s.From)
+	for _, s := range c.PHPValue.Settings {
+		site.AddSetting(s.Name, s.Value, fmt.Sprintf("%s line %d", s.File, s.Line))
+	}
+	for _, item := range PHPValueItems(c.PHPValue) {
+		site.Skip(item.Part, item.Text, item.Where)
+	}
+	for _, w := range c.PHPValue.Warnings {
+		site.Skip("php", w.Reason, fmt.Sprintf("%s line %d", w.File, w.Line))
 	}
 	for _, item := range c.Refused {
 		site.Skip(item.Part, "Not moved: "+item.Text, item.Where)
@@ -123,6 +138,12 @@ func (c Conversion) Apply(site *sitemodel.Site) {
 type converter struct {
 	file string
 	c    Conversion
+	// values are the PHP_VALUE lines in file order; serverValue is the
+	// server level's last one; reaching are what each PHP location hands
+	// PHP (nil for none).
+	values      []*Directive
+	serverValue *Directive
+	reaching    []*Directive
 	// late are the front-controller rules, which come last.
 	late []string
 	// rules are every rule before them, in file order.
@@ -145,6 +166,12 @@ func (v *converter) note(d *Directive, text string) {
 // ConvertNginx converts one server block.
 func ConvertNginx(s Server) Conversion {
 	v := &converter{file: s.File}
+	// nginx merges the server level into a location whatever the order.
+	for _, d := range s.Body {
+		if d.Name == "fastcgi_param" && len(d.Args) >= 2 && d.Args[0] == "PHP_VALUE" {
+			v.serverValue = d
+		}
+	}
 	for _, d := range s.Body {
 		switch d.Name {
 		case "root", "server_name":
@@ -191,7 +218,61 @@ func ConvertNginx(s Server) Conversion {
 	if rules := append(v.rules, v.late...); len(rules) > 0 {
 		v.c.Rewrites = append([]string{"RewriteEngine On"}, rules...)
 	}
+	v.phpValue()
 	return v.c
+}
+
+// paramIncludes are the stock files that set fastcgi_param lines.
+var paramIncludes = regexp.MustCompile(`^(/etc/nginx/)?(fastcgi_params|fastcgi\.conf|snippets/fastcgi-php\.conf)$`)
+
+// phpValue reads the PHP_VALUE that reaches the site's PHP, when every PHP
+// location hands PHP the same one, and notes each other PHP_VALUE line.
+func (v *converter) phpValue() {
+	var reaching *Directive
+	same := true
+	for i, d := range v.reaching {
+		if i == 0 {
+			reaching = d
+		} else if d != reaching && (d == nil || reaching == nil || d.Args[1] != reaching.Args[1]) {
+			same = false
+		}
+	}
+	if !same {
+		for _, d := range v.values {
+			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: "The PHP locations hand PHP different fastcgi_param PHP_VALUE settings, so none of them is carried; set them again in the website's PHP settings.", Where: v.at(d.Line)})
+		}
+		return
+	}
+	for _, d := range v.values {
+		switch {
+		case slices.Contains(v.reaching, d):
+		case len(v.reaching) == 0:
+			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: "This fastcgi_param PHP_VALUE is not carried: no location of the site hands requests to PHP, so it did nothing there.", Where: v.at(d.Line)})
+		default:
+			v.c.Notes = append(v.c.Notes, sitemodel.Item{Part: "php", Text: "This fastcgi_param PHP_VALUE is not carried: it never reached the website's PHP, because the PHP location hands PHP its own fastcgi_param lines (nginx then leaves the server's out) or a later PHP_VALUE takes its place.", Where: v.at(d.Line)})
+		}
+	}
+	if reaching != nil {
+		v.c.PHPValue = htaccess.PHPValueSettings(v.file, reaching.Line, reaching.Args[1])
+	}
+}
+
+// PHPValueItems are the PHP_VALUE settings that do not carry, as items.
+// Its Warnings, the files PHP ran before or after every script, are the
+// caller's: a move keeps them until a person accepts them.
+func PHPValueItems(p htaccess.PHPINI) []sitemodel.Item {
+	var out []sitemodel.Item
+	for _, w := range p.NotCarried {
+		text := "A line of fastcgi_param PHP_VALUE is not carried: " + w.Reason + "."
+		if w.Directive != "" {
+			text = "The PHP setting " + clip(w.Directive) + " (fastcgi_param PHP_VALUE) is not carried: " + w.Reason
+			if !strings.HasSuffix(text, ".") {
+				text += "."
+			}
+		}
+		out = append(out, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)})
+	}
+	return out
 }
 
 func (v *converter) index(d *Directive) {
@@ -216,12 +297,7 @@ func (v *converter) fastcgiParam(d *Directive) {
 	}
 	switch d.Args[0] {
 	case "PHP_VALUE":
-		for _, line := range strings.Split(strings.Join(d.Args[1:], " "), "\n") {
-			name, value, ok := strings.Cut(strings.TrimSpace(line), "=")
-			if ok {
-				v.c.Settings = append(v.c.Settings, sitemodel.Setting{Name: strings.TrimSpace(name), Value: strings.TrimSpace(value), From: v.at(d.Line)})
-			}
-		}
+		v.values = append(v.values, d)
 	case "PHP_ADMIN_VALUE":
 		v.note(d, "PHP_ADMIN_VALUE holds settings only the server may set; they do not move to the website's own settings.")
 	}
@@ -563,6 +639,27 @@ func (v *converter) tryFiles(d *Directive, cond string) {
 // socket names, and its settings. Anything else in it is refused.
 func (v *converter) php(d *Directive, label string, pass *Directive, block []*Directive) {
 	v.c.PHP = true
+	// The PHP_VALUE this location hands PHP: its own last one when it sets
+	// any fastcgi_param itself, else the server's.
+	own, value := false, v.serverValue
+	for _, c := range block {
+		switch {
+		case c.Name == "fastcgi_param":
+			if !own {
+				value = nil
+			}
+			own = true
+			if len(c.Args) >= 2 && c.Args[0] == "PHP_VALUE" {
+				value = c
+			}
+		case c.Name == "include" && len(c.Args) == 1 && paramIncludes.MatchString(c.Args[0]):
+			if !own {
+				value = nil
+			}
+			own = true
+		}
+	}
+	v.reaching = append(v.reaching, value)
 	if len(pass.Args) == 1 {
 		v.c.PHPPass = pass.Args[0]
 		if m := phpSocket.FindStringSubmatch(pass.Args[0]); m != nil {

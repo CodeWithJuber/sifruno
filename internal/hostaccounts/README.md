@@ -2082,16 +2082,22 @@ root over the migration's SSH with every path checked first:
   `SSLCACertificateFile` only without one and beside a certificate file
   with the leaf alone, as mod_ssl sends the chain (`serverTLSChain`); the
   certificate step installs the shortest chain that verifies. A chain or
-  CA file the copy needs but cannot use stops it, naming the file.
+  CA file the copy needs but cannot use stops it, naming the file. A
+  virtual host that sets neither takes the main server's line
+  (`apacheMain`: `ApacheIncludesCommand`, then the files it lists in
+  Apache's configuration folders, read by `ApacheIncludes.FilesCommand`,
+  then `ApacheMain.Inherit`), and the refusal names that line. An Apache
+  that lists no files, or files that cannot be read, leaves a note on
+  each site with a certificate and no chain of its own, and the listing
+  goes on.
 
 Not carried from such a server yet: a database of a site that is not
-WordPress (no file says which one it uses), a WordPress database whose
-user is not a localhost user, mail, DNS and FTP, aliases (named, not
-added), a domain that OpenLiteSpeed and nginx or Apache both name, two
-blocks for one domain that serve it differently, a chain or CA file set
-for Apache's main server outside the virtual host, and a password
-folder whose document root is not a `public_html` (its user file cannot
-be found in the copy).
+WordPress unless the admin types it in (no file says which one it uses),
+a WordPress database whose user is not a localhost user, mail, DNS and
+FTP, aliases (named, not added), a domain that OpenLiteSpeed and nginx
+or Apache both name, two blocks for one domain that serve it
+differently, and a password folder whose document root is not a
+`public_html` (its user file cannot be found in the copy).
 
 ## Export
 

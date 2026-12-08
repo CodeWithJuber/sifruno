@@ -469,3 +469,19 @@ What this run does not show:
 - a server whose own configuration hands PHP to PHP-FPM beside a loaded mod_php, where the plan asks a person to check the carried settings;
 - a move's copy and cutover onto this server, and the Move page in a browser;
 - the SSH connection: the broker's commands ran on this machine.
+
+## A move from another Linux server: a database typed in, and a chain Apache's main server sets
+
+Run 2026-12-08 in a throwaway Ubuntu 24.04 container, as root, with MariaDB 10.11.14, Apache 2.4.58 and OpenSSL 3.0.13 from Ubuntu's archive, and Go 1.27.1, on branch `claude/server-move-chain-db`.
+
+- **A database typed in.** MariaDB held two databases, each with its own user at localhost, and passwords made by the script and never printed. The broker's own sign-in and grant commands ran on that MariaDB. The database typed with its own user and password is planned under the account's prefix, and the hash the plan gives the new user is the one MariaDB stores for the old one. A wrong password, another website's user with no grant on the database, root, the server's own `mysql` database and a database that is not there are each refused, saying why. No plan, refusal or command the broker ran holds the typed password. The script removed its users and databases. 20 checks passed, none failed: [typeddb-transcript.txt](server-move-chain-db/typeddb-transcript.txt), script [run.sh](server-move-chain-db/run.sh).
+- **A chain Apache's main server sets.** Apache's `httpd.conf` names `SSLCertificateChainFile` in `<IfModule ssl_module>`, and the virtual host it includes names the certificate file, with the leaf alone, and no chain or CA line. That Apache ran on a loopback port and sent the leaf and the intermediate, which verified against the test root alone. The broker's listing and certificate step then ran on Apache's own answers (`httpd -S`, `httpd -t -D DUMP_INCLUDES`, and its configuration and certificate files read by the broker's read commands, below the proof's folder): the certificate copied with the intermediate Apache sent, and the main server's chain file was read once. With that file removed, the step refused, naming `/etc/httpd/conf/httpd.conf line 15`. 4 checks passed, none failed: [mainchain-transcript.txt](server-move-chain-db/mainchain-transcript.txt), script [mainchain-run.sh](server-move-chain-db/mainchain-run.sh).
+- **The Move page** asks for the database's name, user and password only for a website that is not WordPress, and says what is missing at the field: [empty, 1440 px](server-move-chain-db/typed-db-empty-1440.png), [390 px](server-move-chain-db/typed-db-empty-390.png), [partly filled, 1440 px](server-move-chain-db/typed-db-partial-1440.png), [390 px](server-move-chain-db/typed-db-partial-390.png). The page ran against stubbed panel answers.
+
+What this run does not show:
+
+- the dev VM, or a real cPanel, Plesk, DirectAdmin or HestiaCP server;
+- a database on MySQL 8 or on another host, and the database's copy and cutover onto this server;
+- Apache 2.4.22 or older, which lists no files: the tests in `migrate_mainchain_test.go` cover that case, not this run;
+- a main server's chain line under a condition other than `<IfModule ssl_module>` or `<IfModule mod_ssl.c>`, which the plan notes: unit tests only;
+- the Move page against a running panel, and the SSH connection: the broker's commands ran on this machine.

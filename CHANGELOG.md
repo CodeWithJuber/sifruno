@@ -220,6 +220,11 @@
   website's, copies it under the account's name, and names the new
   database and user to put in the website's configuration before
   cutover. The password is sent once and kept nowhere.
+- Move a website here, from another Linux server: an Apache website whose
+  certificate chain is set once for the whole server, outside its virtual
+  host, now moves with that chain, as Apache sends it. Before, its
+  certificate was refused as untrusted. If that chain file cannot be
+  read, the move says which line of Apache's configuration names it.
 - SFTP keys: a website's Files tab has an SFTP access section with the
   server, username and website folder to copy, and its SSH keys (type,
   comment, fingerprint). Add SSH key takes a pasted public key and says

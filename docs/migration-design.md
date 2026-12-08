@@ -800,13 +800,26 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   beside a DirectAdmin `DOMAIN.cert`: DirectAdmin's Apache names it in
   `SSLCACertificateFile`, and its nginx names `DOMAIN.cert.combined`. Seen
   on Apache 2.4.58 with OpenSSL 3.0.13 (`docs/proofs/server-move-certs-admin`).
+- **A chain Apache's main server sets** (2026-12-08). A virtual host
+  that names no `SSLCertificateChainFile`, `SSLCACertificateFile` or
+  `SSLCACertificatePath` takes the main server's, as mod_ssl merges them
+  (`modssl_ctx_cfg_merge`). The listing asks Apache which files it reads
+  (`httpd -t -D DUMP_INCLUDES`, Apache 2.4.23 and later), reads those in
+  its configuration folders in one command, and walks them in Apache's
+  order: the last main line wins, a line in `<IfModule ssl_module>` or
+  `<IfModule mod_ssl.c>` counts, and a line in a `<VirtualHost>` or
+  directory section does not. The certificate step then reads the file
+  that line names, by the rule above, and a refusal names the line ("at
+  /etc/httpd/conf/httpd.conf line 15"). A line under any other condition,
+  a file that was not read, or an Apache that lists no files is a note on
+  each site it may concern, and the move goes on as before. A virtual
+  host's own line wins over the main server's. Seen on Apache 2.4.58 with
+  OpenSSL 3.0.13 (`docs/proofs/server-move-chain-db`).
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its
-OpenLiteSpeed configuration instead), and a chain or CA file set for Apache's main server
-outside the virtual host, which the virtual host inherits (the step then
-refuses a leaf without its chain as untrusted). PHP settings a move from
-another Linux server still leaves behind, each named in the plan:
+OpenLiteSpeed configuration instead). PHP settings a move from another
+Linux server still leaves behind, each named in the plan:
 
 - an Apache virtual host's PHP lines inside a section or a condition, and
   any of them where the server's own configuration, not the virtual host,

@@ -38,6 +38,9 @@ type ServerSite struct {
 	// ApacheSite.ModPHP): its PHP was mod_php, so it has no PHP-FPM pool
 	// (ResolvePHP).
 	ModPHP string
+	// modPHP is the PHP version whose module the old server's Apache
+	// lists, when ModPHP is set (ApacheSite.modPHP).
+	modPHP int
 	TLS    *TLSFiles
 	// PHPValue is what the fastcgi_param PHP_VALUE and PHP_ADMIN_VALUE
 	// nginx hands the site's PHP set together (Conversion.PHPValue):
@@ -76,8 +79,13 @@ type ServerSite struct {
 // environment sets LSPHP_ENABLE_USER_INI to on (OLSSite.UserINI), which
 // CyberPanel's do not.
 func (s ServerSite) ReadsUserINI() bool {
-	if s.Server == "openlitespeed" {
+	switch {
+	case s.Server == "openlitespeed":
 		return s.userINI
+	case s.ModPHP != "" || s.PHPValue.ModPHP:
+		// mod_php's version may be known (ResolvePHP), and it still reads
+		// no .user.ini.
+		return false
 	}
 	return s.PHPSource != "" || s.PHPPass != ""
 }
@@ -205,7 +213,7 @@ func nginxBlock(s Server, dump map[string]*NginxFile) ServerSite {
 }
 
 func apacheBlock(a ApacheSite) ServerSite {
-	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, ModPHP: a.ModPHP, TLS: a.TLS, PHPValue: a.PHPValue,
+	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, ModPHP: a.ModPHP, modPHP: a.modPHP, TLS: a.TLS, PHPValue: a.PHPValue,
 		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes), listen: slices.Clone(a.Addresses)}
 }
 
@@ -631,11 +639,21 @@ func listens(pool FPMPool, address string) bool {
 // not known. It names the site's PHP version when the handler does not:
 // the pool's, or the server's only PHP-FPM's. With several and no pool,
 // the version stays unknown. A site whose PHP the old server's own
-// configuration hands to mod_php (ModPHP) has neither.
+// configuration hands to mod_php (ModPHP) has no pool, and the server's
+// only PHP-FPM's version unless its virtual host named one.
 func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
-	// OpenLiteSpeed runs LSPHP itself, and mod_php runs in Apache, with no
-	// PHP-FPM pool.
-	if s.Server == "openlitespeed" || s.ModPHP != "" {
+	// OpenLiteSpeed runs LSPHP itself, with no PHP-FPM pool.
+	if s.Server == "openlitespeed" {
+		return
+	}
+	// mod_php runs in Apache, with no PHP-FPM pool, and Sifruno does not
+	// read its version: the server's only PHP-FPM is most often the same
+	// PHP (one php package on RHEL, one phpX.Y on Debian), so the note
+	// asks to check it.
+	if s.ModPHP != "" {
+		if s.PHPSource == "" {
+			s.modPHPVersion(versions)
+		}
 		return
 	}
 	address := socketOf(s.PHPPass)
@@ -691,16 +709,44 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 	if s.Server == "nginx" && s.PHPPass == "" {
 		return
 	}
+	if distinct := phpVersions(versions); len(distinct) == 1 {
+		s.PHPSource = "php" + distinct[0] + "-fpm"
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's block names no PHP-FPM pool of its own; the old server runs PHP " + distinct[0] + " only, so that is its version.", Where: s.Where})
+	}
+}
+
+// modPHPVersion gives a site whose PHP ran in mod_php (ModPHP), when
+// neither its virtual host nor the library Apache loads named the version,
+// the old server's PHP-FPM version of the same major version as the module
+// Apache lists, when there is one only, with a note to check it: one php
+// package on RHEL builds both. Otherwise the version is not known, and the
+// note says so.
+func (s *ServerSite) modPHPVersion(versions map[string]string) {
+	var same []string
+	for _, v := range phpVersions(versions) {
+		if s.modPHP == 0 || strings.HasPrefix(v, strconv.Itoa(s.modPHP)+".") {
+			same = append(same, v)
+		}
+	}
+	if len(same) == 1 {
+		s.PHPSource = "php" + same[0] + "-fpm"
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's PHP ran in Apache's mod_php, and the file Apache loads it from does not name its version. The old server's PHP-FPM is PHP " + same[0] + ", the only one of that major version, so that is taken as the website's version: check that mod_php was PHP " + same[0] + " too (php -v on the old server) before cutover.", Where: s.Where})
+		return
+	}
+	s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's PHP ran in Apache's mod_php, and neither the file Apache loads it from nor the old server's PHP-FPM programs say which PHP version it is, so this server's default PHP version is taken. Check the old server's (php -v there) and set the same here before cutover.", Where: s.Where})
+}
+
+// phpVersions is the PHP versions the old server's PHP-FPM programs are
+// (FPMVersionsCommand), each once, in order.
+func phpVersions(versions map[string]string) []string {
 	distinct := []string{}
 	for _, v := range versions {
 		if !slices.Contains(distinct, v) {
 			distinct = append(distinct, v)
 		}
 	}
-	if len(distinct) == 1 {
-		s.PHPSource = "php" + distinct[0] + "-fpm"
-		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's block names no PHP-FPM pool of its own; the old server runs PHP " + distinct[0] + " only, so that is its version.", Where: s.Where})
-	}
+	slices.Sort(distinct)
+	return distinct
 }
 
 // pleskOwnPool reports the pool of the PHP-FPM Plesk runs for one domain,
@@ -718,13 +764,7 @@ func pleskOwnPool(p FPMPool) bool {
 // the version given to a pool that names none, is not taken: Plesk's own
 // PHP is in /opt/plesk/php.
 func (s *ServerSite) pleskOwnVersion(p FPMPool, versions map[string]string) {
-	distinct := []string{}
-	for _, v := range versions {
-		if !slices.Contains(distinct, v) {
-			distinct = append(distinct, v)
-		}
-	}
-	slices.Sort(distinct)
+	distinct := phpVersions(versions)
 	text := "The website's PHP ran in the PHP-FPM Plesk runs for its domain (" + clip(p.File) + "), and that file does not say which PHP version Plesk started it with"
 	if len(distinct) == 1 {
 		s.PHPSource = "php" + distinct[0] + "-fpm"

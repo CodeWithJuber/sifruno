@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"regexp/syntax"
 	"slices"
+	"strconv"
 	"strings"
 
 	"sifruno/internal/htaccess"
@@ -186,7 +187,18 @@ type ApacheMain struct {
 	// set its own handler, as a handler line or a file not read.
 	php      apacheMainPHP
 	vhostPHP map[string]sitemodel.Item
+	// phpLib is the file the first LoadModule line for PHP's module
+	// (phpModules) outside every section loads, as written: Debian's
+	// /usr/lib/apache2/modules/libphp8.3.so names mod_php's version, RHEL's
+	// modules/libphp.so does not (modPHPLib).
+	phpLib string
 }
+
+// modPHPLib is the file name of a mod_php library that names its PHP
+// version: Debian's and Ubuntu's libapache2-mod-phpX.Y install
+// libphpX.Y.so (the php8.3.load of Ubuntu 24.04's package loads
+// /usr/lib/apache2/modules/libphp8.3.so).
+var modPHPLib = regexp.MustCompile(`^libphp([5-8])\.([0-9]{1,2})\.so$`)
 
 const maxHTTPSPorts = 16
 
@@ -989,6 +1001,9 @@ func (w *apacheWalk) handler(file string, n *htaccess.Node, name string, at apac
 	case "loadmodule":
 		if sure && len(at.sections) == 0 && len(n.Args) == 2 {
 			w.loads[n.Args[0]] = true
+			if _, php := phpModules[n.Args[0]]; php && w.m.phpLib == "" {
+				w.m.phpLib = n.Args[1]
+			}
 		}
 	case "addhandler", "removehandler":
 		exts := n.Args
@@ -1520,7 +1535,12 @@ func (m *ApacheMain) handler(s *ApacheSite) {
 	case strings.Contains(h.value, "proxy:"):
 		run.fpm, s.PHPHandler = h.value, h.value
 	case modPHPHandlers[h.value]:
-		s.ModPHP = h.where
+		s.ModPHP, s.modPHP = h.where, m.mods.PHP
+		// The library a LoadModule line loads may name mod_php's version,
+		// when it is the PHP the list of loaded modules names.
+		if v := modPHPLib.FindStringSubmatch(path.Base(m.phpLib)); v != nil && (m.mods.PHP == 0 || strconv.Itoa(m.mods.PHP) == v[1]) {
+			s.PHPSource = "php" + v[1] + "." + v[2] + "-fpm"
+		}
 	default:
 		run.other = h.value
 	}

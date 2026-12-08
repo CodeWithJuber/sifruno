@@ -158,7 +158,8 @@ func TestServerPlanModPHPFromTheMainServer(t *testing.T) {
 			t.Errorf("not carried lacks %q:\n%s", line, notes)
 		}
 	}
-	if strings.Contains(notes, "/etc/php/8.3/fpm/pool.d/www.conf") || plan.Site.PHPSource != "" {
+	// The version is mod_php's, from the library its LoadModule line loads.
+	if strings.Contains(notes, "/etc/php/8.3/fpm/pool.d/www.conf") || plan.Site.PHPSource != "php8.3-fpm" {
 		t.Errorf("a PHP-FPM pool was taken for a mod_php site (PHP %q):\n%s", plan.Site.PHPSource, notes)
 	}
 }

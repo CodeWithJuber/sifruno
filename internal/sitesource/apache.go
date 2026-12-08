@@ -42,6 +42,10 @@ type ApacheSite struct {
 	// found such a line that holds for the site: its PHP was mod_php, not
 	// a PHP-FPM pool, and PHPValue.ModPHP is set too.
 	ModPHP string
+	// modPHP is the PHP version whose module Apache's list of loaded
+	// modules names (ApacheModules.PHP) when ModPHP is set, 0 when not
+	// known.
+	modPHP int
 	TLS    *TLSFiles
 	// Addresses are the <VirtualHost> line's addresses as written,
 	// lower-cased ("*:7080", "203.0.113.5:8080", "[::]:8443",

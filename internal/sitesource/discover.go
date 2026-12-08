@@ -651,7 +651,7 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 	case len(matched) > 1:
 		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "Two PHP-FPM pools (" + clip(poolName(matched[0])) + " and " + clip(poolName(matched[1])) + ") name the address the website's PHP is handed to (" + clip(address) + "). Only one of them can listen there, and which one is not known, so no pool's PHP settings are carried. If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
 	case address != "":
-		text := "The website's PHP-FPM pool (" + clip(s.PHPPass) + ") is in none of the pool files Sifruno reads (the pool folders /etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d, Plesk's /opt/plesk/php/X.Y/etc/php-fpm.d and DirectAdmin's /usr/local/directadmin/data/users/USER/php, and what PHP-FPM's main configuration includes from folders only root writes), so any PHP settings it sets are not carried."
+		text := "The website's PHP-FPM pool (" + clip(s.PHPPass) + ") is in none of the pool files Sifruno reads (the pool folders /etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d, Plesk's /opt/plesk/php/X.Y/etc/php-fpm.d and DirectAdmin's /usr/local/directadmin/data/users/USER/php, the /var/www/vhosts/system/DOMAIN/etc/php-fpm.conf Plesk writes for a domain it gives a PHP-FPM of its own, and what PHP-FPM's main configuration includes from folders only root writes), so any PHP settings it sets are not carried."
 		if lines := unfollowed(pools); len(lines) > 0 {
 			text += " PHP-FPM also read files through include lines Sifruno did not follow, and the pool may be in one of them: " + strings.Join(lines, "; ") + "."
 		}
@@ -669,7 +669,7 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 		version := ""
 		for _, p := range matched {
 			v := p.Version
-			if v == "" {
+			if v == "" && !pleskOwnPool(p) {
 				v = versions["/usr/sbin/php-fpm"]
 			}
 			if version != "" && v != version {
@@ -680,6 +680,10 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 		}
 		if version != "" {
 			s.PHPSource = "php" + version + "-fpm"
+			return
+		}
+		if len(matched) == 1 && pleskOwnPool(matched[0]) {
+			s.pleskOwnVersion(matched[0], versions)
 			return
 		}
 	}
@@ -697,6 +701,41 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 		s.PHPSource = "php" + distinct[0] + "-fpm"
 		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's block names no PHP-FPM pool of its own; the old server runs PHP " + distinct[0] + " only, so that is its version.", Where: s.Where})
 	}
+}
+
+// pleskOwnPool reports the pool of the PHP-FPM Plesk runs for one domain,
+// from /var/www/vhosts/system/DOMAIN/etc/php-fpm.conf, which names no PHP
+// version: Plesk starts it with the /opt/plesk/php/X.Y/sbin/php-fpm of the
+// version chosen for the domain (FPMPool, FPMPoolsCommand).
+func pleskOwnPool(p FPMPool) bool {
+	return strings.HasPrefix(p.File, "/var/www/vhosts/system/")
+}
+
+// pleskOwnVersion gives a site whose PHP ran in the PHP-FPM Plesk runs for
+// its domain (pleskOwnPool) the one PHP version the old server runs; with
+// several, the version is not known, and the note says so. The files read
+// do not say which of them Plesk started it with, so /usr/sbin/php-fpm's,
+// the version given to a pool that names none, is not taken: Plesk's own
+// PHP is in /opt/plesk/php.
+func (s *ServerSite) pleskOwnVersion(p FPMPool, versions map[string]string) {
+	distinct := []string{}
+	for _, v := range versions {
+		if !slices.Contains(distinct, v) {
+			distinct = append(distinct, v)
+		}
+	}
+	slices.Sort(distinct)
+	text := "The website's PHP ran in the PHP-FPM Plesk runs for its domain (" + clip(p.File) + "), and that file does not say which PHP version Plesk started it with"
+	if len(distinct) == 1 {
+		s.PHPSource = "php" + distinct[0] + "-fpm"
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: text + "; the old server runs PHP " + distinct[0] + " only, so that is its version.", Where: s.Where})
+		return
+	}
+	text += "; the old server runs PHP " + strings.Join(distinct, ", ") + ", so the website's version is not known. Check it in Plesk (the domain's PHP Settings) and set the same here before cutover."
+	if len(distinct) == 0 {
+		text = "The website's PHP ran in the PHP-FPM Plesk runs for its domain (" + clip(p.File) + "), and neither that file nor the old server's PHP-FPM programs say which PHP version it is. Check it in Plesk (the domain's PHP Settings) and set the same here before cutover."
+	}
+	s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: text, Where: s.Where})
 }
 
 // poolName is a pool as the notes name it: "FILE [NAME]".

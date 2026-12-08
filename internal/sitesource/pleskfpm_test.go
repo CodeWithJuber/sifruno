@@ -280,15 +280,34 @@ func TestResolvePHPFindsAPleskDomainsOwnPool(t *testing.T) {
 			{File: example, Line: 36, Name: "max_input_vars", Value: "5000"},
 			{File: example, Line: 37, Name: "max_execution_time", Value: "600", Admin: true},
 		}; s.Pool != example+" [example.com]" || !slices.Equal(s.PoolPHP.Settings, want) || !slices.Equal(s.PoolPHP.Locked, []string{"max_execution_time"}) ||
-			s.PHPSource != "" || len(s.Notes) != 0 {
+			s.PHPSource != "" || len(s.Notes) != 1 || s.Notes[0].Part != "info" ||
+			!strings.Contains(s.Notes[0].Text, "("+example+"), and that file does not say which PHP version Plesk started it with; the old server runs PHP 8.2, 8.3, so the website's version is not known.") {
 			t.Fatalf("%s: pool %q, settings %+v, locked %v, source %q, notes:\n%s", pass, s.Pool, s.PoolPHP.Settings, s.PoolPHP.Locked, s.PHPSource, items(s.Notes))
+		}
+	}
+	// The PHP-FPM Plesk runs for a domain is not /usr/sbin/php-fpm's
+	// version, as a pool that names none elsewhere is: the operating
+	// system's PHP 8.0 beside Plesk's 8.3 leaves it not known.
+	for _, tc := range []struct {
+		versions map[string]string
+		source   string
+		note     string
+	}{
+		{map[string]string{"/usr/sbin/php-fpm": "8.0", "/opt/plesk/php/8.3/sbin/php-fpm": "8.3"}, "", "the old server runs PHP 8.0, 8.3, so the website's version is not known. Check it in Plesk"},
+		{map[string]string{"/opt/plesk/php/8.3/sbin/php-fpm": "8.3"}, "php8.3-fpm", "the old server runs PHP 8.3 only, so that is its version."},
+		{nil, "", "neither that file nor the old server's PHP-FPM programs say which PHP version it is."},
+	} {
+		s := ServerSite{Server: "apache", PHPPass: "proxy:unix:///var/www/vhosts/system/example.com/php-fpm.sock|fcgi://127.0.0.1:9000"}
+		s.ResolvePHP(pools, tc.versions)
+		if s.PHPSource != tc.source || len(s.Notes) != 1 || !strings.Contains(s.Notes[0].Text, tc.note) {
+			t.Errorf("%v: source %q, notes:\n%s", tc.versions, s.PHPSource, items(s.Notes))
 		}
 	}
 	shopFile := "/var/www/vhosts/system/shop.example.org/etc/php-fpm.conf"
 	shop := ServerSite{Server: "nginx", PHPPass: `"unix:/var/www/vhosts/system/shop.example.org/php-fpm.sock"`}
 	shop.ResolvePHP(pools, versions)
 	if shop.Pool != shopFile+" [shop.example.org]" || !slices.Equal(FPMPoolSettingsOf(pools[2]), []string{"upload_max_filesize=64M"}) ||
-		len(shop.Notes) != 1 || shop.Notes[0].Where != shopFile+" line 36" ||
+		len(shop.Notes) != 2 || shop.Notes[0].Where != shopFile+" line 36" || shop.Notes[1].Part != "info" ||
 		!strings.Contains(shop.Notes[0].Text, "The line include = php-fpm.d/shop.conf in PHP-FPM's configuration was not followed: PHP-FPM also reads the files this line names, and Sifruno did not: its value is a relative name") {
 		t.Fatalf("shop: pool %q, notes:\n%s", shop.Pool, items(shop.Notes))
 	}

@@ -297,8 +297,13 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   program's environment sets `LSPHP_ENABLE_USER_INI=on`, which
   CyberPanel's does not, and a `.htaccess` PHP line never counts:
   OpenLiteSpeed does not read them. The plan names each such line as not
-  carried. This reading comes from OpenLiteSpeed's and LSAPI's source; no
-  real OpenLiteSpeed ran for it.
+  carried. PHP reads `error_reporting` with C's `atoi`, so a value that
+  is not a number was the number at its start there, 0 for
+  `E_ALL & ~E_NOTICE` (the website reported no errors), and its
+  not-carried note says which. This reading comes from OpenLiteSpeed's
+  and LSAPI's source, and was checked on a real OpenLiteSpeed 1.9.5
+  with LSPHP 8.3.37 (2026-12-08, `docs/proofs/server-openlitespeed`):
+  every setting the plan carries is the value LSPHP applied.
 
 For one name, the later wins, in PHP-FPM's order:
 
@@ -536,7 +541,12 @@ output stays under Technical details.
   as Apache's and finds its pool in `/opt/plesk/php/8.3`, and all eight
   settings the plan carries are the ones PHP-FPM applied. Beside a real
   nginx with HestiaCP's hidden-file location, every name it closes is
-  closed here too.
+  closed here too. `docs/proofs/server-openlitespeed/transcript.txt`
+  runs CyberPanel-shaped virtual hosts on a real OpenLiteSpeed 1.9.5 and
+  LSPHP 8.3.37: every PHP setting the plan carries is the one LSPHP
+  applied, `engine` off and rewrite rules in the virtual host are
+  refused, and the hidden-file rules close on OpenLiteSpeed the 15 paths
+  of 20 their unit test closes, and no others.
 - PHP versions 7.4 to 8.4 (PHP versions, above): the broker's install
   from a fixed list, the summary's choice on every source, the move's PHP
   step and its check before the web step, and the install on a website's

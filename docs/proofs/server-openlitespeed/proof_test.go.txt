@@ -1,0 +1,228 @@
+//go:build linux
+
+package hostaccounts
+
+// The proof's test (docs/proofs/server-openlitespeed): run.sh copies it
+// into internal/hostaccounts for one run and removes it. It lists the
+// websites of the CyberPanel-shaped OpenLiteSpeed run.sh serves, and plans
+// the move of each site named in PROOF_SITES, with the broker's read-only
+// SSH commands run on this machine, which plays the old server. Each
+// site's carried PHP settings go to PROOF_OUT/<domain>.json.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"sifruno/internal/cpsource"
+	"sifruno/internal/htaccess"
+	"sifruno/internal/sitesource"
+)
+
+// before is the part of a command up to and with its " -- ".
+func before(command string) string {
+	head, _, _ := strings.Cut(command, " -- ")
+	return head + " -- "
+}
+
+// fatal stops the run, with a migration error's detail and output.
+func fatal(t *testing.T, err error) {
+	t.Helper()
+	var failed *MigrationError
+	if errors.As(err, &failed) {
+		t.Fatalf("%v: %s (output: %q)", err, failed.Detail, failed.Output)
+	}
+	t.Fatal(err)
+}
+
+func TestProofOpenLiteSpeed(t *testing.T) {
+	stage, outDir, plan := os.Getenv("PROOF_STAGE"), os.Getenv("PROOF_OUT"), strings.Fields(os.Getenv("PROOF_SITES"))
+	if stage == "" || outDir == "" || len(plan) == 0 {
+		t.Skip("proof only")
+	}
+	// The broker's read-only commands, run here: the listing's fixed
+	// ones, and stat, du and head (config files, and wp-config.php as the
+	// folder's owner) for any folder. A CyberPanel server has neither
+	// nginx nor Apache, where their listing commands print nothing and
+	// exit 0; both are installed here for other proofs, so those two
+	// answer that way. The crontab read answers that the owner has none
+	// (cron is not installed here), and the SSH_CONNECTION read answers
+	// as sshd would for this machine reaching itself.
+	stat, _ := sitesource.StatCommand("/var/www/x")
+	du, _ := sitesource.DiskCommand("/var/www/x")
+	head, _ := sitesource.ConfigFileCommand("/etc/apache2/x")
+	owned, _ := sitesource.WPConfigCommand("/var/www/x", sitesource.Owner{Name: "x", UID: 1000})
+	asOwner, _, _ := strings.Cut(owned, " x ")
+	cron, _ := sitesource.CrontabCommand(sitesource.Owner{Name: "x", UID: 1000})
+	cronPrefix := strings.TrimSuffix(cron, "x")
+	fixed := []string{sitesource.OLSConfigCommand, sitesource.FPMPoolsCommand, sitesource.FPMVersionsCommand}
+	s, f, m := serverMigrate(t)
+	ran := map[string]bool{}
+	f.reply = func(command string, _ []byte) (string, int, bool) {
+		if command == sitesource.NginxDumpCommand || command == sitesource.ApacheVhostsCommand {
+			return "", 0, true
+		}
+		// The SSH session's SSH_CONNECTION, as sshd sets it for a
+		// connection from this machine to itself.
+		if command == cpsource.ClientAddressCommand() {
+			return "127.0.0.1 50022 127.0.0.1 22\n", 0, true
+		}
+		if strings.HasPrefix(command, cronPrefix) {
+			return "no crontab for " + strings.TrimPrefix(command, cronPrefix) + "\n", 1, true
+		}
+		local := slices.Contains(fixed, command) || strings.HasPrefix(command, before(stat)) || strings.HasPrefix(command, before(du)) ||
+			strings.HasPrefix(command, before(head)) || strings.HasPrefix(command, asOwner+" ") && strings.HasSuffix(command, "/wp-config.php")
+		if !local {
+			fmt.Printf("not run here, answered as an unknown command: %s\n", command)
+			return "", 0, false
+		}
+		ran[command] = true
+		cmd := exec.Command("/bin/sh", "-c", command)
+		var out, errOut bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errOut
+		var exit *exec.ExitError
+		switch err := cmd.Run(); {
+		case err == nil:
+			return out.String(), 0, true
+		case errors.As(err, &exit):
+			return errOut.String(), exit.ExitCode(), true
+		default:
+			return err.Error(), 1, true
+		}
+	}
+	ctx := context.Background()
+
+	// The virtual hosts' PHP lines as sitesource reads them, variables
+	// replaced.
+	raw, err := exec.Command("/bin/sh", "-c", sitesource.OLSConfigCommand).Output()
+	if err != nil {
+		fatal(t, err)
+	}
+	ols, err := sitesource.ParseOLS(raw)
+	if err != nil {
+		fatal(t, err)
+	}
+	for _, o := range ols {
+		fmt.Printf("OpenLiteSpeed virtual host %s (%s): folder %s, PHP %s by %s, .user.ini read %v\n", o.Name, strings.Join(o.Names, " "), o.Root, o.PHPVersion, o.PHPHandler, o.UserINI)
+		for _, l := range o.PHP {
+			fmt.Printf("  %s line %d: %s %s = %q\n", filepath.Base(filepath.Dir(o.Config))+"/"+filepath.Base(o.Config), l.Line, l.Directive, l.Name, l.Value)
+		}
+	}
+
+	// The listing, as the panel shows it.
+	listed, err := s.migrationSites(ctx, m.ID)
+	if err != nil {
+		fatal(t, err)
+	}
+	for _, l := range listed {
+		fmt.Printf("listed: %s (aliases %s, www %v) from %s, %s\n", l.Domain, strings.Join(l.Aliases, " "), l.WWW, l.Server, l.Where)
+		fmt.Printf("  folder %s, owner %s, PHP %s (%s), account here %s, movable %v\n", l.DocRoot, l.Owner, l.PHP, l.PHPSource, l.Account, l.Movable)
+		for _, r := range l.Refused {
+			fmt.Printf("  refused (%s): %s: %s\n", r.Part, r.Where, r.Text)
+		}
+		for _, r := range l.NotCarried {
+			fmt.Printf("  not carried (%s): %s: %s\n", r.Part, r.Where, r.Text)
+		}
+	}
+
+	rec, err := s.lockedMigration(m.ID)
+	if err != nil {
+		fatal(t, err)
+	}
+	sites, err := s.serverSites(ctx, rec)
+	if err != nil {
+		fatal(t, err)
+	}
+	for _, domain := range plan {
+		i := slices.IndexFunc(sites, func(x sitesource.ServerSite) bool { return x.Domain == domain })
+		l := slices.IndexFunc(listed, func(x MigrationSite) bool { return x.Domain == domain })
+		if i < 0 || l < 0 {
+			t.Fatalf("%s is not listed", domain)
+		}
+		site, account := sites[i], listed[l].Account
+		u, err := user.Lookup(listed[l].Owner)
+		if err != nil {
+			fatal(t, err)
+		}
+		uid, _ := strconv.Atoi(u.Uid)
+		owner := sitesource.Owner{Name: u.Username, UID: uid}
+		fmt.Printf("\nsite %s: %s, handler %s, PHP %s, .user.ini read there %v\n", domain, site.Where, site.PHPPass, site.PHPSource, site.ReadsUserINI())
+		for _, p := range site.PoolPHP.Settings {
+			fmt.Printf("  setting: %s = %s (line %d)\n", p.Name, p.Value, p.Line)
+		}
+		fmt.Printf("  set with php_admin: %s\n", strings.Join(site.PoolPHP.Locked, ", "))
+
+		// The preflight's fetch, as ServerPreflight makes it for a site
+		// that is not nginx's: read in place.
+		dir := filepath.Join(stage, domain)
+		src := serverSource{site: site, owner: owner}
+		args, ok := serverHtaccessArgs("/usr/bin/ssh", "source.example.test", src, dir+"/found")
+		if !ok {
+			t.Fatal("refused")
+		}
+		var rsync []string
+		for _, a := range args {
+			if strings.HasPrefix(a, "--rsh=") || strings.HasPrefix(a, "--rsync-path=") {
+				continue
+			}
+			rsync = append(rsync, strings.TrimPrefix(a, "source.example.test:"))
+		}
+		for _, d := range []string{"found", "htaccess"} {
+			if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+				fatal(t, err)
+			}
+		}
+		if out, err := exec.Command("/usr/bin/rsync", rsync...).CombinedOutput(); err != nil {
+			t.Fatalf("rsync: %v %s", err, out)
+		}
+		if err := os.Rename(filepath.Join(dir, "found"), filepath.Join(dir, "htaccess/public_html")); err != nil {
+			fatal(t, err)
+		}
+		entries, _ := os.ReadDir(filepath.Join(dir, "htaccess/public_html"))
+		for _, e := range entries {
+			fmt.Printf("  fetched: %s\n", e.Name())
+		}
+		scanned, _, err := scanSite(filepath.Join(dir, "htaccess/public_html"))
+		if err != nil {
+			fatal(t, err)
+		}
+
+		f.site = scanned
+		p, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: account, Site: domain, Reason: "Move a website here"}, "test operator")
+		if err != nil {
+			fatal(t, err)
+		}
+		fmt.Printf("plan for %s: tier %s, PHP %s\n", domain, p.Tier, p.PHPSource)
+		for _, c := range p.Converted {
+			fmt.Printf("  converted: %s %s %s\n", c.File, c.Path, c.Rule)
+		}
+		for _, w := range p.TierWarnings {
+			fmt.Printf("  check before cutover: %s\n", w)
+		}
+		for _, n := range p.NotCarried {
+			fmt.Printf("  not carried (%s): %s: %s\n", n.Part, n.Where, n.Text)
+		}
+		conv := htaccess.ConvertSite(scanned)
+		serverPHPSettings(&conv, scanned, site)
+		carried := map[string]string{}
+		for _, ps := range sitePHP(protectionPHP(conv), DefaultLimits.MemoryMiB) {
+			fmt.Printf("  vhost here: %s = %s (flag %v)\n", ps.Name, ps.Value, ps.Flag)
+			carried[ps.Name] = ps.Value
+		}
+		out, _ := json.MarshalIndent(carried, "", "  ")
+		if err := os.WriteFile(filepath.Join(outDir, domain+".json"), out, 0o644); err != nil {
+			fatal(t, err)
+		}
+	}
+	fmt.Printf("\nran on this machine: %d of the broker's commands\n", len(ran))
+}

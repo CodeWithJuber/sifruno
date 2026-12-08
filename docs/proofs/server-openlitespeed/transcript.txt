@@ -1,0 +1,293 @@
+## 1. The old server: OpenLiteSpeed as CyberPanel sets it up
+# Each site is a virtualHost in httpd_config.conf and a vhost.conf of its own, as CyberPanel's
+# vhostConfs.py writes them (the fixture in internal/sitesource/ols_test.go), run by LSPHP as
+# the site's own user. The phpIniOverride lines beyond CyberPanel's three are this proof's.
+  LiteSpeed/1.9.5 Open (BUILD built: Sun Nov 29 23:56:46 UTC 2026)
+  PHP 8.3.37 (litespeed) (built: Dec  4 2026 18:10:05)
+  /usr/local/lsws/conf/httpd_config.conf, as changed (diff against the package's):
+    221c221
+    <     address                  *:8088
+    ---
+    >     address                  *:80
+    223a224,227
+    >   map                     example.test example.test
+    >   map                     userini.example.test userini.example.test
+    >   map                     off.example.test off.example.test
+    >   map                     rules.example.test rules.example.test
+    255a260,291
+    >
+    > virtualHost example.test {
+    >   vhRoot                  /home/$VH_NAME
+    >   configFile              $SERVER_ROOT/conf/vhosts/$VH_NAME/vhost.conf
+    >   allowSymbolLink         1
+    >   enableScript            1
+    >   restrained              1
+    > }
+    >
+    > virtualHost userini.example.test {
+    >   vhRoot                  /home/$VH_NAME
+    >   configFile              $SERVER_ROOT/conf/vhosts/$VH_NAME/vhost.conf
+    >   allowSymbolLink         1
+    >   enableScript            1
+    >   restrained              1
+    > }
+    >
+    > virtualHost off.example.test {
+    >   vhRoot                  /home/$VH_NAME
+    >   configFile              $SERVER_ROOT/conf/vhosts/$VH_NAME/vhost.conf
+    >   allowSymbolLink         1
+    >   enableScript            1
+    >   restrained              1
+    > }
+    >
+    > virtualHost rules.example.test {
+    >   vhRoot                  /home/$VH_NAME
+    >   configFile              $SERVER_ROOT/conf/vhosts/$VH_NAME/vhost.conf
+    >   allowSymbolLink         1
+    >   enableScript            1
+    >   restrained              1
+    > }
+  /usr/local/lsws/conf/vhosts/example.test/vhost.conf, phpIniOverride (line numbers as grep -n gives them):
+    43:phpIniOverride  {
+    44:php_admin_value open_basedir "/tmp:$VH_ROOT"
+    45:php_value memory_limit 256M
+    46:php_flag display_errors Off
+    47:php_admin_value max_execution_time 120
+    48:php_value max_execution_time 30
+    49:php_value upload_max_filesize 32M
+    50:php_value upload_max_filesize 64M
+    51:php_value post_max_size "70M
+    52:php_value date.timezone "Asia/Karachi"
+    53:php_value Max_Input_Vars 3000
+    54:php_flag log_errors yes
+    55:php_value html_errors 0
+    56:php_flag html_errors On
+    57:php_value error_reporting "E_ALL & ~E_NOTICE"
+    58:php_value session.gc_maxlifetime=7200
+    59:}
+  /home/example.test/public_html/.user.ini and .htaccess:
+    memory_limit = 512M
+    max_input_vars = 5000
+    php_value memory_limit 1G
+    php_flag display_errors On
+    RewriteEngine On
+    RewriteRule ^from-htaccess$ index.php [L]
+  userini.example.test: its LSPHP's environment adds LSPHP_ENABLE_USER_INI=on; its phpIniOverride and .user.ini:
+    phpIniOverride  {
+    php_value memory_limit 256M
+    php_admin_value max_execution_time 120
+    }
+    memory_limit = 512M
+    max_execution_time = 300
+    max_input_vars = 4000
+  off.example.test's phpIniOverride: php_flag engine off
+
+## 2. What LSPHP applied on the old server
+  GET http://example.test/:
+    {
+        "ran_by": "litespeed under LiteSpeed",
+        "error_reporting()": 0,
+        "memory_limit": "256M",
+        "max_execution_time": "120",
+        "display_errors": "0",
+        "upload_max_filesize": "64M",
+        "post_max_size": "70M",
+        "date.timezone": "Asia/Karachi",
+        "max_input_vars": "3000",
+        "log_errors": "0",
+        "html_errors": "1",
+        "error_reporting": "E_ALL & ~E_NOTICE",
+        "session.gc_maxlifetime": "7200",
+        "open_basedir": "/tmp:/home/example.test/"
+    }
+PASS  LSPHP ran the script for OpenLiteSpeed
+PASS  memory_limit is phpIniOverride's 256M: the .user.ini's 512M and the .htaccess php_value 1G did nothing
+PASS  max_input_vars is Max_Input_Vars 3000: the name is read in any case, and the .user.ini's 5000 did nothing
+PASS  max_execution_time is php_admin_value's 120, over the php_value 30 after it
+PASS  upload_max_filesize is the later line's 64M
+PASS  post_max_size is "70M with its lone quote dropped
+PASS  date.timezone is the quoted "Asia/Karachi"
+PASS  display_errors is php_flag Off: the .htaccess php_flag On did nothing
+PASS  log_errors is off: php_flag yes is neither On nor 1
+PASS  html_errors is php_flag On, over the php_value 0 before it
+PASS  session.gc_maxlifetime=7200 set 7200: a name and value may be joined by =
+PASS  open_basedir's $VH_ROOT became /home/example.test/, with its slash
+PASS  error_reporting is the words E_ALL & ~E_NOTICE, which PHP did not work out
+PASS  so error_reporting() is 0: every error hidden
+PASS  the .htaccess RewriteRule did act (GET /from-htaccess answered 200)
+PASS  userini.example.test: memory_limit is the .user.ini's 512M, as LSPHP_ENABLE_USER_INI is on
+PASS  userini.example.test: max_input_vars is the .user.ini's 4000
+PASS  userini.example.test: max_execution_time stays php_admin_value's 120 over the .user.ini's 300
+PASS  off.example.test: php_flag engine off answered every PHP file 403
+
+## 3. What Sifruno lists and plans from that OpenLiteSpeed
+# The broker's own code, as a test in its package (proof_test.go.txt). These SSH commands ran
+# on this machine, which plays the old server: the OpenLiteSpeed configuration read, the PHP-FPM
+# reads, stat, du and the wp-config.php read (there is none, so no database sign-in runs).
+# A CyberPanel server has neither nginx nor Apache, where their listing commands print nothing
+# and exit 0; both are installed here for other proofs, so those two answer that way. The
+# crontab read answers that the owner has none. The preflight's fetch is a real rsync with
+# serverHtaccessArgs' filter, read in place.
+  === RUN   TestProofOpenLiteSpeed
+  OpenLiteSpeed virtual host Example (): folder /usr/local/lsws/Example/html, PHP 8.3 by lsapi:lsphp, .user.ini read false
+  OpenLiteSpeed virtual host example.test (example.test www.example.test): folder /home/example.test/public_html, PHP 8.3 by lsapi:examp1234, .user.ini read false
+    example.test/vhost.conf line 44: php_admin_value open_basedir = "\"/tmp:/home/example.test/\""
+    example.test/vhost.conf line 45: php_value memory_limit = "256M"
+    example.test/vhost.conf line 46: php_flag display_errors = "Off"
+    example.test/vhost.conf line 47: php_admin_value max_execution_time = "120"
+    example.test/vhost.conf line 48: php_value max_execution_time = "30"
+    example.test/vhost.conf line 49: php_value upload_max_filesize = "32M"
+    example.test/vhost.conf line 50: php_value upload_max_filesize = "64M"
+    example.test/vhost.conf line 51: php_value post_max_size = "\"70M"
+    example.test/vhost.conf line 52: php_value date.timezone = "\"Asia/Karachi\""
+    example.test/vhost.conf line 53: php_value Max_Input_Vars = "3000"
+    example.test/vhost.conf line 54: php_flag log_errors = "yes"
+    example.test/vhost.conf line 55: php_value html_errors = "0"
+    example.test/vhost.conf line 56: php_flag html_errors = "On"
+    example.test/vhost.conf line 57: php_value error_reporting = "\"E_ALL & ~E_NOTICE\""
+    example.test/vhost.conf line 58: php_value session.gc_maxlifetime = "7200"
+  OpenLiteSpeed virtual host userini.example.test (userini.example.test www.userini.example.test): folder /home/userini.example.test/public_html, PHP 8.3 by lsapi:useri1234, .user.ini read true
+    userini.example.test/vhost.conf line 45: php_value memory_limit = "256M"
+    userini.example.test/vhost.conf line 46: php_admin_value max_execution_time = "120"
+  OpenLiteSpeed virtual host off.example.test (off.example.test www.off.example.test): folder /home/off.example.test/public_html, PHP 8.3 by lsapi:offex1234, .user.ini read false
+    off.example.test/vhost.conf line 44: php_flag engine = "off"
+  OpenLiteSpeed virtual host rules.example.test (rules.example.test www.rules.example.test): folder /home/rules.example.test/public_html, PHP 8.3 by lsapi:rules1234, .user.ini read false
+  listed: example.test (aliases , www true) from openlitespeed, /usr/local/lsws/conf/httpd_config.conf line 261
+    folder /home/example.test/public_html, owner examp1234, PHP 8.3 (lsphp83), account here examp1234, movable true
+    not carried (php): /usr/local/lsws/conf/vhosts/example.test/vhost.conf line 44: The PHP setting open_basedir in the website's OpenLiteSpeed virtual host is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here.
+    not carried (php): /usr/local/lsws/conf/vhosts/example.test/vhost.conf line 57: The PHP setting error_reporting in the website's OpenLiteSpeed virtual host is not carried: a value for error_reporting this server does not carry: it must be a whole number, or -1. LSPHP gives PHP the value as it stands, and PHP reads only a number at its start, so error_reporting was 0 on the old server: the website reported no errors at all. Here it gets this server's default until you set it.
+    not carried (mail): : Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    not carried (rule): : OpenLiteSpeed applied only the rewrite rules of the website's .htaccess files. This server also applies the other .htaccess lines it converts (access rules, headers, error pages and redirects), so such lines, which did nothing on the old server, act here: check the converted lines before you move the website.
+  listed: off.example.test (aliases , www true) from openlitespeed, /usr/local/lsws/conf/httpd_config.conf line 277
+    folder /home/off.example.test/public_html, owner , PHP 8.3 (lsphp83), account here , movable false
+    refused (php): /usr/local/lsws/conf/vhosts/off.example.test/vhost.conf line 44: php_flag engine off: the old server's LSPHP answered every PHP file of this website with "Forbidden", and this server would run them. Sifruno does not move a website whose scripts were off.
+    not carried (mail): : Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    not carried (rule): : OpenLiteSpeed applied only the rewrite rules of the website's .htaccess files. This server also applies the other .htaccess lines it converts (access rules, headers, error pages and redirects), so such lines, which did nothing on the old server, act here: check the converted lines before you move the website.
+  listed: rules.example.test (aliases , www true) from openlitespeed, /usr/local/lsws/conf/httpd_config.conf line 285
+    folder /home/rules.example.test/public_html, owner , PHP 8.3 (lsphp83), account here , movable false
+    refused (rule): /usr/local/lsws/conf/vhosts/rules.example.test/vhost.conf line 50: rules: rewrite rules written in the virtual host itself are not converted in this version, only those in the website's .htaccess files. Move them into the .htaccess file of the website's folder, or set them up again after the move.
+    not carried (mail): : Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    not carried (rule): : OpenLiteSpeed applied only the rewrite rules of the website's .htaccess files. This server also applies the other .htaccess lines it converts (access rules, headers, error pages and redirects), so such lines, which did nothing on the old server, act here: check the converted lines before you move the website.
+  listed: userini.example.test (aliases , www true) from openlitespeed, /usr/local/lsws/conf/httpd_config.conf line 269
+    folder /home/userini.example.test/public_html, owner useri1234, PHP 8.3 (lsphp83), account here useri1234, movable true
+    not carried (mail): : Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    not carried (rule): : OpenLiteSpeed applied only the rewrite rules of the website's .htaccess files. This server also applies the other .htaccess lines it converts (access rules, headers, error pages and redirects), so such lines, which did nothing on the old server, act here: check the converted lines before you move the website.
+
+  site example.test: /usr/local/lsws/conf/httpd_config.conf line 261, handler lsapi:examp1234, PHP lsphp83, .user.ini read there false
+    setting: memory_limit = 256M (line 45)
+    setting: display_errors = off (line 46)
+    setting: max_execution_time = 120 (line 47)
+    setting: upload_max_filesize = 64M (line 50)
+    setting: post_max_size = 70M (line 51)
+    setting: date.timezone = Asia/Karachi (line 52)
+    setting: max_input_vars = 3000 (line 53)
+    setting: log_errors = off (line 54)
+    setting: html_errors = on (line 56)
+    setting: session.gc_maxlifetime = 7200 (line 58)
+    set with php_admin: open_basedir, max_execution_time
+    fetched: .htaccess
+    fetched: .user.ini
+  plan for example.test: tier native, PHP lsphp83
+    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf memory_limit PHP setting 256M
+    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf display_errors PHP setting off
+    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf max_execution_time PHP setting 120
+    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf upload_max_filesize PHP setting 64M
+    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf post_max_size PHP setting 70M
+    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf date.timezone PHP setting Asia/Karachi
+    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf max_input_vars PHP setting 3000
+    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf log_errors PHP setting off
+    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf html_errors PHP setting on
+    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf session.gc_maxlifetime PHP setting 7200
+    not carried (php): /usr/local/lsws/conf/vhosts/example.test/vhost.conf line 44: The PHP setting open_basedir in the website's OpenLiteSpeed virtual host is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here.
+    not carried (php): /usr/local/lsws/conf/vhosts/example.test/vhost.conf line 57: The PHP setting error_reporting in the website's OpenLiteSpeed virtual host is not carried: a value for error_reporting this server does not carry: it must be a whole number, or -1. LSPHP gives PHP the value as it stands, and PHP reads only a number at its start, so error_reporting was 0 on the old server: the website reported no errors at all. Here it gets this server's default until you set it.
+    not carried (mail): : Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    not carried (rule): : OpenLiteSpeed applied only the rewrite rules of the website's .htaccess files. This server also applies the other .htaccess lines it converts (access rules, headers, error pages and redirects), so such lines, which did nothing on the old server, act here: check the converted lines before you move the website.
+    not carried (database): : The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied. Copy it by hand if it has one (the Databases tab makes one here).
+    not carried (php): .htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: OpenLiteSpeed does not read PHP settings from .htaccess files, so the line did nothing on the old server.
+    not carried (php): .htaccess line 2: The PHP setting display_errors in the website's .htaccess is not carried: OpenLiteSpeed does not read PHP settings from .htaccess files, so the line did nothing on the old server.
+    not carried (php): .user.ini: The website's .user.ini sets PHP settings, but the old server's LSPHP reads that file only when its program's environment sets LSPHP_ENABLE_USER_INI to on, which the website's does not, so the settings did nothing there and are not carried.
+    vhost here: date.timezone = Asia/Karachi (flag false)
+    vhost here: display_errors = off (flag true)
+    vhost here: html_errors = on (flag true)
+    vhost here: log_errors = off (flag true)
+    vhost here: max_execution_time = 120 (flag false)
+    vhost here: max_input_vars = 3000 (flag false)
+    vhost here: memory_limit = 256M (flag false)
+    vhost here: post_max_size = 70M (flag false)
+    vhost here: session.gc_maxlifetime = 7200 (flag false)
+    vhost here: upload_max_filesize = 64M (flag false)
+
+  site userini.example.test: /usr/local/lsws/conf/httpd_config.conf line 269, handler lsapi:useri1234, PHP lsphp83, .user.ini read there true
+    setting: memory_limit = 256M (line 45)
+    setting: max_execution_time = 120 (line 46)
+    set with php_admin: max_execution_time
+    fetched: .user.ini
+  plan for userini.example.test: tier native, PHP lsphp83
+    converted: .user.ini memory_limit PHP setting 512M
+    converted: /usr/local/lsws/conf/vhosts/userini.example.test/vhost.conf max_execution_time PHP setting 120
+    converted: .user.ini max_input_vars PHP setting 4000
+    not carried (mail): : Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
+    not carried (rule): : OpenLiteSpeed applied only the rewrite rules of the website's .htaccess files. This server also applies the other .htaccess lines it converts (access rules, headers, error pages and redirects), so such lines, which did nothing on the old server, act here: check the converted lines before you move the website.
+    not carried (database): : The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied. Copy it by hand if it has one (the Databases tab makes one here).
+    not carried (php): .user.ini line 2: The PHP setting max_execution_time in the website's .user.ini is not carried: the website's OpenLiteSpeed virtual host on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there.
+    vhost here: max_execution_time = 120 (flag false)
+    vhost here: max_input_vars = 4000 (flag false)
+    vhost here: memory_limit = 512M (flag false)
+
+  ran on this machine: 9 of the broker's commands
+  --- PASS: TestProofOpenLiteSpeed (0.37s)
+  PASS
+  ok  	sifruno/internal/hostaccounts	0.380s
+PASS  the reason error_reporting is not carried names the number LSPHP applied (error_reporting() on the old server)
+  example.test: what the copy carries beside what LSPHP applied
+PASS  date.timezone: the copy carries 'Asia/Karachi'; LSPHP applied 'Asia/Karachi'
+PASS  display_errors: the copy carries 'off'; LSPHP applied '0'
+PASS  html_errors: the copy carries 'on'; LSPHP applied '1'
+PASS  log_errors: the copy carries 'off'; LSPHP applied '0'
+PASS  max_execution_time: the copy carries '120'; LSPHP applied '120'
+PASS  max_input_vars: the copy carries '3000'; LSPHP applied '3000'
+PASS  memory_limit: the copy carries '256M'; LSPHP applied '256M'
+PASS  post_max_size: the copy carries '70M'; LSPHP applied '70M'
+PASS  session.gc_maxlifetime: the copy carries '7200'; LSPHP applied '7200'
+PASS  upload_max_filesize: the copy carries '64M'; LSPHP applied '64M'
+      error_reporting: the website set it and the copy does not carry it (section 3 says why); LSPHP applied 'E_ALL & ~E_NOTICE'
+      open_basedir: the website set it and the copy does not carry it (section 3 says why); LSPHP applied '/tmp:/home/example.test/'
+  userini.example.test: what the copy carries beside what LSPHP applied
+PASS  max_execution_time: the copy carries '120'; LSPHP applied '120'
+PASS  max_input_vars: the copy carries '4000'; LSPHP applied '4000'
+PASS  memory_limit: the copy carries '512M'; LSPHP applied '512M'
+
+## 4. The rewrite rules every website here gets, on this OpenLiteSpeed
+# rules.example.test's vhost.conf holds olsweb's denyRules as Sifruno renders them. Every file
+# asked for exists, so 403 is a rule's. Go's reading is TestDenyRules' (Go's regexp for PCRE).
+    RewriteRule (^|/)\.(ht|git|svn|hg) - [F,L,NC]
+    RewriteRule (^|/)\.env - [F,L,NC]
+    RewriteRule (^|/)\.user\.ini$ - [F,L,NC]
+    RewriteRule ^/?\.well-known/(.*/)?\. - [F,L,NC]
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
+    RewriteRule (^|/)\. - [F,L,NC]
+    RewriteRule \.(phtml|pht|phar|phps|php[0-9]+)$ - [F,L,NC]
+    RewriteRule (\.(bak|orig|save|sql)|~)$ - [F,L,NC]
+    RewriteRule (^|/)\.?wp-config\.php(~|\.[^/]*)$ - [F,L,NC]
+    RewriteRule (^|/)wp-config\.(bak|old|orig|save|swp|txt)$ - [F,L,NC]
+    RewriteRule (^|/)wp-content/debug\.log$ - [F,L,NC]
+PASS  /index.html                      OpenLiteSpeed: served  Go's reading: served
+PASS  /.env                            OpenLiteSpeed: closed  Go's reading: closed
+PASS  /.git/config                     OpenLiteSpeed: closed  Go's reading: closed
+PASS  /.htaccess                       OpenLiteSpeed: closed  Go's reading: closed
+PASS  /.user.ini                       OpenLiteSpeed: closed  Go's reading: closed
+PASS  /a/.npmrc                        OpenLiteSpeed: closed  Go's reading: closed
+PASS  /.file                           OpenLiteSpeed: closed  Go's reading: closed
+PASS  /.DS_Store                       OpenLiteSpeed: closed  Go's reading: closed
+PASS  /.well-known/security.txt        OpenLiteSpeed: served  Go's reading: served
+PASS  /.well-known/acme-challenge/tok  OpenLiteSpeed: served  Go's reading: served
+PASS  /.well-known/.hidden             OpenLiteSpeed: closed  Go's reading: closed
+PASS  /wp-config.php.bak               OpenLiteSpeed: closed  Go's reading: closed
+PASS  /index.php.save                  OpenLiteSpeed: closed  Go's reading: closed
+PASS  /backup.sql                      OpenLiteSpeed: closed  Go's reading: closed
+PASS  /page.phtml                      OpenLiteSpeed: closed  Go's reading: closed
+PASS  /lib.PHP7                        OpenLiteSpeed: closed  Go's reading: closed
+PASS  /wp-content/debug.log            OpenLiteSpeed: closed  Go's reading: closed
+PASS  /notes~                          OpenLiteSpeed: closed  Go's reading: closed
+PASS  /style.css                       OpenLiteSpeed: served  Go's reading: served
+PASS  /robots.txt                      OpenLiteSpeed: served  Go's reading: served

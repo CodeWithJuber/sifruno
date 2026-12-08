@@ -293,8 +293,13 @@
   `.htaccess` PHP lines OpenLiteSpeed never read are named, not carried.
   `docs/proofs/server-panel-servers/transcript.txt` runs a Plesk-shaped
   nginx, Apache and PHP-FPM 8.3: the site is listed as Apache's, and every
-  PHP setting the plan carries is the one PHP-FPM applied. No real
-  OpenLiteSpeed ran for this change.
+  PHP setting the plan carries is the one PHP-FPM applied.
+  `docs/proofs/server-openlitespeed/transcript.txt` runs CyberPanel-shaped
+  sites on a real OpenLiteSpeed 1.9.5 and LSPHP 8.3.37: every PHP setting
+  the plan carries is the one LSPHP applied. An `error_reporting` line
+  such as `E_ALL & ~E_NOTICE`, which LSPHP passes to PHP unread, is named
+  as not carried with what it did there: PHP read it as 0, so the website
+  reported no errors.
 - A QR code to scan with the authenticator app, on the first-run setup, on
   a customer's setup page and where Account changes the app. The panel
   draws it in the browser from the app's link (our own encoder, no new

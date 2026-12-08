@@ -2017,6 +2017,12 @@ root over the migration's SSH with every path checked first:
   `.htaccess` PHP lines are named as not carried, since OpenLiteSpeed
   never read them. Its other `.htaccess` lines, which OpenLiteSpeed did
   not apply either, are converted and applied here, and the plan says so.
+  An `error_reporting` value that is not a number (`E_ALL & ~E_NOTICE`)
+  is named as not carried with the number the old server's PHP made of
+  it: PHP reads the setting with C's `atoi`, and LSPHP passes the value
+  as it stands, so such a value was 0 there and the website reported no
+  errors. `docs/proofs/server-openlitespeed/transcript.txt` checks this
+  reading against a real OpenLiteSpeed 1.9.5 and LSPHP 8.3.37.
 
   The plan names the file and line each came from, and the copy
   (`placeFiles`) carries the same into the vhost's `phpIniOverride`.

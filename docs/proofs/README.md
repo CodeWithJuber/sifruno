@@ -386,4 +386,31 @@ What this run does not show: the dev VM or a real server, a real cPanel or WordP
 
 Plesk, HestiaCP and DirectAdmin run nginx in front of Apache, and a move from such a server was refused. Run 2026-12-08 in a throwaway Ubuntu 24.04 container with nginx 1.24.0, Apache 2.4.58, PHP-FPM 8.3.6 and Go 1.27.1, on branch `claude/server-move-panel-servers`: a Plesk-shaped site (nginx's block in `/etc/nginx/plesk.conf.d/vhosts`, Apache's on 127.0.0.1:7080 in `/etc/apache2/plesk.conf.d/vhosts` handing PHP to `proxy:unix:///var/www/vhosts/system/example.test/php-fpm.sock`, the domain's pool in `/opt/plesk/php/8.3/etc/php-fpm.d` with Plesk's `prefix` and relative socket) answered through all three with PHP-FPM's settings, `.user.ini` over the pool. The broker's own listing and plan, with its read-only SSH commands run on that machine, listed the site once as Apache's, found its pool and PHP 8.3, and every one of the eight PHP settings the plan carries was the value PHP-FPM applied; `open_basedir` was named as not carried. Beside a real nginx with HestiaCP's hidden-file location, every name it closed (`.env`, `.git/config`, `.htaccess`, `.user.ini`, `a/.npmrc`, `.well-known/.hidden`) is closed by the rule every website gets here, and `/.file` and `/.filezilla`, which HestiaCP leaves open, are closed here. 25 checks passed, none failed. Transcript and the proof script: [server-panel-servers/](server-panel-servers/transcript.txt).
 
-What this run does not show: the dev VM or a real server, a real Plesk, HestiaCP, DirectAdmin or CyberPanel server, OpenLiteSpeed (its install was not allowed in that session: how a CyberPanel site's `phpIniOverride` is read comes from OpenLiteSpeed's and LSAPI's source, with unit tests), the copy itself, and the Move page in a browser. The hidden-file rule is read by Go's regexp, as its unit test reads it, not by OpenLiteSpeed.
+What this run does not show: the dev VM or a real server, a real Plesk, HestiaCP, DirectAdmin or CyberPanel server, OpenLiteSpeed (its install was not allowed in that session: how a CyberPanel site's `phpIniOverride` is read comes from OpenLiteSpeed's and LSAPI's source, with unit tests; the next proof runs it), the copy itself, and the Move page in a browser. The hidden-file rule is read by Go's regexp, as its unit test reads it, not by OpenLiteSpeed.
+
+## A CyberPanel website moves with the PHP settings LSPHP applied
+
+Run 2026-12-08 in a throwaway Ubuntu 24.04 container with OpenLiteSpeed 1.9.5 and LSPHP 8.3.37 from LiteSpeed's repository (`openlitespeed 1.9.5-3+noble`, `lsphp83 8.3.37-4+noble`) and Go 1.27.1, on branch `claude/server-move-panel-servers`. OpenLiteSpeed's configuration was changed as CyberPanel changes it (the listener on `*:80`, a `virtualHost` block and map line per site, each site's `vhost.conf` from CyberPanel's template, run by LSPHP as the site's own user), for four sites:
+
+- **example.test.** Its `phpIniOverride` has 15 lines covering each of the reader's rules: a later line for a name, `php_admin_value` over a later `php_value`, a lone quote, a name in mixed case, `php_flag yes`, `name=value`, `$VH_ROOT`, and `E_ALL & ~E_NOTICE`. It also has a `.user.ini` and `.htaccess` PHP lines.
+- **userini.example.test.** Its LSPHP has `LSPHP_ENABLE_USER_INI=on`.
+- **off.example.test.** It has `php_flag engine off`.
+- **rules.example.test.** Its virtual host holds the hidden-file rules every website here gets.
+
+LSPHP's own answers (`ini_get`, `error_reporting()`) confirmed each rule. The `.user.ini` and `.htaccess` PHP lines did nothing unless `LSPHP_ENABLE_USER_INI` was on, and `engine` off answered 403.
+
+The broker's own listing and plan ran its read-only SSH commands on that machine. nginx and Apache were answered as on a CyberPanel server, where neither is installed. The listing and plan:
+
+- listed the four sites from `httpd_config.conf`;
+- refused off.example.test for `engine` off;
+- refused rules.example.test for rewrite rules written in the virtual host;
+- carried for example.test and userini.example.test exactly the values LSPHP applied (ten settings and three);
+- named `open_basedir`, `error_reporting` and the ignored `.user.ini` and `.htaccess` lines as not carried.
+
+The real run showed that `error_reporting` with words was 0 there: PHP reads the setting with `atoi`, so the site reported no errors. The not-carried reason now says so, with the number. On the rules site, OpenLiteSpeed closed the same 15 of 20 paths that Go's regexp closes in the rules' unit test, and served the same 5, `/.well-known/security.txt` and an ACME challenge among them. 53 checks passed, none failed. Transcript and the proof script: [server-openlitespeed/](server-openlitespeed/transcript.txt).
+
+What this run does not show:
+
+- the dev VM, or a real CyberPanel server (CyberPanel itself was not installed);
+- a WordPress site and its database, the copy itself, the move's cutover onto this server's OpenLiteSpeed, and the Move page in a browser;
+- the SSH connection: the commands ran on the machine itself.

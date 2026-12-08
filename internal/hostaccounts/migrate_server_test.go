@@ -532,3 +532,75 @@ func TestTierWarningsKeepWhereTheyAre(t *testing.T) {
 		t.Fatalf("warnings = %q", got)
 	}
 }
+
+// The pool's settings go first, as PHP-FPM applies them when a worker
+// starts; PHP_VALUE goes over them, and the .user.ini over both, except a
+// setting the pool locked with a php_admin line.
+func TestServerPHPSettingsLayThePoolFirst(t *testing.T) {
+	site := scannedSite(t, map[string]string{".user.ini": "memory_limit = 512M\nmax_input_vars = 4000\n"})
+	pool := "/etc/php/8.2/fpm/pool.d/blog.conf"
+	nginx := sitesource.ServerSite{Server: "nginx", PHPPass: "unix:/run/php/blog.sock",
+		PoolPHP: htaccess.FPMPoolSettings(pool, []htaccess.PoolLine{
+			{Line: 20, Directive: "php_admin_value", Name: "memory_limit", Value: " 256M"},
+			{Line: 21, Directive: "php_value", Name: "max_input_vars", Value: " 3000"},
+			{Line: 22, Directive: "php_value", Name: "upload_max_filesize", Value: " 16M"},
+			{Line: 23, Directive: "php_admin_value", Name: "auto_prepend_file", Value: " /var/www/blog/waf.php"},
+		}),
+		PHPValue: htaccess.PHPValueSettings("conf.d/blog.conf", 6, "upload_max_filesize=64M")}
+	conv := htaccess.ConvertSite(site)
+	items := serverPHPSettings(&conv, site, nginx)
+	want := []htaccess.PHPSetting{
+		{File: pool, Line: 20, Name: "memory_limit", Value: "256M"},
+		{File: ".user.ini", Line: 2, Name: "max_input_vars", Value: "4000"},
+		{File: "conf.d/blog.conf", Line: 6, Name: "upload_max_filesize", Value: "64M"},
+	}
+	if !reflect.DeepEqual(conv.PHPSettings, want) {
+		t.Fatalf("settings\n%+v\nwant\n%+v", conv.PHPSettings, want)
+	}
+	if len(items) != 1 || items[0].Where != ".user.ini line 1" || items[0].Text != "The PHP setting memory_limit in the website's .user.ini is not carried: the website's PHP-FPM pool on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there." {
+		t.Fatalf("not carried = %+v", items)
+	}
+	if !slices.ContainsFunc(conv.Warnings, func(w htaccess.FileWarning) bool {
+		return w.File == pool && w.Line == 23 && w.Directive == "auto_prepend_file"
+	}) {
+		t.Fatalf("the pool's firewall is not a warning: %+v", conv.Warnings)
+	}
+}
+
+func TestServerPlanCarriesThePoolsPHPSettings(t *testing.T) {
+	s, f, m := serverMigrate(t)
+	f.answers[sitesource.FPMPoolsCommand] = "== /etc/php-fpm.d/www.conf\n1:[www]\n38:listen = /run/php-fpm/www.sock\n" +
+		"415:php_admin_value[error_log] = /var/log/php-fpm/www-error.log\n416:php_admin_flag[log_errors] = on\n" +
+		"420:php_admin_value[memory_limit] = 1G\n421:php_value[upload_max_filesize] = 32M\n422:php_value[session.save_handler] = redis\n"
+	f.site = scannedSite(t, map[string]string{".user.ini": "memory_limit = 2G\nupload_max_filesize = 48M\n"})
+	plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+	if err != nil || plan.Tier != "native" {
+		t.Fatalf("plan = %+v %v", plan, err)
+	}
+	moved := map[string]MigrationFolder{}
+	for _, c := range plan.Converted {
+		moved[c.Path] = c
+	}
+	if c := moved["memory_limit"]; c.File != "/etc/php-fpm.d/www.conf" || c.Rule != "PHP setting 1G" {
+		t.Errorf("memory_limit = %+v", c)
+	}
+	if c := moved["upload_max_filesize"]; c.File != ".user.ini" || c.Rule != "PHP setting 48M" {
+		t.Errorf("upload_max_filesize = %+v", c)
+	}
+	if c := moved["log_errors"]; c.File != "/etc/php-fpm.d/www.conf" {
+		t.Errorf("log_errors = %+v", c)
+	}
+	notes := ""
+	for _, item := range plan.NotCarried {
+		notes += item.Part + " " + item.Where + ": " + item.Text + "\n"
+	}
+	for _, want := range []string{
+		"php .user.ini line 1: The PHP setting memory_limit in the website's .user.ini is not carried: the website's PHP-FPM pool on the old server sets it with a php_admin line",
+		"php /etc/php-fpm.d/www.conf line 422: The PHP setting session.save_handler in the website's PHP-FPM pool is not carried",
+		"info /etc/php-fpm.d/www.conf [www]: The website's PHP-FPM pool told PHP where the old server keeps its error log, sessions, caches or temporary files (error_log);",
+	} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("not carried lacks %q:\n%s", want, notes)
+		}
+	}
+}

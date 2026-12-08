@@ -90,7 +90,7 @@ var wizardFields = map[string][]wizardField{
 	"migration-stale-cleared": {},
 	"migration-archive":       {}, // the backup file's bytes, read as a stream
 
-	"migration": {{name: "source"}, {name: "username"}, {name: "site"}, {name: "php"}},
+	"migration": {{name: "source"}, {name: "username"}, {name: "site"}, {name: "php"}, {name: "database_name"}, {name: "database_user"}, {name: "database_password"}},
 	// Install a PHP version (php_versions.go).
 	"php-install":      {{name: "version"}},
 	"migration-verify": {},

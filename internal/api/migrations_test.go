@@ -32,6 +32,8 @@ type migrationSpy struct {
 	cleared     []string
 	// uploaded is the last backup file's bytes.
 	uploaded string
+	// typed is the database a plan was asked to carry, as typed in.
+	typed *hostaccounts.TypedDatabase
 }
 
 func (m *migrationSpy) view() hostaccounts.Migration {
@@ -88,7 +90,11 @@ func (m *migrationSpy) MigrationSites(context.Context, string) ([]hostaccounts.M
 	}
 	return []hostaccounts.MigrationSite{{Domain: "blog.example.test", Server: "nginx", Where: "/etc/nginx/conf.d/blog.conf line 1", DocRoot: "/var/www/blog", Owner: "nginx", Account: "blog", PHP: "8.2", Movable: true}}, nil
 }
-func (m *migrationSpy) PlanMigration(context.Context, string, hostaccounts.MigrationPlanInput, string) (hostaccounts.MigrationPlan, error) {
+func (m *migrationSpy) PlanMigration(_ context.Context, _ string, in hostaccounts.MigrationPlanInput, _ string) (hostaccounts.MigrationPlan, error) {
+	if in.TypedDatabase != nil {
+		typed := *in.TypedDatabase
+		m.typed = &typed
+	}
 	return hostaccounts.MigrationPlan{Username: "shopone", Domain: "shop.example.test", PHPSource: "ea-php83", Tier: "native"}, nil
 }
 func (m *migrationSpy) MigrateFiles(context.Context, string, hostaccounts.MigrateFilesInput, string) (hostaccounts.MigrateFilesResult, error) {

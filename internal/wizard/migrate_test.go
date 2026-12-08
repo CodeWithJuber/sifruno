@@ -58,6 +58,9 @@ type fakeMigrationBroker struct {
 	certificate hostaccounts.MigrateCertificateResult
 	certErr     error
 	withSSL     []string
+	// typed lists the steps that carried a typed database, as "step name
+	// user password".
+	typed []string
 	// PHP versions (migrate_php_test.go).
 	phpInstalled []string
 	phpFail      string
@@ -111,6 +114,14 @@ func (f *fakeMigrationBroker) sawCPanel(step string, a *hostaccounts.CPanelAnswe
 	}
 }
 
+func (f *fakeMigrationBroker) sawTyped(step string, d *hostaccounts.TypedDatabase) {
+	if d != nil {
+		f.mu.Lock()
+		f.typed = append(f.typed, step+" "+d.Name+" "+d.User+" "+d.Password)
+		f.mu.Unlock()
+	}
+}
+
 func (f *fakeMigrationBroker) MigrateCertificate(_ context.Context, id string, in hostaccounts.MigrateCertificateInput, _ string) (hostaccounts.MigrateCertificateResult, error) {
 	f.order.add(fmt.Sprintf("certificate %s rev=%d", id[28:], in.ExpectedRevision))
 	f.sawCPanel("certificate", in.CPanel)
@@ -144,6 +155,7 @@ func (f *fakeMigrationBroker) GetMigration(_ context.Context, id string) (hostac
 func (f *fakeMigrationBroker) PlanMigration(_ context.Context, id string, in hostaccounts.MigrationPlanInput, _ string) (hostaccounts.MigrationPlan, error) {
 	f.order.add("plan " + in.Username)
 	f.sawCPanel("plan", in.CPanel)
+	f.sawTyped("plan", in.TypedDatabase)
 	return f.plan, f.planErr
 }
 
@@ -186,6 +198,7 @@ func (f *fakeMigrationBroker) MigrateFiles(_ context.Context, id string, in host
 func (f *fakeMigrationBroker) MigrateDatabase(_ context.Context, id string, in hostaccounts.MigrateDatabaseInput, _ string) (hostaccounts.MigrateDatabaseResult, error) {
 	f.order.add("copy-db " + in.Database)
 	f.sawCPanel("database", in.CPanel)
+	f.sawTyped("database", in.TypedDatabase)
 	if f.dbErr != nil {
 		return hostaccounts.MigrateDatabaseResult{}, f.dbErr
 	}

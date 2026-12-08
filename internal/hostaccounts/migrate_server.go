@@ -648,7 +648,7 @@ func (s *store) planServer(ctx context.Context, m migrationRecord, in MigrationP
 			Grants: []cpsource.Grant{{Database: d.name, Privileges: []string{"ALL PRIVILEGES"}}}})
 		plan.NotCarried = append(plan.NotCarried, typedDatabaseItem(d))
 	} else {
-		plan.NotCarried = append(plan.NotCarried, sitemodel.Item{Part: "database", Text: "The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied. Copy it by hand if it has one (the Databases tab makes one here)."})
+		plan.NotCarried = append(plan.NotCarried, sitemodel.Item{Part: "database", Text: "The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied. If it has one, move the website again and type the database's name, its user and the user's password, as the website's configuration gives them, or copy it by hand (the Databases tab makes one here)."})
 	}
 	if x.owner.UID > 0 {
 		if err := s.serverCron(ctx, m, x.owner, &plan); err != nil {

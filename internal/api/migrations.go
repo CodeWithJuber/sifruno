@@ -221,6 +221,11 @@ type migrationStartInput struct {
 		Username string `json:"username" maxLength:"32" doc:"The account to move; it keeps this name here. For another Linux server, the account name the website gets here."`
 		Site     string `json:"site,omitempty" maxLength:"253" doc:"For another Linux server only: the domain of the website to move, as its web server names it."`
 		PHP      string `json:"php,omitempty" enum:"install,nearest" doc:"When the site's PHP version is not installed here: install, to install it first so the site keeps its version (the default), or nearest, to run the nearest installed version, which may break the site."`
+		// The database of a website on another Linux server that is not
+		// WordPress, as the admin typed it: all three or none.
+		DatabaseName     string `json:"database_name,omitempty" maxLength:"64" doc:"For another Linux server only, a website that is not WordPress: its database's name there. With database_user and database_password, the server signs in to check the database is the website's, then copies it under the account's name."`
+		DatabaseUser     string `json:"database_user,omitempty" maxLength:"64" doc:"The database user the website signs in with on the old server."`
+		DatabasePassword string `json:"database_password,omitempty" maxLength:"1024" format:"password" writeOnly:"true" doc:"That user's password. Held only in memory for the move's plan and the database's copy, never stored or returned; the job drops its reference when it ends."`
 	}
 }
 type migrationAcceptInput struct {
@@ -408,7 +413,26 @@ func registerMigrations(a huma.API, o Options) {
 		if _, err := broker(); err != nil {
 			return nil, err
 		}
-		job, err := o.Wizard.StartMigration(ctx, wizard.MigrationInput{Source: in.Body.Source, Username: in.Body.Username, Site: in.Body.Site, PHP: in.Body.PHP}, siteActor(ctx))
+		// As for a new website's database: the handler drops its references
+		// to the password when it returns, the job when it ends.
+		defer func() { in.Body.DatabasePassword = "" }()
+		b := in.Body
+		var database *hostaccounts.TypedDatabase
+		switch {
+		case b.DatabaseName != "" && b.DatabaseUser != "" && b.DatabasePassword != "":
+			database = &hostaccounts.TypedDatabase{Name: b.DatabaseName, User: b.DatabaseUser, Password: b.DatabasePassword}
+		case b.DatabaseName != "" || b.DatabaseUser != "" || b.DatabasePassword != "":
+			return nil, huma.Error422UnprocessableEntity("Type the database's name, its user and the user's password, all three, or none to move the website without a database.")
+		}
+		switch {
+		case len(b.DatabaseName) > 64 || len(b.DatabaseUser) > 64:
+			return nil, huma.Error422UnprocessableEntity("The database's name and its user are at most 64 characters each.")
+		case len(b.DatabasePassword) > 1024:
+			return nil, huma.Error422UnprocessableEntity("The database password is longer than 1 KiB, more than Sifruno hands to the old server's database.")
+		}
+		b.DatabasePassword = ""
+		job, err := o.Wizard.StartMigration(ctx, wizard.MigrationInput{Source: b.Source, Username: b.Username, Site: b.Site, PHP: b.PHP, Database: database}, siteActor(ctx))
+		database = nil
 		if err != nil {
 			return nil, wizardError(err)
 		}

@@ -288,6 +288,11 @@ type MigrationInput struct {
 	Username string
 	Site     string
 	PHP      string
+	// Database is the database the admin typed in for a website on
+	// another Linux server that is not WordPress, or nil. Its password is
+	// a credential: the run holds it in memory for the plan and the
+	// database's copy only, and it never reaches the job record.
+	Database *hostaccounts.TypedDatabase
 }
 
 // The two answers to a site whose PHP version is not installed here,
@@ -363,6 +368,8 @@ func (r *Runner) StartMigration(ctx context.Context, in MigrationInput, actor st
 		return Job{}, refuse(ErrUnavailable, "The account service is not answering, so nothing was moved. Check that it is running, then try again.")
 	case source.Pinned == "" && source.Via != hostaccounts.ViaArchive:
 		return Job{}, refuse(ErrConflict, "Confirm the old server's fingerprint first, so Sifruno knows it talks to the right server.")
+	case source.Via != hostaccounts.ViaServer && in.Database != nil:
+		return Job{}, refuse(ErrInvalid, "A database is typed in only for a website on another Linux server; a cPanel account's databases are read from the account.")
 	case source.Via == hostaccounts.ViaWHM && !o.WHM.Has(in.Source):
 		return Job{}, refuse(ErrConflict, "This panel no longer holds the WHM login for that connection: it keeps it in memory only, and the panel restarted. Press Stop and remove the key, then connect with the WHM login again.")
 	case source.Via == hostaccounts.ViaServer && !validDomain(in.Site):
@@ -403,7 +410,10 @@ func (r *Runner) StartMigration(ctx context.Context, in MigrationInput, actor st
 	r.mu.Unlock()
 	reserved = false
 	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), migrationLimit)
-	j := &run{runner: r, job: job.clone(), in: Input{Kind: KindMigration}, actor: actor, migration: &migrationRun{options: o}}
+	j := &run{runner: r, job: job.clone(), in: Input{Kind: KindMigration}, actor: actor, migration: &migrationRun{options: o, database: in.Database}}
+	if in.Database != nil {
+		j.secrets = append(j.secrets, in.Database.Password)
+	}
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
@@ -421,7 +431,12 @@ type migrationRun struct {
 	// cpanel are WHM's answers for a move connected with the WHM login,
 	// nil for one over SSH.
 	cpanel *hostaccounts.CPanelAnswers
-	plan   hostaccounts.MigrationPlan
+	// database is the database the admin typed in for a website on another
+	// Linux server, nil when none was; the broker proves it the website's
+	// for the plan and again for the copy. Its password is dropped when
+	// the run ends, and is in no record.
+	database *hostaccounts.TypedDatabase
+	plan     hostaccounts.MigrationPlan
 	// php is the version the copy runs; installPHP is set when the php
 	// step installs it first, nearest when it is the nearest installed
 	// version instead of the old site's.
@@ -443,6 +458,7 @@ func (j *run) executeMigration(ctx context.Context) {
 		// The hashes are credentials; drop the run's references when it ends.
 		if j.migration != nil {
 			j.migration.plan = hostaccounts.MigrationPlan{}
+			j.migration.database = nil
 		}
 		j.secrets = nil
 	}()
@@ -650,7 +666,7 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 		}
 		mr.cpanel = answers
 	}
-	plan, err := mr.options.Broker.PlanMigration(ctx, m.Source, hostaccounts.MigrationPlanInput{Username: m.SourceUser, Site: m.SourceSite, CPanel: mr.cpanel, Reason: migrateReason}, j.actor)
+	plan, err := mr.options.Broker.PlanMigration(ctx, m.Source, hostaccounts.MigrationPlanInput{Username: m.SourceUser, Site: m.SourceSite, CPanel: mr.cpanel, TypedDatabase: mr.database, Reason: migrateReason}, j.actor)
 	if err != nil {
 		return "", j.migrationFailure(err)
 	}
@@ -968,7 +984,7 @@ func (j *run) migrateDatabases(ctx context.Context) (string, *stepError) {
 	}
 	j.touch()
 	for _, d := range plan.Databases {
-		res, err := j.migration.options.Broker.MigrateDatabase(ctx, j.accountID, hostaccounts.MigrateDatabaseInput{Migration: m.Source, Database: d.Name, ExpectedRevision: j.revision, CPanel: j.migration.cpanel, Reason: migrateReason}, j.actor)
+		res, err := j.migration.options.Broker.MigrateDatabase(ctx, j.accountID, hostaccounts.MigrateDatabaseInput{Migration: m.Source, Database: d.Name, ExpectedRevision: j.revision, CPanel: j.migration.cpanel, TypedDatabase: j.migration.database, Reason: migrateReason}, j.actor)
 		if err != nil {
 			return "", j.migrationFailure(err)
 		}

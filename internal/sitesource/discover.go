@@ -287,7 +287,8 @@ func merge(blocks []ServerSite) ServerSite {
 			// private_html will always be created as symlink to
 			// public_html" (docs.directadmin.com/changelog/
 			// version-1.650.html).
-			if private := daPrivate(site, b); private != "" {
+			private := daPrivate(site, b)
+			if private != "" {
 				where := b.Where
 				if private == site.DocRoot {
 					where = site.Where
@@ -305,7 +306,16 @@ func merge(blocks []ServerSite) ServerSite {
 				}
 			}
 			site.Refused = appendItems(site.Refused, b.Refused)
-			site.Notes = appendItems(site.Notes, b.Notes)
+			notes := b.Notes
+			if private != "" {
+				// DirectAdmin writes a domain's two virtual hosts from one
+				// template, so the https one's notes repeat the http
+				// one's at other lines: each is said once.
+				notes = slices.DeleteFunc(slices.Clone(notes), func(n sitemodel.Item) bool {
+					return slices.ContainsFunc(site.Notes, func(m sitemodel.Item) bool { return m.Part == n.Part && m.Text == n.Text })
+				})
+			}
+			site.Notes = appendItems(site.Notes, notes)
 		}
 	}
 	switch {

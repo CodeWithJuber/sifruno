@@ -324,7 +324,9 @@ func TestDirectAdminSitesMoveAsOpenLiteSpeedRunsThem(t *testing.T) {
 	// DirectAdmin hands .inc files to PHP; this server refuses them with
 	// 403, as its other PHP suffixes (internal/olsweb denyRules), so they
 	// are never sent with their source, and the plan names them.
-	if site := daSites(t, daFiles())["example.com"]; !site.Movable() || !strings.Contains(items(site.Notes), "The old server also ran .inc files as PHP; this server runs only .php files and refuses the others.") {
+	// Its https virtual host's notes repeat the http one's at other lines,
+	// and each is said once.
+	if site := daSites(t, daFiles())["example.com"]; !site.Movable() || strings.Count(items(site.Notes), "The old server also ran .inc files as PHP; this server runs only .php files and refuses the others.") != 1 {
 		t.Errorf("example.com with .inc = %+v", site)
 	}
 

@@ -1,0 +1,267 @@
+[
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_value[memory_limit] = 256M"
+  ]
+ },
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_value[memory_limit] = \"768M\""
+  ]
+ },
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_value[memory_limit] = '1G' ; a comment"
+  ]
+ },
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_value[memory_limit]=96M;a comment"
+  ]
+ },
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_value[memory_limit] = -1"
+  ]
+ },
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_value [memory_limit] = 64M"
+  ]
+ },
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_value[ memory_limit ] = 64M"
+  ]
+ },
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_value[Memory_Limit] = 64M"
+  ]
+ },
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_value[memory_limit] = 128M",
+   "php_value[memory_limit] = 256M"
+  ]
+ },
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_value[memory_limit] = 128M",
+   "php_admin_value[memory_limit] = 300M"
+  ]
+ },
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_admin_value[memory_limit] = 300M",
+   "php_value[memory_limit] = 128M"
+  ]
+ },
+ {
+  "Name": "memory_limit",
+  "Lines": [
+   "php_admin_value[memory_limit] = 300M",
+   "php_admin_value[memory_limit] = 400M"
+  ]
+ },
+ {
+  "Name": "max_execution_time",
+  "Lines": [
+   "php_value[max_execution_time] = 120",
+   "php_admin_value[max_execution_time] = 60",
+   "php_value[max_execution_time] = 30"
+  ]
+ },
+ {
+  "Name": "display_errors",
+  "Lines": [
+   "php_flag[display_errors] = on"
+  ]
+ },
+ {
+  "Name": "display_errors",
+  "Lines": [
+   "php_flag[display_errors] = Off"
+  ]
+ },
+ {
+  "Name": "display_errors",
+  "Lines": [
+   "php_flag[display_errors] = yes"
+  ]
+ },
+ {
+  "Name": "display_errors",
+  "Lines": [
+   "php_flag[display_errors] = 0"
+  ]
+ },
+ {
+  "Name": "display_errors",
+  "Lines": [
+   "php_flag[display_errors] = \"on\""
+  ]
+ },
+ {
+  "Name": "display_errors",
+  "Lines": [
+   "php_flag[display_errors] = \"On\""
+  ]
+ },
+ {
+  "Name": "display_errors",
+  "Lines": [
+   "php_flag[display_errors] = 2"
+  ]
+ },
+ {
+  "Name": "display_errors",
+  "Lines": [
+   "php_value[display_errors] = stderr"
+  ]
+ },
+ {
+  "Name": "log_errors",
+  "Lines": [
+   "php_admin_flag[log_errors] = off"
+  ]
+ },
+ {
+  "Name": "error_reporting",
+  "Lines": [
+   "php_value[error_reporting] = E_ALL & ~E_DEPRECATED & ~E_STRICT"
+  ]
+ },
+ {
+  "Name": "error_reporting",
+  "Lines": [
+   "php_value[error_reporting] = 32767"
+  ]
+ },
+ {
+  "Name": "date.timezone",
+  "Lines": [
+   "php_value[date.timezone] = Europe/Berlin"
+  ]
+ },
+ {
+  "Name": "date.timezone",
+  "Lines": [
+   "php_value[date.timezone] = \"America/New_York\""
+  ]
+ },
+ {
+  "Name": "max_input_vars",
+  "Lines": [
+   "php_value[max_input_vars] = 3000"
+  ]
+ },
+ {
+  "Name": "max_input_vars",
+  "Lines": [
+   "php_value[max_input_vars] = ${SIFRUNO_PROOF_VARS}"
+  ]
+ },
+ {
+  "Name": "upload_max_filesize",
+  "Lines": [
+   "php_value[upload_max_filesize] = 64M",
+   "php_value[post_max_size] = 64M"
+  ]
+ },
+ {
+  "Name": "session.gc_maxlifetime",
+  "Lines": [
+   "php_value[session.gc_maxlifetime] = 7200"
+  ]
+ },
+ {
+  "Name": "output_buffering",
+  "Lines": [
+   "php_value[output_buffering] = 4096"
+  ]
+ },
+ {
+  "Name": "output_buffering",
+  "Lines": [
+   "php_flag[output_buffering] = on"
+  ]
+ },
+ {
+  "Name": "short_open_tag",
+  "Lines": [
+   "php_flag[short_open_tag] = on"
+  ]
+ },
+ {
+  "Name": "register_globals",
+  "Lines": [
+   "php_value[register_globals] = off"
+  ]
+ },
+ {
+  "Name": "open_basedir",
+  "Lines": [
+   "php_admin_value[open_basedir] = /var/www:/tmp"
+  ]
+ },
+ {
+  "Name": "disable_functions",
+  "Lines": [
+   "php_admin_value[disable_functions] = exec,passthru"
+  ]
+ },
+ {
+  "Name": "default_charset",
+  "Lines": [
+   "php_value[default_charset] = ISO-8859-1"
+  ]
+ },
+ {
+  "Name": "session.name",
+  "Lines": [
+   "php_value[session.name] = $pool"
+  ]
+ },
+ {
+  "Name": "session.save_path",
+  "Lines": [
+   "php_value[session.save_path] = /var/lib/php/sessions/$pool"
+  ]
+ },
+ {
+  "Name": "error_log",
+  "Lines": [
+   "php_admin_value[error_log] = /var/www/fpmproof/case-error.log"
+  ]
+ },
+ {
+  "Name": "session.save_handler",
+  "Lines": [
+   "php_value[session.save_handler] = files"
+  ]
+ },
+ {
+  "Name": "upload_tmp_dir",
+  "Lines": [
+   "php_value[upload_tmp_dir] = /tmp"
+  ]
+ },
+ {
+  "Name": "auto_prepend_file",
+  "Lines": [
+   "php_admin_value[auto_prepend_file] = /var/www/fpmproof/cases/waf.php"
+  ]
+ }
+]

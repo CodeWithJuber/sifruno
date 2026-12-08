@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"sifruno/internal/cpsource"
+	"sifruno/internal/htaccess"
 )
 
 // Another Linux server, read over the migration's SSH (docs/migration-design.md,
@@ -41,10 +42,12 @@ const NginxDumpCommand = "if [ -x /usr/sbin/nginx ]; then exec /usr/sbin/nginx -
 // prints nothing on a server with neither.
 const ApacheVhostsCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/httpd -S 2>&1; elif [ -x /usr/sbin/apache2ctl ]; then exec /usr/sbin/apache2ctl -S 2>&1; fi; exit 0"
 
-// FPMPoolsCommand prints each PHP-FPM pool file's listen lines after a
-// line "== FILE": RHEL's /etc/php-fpm.d, Debian's /etc/php/X.Y/fpm/pool.d
-// and Remi's /etc/opt/remi/phpXY/php-fpm.d.
-const FPMPoolsCommand = `for f in /etc/php-fpm.d/*.conf /etc/php/*/fpm/pool.d/*.conf /etc/opt/remi/php*/php-fpm.d/*.conf; do [ -f "$f" ] || continue; printf '== %s\n' "$f"; /usr/bin/grep -E '^[[:space:]]*listen[[:space:]]*=' -- "$f"; done; exit 0`
+// FPMPoolsCommand prints, after a line "== FILE", each PHP-FPM pool file's
+// section, listen and PHP setting lines (php_value, php_flag,
+// php_admin_value and php_admin_flag), each after its line number
+// ("12:listen = /run/php-fpm/www.sock"): RHEL's /etc/php-fpm.d, Debian's
+// /etc/php/X.Y/fpm/pool.d and Remi's /etc/opt/remi/phpXY/php-fpm.d.
+const FPMPoolsCommand = `for f in /etc/php-fpm.d/*.conf /etc/php/*/fpm/pool.d/*.conf /etc/opt/remi/php*/php-fpm.d/*.conf; do [ -f "$f" ] || continue; printf '== %s\n' "$f"; /usr/bin/grep -nE '^[[:space:]]*(\[|listen[[:space:]]*=|php_(admin_)?(value|flag)[[:space:]]*\[)' -- "$f"; done; exit 0`
 
 // FPMVersionsCommand prints each PHP-FPM program's path and the first line
 // of its -v: "== /usr/sbin/php-fpm PHP 8.2.13 (fpm-fcgi) ...".
@@ -295,14 +298,26 @@ func slicesContains(list []string, s string) bool {
 	return false
 }
 
-// FPMPool is one PHP-FPM pool file: where it listens, and the PHP version
-// its folder names ("" for RHEL's /etc/php-fpm.d, whose version is
-// /usr/sbin/php-fpm's).
+// FPMPool is one pool of a PHP-FPM pool file, its [name] section ("" for
+// lines before any): where it listens, the PHP version its folder names
+// ("" for RHEL's /etc/php-fpm.d, whose version is /usr/sbin/php-fpm's),
+// and its PHP setting lines in the order they stand. Clipped says it had
+// more than MaxPoolPHPLines of them, and PHP is not all it sets.
 type FPMPool struct {
 	File    string
+	Name    string
 	Listen  []string
 	Version string
+	PHP     []htaccess.PoolLine
+	Clipped bool
 }
+
+// MaxFPMPools bounds the pools read from one server, and MaxPoolPHPLines
+// the PHP setting lines read from one pool.
+const (
+	MaxFPMPools     = 256
+	MaxPoolPHPLines = 128
+)
 
 var (
 	debianPool = regexp.MustCompile(`^/etc/php/([5-8])\.([0-9])/fpm/pool\.d/`)
@@ -312,33 +327,103 @@ var (
 	fpmSource  = regexp.MustCompile(`^php([5-9])\.([0-9])-fpm$`)
 )
 
-// ParseFPMPools reads FPMPoolsCommand's answer.
+// ParseFPMPools reads FPMPoolsCommand's answer. PHP-FPM's [global]
+// section is no pool, so its lines are left out.
 func ParseFPMPools(out []byte) []FPMPool {
 	var pools []FPMPool
+	var cur *FPMPool // the pool the lines read now belong to; nil past the bound or in [global]
+	file, version := "", ""
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
-		if file, ok := strings.CutPrefix(line, "== "); ok {
-			p := FPMPool{File: file}
+		if f, ok := strings.CutPrefix(line, "== "); ok {
+			file, version = f, ""
 			if m := debianPool.FindStringSubmatch(file); m != nil {
-				p.Version = m[1] + "." + m[2]
+				version = m[1] + "." + m[2]
 			} else if m := remiPool.FindStringSubmatch(file); m != nil {
-				p.Version = m[1] + "." + m[2]
+				version = m[1] + "." + m[2]
 			}
-			if len(pools) < 256 {
-				pools = append(pools, p)
+			cur = nil
+			if len(pools) < MaxFPMPools {
+				pools = append(pools, FPMPool{File: file, Version: version})
+				cur = &pools[len(pools)-1]
 			}
 			continue
 		}
-		name, value, ok := strings.Cut(line, "=")
-		if !ok || strings.TrimSpace(name) != "listen" || len(pools) == 0 {
+		if file == "" {
+			continue
+		}
+		at, text := numbered(line)
+		if section, ok := strings.CutPrefix(text, "["); ok {
+			name, _, _ := strings.Cut(section, "]")
+			name = strings.TrimSpace(name)
+			// cur is the last pool read, and an empty one before any
+			// section is the file's first: it takes this section's name.
+			empty := cur != nil && cur.File == file && cur.Name == "" && len(cur.Listen) == 0 && len(cur.PHP) == 0
+			switch {
+			case name == "global":
+				if empty {
+					pools = pools[:len(pools)-1]
+				}
+				cur = nil
+			case empty:
+				cur.Name = name
+			case len(pools) < MaxFPMPools:
+				pools = append(pools, FPMPool{File: file, Name: name, Version: version})
+				cur = &pools[len(pools)-1]
+			default:
+				cur = nil
+			}
+			continue
+		}
+		if cur == nil {
+			continue
+		}
+		if l, ok := poolPHPLine(at, text); ok {
+			if len(cur.PHP) < MaxPoolPHPLines {
+				cur.PHP = append(cur.PHP, l)
+			} else {
+				cur.Clipped = true
+			}
+			continue
+		}
+		name, value, ok := strings.Cut(text, "=")
+		if !ok || strings.TrimSpace(name) != "listen" {
 			continue
 		}
 		value = strings.Trim(strings.TrimSpace(value), `"'`)
-		if last := &pools[len(pools)-1]; value != "" && len(last.Listen) < 8 {
-			last.Listen = append(last.Listen, value)
+		if value != "" && len(cur.Listen) < 8 {
+			cur.Listen = append(cur.Listen, value)
 		}
 	}
 	return pools
+}
+
+// numbered splits grep -n's "12:text" into the line number and the text;
+// a line without a number keeps it all, as line 0.
+func numbered(line string) (int, string) {
+	n, text, ok := strings.Cut(line, ":")
+	if !ok || n == "" || len(n) > 7 || strings.Trim(n, "0123456789") != "" {
+		return 0, line
+	}
+	at, _ := strconv.Atoi(n)
+	return at, strings.TrimSpace(text)
+}
+
+// poolPHPLine reads "php_value[name] = value" and the other three PHP
+// directives: the name between the brackets as written, and the text
+// after "=", which the INI reader reads.
+func poolPHPLine(at int, text string) (htaccess.PoolLine, bool) {
+	directive, rest, ok := strings.Cut(text, "[")
+	directive = strings.TrimSpace(directive)
+	if !ok || directive != "php_value" && directive != "php_flag" && directive != "php_admin_value" && directive != "php_admin_flag" {
+		return htaccess.PoolLine{}, false
+	}
+	name, rest, ok := strings.Cut(rest, "]")
+	value, isSet := strings.CutPrefix(strings.TrimSpace(rest), "=")
+	if !ok || !isSet || len(name) > 128 {
+		return htaccess.PoolLine{}, false
+	}
+	return htaccess.PoolLine{Line: at, Directive: directive, Name: name, Value: value}, true
 }
 
 // ParseFPMVersions reads FPMVersionsCommand's answer: each program's PHP

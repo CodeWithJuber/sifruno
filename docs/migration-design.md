@@ -257,14 +257,52 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   `PHPPass`): mod_php never read it, so the plan then says it was not
   carried. The preflight fetches it with the `.htaccess` files
   (`--include=/.user.ini`).
+- The website's PHP-FPM pool's `php_value`, `php_flag`, `php_admin_value`
+  and `php_admin_flag` lines (`htaccess.FPMPoolSettings`, 2026-12-08).
+  The pool is the one that listens where `fastcgi_pass` or the Apache
+  handler points, or the server's only pool for an Apache virtual host
+  without a handler. `FPMPoolsCommand` reads pool files from
+  `/etc/php-fpm.d`, `/etc/php/X.Y/fpm/pool.d` and
+  `/etc/opt/remi/phpXY/php-fpm.d`, one pool per `[section]`. For one
+  setting, the first line of its kind wins (`fpm_conf_set_array` puts each
+  line ahead of the earlier ones). A `php_admin` line wins over a
+  `php_value` one, and a `.user.ini` cannot change it. The values are read
+  as a `.user.ini`'s are. A `php_flag` takes only what PHP-FPM starts with.
+  A name with spaces in its brackets set nothing. `$pool` and `${ENV}`
+  values, and the security settings, are not carried, and the plan names
+  the line. Where the old server kept its error log, sessions, caches and
+  temporary files gets one note: this server's PHP keeps the site's in
+  its own folders. A handler no pool file listens at gets a note that its
+  settings are not known. So do several pools and a virtual host that
+  names none.
 
-For one name, the later wins, in PHP-FPM's order: the root `.htaccess`,
-then `PHP_VALUE`, then `.user.ini`, which PHP reads later in the request
-(php-src `fpm_main.c`: `init_request_info`, then `php_request_startup`).
+For one name, the later wins, in PHP-FPM's order:
+
+1. the root `.htaccess`;
+2. the pool, when a worker starts (`fpm_php_apply_defines`);
+3. `PHP_VALUE`, at the start of each request (`init_request_info`), which
+   also goes over a `php_admin` line;
+4. `.user.ini`, which PHP reads later in the request
+   (`php_request_startup`), except for a setting the pool set with a
+   `php_admin` line.
+
 The plan's list of what converts names the file each setting came from.
 `docs/proofs/server-php-settings/transcript.txt` runs nginx 1.24 and
-PHP-FPM 8.3.6 with both, and every value the plan carries is the one PHP
-applied.
+PHP-FPM 8.3.6 with `PHP_VALUE` and the `.user.ini`, and every value the
+plan carries is the one PHP applied.
+`docs/proofs/server-fpm-pool-settings/transcript.txt` adds a pool, with
+all four layers. All ten values the plan carries are the ones PHP-FPM
+applied. On 43 pool cases, Sifruno's reader and PHP-FPM's:
+
+- agree on 30;
+- differ on 7 the copy refuses on purpose;
+- differ on 4 where a setting names the old server's own folders;
+- differ on 2 `php_flag` values PHP-FPM 8.3.6 does not start with.
+  PHP-FPM 8.2.19, 8.3.7 and later take those two, and the reader follows
+  them.
+
+The copy writes a `php_admin` setting as `php_value`, so on the copy the
+site's own `ini_set` can change it.
 
 ## PHP versions
 
@@ -457,8 +495,9 @@ output stays under Technical details.
   `phpIniOverride` on a move from a cPanel server or backup file, and the
   `.user.ini` firewall note.
 - On a move from another Linux server (2026-12-08), nginx's
-  `fastcgi_param PHP_VALUE` and the document root's `.user.ini` too (PHP
-  settings, "From another Linux server").
+  `fastcgi_param PHP_VALUE`, the document root's `.user.ini` and the
+  website's PHP-FPM pool's `php_value[...]` lines too (PHP settings, "From
+  another Linux server").
 - PHP versions 7.4 to 8.4 (PHP versions, above): the broker's install
   from a fixed list, the summary's choice on every source, the move's PHP
   step and its check before the web step, and the install on a website's
@@ -519,10 +558,15 @@ Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites, and its OpenLiteSpeed
 configuration is not read), a database typed in for a site that is not
 WordPress, and nginx in front of Apache. PHP settings a move from another
-Linux server still leaves behind: a PHP-FPM pool's own `php_value[...]`
-lines, an Apache virtual host's `php_value` lines (the plan names them), a
-`PHP_VALUE` at nginx's `http` level, and a `.user.ini` below the document
-root, which applied to its folder only.
+Linux server still leaves behind:
+
+- an Apache virtual host's `php_value` lines (the plan names them);
+- a `PHP_VALUE` at nginx's `http` level;
+- a `.user.ini` below the document root, which applied to its folder only;
+- a pool file outside the three pool folders (Plesk's `/opt/plesk/php`,
+  for one), or one a pool file `include`s;
+- a `php_admin` lock on the copy. That needs `php_admin_value` in the
+  vhost's `phpIniOverride`.
 
 ## Not in this design yet
 

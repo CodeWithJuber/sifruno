@@ -33,6 +33,12 @@ type ServerSite struct {
 	// PHPValue is what the fastcgi_param PHP_VALUE nginx hands the
 	// site's PHP sets (ConvertNginx); Apache sites have none.
 	PHPValue htaccess.PHPINI
+	// Pool names the PHP-FPM pool that serves the site ("FILE [NAME]"),
+	// and PoolPHP is what its php_value, php_flag, php_admin_value and
+	// php_admin_flag lines set (htaccess.FPMPoolSettings): ResolvePHP finds
+	// them. A site whose pool is not known has none.
+	Pool    string
+	PoolPHP htaccess.PoolPHP
 	// Htaccess holds an nginx site's converted rules as the .htaccess
 	// files OpenLiteSpeed and the copy's own scan read, by folder relative
 	// to the document root ("" for the root itself).
@@ -301,16 +307,35 @@ func listens(pool FPMPool, address string) bool {
 	return false
 }
 
-// ResolvePHP names the site's PHP version when its handler does not: from
-// the PHP-FPM pool that listens where the handler points, or, when the
-// virtual host names no handler (RHEL's php.conf sets one for every site),
-// from the server's only PHP-FPM. With several and no pool, it stays
-// unknown.
+// ResolvePHP finds the PHP-FPM pool that serves the site and what it sets:
+// the pool that listens where the handler points, or, when the virtual
+// host names no handler (RHEL's php.conf sets one for every site), the
+// server's only pool. It names the site's PHP version when the handler
+// does not: the pool's, or the server's only PHP-FPM's. With several and
+// no pool, the version stays unknown.
 func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
+	address := socketOf(s.PHPPass)
+	var pool *FPMPool
+	for i := range pools {
+		if address != "" && listens(pools[i], address) {
+			pool = &pools[i]
+			break
+		}
+	}
+	switch {
+	case pool != nil:
+		s.usePool(*pool)
+	case address != "":
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "The website's PHP-FPM pool (" + clip(s.PHPPass) + ") is in none of the pool folders Sifruno reads (/etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d), so any PHP settings it sets are not carried. If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
+	case s.Server == "apache" && len(pools) == 1:
+		s.usePool(pools[0])
+	case s.Server == "apache" && slices.ContainsFunc(pools, func(p FPMPool) bool { return len(p.PHP) > 0 }):
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "The old server runs several PHP-FPM pools and the website's virtual host names none of them, so the PHP settings a pool sets are not carried. If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
+	}
 	if s.PHPSource != "" {
 		return
 	}
-	if address := socketOf(s.PHPPass); address != "" {
+	if address != "" {
 		for _, p := range pools {
 			if !listens(p, address) {
 				continue
@@ -338,5 +363,26 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 	if len(distinct) == 1 {
 		s.PHPSource = "php" + distinct[0] + "-fpm"
 		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's block names no PHP-FPM pool of its own; the old server runs PHP " + distinct[0] + " only, so that is its version.", Where: s.Where})
+	}
+}
+
+// usePool takes the PHP settings of the pool that serves the site, and
+// notes the lines that do not carry.
+func (s *ServerSite) usePool(p FPMPool) {
+	s.Pool = p.File
+	if p.Name != "" {
+		s.Pool += " [" + p.Name + "]"
+	}
+	if p.Clipped {
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "The website's PHP-FPM pool sets more PHP settings than Sifruno reads (" + strconv.Itoa(MaxPoolPHPLines) + "), so none of them is carried. If the site needs them, set them again in the website's PHP settings.", Where: clip(s.Pool)})
+		return
+	}
+	s.PoolPHP = htaccess.FPMPoolSettings(p.File, p.PHP)
+	for _, w := range s.PoolPHP.NotCarried {
+		text := "The PHP setting " + clip(w.Directive) + " in the website's PHP-FPM pool is not carried: " + strings.TrimSuffix(w.Reason, ".") + "."
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)})
+	}
+	if own := s.PoolPHP.Own; len(own) > 0 {
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's PHP-FPM pool told PHP where the old server keeps its error log, sessions, caches or temporary files (" + clip(strings.Join(own, ", ")) + "); this server's PHP keeps the website's in folders of its own.", Where: clip(s.Pool)})
 	}
 }

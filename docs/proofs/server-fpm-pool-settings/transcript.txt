@@ -1,0 +1,291 @@
+# Carry the PHP settings a website's PHP-FPM pool set, on a move from another Linux server, 2026-12-08
+# Branch server-move-fpm-pool-settings at 4a8e4f1:
+#   - 6992105 reads a pool's php_value, php_flag, php_admin_value and php_admin_flag lines as PHP-FPM
+#     applies them (htaccess.FPMPoolSettings);
+#   - f218165 makes FPMPoolsCommand print each pool's section, listen and PHP lines with line numbers,
+#     and has ResolvePHP find the website's pool;
+#   - 4a8e4f1 lays the pool's settings under PHP_VALUE and the .user.ini (serverPHPSettings).
+#
+# Where: a disposable Ubuntu 24.04.5 container (the session's own), as root, with nginx 1.24.0, PHP-FPM
+# 8.3.6 and rsync 3.2.8 from Ubuntu's archive standing in for the old server. Go 1.27.1. Every line below
+# is the output of docs/proofs/server-fpm-pool-settings/run.sh, run once. It rebuilds the site and the pool
+# files, runs the servers, and stops them and removes the pool files at the end. A PASS or FAIL line is a
+# check this proof made.
+#
+# Evidence (seen in this run):
+#   - PHP-FPM applied the pool's settings, nginx's PHP_VALUE over them, and the .user.ini over both,
+#     except a setting the pool set with php_admin_value. For one setting in a pool, the first line of
+#     its kind won, and php_admin won over php_value wherever it stood (section 2).
+#   - The plan, made by the broker's own code from the real FPMPoolsCommand, FPMVersionsCommand and
+#     nginx -T, carries exactly the ten values PHP-FPM applied. It names the pool file and line of each.
+#     It lists a name with spaces, open_basedir and the .user.ini's locked max_execution_time as not
+#     carried, with their lines. Where the old server kept its log and sessions gets one note, and the
+#     pool's auto_prepend_file is a check before cutover (section 3).
+#   - On 43 pool cases, Sifruno's reader agrees with PHP-FPM on 30. It refuses 7 on purpose, with the
+#     reason the plan gives. 4 set where the old server keeps its own things. 2 are php_flag values
+#     PHP-FPM 8.3.6 does not start with (section 4).
+# Inference (not seen here):
+#   - That PHP-FPM 8.2.19, 8.3.7 and later start with php_flag 0 and "on", as the reader assumes. This
+#     comes from fpm_conf_set_boolean in php-src at tags php-8.2.19 and php-8.3.7 (8.2.18, 8.3.6 and
+#     8.1.33 take only "1" and ""). No such PHP-FPM ran here.
+#   - That OpenLiteSpeed applies the carried phpIniOverride as PHP-FPM did: the 2026-11-27 proof read
+#     these settings back through LSPHP from a vhost's phpIniOverride (docs/migration-design.md, PHP
+#     settings), and this slice does not change how the broker writes it.
+#
+# Not run here:
+#   - the dev VM (no KVM in this container);
+#   - a move through the panel's API onto an installed Sifruno with OpenLiteSpeed;
+#   - SSH (the commands ran locally, as the broker runs them over SSH);
+#   - an Apache old server (none installed), so the only-pool path for a virtual host without a handler
+#     is covered by unit tests only;
+#   - RHEL's /etc/php-fpm.d and Remi's folders: same command, other globs.
+
+## 1. The old server: nginx and PHP-FPM, with the website's own pool
+  nginx version: nginx/1.24.0 (Ubuntu)
+  PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)
+  the website's pool, /etc/php/8.3/fpm/pool.d/sifruno-proof.conf (line numbers as grep -n gives them):
+    1:; The website's own pool, as a control panel writes one
+    2:[blog]
+    3:user = www-data
+    4:group = www-data
+    5:listen = /run/php/sifruno-blog.sock
+    6:listen.owner = www-data
+    7:listen.group = www-data
+    8:pm = static
+    9:pm.max_children = 1
+    10:php_value[memory_limit] = 128M
+    11:php_value[memory_limit] = 256M
+    12:php_admin_value[max_execution_time] = 90
+    13:php_value[upload_max_filesize] = 16M
+    14:php_admin_value[upload_max_filesize] = 32M
+    15:php_flag[display_errors] = off
+    16:php_value[post_max_size] = "40M" ; quoted, with a comment
+    17:php_value[error_reporting] = E_ALL & ~E_NOTICE
+    18:php_value[date.timezone] = Asia/Karachi
+    19:php_value[ max_input_time ] = 120
+    20:php_admin_value[open_basedir] = /var/www/blog:/tmp
+    21:php_admin_value[error_log] = /var/www/fpmproof/blog-error.log
+    22:php_value[session.save_path] = /var/www/fpmproof/sessions
+    23:php_admin_flag[log_errors] = on
+    24:php_admin_value[auto_prepend_file] = /var/www/blog/waf.php
+  the website's block, as nginx -T prints it:
+    server {
+        listen 127.0.0.1:8096;
+        server_name blog.example.test;
+        root /var/www/blog;
+        index index.php;
+        location / { try_files $uri $uri/ /index.php?$args; }
+        location ~ \.php$ {
+            include /etc/nginx/fastcgi_params;
+            fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+            fastcgi_param PHP_VALUE "upload_max_filesize=64M \n max_input_vars=3000";
+            fastcgi_pass unix:/run/php/sifruno-blog.sock;
+        }
+    }
+  its document root's .user.ini:
+    ; the website's own settings
+    memory_limit = 512M
+    max_execution_time = 300
+    max_input_vars = 4000
+    session.gc_maxlifetime = 7200
+
+## 2. What PHP-FPM applied on the old server (GET http://blog.example.test/ through its nginx)
+  {
+      "memory_limit": "512M",
+      "max_execution_time": "90",
+      "upload_max_filesize": "64M",
+      "max_input_vars": "4000",
+      "post_max_size": "40M",
+      "error_reporting": "32759",
+      "display_errors": "0",
+      "date.timezone": "Asia/Karachi",
+      "max_input_time": "60",
+      "log_errors": "1",
+      "session.gc_maxlifetime": "7200",
+      "open_basedir": "/var/www/blog:/tmp",
+      "error_log": "/var/www/fpmproof/blog-error.log",
+      "session.save_path": "/var/www/fpmproof/sessions",
+      "auto_prepend_file": "/var/www/blog/waf.php",
+      "waf_ran": true
+  }
+PASS  memory_limit is the .user.ini's 512M, over the pool's php_value (128M, its first line; the 256M after it does nothing)
+PASS  max_execution_time is the pool's php_admin_value 90: the .user.ini's 300 does nothing
+PASS  upload_max_filesize is PHP_VALUE's 64M, over the pool's php_admin_value 32M (which beat its php_value 16M)
+PASS  max_input_vars is the .user.ini's 4000, over PHP_VALUE's 3000
+PASS  post_max_size is the pool's quoted "40M"
+PASS  error_reporting is the pool's E_ALL & ~E_NOTICE, 32759
+PASS  display_errors is the pool's php_flag off, which PHP-FPM stores as 0
+PASS  log_errors is the pool's php_admin_flag on
+PASS  max_input_time is php.ini's 60: the pool's line with spaces in the brackets set nothing
+PASS  the pool's auto_prepend_file ran before the script
+
+## 3. The plan Sifruno makes of the move, from that nginx -T, that pool and that folder
+# The broker's own code, as a test in its package (proof_test.go.txt): the website from nginx -T
+# (sitesource), its pool from the real FPMPoolsCommand and FPMVersionsCommand (ResolvePHP), the
+# preflight's fetch by rsync with serverHtaccessArgs' own filter, ServerPreflight's nginx steps, the
+# scan, and planMigration. The plan's other SSH answers (stat, wp-config.php, du, crontab, the
+# database sign-in) are the unit tests' fixture's.
+  === RUN   TestProofServerPoolSettings
+  site: blog.example.test /var/www/fpmproof/conf.d/blog.conf line 1 root /var/www/blog, fastcgi_pass unix:/run/php/sifruno-blog.sock
+    PHP-FPM pool: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf [blog], PHP php8.3-fpm
+    pool setting: memory_limit = 128M (/etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 10)
+    pool setting: max_execution_time = 90 (/etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 12)
+    pool setting: upload_max_filesize = 32M (/etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 14)
+    pool setting: display_errors = off (/etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 15)
+    pool setting: post_max_size = 40M (/etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 16)
+    pool setting: error_reporting = 32759 (/etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 17)
+    pool setting: date.timezone = Asia/Karachi (/etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 18)
+    pool setting: log_errors = on (/etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 23)
+    set with php_admin, which a .user.ini cannot change: max_execution_time, upload_max_filesize, open_basedir, error_log, log_errors, auto_prepend_file
+    where the old server keeps its own things: error_log, session.save_path
+    pool warning: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 24 (auto_prepend_file)
+    PHP_VALUE setting: upload_max_filesize = 64M (/var/www/fpmproof/conf.d/blog.conf line 10)
+    PHP_VALUE setting: max_input_vars = 3000 (/var/www/fpmproof/conf.d/blog.conf line 10)
+  rsync -rlt --prune-empty-dirs --one-file-system --timeout=300 --include=/.user.ini --include=*/ --include=.htaccess --exclude=* -- /var/www/blog/ $STAGE/found/
+    fetched: found/.user.ini
+    scanned: htaccess/public_html/.htaccess
+    scanned: htaccess/public_html/.user.ini
+    left out, as nginx never read them: []
+  plan: tier native, PHP php8.3-fpm
+    converted: .user.ini  memory_limit  PHP setting 512M
+    converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  max_execution_time  PHP setting 90
+    converted: /var/www/fpmproof/conf.d/blog.conf  upload_max_filesize  PHP setting 64M
+    converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  display_errors  PHP setting off
+    converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  post_max_size  PHP setting 40M
+    converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  error_reporting  PHP setting 32759
+    converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  date.timezone  PHP setting Asia/Karachi
+    converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  log_errors  PHP setting on
+    converted: .user.ini  max_input_vars  PHP setting 4000
+    converted: .user.ini  session.gc_maxlifetime  PHP setting 7200
+    check before cutover: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 24 (auto_prepend_file): the old server's PHP-FPM pool for the website set it, which made PHP run a file before every script (auto_prepend_file), often a security plugin's firewall such as Wordfence's. This server does not carry PHP settings that name files, so that file does not run after the move and the firewall's extended protection is off. Check the plugin's firewall settings on the copy before cutover.
+    not carried (php): /etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 19: The PHP setting max_input_time in the website's PHP-FPM pool is not carried: PHP-FPM takes the name between the brackets as written, spaces included, so the line named no setting and did nothing on the old server either.
+    not carried (php): /etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 20: The PHP setting open_basedir in the website's PHP-FPM pool is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here.
+    not carried (info): /etc/php/8.3/fpm/pool.d/sifruno-proof.conf [blog]: The website's PHP-FPM pool told PHP where the old server keeps its error log, sessions, caches or temporary files (error_log, session.save_path); this server's PHP keeps the website's in folders of its own.
+    not carried (php): .user.ini line 3: The PHP setting max_execution_time in the website's .user.ini is not carried: the website's PHP-FPM pool on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there.
+    vhost: date.timezone = Asia/Karachi (flag false)
+    vhost: display_errors = off (flag true)
+    vhost: error_reporting = 32759 (flag false)
+    vhost: log_errors = on (flag true)
+    vhost: max_execution_time = 90 (flag false)
+    vhost: max_input_vars = 4000 (flag false)
+    vhost: memory_limit = 512M (flag false)
+    vhost: post_max_size = 40M (flag false)
+    vhost: session.gc_maxlifetime = 7200 (flag false)
+    vhost: upload_max_filesize = 64M (flag false)
+  --- PASS: TestProofServerPoolSettings (0.10s)
+  PASS
+  ok  	sifruno/internal/hostaccounts	0.115s
+PASS  date.timezone: the copy carries 'Asia/Karachi'; PHP-FPM applied 'Asia/Karachi'
+PASS  display_errors: the copy carries 'off'; PHP-FPM applied '0'
+PASS  error_reporting: the copy carries '32759'; PHP-FPM applied '32759'
+PASS  log_errors: the copy carries 'on'; PHP-FPM applied '1'
+PASS  max_execution_time: the copy carries '90'; PHP-FPM applied '90'
+PASS  max_input_vars: the copy carries '4000'; PHP-FPM applied '4000'
+PASS  memory_limit: the copy carries '512M'; PHP-FPM applied '512M'
+PASS  post_max_size: the copy carries '40M'; PHP-FPM applied '40M'
+PASS  session.gc_maxlifetime: the copy carries '7200'; PHP-FPM applied '7200'
+PASS  upload_max_filesize: the copy carries '64M'; PHP-FPM applied '64M'
+      auto_prepend_file: not carried; PHP-FPM applied '/var/www/blog/waf.php'
+      error_log: not carried; PHP-FPM applied '/var/www/fpmproof/blog-error.log'
+      max_input_time: not carried; PHP-FPM applied '60'
+      open_basedir: not carried; PHP-FPM applied '/var/www/blog:/tmp'
+      session.save_path: not carried; PHP-FPM applied '/var/www/fpmproof/sessions'
+      waf_ran: not carried; PHP-FPM applied True
+
+## 4. Sifruno's pool reader beside PHP-FPM's, one pool at a time
+# Each case is written as its own pool, cNN, in /etc/php/8.3/fpm/pool.d/sifruno-case-NN.conf.
+# Sifruno's reading is the real FPMPoolsCommand over those files, ParseFPMPools and
+# FPMPoolSettings. PHP-FPM's is php-fpm -t on the case alone, then ini_get through nginx from a
+# PHP-FPM running every case that starts, beside a pool with no PHP lines for the defaults
+# (SIFRUNO_PROOF_VARS=2500 in its environment). PASS: the same value, or neither applies it.
+# REFUSED: PHP-FPM applied it and the copy refuses it, with the reason the plan gives. OWN: a
+# folder or handler of the old server's own, which the plan names in one note. NEWER: a php_flag
+# value PHP-FPM 8.3.6 refuses to start with and PHP-FPM 8.2.19, 8.3.7 and later take, which the
+# copy reads as they do (from php-src's fpm_conf_set_boolean at those tags; not run here).
+  PASS     php_value[memory_limit] = 256M
+             the copy carries '256M', PHP-FPM applied '256M'
+  PASS     php_value[memory_limit] = "768M"
+             the copy carries '768M', PHP-FPM applied '768M'
+  PASS     php_value[memory_limit] = '1G' ; a comment
+             the copy carries '1G', PHP-FPM applied '1G'
+  PASS     php_value[memory_limit]=96M;a comment
+             the copy carries '96M', PHP-FPM applied '96M'
+  PASS     php_value[memory_limit] = -1
+             the copy carries '-1', PHP-FPM applied '-1'
+  PASS     php_value [memory_limit] = 64M
+             the copy carries '64M', PHP-FPM applied '64M'
+  PASS     php_value[ memory_limit ] = 64M
+             not carried, and PHP-FPM kept its default '128M': PHP-FPM takes the name between the brackets as written, spaces included, so the line named no setting and did nothing on the old server either
+  PASS     php_value[Memory_Limit] = 64M
+             not carried, and PHP-FPM kept its default '128M': PHP reads a setting's name exactly as written, and Memory_Limit is not one, so it did nothing on the old server either
+  PASS     php_value[memory_limit] = 128M / php_value[memory_limit] = 256M
+             the copy carries '128M', PHP-FPM applied '128M'
+  PASS     php_value[memory_limit] = 128M / php_admin_value[memory_limit] = 300M
+             the copy carries '300M', PHP-FPM applied '300M'
+  PASS     php_admin_value[memory_limit] = 300M / php_value[memory_limit] = 128M
+             the copy carries '300M', PHP-FPM applied '300M'
+  PASS     php_admin_value[memory_limit] = 300M / php_admin_value[memory_limit] = 400M
+             the copy carries '300M', PHP-FPM applied '300M'
+  PASS     php_value[max_execution_time] = 120 / php_admin_value[max_execution_time] = 60 / php_value[max_execution_time] = 30
+             the copy carries '60', PHP-FPM applied '60'
+  PASS     php_flag[display_errors] = on
+             the copy carries 'on', PHP-FPM applied '1'
+  PASS     php_flag[display_errors] = Off
+             the copy carries 'off', PHP-FPM applied '0'
+  PASS     php_flag[display_errors] = yes
+             the copy carries 'on', PHP-FPM applied '1'
+  NEWER    php_flag[display_errors] = 0
+             PHP-FPM 8.3.6 does not start with it ([/etc/php/8.3/fpm/pool.d/sifruno-case-16.conf:9] error while parsing 'php_flag[display_errors]' : invalid boolean value); PHP-FPM 8.2.19, 8.3.7 and later take it, and the copy carries 'off' as they read it
+  NEWER    php_flag[display_errors] = "on"
+             PHP-FPM 8.3.6 does not start with it ([/etc/php/8.3/fpm/pool.d/sifruno-case-17.conf:9] error while parsing 'php_flag[display_errors]' : invalid boolean value); PHP-FPM 8.2.19, 8.3.7 and later take it, and the copy carries 'on' as they read it
+  PASS     php_flag[display_errors] = "On"
+             PHP-FPM does not start with it ([/etc/php/8.3/fpm/pool.d/sifruno-case-18.conf:9] error while parsing 'php_flag[display_errors]' : invalid boolean value); the copy carries nothing: PHP-FPM takes only on or off in a php_flag line and does not start with another value, so this line is not one the old server ran with
+  PASS     php_flag[display_errors] = 2
+             PHP-FPM does not start with it ([/etc/php/8.3/fpm/pool.d/sifruno-case-19.conf:9] error while parsing 'php_flag[display_errors]' : invalid boolean value); the copy carries nothing: PHP-FPM takes only on or off in a php_flag line and does not start with another value, so this line is not one the old server ran with
+  REFUSED  php_value[display_errors] = stderr
+             PHP-FPM applied 'stderr'; the copy refuses it: a value for display_errors this server does not carry: it must be On, Off, 1 or 0
+  PASS     php_admin_flag[log_errors] = off
+             the copy carries 'off', PHP-FPM applied '0'
+  PASS     php_value[error_reporting] = E_ALL & ~E_DEPRECATED & ~E_STRICT
+             the copy carries '22527', PHP-FPM applied '22527'
+  PASS     php_value[error_reporting] = 32767
+             the copy carries '32767', PHP-FPM applied '32767'
+  PASS     php_value[date.timezone] = Europe/Berlin
+             the copy carries 'Europe/Berlin', PHP-FPM applied 'Europe/Berlin'
+  PASS     php_value[date.timezone] = "America/New_York"
+             the copy carries 'America/New_York', PHP-FPM applied 'America/New_York'
+  PASS     php_value[max_input_vars] = 3000
+             the copy carries '3000', PHP-FPM applied '3000'
+  REFUSED  php_value[max_input_vars] = ${SIFRUNO_PROOF_VARS}
+             PHP-FPM applied '2500'; the copy refuses it: its value is written in a form this server does not read (several parts, a backslash, or a ${...} that names another setting or an environment variable)
+  PASS     php_value[upload_max_filesize] = 64M / php_value[post_max_size] = 64M
+             the copy carries '64M', PHP-FPM applied '64M'
+  PASS     php_value[session.gc_maxlifetime] = 7200
+             the copy carries '7200', PHP-FPM applied '7200'
+  PASS     php_value[output_buffering] = 4096
+             the copy carries '4096', PHP-FPM applied '4096'
+  PASS     php_flag[output_buffering] = on
+             the copy carries 'on', PHP-FPM applied '1'
+  PASS     php_flag[short_open_tag] = on
+             the copy carries 'on', PHP-FPM applied '1'
+  PASS     php_value[register_globals] = off
+             not carried, and PHP-FPM kept its default False
+  REFUSED  php_admin_value[open_basedir] = /var/www:/tmp
+             PHP-FPM applied '/var/www:/tmp'; the copy refuses it: open_basedir is a security setting this server keeps for itself; a website does not set it here
+  REFUSED  php_admin_value[disable_functions] = exec,passthru
+             PHP-FPM applied 'exec,passthru'; the copy refuses it: disable_functions is a security setting this server keeps for itself; a website does not set it here
+  REFUSED  php_value[default_charset] = ISO-8859-1
+             PHP-FPM applied 'ISO-8859-1'; the copy refuses it: a PHP setting this server does not carry: only memory and upload sizes, time and input limits, error display and reporting, output buffering, session cookie settings and the time zone move
+  REFUSED  php_value[session.name] = $pool
+             PHP-FPM applied 'c37'; the copy refuses it: its value names the pool ($pool), which PHP-FPM replaces with the pool's own name, and no setting this server carries takes that
+  OWN      php_value[session.save_path] = /var/lib/php/sessions/$pool
+             PHP-FPM applied '/var/lib/php/sessions/c38': where the old server keeps its own things; the plan notes that this server's PHP keeps the site's in its own folders
+  OWN      php_admin_value[error_log] = /var/www/fpmproof/case-error.log
+             PHP-FPM applied '/var/www/fpmproof/case-error.log': where the old server keeps its own things; the plan notes that this server's PHP keeps the site's in its own folders
+  OWN      php_value[session.save_handler] = files
+             PHP-FPM applied 'files': where the old server keeps its own things; the plan notes that this server's PHP keeps the site's in its own folders
+  OWN      php_value[upload_tmp_dir] = /tmp
+             PHP-FPM applied '/tmp': where the old server keeps its own things; the plan notes that this server's PHP keeps the site's in its own folders
+  REFUSED  php_admin_value[auto_prepend_file] = /var/www/fpmproof/cases/waf.php
+             PHP-FPM applied '/var/www/fpmproof/cases/waf.php'; the copy does not carry a file PHP runs before or after every script, and the plan lists it to check before cutover
+  totals: NEWER 2, OWN 4, PASS 30, REFUSED 7

@@ -695,27 +695,40 @@ func (s *store) serverCertificate(ctx context.Context, m migrationRecord, r reco
 
 // serverPHPSettings lays the PHP settings a site from another server sets
 // outside its root .htaccess over the ones the scan converted from it, in
-// the order PHP-FPM applies them: nginx's PHP_VALUE, then the document
-// root's .user.ini, which PHP reads later in the request (php-src
-// fpm_main.c: init_request_info, then php_request_startup). The .user.ini
-// carries only for a site whose PHP is PHP-FPM, which reads it; mod_php
-// does not. A PHP_VALUE line that made PHP run a file before or after
-// every script becomes one of the conversion's warnings, which the plan
-// lists for a person to check before cutover; the .user.ini's come from
-// the scan already (UserINIWarnings). It returns what the plan lists as
-// not carried. A conversion that is not Native carries nothing, so it is
-// left as it is.
+// the order PHP-FPM applies them (php-src sapi/fpm/fpm, PHP-8.3): the
+// site's pool, when a worker starts (fpm_php_apply_defines); nginx's
+// PHP_VALUE, at the start of each request (init_request_info); then the
+// document root's .user.ini, which PHP reads later in the request
+// (php_request_startup), except for a setting the pool set with a
+// php_admin line, which a .user.ini cannot change. The .user.ini carries
+// only for a site whose PHP is PHP-FPM, which reads it; mod_php does not.
+// A pool or PHP_VALUE line that made PHP run a file before or after every
+// script becomes one of the conversion's warnings, which the plan lists
+// for a person to check before cutover; the .user.ini's come from the scan
+// already (UserINIWarnings). It returns what the plan lists as not
+// carried; the pool's and PHP_VALUE's own are the site's notes already. A
+// conversion that is not Native carries nothing, so it is left as it is.
 func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
 	if !conv.Native {
 		return nil
 	}
+	pool := site.PoolPHP
+	conv.Warnings = append(conv.Warnings, pool.Warnings...)
 	conv.Warnings = append(conv.Warnings, site.PHPValue.Warnings...)
-	later := [][]htaccess.PHPSetting{site.PHPValue.Settings}
+	later := [][]htaccess.PHPSetting{pool.Settings, site.PHPValue.Settings}
 	ini := scanned.UserINIPHP
 	var items []sitemodel.Item
 	switch {
 	case readsUserINI(site):
-		later = append(later, ini.Settings)
+		var read []htaccess.PHPSetting
+		for _, s := range ini.Settings {
+			if slices.Contains(pool.Locked, s.Name) {
+				items = append(items, sitemodel.Item{Part: "php", Text: "The PHP setting " + s.Name + " in the website's .user.ini is not carried: the website's PHP-FPM pool on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there.", Where: fmt.Sprintf("%s line %d", s.File, s.Line)})
+				continue
+			}
+			read = append(read, s)
+		}
+		later = append(later, read)
 		for _, w := range ini.NotCarried {
 			text := "A line of the website's .user.ini is not carried: " + w.Reason + "."
 			if w.Directive != "" {

@@ -263,6 +263,18 @@
   and a `PHP_VALUE` that ran a firewall before every script is a warning
   to check before cutover. `docs/proofs/server-php-settings/transcript.txt`
   compares every carried value with what nginx and PHP-FPM 8.3 applied.
+- A website moved from another Linux server also keeps what its PHP-FPM
+  pool set: the pool's `php_value`, `php_flag`, `php_admin_value` and
+  `php_admin_flag` lines, read as PHP-FPM applies them. The first line of
+  a kind wins, and a `php_admin` line wins over a `php_value` one.
+  nginx's `PHP_VALUE` goes over the pool. The `.user.ini` goes over both,
+  but not over a setting the pool set with `php_admin`, which it could
+  not change there. The plan names the pool file and line of each
+  setting. A line that does not carry is named, with the reason. Where the
+  old server kept its logs and sessions gets one note.
+  `docs/proofs/server-fpm-pool-settings/transcript.txt` runs a pool
+  through nginx and PHP-FPM 8.3 with all four layers, and checks the
+  reader line by line against PHP-FPM.
 - A QR code to scan with the authenticator app, on the first-run setup, on
   a customer's setup page and where Account changes the app. The panel
   draws it in the browser from the app's link (our own encoder, no new

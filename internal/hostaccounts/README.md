@@ -1929,7 +1929,8 @@ root over the migration's SSH with every path checked first:
   file nginx read), `httpd -S` or `apache2ctl -S` (the files that hold
   virtual hosts, each then read with `head -c`, from `/etc/httpd`,
   `/etc/apache2` or DirectAdmin's users' folders only, at most 64 of 1 MiB),
-  the PHP-FPM pool files' `listen` lines and each `php-fpm -v`, `stat` of
+  the PHP-FPM pool files' section, `listen` and PHP setting lines and each
+  `php-fpm -v`, `stat` of
   each document root (which must be a folder below `/var/www`, `/srv`,
   `/home` or `/usr/share/nginx/html`) and of every folder on its way, and
   wp-config.php read as the folder's owner (`runuser -u`). A link anywhere
@@ -1987,11 +1988,20 @@ root over the migration's SSH with every path checked first:
   scan converts instead, with that `.user.ini` beside them, and the
   `.htaccess` files nginx never read are named as left out. The PHP
   settings PHP-FPM applied there are laid over the root `.htaccess`'s in
-  PHP-FPM's order (`serverPHPSettings`): nginx's `fastcgi_param PHP_VALUE`
-  as the PHP location received it, then the `.user.ini`, which counts
-  only when the site's PHP there is PHP-FPM. The plan names the file each
-  came from, and the copy (`placeFiles`) carries the same into the
-  vhost's `phpIniOverride`.
+  PHP-FPM's order (`serverPHPSettings`):
+  1. the website's PHP-FPM pool's `php_value`, `php_flag`,
+     `php_admin_value` and `php_admin_flag` lines. `FPMPoolsCommand` reads
+     them with their line numbers, and `ResolvePHP` finds the pool where
+     the handler points, or the only one for an Apache virtual host with
+     none. The first line of a kind wins, and a `php_admin` line wins over
+     a `php_value` one;
+  2. nginx's `fastcgi_param PHP_VALUE`, as the PHP location received it;
+  3. the `.user.ini`, which counts only when the site's PHP there is
+     PHP-FPM, and not for a setting the pool locked with a `php_admin`
+     line.
+
+  The plan names the file and line each came from, and the copy
+  (`placeFiles`) carries the same into the vhost's `phpIniOverride`.
 - `migrate-files` reads the site by the account's domain again and copies
   its document root with rsync, the sender as the folder's owner
   (`runuser -u OWNER -- /usr/bin/rsync`, root only when root owns the

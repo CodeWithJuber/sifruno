@@ -33,7 +33,12 @@ type ServerSite struct {
 	// handler ("lsapi:NAME").
 	PHPSource string
 	PHPPass   string
-	TLS       *TLSFiles
+	// ModPHP is where the old server's own Apache configuration hands an
+	// Apache site's PHP files to mod_php ("FILE line N",
+	// ApacheSite.ModPHP): its PHP was mod_php, so it has no PHP-FPM pool
+	// (ResolvePHP).
+	ModPHP string
+	TLS    *TLSFiles
 	// PHPValue is what the fastcgi_param PHP_VALUE and PHP_ADMIN_VALUE
 	// nginx hands the site's PHP set together (Conversion.PHPValue):
 	// PHP_ADMIN_VALUE's settings are locked (Admin) and laid over
@@ -200,7 +205,7 @@ func nginxBlock(s Server, dump map[string]*NginxFile) ServerSite {
 }
 
 func apacheBlock(a ApacheSite) ServerSite {
-	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, TLS: a.TLS, PHPValue: a.PHPValue,
+	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, ModPHP: a.ModPHP, TLS: a.TLS, PHPValue: a.PHPValue,
 		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes), listen: slices.Clone(a.Addresses)}
 }
 
@@ -247,7 +252,7 @@ func rules(s ServerSite) string {
 		_, body, _ := strings.Cut(s.Htaccess[k], "\n")
 		b.WriteString(k + "\x00" + body + "\x00")
 	}
-	b.WriteString(s.PHPSource + "\x00" + s.PHPPass)
+	b.WriteString(s.PHPSource + "\x00" + s.PHPPass + "\x00" + strconv.FormatBool(s.ModPHP != ""))
 	for _, p := range slices.Concat(s.PHPValue.Settings, s.PoolPHP.Settings) {
 		// A locked setting is not one the website's code may change.
 		b.WriteString("\x00" + p.Name + "=" + p.Value + "\x00" + strconv.FormatBool(p.Admin))
@@ -625,10 +630,12 @@ func listens(pool FPMPool, address string) bool {
 // to are left alone: only one of them can listen there, and which one is
 // not known. It names the site's PHP version when the handler does not:
 // the pool's, or the server's only PHP-FPM's. With several and no pool,
-// the version stays unknown.
+// the version stays unknown. A site whose PHP the old server's own
+// configuration hands to mod_php (ModPHP) has neither.
 func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
-	// OpenLiteSpeed runs LSPHP itself, with no PHP-FPM pool.
-	if s.Server == "openlitespeed" {
+	// OpenLiteSpeed runs LSPHP itself, and mod_php runs in Apache, with no
+	// PHP-FPM pool.
+	if s.Server == "openlitespeed" || s.ModPHP != "" {
 		return
 	}
 	address := socketOf(s.PHPPass)

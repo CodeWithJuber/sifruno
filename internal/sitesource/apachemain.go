@@ -2,11 +2,15 @@ package sitesource
 
 // The TLS lines Apache's main server sets outside a virtual host, and
 // those of files a virtual host includes (ApacheMain), so the virtual
-// host's own lines (apache.go) and the main server's can change apart.
+// host's own lines (apache.go) and the main server's can change apart;
+// and the handler the main server hands PHP files to (apacheMainPHP).
 
 import (
+	"cmp"
 	"fmt"
 	"path"
+	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
 
@@ -58,11 +62,14 @@ const certNote = " If Apache served the virtual host a certificate this way, tur
 //   - <IfModule mod_ssl.c> and <IfModule ssl_module> hold on a server
 //     with mod_ssl loaded, which a virtual host with a certificate shows,
 //     and the same with ! does not; Apache matches the name exactly, so an
-//     <IfModule MOD_SSL.C> is not read. Any other <IfModule>, an
-//     <IfDefine>, <IfVersion>, <IfFile>, <IfDirective> or <IfSection>, and
-//     a section Sifruno does not know (mod_macro's <Macro>), hold or not
-//     by what Sifruno does not ask the old server, so a main server's line
-//     in one is not taken, and a site it may apply to gets a note naming
+//     <IfModule MOD_SSL.C> is not read. Any other <IfModule> is decided
+//     from Apache's list of loaded modules when the move read it
+//     (ParseApacheMainLoaded, apacheWalk.ifModule), and otherwise holds or
+//     not by what Sifruno does not know. An <IfDefine>, <IfVersion>,
+//     <IfFile>, <IfDirective> or <IfSection>, and a section Sifruno does not
+//     know (mod_macro's <Macro>), hold or not by what Sifruno does not ask
+//     the old server. A main server's line in a section whose condition is
+//     not known is not taken, and a site it may apply to gets a note naming
 //     it. So does a file of the list Sifruno could not read.
 //
 // Apache 2.4.58 with OpenSSL 3.0.13, run in a container from a
@@ -171,6 +178,14 @@ type ApacheMain struct {
 	// https are the ports of Listen lines whose protocol is https, at
 	// most maxHTTPSPorts.
 	https []string
+	// mods is Apache's list of loaded modules, which decides the
+	// <IfModule> sections (ParseApacheMainLoaded).
+	mods ApacheModules
+	// php is the main server's handler for PHP files, and vhostPHP, by
+	// vhostKey, a note on a virtual host that includes a file which may
+	// set its own handler, as a handler line or a file not read.
+	php      apacheMainPHP
+	vhostPHP map[string]sitemodel.Item
 }
 
 const maxHTTPSPorts = 16
@@ -298,8 +313,8 @@ func vhostKey(file string, line int) string { return fmt.Sprintf("%s\x00%d", fil
 // named many times is read each time.
 const maxApacheWalk = 1 << 21
 
-// ParseApacheMain reads the chain and CA lines of Apache's configuration
-// in the order Apache read them: the list ApacheIncludesCommand printed
+// ParseApacheMain reads the TLS and PHP handler lines of Apache's
+// configuration in the order Apache read them: the list ApacheIncludesCommand printed
 // (inc, from ParseApacheIncludes) and inc.FilesCommand's answer (out). A
 // nil inc, or a list that names no file, is a server whose Apache did not
 // list its files; a nil out, when FilesCommand was not run or its answer
@@ -312,9 +327,21 @@ const maxApacheWalk = 1 << 21
 // than 0 is Apache's configuration error, as for ApacheVhostsCommand),
 // ParseApacheIncludes, then FilesCommand when it is ok with at most
 // MaxApacheMainAnswer bytes and one more, then ParseApacheMain and Inherit
-// on the sites.
+// on the sites. Which modules the old server's Apache loads is not known,
+// so every <IfModule> but mod_ssl's holds or not by what Sifruno does not
+// know; ParseApacheMainLoaded is told.
 func ParseApacheMain(inc *ApacheIncludes, out []byte) (*ApacheMain, error) {
-	m := &ApacheMain{vhosts: map[string]*apacheTLSLines{}}
+	return ParseApacheMainLoaded(inc, out, ApacheModules{})
+}
+
+// ParseApacheMainLoaded is ParseApacheMain for an Apache whose list of
+// loaded modules (ParseApacheModules, from ApacheModulesCommand) has been
+// read: the main server's <IfModule> sections are then decided from it
+// (apacheWalk.ifModule), which the handler for PHP files mostly stands
+// in. A list Apache did not print, or ApacheModules{}, leaves them not
+// known, as ParseApacheMain does.
+func ParseApacheMainLoaded(inc *ApacheIncludes, out []byte, mods ApacheModules) (*ApacheMain, error) {
+	m := &ApacheMain{vhosts: map[string]*apacheTLSLines{}, mods: mods, vhostPHP: map[string]sitemodel.Item{}}
 	if inc == nil || len(inc.roots) == 0 {
 		return m, nil
 	}
@@ -324,12 +351,13 @@ func ParseApacheMain(inc *ApacheIncludes, out []byte) (*ApacheMain, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &apacheWalk{m: m, asked: asked, answer: files, confs: map[string]*apacheConf{}, budget: maxApacheWalk}
+	w := &apacheWalk{m: m, asked: asked, answer: files, confs: map[string]*apacheConf{}, budget: maxApacheWalk, loads: map[string]bool{}}
 	for _, r := range inc.roots {
 		w.file(r, apacheAt{}, r.file)
 	}
 	if inc.clipped || w.budget == 0 {
 		m.main.doubtful(sitemodel.Item{Part: "rule", Text: "Apache reads more configuration than Sifruno follows (more than " + fmt.Sprint(maxApacheIncludes) + " files, or " + fmt.Sprint(maxApacheWalk) + " lines in all), so a certificate, key, chain or CA file set outside the virtual host, which it would inherit, is not known." + untrustedNote, Where: inc.roots[0].file})
+		m.php.unread.note(sitemodel.Item{Part: "php", Text: "Apache reads more configuration than Sifruno follows (more than " + fmt.Sprint(maxApacheIncludes) + " files, or " + fmt.Sprint(maxApacheWalk) + " lines in all), so a handler it sets for PHP files outside the virtual host is not known." + handlerAdvice, Where: inc.roots[0].file})
 	}
 	return m, nil
 }
@@ -341,6 +369,10 @@ type apacheWalk struct {
 	answer map[string][]byte
 	confs  map[string]*apacheConf
 	budget int
+	// loads are the modules whose LoadModule line the walk read at the
+	// main server's level, outside every section and condition, by the
+	// name the line gives them ("proxy_fcgi_module").
+	loads map[string]bool
 }
 
 // apacheConf is one file of the list as read: its sections and lines
@@ -360,20 +392,33 @@ type apacheIncludeLine struct {
 	pattern string
 }
 
-// apacheAt is where the walk stands: in a virtual host (vhost; included
-// when in a file it includes), in a section whose lines Apache refuses for
-// a server or does not read (skip), or below the main server's outermost
-// section whose condition is not known (cond, in condFile).
+// apacheAt is where the walk stands: in a virtual host (vhost, whose
+// vhostKey is key; included when in a file it includes), in a section
+// whose lines Apache does not read (skip), below the main server's
+// outermost section whose condition is not known (cond, in condFile; for
+// an <IfModule>, condWhy says why), or in the main server's sections that
+// apply their lines to some requests only (sections, dirSections, from the
+// outermost in).
 type apacheAt struct {
 	vhost    *apacheTLSLines
+	key      string
 	included bool
 	skip     bool
 	cond     *htaccess.Node
 	condFile string
+	condWhy  string
+	sections []apacheSection
+}
+
+// apacheSection is a section the walk stands in, and the file it is in.
+type apacheSection struct {
+	n    *htaccess.Node
+	file string
 }
 
 // dirSections apply their lines to some requests only. Apache refuses a
-// chain or CA line in one, and an Include in one reads its files into it.
+// TLS line in one, so the walk takes none there, and an Include in one
+// reads its files into it.
 var dirSections = map[string]bool{
 	"directory": true, "directorymatch": true, "files": true, "filesmatch": true, "location": true, "locationmatch": true,
 	"if": true, "elseif": true, "else": true, "proxy": true, "proxymatch": true, "limit": true, "limitexcept": true,
@@ -503,17 +548,25 @@ func (w *apacheWalk) nodes(p *apachePlace, nodes []*htaccess.Node, at apacheAt) 
 			}
 			continue
 		}
-		if n.Kind == htaccess.KindDirective && apacheMainLines[name] {
+		switch {
+		case n.Kind != htaccess.KindDirective:
+		case apacheMainLines[name]:
 			w.line(p.f.file, n, name, at)
+		case apacheHandlerLines[name]:
+			w.handler(p.f.file, n, name, at)
 		}
 	}
 }
 
-// apacheMainLines are the directives the walk takes, in lower case.
+// apacheMainLines are the TLS directives the walk takes, in lower case.
 var apacheMainLines = map[string]bool{
 	"sslcertificatechainfile": true, "sslcacertificatefile": true, "sslcacertificatepath": true,
 	"sslcertificatefile": true, "sslcertificatekeyfile": true, "sslengine": true, "serverroot": true, "listen": true,
 }
+
+// apacheHandlerLines are the directives the walk takes for the handler of
+// PHP files (apacheWalk.handler), in lower case.
+var apacheHandlerLines = map[string]bool{"sethandler": true, "addhandler": true, "removehandler": true, "loadmodule": true}
 
 // place takes the files Apache read for the Include line l: none unless
 // the next file not yet placed carries l's line, as the first file of each
@@ -582,12 +635,17 @@ func (w *apacheWalk) enter(file string, n *htaccess.Node, name string, at apache
 		// A virtual host's lines count in any section, as apacheSite
 		// reads them.
 		return at
-	case name == "virtualhost":
-		lines := &apacheTLSLines{}
-		w.m.vhosts[vhostKey(file, n.Line)] = lines
-		return apacheAt{vhost: lines}
-	case dirSections[name]:
+	case name == "virtualhost" && len(at.sections) > 0:
+		// Apache refuses a <VirtualHost> inside another section.
 		at.skip = true
+		return at
+	case name == "virtualhost":
+		key := vhostKey(file, n.Line)
+		lines := &apacheTLSLines{}
+		w.m.vhosts[key] = lines
+		return apacheAt{vhost: lines, key: key}
+	case dirSections[name]:
+		at.sections = append(slices.Clip(at.sections), apacheSection{n, file})
 		return at
 	case name == "ifmodule" && len(n.Args) == 1:
 		module, not := strings.CutPrefix(n.Args[0], "!")
@@ -595,11 +653,60 @@ func (w *apacheWalk) enter(file string, n *htaccess.Node, name string, at apache
 			at.skip = not
 			return at
 		}
+		loaded, why := w.ifModule(module)
+		if why == "" {
+			at.skip = loaded == not
+			return at
+		}
+		if at.cond == nil {
+			at.cond, at.condFile, at.condWhy = n, file, why
+		}
+		return at
 	}
 	if at.cond == nil {
 		at.cond, at.condFile = n, file
+		if name == "ifmodule" {
+			at.condWhy = "Sifruno decides an <IfModule> that names one module only"
+		}
 	}
 	return at
+}
+
+// ifModule decides an <IfModule> that names module (without its "!") from
+// Apache's list of loaded modules (ParseApacheMainLoaded): loaded says the
+// module was loaded where the section stands, and why, when not "", why
+// that is not known.
+//
+// Apache decides an <IfModule> as it reads it (EXEC_ON_READ), by the
+// modules loaded so far (start_cond_section and test_ifmod_section in
+// server/core.c of github.com/apache/httpd, 2.4.58), and the list names
+// the modules loaded once the whole configuration was read: those built
+// into httpd (static), and those a LoadModule line loaded (shared), by the
+// name that line gave them (dump_loaded_modules and load_module in
+// modules/core/mod_so.c, whose LoadModule also runs as it is read). So a
+// module the list does not name was never loaded, a static one always was,
+// and a shared one was from its LoadModule line on: an <IfModule> before
+// that line, or one whose LoadModule line Sifruno did not read outside
+// every section and condition, is not known. Debian's apache2.conf reads
+// mods-enabled/*.load before conf-enabled, and RHEL's httpd.conf reads
+// conf.modules.d before conf.d, so the sections in their PHP files are
+// decided. Which module a name is follows ApacheModules.moduleName.
+func (w *apacheWalk) ifModule(module string) (loaded bool, why string) {
+	id, ok := w.m.mods.moduleName(module)
+	switch {
+	case w.m.mods.modules == nil:
+		return false, "the old server's Apache did not list the modules it loads (httpd -M)"
+	case !ok:
+		return false, "Sifruno cannot tell that module from the old server's list of loaded modules (httpd -M)"
+	}
+	static, listed := w.m.mods.modules[id]
+	switch {
+	case id == "" || !listed:
+		return false, ""
+	case static || w.loads[id]:
+		return true, ""
+	}
+	return false, "the old server's list of loaded modules (httpd -M) names it, and Sifruno did not read the LoadModule line that loads it before this section"
 }
 
 // line takes one of apacheMainLines (name is the directive in lower case)
@@ -607,7 +714,7 @@ func (w *apacheWalk) enter(file string, n *htaccess.Node, name string, at apache
 // than On, Off or Optional, or a ServerRoot or Listen in a virtual host,
 // which are GLOBAL_ONLY) is not taken: Apache would not have started.
 func (w *apacheWalk) line(file string, n *htaccess.Node, name string, at apacheAt) {
-	if at.skip {
+	if at.skip || len(at.sections) > 0 {
 		return
 	}
 	if name == "listen" {
@@ -628,18 +735,29 @@ func (w *apacheWalk) line(file string, n *htaccess.Node, name string, at apacheA
 			at.vhost.take(name, n.Args[0], where, at.included, false)
 		}
 	case at.cond != nil:
-		section := "<" + strings.TrimSpace(at.cond.Name+" "+clip(strings.Join(at.cond.Args, " "))) + "> (" + fmt.Sprintf("%s line %d", at.condFile, at.cond.Line) + ")"
-		why := "a section Sifruno does not follow, so whether Apache applied the line is not known"
-		switch strings.ToLower(at.cond.Name) {
-		case "ifmodule":
-			why = "which Apache reads only when that module is loaded (or, with !, is not), and Sifruno does not ask the old server's Apache which modules it loaded, so whether the line applied is not known"
-		case "ifdefine", "ifversion", "iffile", "ifdirective", "ifsection":
-			why = "which Apache reads only when its condition holds, and whether it held on the old server is not known"
-		}
-		w.m.main.of(name).doubtful(sitemodel.Item{Part: "rule", Text: n.Name + " " + clip(n.Args[0]) + ": Apache's main server sets this inside " + section + ", " + why + ". It is not taken for the virtual host." + lineAdvice(name), Where: where})
+		w.m.main.of(name).doubtful(sitemodel.Item{Part: "rule", Text: n.Name + " " + clip(n.Args[0]) + ": Apache's main server sets this inside " + at.condText() + ". It is not taken for the virtual host." + lineAdvice(name), Where: where})
 	default:
 		w.m.main.take(name, n.Args[0], where, false, true)
 	}
+}
+
+// condText names the section whose condition is not known (at.cond) and
+// says why, for a note on a line inside it.
+func (at apacheAt) condText() string {
+	why := "a section Sifruno does not follow, so whether Apache applied the line is not known"
+	switch strings.ToLower(at.cond.Name) {
+	case "ifmodule":
+		why = "which Apache reads only when that module is loaded (or, with !, is not), and " + cmp.Or(at.condWhy, "Sifruno cannot tell that module from the old server's list of loaded modules (httpd -M)") + ", so whether the line applied is not known"
+	case "ifdefine", "ifversion", "iffile", "ifdirective", "ifsection":
+		why = "which Apache reads only when its condition holds, and whether it held on the old server is not known"
+	}
+	return sectionAt(at.cond, at.condFile) + ", " + why
+}
+
+// sectionAt names a section of file in a note: "<FilesMatch \.php$>
+// (FILE line N)".
+func sectionAt(n *htaccess.Node, file string) string {
+	return "<" + strings.TrimSpace(n.Name+" "+clip(strings.Join(n.Args, " "))) + "> (" + fmt.Sprintf("%s line %d", file, n.Line) + ")"
 }
 
 // lineAdvice ends a note on a main server's line that was not taken.
@@ -690,13 +808,466 @@ func (w *apacheWalk) unread(file, from, why string, at apacheAt) {
 	}
 	if at.vhost != nil {
 		at.vhost.doubtful(sitemodel.Item{Part: "rule", Text: "The virtual host includes " + clip(file) + ", and Sifruno did not read it: " + why + ". A certificate, key, chain or CA file it may name for the virtual host is not known." + untrustedNote, Where: from})
+		w.vhostHandler(at.key, sitemodel.Item{Part: "php", Text: "The virtual host includes " + clip(file) + ", and Sifruno did not read it: " + why + ". A handler it may set for the website's PHP files is not known." + vhostHandlerNote, Where: from})
 		return
 	}
-	w.m.main.doubtful(sitemodel.Item{Part: "rule", Text: "Apache reads " + clip(file) + " outside its virtual hosts, and Sifruno did not read it: " + why + ". A certificate, key, chain or CA file it may set for every virtual host is not known." + untrustedNote, Where: from})
+	w.m.php.unread.note(sitemodel.Item{Part: "php", Text: "Apache reads " + clip(file) + " outside its virtual hosts, and Sifruno did not read it: " + why + ". A handler it may set for PHP files is not known." + handlerAdvice, Where: from})
+	if len(at.sections) == 0 {
+		w.m.main.doubtful(sitemodel.Item{Part: "rule", Text: "Apache reads " + clip(file) + " outside its virtual hosts, and Sifruno did not read it: " + why + ". A certificate, key, chain or CA file it may set for every virtual host is not known." + untrustedNote, Where: from})
+	}
 }
 
-// Inherit gives each site the TLS lines that hold for it from outside its
-// own lines, as mod_ssl merges them (ApacheMain), in three steps.
+// handlerAdvice ends a note on what may have set the main server's
+// handler for PHP files.
+const handlerAdvice = " Sifruno judged the website's PHP from its virtual host alone: check which PHP ran the website, and its PHP settings, before cutover."
+
+// vhostHandlerNote ends a note on a file a virtual host includes that may
+// set the virtual host's own handler for PHP files.
+const vhostHandlerNote = " Sifruno did not weigh the handler the old server's own configuration sets for PHP files against it, and judged the website's PHP from its virtual host alone: check which PHP ran the website, and its PHP settings, before cutover."
+
+// apacheMainPHP is the handler Apache's main server hands PHP files to, as
+// the walk read it (apacheWalk.handler): files is the last SetHandler in a
+// <Files> or <FilesMatch> section that names every PHP file (filesFor)
+// and stands in no other section, top the last SetHandler outside every
+// section, and add the last AddHandler for .php outside every section;
+// nil for none. doubts are the lines that may have set a handler all the
+// same, by the step of Apache's merge they count at (doubtFiles to
+// doubtAny), and unread the files Sifruno did not read.
+type apacheMainPHP struct {
+	files, top, add *apacheHandler
+	doubts          [doubtLevels]apacheDoubts
+	unread          apacheDoubts
+}
+
+// apacheHandler is a handler line: the handler as Apache applies it (in
+// lower case, but for a SetHandler that starts with proxy:unix, as
+// core_override_type in server/core.c leaves it, and mod_mime's
+// add_extension_info lowers an AddHandler's), where the line stands ("FILE
+// line N"), and the <Files> section it stands in ("" for none).
+type apacheHandler struct{ value, where, in string }
+
+// The steps of Apache's merge at which a line that may have set the main
+// server's handler for PHP files counts (ApacheMain.handler).
+const (
+	// doubtFiles is a <Files> section that may name some PHP files only,
+	// or one for every PHP file whose condition is not known.
+	doubtFiles = iota
+	// doubtTop is a SetHandler outside every section whose condition is
+	// not known, or whose handler Apache works out.
+	doubtTop
+	// doubtDir is a SetHandler in <Directory> sections.
+	doubtDir
+	// doubtAdd is an AddHandler or RemoveHandler for .php in a section or
+	// whose condition is not known.
+	doubtAdd
+	// doubtAny is a line Apache applies after every <Files> section of the
+	// main server and the virtual host: in a <Location> or <If>, or in a
+	// <Files> section inside another section.
+	doubtAny
+	doubtLevels
+)
+
+// apacheDoubts are notes on what may have set a handler, at most
+// maxTLSDoubts; more counts the rest.
+type apacheDoubts struct {
+	items []sitemodel.Item
+	more  int
+}
+
+func (d *apacheDoubts) note(item sitemodel.Item) {
+	switch {
+	case slices.Contains(d.items, item):
+	case len(d.items) == maxTLSDoubts:
+		d.more++
+	default:
+		d.items = append(d.items, item)
+	}
+}
+
+// vhostHandler keeps the first note on a virtual host (key, vhostKey) that
+// includes a file which may set its own handler for PHP files.
+func (w *apacheWalk) vhostHandler(key string, item sitemodel.Item) {
+	if _, ok := w.m.vhostPHP[key]; !ok {
+		w.m.vhostPHP[key] = item
+	}
+}
+
+// handler takes a SetHandler, AddHandler, RemoveHandler or LoadModule line
+// (name in lower case) for the main server's handler of PHP files
+// (apacheMainPHP) and its <IfModule> sections (loads). In a file a virtual
+// host includes, which apacheSite does not read, a line that may hand PHP
+// files to a handler is a note on the virtual host instead.
+func (w *apacheWalk) handler(file string, n *htaccess.Node, name string, at apacheAt) {
+	if at.skip {
+		return
+	}
+	where := fmt.Sprintf("%s line %d", file, n.Line)
+	if at.vhost != nil {
+		if at.included && (name == "sethandler" || name != "loadmodule" && (phpExtension(n.Args) || len(n.Args) > 0 && phpHandlerValue(n.Args[0]))) {
+			w.vhostHandler(at.key, sitemodel.Item{Part: "php", Text: "The virtual host includes " + clip(file) + ", whose " + n.Name + " " + clip(strings.Join(n.Args, " ")) + " may hand the website's PHP files to a handler of its own." + vhostHandlerNote, Where: where})
+		}
+		return
+	}
+	php := &w.m.php
+	// variable is a value Apache works out: from a variable Define sets
+	// (${NAME}, as it reads the line) or, for SetHandler, an expression
+	// for each request (%{NAME}, ap_expr_parse_cmd in set_sethandler).
+	variable := strings.Contains(strings.Join(n.Args, " "), "${") || name == "sethandler" && strings.Contains(strings.Join(n.Args, " "), "%{")
+	sure := at.cond == nil && !variable
+	doubt := func(level int, how string) {
+		php.doubts[level].note(sitemodel.Item{Part: "php", Text: n.Name + " " + clip(strings.Join(n.Args, " ")) + ": Apache's main server sets this " + how + "." + handlerAdvice, Where: where})
+	}
+	// unknown says why a line Sifruno would take is not known.
+	unknown := "with a value Apache works out from a variable (${NAME}) or for each request (%{NAME}), so which handler it names is not known"
+	if at.cond != nil {
+		unknown = "inside " + at.condText()
+	}
+	switch name {
+	case "loadmodule":
+		if sure && len(at.sections) == 0 && len(n.Args) == 2 {
+			w.loads[n.Args[0]] = true
+		}
+	case "addhandler", "removehandler":
+		exts := n.Args
+		if name == "addhandler" && len(exts) > 0 {
+			exts = exts[1:]
+		}
+		switch {
+		case !phpExtension(exts):
+		case name == "addhandler" && sure && len(at.sections) == 0:
+			php.add = &apacheHandler{value: strings.ToLower(n.Args[0]), where: where}
+		case len(at.sections) > 0:
+			doubt(doubtAdd, "in "+sectionAt(at.sections[0].n, at.sections[0].file)+", which applies to some files or requests only, so which handler ran the website's PHP files is not known")
+		case name == "removehandler":
+			doubt(doubtAdd, "outside its virtual hosts, and Sifruno does not follow how a RemoveHandler line merges, so which handler ran the website's PHP files is not known")
+		default:
+			doubt(doubtAdd, unknown)
+		}
+	case "sethandler":
+		if len(n.Args) != 1 {
+			// Apache refuses it (TAKE1).
+			return
+		}
+		w.setHandler(n, where, at, sure, unknown, doubt)
+	}
+}
+
+// setHandler takes a SetHandler line of the main server (handler).
+func (w *apacheWalk) setHandler(n *htaccess.Node, where string, at apacheAt, sure bool, unknown string, doubt func(int, string)) {
+	php := &w.m.php
+	h := &apacheHandler{value: n.Args[0], where: where}
+	if !strings.HasPrefix(h.value, "proxy:unix") {
+		h.value = strings.ToLower(h.value)
+	}
+	var files *apacheSection
+	other := false
+	for i, sec := range at.sections {
+		switch strings.ToLower(sec.n.Name) {
+		case "files", "filesmatch":
+			if filesFor(sec.n) == filesNone {
+				// The line sets nothing for a PHP file.
+				return
+			}
+			files = &at.sections[i]
+		case "directory", "directorymatch":
+		default:
+			other = true
+		}
+	}
+	outer := ""
+	if len(at.sections) > 0 {
+		outer = sectionAt(at.sections[0].n, at.sections[0].file)
+	}
+	switch {
+	case len(at.sections) == 0 && sure:
+		php.top, php.doubts[doubtTop] = h, apacheDoubts{}
+		if h.value == "none" {
+			php.top = nil
+		}
+	case len(at.sections) == 0:
+		doubt(doubtTop, unknown)
+	case files != nil && len(at.sections) == 1 && filesFor(files.n) == filesAll && sure:
+		h.in = sectionAt(files.n, files.file)
+		php.files, php.doubts[doubtFiles] = h, apacheDoubts{}
+	case files != nil && len(at.sections) == 1 && filesFor(files.n) == filesAll:
+		doubt(doubtFiles, "in "+sectionAt(files.n, files.file)+", "+unknown)
+	case files != nil && len(at.sections) == 1:
+		doubt(doubtFiles, "in "+sectionAt(files.n, files.file)+", which may name some PHP files and not others, so which handler ran each of the website's PHP files is not known")
+	case files != nil:
+		doubt(doubtAny, "in "+sectionAt(files.n, files.file)+" within "+outer+", which Apache applies after its other <Files> sections, to some files or requests only, so which handler ran the website's PHP files is not known")
+	case !other:
+		doubt(doubtDir, "in "+outer+", which applies to the files below that folder only, and Sifruno does not compare that folder with the website's, so which handler ran the website's PHP files is not known")
+	case phpHandlerValue(n.Args[0]):
+		doubt(doubtAny, "in "+outer+", which Apache applies after every <Files> section, to the requests it names only, so which handler ran the website's PHP files is not known")
+	}
+}
+
+// filesClass is what a <Files> or <FilesMatch> section names of PHP files
+// (filesFor): a PHP file is one whose name ends in ".php" after at least
+// one character.
+type filesClass int
+
+const (
+	// filesSome is a section that names some PHP files, or one Sifruno
+	// cannot tell of.
+	filesSome filesClass = iota
+	// filesNone names no PHP file.
+	filesNone
+	// filesAll names every one.
+	filesAll
+)
+
+// phpNames are file names each class filesFor finds is tried on: a
+// section of filesAll must match every one, and one of filesNone none.
+var phpNames = []string{"index.php", "wp-login.php", "a.php", "x.y.php", "Index.php", "1.php", "_.php", "a b.php", "~x.php", ".x.php", "php.php", "a.php.php"}
+
+// filesFor is what a <Files> or <FilesMatch> section of Apache's names of
+// PHP files. Apache matches a section against the file's name without
+// its folders (ap_file_walk in server/request.c of github.com/apache/
+// httpd, 2.4.58): a <FilesMatch> or <Files ~> pattern as a regular
+// expression that may match anywhere in the name (filesection in
+// server/core.c, ap_regexec), a <Files> pattern with *, ? or [ as a shell
+// wildcard (apr_fnmatch with APR_FNM_PATHNAME, so * matches a leading
+// dot), and any other <Files> name as the name itself. Apache's regular
+// expressions are PCRE's, with dot matching a line break too and $ the
+// end of the name only (AP_REG_DEFAULT in include/ap_regex.h, which
+// RegexDefaultOptions may change for names with line breaks alone); Go's
+// regexp reads the ones a configuration has for PHP files the same way,
+// and a pattern it cannot read (a back reference, a lookahead) is
+// filesSome. So is a pattern with ${NAME}, which Apache fills from a
+// Define, or with \\, which Apache reads as one backslash and
+// htaccess.Parse does not.
+func filesFor(n *htaccess.Node) filesClass {
+	args := n.Args
+	regex := strings.EqualFold(n.Name, "FilesMatch")
+	if !regex && len(args) == 2 && args[0] == "~" {
+		regex, args = true, args[1:]
+	}
+	if len(args) != 1 || strings.Contains(args[0], "${") {
+		return filesSome
+	}
+	if regex {
+		return filesRegex(args[0])
+	}
+	return filesGlob(args[0])
+}
+
+// filesChecked is class, or filesSome when a name of phpNames belies it.
+func filesChecked(class filesClass, match func(string) bool) filesClass {
+	for _, name := range phpNames {
+		if m := match(name); class == filesAll && !m || class == filesNone && m {
+			return filesSome
+		}
+	}
+	return class
+}
+
+// filesGlob is filesFor of a <Files> pattern. One that ends in a run of
+// plain characters no PHP file's name can end in names none; "*" followed
+// by an end of ".php" names every one.
+func filesGlob(pattern string) filesClass {
+	if strings.ContainsAny(pattern, `\/`) {
+		return filesSome
+	}
+	i := strings.LastIndexAny(pattern, "*?]")
+	tail := pattern[i+1:]
+	class := filesSome
+	switch {
+	case !phpTail(tail), i < 0 && !strings.HasSuffix(pattern, ".php"):
+		class = filesNone
+	case i >= 0 && pattern == "*"+tail && strings.HasSuffix(".php", tail):
+		class = filesAll
+	}
+	return filesChecked(class, func(name string) bool {
+		ok, err := path.Match(pattern, name)
+		return ok && err == nil
+	})
+}
+
+// phpTail reports an end of a name that a PHP file's name may have.
+func phpTail(tail string) bool {
+	return strings.HasSuffix(".php", tail) || strings.HasSuffix(tail, ".php")
+}
+
+// filesRegex is filesFor of a <FilesMatch> pattern.
+//
+// A pattern ending in $ matches a name that ends the way it does: when
+// every string it matches ends in one of a few plain strings (filesTails)
+// and none of them is an end a PHP file's name may have, it names no PHP
+// file. A pattern names every PHP file when, past a ^ followed by .* or
+// .+, or past a leading .* or .+, the rest matches an end of ".php" (with
+// $) or a part of ".php" (without), and stands on nothing but characters
+// (no ^, $ or \b inside): Debian's ".+\.ph(?:ar|p|tml)$" and RHEL's
+// "\.(php|phar)$" do.
+func filesRegex(expr string) filesClass {
+	if strings.Contains(expr, `\\`) {
+		return filesSome
+	}
+	parsed, err := syntax.Parse(expr, syntax.Perl|syntax.DotNL)
+	if err != nil {
+		return filesSome
+	}
+	full, err := regexp.Compile(parsed.String())
+	if err != nil {
+		return filesSome
+	}
+	re := parsed.Simplify()
+	return filesChecked(regexClass(re), full.MatchString)
+}
+
+func regexClass(re *syntax.Regexp) filesClass {
+	if endAnchored(re) {
+		if tails, ok := filesTails(re); ok && !slices.ContainsFunc(tails, func(t regexTail) bool { return phpTail(t.s) }) {
+			return filesNone
+		}
+	}
+	subs := []*syntax.Regexp{re}
+	if re.Op == syntax.OpConcat {
+		subs = re.Sub
+	}
+	end := len(subs) > 0 && subs[len(subs)-1].Op == syntax.OpEndText
+	if end {
+		subs = subs[:len(subs)-1]
+	}
+	begin := len(subs) > 0 && subs[0].Op == syntax.OpBeginText
+	if begin {
+		subs = subs[1:]
+	}
+	run := len(subs) > 0 && (subs[0].Op == syntax.OpStar || subs[0].Op == syntax.OpPlus) && subs[0].Sub[0].Op == syntax.OpAnyChar
+	if run {
+		subs = subs[1:]
+	}
+	if begin && !run || slices.ContainsFunc(subs, emptyWidth) {
+		return filesSome
+	}
+	rest := &syntax.Regexp{Op: syntax.OpEmptyMatch}
+	if len(subs) > 0 {
+		rest = &syntax.Regexp{Op: syntax.OpConcat, Sub: subs}
+	}
+	whole, err := regexp.Compile(`^(?:` + rest.String() + `)$`)
+	if err != nil {
+		return filesSome
+	}
+	const php = ".php"
+	for i := range len(php) + 1 {
+		for j := i; j <= len(php); j++ {
+			if (!end || j == len(php)) && whole.MatchString(php[i:j]) {
+				return filesAll
+			}
+		}
+	}
+	return filesSome
+}
+
+// endAnchored reports a pattern each of whose matches ends at $.
+func endAnchored(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpEndText:
+		return true
+	case syntax.OpConcat:
+		return len(re.Sub) > 0 && endAnchored(re.Sub[len(re.Sub)-1])
+	case syntax.OpCapture:
+		return endAnchored(re.Sub[0])
+	case syntax.OpAlternate:
+		return !slices.ContainsFunc(re.Sub, func(s *syntax.Regexp) bool { return !endAnchored(s) })
+	}
+	return false
+}
+
+// emptyWidth reports a pattern that holds an assertion (^, $, \b, \B).
+func emptyWidth(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText, syntax.OpWordBoundary, syntax.OpNoWordBoundary:
+		return true
+	}
+	return slices.ContainsFunc(re.Sub, emptyWidth)
+}
+
+// regexTail is a plain string a pattern's matches may end in; exact says
+// the match is the string itself.
+type regexTail struct {
+	s     string
+	exact bool
+}
+
+// maxRegexTails bounds the strings filesTails gathers.
+const maxRegexTails = 256
+
+// filesTails are plain strings one of which every string re matches ends
+// in, lower-cased: Apache's patterns are case-sensitive, and a PHP file's
+// ".php" is lower case, so lower-casing loses no match. ok is false when
+// Sifruno cannot tell.
+func filesTails(re *syntax.Regexp) (tails []regexTail, ok bool) {
+	switch re.Op {
+	case syntax.OpLiteral:
+		return []regexTail{{strings.ToLower(string(re.Rune)), true}}, true
+	case syntax.OpCharClass:
+		for i := 0; i+1 < len(re.Rune); i += 2 {
+			for r := re.Rune[i]; r <= re.Rune[i+1]; r++ {
+				if len(tails) == 16 {
+					return nil, false
+				}
+				tails = append(tails, regexTail{strings.ToLower(string(r)), true})
+			}
+		}
+		return tails, true
+	case syntax.OpEmptyMatch, syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText, syntax.OpWordBoundary, syntax.OpNoWordBoundary:
+		return []regexTail{{"", true}}, true
+	case syntax.OpCapture:
+		return filesTails(re.Sub[0])
+	case syntax.OpQuest:
+		tails, ok = filesTails(re.Sub[0])
+		return append(tails, regexTail{"", true}), ok
+	case syntax.OpPlus:
+		tails, ok = filesTails(re.Sub[0])
+		for i := range tails {
+			tails[i].exact = false
+		}
+		return tails, ok
+	case syntax.OpAlternate:
+		for _, sub := range re.Sub {
+			t, ok := filesTails(sub)
+			if !ok || len(tails)+len(t) > maxRegexTails {
+				return nil, false
+			}
+			tails = append(tails, t...)
+		}
+		return tails, true
+	case syntax.OpConcat:
+		tails = []regexTail{{"", true}}
+		for i := len(re.Sub) - 1; i >= 0 && slices.ContainsFunc(tails, func(t regexTail) bool { return t.exact }); i-- {
+			t, ok := filesTails(re.Sub[i])
+			if !ok {
+				// What comes before is not known: a match still ends in
+				// what came after it.
+				for j := range tails {
+					tails[j].exact = false
+				}
+				break
+			}
+			var next []regexTail
+			for _, a := range tails {
+				if !a.exact {
+					next = append(next, a)
+					continue
+				}
+				for _, b := range t {
+					next = append(next, regexTail{b.s + a.s, b.exact})
+				}
+				if len(next) > maxRegexTails {
+					return nil, false
+				}
+			}
+			tails = next
+		}
+		return tails, true
+	}
+	return nil, false
+}
+
+// Inherit gives each site what holds for it from outside its own lines:
+// the handler Apache's main server hands its PHP files to (handler), and
+// the TLS lines, as mod_ssl merges them (ApacheMain), in three steps.
 //
 // First the certificate and key (certificate). A virtual host that turns
 // TLS on (SSLEngine On or Optional, its own or the main server's) and
@@ -741,6 +1312,7 @@ func (m *ApacheMain) Inherit(sites []ApacheSite) {
 	}
 	for i := range sites {
 		s := &sites[i]
+		m.handler(s)
 		var at apacheCertWhere
 		if m.listed {
 			at = m.certificate(s)
@@ -749,6 +1321,143 @@ func (m *ApacheMain) Inherit(sites []ApacheSite) {
 			m.inherit(s)
 			m.resolve(s, at)
 		}
+	}
+}
+
+// handler gives the site the handler Apache's main server hands its PHP
+// files to, when the virtual host's own lines do not decide it, and judges
+// the virtual host's PHP lines again by it (ApacheSite.rejudge).
+//
+// How Apache comes to the handler of a request for a PHP file
+// (github.com/apache/httpd, 2.4.58):
+//
+//   - A request starts from its virtual host's configuration: the main
+//     server's lines outside every section with the virtual host's own
+//     merged over them (ap_fixup_virtual_hosts in server/config.c,
+//     r->per_dir_config = r->server->lookup_defaults in server/request.c).
+//     ap_directory_walk then merges the <Directory> sections that hold for
+//     the file's folder, the main server's and the virtual host's
+//     together (merge_core_server_configs in server/core.c appends the
+//     virtual host's sec_dir to the main server's), ap_file_walk the
+//     <Files> and <FilesMatch> sections that match its name, and
+//     walk_location_and_if the <Location> and <If> sections. The <Files>
+//     sections come in this order: the main server's, then the virtual
+//     host's, then those inside the <Directory> sections that held
+//     (merge_core_dir_configs appends sec_file so). Each later SetHandler
+//     goes over what came before (expr_handler in merge_core_dir_configs),
+//     so of the main server's <Files> sections that match a name the one
+//     read last wins.
+//   - mod_mime sets the handler of an AddHandler for the file's extension
+//     as it finds the file's type (find_ct in modules/http/mod_mime.c),
+//     and core_override_type, the first fixup, then sets the SetHandler
+//     that holds over it unless that is "none" (server/core.c). So a
+//     SetHandler goes over an AddHandler wherever each stands.
+//
+// So for a site whose virtual host has no SetHandler of its own in a
+// <Files>, <FilesMatch>, <Location> or <If> section that may hold for PHP
+// files (apacheSitePHP.own), the main server's last SetHandler in a <Files>
+// section for every PHP file holds over every other line; without one,
+// the main server's SetHandler outside every section holds unless the
+// virtual host sets one outside such sections; without either, the main
+// server's AddHandler for .php holds unless the virtual host has one.
+// Debian with mod_php and PHP-FPM both enabled reads
+// mods-enabled/php8.3.conf, whose <FilesMatch ".+\.ph(?:ar|p|tml)$">
+// hands PHP files to mod_php, before conf-enabled/php8.3-fpm.conf, whose
+// same section hands them to PHP-FPM inside <IfModule !mod_php8.c>, which
+// always holds (phpModules), so PHP-FPM ran them. RHEL's php.conf hands
+// them to PHP-FPM inside <IfModule !mod_php.c> and to mod_php inside
+// <IfModule mod_php.c>, which Apache's list of loaded modules decides
+// (apacheWalk.ifModule).
+//
+// The site then takes the handler: PHP-FPM's proxy is its PHPHandler, and
+// its PHPSource the version the socket names; mod_php's marks ModPHP, so
+// ResolvePHP takes no PHP-FPM pool for it; another (CGI, FastCGI, suPHP)
+// leaves what its PHP lines did not known, as the virtual host's own would
+// (readPHP). The virtual host's own SetHandler and AddHandler lines that
+// lose to it get a note. When a line or file may have set the handler all
+// the same (apacheMainPHP's doubts, a file the virtual host includes,
+// mod_php on an Apache that lists no PHP module, or SetHandler none for
+// PHP files), the site keeps what its virtual host alone shows, with
+// notes naming them. A site Apache did not list its files for keeps it
+// too, without a note.
+func (m *ApacheMain) handler(s *ApacheSite) {
+	p := s.php
+	key := vhostKey(s.File, s.Line)
+	if p == nil || !m.listed || m.vhosts[key] == nil || p.own != nil {
+		return
+	}
+	mp := &m.php
+	var h *apacheHandler
+	levels := []int{doubtFiles, doubtTop, doubtDir, doubtAdd, doubtAny}
+	switch {
+	case mp.files != nil:
+		h, levels = mp.files, []int{doubtFiles, doubtAny}
+	case p.set != nil:
+		levels = []int{doubtFiles, doubtDir, doubtAny}
+	case mp.top != nil:
+		h, levels = mp.top, []int{doubtFiles, doubtTop, doubtDir, doubtAny}
+	case p.add == nil:
+		h = mp.add
+	}
+	var notes []sitemodel.Item
+	more := 0
+	for _, l := range levels {
+		notes = append(notes, mp.doubts[l].items...)
+		more += mp.doubts[l].more
+	}
+	if h != nil || len(notes) > 0 || more > 0 {
+		notes = append(notes, mp.unread.items...)
+		more += mp.unread.more
+	}
+	if item, ok := m.vhostPHP[key]; ok && h != nil {
+		notes = append(notes, item)
+	}
+	loc := fmt.Sprintf("%s line %d", s.File, s.Line)
+	if len(notes) > 0 || more > 0 {
+		for _, n := range notes {
+			s.note(n)
+		}
+		if more > 0 {
+			s.note(sitemodel.Item{Part: "php", Text: fmt.Sprintf("%d more lines or files of Apache's configuration may set the handler of the website's PHP files, as the notes above say.", more), Where: loc})
+		}
+		return
+	}
+	switch {
+	case h == nil:
+		return
+	case h.value == "none":
+		s.note(sitemodel.Item{Part: "php", Text: "SetHandler none: Apache's main server takes the handler of PHP files away in " + h.in + ", so they ran with the one an AddHandler line gives them, which Sifruno does not weigh against it." + handlerAdvice, Where: h.where})
+		return
+	case modPHPHandlers[h.value] && m.mods.Known && m.mods.PHP == 0:
+		s.note(sitemodel.Item{Part: "php", Text: "SetHandler " + clip(h.value) + ": Apache's main server hands PHP files to mod_php here, and the list of modules the old server's Apache loads (httpd -M) names no PHP module, so which PHP ran them is not known." + handlerAdvice, Where: h.where})
+		return
+	}
+	run := phpRun{where: h.where, main: true}
+	s.PHPHandler, s.ModPHP, s.PHPSource = "", "", ""
+	switch {
+	case strings.Contains(h.value, "proxy:"):
+		run.fpm, s.PHPHandler = h.value, h.value
+	case modPHPHandlers[h.value]:
+		s.ModPHP = h.where
+	default:
+		run.other = h.value
+	}
+	if v := apachePHP.FindStringSubmatch(h.value); v != nil && s.ModPHP == "" {
+		s.PHPSource = "php" + v[1] + "." + v[2] + "-fpm"
+	}
+	how := "with SetHandler outside every section (" + h.where + "), which goes over an AddHandler line"
+	if h.in != "" {
+		how = "in " + h.in + ", which Apache applies after the virtual host's lines outside such a section"
+	}
+	for _, lost := range []*htaccess.Node{p.set, p.add} {
+		if lost == nil || h == mp.add {
+			continue
+		}
+		s.note(sitemodel.Item{Part: "php", Text: lost.Name + " " + clip(strings.Join(lost.Args, " ")) + ": Apache's main server hands PHP files to " + clip(h.value) + " " + how + ", so this line did not hand the website's PHP files to its handler. Sifruno judges the website's PHP by the main server's line.", Where: fmt.Sprintf("%s line %d", s.File, lost.Line)})
+	}
+	s.rejudge(run)
+	if s.ModPHP != "" {
+		s.PHPValue.ModPHP = true
 	}
 }
 

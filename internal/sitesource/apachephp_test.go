@@ -502,7 +502,7 @@ func TestParseApacheModulesNamesTheLoadedPHPModule(t *testing.T) {
 		{"no list: a server without Apache", "", ApacheModules{}},
 		{"no list: an Apache that printed something else", "Syntax OK\n php_module (shared)\n", ApacheModules{}},
 	} {
-		if got := ParseApacheModules([]byte(tc.out)); got != tc.want {
+		if got := ParseApacheModules([]byte(tc.out)); got.Known != tc.want.Known || got.PHP != tc.want.PHP {
 			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
 		}
 	}
@@ -548,7 +548,7 @@ func TestLoadedModulesDecidePHPModuleSections(t *testing.T) {
 			notes: []string{"5: php_value memory_limit: it is inside <IfModule mod_php.c> (" + at(4) + "), which Apache reads only when PHP 8's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names no PHP module, so the line did nothing on the old server. It is not carried."}},
 		{name: "another module's IfModule stays not known", mods: php8, body: []string{met, "<IfModule mod_rewrite.c>", mem, "</IfModule>"},
 			modPHP: true, settings: "4 max_execution_time=21",
-			notes: []string{"6: php_value memory_limit: it is inside <IfModule mod_rewrite.c> (" + at(5) + "), which Apache reads only when that module is loaded (or, with !, is not), and Sifruno reads the old server's list of loaded modules (httpd -M) for PHP's module only, so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings."}},
+			notes: []string{"6: php_value memory_limit: it is inside <IfModule mod_rewrite.c> (" + at(5) + "), which Apache reads only when that module is loaded (or, with !, is not), and Sifruno decides a virtual host's <IfModule> sections from the old server's list of loaded modules (httpd -M) for PHP's module only, so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings."}},
 		{name: "PHP 7's section on PHP 7 carries with no note", mods: php7, body: []string{"<Directory /var/www/blog>", "    " + met, "</Directory>", "<IfModule mod_php7.c>", mem, "</IfModule>"},
 			modPHP: true, settings: "5 max_execution_time=21, 8 memory_limit=144M"},
 	} {

@@ -37,7 +37,12 @@ type ApacheSite struct {
 	// php_admin settings are locked (Admin), and ModPHP is set. It is
 	// empty for any other site: its PHP lines are notes.
 	PHPValue htaccess.PHPINI
-	TLS      *TLSFiles
+	// ModPHP is where the old server's own Apache configuration hands the
+	// site's PHP files to mod_php ("FILE line N"), when ApacheMain.Inherit
+	// found such a line that holds for the site: its PHP was mod_php, not
+	// a PHP-FPM pool, and PHPValue.ModPHP is set too.
+	ModPHP string
+	TLS    *TLSFiles
 	// Addresses are the <VirtualHost> line's addresses as written,
 	// lower-cased ("*:7080", "203.0.113.5:8080", "[::]:8443",
 	// "_default_:443"): where nginx in front of Apache passes the site's
@@ -49,6 +54,40 @@ type ApacheSite struct {
 	// line, which Notes holds while no chain file is set; a chain file it
 	// gets from elsewhere takes the note away (ApacheMain.Inherit).
 	caPath *sitemodel.Item
+	// php is what readPHP judged the virtual host's PHP lines from, and
+	// its own handler lines, so ApacheMain.Inherit can judge them again
+	// once the main server's handler for PHP files is known.
+	php *apacheSitePHP
+}
+
+// apacheSitePHP is a virtual host's PHP lines and handler lines as apacheSite
+// read them (ApacheSite.php).
+type apacheSitePHP struct {
+	file     string
+	lines    []phpLine
+	versions map[int]bool
+	mods     ApacheModules
+	// notes and refused are what readPHP last added to the site's Notes
+	// and Refused, which a new judgement takes away first.
+	notes, refused []sitemodel.Item
+	// own is the virtual host's first SetHandler line that Apache applies
+	// after the main server's <Files> sections for PHP files: one in its
+	// own <Files> or <FilesMatch> section that may name a PHP file, or in
+	// a <Location> or <If> section. set is its first other SetHandler (at
+	// its top level or in a <Directory> section), and add its first
+	// AddHandler line for PHP files (phpHandlerLine).
+	own, set, add *htaccess.Node
+}
+
+// phpRun is what a virtual host's PHP lines are judged against (readPHP):
+// the handler that runs the site's PHP files when it is not mod_php.
+// fpm is PHP-FPM's proxy handler as written, other another handler's line
+// (otherPHPHandler), where the line it stands at ("FILE line N"), and
+// main says that line is the old server's own configuration outside the
+// virtual host (ApacheMain.Inherit).
+type phpRun struct {
+	fpm, other, where string
+	main              bool
 }
 
 // maxAddresses bounds the addresses read from one <VirtualHost> line.
@@ -144,6 +183,7 @@ func apacheSite(file string, vh *htaccess.Node, mods ApacheModules) ApacheSite {
 	var php []phpLine
 	var other *htaccess.Node
 	versions := map[int]bool{}
+	s.php = &apacheSitePHP{file: file, versions: versions, mods: mods}
 	var visit func([]*htaccess.Node, apacheScope)
 	visit = func(nodes []*htaccess.Node, sc apacheScope) {
 		for _, n := range nodes {
@@ -257,6 +297,7 @@ func apacheSite(file string, vh *htaccess.Node, mods ApacheModules) ApacheSite {
 				if other == nil && otherPHPHandler(name, n.Args, sc) {
 					other = n
 				}
+				s.php.handlerLine(name, n, sc)
 			case "require":
 				// "Require all granted" is every virtual host's default;
 				// anything else decides who may read what.
@@ -284,6 +325,9 @@ func apacheSite(file string, vh *htaccess.Node, mods ApacheModules) ApacheSite {
 				}
 				s.Refused = append(s.Refused, sitemodel.Item{Part: "rule", Text: n.Name + ": Sifruno does not convert this line of a virtual host.", Where: at(n)})
 			default:
+				if name == "removehandler" {
+					s.php.handlerLine(name, n, sc)
+				}
 				if !apacheHarmless[name] {
 					s.Refused = append(s.Refused, sitemodel.Item{Part: "rule", Text: n.Name + ": Sifruno does not convert this line of a virtual host.", Where: at(n)})
 				}
@@ -291,7 +335,12 @@ func apacheSite(file string, vh *htaccess.Node, mods ApacheModules) ApacheSite {
 		}
 	}
 	visit(vh.Children, apacheScope{})
-	s.readPHP(file, php, other, versions, mods)
+	s.php.lines = php
+	run := phpRun{fpm: s.PHPHandler}
+	if other != nil {
+		run.other, run.where = strings.Join(other.Args, " "), at(other)
+	}
+	s.readPHP(run)
 	s.Names = append(s.Names, aliases...)
 	// Without SSLCertificateKeyFile, mod_ssl reads the key from the
 	// SSLCertificateFile file ("the end-entity certificate's private key
@@ -365,25 +414,38 @@ var phpModules = map[string]int{
 	"php_module": 8, "mod_php.c": 8,
 }
 
-// ApacheModules is what the old server's Apache said of PHP in its list
-// of loaded modules (ApacheModulesCommand): Known when the list was read,
-// and PHP, the PHP version whose module it names, 0 for none.
+// ApacheModules is what the old server's Apache said in its list of
+// loaded modules (ApacheModulesCommand): Known when the list was read,
+// and PHP, the PHP version whose module it names, 0 for none. The zero
+// value is a list not read. One ParseApacheModules read also holds every
+// module the list names, which decides the main server's <IfModule>
+// sections (ApacheMain); one made by hand, such as
+// ApacheModules{Known: true, PHP: 8}, decides PHP's module only.
 type ApacheModules struct {
 	Known bool
 	PHP   int
+	// modules are the list's modules by the name it shows ("proxy_fcgi_module"),
+	// true for one built into httpd (static) and false for one a
+	// LoadModule line loaded (shared); nil when the list was not read.
+	modules map[string]bool
 }
+
+// maxApacheModules bounds the modules read from one list; Ubuntu 24.04's
+// Apache with every module it packages enabled loads about 150.
+const maxApacheModules = 1024
 
 // ParseApacheModules reads ApacheModulesCommand's answer: the lines after
 // "Loaded Modules:", each " NAME (static)" or " NAME (shared)", where NAME
 // is the name the module's LoadModule line gave it, the one <IfModule>
 // also matches (phpModules). An answer without that line, as from a
-// server without Apache, or one that names the modules of two PHP
-// versions, leaves the modules unknown.
+// server without Apache, one that names the modules of two PHP versions,
+// or one that names more than maxApacheModules modules, leaves the
+// modules unknown.
 func ParseApacheModules(out []byte) ApacheModules {
 	var m ApacheModules
 	for _, line := range strings.Split(string(out), "\n") {
 		if line == "Loaded Modules:" {
-			m.Known = true
+			m.Known, m.modules = true, map[string]bool{}
 			continue
 		}
 		name, kind, ok := strings.Cut(strings.TrimPrefix(line, " "), " ")
@@ -396,8 +458,67 @@ func ParseApacheModules(out []byte) ApacheModules {
 			}
 			m.PHP = v
 		}
+		if _, seen := m.modules[name]; !seen && len(m.modules) == maxApacheModules {
+			return ApacheModules{}
+		}
+		m.modules[name] = m.modules[name] || kind == "(static)"
 	}
 	return m
+}
+
+// apacheModuleFiles are the source file names an <IfModule> may name for
+// the modules of Apache's own that decide which handler runs a website's
+// PHP files, or under which <IfModule> its PHP lines stand, with the name
+// Apache's list of loaded modules shows each under. <IfModule> matches a
+// module by its source file name or by that name (phpModules), and an
+// Apache module from mod_X.c is X_module: mod_so's load_module compares
+// the two that way ("make sure name of preloaded module is mod_FOO.c,
+// make sure name of structure being loaded is FOO_module",
+// modules/core/mod_so.c). Each pair is the module's own declaration in
+// github.com/apache/httpd, 2.4.58: proxy_fcgi_module in
+// modules/proxy/mod_proxy_fcgi.c, proxy_module in mod_proxy.c,
+// actions_module in modules/mappers/mod_actions.c, mime_module in
+// modules/http/mod_mime.c, setenvif_module in
+// modules/metadata/mod_setenvif.c, ssl_module in modules/ssl/mod_ssl.c,
+// cgi_module and cgid_module in modules/generators, and the process
+// models (MPMs) in server/mpm, whose files are prefork.c, worker.c and
+// event.c (RHEL 9's conf.modules.d/20-php.conf loads mod_php inside
+// <IfModule prefork.c>: php.modconf of gitlab.com/redhat/centos-stream/
+// rpms/php, branch c9s); fcgid_module is in modules/fcgid/mod_fcgid.c of
+// github.com/apache/httpd-mod_fcgid. Any other source file name stays not
+// known: a third party's module need not follow the pattern.
+var apacheModuleFiles = map[string]string{
+	"mod_proxy.c": "proxy_module", "mod_proxy_fcgi.c": "proxy_fcgi_module", "mod_fcgid.c": "fcgid_module",
+	"mod_actions.c": "actions_module", "mod_mime.c": "mime_module", "mod_setenvif.c": "setenvif_module",
+	"mod_ssl.c": "ssl_module", "mod_cgi.c": "cgi_module", "mod_cgid.c": "cgid_module",
+	"prefork.c": "mpm_prefork_module", "worker.c": "mpm_worker_module", "event.c": "mpm_event_module",
+}
+
+// noModule are names an <IfModule> may give that no module has:
+// phpModules says why for mod_php8.c, the guard of Debian's
+// php8.x-fpm.conf.
+var noModule = map[string]bool{"mod_php8.c": true}
+
+// moduleName is the name Apache's list shows the module an <IfModule>
+// names (name, without its "!") under: the name itself for a module's
+// name ("proxy_fcgi_module"), or the one a source file name stands for
+// (phpModules, apacheModuleFiles), "" for a name no module has. ok is
+// false when the list was not read, or when Sifruno cannot tell which
+// module the name is.
+func (m ApacheModules) moduleName(name string) (id string, ok bool) {
+	switch {
+	case m.modules == nil:
+		return "", false
+	case noModule[name]:
+		return "", true
+	case strings.HasSuffix(name, "_module") && !strings.ContainsAny(name, "./"):
+		return name, true
+	}
+	if v, ok := phpModules[name]; ok {
+		return phpModuleName(v), true
+	}
+	id, ok = apacheModuleFiles[name]
+	return id, ok
 }
 
 // phpModuleName is the name of the PHP version's module that Apache's list
@@ -492,11 +613,107 @@ func otherPHPHandler(name string, args []string, sc apacheScope) bool {
 	return len(sc.sections) == 0 || sc.php
 }
 
-// readPHP decides what the virtual host's PHP lines did on the old server
-// and carries the ones mod_php applied to the whole site (PHPValue);
-// versions are the PHP versions whose module the virtual host's <IfModule>
-// sections name (phpModules), and mods what Apache's list of loaded
-// modules said of PHP.
+// handlerLine keeps a SetHandler, AddHandler or RemoveHandler line of the
+// virtual host (name in lower case) that may decide which handler runs the
+// site's PHP files over the main server's (own, set, add):
+//
+//   - A SetHandler in a <Files> or <FilesMatch> section that may name a PHP
+//     file (filesFor) is own: Apache applies the virtual host's <Files>
+//     sections after the main server's (ApacheMain.Inherit). One in a
+//     section that names no PHP file sets nothing for them.
+//   - A SetHandler outside every section, or in <Directory> sections only,
+//     is set.
+//   - A SetHandler in another section (<Location>, <If>) is own when it
+//     names a handler that may run PHP (phpHandlerValue): Apache applies
+//     those sections last of all.
+//   - An AddHandler or RemoveHandler for .php, or an AddHandler whose
+//     handler may run PHP, is add.
+//
+// The conditions around a line (<IfModule>, <IfDefine>) count as holding:
+// a line kept here only ever keeps the site's PHP judged from its virtual
+// host alone.
+func (p *apacheSitePHP) handlerLine(name string, n *htaccess.Node, sc apacheScope) {
+	if len(n.Args) == 0 {
+		return
+	}
+	switch name {
+	case "sethandler":
+		files, other := false, false
+		for _, sec := range sc.sections {
+			switch strings.ToLower(sec.Name) {
+			case "files", "filesmatch":
+				if filesFor(sec) == filesNone {
+					return
+				}
+				files = true
+			case "directory", "directorymatch":
+			default:
+				other = true
+			}
+		}
+		switch {
+		case files, other && phpHandlerValue(n.Args[0]):
+			p.own = cmp.Or(p.own, n)
+		case !other:
+			p.set = cmp.Or(p.set, n)
+		}
+	case "addhandler":
+		if phpExtension(n.Args[1:]) || phpHandlerValue(n.Args[0]) {
+			p.add = cmp.Or(p.add, n)
+		}
+	case "removehandler":
+		if phpExtension(n.Args) {
+			p.add = cmp.Or(p.add, n)
+		}
+	}
+}
+
+// phpHandlerValue reports a handler that may run PHP: one that names PHP
+// (mod_php's, cPanel's application/x-httpd-ea-php81, suPHP's), a proxy
+// (PHP-FPM's proxy:unix:...|fcgi://...), or a FastCGI handler (mod_fcgid's
+// fcgid-script, CloudLinux's mod_lsapi).
+func phpHandlerValue(value string) bool {
+	v := strings.ToLower(value)
+	return strings.Contains(v, "php") || strings.Contains(v, "proxy:") || strings.Contains(v, "fcgi") || strings.Contains(v, "lsapi")
+}
+
+// phpExtension reports an AddHandler or RemoveHandler line's extensions
+// that name .php, as mod_mime reads them: without a leading dot, in any
+// case (add_extension_info and remove_extension_info in
+// modules/http/mod_mime.c of github.com/apache/httpd, 2.4.58).
+func phpExtension(exts []string) bool {
+	return slices.ContainsFunc(exts, func(e string) bool { return strings.EqualFold(strings.TrimPrefix(e, "."), "php") })
+}
+
+// rejudge judges the site's PHP lines again against run (readPHP), first
+// taking away what the last judgement added to Notes, Refused and
+// PHPValue.
+func (s *ApacheSite) rejudge(run phpRun) {
+	p := s.php
+	for _, item := range p.notes {
+		if i := slices.Index(s.Notes, item); i >= 0 {
+			s.Notes = slices.Delete(s.Notes, i, i+1)
+		}
+	}
+	for _, item := range p.refused {
+		if i := slices.Index(s.Refused, item); i >= 0 {
+			s.Refused = slices.Delete(s.Refused, i, i+1)
+		}
+	}
+	s.PHPValue = htaccess.PHPINI{}
+	s.readPHP(run)
+}
+
+// readPHP decides what the virtual host's PHP lines (s.php) did on the old
+// server and carries the ones mod_php applied to the whole site
+// (PHPValue); s.php.versions are the PHP versions whose module the virtual
+// host's <IfModule> sections name (phpModules), and s.php.mods what
+// Apache's list of loaded modules said of PHP. run is the handler other
+// than mod_php that runs the site's PHP files: the virtual host's own, as
+// apacheSite reads it, or the one ApacheMain.Inherit finds the old
+// server's own configuration hands them to over the virtual host's
+// (run.main). What it adds to Notes and Refused is kept in s.php, so a
+// later judgement can take it away (rejudge).
 //
 // The website's PHP is mod_php when the virtual host hands PHP files to no
 // other handler (PHP-FPM's proxy, or otherPHPHandler's) and Apache took one
@@ -518,8 +735,11 @@ func otherPHPHandler(name string, args []string, sc apacheScope) bool {
 // debian/main/8.2); an administrator who also enables its php8.x-fpm.conf
 // by hand (a2enconf) hands PHP to PHP-FPM, as that file's guard
 // <IfModule !mod_php8.c> names no module PHP 8 has (phpModules), so it
-// always holds. The move does not read the server's own configuration, so
-// the plan says which PHP it took the site's to be (serverPHPSettings).
+// always holds. The virtual host alone does not show that, so the plan
+// says which PHP it took the site's to be (serverPHPSettings), and
+// ApacheMain.Inherit judges the lines again when the server's own
+// configuration, read where Apache reads it, shows which handler goes over
+// the virtual host's.
 //
 // What mod_php applied to every request of the site (php-src
 // sapi/apache2handler/apache_config.c, PHP-5.6, PHP-7.4 and PHP-8.3
@@ -580,7 +800,10 @@ func otherPHPHandler(name string, args []string, sc apacheScope) bool {
 // PHP-FPM did nothing there: mod_php runs only the requests handed to it
 // (php_handler declines the rest), and PHP-FPM does not read Apache's
 // configuration.
-func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node, versions map[int]bool, mods ApacheModules) {
+func (s *ApacheSite) readPHP(run phpRun) {
+	p := s.php
+	file, lines, versions, mods := p.file, p.lines, p.versions, p.mods
+	p.notes, p.refused = nil, nil
 	at := func(n *htaccess.Node) string { return fmt.Sprintf("%s line %d", file, n.Line) }
 	section := func(n *htaccess.Node) string {
 		return "<" + n.Name + " " + clip(strings.Join(n.Args, " ")) + "> (" + at(n) + ")"
@@ -618,7 +841,7 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node,
 	// the version instead, and nothing is taken from the sections.
 	loaded := false
 	for _, l := range lines {
-		loaded = loaded || s.PHPHandler == "" && other == nil && part(l.scope) == nil && len(l.scope.conds) == 0 && len(l.n.Args) == 2
+		loaded = loaded || run.fpm == "" && run.other == "" && part(l.scope) == nil && len(l.scope.conds) == 0 && len(l.n.Args) == 2
 	}
 	version := 0
 	switch {
@@ -657,10 +880,14 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node,
 			}
 		}
 		switch {
-		case s.PHPHandler != "":
-			note(n, "the virtual host hands the website's PHP to PHP-FPM ("+clip(s.PHPHandler)+"), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.")
-		case other != nil:
-			note(n, "the virtual host hands PHP files to "+clip(strings.Join(other.Args, " "))+" ("+at(other)+"), not to mod_php, the one PHP that reads these lines, so what the line did on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+		case run.fpm != "" && run.main:
+			note(n, "the old server's own Apache configuration hands PHP files to PHP-FPM ("+clip(run.fpm)+", "+run.where+"), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.")
+		case run.fpm != "":
+			note(n, "the virtual host hands the website's PHP to PHP-FPM ("+clip(run.fpm)+"), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.")
+		case run.other != "" && run.main:
+			note(n, "the old server's own Apache configuration hands PHP files to "+clip(run.other)+" ("+run.where+"), not to mod_php, the one PHP that reads these lines, so what the line did on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+		case run.other != "":
+			note(n, "the virtual host hands PHP files to "+clip(run.other)+" ("+run.where+"), not to mod_php, the one PHP that reads these lines, so what the line did on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case part(sc) != nil:
 			note(n, "it is inside "+section(part(sc))+", so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.")
 		case off != nil && mods.Known:
@@ -682,7 +909,7 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node,
 		case unknown != nil && strings.EqualFold(unknown.Name, "IfModule"):
 			why := "the old server's Apache did not list the modules it loads (httpd -M; PHP 8's is php_module in mod_php.c, PHP 7's php7_module in mod_php7.c)"
 			if mods.Known {
-				why = "Sifruno reads the old server's list of loaded modules (httpd -M) for PHP's module only"
+				why = "Sifruno decides a virtual host's <IfModule> sections from the old server's list of loaded modules (httpd -M) for PHP's module only"
 			}
 			note(n, "it is inside "+section(unknown)+", which Apache reads only when that module is loaded (or, with !, is not), and "+why+", so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case unknown != nil:
@@ -706,12 +933,15 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node,
 			notCarried(w.Line, w.Directive, w.Reason)
 		}
 		if off != nil {
-			s.Refused = append(s.Refused, sitemodel.Item{Part: "php", Text: off.Directive + " engine " + clip(off.Value) + ": the old server's mod_php ran none of this website's PHP files (with engine off it hands each request back to Apache, which answers with the file itself), and this server would run them. Sifruno does not move a website whose scripts were off.", Where: fmt.Sprintf("%s line %d", file, off.Line)})
+			refused := sitemodel.Item{Part: "php", Text: off.Directive + " engine " + clip(off.Value) + ": the old server's mod_php ran none of this website's PHP files (with engine off it hands each request back to Apache, which answers with the file itself), and this server would run them. Sifruno does not move a website whose scripts were off.", Where: fmt.Sprintf("%s line %d", file, off.Line)}
+			s.Refused = append(s.Refused, refused)
+			p.refused = append(p.refused, refused)
 		}
 	}
 	sort.SliceStable(notes, func(i, j int) bool { return notes[i].line < notes[j].line })
 	for _, n := range notes {
 		s.Notes = append(s.Notes, n.item)
+		p.notes = append(p.notes, n.item)
 	}
 }
 

@@ -1,0 +1,52 @@
+package olsweb
+
+// The proof's test (docs/proofs/server-panel-servers): run.sh copies it
+// into internal/olsweb for one run and removes it. It reads each path in
+// PROOF_PATHS against denyRules as TestDenyRules reads them (Go's regexp
+// standing in for OpenLiteSpeed's PCRE; a RewriteCond holds for the rule
+// after it) and writes the paths they close to PROOF_DENIED.
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestProofDenyRules(t *testing.T) {
+	in, out := os.Getenv("PROOF_PATHS"), os.Getenv("PROOF_DENIED")
+	if in == "" || out == "" {
+		t.Skip("proof only")
+	}
+	type rule struct{ unless, pattern *regexp.Regexp }
+	var rules []rule
+	var unless *regexp.Regexp
+	for _, line := range denyRules {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[0] == "RewriteCond" && fields[1] == "%{REQUEST_URI}" && strings.HasPrefix(fields[2], "!") {
+			unless = regexp.MustCompile(fields[2][1:])
+			continue
+		}
+		if len(fields) != 4 || fields[0] != "RewriteRule" || fields[2] != "-" || fields[3] != "[F,L,NC]" {
+			t.Fatalf("unexpected rule shape %q", line)
+		}
+		rules = append(rules, rule{unless, regexp.MustCompile("(?i)" + fields[1])})
+		unless = nil
+	}
+	raw, err := os.ReadFile(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var closed []string
+	for _, path := range strings.Fields(string(raw)) {
+		for _, r := range rules {
+			if r.pattern.MatchString(path) && (r.unless == nil || !r.unless.MatchString(path)) {
+				closed = append(closed, path)
+				break
+			}
+		}
+	}
+	if err := os.WriteFile(out, []byte(strings.Join(closed, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

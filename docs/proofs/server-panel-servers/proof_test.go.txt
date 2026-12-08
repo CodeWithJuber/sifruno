@@ -1,0 +1,178 @@
+//go:build linux
+
+package hostaccounts
+
+// The proof's test (docs/proofs/server-panel-servers): run.sh copies it
+// into internal/hostaccounts for one run and removes it. It lists the
+// websites and plans the move of the Plesk-shaped site run.sh serves, with
+// the broker's read-only SSH commands run on this machine, which plays the
+// old server.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"sifruno/internal/htaccess"
+	"sifruno/internal/sitesource"
+)
+
+func TestProofPanelServer(t *testing.T) {
+	stage, outPath := os.Getenv("PROOF_STAGE"), os.Getenv("PROOF_OUT")
+	if stage == "" || outPath == "" {
+		t.Skip("proof only")
+	}
+	const root = "/var/www/vhosts/example.test/httpdocs"
+	owner := sitesource.Owner{Name: "www-data", UID: 33}
+	stat, _ := sitesource.StatCommand(root)
+	du, _ := sitesource.DiskCommand(root)
+	wp, _ := sitesource.WPConfigCommand(root, owner)
+	cron, _ := sitesource.CrontabCommand(owner)
+	head, _ := sitesource.ConfigFileCommand("/etc/apache2/x")
+	head = strings.TrimSuffix(head, "/etc/apache2/x") + "/etc/apache2/"
+	local := map[string]bool{
+		sitesource.NginxDumpCommand: true, sitesource.ApacheVhostsCommand: true, sitesource.OLSConfigCommand: true,
+		sitesource.FPMPoolsCommand: true, sitesource.FPMVersionsCommand: true, stat: true, du: true, wp: true,
+	}
+	s, f, m := serverMigrate(t)
+	f.answers[cron] = ""
+	ran := map[string]bool{}
+	f.reply = func(command string, _ []byte) (string, int, bool) {
+		if !local[command] && !strings.HasPrefix(command, head) {
+			return "", 0, false
+		}
+		ran[command] = true
+		cmd := exec.Command("/bin/sh", "-c", command)
+		var out, errOut bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &errOut
+		var exit *exec.ExitError
+		switch err := cmd.Run(); {
+		case err == nil:
+			return out.String(), 0, true
+		case errors.As(err, &exit):
+			return errOut.String(), exit.ExitCode(), true
+		default:
+			return err.Error(), 1, true
+		}
+	}
+	ctx := context.Background()
+
+	// The listing, as the panel shows it.
+	listed, err := s.migrationSites(ctx, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range listed {
+		fmt.Printf("listed: %s (aliases %s, www %v) from %s, %s\n", l.Domain, strings.Join(l.Aliases, " "), l.WWW, l.Server, l.Where)
+		fmt.Printf("  folder %s, owner %s, PHP %s (%s), movable %v\n", l.DocRoot, l.Owner, l.PHP, l.PHPSource, l.Movable)
+		for _, r := range l.Refused {
+			fmt.Printf("  refused (%s): %s: %s\n", r.Part, r.Where, r.Text)
+		}
+		for _, n := range l.NotCarried {
+			fmt.Printf("  not carried (%s): %s: %s\n", n.Part, n.Where, n.Text)
+		}
+	}
+
+	// The website as the steps read it, with its pool.
+	rec, err := s.lockedMigration(m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites, err := s.serverSites(ctx, rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var site sitesource.ServerSite
+	for _, x := range sites {
+		if x.Domain == "example.test" {
+			site = x
+		}
+	}
+	fmt.Printf("site: %s, Apache's handler %s\n", site.Where, site.PHPPass)
+	fmt.Printf("  PHP-FPM pool: %s, PHP %s\n", site.Pool, site.PHPSource)
+	for _, p := range site.PoolPHP.Settings {
+		fmt.Printf("  pool setting: %s = %s (%s line %d)\n", p.Name, p.Value, p.File, p.Line)
+	}
+	fmt.Printf("  set with php_admin, which a .user.ini cannot change: %s\n", strings.Join(site.PoolPHP.Locked, ", "))
+	if len(site.PoolPHP.Own) > 0 {
+		fmt.Printf("  where the old server keeps its own things: %s\n", strings.Join(site.PoolPHP.Own, ", "))
+	}
+
+	// The preflight's fetch: serverHtaccessArgs' own arguments, with the
+	// remote shell, sender and host taken off so rsync reads locally, then
+	// read in place as Apache read it (ServerPreflight's Apache branch).
+	src := serverSource{site: site, owner: owner}
+	args, ok := serverHtaccessArgs("/usr/bin/ssh", "source.example.test", src, stage+"/found")
+	if !ok {
+		t.Fatal("refused")
+	}
+	var rsync []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "--rsh=") || strings.HasPrefix(a, "--rsync-path=") {
+			continue
+		}
+		rsync = append(rsync, strings.TrimPrefix(a, "source.example.test:"))
+	}
+	for _, d := range []string{"found", "htaccess"} {
+		if err := os.MkdirAll(filepath.Join(stage, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fmt.Printf("rsync %s\n", strings.Join(rsync, " "))
+	if out, err := exec.Command("/usr/bin/rsync", rsync...).CombinedOutput(); err != nil {
+		t.Fatalf("rsync: %v %s", err, out)
+	}
+	if err := os.Rename(filepath.Join(stage, "found"), filepath.Join(stage, "htaccess/public_html")); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(filepath.Join(stage, "htaccess/public_html"))
+	for _, e := range entries {
+		fmt.Printf("  fetched: %s\n", e.Name())
+	}
+	scanned, _, err := scanSite(filepath.Join(stage, "htaccess/public_html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The plan, as the panel asks for it.
+	f.site = scanned
+	plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "exampletest", Site: "example.test", Reason: "Move a website here"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("plan: tier %s, PHP %s, %d MiB used\n", plan.Tier, plan.PHPSource, plan.DiskUsedMiB)
+	for _, w := range plan.TierWarnings {
+		fmt.Printf("  check before cutover: %s\n", w)
+	}
+	for _, n := range plan.NotCarried {
+		fmt.Printf("  not carried (%s): %s: %s\n", n.Part, n.Where, n.Text)
+	}
+
+	// What the copy would write into the vhost's phpIniOverride: the same
+	// conversion placeFiles makes, as web.go maps it.
+	conv := htaccess.ConvertSite(scanned)
+	serverPHPSettings(&conv, scanned, site)
+	carried := map[string]string{}
+	for _, p := range sitePHP(protectionPHP(conv), DefaultLimits.MemoryMiB) {
+		fmt.Printf("  vhost: %s = %s (flag %v)\n", p.Name, p.Value, p.Flag)
+		carried[p.Name] = p.Value
+	}
+	raw, _ := json.MarshalIndent(carried, "", "  ")
+	if err := os.WriteFile(outPath, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("ran on this machine: %d of the broker's commands\n", len(ran))
+	for c := range ran {
+		if len(c) > 90 {
+			c = c[:90] + "..."
+		}
+		fmt.Printf("  %s\n", c)
+	}
+}

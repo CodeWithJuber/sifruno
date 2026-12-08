@@ -97,9 +97,12 @@ fixed, typed operations; adapters that run in the panel only read.
 3. **Another Linux server over SSH.** For Plesk, DirectAdmin, CyberPanel,
    HestiaCP and bare servers. The broker signs in with the migration key
    exactly as for cPanel, but reads the web server's own files instead of
-   cPanel's API: the Apache (`/etc/httpd`, `/etc/apache2`) or nginx
-   (`/etc/nginx`) virtual hosts, from a fixed list of directories, through
-   `internal/sitesource`. It finds the domain's `server_name` or
+   cPanel's API: the Apache (`/etc/httpd`, `/etc/apache2`, DirectAdmin's
+   users' folders), nginx (`/etc/nginx`) or OpenLiteSpeed
+   (`/usr/local/lsws/conf`, as CyberPanel writes it) virtual hosts, from a
+   fixed list of directories, through `internal/sitesource`. A domain
+   nginx passes on to Apache (as Plesk, HestiaCP and DirectAdmin run them)
+   moves as Apache's site. It finds the domain's `server_name` or
    `ServerName`, its aliases and document root, and the owner of that root.
    WordPress sites name their database in `wp-config.php`; other PHP sites
    get their database name and credentials typed by the person, held in
@@ -262,8 +265,12 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   The pool is the one that listens where `fastcgi_pass` or the Apache
   handler points, or the server's only pool for an Apache virtual host
   without a handler. `FPMPoolsCommand` reads pool files from
-  `/etc/php-fpm.d`, `/etc/php/X.Y/fpm/pool.d` and
-  `/etc/opt/remi/phpXY/php-fpm.d`, one pool per `[section]`. For one
+  `/etc/php-fpm.d`, `/etc/php/X.Y/fpm/pool.d`,
+  `/etc/opt/remi/phpXY/php-fpm.d`, Plesk's
+  `/opt/plesk/php/X.Y/etc/php-fpm.d` and DirectAdmin's
+  `/usr/local/directadmin/data/users/USER/php` (a link there is skipped),
+  one pool per `[section]`. A relative `listen` is read below the pool's
+  `prefix`, with `$pool` replaced, as Plesk writes them. For one
   setting, the first line of its kind wins (`fpm_conf_set_array` puts each
   line ahead of the earlier ones). A `php_admin` line wins over a
   `php_value` one, and a `.user.ini` cannot change it. The values are read
@@ -274,7 +281,24 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   temporary files gets one note: this server's PHP keeps the site's in
   its own folders. A handler no pool file listens at gets a note that its
   settings are not known. So do several pools and a virtual host that
-  names none.
+  names none, and two pools that listen at the address the handler names
+  (only one of them can listen there).
+- An OpenLiteSpeed virtual host's `phpIniOverride` (CyberPanel), read as
+  LSPHP applies it (`htaccess.OLSPHPSettings`, 2026-12-08): `php_value`,
+  `php_flag`, `php_admin_value`, then `php_admin_flag` lines, the last
+  line for a name winning and taking its kind; the name lower-cased; a
+  pair of surrounding quotes dropped; a flag `1` for On or 1, else `0`.
+  Variables (`$VH_ROOT` and the others) are replaced first. LSPHP hands
+  each value to PHP unread, so a constant expression such as
+  `E_ALL & ~E_NOTICE` was not evaluated there; the values carry by the
+  same rule as a pool's. A `php_admin` line locks the setting, as a
+  pool's does. `engine` off refuses the site: LSPHP answered every PHP
+  file with Forbidden. The `.user.ini` counts only when the LSPHP
+  program's environment sets `LSPHP_ENABLE_USER_INI=on`, which
+  CyberPanel's does not, and a `.htaccess` PHP line never counts:
+  OpenLiteSpeed does not read them. The plan names each such line as not
+  carried. This reading comes from OpenLiteSpeed's and LSAPI's source; no
+  real OpenLiteSpeed ran for it.
 
 For one name, the later wins, in PHP-FPM's order:
 
@@ -426,10 +450,11 @@ once it is connected), so a reload resumes the same step:
   databases, PHP, how long the file is kept, and what will not move).
   Stop and delete the file removes it. Steps: Upload, Check, Copy and
   compare, Cutover.
-- **Another Linux server** ("Apache or nginx with PHP-FPM, over SSH as
-  root"): Connect, then Confirm the key (nothing is sent before), then Add
-  the key one of three ways (run one line as root, root's password, or a
-  private key root accepts; a password or key is used once and not kept),
+- **Another Linux server** ("Apache or nginx with PHP-FPM, or
+  OpenLiteSpeed (CyberPanel), over SSH as root"): Connect, then Confirm
+  the key (nothing is sent before), then Add the key one of three ways
+  (run one line as root, root's password, or a private key root accepts;
+  a password or key is used once and not kept),
   then Choose: each website the server's own config names, with its web
   server, files, PHP, database and certificate, "This website cannot move
   as it is" with each refused line, and what will not move. Steps:
@@ -498,6 +523,20 @@ output stays under Technical details.
   `fastcgi_param PHP_VALUE`, the document root's `.user.ini` and the
   website's PHP-FPM pool's `php_value[...]` lines too (PHP settings, "From
   another Linux server").
+- Panel servers on a move from another Linux server (2026-12-08): a
+  domain nginx passes on to Apache moves as Apache's site, each nginx
+  line in front judged (a note, or a refusal that names the line); the
+  PHP-FPM pools and PHP programs in Plesk's and DirectAdmin's folders; and
+  CyberPanel's OpenLiteSpeed virtual hosts (`sitesource.ParseOLS`), with
+  their PHP version, folder, names, certificate and PHP settings. Every
+  website here closes every hidden name but `/.well-known/`
+  (`olsweb`'s `denyRules`), as HestiaCP's nginx does for every site.
+  `docs/proofs/server-panel-servers/transcript.txt` runs a Plesk-shaped
+  nginx 1.24, Apache 2.4.58 and PHP-FPM 8.3.6: the broker lists the site
+  as Apache's and finds its pool in `/opt/plesk/php/8.3`, and all eight
+  settings the plan carries are the ones PHP-FPM applied. Beside a real
+  nginx with HestiaCP's hidden-file location, every name it closes is
+  closed here too.
 - PHP versions 7.4 to 8.4 (PHP versions, above): the broker's install
   from a fixed list, the summary's choice on every source, the move's PHP
   step and its check before the web step, and the install on a website's
@@ -550,21 +589,33 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   the database's local socket, the password on standard input, so it
   holds for MySQL 8's `caching_sha2_password` as for
   mysql_native_password.
-- **Two web servers.** A domain both nginx and Apache name (nginx in front
-  of Apache, as Plesk and HestiaCP run them) is refused for now, as are
-  two blocks for one domain that serve it differently.
+- **Two web servers.** A domain nginx passes on to an Apache virtual host
+  for the same name, at the address and port that host listens on
+  (Plesk's proxy mode, HestiaCP, DirectAdmin's nginx_apache), moves as
+  Apache's site (2026-12-08). A line in front that answered requests
+  before Apache saw them refuses it, naming the line. A domain that
+  OpenLiteSpeed and nginx or Apache both name is refused, since which one
+  answers depends on where each listens, as are two blocks for one domain
+  that serve it differently.
+- **`.htaccess` from an OpenLiteSpeed server.** OpenLiteSpeed applied only
+  the rewrite rules of a website's `.htaccess` files. This server also
+  applies the other lines it converts (access rules, headers, error pages
+  and redirects), so lines that did nothing on the old server act here.
+  The plan says so, and to check the converted lines before the move.
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
-(CyberPanel publishes no API for listing websites, and its OpenLiteSpeed
-configuration is not read), a database typed in for a site that is not
-WordPress, and nginx in front of Apache. PHP settings a move from another
-Linux server still leaves behind:
+(CyberPanel publishes no API for listing websites; the move reads its
+OpenLiteSpeed configuration instead), a database typed in for a site that
+is not WordPress, and a certificate kept in a panel's own folder (Plesk's
+`/usr/local/psa/var/certificates`, HestiaCP's `/home/USER/conf/web`,
+DirectAdmin's users' folders): the certificate step refuses it, naming the
+file. PHP settings a move from another Linux server still leaves behind:
 
 - an Apache virtual host's `php_value` lines (the plan names them);
 - a `PHP_VALUE` at nginx's `http` level;
 - a `.user.ini` below the document root, which applied to its folder only;
-- a pool file outside the three pool folders (Plesk's `/opt/plesk/php`,
-  for one), or one a pool file `include`s;
+- a pool file outside the pool folders `FPMPoolsCommand` reads, or one a
+  pool file `include`s;
 - a `php_admin` lock on the copy. That needs `php_admin_value` in the
   vhost's `phpIniOverride`.
 

@@ -44,7 +44,7 @@ export const moveSteps: Record<MovePath, readonly MoveStep[]> = {
     { title: "Connect", what: "The panel reads the old server's SSH key. Nothing is sent to it yet." },
     { title: "Confirm the key", what: "You compare the old server's fingerprint and confirm it once." },
     { title: "Add the key", what: "You run one line as root there, or the panel adds the key with root's password or a key it uses once and does not keep." },
-    { title: "Choose", what: "The panel reads what Apache or nginx serves and shows what moves and what will not." },
+    { title: "Choose", what: "The panel reads what Apache, nginx or OpenLiteSpeed serves and shows what moves and what will not." },
     copyAndKey,
     cutover,
   ],

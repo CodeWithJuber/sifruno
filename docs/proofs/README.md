@@ -623,9 +623,16 @@ The Worker (`deploy/cloudflare/get-hostlelo/worker.mjs`) was tested with `node -
 
 shellcheck 0.9.0, from Ubuntu's archive, found nothing in get.sh. In run.sh it found nothing once a directive at its top turned off its notes on the deliberate single quotes of the `bash -c '…'` checks.
 
+**The same script on AlmaLinux 9.9.** Run 2026-12-08 in a throwaway AlmaLinux 9.9 container, as root, on a checkout of `1b627f1` with this change's run.sh copied in. Its get.sh is the one on `main` (`c8164d2e…`), and the release is the same (`2e6c7fc8…`). The tools were bash 5.1.8, curl 7.76.1, OpenSSL 3.5.9 and Python 3.9.25. Two things differ from the Ubuntu run, and the script now takes both from the machine it runs on:
+
+- **This machine's own os-release is accepted.** With no stand-in, get.sh read the real `/etc/os-release`, said `running as root on AlmaLinux 9.9`, and went on to ask GitHub, which has no release yet. The stand-ins for AlmaLinux 8.10 and Rocky Linux 9.6 were refused as before.
+- **The real `dnf` installed `tar`.** The script removed the `tar` package (`rpm -e --nodeps tar`). A dry run then stopped with exit 1 and the `dnf -y install tar` command, and installed nothing. A real run printed "Installing tar with dnf", dnf installed `tar-1.34-13.el9_8`, and get.sh went on to download, verify and run the stand-in install.sh. `rpm -q tar` named the package again afterwards.
+
+Every other check ran as on Ubuntu, with curl 7.76 and bash 5.1 in place of Ubuntu's newer ones. The run had 75 checks: 75 passed, none failed. Transcript: [alma9-transcript.txt](one-line-install/alma9-transcript.txt), with the spaces at line ends removed. The minimal image has no `ss`, so the script's last check, that nothing listens on the port, now tries a connection where `ss` is missing. The edited script was run again on Ubuntu 24.04: 71 passed, none failed, as before.
+
 What this run does not show:
 
-- **The dev VM or a real AlmaLinux 9 server.** No real install.sh ran: the stub stood in for it. The x86_64 check was not run on another architecture, and the real `dnf` was not run.
+- **The dev VM or a real AlmaLinux 9 server.** No real install.sh ran: the stub stood in for it, on Ubuntu and on AlmaLinux 9. The AlmaLinux machine was a container, not a server with systemd. The x86_64 check was not run on another architecture.
 - **Cloudflare itself.** The Worker was not deployed and ran only under Node.js, not workerd. `get.hostlelo.com`, its Custom Domain, the edge cache and the Redirect Rule alternative were not tried.
 - **A real GitHub release.** None exists. The download from GitHub's release address, its redirect to GitHub's file storage, and the API's answer for a published release were not seen; the tag in the answer was read only from stand-in JSON.
 - **The REUSE check as CI runs it.** CI runs reuse 6. The reuse 2.1.0 that Ubuntu ships cannot read `REUSE.toml`, so the new files were checked by hand: they fall under its `**` annotation only.

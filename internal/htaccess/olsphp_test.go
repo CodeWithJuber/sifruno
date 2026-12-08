@@ -47,7 +47,7 @@ func TestOLSPHPSettingsAsOpenLiteSpeedAppliesThem(t *testing.T) {
 		t.Fatalf("PHP off at %+v", off)
 	}
 	want := []PHPSetting{
-		{File: f, Line: 20, Name: "memory_limit", Value: "512M"},
+		{File: f, Line: 20, Name: "memory_limit", Value: "512M", Admin: true},
 		{File: f, Line: 23, Name: "upload_max_filesize", Value: "64M"},
 		{File: f, Line: 24, Name: "max_execution_time", Value: "90"},
 		{File: f, Line: 25, Name: "date.timezone", Value: "Europe/London"},
@@ -56,7 +56,7 @@ func TestOLSPHPSettingsAsOpenLiteSpeedAppliesThem(t *testing.T) {
 		// yes is not On or 1, so OpenLiteSpeed hands LSPHP 0.
 		{File: f, Line: 29, Name: "log_errors", Value: "off", Flag: true},
 		{File: f, Line: 30, Name: "html_errors", Value: "on", Flag: true},
-		{File: f, Line: 31, Name: "short_open_tag", Value: "on", Flag: true},
+		{File: f, Line: 31, Name: "short_open_tag", Value: "on", Flag: true, Admin: true},
 		{File: f, Line: 33, Name: "max_input_vars", Value: "3000"},
 	}
 	if !reflect.DeepEqual(got.Settings, want) {

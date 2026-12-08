@@ -46,15 +46,15 @@ func TestFPMPoolSettingsAsPHPFPMAppliesThem(t *testing.T) {
 	f := "/etc/php-fpm.d/www.conf"
 	want := []PHPSetting{
 		{File: f, Line: 10, Name: "memory_limit", Value: "128M"},
-		{File: f, Line: 12, Name: "upload_max_filesize", Value: "32M"},
+		{File: f, Line: 12, Name: "upload_max_filesize", Value: "32M", Admin: true},
 		{File: f, Line: 14, Name: "display_errors", Value: "off", Flag: true},
-		{File: f, Line: 15, Name: "max_execution_time", Value: "77"},
+		{File: f, Line: 15, Name: "max_execution_time", Value: "77", Admin: true},
 		{File: f, Line: 16, Name: "max_input_vars", Value: "3000"},
 		{File: f, Line: 17, Name: "post_max_size", Value: "40M"},
 		{File: f, Line: 18, Name: "date.timezone", Value: "Europe/Paris"},
 		{File: f, Line: 19, Name: "error_reporting", Value: "32759"},
-		{File: f, Line: 20, Name: "log_errors", Value: "on", Flag: true},
-		{File: f, Line: 22, Name: "max_input_time", Value: "44"},
+		{File: f, Line: 20, Name: "log_errors", Value: "on", Flag: true, Admin: true},
+		{File: f, Line: 22, Name: "max_input_time", Value: "44", Admin: true},
 		{File: f, Line: 24, Name: "session.gc_maxlifetime", Value: "1111"},
 	}
 	if !reflect.DeepEqual(got.Settings, want) {
@@ -84,7 +84,7 @@ func TestFPMPoolSettingsOfRHELsOwnPool(t *testing.T) {
 		"php_value[session.save_path]    = /var/lib/php/session",
 		"php_value[soap.wsdl_cache_dir]  = /var/lib/php/wsdlcache",
 	))
-	want := []PHPSetting{{File: "/etc/php-fpm.d/www.conf", Line: 416, Name: "log_errors", Value: "on", Flag: true}}
+	want := []PHPSetting{{File: "/etc/php-fpm.d/www.conf", Line: 416, Name: "log_errors", Value: "on", Flag: true, Admin: true}}
 	if !reflect.DeepEqual(got.Settings, want) {
 		t.Fatalf("settings %+v, want %+v", got.Settings, want)
 	}

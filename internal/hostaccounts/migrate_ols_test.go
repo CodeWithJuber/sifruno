@@ -130,7 +130,7 @@ func TestServerPlanCarriesTheVirtualHostsPHPSettings(t *testing.T) {
 		moved[c.Path] = c
 	}
 	const vhost = "/usr/local/lsws/conf/vhosts/blog.example.test/vhost.conf"
-	for name, rule := range map[string]string{"memory_limit": "PHP setting 256M", "upload_max_filesize": "PHP setting 64M", "max_input_vars": "PHP setting 3000"} {
+	for name, rule := range map[string]string{"memory_limit": "PHP setting 256M", "upload_max_filesize": "PHP setting 64M", "max_input_vars": "PHP setting 3000" + lockedPHPText} {
 		if c := moved[name]; c.File != vhost || c.Rule != rule {
 			t.Errorf("%s = %+v", name, c)
 		}
@@ -167,7 +167,7 @@ func TestServerPlanCarriesTheVirtualHostsPHPSettings(t *testing.T) {
 	if c := moved["upload_max_filesize"]; c.File != ".user.ini" || c.Rule != "PHP setting 48M" {
 		t.Errorf("upload_max_filesize = %+v", c)
 	}
-	if c := moved["max_input_vars"]; c.File != vhost || c.Rule != "PHP setting 3000" {
+	if c := moved["max_input_vars"]; c.File != vhost || c.Rule != "PHP setting 3000"+lockedPHPText {
 		t.Errorf("max_input_vars = %+v", c)
 	}
 	notes = ""

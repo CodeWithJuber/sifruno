@@ -1,6 +1,6 @@
 ## Which handler ran a website's PHP, by Apache's main server, and a Plesk domain's own PHP-FPM
-date: 2026-12-08T19:26:46Z
-commit: 48715ce (2 changed files)
+date: 2026-12-08T19:29:09Z
+commit: 13df5cf (2 changed files)
   Server version: Apache/2.4.58 (Ubuntu)
   PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)
 
@@ -18,7 +18,7 @@ commit: 48715ce (2 changed files)
         (13) /etc/apache2/conf-enabled/php8.3-fpm.conf
         (14) /etc/apache2/sites-enabled/blog.conf
   the virtual host (/etc/apache2/sites-enabled/blog.conf):
-    <VirtualHost 127.0.0.1:43059>
+    <VirtualHost 127.0.0.1:41919>
         ServerName blog.example.test
         DocumentRoot /var/www/blog
         php_value memory_limit 111M
@@ -28,7 +28,7 @@ commit: 48715ce (2 changed files)
   PHP modules Apache loads (apache2 -M): php_module proxy_fcgi_module
   PHP answered: memory_limit=300M refused max_execution_time=30 took max_input_vars=2345 refused(sapi=fpm-fcgi)
 PASS  debian-both: the repository's code planned the move (go test ./internal/hostaccounts -run TestProofMainPHPPlan)
-    plan: PHPSOURCE blog.example.test php8.3-fpm
+    plan: PHPSOURCE blog.example.test "php8.3-fpm"
     plan: SITE blog.example.test carries memory_limit=300M locked from /etc/php/8.3/fpm/pool.d/www.conf
     plan: SITE blog.example.test carries max_input_vars=2345 from /etc/php/8.3/fpm/pool.d/www.conf
     plan: NOTE blog.example.test /etc/apache2/sites-enabled/blog.conf line 4: php_value memory_limit: the old server's own Apache configuration hands PHP files to PHP-FPM (proxy:unix:/run/php/php8.3-fpm.sock|fcgi://localhost, /etc/apache2/conf-enabled/php8.3-fpm.conf line 12), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.
@@ -58,7 +58,7 @@ PASS  debian-both: the plan's PHP version is 'php8.3-fpm'
         (13) /etc/apache2/conf-enabled/php8.3-fpm.conf
         (14) /etc/apache2/sites-enabled/blog.conf
   the virtual host (/etc/apache2/sites-enabled/blog.conf):
-    <VirtualHost 127.0.0.1:38179>
+    <VirtualHost 127.0.0.1:49969>
         ServerName blog.example.test
         DocumentRoot /var/www/blog
         php_value memory_limit 111M
@@ -71,7 +71,7 @@ PASS  debian-both: the plan's PHP version is 'php8.3-fpm'
   PHP modules Apache loads (apache2 -M): php_module proxy_fcgi_module
   PHP answered: memory_limit=111M took max_execution_time=17 took max_input_vars=1000 refused(sapi=apache2handler)
 PASS  debian-own: the repository's code planned the move (go test ./internal/hostaccounts -run TestProofMainPHPPlan)
-    plan: PHPSOURCE blog.example.test php8.3-fpm
+    plan: PHPSOURCE blog.example.test "php8.3-fpm"
     plan: SITE blog.example.test carries memory_limit=111M from /etc/apache2/sites-enabled/blog.conf
     plan: SITE blog.example.test carries max_execution_time=17 from /etc/apache2/sites-enabled/blog.conf
     plan: INFO blog.example.test /etc/apache2/sites-enabled/blog.conf line 1: The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.3 only, so that is its version.
@@ -99,7 +99,7 @@ PASS  debian-own: the plan's PHP version is 'php8.3-fpm'
         (13) /etc/apache2/conf-enabled/php8.3-fpm.conf
         (14) /etc/apache2/sites-enabled/blog.conf
   the virtual host (/etc/apache2/sites-enabled/blog.conf):
-    <VirtualHost 127.0.0.1:40339>
+    <VirtualHost 127.0.0.1:41603>
         ServerName blog.example.test
         DocumentRoot /var/www/blog
         <IfModule mod_php.c>
@@ -110,7 +110,7 @@ PASS  debian-own: the plan's PHP version is 'php8.3-fpm'
   PHP modules Apache loads (apache2 -M): proxy_fcgi_module
   PHP answered: memory_limit=300M refused max_execution_time=30 took max_input_vars=2345 refused(sapi=fpm-fcgi)
 PASS  debian-fpm: the repository's code planned the move (go test ./internal/hostaccounts -run TestProofMainPHPPlan)
-    plan: PHPSOURCE blog.example.test php8.3-fpm
+    plan: PHPSOURCE blog.example.test "php8.3-fpm"
     plan: SITE blog.example.test carries memory_limit=300M locked from /etc/php/8.3/fpm/pool.d/www.conf
     plan: SITE blog.example.test carries max_input_vars=2345 from /etc/php/8.3/fpm/pool.d/www.conf
     plan: NOTE blog.example.test /etc/apache2/sites-enabled/blog.conf line 5: php_value memory_limit: the old server's own Apache configuration hands PHP files to PHP-FPM (proxy:unix:/run/php/php8.3-fpm.sock|fcgi://localhost, /etc/apache2/conf-enabled/php8.3-fpm.conf line 12), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.
@@ -134,7 +134,7 @@ PASS  debian-fpm: the plan's PHP version is 'php8.3-fpm'
         (13) /etc/httpd/conf.d/blog.conf
         (13) /etc/httpd/conf.d/php.conf
   the virtual host (/etc/httpd/conf.d/blog.conf):
-    <VirtualHost 127.0.0.1:35301>
+    <VirtualHost 127.0.0.1:39867>
         ServerName blog.example.test
         DocumentRoot /var/www/blog
         php_value memory_limit 111M
@@ -143,7 +143,7 @@ PASS  debian-fpm: the plan's PHP version is 'php8.3-fpm'
   PHP modules Apache loads (apache2 -M): proxy_fcgi_module php_module
   PHP answered: memory_limit=111M took max_execution_time=30 took max_input_vars=1000 refused(sapi=apache2handler)
 PASS  rhel-modphp: the repository's code planned the move (go test ./internal/hostaccounts -run TestProofMainPHPPlan)
-    plan: PHPSOURCE blog.example.test php8.3-fpm
+    plan: PHPSOURCE blog.example.test "php8.3-fpm"
     plan: SITE blog.example.test carries memory_limit=111M from /etc/httpd/conf.d/blog.conf
     plan: INFO blog.example.test /etc/httpd/conf.d/blog.conf line 1: The website's PHP ran in Apache's mod_php, and the file Apache loads it from does not name its version. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover.
     plan: INFO blog.example.test /etc/httpd/conf.d/blog.conf line 1: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/httpd/conf.d/php.conf line 42), and the virtual host to no other handler. So the virtual host's PHP settings are carried, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
@@ -166,7 +166,7 @@ PASS  rhel-modphp: the plan says: ...the file Apache loads it from does not name
         (13) /etc/httpd/conf.d/blog.conf
         (13) /etc/httpd/conf.d/php.conf
   the virtual host (/etc/httpd/conf.d/blog.conf):
-    <VirtualHost 127.0.0.1:39331>
+    <VirtualHost 127.0.0.1:40941>
         ServerName blog.example.test
         DocumentRoot /var/www/blog
         <IfModule mod_php.c>
@@ -177,7 +177,7 @@ PASS  rhel-modphp: the plan says: ...the file Apache loads it from does not name
   PHP modules Apache loads (apache2 -M): proxy_fcgi_module
   PHP answered: memory_limit=300M refused max_execution_time=30 took max_input_vars=2345 refused(sapi=fpm-fcgi)
 PASS  rhel-fpm: the repository's code planned the move (go test ./internal/hostaccounts -run TestProofMainPHPPlan)
-    plan: PHPSOURCE blog.example.test php8.3-fpm
+    plan: PHPSOURCE blog.example.test "php8.3-fpm"
     plan: SITE blog.example.test carries memory_limit=300M locked from /etc/php-fpm.d/www.conf
     plan: SITE blog.example.test carries max_input_vars=2345 from /etc/php-fpm.d/www.conf
     plan: NOTE blog.example.test /etc/httpd/conf.d/blog.conf line 5: php_value memory_limit: the old server's own Apache configuration hands PHP files to PHP-FPM (proxy:unix:/run/php-fpm/www.sock|fcgi://localhost, /etc/httpd/conf.d/php.conf line 27), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.
@@ -202,7 +202,7 @@ PASS  rhel-fpm: PHP applied its own max_execution_time, 30
         (12) /etc/apache2/mods-enabled/proxy.conf
         (14) /etc/apache2/sites-enabled/blog.conf
   the virtual host (/etc/apache2/sites-enabled/blog.conf):
-    <VirtualHost 127.0.0.1:56107>
+    <VirtualHost 127.0.0.1:55535>
         ServerName blog.example.test
         DocumentRoot /var/www/blog
         <FilesMatch "\.php$">
@@ -213,7 +213,7 @@ PASS  rhel-fpm: PHP applied its own max_execution_time, 30
   PHP modules Apache loads (apache2 -M): proxy_fcgi_module
   PHP answered: memory_limit=222M took max_execution_time=77 refused max_input_vars=1000 refused(sapi=fpm-fcgi)
 PASS  plesk-dedicated: the repository's code planned the move (go test ./internal/hostaccounts -run TestProofMainPHPPlan)
-    plan: PHPSOURCE blog.example.test 
+    plan: PHPSOURCE blog.example.test ""
     plan: SITE blog.example.test carries memory_limit=222M from /var/www/vhosts/system/blog.example.test/etc/php-fpm.conf
     plan: SITE blog.example.test carries max_execution_time=77 locked from /var/www/vhosts/system/blog.example.test/etc/php-fpm.conf
     plan: INFO blog.example.test /etc/apache2/sites-enabled/blog.conf line 1: The website's PHP ran in the PHP-FPM Plesk runs for its domain (/var/www/vhosts/system/blog.example.test/etc/php-fpm.conf), and that file does not say which PHP version Plesk started it with; the old server runs PHP 8.2, 8.3, so the website's version is not known. Check it in Plesk (the domain's PHP Settings) and set the same here before cutover.
@@ -229,4 +229,4 @@ PASS  plesk-dedicated: the plan's PHP version is ''
 PASS  plesk-dedicated: the plan says: ...does not say which PHP version Plesk started it with; the old server runs PHP 8.2, 8.3...
 
 ## 61 passed, 0 failed
-processes left from /tmp/proofgc7Q/: 0
+processes left from /tmp/proofWjE3/: 0

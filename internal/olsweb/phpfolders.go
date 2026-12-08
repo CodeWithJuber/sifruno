@@ -1,6 +1,11 @@
 package olsweb
 
-import "fmt"
+import (
+	"bytes"
+	"fmt"
+	"slices"
+	"strings"
+)
 
 // A move may carry PHP settings the old server gave one folder of a site
 // only: a mod_php <Directory> section for a folder below the document root
@@ -105,4 +110,94 @@ func checkPHPFolders(field string, folders []PHPFolder, memoryMiB int) error {
 		}
 	}
 	return nil
+}
+
+// coveringFolder returns the protected folder whose regex context takes
+// path: one that covers the folder itself (Folder.whole) at or above path.
+// Folder paths are prefix-free in the sense that matters here: each ends
+// with '/', so a prefix is an ancestor or the folder itself. CheckFolders
+// keeps whole folders from nesting, so there is at most one.
+func coveringFolder(folders []Folder, path string) (Folder, bool) {
+	for _, f := range folders {
+		if f.whole() && strings.HasPrefix(path, f.Path) {
+			return f, true
+		}
+	}
+	return Folder{}, false
+}
+
+// ShadowedPHPFolders lists the paths of an active site's PHP folders whose
+// settings the render does not write anywhere: a folder strictly inside a
+// protected folder, whose single regex context cannot vary below itself,
+// and a folder that is a protected folder closed to every client, where no
+// PHP runs. The broker tells the person about them.
+func ShadowedPHPFolders(s Site) []string {
+	var out []string
+	if s.Suspended {
+		return out
+	}
+	for _, p := range s.PHPFolders {
+		if f, ok := coveringFolder(s.Folders, p.Path); ok && (f.Path != p.Path || f.Hosts == HostsNone) {
+			out = append(out, p.Path)
+		}
+	}
+	return out
+}
+
+// mergedPHPSettings is what the PHP folders at and above path give a
+// script there: their settings from the shallowest folder down, the deeper
+// folder's line winning for a name unless a shallower folder locked it
+// with php_admin_*, as nested plain contexts cascade. Sorted by name. A
+// protected folder's regex context inherits only the vhost, so it gets
+// this whole set.
+func mergedPHPSettings(folders []PHPFolder, path string) []PHPSetting {
+	byName := map[string]PHPSetting{}
+	for _, p := range folders {
+		if !strings.HasPrefix(path, p.Path) {
+			continue
+		}
+		for _, s := range p.Settings {
+			if old, ok := byName[s.Name]; ok && old.Admin && !s.Admin {
+				continue
+			}
+			byName[s.Name] = s
+		}
+	}
+	out := make([]PHPSetting, 0, len(byName))
+	for _, s := range byName {
+		out = append(out, s)
+	}
+	slices.SortFunc(out, func(a, b PHPSetting) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// renderPHPFolders writes an active site's PHP folders that no protected
+// folder covers, one plain static context each, sorted by path. No
+// location: the default, $DOC_ROOT plus the path, is the folder. No
+// rewrite block: the folder's .htaccess and the vhost's rules work as
+// without the context. The folders a protected folder covers get their
+// settings in its regex context (renderFolders) or are shadowed
+// (ShadowedPHPFolders).
+func renderPHPFolders(b *bytes.Buffer, v site) {
+	for _, p := range v.PHPFolders {
+		if _, ok := coveringFolder(v.Folders, p.Path); ok {
+			continue
+		}
+		b.WriteString("\ncontext " + p.Path + " {\n")
+		kv(b, "allowBrowse", "1")
+		writeContextPHPIni(b, p.Settings)
+		b.WriteString("}\n")
+	}
+}
+
+// writeContextPHPIni writes a context's phpIniOverride block, with the
+// lines at the start of the line as in the vhost's (the form OpenLiteSpeed
+// 1.9.5 was run with).
+func writeContextPHPIni(b *bytes.Buffer, settings []PHPSetting) {
+	if len(settings) == 0 {
+		return
+	}
+	b.WriteString("  phpIniOverride  {\n")
+	writePHPIniLines(b, settings)
+	b.WriteString("  }\n")
 }

@@ -443,6 +443,12 @@ func renderFolders(b *bytes.Buffer, v site) {
 		b.WriteString("  rewrite  {\n")
 		fmt.Fprintf(b, "    %-21s %s\n", "enable", "0")
 		b.WriteString("  }\n")
+		if f.Hosts != HostsNone {
+			// The regex context inherits only the vhost's PHP settings, and
+			// wins over a plain context for the same paths, so it carries
+			// what every PHP folder at or above it gives (phpfolders.go).
+			writeContextPHPIni(b, mergedPHPSettings(v.PHPFolders, f.Path))
+		}
 		b.WriteString("}\n")
 	}
 }

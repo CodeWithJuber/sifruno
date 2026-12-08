@@ -418,7 +418,7 @@ func TestDenyRules(t *testing.T) {
 		// PHP files under suffixes only .php runs with here: OpenLiteSpeed
 		// would send their source (mime.properties default octet-stream).
 		"/page.phtml", "/old/index.php5", "/new/index.php8", "/wp-content/uploads/x.PHP7", "/lib.phar", "/source.phps",
-		"/a.pht", "/a.php3", "/a.php4",
+		"/a.pht", "/a.php3", "/a.php4", "/config.inc", "/includes/db.INC",
 		// Backup copies and database dumps: source code and passwords.
 		"/index.php.bak", "/wp-content/plugins/x/x.php~", "/wp-login.php.save", "/wp-settings.php.orig",
 		"/backup.sql", "/db/DUMP.SQL", "/style.css.BAK", "/notes~",
@@ -438,7 +438,7 @@ func TestDenyRules(t *testing.T) {
 		"/wp-content/themes/twentytwentyfive/style.css", "/wp-includes/js/jquery/jquery.min.js",
 		"/.well-known/acme-challenge/abc123", "/.well-known/security.txt", "/environment.html", "/feed/",
 		"/sitemap.xml", "/wp-sitemap.xml", "/2026/11/hello-world/", "/wp-content/cache/debug.log.html",
-		"/php5-notes/", "/photos.phtml-gallery/", "/phtml.html",
+		"/php5-notes/", "/photos.phtml-gallery/", "/phtml.html", "/inc/", "/includes/", "/a.inc.txt", "/incoming.html",
 		"/sql/", "/sql-tips/", "/bakery/", "/save-the-date/", "/original.jpg", "/a.sql.gz", "/backup.zip",
 		"/~user/", "/sql.html",
 		"/.well-known/acme-challenge/abc.def", "/.well-known/apple-app-site-association", "/a.b/c.d", "/wp-content/x.y.z/",

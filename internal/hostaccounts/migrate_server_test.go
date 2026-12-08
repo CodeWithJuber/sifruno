@@ -568,6 +568,29 @@ func TestServerPHPSettingsLayThePoolFirst(t *testing.T) {
 	}
 }
 
+// nginx's PHP_ADMIN_VALUE locks what it sets as a pool's php_admin line
+// does, so the .user.ini cannot change it either; PHP_VALUE's settings it
+// still can.
+func TestServerPHPSettingsKeepPHPAdminValueOverUserINI(t *testing.T) {
+	site := scannedSite(t, map[string]string{".user.ini": "memory_limit = 512M\nmax_input_vars = 4000\n"})
+	nginx := sitesource.ServerSite{Server: "nginx", PHPPass: "unix:/run/php/blog.sock",
+		PHPValue: htaccess.PHPValueAndAdmin(
+			htaccess.PHPValueSettings("conf.d/blog.conf", 6, "max_input_vars=3000"),
+			htaccess.PHPAdminValueSettings("conf.d/blog.conf", 7, "memory_limit=256M"))}
+	conv := htaccess.ConvertSite(site)
+	items := serverPHPSettings(&conv, site, nginx)
+	want := []htaccess.PHPSetting{
+		{File: ".user.ini", Line: 2, Name: "max_input_vars", Value: "4000"},
+		{File: "conf.d/blog.conf", Line: 7, Name: "memory_limit", Value: "256M", Admin: true},
+	}
+	if !reflect.DeepEqual(conv.PHPSettings, want) {
+		t.Fatalf("settings\n%+v\nwant\n%+v", conv.PHPSettings, want)
+	}
+	if len(items) != 1 || items[0].Where != ".user.ini line 1" || items[0].Text != "The PHP setting memory_limit in the website's .user.ini is not carried: the old server's nginx hands the website's PHP-FPM that setting in fastcgi_param PHP_ADMIN_VALUE, which a .user.ini cannot change, so the line did nothing there." {
+		t.Fatalf("not carried = %+v", items)
+	}
+}
+
 func TestServerPlanCarriesThePoolsPHPSettings(t *testing.T) {
 	s, f, m := serverMigrate(t)
 	f.answers[sitesource.FPMPoolsCommand] = "== /etc/php-fpm.d/www.conf\n1:[www]\n38:listen = /run/php-fpm/www.sock\n" +

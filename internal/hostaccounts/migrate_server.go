@@ -966,10 +966,12 @@ func (s *store) serverChainFile(ctx context.Context, m migrationRecord, file str
 // outside its root .htaccess over the ones the scan converted from it, in
 // the order PHP-FPM applies them (php-src sapi/fpm/fpm, PHP-8.3): the
 // site's pool, when a worker starts (fpm_php_apply_defines); nginx's
-// PHP_VALUE, at the start of each request (init_request_info); then the
+// PHP_VALUE and then its PHP_ADMIN_VALUE, at the start of each request
+// (init_request_info), which site.PHPValue holds together; then the
 // document root's .user.ini, which PHP reads later in the request
 // (php_request_startup), except for a setting the pool set with a
-// php_admin line, which a .user.ini cannot change. The .user.ini carries
+// php_admin line or nginx handed PHP in PHP_ADMIN_VALUE: both lock it
+// (ZEND_INI_SYSTEM), and a .user.ini cannot change it. The .user.ini carries
 // only for a site whose PHP reads it (ServerSite.ReadsUserINI): PHP-FPM
 // does, mod_php does not. An OpenLiteSpeed site's virtual host lines take
 // the pool's place, as LSPHP applies them before its .user.ini (php-src
@@ -1005,6 +1007,10 @@ func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResul
 		for _, s := range ini.Settings {
 			if slices.Contains(pool.Locked, s.Name) {
 				items = append(items, sitemodel.Item{Part: "php", Text: "The PHP setting " + s.Name + " in the website's .user.ini is not carried: the website's " + source + " on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there.", Where: fmt.Sprintf("%s line %d", s.File, s.Line)})
+				continue
+			}
+			if slices.ContainsFunc(site.PHPValue.Settings, func(p htaccess.PHPSetting) bool { return p.Admin && p.Name == s.Name }) {
+				items = append(items, sitemodel.Item{Part: "php", Text: "The PHP setting " + s.Name + " in the website's .user.ini is not carried: the old server's nginx hands the website's PHP-FPM that setting in fastcgi_param PHP_ADMIN_VALUE, which a .user.ini cannot change, so the line did nothing there.", Where: fmt.Sprintf("%s line %d", s.File, s.Line)})
 				continue
 			}
 			read = append(read, s)

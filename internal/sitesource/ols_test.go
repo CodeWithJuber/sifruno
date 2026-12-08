@@ -579,12 +579,12 @@ func TestParseOLSReadsCyberPanelSites(t *testing.T) {
 		t.Errorf("php = %q %q %q", m.PHPHandler, m.PHPPath, m.PHPVersion)
 	}
 	wantPHP := []htaccess.PoolLine{
-		{Line: olsLineOf(t, olsCyberPanelMaster, "php_admin_value"), Directive: "php_admin_value", Name: "open_basedir", Value: `"/tmp:$VH_ROOT"`},
+		{Line: olsLineOf(t, olsCyberPanelMaster, "php_admin_value"), Directive: "php_admin_value", Name: "open_basedir", Value: `"/tmp:/home/example.com/"`},
 		{Line: olsLineOf(t, olsCyberPanelMaster, "php_value"), Directive: "php_value", Name: "memory_limit", Value: "256M"},
 		{Line: olsLineOf(t, olsCyberPanelMaster, "php_flag"), Directive: "php_flag", Name: "display_errors", Value: "Off"},
 	}
-	if !slices.Equal(m.PHP, wantPHP) || m.PHPClipped {
-		t.Errorf("php lines = %+v", m.PHP)
+	if !slices.Equal(m.PHP, wantPHP) || m.PHPClipped || m.UserINI {
+		t.Errorf("php lines = %+v, clipped %v, .user.ini read %v", m.PHP, m.PHPClipped, m.UserINI)
 	}
 	if m.TLS == nil || *m.TLS != (TLSFiles{Certificate: "/etc/letsencrypt/live/example.com/fullchain.pem", Key: "/etc/letsencrypt/live/example.com/privkey.pem"}) {
 		t.Errorf("tls = %+v", m.TLS)

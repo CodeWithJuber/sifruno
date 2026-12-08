@@ -22,13 +22,15 @@ type ServerSite struct {
 	Aliases []string
 	// WWW says the block names www.<Domain> too.
 	WWW bool
-	// Server is "apache" or "nginx"; Where is the file and line of the
-	// block ("/etc/nginx/conf.d/shop.conf line 1").
+	// Server is "apache", "nginx" or "openlitespeed"; Where is the file
+	// and line of the block ("/etc/nginx/conf.d/shop.conf line 1").
 	Server  string
 	Where   string
 	DocRoot string
-	// PHPSource is "phpX.Y-fpm" once something names the version;
-	// PHPPass is the handler or fastcgi_pass as written, for the pool.
+	// PHPSource is "phpX.Y-fpm" once something names the version, or
+	// "lsphpXY" for an OpenLiteSpeed site's LSPHP; PHPPass is the handler
+	// or fastcgi_pass as written, for the pool, or OpenLiteSpeed's script
+	// handler ("lsapi:NAME").
 	PHPSource string
 	PHPPass   string
 	TLS       *TLSFiles
@@ -38,7 +40,9 @@ type ServerSite struct {
 	// Pool names the PHP-FPM pool that serves the site ("FILE [NAME]"),
 	// and PoolPHP is what its php_value, php_flag, php_admin_value and
 	// php_admin_flag lines set (htaccess.FPMPoolSettings): ResolvePHP finds
-	// them. A site whose pool is not known has none.
+	// them. A site whose pool is not known has none. An OpenLiteSpeed
+	// site has no pool, and PoolPHP is what its virtual host's
+	// phpIniOverride lines set (htaccess.OLSPHPSettings).
 	Pool    string
 	PoolPHP htaccess.PoolPHP
 	// Htaccess holds an nginx site's converted rules as the .htaccess
@@ -53,6 +57,21 @@ type ServerSite struct {
 	// server (ConvertNginx); listen an Apache virtual host's addresses.
 	front  *Front
 	listen []string
+	// userINI says an OpenLiteSpeed site's LSPHP read its .user.ini files.
+	userINI bool
+}
+
+// ReadsUserINI reports a site whose PHP read its .user.ini files on the
+// old server: PHP-FPM (or another FastCGI PHP) does, which nginx hands
+// PHP to with fastcgi_pass, an Apache handler names, or the server's only
+// PHP-FPM is (mod_php does not); LSPHP does only when its external app's
+// environment sets LSPHP_ENABLE_USER_INI to on (OLSSite.UserINI), which
+// CyberPanel's do not.
+func (s ServerSite) ReadsUserINI() bool {
+	if s.Server == "openlitespeed" {
+		return s.userINI
+	}
+	return s.PHPSource != "" || s.PHPPass != ""
 }
 
 // Movable reports a site with a document root the copy may read and
@@ -64,8 +83,9 @@ func (s ServerSite) Movable() bool {
 // MaxServerSites bounds the websites read from one server.
 const MaxServerSites = 500
 
-// ServerSites assembles the old server's websites from nginx's files and
-// Apache's virtual hosts. Blocks that name the same domain are one site:
+// ServerSites assembles the old server's websites from nginx's files,
+// Apache's virtual hosts and OpenLiteSpeed's (CyberPanel's) virtual hosts.
+// Blocks that name the same domain are one site:
 // one that only sends http to https adds a note, one with the same root
 // and rules adds its certificate, and any other is a refusal, since which
 // one answers then depends on the address. A domain nginx passes on to an
@@ -73,9 +93,10 @@ const MaxServerSites = 500
 // Plesk, HestiaCP and DirectAdmin run them) is Apache's website, with
 // nginx's names and certificate, once nginx's own lines leave it as
 // Apache makes it (mergeFront). Any other domain both web servers name is
-// refused: which one answers is not known. Blocks that name no domain
-// (nginx's default "_", localhost) are left out.
-func ServerSites(nginx []*NginxFile, apache []ApacheSite) []ServerSite {
+// refused: which one answers is not known, and so is any domain
+// OpenLiteSpeed and another web server both name. Blocks that name no
+// domain (nginx's default "_", localhost) are left out.
+func ServerSites(nginx []*NginxFile, apache []ApacheSite, ols []OLSSite) []ServerSite {
 	// nginx -T dumps each file nginx read once; an include reads them
 	// from here.
 	dump := map[string]*NginxFile{}
@@ -107,6 +128,9 @@ func ServerSites(nginx []*NginxFile, apache []ApacheSite) []ServerSite {
 	}
 	for _, a := range apache {
 		add(apacheBlock(a), a.Names)
+	}
+	for _, o := range ols {
+		add(olsBlock(o), o.Names)
 	}
 	sort.Strings(order)
 	out := []ServerSite{}
@@ -176,6 +200,30 @@ func apacheBlock(a ApacheSite) ServerSite {
 		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes), listen: slices.Clone(a.Addresses)}
 }
 
+// olsBlock is an OpenLiteSpeed virtual host as a site. Its phpIniOverride
+// lines are to it what a PHP-FPM pool's are to a PHP-FPM site: what its
+// PHP starts each request with, before the .user.ini it reads only when
+// UserINI.
+func olsBlock(o OLSSite) ServerSite {
+	s := ServerSite{Server: "openlitespeed", Where: fmt.Sprintf("%s line %d", o.File, o.Line), DocRoot: cleanRoot(o.Root), PHPPass: o.PHPHandler, TLS: o.TLS,
+		Refused: slices.Clone(o.Refused), Notes: slices.Clone(o.Notes), userINI: o.UserINI}
+	if o.PHPVersion != "" {
+		s.PHPSource = "lsphp" + strings.ReplaceAll(o.PHPVersion, ".", "")
+	}
+	const source = "OpenLiteSpeed virtual host"
+	if o.PHPClipped {
+		s.Notes = append(s.Notes, clippedPHP(source, o.Config))
+		return s
+	}
+	php, off := htaccess.OLSPHPSettings(o.Config, o.PHP)
+	if off != nil {
+		s.Refused = append(s.Refused, sitemodel.Item{Part: "php", Text: clip(off.Directive+" engine "+off.Value) + ": the old server's LSPHP answered every PHP file of this website with \"Forbidden\", and this server would run them. Sifruno does not move a website whose scripts were off.", Where: fmt.Sprintf("%s line %d", o.Config, off.Line)})
+	}
+	s.PoolPHP = php
+	s.settingNotes(source, o.Config)
+	return s
+}
+
 // httpsOnly reports an nginx block that only sends http to https.
 func httpsOnly(s ServerSite) bool {
 	return s.Server == "nginx" && s.DocRoot == "" && len(s.Refused) == 0 && len(s.Htaccess) == 0 && s.PHPPass == "" &&
@@ -196,7 +244,7 @@ func rules(s ServerSite) string {
 		b.WriteString(k + "\x00" + body + "\x00")
 	}
 	b.WriteString(s.PHPSource + "\x00" + s.PHPPass)
-	for _, p := range s.PHPValue.Settings {
+	for _, p := range slices.Concat(s.PHPValue.Settings, s.PoolPHP.Settings) {
 		b.WriteString("\x00" + p.Name + "=" + p.Value)
 	}
 	return b.String()
@@ -215,6 +263,8 @@ func merge(blocks []ServerSite) ServerSite {
 	for i, b := range blocks {
 		switch {
 		case i == first:
+		case b.Server != site.Server && (b.Server == "openlitespeed" || site.Server == "openlitespeed"):
+			site.Refused = append(site.Refused, sitemodel.Item{Part: "rule", Text: "Both OpenLiteSpeed and " + otherServer(b.Server, site.Server) + " name " + site.Domain + " (" + site.Where + " and " + b.Where + "): which one answers depends on which listens where a visitor comes in. This version moves a website one web server serves.", Where: b.Where})
 		case b.Server != site.Server:
 			// bothServe says of a proxy_pass line what the converter, which
 			// saw only nginx's side, said less clearly: keep one of them.
@@ -409,6 +459,17 @@ func mergeFront(blocks []ServerSite) (ServerSite, bool) {
 	return site, true
 }
 
+// otherServer names the web server of two that is not OpenLiteSpeed.
+func otherServer(a, b string) string {
+	if a == "openlitespeed" {
+		a = b
+	}
+	if a == "nginx" {
+		return "nginx"
+	}
+	return "Apache"
+}
+
 func whereOf(blocks []ServerSite, server string) string {
 	for _, b := range blocks {
 		if b.Server == server {
@@ -462,12 +523,17 @@ func printable(s string) string {
 }
 
 // socketOf reads the address PHP is handed to from an nginx fastcgi_pass
-// or an Apache handler: a unix socket's path, or host:port.
+// or an Apache handler: a unix socket's path, or host:port. A path is
+// cleaned as the kernel reads it, so unix:///run/php/www.sock is
+// /run/php/www.sock.
 func socketOf(pass string) string {
 	pass = strings.Trim(strings.TrimSpace(pass), `"'`)
 	pass = strings.TrimPrefix(pass, "proxy:")
 	if rest, ok := strings.CutPrefix(pass, "unix:"); ok {
 		socket, _, _ := strings.Cut(rest, "|")
+		if strings.HasPrefix(socket, "/") {
+			socket = path.Clean(socket)
+		}
 		return socket
 	}
 	if rest, ok := strings.CutPrefix(pass, "fcgi://"); ok {
@@ -495,23 +561,30 @@ func listens(pool FPMPool, address string) bool {
 // ResolvePHP finds the PHP-FPM pool that serves the site and what it sets:
 // the pool that listens where the handler points, or, when the virtual
 // host names no handler (RHEL's php.conf sets one for every site), the
-// server's only pool. It names the site's PHP version when the handler
-// does not: the pool's, or the server's only PHP-FPM's. With several and
-// no pool, the version stays unknown.
+// server's only pool. Two pools that name the address the handler points
+// to are left alone: only one of them can listen there, and which one is
+// not known. It names the site's PHP version when the handler does not:
+// the pool's, or the server's only PHP-FPM's. With several and no pool,
+// the version stays unknown.
 func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
+	// OpenLiteSpeed runs LSPHP itself, with no PHP-FPM pool.
+	if s.Server == "openlitespeed" {
+		return
+	}
 	address := socketOf(s.PHPPass)
-	var pool *FPMPool
-	for i := range pools {
-		if address != "" && listens(pools[i], address) {
-			pool = &pools[i]
-			break
+	var matched []FPMPool
+	for _, p := range pools {
+		if address != "" && listens(p, address) {
+			matched = append(matched, p)
 		}
 	}
 	switch {
-	case pool != nil:
-		s.usePool(*pool)
+	case len(matched) == 1:
+		s.usePool(matched[0])
+	case len(matched) > 1:
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "Two PHP-FPM pools (" + clip(poolName(matched[0])) + " and " + clip(poolName(matched[1])) + ") name the address the website's PHP is handed to (" + clip(address) + "). Only one of them can listen there, and which one is not known, so no pool's PHP settings are carried. If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
 	case address != "":
-		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "The website's PHP-FPM pool (" + clip(s.PHPPass) + ") is in none of the pool folders Sifruno reads (/etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d), so any PHP settings it sets are not carried. If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "The website's PHP-FPM pool (" + clip(s.PHPPass) + ") is in none of the pool folders Sifruno reads (/etc/php-fpm.d, /etc/php/X.Y/fpm/pool.d, /etc/opt/remi/phpXY/php-fpm.d, Plesk's /opt/plesk/php/X.Y/etc/php-fpm.d and DirectAdmin's /usr/local/directadmin/data/users/USER/php), so any PHP settings it sets are not carried. If the site needs them, set them again in the website's PHP settings.", Where: s.Where})
 	case s.Server == "apache" && len(pools) == 1:
 		s.usePool(pools[0])
 	case s.Server == "apache" && slices.ContainsFunc(pools, func(p FPMPool) bool { return len(p.PHP) > 0 }):
@@ -521,18 +594,22 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 		return
 	}
 	if address != "" {
-		for _, p := range pools {
-			if !listens(p, address) {
-				continue
-			}
+		// Pools that agree name the version; pools that do not, none.
+		version := ""
+		for _, p := range matched {
 			v := p.Version
 			if v == "" {
 				v = versions["/usr/sbin/php-fpm"]
 			}
-			if v != "" {
-				s.PHPSource = "php" + v + "-fpm"
-				return
+			if version != "" && v != version {
+				version = ""
+				break
 			}
+			version = v
+		}
+		if version != "" {
+			s.PHPSource = "php" + version + "-fpm"
+			return
 		}
 	}
 	// An nginx block without fastcgi_pass runs no PHP at all.
@@ -551,23 +628,41 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 	}
 }
 
+// poolName is a pool as the notes name it: "FILE [NAME]".
+func poolName(p FPMPool) string {
+	if p.Name == "" {
+		return p.File
+	}
+	return p.File + " [" + p.Name + "]"
+}
+
 // usePool takes the PHP settings of the pool that serves the site, and
 // notes the lines that do not carry.
 func (s *ServerSite) usePool(p FPMPool) {
-	s.Pool = p.File
-	if p.Name != "" {
-		s.Pool += " [" + p.Name + "]"
-	}
+	s.Pool = poolName(p)
+	const source = "PHP-FPM pool"
 	if p.Clipped {
-		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "The website's PHP-FPM pool sets more PHP settings than Sifruno reads (" + strconv.Itoa(MaxPoolPHPLines) + "), so none of them is carried. If the site needs them, set them again in the website's PHP settings.", Where: clip(s.Pool)})
+		s.Notes = append(s.Notes, clippedPHP(source, s.Pool))
 		return
 	}
 	s.PoolPHP = htaccess.FPMPoolSettings(p.File, p.PHP)
+	s.settingNotes(source, s.Pool)
+}
+
+// clippedPHP is the note of a PHP-FPM pool or OpenLiteSpeed virtual host
+// (source) with more PHP lines than Sifruno reads.
+func clippedPHP(source, where string) sitemodel.Item {
+	return sitemodel.Item{Part: "php", Text: "The website's " + source + " sets more PHP settings than Sifruno reads (" + strconv.Itoa(MaxPoolPHPLines) + "), so none of them is carried. If the site needs them, set them again in the website's PHP settings.", Where: clip(where)}
+}
+
+// settingNotes notes the PHP lines of the site's PHP-FPM pool or
+// OpenLiteSpeed virtual host (source, in where) that do not carry.
+func (s *ServerSite) settingNotes(source, where string) {
 	for _, w := range s.PoolPHP.NotCarried {
-		text := "The PHP setting " + clip(w.Directive) + " in the website's PHP-FPM pool is not carried: " + strings.TrimSuffix(w.Reason, ".") + "."
+		text := "The PHP setting " + clip(w.Directive) + " in the website's " + source + " is not carried: " + strings.TrimSuffix(w.Reason, ".") + "."
 		s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)})
 	}
 	if own := s.PoolPHP.Own; len(own) > 0 {
-		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's PHP-FPM pool told PHP where the old server keeps its error log, sessions, caches or temporary files (" + clip(strings.Join(own, ", ")) + "); this server's PHP keeps the website's in folders of its own.", Where: clip(s.Pool)})
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: "The website's " + source + " told PHP where the old server keeps its error log, sessions, caches or temporary files (" + clip(strings.Join(own, ", ")) + "); this server's PHP keeps the website's in folders of its own.", Where: clip(where)})
 	}
 }

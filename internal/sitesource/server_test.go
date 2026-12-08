@@ -83,7 +83,7 @@ func dumpSites(t *testing.T) []ServerSite {
 	if len(files) != 4 || files[2].Name != "/etc/nginx/conf.d/blog.conf" {
 		t.Fatalf("files = %d", len(files))
 	}
-	return ServerSites(files, nil)
+	return ServerSites(files, nil, nil)
 }
 
 func TestNginxDumpGivesOneSitePerDomain(t *testing.T) {
@@ -123,7 +123,7 @@ func TestBlocksThatDifferRefuseTheSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites := ServerSites(files, nil)
+	sites := ServerSites(files, nil, nil)
 	if len(sites) != 1 || sites[0].Movable() || !strings.Contains(items(sites[0].Refused), "x.conf line 2: Another block for shop.example.com") {
 		t.Fatalf("sites = %+v", sites)
 	}
@@ -138,7 +138,7 @@ func TestBothWebServersNamingADomainIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites := ServerSites(files, apache)
+	sites := ServerSites(files, apache, nil)
 	if len(sites) != 1 || sites[0].Movable() || !strings.Contains(items(sites[0].Refused), "Both nginx (/etc/nginx/conf.d/x.conf line 1) and Apache (/etc/httpd/conf.d/shop.conf line 1) name shop.example.com") {
 		t.Fatalf("sites = %+v", sites)
 	}
@@ -159,7 +159,7 @@ func TestADocumentRootOutsideTheWebFoldersIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites := ServerSites(nil, apache)
+	sites := ServerSites(nil, apache, nil)
 	if len(sites) != 1 || sites[0].Movable() || !strings.Contains(items(sites[0].Refused), "is not below /var/www") {
 		t.Fatalf("sites = %+v", sites)
 	}
@@ -208,7 +208,7 @@ func TestApacheSitesMergeTheirTLSBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites := ServerSites(nil, append(plain, tls...))
+	sites := ServerSites(nil, append(plain, tls...), nil)
 	if len(sites) != 1 {
 		t.Fatalf("sites = %+v", sites)
 	}
@@ -417,7 +417,7 @@ func TestBlocksWithOtherPHPValuesRefuseTheSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites := ServerSites(files, nil)
+	sites := ServerSites(files, nil, nil)
 	if len(sites) != 2 || sites[0].Domain != "blog.example.com" || !sites[0].Movable() || len(sites[0].PHPValue.Settings) != 1 {
 		t.Fatalf("sites = %+v", sites)
 	}
@@ -798,5 +798,25 @@ func TestFPMCommandsFindThePanelsFiles(t *testing.T) {
 	versions := ParseFPMVersions([]byte(strings.ReplaceAll(string(out), root, "")))
 	if !maps.Equal(versions, map[string]string{"/opt/plesk/php/8.2/sbin/php-fpm": "8.2", "/usr/local/php74/sbin/php-fpm74": "7.4"}) {
 		t.Fatalf("versions = %v\nanswer:\n%s", versions, out)
+	}
+}
+
+// TestResolvePHPWithTwoPoolsOnOneAddress: only one of them can listen
+// there, so neither's settings carry and their versions must agree; a
+// socket written unix:/// is the same path.
+func TestResolvePHPWithTwoPoolsOnOneAddress(t *testing.T) {
+	pools := ParseFPMPools([]byte("== /etc/php/8.2/fpm/pool.d/a.conf\n1:[a]\n2:listen = /run/php/shop.sock\n3:php_value[memory_limit] = 256M\n" +
+		"== /etc/php/8.3/fpm/pool.d/b.conf\n1:[b]\n2:listen = /run/php/shop.sock\n3:php_value[memory_limit] = 512M\n" +
+		"== /etc/php/8.3/fpm/pool.d/c.conf\n1:[c]\n2:listen = /run/php/blog.sock\n3:php_value[memory_limit] = 128M\n"))
+	s := ServerSite{Server: "apache", Where: "shop.conf line 1", PHPPass: "proxy:unix:///run/php/shop.sock|fcgi://localhost"}
+	s.ResolvePHP(pools, nil)
+	if s.Pool != "" || len(s.PoolPHP.Settings) != 0 || s.PHPSource != "" ||
+		!strings.Contains(items(s.Notes), "Two PHP-FPM pools (/etc/php/8.2/fpm/pool.d/a.conf [a] and /etc/php/8.3/fpm/pool.d/b.conf [b]) name the address the website's PHP is handed to (/run/php/shop.sock)") {
+		t.Fatalf("pool %q, settings %+v, source %q, notes:\n%s", s.Pool, s.PoolPHP.Settings, s.PHPSource, items(s.Notes))
+	}
+	blog := ServerSite{Server: "nginx", PHPPass: "unix:///run/php//blog.sock"}
+	blog.ResolvePHP(pools, nil)
+	if blog.Pool != "/etc/php/8.3/fpm/pool.d/c.conf [c]" || blog.PHPSource != "php8.3-fpm" {
+		t.Fatalf("pool %q, source %q", blog.Pool, blog.PHPSource)
 	}
 }

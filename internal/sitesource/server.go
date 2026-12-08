@@ -389,7 +389,9 @@ var (
 		regexp.MustCompile(`^/opt/plesk/php/([5-8])\.([0-9])/sbin/php-fpm$`),
 		regexp.MustCompile(`^/usr/local/php([5-8])([0-9])/sbin/php-fpm[0-9]{2}$`),
 	}
-	fpmSource = regexp.MustCompile(`^php([5-9])\.([0-9])-fpm$`)
+	// fpmSource is a site's PHP-FPM as ServerSite.PHPSource names it,
+	// "php8.2-fpm", or an OpenLiteSpeed site's LSPHP, "lsphp82".
+	fpmSource = regexp.MustCompile(`^(?:php([5-9])\.([0-9])-fpm|lsphp([5-8])([0-9]))$`)
 )
 
 // ParseFPMPools reads FPMPoolsCommand's answer. PHP-FPM's [global]
@@ -642,8 +644,8 @@ func ParseDiskMiB(out []byte) (int64, error) {
 	return n, nil
 }
 
-// PHPVersion maps a source's PHP ("php8.2-fpm", or "" when nothing names
-// it) to a version this server can run the copy with (7.4 to 8.4,
+// PHPVersion maps a source's PHP ("php8.2-fpm", "lsphp82", or "" when
+// nothing names it) to a version this server can run the copy with (7.4 to 8.4,
 // cpsource.OnList). exact is false when they differ: older than 7.4
 // becomes 7.4, newer than 8.4 becomes 8.4, unknown becomes 8.3.
 func PHPVersion(source string) (version string, exact bool) {
@@ -651,7 +653,7 @@ func PHPVersion(source string) (version string, exact bool) {
 	if m == nil {
 		return cpsource.DefaultPHP, false
 	}
-	return cpsource.OnList(m[1] + "." + m[2])
+	return cpsource.OnList(m[1] + m[3] + "." + m[2] + m[4])
 }
 
 // AccountName is the account name a site from another server gets here

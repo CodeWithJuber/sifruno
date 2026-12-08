@@ -504,7 +504,7 @@ func frontSites(t *testing.T, dump string, apache ...string) []ServerSite {
 		}
 		vhosts = append(vhosts, sites...)
 	}
-	return ServerSites(files, vhosts)
+	return ServerSites(files, vhosts, nil)
 }
 
 // carried checks a site nginx passes on to Apache moves as Apache's.

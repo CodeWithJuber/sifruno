@@ -150,7 +150,7 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	if !hasNginx && !hasApache {
 		return nil, &MigrationError{Step: "source", Detail: "The old server runs neither nginx (/usr/sbin/nginx) nor Apache (/usr/sbin/httpd or apache2ctl), so this way of moving does not apply to it. A cPanel server moves with the cPanel answer; a CyberPanel server runs OpenLiteSpeed, which this version does not read yet."}
 	}
-	sites := sitesource.ServerSites(nginx, apache)
+	sites := sitesource.ServerSites(nginx, apache, nil)
 	if len(sites) == 0 {
 		return nil, &MigrationError{Step: "source", Detail: "The old server's web server names no website by its domain: no server_name or ServerName that is a plain domain."}
 	}

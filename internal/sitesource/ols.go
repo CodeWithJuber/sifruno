@@ -132,9 +132,17 @@ type OLSSite struct {
 	PHPHandler string
 	PHPPath    string
 	PHPVersion string
+	// UserINI says the PHP program's environment sets
+	// LSPHP_ENABLE_USER_INI to on (an "env LSPHP_ENABLE_USER_INI=on" line
+	// of its external app), without which LSPHP does not read a website's
+	// .user.ini (php-src sapi/litespeed/lsapi_main.c). CyberPanel's apps
+	// set only LSAPI_CHILDREN (plogical/vhostConfs.py).
+	UserINI bool
 	// PHP holds the virtual host's phpIniOverride lines in the order they
-	// stand, as written: Directive in lower case, Name the first word of
-	// the value, Value the rest. Clipped says there were more than
+	// stand: Directive in lower case, Name the first word of the value as
+	// written, Value the rest with $VH_ROOT, $DOC_ROOT, $SERVER_ROOT,
+	// $VH_NAME and $VH_DOMAIN replaced, as OpenLiteSpeed replaces them
+	// before it reads the line (htaccess.OLSPHPSettings reads the rest). Clipped says there were more than
 	// MaxPoolPHPLines of them, and PHP is not all they set. OpenLiteSpeed
 	// applies them as src/http/httpcontext.cpp configPhpConfig and
 	// src/http/phpconfig.cpp PHPConfig::parse do at v1.9.4: first every
@@ -831,7 +839,7 @@ func (srv *olsServer) site(vh *olsNode, files map[string][]byte) OLSSite {
 		}
 	}
 	if phpIni != nil {
-		r.phpLines(phpIni)
+		r.phpLines(phpIni, v)
 	}
 	if vhssl != nil {
 		r.tls(vhssl, v)
@@ -952,8 +960,9 @@ func olsOpenAccess(n *olsNode) bool {
 // php_admin_flag lines of the phpIniOverride block (OpenLiteSpeed reads
 // the first block only, and logs any other line in it as not supported):
 // the name up to the first space, tab or '=', as PHPConfig::parse splits
-// it, and the rest.
-func (r *olsReader) phpLines(n *olsNode) {
+// it, and the rest with the virtual host's variables replaced
+// (configPhpConfig expands them first).
+func (r *olsReader) phpLines(n *olsNode, v olsVars) {
 	for _, c := range n.Children {
 		switch c.Key {
 		case "php_value", "php_flag", "php_admin_value", "php_admin_flag":
@@ -971,7 +980,7 @@ func (r *olsReader) phpLines(n *olsNode) {
 			r.s.PHPClipped = true
 			continue
 		}
-		r.s.PHP = append(r.s.PHP, htaccess.PoolLine{Line: c.Line, Directive: c.Key, Name: name, Value: value})
+		r.s.PHP = append(r.s.PHP, htaccess.PoolLine{Line: c.Line, Directive: c.Key, Name: name, Value: v.expand(value, true)})
 	}
 }
 
@@ -1251,5 +1260,12 @@ func (r *olsReader) php(srv *olsServer, block *olsNode, apps map[string]*olsNode
 	}
 	if u, _ := app.value("extuser"); ValidSystemUser(strings.TrimSpace(u)) {
 		r.s.User = strings.TrimSpace(u)
+	}
+	// getenv takes the first entry of a name.
+	for _, c := range app.Children {
+		if name, value, _ := strings.Cut(c.Value, "="); c.Key == "env" && name == "LSPHP_ENABLE_USER_INI" {
+			r.s.UserINI = strings.EqualFold(value, "on")
+			break
+		}
 	}
 }

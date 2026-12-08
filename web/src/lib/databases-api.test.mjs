@@ -283,3 +283,72 @@ test("a phpMyAdmin that does not open says what happened, why and what to do", a
     });
   }
 });
+
+// next is the admin's step and may name the server; customerNext is the part
+// a customer's own login can do, and the screen adds who to ask.
+test("a server failure carries the admin's step and the customer's own step", async () => {
+  const serverWords = /Sifruno|service log|server's log|server's load|installer|install\.sh|account service|check the database server/;
+  const cases = [
+    [new Response("<html>unavailable</html>", { status: 503 }), /check the database server and the Sifruno services/, "Try again in a minute."],
+    [problem(503, "The database server is not answering. Check that it is running, then try again."), /check the database server/, "Try again in a minute."],
+    [problem(502, "The database server refused the request. Open Technical details to see why."), /database server's log/, "Refresh the list, then try again."],
+    [new Response("<html>bad gateway</html>", { status: 500 }), /Sifruno service log/, "Try again."],
+    [problem(400, ""), /different versions/, "Reload the page and try again."],
+    [problem(415, ""), /different versions/, "Reload the page and try again."],
+  ];
+  for (const [response, next, customerNext] of cases) {
+    await withFetch(server(() => response.clone()).mock, async () => {
+      await assert.rejects(api.listSiteDatabases(accountId), (error) => {
+        assert.match(error.next, next);
+        assert.equal(error.customerNext, customerNext);
+        assert.doesNotMatch(error.customerNext, serverWords);
+        return true;
+      });
+    });
+  }
+  // With no detail from the server the words name no internal part; Technical details does.
+  await withFetch(server(() => new Response("", { status: 503 })).mock, async () => {
+    await assert.rejects(api.listSiteDatabases(accountId), (error) => {
+      assert.equal(error.why, "The database server, or another part of the server that this needs, is not available right now.");
+      assert.doesNotMatch(`${error.message} ${error.why}`, /account service/);
+      assert.match(error.technical, /HTTP 503; no detail from the server; HTTP 503 here usually means the database server or the account service is not running$/);
+      return true;
+    });
+  });
+  await withFetch(server(() => problem(503, "The database server is not answering.")).mock, async () => {
+    await assert.rejects(api.listSiteDatabases(accountId), (error) => !/no detail from the server/.test(error.technical));
+  });
+  // phpMyAdmin: the installer is the admin's step alone.
+  for (const [status, next, customerNext] of [[503, /install\.sh/, "Try again in a minute."], [502, /database server's log/, "Try again."]]) {
+    await withFetch(server(() => problem(status, "")).mock, async () => {
+      await assert.rejects(api.openPhpMyAdmin(accountId), (error) => {
+        assert.match(error.next, next);
+        assert.equal(error.customerNext, customerNext);
+        return true;
+      });
+    });
+  }
+  await withFetch(async () => { throw new TypeError("fetch failed"); }, async () => {
+    await assert.rejects(api.listSiteDatabases(accountId), (error) => /Check that Sifruno is running/.test(error.next) && error.customerNext === "Check that this computer is online, then try again.");
+  });
+  await withFetch(server(() => json({ databases: "none" })).mock, async () => {
+    await assert.rejects(api.listSiteDatabases(accountId), (error) => /different versions/.test(error.next) && error.customerNext === "Reload the page and try again.");
+  });
+});
+
+test("a step that suits both readers has no separate customer step", async () => {
+  for (const status of [401, 403, 404, 409, 413, 422, 429]) {
+    await withFetch(server(() => problem(status, "")).mock, async () => {
+      await assert.rejects(api.createSiteDatabase(accountId, "example", "shop"), (error) => error.status === status && error.next !== "" && error.customerNext === undefined);
+    });
+  }
+  for (const status of [409, 429]) {
+    await withFetch(server(() => problem(status, "")).mock, async () => {
+      await assert.rejects(api.openPhpMyAdmin(accountId), (error) => error.status === status && error.customerNext === undefined);
+    });
+  }
+  // A value the panel refuses before sending is the reader's own to fix.
+  await withFetch(server(() => json({})).mock, async () => {
+    await assert.rejects(api.createSiteDatabase(accountId, "example", "Not Valid"), (error) => error.status === 422 && error.customerNext === undefined);
+  });
+});

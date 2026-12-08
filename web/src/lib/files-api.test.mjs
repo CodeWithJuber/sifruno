@@ -188,3 +188,57 @@ test("modifiedLabel builds one date formatter per locale, not one per name", () 
   }
   assert.ok(built <= 1, `built ${built} formatters for 2000 names`);
 });
+
+// next is the admin's step and may name the server; customerNext is the part
+// a customer's own login can do, and the screen adds who to ask.
+test("a failure the server did not explain carries the admin's step and the customer's own step", async () => {
+  const serverWords = /Sifruno|service log|server's load|account service/;
+  const unexplained = (status) => async (url) => url === "/api/v1/session" ? json(session) : new Response("<html>error</html>", { status });
+  await withFetch(unexplained(503), async () => {
+    await assert.rejects(api.listFolder(accountId, ""), (e) => {
+      assert.equal(e.why, "A part of the server that this needs is not available right now.");
+      assert.match(e.next, /check the Sifruno services on this server/);
+      assert.equal(e.customerNext, "Try again in a minute.");
+      assert.match(e.technical, /returned HTTP 503; no detail from the server; HTTP 503 here usually means the account service is not running$/);
+      assert.doesNotMatch(`${e.message} ${e.why} ${e.customerNext}`, serverWords);
+      return true;
+    });
+    // A change's step is the same for both: look before trying again.
+    await assert.rejects(api.makeFolder(accountId, "new"), (e) => e.next === "Reload the folder to see it as it is now, then try again." && e.customerNext === e.next);
+  });
+  await withFetch(unexplained(500), async () => {
+    await assert.rejects(api.listFolder(accountId, ""), (e) => {
+      assert.match(e.next, /check the Sifruno service log/);
+      assert.equal(e.customerNext, "Try again.");
+      return true;
+    });
+  });
+  await withFetch(async () => { throw new TypeError("fetch failed"); }, async () => {
+    await assert.rejects(api.listFolder(accountId, ""), (e) => {
+      assert.match(e.next, /Check that Sifruno is running/);
+      assert.equal(e.customerNext, "Check that this computer is online, then try again.");
+      return true;
+    });
+  });
+  await withFetch(async () => json({ entries: "none" }), async () => {
+    await assert.rejects(api.listFolder(accountId, ""), (e) => /different versions/.test(e.next) && e.customerNext === "Reload the page.");
+  });
+});
+
+test("a step that suits both readers has no separate customer step", async () => {
+  // The panel's own words for a refusal: nothing in them names the server's parts.
+  for (const status of [401, 403, 404, 409, 413]) {
+    await withFetch(async () => new Response("", { status }), async () => {
+      await assert.rejects(api.listFolder(accountId, ""), (e) => e.status === status && e.next !== "" && e.customerNext === undefined);
+    });
+  }
+  // The server's own explanation is passed on as it is.
+  await withFetch(async () => json({ title: "Service Unavailable", status: 503, detail: "The website is being restored. Try again when the restore has finished." }, 503), async () => {
+    await assert.rejects(api.listFolder(accountId, ""), (e) => {
+      assert.match(e.why, /being restored/);
+      assert.equal(e.next, ""); assert.equal(e.customerNext, undefined);
+      assert.doesNotMatch(e.technical, /no detail from the server/);
+      return true;
+    });
+  });
+});

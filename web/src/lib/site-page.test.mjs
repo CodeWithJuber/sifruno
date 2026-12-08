@@ -1,5 +1,7 @@
 // One website's page: its tabs in Simple and Advanced view, the stored view,
-// the Overview's health checklist and recent activity. Synthetic data only.
+// the Overview's health checklist and recent activity, for an admin and for
+// a customer, and the next step of an error by who reads it (problemFrom in
+// websites/state.ts). Synthetic data only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -14,6 +16,16 @@ const toolsURL = moduleURL(read("./site-tools-api.ts").replace('"./sites-api"', 
 const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
 const page = await import(moduleURL(read("./site-page.ts")
   .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL))));
+const tools = await import(toolsURL);
+const websites = await import(websitesURL);
+const hostURL = moduleURL(read("./your-host.ts"));
+const host = await import(hostURL);
+// state.ts holds the screens' hooks too; the checks need problemFrom only,
+// so React and the shell are stand-ins that are never called.
+const hooksURL = moduleURL("export const useCallback = (f) => f, useEffect = () => {}, useMemo = (f) => f(), useRef = (v) => ({ current: v }), useState = (v) => [v, () => {}];");
+const shellURL = moduleURL("export const useShell = () => ({ viewer: { restricted: false } });");
+const state = await import(moduleURL(read("../websites/state.ts")
+  .replace('"react"', JSON.stringify(hooksURL)).replace('"@/lib/your-host"', JSON.stringify(hostURL)).replace('"@/shell/context"', JSON.stringify(shellURL))));
 
 const accountId = "0123456789abcdef0123456789abcdef";
 const now = new Date("2026-11-24T10:00:00Z");
@@ -135,11 +147,145 @@ test("PHP: a version not installed on the server is a problem; unreported is unk
   assert.equal(php({ php_versions: [] }).state, "unknown");
 });
 
-test("disk: no quota is fine, 90% needs attention, full is a problem with a way to Files", () => {
+test("disk: no limit is fine, it warns from 80%, and full is a problem with a way to Files", () => {
   const disk = (u) => line(page.healthChecklist(site(), { data: u, failed: false }, ok, now), "disk");
-  assert.deepEqual([disk(usage(5 * gib, 0)).state, disk(usage(5 * gib, 0)).detail], ["ok", "5\u00a0GiB used. No quota is set."]);
+  assert.deepEqual([disk(usage(5 * gib, 0)).state, disk(usage(5 * gib, 0)).detail], ["ok", "5\u00a0GiB used. No disk limit is set."]);
+  assert.equal(disk(usage(7.9 * gib, 10 * gib)).state, "ok", "79% does not warn yet");
+  assert.equal(disk(usage(7.9 * gib, 10 * gib)).fix, undefined);
+  const near = disk(usage(8 * gib, 10 * gib));
+  assert.deepEqual([near.state, near.fix], ["attention", "files"], "80% warns");
+  assert.equal(near.detail, "8\u00a0GiB of 10\u00a0GiB (80%). Getting full: when it is full, new files cannot be written. Delete files you do not need in Files.");
+  assert.match(disk(usage(9.2 * gib, 10 * gib)).detail, /\(92%\)\. Almost full: /);
   assert.deepEqual([disk(usage(9.2 * gib, 10 * gib)).state, disk(usage(9.2 * gib, 10 * gib)).fix], ["attention", "files"]);
   assert.deepEqual([disk(usage(10 * gib, 10 * gib)).state, disk(usage(10 * gib, 10 * gib)).fix], ["problem", "files"]);
+  assert.equal(disk(usage(8 * gib, 10 * gib)).host, undefined, "an admin is not told about a host");
+});
+
+// ---- The same checklist for a customer ---------------------------------------
+
+// The tabs a customer's login can act on. Settings holds only what an admin
+// may do (PHP, the folder, suspend, delete), so no line sends a customer there.
+const customerLines = (change, usageRead = ok, backupsRead = ok) => page.healthChecklist(site(change), usageRead, backupsRead, now, true);
+const adminWords = /Settings|Hosting accounts|installer|install\.sh|journalctl|whoever|restic|broker|account service/i;
+
+test("the admin's checklist is the default: leaving the role out is the same as false", () => {
+  for (const change of [{}, { state: "suspended" }, { state: "recovery_required" }, { site_folder_changed: true }, { php_version: "8.1" }]) {
+    assert.deepEqual(page.healthChecklist(site(change), ok, ok, now), page.healthChecklist(site(change), ok, ok, now, false));
+  }
+});
+
+test("a customer's suspended website says its host suspended it and only its host can resume it", () => {
+  const serving = line(customerLines({ state: "suspended" }), "serving");
+  assert.equal(serving.state, "attention");
+  assert.equal(serving.fix, undefined, "no link to Settings, which a customer cannot use");
+  assert.equal(serving.detail, `Suspended by ${host.yourHost}: visitors get an error page instead of the website.`);
+  assert.equal(host.onlyYourHostCan(serving.host), "Only your host can resume it.");
+  // The admin keeps the step that names its own screen.
+  const admin = line(page.healthChecklist(site({ state: "suspended" }), ok, ok, now), "serving");
+  assert.deepEqual([admin.fix, admin.host, admin.detail], ["settings", undefined, "Suspended: visitors get an error page instead of the website."]);
+});
+
+test("no line of a customer's checklist sends it to Settings or names an admin's tool", () => {
+  const states = [
+    {}, { state: "suspended" }, { state: "recovery_required" }, { state: "partly_deleted" }, { state: "something_new" }, { site_folder_changed: true },
+    { php_version: "8.1" }, { https: { on: false, not_after: "" } }, { https: { on: true, not_after: "2026-11-20T00:00:00Z" } },
+  ];
+  const backupReads = [ok, { failed: true }, { data: backups({ configured: false }), failed: false }, { data: backups({ ready: false }), failed: false }, { data: backups(), failed: false },
+    { data: backups({ last_backup: job("backup", "failed", "2026-11-24T02:31:00Z") }), failed: false }];
+  const usageReads = [ok, { data: usage(8.5 * gib, 10 * gib), failed: false }, { data: usage(10 * gib, 10 * gib), failed: false }];
+  let checked = 0;
+  for (const change of states) for (const backupsRead of backupReads) for (const usageRead of usageReads) {
+    for (const l of customerLines(change, usageRead, backupsRead)) {
+      checked++;
+      assert.notEqual(l.fix, "settings", `${l.id} in ${JSON.stringify(change)}`);
+      assert.doesNotMatch(`${l.detail} ${l.host ?? ""}`, adminWords, `${l.id} in ${JSON.stringify(change)}`);
+      if (l.state === "attention" || l.state === "problem") assert.ok(l.fix || l.host, `${l.id} in ${JSON.stringify(change)} ends in a step the customer can take, or in who can`);
+      if (l.host) assert.match(host.onlyYourHostCan(l.host), /^Only your host can [a-z].*[a-z]\.$/);
+    }
+  }
+  assert.ok(checked > 500);
+});
+
+test("a customer's lines say what only its host can do, and where it can act itself", () => {
+  const serving = (change) => line(customerLines(change), "serving");
+  assert.deepEqual([serving({ state: "recovery_required" }).fix, serving({ state: "recovery_required" }).host], [undefined, "run that check"]);
+  assert.deepEqual([serving({ state: "partly_deleted" }).fix, serving({ state: "partly_deleted" }).host], [undefined, "delete the rest"]);
+  // Its own folder is its own to put back, in Files.
+  const folder = serving({ site_folder_changed: true });
+  assert.deepEqual([folder.state, folder.fix, folder.host], ["problem", "files", undefined]);
+  assert.match(folder.detail, /Put the old public_html back in Files\.$/);
+  const php = line(customerLines({ php_version: "8.1" }), "php");
+  assert.deepEqual([php.state, php.fix, php.host], ["problem", undefined, "change the website's PHP version"]);
+  assert.equal(php.detail, "PHP 8.1 is not one of the versions installed on this server (8.2, 8.3).");
+  assert.match(line(page.healthChecklist(site({ php_version: "8.1" }), ok, ok, now), "php").detail, /Change the website to an installed version\.$/);
+  // A certificate is got on Domains and SSL by both.
+  assert.equal(line(customerLines({ https: { on: false, not_after: "" } }), "https").fix, "domains");
+  // The disk: free space in Files; only the host raises the limit.
+  const disk = line(customerLines({}, { data: usage(8.5 * gib, 10 * gib), failed: false }), "disk");
+  assert.deepEqual([disk.state, disk.fix, disk.host], ["attention", "files", "raise the disk limit"]);
+});
+
+test("backups for a customer: only its host sets up storage, repairs or runs a backup; the tool's name is technical", () => {
+  const backup = (data, restricted) => line(page.healthChecklist(site(), ok, { data, failed: false }, now, restricted), "backups");
+  assert.deepEqual([backup(backups({ configured: false }), true).fix, backup(backups({ configured: false }), true).host], [undefined, "set up backup storage"]);
+  for (const restricted of [false, true]) {
+    const notReady = backup(backups({ ready: false }), restricted);
+    assert.equal(notReady.detail, "Backups cannot run on this server right now: the backup program is missing or is not the expected version.");
+    assert.equal(notReady.technical, "restic is missing or is not the expected version");
+    assert.deepEqual([notReady.fix, notReady.host], restricted ? [undefined, "repair backups on this server"] : ["backups", undefined]);
+  }
+  const failed = backups({ snapshots: [{ id: "d".repeat(64), time: "2026-11-23T02:31:00Z", bytes: 1, files: 1, databases: [] }], last_backup: job("backup", "failed", "2026-11-24T02:31:00Z") });
+  // The Backups tab shows what the failed backup said, so it stays open to both.
+  assert.deepEqual([backup(failed, true).fix, backup(failed, true).host], ["backups", "run a backup now"]);
+  assert.deepEqual([backup(failed, false).fix, backup(failed, false).host], ["backups", undefined]);
+  const none = backup(backups(), true);
+  assert.deepEqual([none.state, none.fix, none.host], ["attention", undefined, "run a backup now"]);
+  assert.match(none.detail, /^No backup yet\. /, "the words website-view.ts tells a new website by");
+});
+
+// ---- An error's next step, by who reads it --------------------------------------
+
+const adminSteps = /Sifruno service|Sifruno is running|service log|server's load|different versions|installer|database server's log/;
+
+test("problemFrom keeps the admin's step by default and gives a customer one it can take", () => {
+  const failure = new tools.SiteToolsApiError(503, "The cron jobs could not be loaded.", "A part of the server that this needs is not available right now.",
+    "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", "GET /api/v1/websites/sites/x/cron returned HTTP 503", "Try again in a minute.");
+  const admin = state.problemFrom(failure, "unused");
+  assert.deepEqual(admin, { what: "The cron jobs could not be loaded.", why: failure.why, next: failure.next, technical: failure.technical, status: 503 });
+  assert.deepEqual(state.problemFrom(failure, "unused", false), admin);
+  const customer = state.problemFrom(failure, "unused", true);
+  assert.equal(customer.next, `Try again in a minute. If it keeps failing, contact ${host.yourHost}.`);
+  assert.deepEqual({ ...customer, next: "" }, { ...admin, next: "" }, "only the step differs");
+});
+
+test("a step that suits both readers is left alone, and an empty own step still names the host", () => {
+  const signIn = new tools.SiteToolsApiError(401, "The cron jobs were not saved.", "Your sign-in has ended.", "Sign in again, then try again.", "nothing was sent");
+  assert.equal(signIn.customerNext, undefined);
+  assert.equal(state.problemFrom(signIn, "unused", true).next, "Sign in again, then try again.");
+  const none = new tools.SiteToolsApiError(502, "The log could not be loaded.", "The server answered with an error (HTTP 502).", "Check the Sifruno service log.", "GET … returned HTTP 502", "");
+  assert.equal(state.problemFrom(none, "unused", true).next, `If it keeps failing, contact ${host.yourHost}.`);
+});
+
+test("a client that does not know customers yet: a customer is not sent to the server", () => {
+  // websites-api.ts carries next only. Its steps for a server that failed
+  // name the server; its steps for the person's own mistakes do not.
+  const failed = new websites.WebsitesApiError(503, "This website could not be loaded.", "The account service is not available right now.", "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", "GET … returned HTTP 503");
+  const noAnswer = new websites.WebsitesApiError(0, "This website could not be loaded.", "The panel could not reach its server.", "Check that Sifruno is running and this computer is online, then try again.", "GET …: network error");
+  for (const failure of [failed, noAnswer]) {
+    assert.equal(state.problemFrom(failure, "unused").next, failure.next, "the admin's step is unchanged");
+    const next = state.problemFrom(failure, "unused", true).next;
+    assert.equal(next, `Reload the page, then try again. If it keeps failing, contact ${host.yourHost}.`);
+    assert.doesNotMatch(next, adminSteps);
+  }
+  const gone = new websites.WebsitesApiError(404, "This website could not be loaded.", "That website was not found.", "Go back to Websites and choose it again.", "GET … returned HTTP 404");
+  assert.equal(state.problemFrom(gone, "unused", true).next, "Go back to Websites and choose it again.");
+});
+
+test("anything that is not an API error is the panel's own failure, for both readers", () => {
+  for (const restricted of [false, true]) {
+    assert.deepEqual(state.problemFrom(new TypeError("x"), "The folder could not be opened.", restricted),
+      { what: "The folder could not be opened.", why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: "TypeError", status: 0 });
+  }
 });
 
 test("backups: not set up, not ready, failed, missing and old each say so", () => {
@@ -191,6 +337,6 @@ test("recent activity says which .htaccess access rules apply, and why others do
   const problem = items.find((i) => i.id === "access-not-applied");
   assert.equal(problem.ok, false);
   assert.equal(problem.title, "Some .htaccess access rules are not applied");
-  assert.equal(problem.detail, "public_html/odd/.htaccess, line 2: a directive this panel does not know. public_html/big/.htaccess: the file larger than 1 MiB. Part of the site was not checked: more files or folders than the check reads. And 1 more. The web server ignores these rules, as it did before. Change or remove what is named; the panel checks the site again after each .htaccess change.");
+  assert.equal(problem.detail, "public_html/odd/.htaccess, line 2: a directive this panel does not know. public_html/big/.htaccess: the file larger than 1 MiB. Part of the website was not checked: more files or folders than the check reads. And 1 more. The web server ignores these rules, as it did before. Change or remove what is named; the panel checks the website again after each .htaccess change.");
   assert.equal(items.find((i) => i.id === "access").title, "Applied the access rules of 1 .htaccess file");
 });

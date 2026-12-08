@@ -268,3 +268,54 @@ test("making the file sends include_key alone, with the CSRF token", async () =>
     await assert.rejects(api.startExport(accountId, false), (error) => error.status === 409 && /Another website's export/.test(error.why));
   });
 });
+
+// next is the admin's step and may name the server; customerNext is the part
+// a customer's own login can do, and a website's screens add who to ask.
+test("a server failure carries the admin's step and the customer's own step", async () => {
+  const serverWords = /Sifruno|service log|server's load|account service/;
+  const unavailable = server(() => new Response("<html>unavailable</html>", { status: 503 }));
+  await withFetch(unavailable.mock, async () => {
+    // A read: reloading is the step for both.
+    await assert.rejects(api.getSiteBackups(accountId), (error) => {
+      assert.equal(error.why, "A part of the server that this needs is not available right now.");
+      assert.equal(error.next, "Reload the page in a minute."); assert.equal(error.customerNext, "Reload the page in a minute.");
+      assert.match(error.technical, /HTTP 503; no detail from the server; HTTP 503 here usually means the account service is not running$/);
+      assert.doesNotMatch(`${error.message} ${error.why} ${error.customerNext}`, serverWords);
+      return true;
+    });
+    await assert.rejects(api.getSiteExport(accountId), (error) => error.customerNext === "Reload the page in a minute.");
+    // A change: the services are the admin's to check.
+    await assert.rejects(api.startExport(accountId, false), (error) => {
+      assert.match(error.next, /check the Sifruno services on this server/);
+      assert.equal(error.customerNext, "Try again in a minute.");
+      return true;
+    });
+  });
+  // The server's own explanation stays, and nothing is added under Technical details.
+  await withFetch(server(() => problem(503, "Backups cannot run on this server right now.")).mock, async () => {
+    await assert.rejects(api.getSiteBackups(accountId), (error) => /cannot run/.test(error.why) && !/no detail from the server/.test(error.technical));
+  });
+  await withFetch(server(() => new Response("<html>bad gateway</html>", { status: 500 })).mock, async () => {
+    await assert.rejects(api.startExport(accountId, false), (error) => /Sifruno service log/.test(error.next) && error.customerNext === "Try again.");
+  });
+  await withFetch(async () => { throw new TypeError("fetch failed"); }, async () => {
+    await assert.rejects(api.getSiteBackups(accountId), (error) => /Check that Sifruno is running/.test(error.next) && error.customerNext === "Check that this computer is online, then try again.");
+  });
+  await withFetch(server(() => json({ configured: true })).mock, async () => {
+    await assert.rejects(api.getSiteBackups(accountId), (error) => /different versions/.test(error.next) && error.customerNext === "Reload the page.");
+  });
+});
+
+test("a step that suits both readers has no separate customer step, and the words say website", async () => {
+  for (const status of [401, 403, 404, 409, 422, 429]) {
+    await withFetch(server(() => problem(status, "")).mock, async () => {
+      await assert.rejects(api.startExport(accountId, false), (error) => error.status === status && error.next !== "" && error.customerNext === undefined);
+    });
+  }
+  await withFetch(server(() => problem(409, "")).mock, async () => {
+    await assert.rejects(api.startExport(accountId, false), (error) => error.why === "Something else is running for this website.");
+  });
+  await withFetch(server(() => problem(404, "")).mock, async () => {
+    await assert.rejects(api.getSiteBackups(accountId), (error) => error.why === "The website or backup was not found.");
+  });
+});

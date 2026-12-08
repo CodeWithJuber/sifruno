@@ -149,7 +149,7 @@ export function restoreBody(site: Pick<SiteBackups, "domain" | "revision">, snap
 
 // What a restore changes, said before the person confirms it.
 export function restoreEffect(what: RestoreWhat): string {
-  const files = "The site's files are replaced by the backup's copies. Files added since the backup stay.";
+  const files = "The website's files are replaced by the backup's copies. Files added since the backup stay.";
   const database = "The database is replaced by the backup's copy: changes made since the backup, such as new posts or orders, are lost.";
   return what === "files" ? files : what === "database" ? database : `${files} ${database}`;
 }
@@ -194,10 +194,10 @@ export function runningLine(job: RunningJob, timezone: string): string {
 
 export function drillLine(drill: DrillRecord | null, timezone: string): string {
   if (!drill) return "No restore test has run yet. The panel tests one website's newest backup each week, or test one now on a website's Backups tab.";
-  return `${drill.passed ? "Passed" : "Failed"}, ${formatWhen(drill.checked_at, timezone)}, ${drill.domain || "a site"}.`;
+  return `${drill.passed ? "Passed" : "Failed"}, ${formatWhen(drill.checked_at, timezone)}, ${drill.domain || "a website"}.`;
 }
 
-// Technical details of a result: the step and the broker's words, then the
+// Technical details of a result: the step and the server's own words, then the
 // backup's id, which only belongs here.
 export function resultTechnical(result: { step?: string; detail?: string; snapshot?: string; subset?: string }): string {
   return [result.step ? `step: ${result.step}` : "", result.detail ?? "", result.snapshot ? `backup id: ${result.snapshot}` : "", result.subset ? `data checked: ${result.subset} of the repository` : ""].filter(Boolean).join("\n");
@@ -303,16 +303,21 @@ export const whatFailed: Record<Operation, string> = {
 };
 
 // message is what happened; why and next are shown under it; technical goes
-// under "Technical details".
+// under "Technical details". next is the admin's step and may name the
+// server and its services. customerNext is set where it does: the part of
+// the step a customer's own login can do. A website's screens then add who
+// to ask (problemFrom in websites/state.ts); undefined means next suits
+// both.
 export class BackupsApiError extends Error {
   readonly status: number;
   readonly why: string;
   readonly next: string;
+  readonly customerNext: string | undefined;
   readonly technical: string;
-  constructor(status: number, what: string, why: string, next: string, technical: string) {
+  constructor(status: number, what: string, why: string, next: string, technical: string, customerNext?: string) {
     super(what);
     this.name = "BackupsApiError";
-    this.status = status; this.why = why; this.next = next; this.technical = technical;
+    this.status = status; this.why = why; this.next = next; this.technical = technical; this.customerNext = customerNext;
   }
 }
 
@@ -326,8 +331,9 @@ function serverTechnical(problem: ObjectValue): string {
 }
 
 // The server's detail already says why and what next; the panel adds a
-// next step only where the server gave none.
-function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
+// next step only where the server gave none. internal: a name the words
+// leave out, for "Technical details".
+function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
   const read = operation === "storage" || operation === "list" || operation === "exportStatus";
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
@@ -335,16 +341,19 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 404: return { why: detail || "The website or backup was not found.", next: "Go back to Websites and open the website again." };
     case 409:
       if (operation === "showPassword") return { why: detail || "The backup password was already marked as saved.", next: "Use the copy you saved, and reload the page." };
-      return { why: detail || "Something else is running for this site.", next: "Wait for it to finish, reload the page, then try again." };
+      return { why: detail || "Something else is running for this website.", next: "Wait for it to finish, reload the page, then try again." };
     case 422: return { why: detail || "The server did not accept one of the values.", next: "Fix the value the message names, then try again." };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
-    case 503: return { why: detail || "The account service is not available right now.", next: read ? "Reload the page in a minute." : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
-    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
+    case 503: return {
+      why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service is not running" }),
+      next: read ? "Reload the page in a minute." : "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", customerNext: read ? "Reload the page in a minute." : "Try again in a minute.",
+    };
+    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log.", customerNext: "Try again." };
   }
 }
 
 const unexpected = (operation: Operation, where: string) =>
-  new BackupsApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the backups contract`);
+  new BackupsApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the backups contract`, "Reload the page.");
 
 const notSent = (operation: Operation, why: string, technical: string) =>
   new BackupsApiError(422, whatFailed[operation], why, "Fix the marked field, then try again.", `not sent: ${technical}`);
@@ -381,18 +390,19 @@ async function request(operation: Operation, url: string, options: RequestOption
       const seconds = Math.round(options.timeoutMs / 1000);
       if (timedOut) {
         const written = method === "POST";
-        throw new BackupsApiError(0, written ? "The panel could not confirm the change." : whatFailed[operation], `The server did not answer within ${seconds} seconds.`, written ? "Reload the page to see whether it was made before you try again." : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${seconds} s`);
+        const own = written ? "Reload the page to see whether it was made before you try again." : "Try again.";
+        throw new BackupsApiError(0, written ? "The panel could not confirm the change." : whatFailed[operation], `The server did not answer within ${seconds} seconds.`, written ? own : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${seconds} s`, own);
       }
       const cancelled = Boolean(options.signal?.aborted);
-      throw new BackupsApiError(0, whatFailed[operation], cancelled ? "The request was cancelled." : "The panel could not reach its server.", "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`);
+      throw new BackupsApiError(0, whatFailed[operation], cancelled ? "The request was cancelled." : "The panel could not reach its server.", "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`, "Check that this computer is online, then try again.");
     }
     const value: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
       const problem = object(value) ? value : {};
       const title = serverText(problem.title, 100);
       const technical = serverTechnical(problem);
-      const { why, next } = explain(operation, response.status, serverText(problem.detail));
-      throw new BackupsApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${technical ? `: ${technical}` : ""}`);
+      const { why, next, customerNext, internal } = explain(operation, response.status, serverText(problem.detail));
+      throw new BackupsApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${technical ? `: ${technical}` : ""}${internal ? `; ${internal}` : ""}`, customerNext);
     }
     return value;
   } finally {
@@ -555,7 +565,7 @@ export function exportHolds(e: Pick<SiteExport, "has_certificate">, includeKey: 
   return [
     "The website's files: its home folder, with public_html.",
     "Its databases, with their users, passwords (as hashes) and rights.",
-    "Its scheduled jobs (cron), its domain and other domains, and its PHP version.",
+    "Its cron jobs, its domain and other domains, and its PHP version.",
     e.has_certificate && includeKey ? "Its HTTPS certificate and the certificate's private key." : "No HTTPS certificate: the new host makes a new one.",
   ];
 }

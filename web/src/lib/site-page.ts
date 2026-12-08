@@ -116,9 +116,19 @@ export interface HealthLine {
   label: string;
   state: HealthState;
   detail: string;
-  // The tab where the person can act on it, for a line that is not ok.
+  // The tab where the reader can act on it, for a line that is not ok. A
+  // customer gets one only where its own login can do something there.
   fix?: SiteTabId;
+  // For a customer, where only an admin can act: what that is, as the words
+  // after "Only your host can" ("resume it"). The screen builds the sentence
+  // with lib/your-host, so the host has one name everywhere.
+  host?: string;
+  // An internal name the detail leaves out, for "Technical details".
+  technical?: string;
 }
+
+// What the reader can do about a line: open a tab, or wait for the host.
+type Act = Pick<HealthLine, "fix" | "host" | "technical">;
 
 // A read the checklist waits for: no data and not failed is still checking.
 export interface Reading<T> { data?: T; failed: boolean }
@@ -130,25 +140,32 @@ export const recentBackupHours = 48;
 // 14 days left, renewal has been failing for over two weeks.
 export const certificateWarningDays = 14;
 
-function servingLine(site: WebsiteDetail): HealthLine {
-  const line = (state: HealthState, detail: string, fix?: SiteTabId): HealthLine => ({ id: "serving", label: "Serving visitors", state, detail, fix });
+// restricted is the shell's viewer.restricted: a customer, or an admin
+// viewing as one. A customer's login cannot open a website's Settings
+// actions (PHP, the folder, suspend, delete), so its lines never send it
+// there: they name what only the host can do instead.
+function servingLine(site: WebsiteDetail, restricted: boolean): HealthLine {
+  const line = (state: HealthState, detail: string, act: Act = {}): HealthLine => ({ id: "serving", label: "Serving visitors", state, detail, ...act });
   switch (site.state) {
     case "active":
-      // From the account's state: the panel does not fetch the site itself.
-      return site.site_folder_changed
-        ? line("problem", "The site's folder was changed from inside the hosting account, so the site may not load.", "settings")
-        : line("ok", "The web server is set to serve this site.");
-    case "suspended": return line("attention", "Suspended: visitors get an error page instead of the site.", "settings");
-    case "recovery_required": return line("problem", "The hosting account needs a check before the site can change.", "settings");
-    case "partly_deleted": return line("problem", "Partly deleted: the site no longer serves visitors, and its database is still on this server.", "settings");
-    default: return line("unknown", "The panel does not know this site's state.");
+      // From the account's state: the panel does not fetch the website itself.
+      if (!site.site_folder_changed) return line("ok", "The web server is set to serve this website.");
+      return restricted
+        ? line("problem", "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. Put the old public_html back in Files.", { fix: "files" })
+        : line("problem", "The website's folder was changed from inside the hosting account, so the website may not load.", { fix: "settings" });
+    case "suspended": return restricted
+      ? line("attention", "Suspended by your host: visitors get an error page instead of the website.", { host: "resume it" })
+      : line("attention", "Suspended: visitors get an error page instead of the website.", { fix: "settings" });
+    case "recovery_required": return line("problem", "The hosting account needs a check before the website can change.", restricted ? { host: "run that check" } : { fix: "settings" });
+    case "partly_deleted": return line("problem", "Partly deleted: the website no longer serves visitors, and its database is still on this server.", restricted ? { host: "delete the rest" } : { fix: "settings" });
+    default: return line("unknown", "The panel does not know this website's state.");
   }
 }
 
 function httpsLine(site: WebsiteDetail, now: Date): HealthLine {
   const line = (state: HealthState, detail: string): HealthLine => ({ id: "https", label: "HTTPS certificate", state, detail, ...(state === "ok" ? {} : { fix: "domains" as const }) });
   const https = httpsState(site.https, now);
-  if (https.kind === "off") return line("problem", "No certificate yet: visitors reach the site over http.");
+  if (https.kind === "off") return line("problem", "No certificate yet: visitors reach the website over http.");
   if (https.kind === "expired") return line("problem", `The certificate expired on ${dayLabel(https.since)}. Visitors see a security warning.`);
   if (!https.until) return line("ok", "On.");
   const left = Math.ceil((https.until.getTime() - now.getTime()) / day);
@@ -156,25 +173,34 @@ function httpsLine(site: WebsiteDetail, now: Date): HealthLine {
   return line("ok", `Valid until ${dayLabel(https.until)}.`);
 }
 
-function phpLine(site: WebsiteDetail): HealthLine {
-  const line = (state: HealthState, detail: string, fix?: SiteTabId): HealthLine => ({ id: "php", label: "PHP version", state, detail, fix });
-  if (!site.php_version) return line("unknown", "Not reported for this site.");
+function phpLine(site: WebsiteDetail, restricted: boolean): HealthLine {
+  const line = (state: HealthState, detail: string, act: Act = {}): HealthLine => ({ id: "php", label: "PHP version", state, detail, ...act });
+  if (!site.php_version) return line("unknown", "Not reported for this website.");
   if (site.php_versions.length === 0) return line("unknown", `PHP ${site.php_version}. The panel found no PHP versions installed on this server, so it cannot check it.`);
   if (site.php_versions.includes(site.php_version)) return line("ok", `PHP ${site.php_version}, installed on this server.`);
-  return line("problem", `PHP ${site.php_version} is not one of the versions installed on this server (${site.php_versions.join(", ")}). Change the site to an installed version.`, "settings");
+  const missing = `PHP ${site.php_version} is not one of the versions installed on this server (${site.php_versions.join(", ")}).`;
+  return restricted
+    ? line("problem", missing, { host: "change the website's PHP version" })
+    : line("problem", `${missing} Change the website to an installed version.`, { fix: "settings" });
 }
 
-function diskLine(usage: Reading<WebsiteUsage>): HealthLine {
-  const line = (state: HealthState, detail: string): HealthLine => ({ id: "disk", label: "Disk space", state, detail, ...(state === "attention" || state === "problem" ? { fix: "files" as const } : {}) });
+// The disk warns from usageWarningPercent (80%), the same line the gauge
+// turns at. Both readers can free space in Files; only an admin sets the
+// limit, on the server.
+function diskLine(usage: Reading<WebsiteUsage>, restricted: boolean): HealthLine {
+  const line = (state: HealthState, detail: string): HealthLine => ({
+    id: "disk", label: "Disk space", state, detail,
+    ...(state === "attention" || state === "problem" ? { fix: "files" as const, ...(restricted ? { host: "raise the disk limit" } : {}) } : {}),
+  });
   if (!usage.data) return usage.failed ? line("unknown", "The disk use could not be read.") : line("checking", "Checking…");
   const disk = diskUse(usage.data);
-  if (disk.percent === undefined) return line("ok", `${disk.used} used. No quota is set.`);
-  if (disk.full) return line("problem", `${disk.used} of ${disk.limit}: full. New files cannot be written.`);
-  if (disk.percent >= 90) return line("attention", `${disk.used} of ${disk.limit} (${disk.percent}%). Almost full.`);
+  if (disk.percent === undefined) return line("ok", `${disk.used} used. No disk limit is set.`);
+  if (disk.full) return line("problem", `${disk.used} of ${disk.limit}: full. New files cannot be written. Delete files you do not need in Files.`);
+  if (disk.near) return line("attention", `${disk.used} of ${disk.limit} (${disk.percent}%). ${disk.percent >= 90 ? "Almost full" : "Getting full"}: when it is full, new files cannot be written. Delete files you do not need in Files.`);
   return line("ok", `${disk.used} of ${disk.limit} (${disk.percent}%).`);
 }
 
-// When the site was last backed up: the newer of the last successful backup
+// When the website was last backed up: the newer of the last successful backup
 // job and the newest backup in the list.
 export function lastBackupAt(backups: SiteBackups): number | undefined {
   const times = backups.snapshots.map((s) => Date.parse(s.time));
@@ -183,18 +209,24 @@ export function lastBackupAt(backups: SiteBackups): number | undefined {
   return valid.length ? Math.max(...valid) : undefined;
 }
 
-function backupLine(backups: Reading<SiteBackups>, now: Date): HealthLine {
-  const line = (state: HealthState, detail: string): HealthLine => ({ id: "backups", label: "Recent backup", state, detail, ...(state === "attention" || state === "problem" ? { fix: "backups" as const } : {}) });
+// An admin acts on the Backups tab (Back up now, the link to Backup
+// storage). A customer's login can only read the backups there, so where
+// only a backup or a repair helps, the line names the host instead.
+function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolean): HealthLine {
+  const line = (state: HealthState, detail: string, act?: Act): HealthLine => ({ id: "backups", label: "Recent backup", state, detail, ...(act ?? (state === "attention" || state === "problem" ? (restricted ? { host: "run a backup now" } : { fix: "backups" as const }) : {})) });
   const data = backups.data;
   if (!data) return backups.failed ? line("unknown", "The backups could not be read.") : line("checking", "Checking…");
-  if (!data.configured) return line("problem", "Backup storage is not set up, so this site is not backed up.");
-  if (!data.ready) return line("problem", "Backups cannot run on this server right now: restic is missing or is not the expected version.");
+  if (!data.configured) return line("problem", "Backup storage is not set up, so this website is not backed up.", restricted ? { host: "set up backup storage" } : { fix: "backups" });
+  if (!data.ready) return line("problem", "Backups cannot run on this server right now: the backup program is missing or is not the expected version.", { ...(restricted ? { host: "repair backups on this server" } : { fix: "backups" as const }), technical: "restic is missing or is not the expected version" });
   const last = lastBackupAt(data);
   const failed = data.last_backup?.status === "failed" ? Date.parse(data.last_backup.finished_at) : NaN;
   if (Number.isFinite(failed) && (last === undefined || failed > last)) {
-    return line("problem", `The last backup failed, ${formatWhen(data.last_backup!.finished_at, data.timezone)}.`);
+    // The Backups tab shows what the failed backup said, to both readers.
+    return line("problem", `The last backup failed, ${formatWhen(data.last_backup!.finished_at, data.timezone)}.`, restricted ? { fix: "backups", host: "run a backup now" } : { fix: "backups" });
   }
   const nightly = `Backups run every night at ${data.nightly_at || "02:30"}.`;
+  // needsAttention (website-view.ts) leaves this line out for a new website
+  // by its first words, so they stay as they are.
   if (last === undefined) return line("attention", `No backup yet. ${nightly}`);
   const when = formatWhen(new Date(last).toISOString(), data.timezone);
   if (now.getTime() - last > recentBackupHours * 60 * 60 * 1000) {
@@ -204,11 +236,13 @@ function backupLine(backups: Reading<SiteBackups>, now: Date): HealthLine {
   return line("ok", `Last backup ${when}.`);
 }
 
-// The Overview's checklist, in a fixed order. A partly deleted site has no
-// hosting account left to check, so it has the one line that says so.
-export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date()): HealthLine[] {
-  if (site.state === "partly_deleted") return [servingLine(site)];
-  return [servingLine(site), httpsLine(site, now), phpLine(site), backupLine(backups, now), diskLine(usage)];
+// The Overview's checklist, in a fixed order. A partly deleted website has
+// no hosting account left to check, so it has the one line that says so.
+// restricted: the reader is a customer (the shell's viewer.restricted), so
+// no line sends it to a screen or an action only an admin has.
+export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false): HealthLine[] {
+  if (site.state === "partly_deleted") return [servingLine(site, restricted)];
+  return [servingLine(site, restricted), httpsLine(site, now), phpLine(site, restricted), backupLine(backups, now, restricted), diskLine(usage, restricted)];
 }
 
 // ---- Recent activity ------------------------------------------------------------
@@ -226,10 +260,10 @@ export function accessNotAppliedDetail(notes: WebsiteAccessNote[]): string {
   for (const n of notes) {
     if (files.includes(n.file)) continue;
     files.push(n.file);
-    lines.push(n.file ? `${n.file}${n.line ? `, line ${n.line}` : ""}: ${n.reason}.` : `Part of the site was not checked: ${n.reason}.`);
+    lines.push(n.file ? `${n.file}${n.line ? `, line ${n.line}` : ""}: ${n.reason}.` : `Part of the website was not checked: ${n.reason}.`);
   }
   const more = lines.length > 3 ? ` And ${lines.length - 3} more.` : "";
-  return `${lines.slice(0, 3).join(" ")}${more} The web server ignores these rules, as it did before. Change or remove what is named; the panel checks the site again after each .htaccess change.`;
+  return `${lines.slice(0, 3).join(" ")}${more} The web server ignores these rules, as it did before. Change or remove what is named; the panel checks the website again after each .htaccess change.`;
 }
 
 // What the API records for one site: its last backup, restore and restore

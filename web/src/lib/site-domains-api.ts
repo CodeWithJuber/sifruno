@@ -1,7 +1,8 @@
 import { validSession } from "./sites-api";
+import { onlyYourHostCan, yourHost } from "./your-host";
 
 // Client for a website's Domains page: its other domains (aliases, which
-// serve the same site), its redirects and its "Always use HTTPS" switch. The
+// serve the same website), its redirects and its "Always use HTTPS" switch. The
 // server sends each change to
 // the account broker, which renders them into the web server's config; after
 // a domain change the panel asks for a certificate that covers the new set.
@@ -150,7 +151,7 @@ export function redirectBody(from: string, to: string, status: 301 | 302): { fro
 
 export function aliasHttps(https: AliasHttps): { label: string; detail: string; tone: "on" | "waiting" | "off" } {
   switch (https) {
-    case "on": return { label: "https", detail: "The site's certificate covers this domain.", tone: "on" };
+    case "on": return { label: "https", detail: "The website's certificate covers this domain.", tone: "on" };
     case "waiting_for_dns": return { label: "http only", detail: "Its DNS does not point at this server yet, so the certificate leaves it out. Add the DNS record below; the panel tries again every few hours.", tone: "waiting" };
     case "pending": return { label: "http for now", detail: "No certificate covers it yet. The panel is asking for one; reload the page in a few minutes.", tone: "waiting" };
     default: return { label: "http", detail: "Certificates are not set up on this server, so the domain uses http.", tone: "off" };
@@ -177,25 +178,33 @@ export type AlwaysHttps =
   | { kind: "ready" }
   | { kind: "not-live" | "no-certificates-here" | "no-certificate" | "expired"; why: string; next: string };
 
-// admin: the reader runs this server, so "ask whoever runs this server"
-// would send them to themselves; they get what to check on the server.
+// admin: the reader runs this server and gets what to check on it, and
+// where. Anyone else is a customer (the default, as before): it gets a step
+// its own login can take, or is told that only its host can act. A
+// customer is never sent to the website's Settings actions, Hosting
+// accounts or the server.
 export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https" | "aliases">, now: Date = new Date(), admin = false): AlwaysHttps {
   if (site.state !== "active") {
-    return site.state === "suspended"
-      ? { kind: "not-live", why: "This website is suspended, so its domains answer with an error page.", next: "Resume the website in its Settings tab to change this." }
-      : { kind: "not-live", why: "The hosting account needs a check by whoever runs this server.", next: admin ? "Open Hosting accounts, under Advanced in the menu, to see what the account needs." : "Ask whoever runs this server to check the website." };
+    if (site.state === "suspended") {
+      return admin
+        ? { kind: "not-live", why: "This website is suspended, so its domains answer with an error page.", next: "Resume the website in its Settings tab to change this." }
+        : { kind: "not-live", why: `This website was suspended by ${yourHost}, so its domains answer with an error page.`, next: onlyYourHostCan("resume it") };
+    }
+    return admin
+      ? { kind: "not-live", why: "The hosting account needs a check before this can change.", next: "Open Hosting accounts, under Advanced in the menu, to see what the account needs." }
+      : { kind: "not-live", why: "The hosting account needs a check before this can change.", next: onlyYourHostCan("run that check") };
   }
   if (!site.https.on) {
     // An alias says "off" only when this server has no certificate manager.
     if (site.aliases.some((alias) => alias.https === "off")) {
-      return { kind: "no-certificates-here", why: "Certificates are not set up on this server, so the website has none and stays on http://.", next: admin ? "On the server, as root, run the installer again with your email address: ./install.sh --acme-email you@example.com. Websites then get certificates by themselves." : "Ask whoever runs this server to set up certificates." };
+      return { kind: "no-certificates-here", why: "Certificates are not set up on this server, so the website has none and stays on http://.", next: admin ? "On the server, as root, run the installer again with your email address: ./install.sh --acme-email you@example.com. Websites then get certificates by themselves." : onlyYourHostCan("set up certificates on this server") };
     }
     // The panel asks for one by itself once the domain points here, but
     // one may still not come (the certificate authority refuses or limits
     // it), so the step ends with who to ask, or for an admin where to look.
     return { kind: "no-certificate", why: "This website has no certificate yet, so visitors cannot be sent to https:// without a security warning.", next: admin
       ? `Point ${site.domain} at this server with the DNS record below, and keep port 80 open to the internet: the certificate authority checks the domain there. The panel asks every few hours by itself. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme`
-      : `Get a certificate on this tab first: point ${site.domain} at this server with the DNS record below. The panel tries every few hours; if no certificate comes within a day, ask whoever runs this server.` };
+      : `Get a certificate on this tab first: point ${site.domain} at this server with the DNS record below. The panel tries every few hours; if no certificate comes within a day, contact ${yourHost}.` };
   }
   const until = site.https.not_after ? new Date(site.https.not_after) : undefined;
   if (until && !Number.isNaN(until.getTime()) && until.getTime() <= now.getTime()) {
@@ -270,16 +279,20 @@ const notConfirmed = "The panel could not confirm the change.";
 const seeItNow = "Reload the page to see the website as it is now before you try again.";
 
 // message is what happened; why and next are shown under it; technical goes
-// under "Technical details".
+// under "Technical details". next is the admin's step and may name the
+// server and its services. customerNext is set where it does: the part of
+// the step a customer's own login can do. The screen then adds who to ask
+// (problemFrom in websites/state.ts); undefined means next suits both.
 export class SiteDomainsApiError extends Error {
   readonly status: number;
   readonly why: string;
   readonly next: string;
+  readonly customerNext: string | undefined;
   readonly technical: string;
-  constructor(status: number, what: string, why: string, next: string, technical: string) {
+  constructor(status: number, what: string, why: string, next: string, technical: string, customerNext?: string) {
     super(what);
     this.name = "SiteDomainsApiError";
-    this.status = status; this.why = why; this.next = next; this.technical = technical;
+    this.status = status; this.why = why; this.next = next; this.technical = technical; this.customerNext = customerNext;
   }
 }
 
@@ -287,11 +300,13 @@ function serverText(v: unknown, limit = 600): string {
   return text(v) ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, limit) : "";
 }
 
-function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
+const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
+
+// internal: a name the words leave out, for "Technical details".
+function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
   const change = operation !== "read";
-  const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
   switch (status) {
-    case 400: case 415: return { why: detail || "The server could not read the request.", next: versions };
+    case 400: case 415: return { why: detail || "The server could not read the request.", next: versions, customerNext: "Reload the page." };
     case 401: return { why: "Your sign-in has ended.", next: change ? "Sign in again, then try again." : "Sign in again to see this website." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
     case 404: return { why: detail || "That website was not found.", next: "Go back to Websites and choose it again. If it is not listed, it was removed." };
@@ -302,8 +317,11 @@ function explain(operation: Operation, status: number, detail: string): { why: s
       : { why: detail || "The website changed or was busy.", next: seeItNow };
     case 422: return { why: detail || "The server did not accept the request.", next: "Change what you entered, then try again." };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
-    case 503: return { why: detail || "The account service is not available right now.", next: change ? `${seeItNow} If it keeps failing, check the Sifruno services on this server.` : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
-    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: change ? seeItNow : "Try again. If it keeps failing, check the Sifruno service log." };
+    case 503: return {
+      why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service is not running" }),
+      next: change ? `${seeItNow} If it keeps failing, check the Sifruno services on this server.` : "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", customerNext: change ? seeItNow : "Try again in a minute.",
+    };
+    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: change ? seeItNow : "Try again. If it keeps failing, check the Sifruno service log.", customerNext: change ? seeItNow : "Try again." };
   }
 }
 
@@ -332,10 +350,10 @@ async function request(operation: Operation, url: string, options: RequestOption
       });
     } catch {
       const what = sent ? notConfirmed : whatFailed[operation];
-      if (timedOut) throw new SiteDomainsApiError(0, what, `The server did not answer within ${Math.round(options.timeoutMs / 1000)} seconds.`, sent ? seeItNow : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${Math.round(options.timeoutMs / 1000)} s${note}`);
+      if (timedOut) throw new SiteDomainsApiError(0, what, `The server did not answer within ${Math.round(options.timeoutMs / 1000)} seconds.`, sent ? seeItNow : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${Math.round(options.timeoutMs / 1000)} s${note}`, sent ? seeItNow : "Try again.");
       const cancelled = Boolean(options.signal?.aborted);
       const why = cancelled ? "The request was cancelled." : sent ? "The panel lost its connection to the server before it answered. The change may still finish." : "The panel could not reach its server.";
-      throw new SiteDomainsApiError(0, what, why, sent ? seeItNow : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}${note}`);
+      throw new SiteDomainsApiError(0, what, why, sent ? seeItNow : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}${note}`, sent ? seeItNow : "Check that this computer is online, then try again.");
     }
     const value: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
@@ -343,9 +361,9 @@ async function request(operation: Operation, url: string, options: RequestOption
       const title = serverText(problem.title, 100);
       const first = Array.isArray(problem.errors) && object(problem.errors[0]) ? serverText(problem.errors[0].message, 300) : "";
       const detail = serverText(problem.detail, 900);
-      const { why, next } = explain(operation, response.status, detail);
+      const { why, next, customerNext, internal } = explain(operation, response.status, detail);
       const said = detail && why !== detail ? `; the server said: ${detail}` : "";
-      throw new SiteDomainsApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${first ? `; ${first}` : ""}${said}${note}`);
+      throw new SiteDomainsApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${first ? `; ${first}` : ""}${said}${internal ? `; ${internal}` : ""}${note}`, customerNext);
     }
     return value;
   } finally {
@@ -355,8 +373,8 @@ async function request(operation: Operation, url: string, options: RequestOption
 }
 
 const unexpected = (operation: Operation, where: string) => operation === "read"
-  ? new SiteDomainsApiError(0, whatFailed.read, "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the websites contract`)
-  : new SiteDomainsApiError(0, notConfirmed, "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", seeItNow, `${where}: response did not match the websites contract`);
+  ? new SiteDomainsApiError(0, whatFailed.read, "The server's answer was not in the form the panel expects.", versions, `${where}: response did not match the websites contract`, "Reload the page.")
+  : new SiteDomainsApiError(0, notConfirmed, "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", seeItNow, `${where}: response did not match the websites contract`, seeItNow);
 
 export async function getSiteDomains(accountId: string, options: { signal?: AbortSignal } = {}): Promise<SiteDomains> {
   if (!validAccountId(accountId)) throw new SiteDomainsApiError(404, whatFailed.read, "This address does not point to a website.", "Go back to Websites and choose the website there.", "account id in the address is not 32 lowercase hex characters; nothing was sent");
@@ -376,7 +394,7 @@ async function csrfToken(operation: Operation, signal?: AbortSignal): Promise<st
     if (error instanceof SiteDomainsApiError && error.status === 401) throw ended("GET /api/v1/session returned HTTP 401");
     throw error;
   }
-  if (!validSession(value)) throw new SiteDomainsApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", "GET /api/v1/session: response did not match the session contract; nothing was changed");
+  if (!validSession(value)) throw new SiteDomainsApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", versions, "GET /api/v1/session: response did not match the session contract; nothing was changed", "Reload the page.");
   if (!value.authenticated) throw ended("GET /api/v1/session: not signed in");
   return value.csrf_token;
 }

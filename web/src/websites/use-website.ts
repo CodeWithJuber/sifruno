@@ -1,30 +1,54 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AuthError } from "@/lib/auth-api";
+import { listCustomers } from "@/lib/customers-api";
+import type { CustomerList } from "@/lib/customers-api";
 import { getSiteBackups } from "@/lib/site-backups-api";
 import type { SiteBackups } from "@/lib/site-backups-api";
 import type { SiteTabId } from "@/lib/site-page";
 import { getUsage } from "@/lib/site-tools-api";
 import { deletedSummary, getWebsite } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
+import { loginsOfWebsite } from "@/lib/website-customers";
 import { headerFacts, websiteSections } from "@/lib/website-view";
+import { useShell } from "@/shell/context";
 import type { PageId } from "@/shell/pages";
-import { useAnnouncer, useRead } from "./state";
+import { problemFrom, useAnnouncer, useRead } from "./state";
+import type { Problem } from "./state";
 
 // The shell's page for each tab.
 export const tabPages: Record<SiteTabId, PageId> = { overview: "website", domains: "site-domains", files: "site-files", databases: "site-databases", backups: "site-backups", cron: "site-cron", logs: "site-logs", settings: "site-settings" };
 
 // One website's page: the website, its usage and its backups (the header
-// shows all three on every tab), the sections it has for this login, and
-// what happens after a delete. The tabs this page draws itself report the
-// website's read to the shell; the others report their own.
+// shows all three on every tab), the sections it has for this login, whose
+// website it is (for an admin), and what happens after a delete. The tabs
+// this page draws itself report the website's read to the shell; the others
+// report their own.
 
 const ownTabs: readonly SiteTabId[] = ["overview", "settings", "cron", "logs"];
 
+// One customer login that can open the website. off: the login is turned
+// off, so nobody can sign in with it now.
+export interface WebsiteCustomer { username: string; off: boolean }
+// Whose website it is, as the admin's page shows it. logins is undefined
+// until the first read ends; failed: that read did not work, and the rest
+// of the page is not affected.
+export interface WebsiteCustomers { logins?: WebsiteCustomer[]; loading: boolean; failed: boolean; retry: () => void }
+
 // siteActions: whether the viewer may use the Settings tab's own actions.
-export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boolean) {
+// customersAllowed: whether the viewer may read the customer logins (an
+// admin that is not viewing as a customer). When it is false the logins are
+// never asked for, and customers is undefined.
+export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boolean, customersAllowed = false) {
   const site = useRead<WebsiteDetail>(ownTabs.includes(tab) ? tabPages[tab] : undefined, (signal) => getWebsite(accountId, { signal }), "This website could not be loaded.");
   const live = Boolean(site.data) && site.data?.state !== "partly_deleted";
   const usage = useRead<WebsiteUsage>(undefined, (signal) => getUsage(accountId, { signal }), "The usage could not be loaded.", live);
   const backups = useRead<SiteBackups>(undefined, (signal) => getSiteBackups(accountId, { signal }), "The backups could not be loaded.", live);
+  const logins = useRead<CustomerList>(undefined, (signal) => listCustomers({ signal }), "The customer logins could not be read.", customersAllowed);
+  const loginItems = logins.data?.items;
+  const customerLogins = useMemo(() => loginItems && loginsOfWebsite(loginItems, accountId).map((username): WebsiteCustomer => ({ username, off: loginItems.some((login) => login.username === username && login.disabled) })), [loginItems, accountId]);
+  const customers: WebsiteCustomers | undefined = customersAllowed
+    ? { logins: customerLogins, loading: logins.loading && !logins.data, failed: Boolean(logins.problem) && !logins.data, retry: logins.retry }
+    : undefined;
   const [deleted, setDeleted] = useState<WebsiteDeleted>();
   const { text: announcement, announcer } = useAnnouncer();
   const onDeleted = useCallback((done: WebsiteDeleted) => setDeleted(done), []);
@@ -45,6 +69,38 @@ export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boole
     backups: backups.data, backupsFailed: Boolean(backups.problem) && !backups.data, backupsReading: backups.loading && !backups.data,
     facts: data ? headerFacts(data, backups.data, Boolean(backups.problem) && !backups.data) : [],
     sections: data ? websiteSections(data.state, siteActions, tab) : [],
+    customers,
     deleted, onDeleted, navigated, announcement, announcer,
   };
+}
+
+// "View as customer" from a website's page: the shell asks the server to
+// give this admin's session the customer's access and then opens the
+// customer's Websites. busy is the username being opened; problem is why
+// it did not open.
+export function useViewAsCustomer() {
+  const { viewAs } = useShell();
+  const [busy, setBusy] = useState("");
+  const [problem, setProblem] = useState<Problem>();
+  const running = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const open = useCallback(async (username: string) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(username); setProblem(undefined);
+    try {
+      await viewAs(username);
+    } catch (error) {
+      const what = `The panel could not open ${username}'s view.`;
+      // The sign-in client's error carries the server's own sentence.
+      if (mounted.current) setProblem(error instanceof AuthError
+        ? { what, why: error.message, next: "Reload the page and try again. The Customers page shows each login's state.", technical: `POST /api/v1/session/view-as: ${error.code}${error.status ? ` (HTTP ${error.status})` : ""}`, status: error.status }
+        : problemFrom(error, what));
+    } finally {
+      running.current = false;
+      if (mounted.current) setBusy("");
+    }
+  }, [viewAs]);
+  return { busy, problem, open, dismiss: useCallback(() => setProblem(undefined), []) };
 }

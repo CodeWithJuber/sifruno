@@ -3,9 +3,9 @@ import { validSession } from "./sites-api";
 import { parseWebsiteUsage, validAccountId } from "./websites-api";
 import type { WebsiteUsage } from "./websites-api";
 
-// Client for a website's scheduled jobs, logs and usage. The server asks the
+// Client for a website's cron jobs, logs and usage. The server asks the
 // hosting account service, which writes the account's crontab and reads the
-// site's logs and quota; the jobs run as the site's own user.
+// website's logs and quota; the jobs run as the website's own user.
 
 export interface CronJob { schedule: string; command: string }
 // next_run: RFC 3339 on the server's clock, or empty when the schedule names
@@ -93,7 +93,7 @@ const encoder = new TextEncoder();
 export function commandProblem(value: string): string | undefined {
   if (value.trim() === "") return "Enter the command to run.";
   if (value !== value.trim()) return "Remove the spaces at the start or end of the command.";
-  if (encoder.encode(value).length > maxCommandBytes) return "The command is longer than 1024 bytes. Put it in a script in the site's home and run the script.";
+  if (encoder.encode(value).length > maxCommandBytes) return "The command is longer than 1024 bytes. Put it in a script in the website's home folder and run the script.";
   if (/[\p{Cc}\u2028\u2029]/u.test(value)) return "The command must be one line, without tabs.";
   if (value.includes("%")) return "The command contains %, which cron turns into a new line. Put the command in a script and schedule the script.";
   if (value.startsWith("-") || value.startsWith("*")) return "The command starts with - or *, which cron reads as part of the schedule line. Start it with the program to run.";
@@ -139,12 +139,21 @@ export function serverClock(value: string, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(wall);
 }
 
-export interface DiskUse { used: string; limit?: string; percent?: number; full: boolean }
+// From this share of a limit the panel warns that it is close: the disk
+// gauge changes colour and the Overview says so.
+export const usageWarningPercent = 80;
+
+// near: at or past usageWarningPercent of the limit (true when full, too).
+export interface DiskUse { used: string; limit?: string; percent?: number; near: boolean; full: boolean }
 export function diskUse(usage: WebsiteUsage): DiskUse {
   const used = bytesLabel(usage.disk_used_bytes);
-  if (usage.disk_limit_bytes <= 0) return { used, full: false };
+  if (usage.disk_limit_bytes <= 0) return { used, near: false, full: false };
   const percent = Math.min(100, Math.round((usage.disk_used_bytes / usage.disk_limit_bytes) * 100));
-  return { used, limit: bytesLabel(usage.disk_limit_bytes), percent, full: usage.disk_used_bytes >= usage.disk_limit_bytes };
+  return {
+    used, limit: bytesLabel(usage.disk_limit_bytes), percent,
+    near: usage.disk_used_bytes * 100 >= usage.disk_limit_bytes * usageWarningPercent,
+    full: usage.disk_used_bytes >= usage.disk_limit_bytes,
+  };
 }
 
 // "November 2026" from "2026-11".
@@ -184,24 +193,29 @@ export function parseWebsiteLog(v: unknown, kind: LogKind): WebsiteLog | undefin
 
 type Operation = "jobs" | "save-jobs" | "log" | "usage";
 const whatFailed: Record<Operation, string> = {
-  jobs: "The scheduled jobs could not be loaded.",
-  "save-jobs": "The scheduled jobs were not saved.",
+  jobs: "The cron jobs could not be loaded.",
+  "save-jobs": "The cron jobs were not saved.",
   log: "The log could not be loaded.",
   usage: "The usage could not be loaded.",
 };
-const seeItNow = "Reload the page to see the jobs as they are now before you try again.";
+const seeItNow = "Reload the page to see the cron jobs as they are now before you try again.";
+const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
 
 // message is what happened; why and next are shown under it; technical goes
-// under "Technical details".
+// under "Technical details". next is the admin's step and may name the
+// server and its services. customerNext is set where it does: the part of
+// the step a customer's own login can do. The screen then adds who to ask
+// (problemFrom in websites/state.ts); undefined means next suits both.
 export class SiteToolsApiError extends Error {
   readonly status: number;
   readonly why: string;
   readonly next: string;
+  readonly customerNext: string | undefined;
   readonly technical: string;
-  constructor(status: number, what: string, why: string, next: string, technical: string) {
+  constructor(status: number, what: string, why: string, next: string, technical: string, customerNext?: string) {
     super(what);
     this.name = "SiteToolsApiError";
-    this.status = status; this.why = why; this.next = next; this.technical = technical;
+    this.status = status; this.why = why; this.next = next; this.technical = technical; this.customerNext = customerNext;
   }
 }
 
@@ -209,7 +223,8 @@ function serverText(v: unknown, limit = 500): string {
   return text(v) ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, limit) : "";
 }
 
-function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
+// internal: a name the words leave out, for "Technical details".
+function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
   const change = operation === "save-jobs";
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
@@ -217,16 +232,19 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 404: return { why: detail || "That website was not found.", next: "Go back to Websites and choose it again." };
     case 409: return { why: detail || "The website changed or was busy.", next: seeItNow };
     case 413: case 422: return { why: detail || "The server did not accept the jobs.", next: "Correct the job named above, then save again." };
-    case 503: return { why: detail || "The account service is not available right now.", next: change ? seeItNow : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
-    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: change ? seeItNow : "Try again. If it keeps failing, check the Sifruno service log." };
+    case 503: return {
+      why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service is not running" }),
+      next: change ? seeItNow : "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", customerNext: change ? seeItNow : "Try again in a minute.",
+    };
+    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: change ? seeItNow : "Try again. If it keeps failing, check the Sifruno service log.", customerNext: change ? seeItNow : "Try again." };
   }
 }
 
 const unexpected = (operation: Operation, where: string) => new SiteToolsApiError(0,
   operation === "save-jobs" ? "The panel could not confirm the change." : whatFailed[operation],
   "The server's answer was not in the form the panel expects.",
-  operation === "save-jobs" ? seeItNow : "Reload the page. If it happens again, the panel and the server may be different versions.",
-  `${where}: response did not match the contract`);
+  operation === "save-jobs" ? seeItNow : versions,
+  `${where}: response did not match the contract`, operation === "save-jobs" ? seeItNow : "Reload the page.");
 
 async function request(operation: Operation, url: string, options: { method?: "GET" | "POST"; body?: unknown; csrf?: string; timeoutMs: number; signal?: AbortSignal }): Promise<unknown> {
   const method = options.method ?? "GET";
@@ -248,16 +266,17 @@ async function request(operation: Operation, url: string, options: { method?: "G
       });
     } catch {
       const what = sent ? "The panel could not confirm the change." : whatFailed[operation];
-      if (timedOut) throw new SiteToolsApiError(0, what, `The server did not answer within ${Math.round(options.timeoutMs / 1000)} seconds.`, sent ? seeItNow : "Try again.", `${where}: no answer in time`);
+      if (timedOut) throw new SiteToolsApiError(0, what, `The server did not answer within ${Math.round(options.timeoutMs / 1000)} seconds.`, sent ? seeItNow : "Try again.", `${where}: no answer in time`, sent ? seeItNow : "Try again.");
       const cancelled = Boolean(options.signal?.aborted);
-      throw new SiteToolsApiError(0, what, cancelled ? "The request was cancelled." : "The panel could not reach its server.", sent ? seeItNow : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`);
+      throw new SiteToolsApiError(0, what, cancelled ? "The request was cancelled." : "The panel could not reach its server.", sent ? seeItNow : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`,
+        sent ? seeItNow : "Check that this computer is online, then try again.");
     }
     const value: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
       const problem = object(value) ? value : {};
       const first = Array.isArray(problem.errors) && object(problem.errors[0]) ? serverText(problem.errors[0].message, 300) : "";
-      const { why, next } = explain(operation, response.status, serverText(problem.detail, 900));
-      throw new SiteToolsApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${first ? `; ${first}` : ""}`);
+      const { why, next, customerNext, internal } = explain(operation, response.status, serverText(problem.detail, 900));
+      throw new SiteToolsApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${first ? `; ${first}` : ""}${internal ? `; ${internal}` : ""}`, customerNext);
     }
     return value;
   } finally {

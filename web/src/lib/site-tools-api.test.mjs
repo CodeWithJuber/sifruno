@@ -1,4 +1,4 @@
-// Scheduled jobs, logs and usage client checks with synthetic answers; no server or state.
+// Cron jobs, logs and usage client checks with synthetic answers; no server or state.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -59,8 +59,8 @@ test("values read in plain words", () => {
   // The run time is shown on the server's clock, whatever the reader's zone.
   assert.equal(api.serverClock("2026-11-24T10:10:00+04:00", "en-GB"), "24 Nov 2026, 10:10");
   assert.match(api.serverClock(""), /^Never/);
-  assert.deepEqual(api.diskUse({ disk_used_bytes: 50 * 1024 * 1024, disk_limit_bytes: 200 * 1024 * 1024, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true }), { used: "50\u00a0MiB", limit: "200\u00a0MiB", percent: 25, full: false });
-  assert.deepEqual(api.diskUse({ disk_used_bytes: 10, disk_limit_bytes: 0, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true }), { used: "10\u00a0B", full: false });
+  assert.deepEqual(api.diskUse({ disk_used_bytes: 50 * 1024 * 1024, disk_limit_bytes: 200 * 1024 * 1024, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true }), { used: "50\u00a0MiB", limit: "200\u00a0MiB", percent: 25, near: false, full: false });
+  assert.deepEqual(api.diskUse({ disk_used_bytes: 10, disk_limit_bytes: 0, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true }), { used: "10\u00a0B", near: false, full: false });
   assert.equal(api.monthLabel("2026-11", "en-GB"), "November 2026");
 });
 
@@ -106,7 +106,7 @@ test("a refusal says what happened, why and what next, with the server's detail"
   await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Unprocessable Entity", status: 422, detail: "Job 1: The command contains %, which cron turns into a new line." }, 422), async () => {
     await assert.rejects(api.saveCron(accountId, 7, [{ schedule: "* * * * *", command: "x" }]), (error) => {
       assert.equal(error.name, "SiteToolsApiError");
-      assert.equal(error.message, "The scheduled jobs were not saved.");
+      assert.equal(error.message, "The cron jobs were not saved.");
       assert.match(error.why, /^Job 1: The command contains %/);
       assert.match(error.technical, /HTTP 422/);
       return true;
@@ -135,4 +135,68 @@ test("reads go to the site's own routes and check the answer", async () => {
   await withFetch(async () => json({ kind: "access", lines: "not a list" }), async () => {
     await assert.rejects(api.getLog(accountId, "access"), (error) => /did not match the contract/.test(error.technical));
   });
+});
+
+test("the disk is near its limit from 80% of it, by the bytes and not the rounded share", () => {
+  const use = (used, limit) => api.diskUse({ disk_used_bytes: used, disk_limit_bytes: limit, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true });
+  assert.equal(api.usageWarningPercent, 80);
+  assert.deepEqual([use(799, 1000).near, use(800, 1000).near, use(900, 1000).near], [false, true, true]);
+  // 79.6% shows as 80% but is not at the line yet, as on the gauge.
+  assert.deepEqual([use(796, 1000).percent, use(796, 1000).near], [80, false]);
+  assert.deepEqual([use(1000, 1000).near, use(1000, 1000).full], [true, true]);
+  assert.deepEqual([use(5000, 0).near, use(5000, 0).full], [false, false], "no limit, nothing to be near");
+});
+
+// What only an admin can do: look at the server, its services and its logs.
+const adminSteps = /Sifruno|this server|server's load|service log|different versions/;
+
+test("a failed server: the admin's step names the server, and a customer's own step does not", async () => {
+  // HTTP 503 without the server's words: the internal name is technical only.
+  await withFetch(async () => json({}, 503), async () => {
+    await assert.rejects(api.getCron(accountId), (error) => {
+      assert.equal(error.message, "The cron jobs could not be loaded.");
+      assert.equal(error.why, "A part of the server that this needs is not available right now.");
+      assert.doesNotMatch(error.why, /account service/);
+      assert.match(error.technical, /returned HTTP 503; .*account service/);
+      assert.equal(error.next, "Try again in a minute. If it keeps failing, check the Sifruno services on this server.");
+      assert.equal(error.customerNext, "Try again in a minute.");
+      return true;
+    });
+  });
+  await withFetch(async () => json({ detail: "The website is busy." }, 500), async () => {
+    await assert.rejects(api.getLog(accountId, "error"), (error) => error.why === "The website is busy." && /check the Sifruno service log\.$/.test(error.next) && error.customerNext === "Try again.");
+  });
+  // A change: reload first, for both; the customer is then told who to ask.
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({}, 503), async () => {
+    await assert.rejects(api.saveCron(accountId, 7, []), (error) => /^Reload the page to see the cron jobs/.test(error.next) && error.customerNext === error.next);
+  });
+  // No answer at all.
+  await withFetch(async () => { throw new TypeError("fetch failed"); }, async () => {
+    await assert.rejects(api.getUsage(accountId), (error) => error.status === 0 && /Check that Sifruno is running/.test(error.next) && error.customerNext === "Check that this computer is online, then try again.");
+  });
+  // An answer the panel cannot read.
+  await withFetch(async () => json({ nothing: true }), async () => {
+    await assert.rejects(api.getUsage(accountId), (error) => /different versions/.test(error.next) && error.customerNext === "Reload the page.");
+  });
+});
+
+test("a customer's own step never names the server, and a step for the person's own mistake suits both", async () => {
+  for (const status of [500, 502, 503, 504]) {
+    await withFetch(async () => json({}, status), async () => {
+      await assert.rejects(api.getCron(accountId), (error) => {
+        assert.equal(typeof error.customerNext, "string", `HTTP ${status}`);
+        assert.doesNotMatch(error.customerNext, adminSteps, `HTTP ${status}`);
+        return true;
+      });
+    });
+  }
+  for (const status of [401, 403, 404, 409, 422]) {
+    await withFetch(async () => json({}, status), async () => {
+      await assert.rejects(api.getCron(accountId), (error) => {
+        assert.equal(error.customerNext, undefined, `HTTP ${status}: one step for both readers`);
+        assert.doesNotMatch(error.next, adminSteps, `HTTP ${status}`);
+        return true;
+      });
+    });
+  }
 });

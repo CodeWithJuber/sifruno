@@ -36,9 +36,11 @@ import (
 // was applied with, and the redirects, error pages and PHP settings the
 // migration converted from the root .htaccess (olsweb moved.go and
 // phpini.go). PHPSettings hold the values the old server named, sorted by
-// name; webSites writes memory_limit no larger than the account's memory.
-// The canonical JSON is a string in the record; a set from before the
-// redirects or the PHP settings has the same JSON as before.
+// name, each with whether the old server locked it (Admin); webSites writes
+// memory_limit no larger than the account's memory. The canonical JSON is
+// a string in the record; a set from before the redirects, the PHP
+// settings or the lock has the same JSON as before, and a setting stored
+// without the lock is not locked.
 type siteFolders struct {
 	Folders     []olsweb.Folder           `json:"folders"`
 	Users       map[string]string         `json:"users"`
@@ -121,10 +123,11 @@ var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // validStoredPHP checks recorded PHP settings: each one the htaccess
 // converter carries, as it carries it, and the list one olsweb writes for
-// an account at the largest memory a plan may give.
+// an account at the largest memory a plan may give. A locked setting is
+// checked the same way: the lock adds no name or value.
 func validStoredPHP(settings []olsweb.PHPSetting) bool {
 	for _, s := range settings {
-		if !htaccess.CarriedPHPSetting(htaccess.PHPSetting{Name: s.Name, Value: s.Value, Flag: s.Flag}) {
+		if !htaccess.CarriedPHPSetting(htaccess.PHPSetting{Name: s.Name, Value: s.Value, Flag: s.Flag, Admin: s.Admin}) {
 			return false
 		}
 	}
@@ -134,7 +137,10 @@ func validStoredPHP(settings []olsweb.PHPSetting) bool {
 // sitePHP is a site's recorded PHP settings as its vhost writes them:
 // memory_limit no larger than memoryMiB, the account's memory, which
 // bounds each of its lsphp processes; -1 (no limit) becomes that memory
-// too. The rest are written as recorded.
+// too. The rest, and each setting's lock, are written as recorded, so a
+// memory_limit the old server locked stays locked at the lower value: the
+// site cannot raise it with ini_set here, and on the old server it could
+// not either.
 func sitePHP(settings []olsweb.PHPSetting, memoryMiB int) []olsweb.PHPSetting {
 	out := slices.Clone(settings)
 	for i, s := range out {
@@ -214,11 +220,12 @@ func protectionMoved(conv htaccess.SiteConversion) ([]olsweb.HtaccessRedirect, [
 	return redirects, pages
 }
 
-// protectionPHP maps the converted PHP settings, sorted by name.
+// protectionPHP maps the converted PHP settings, sorted by name, each
+// locked where the old server locked it.
 func protectionPHP(conv htaccess.SiteConversion) []olsweb.PHPSetting {
 	var out []olsweb.PHPSetting
 	for _, s := range conv.PHPSettings {
-		out = append(out, olsweb.PHPSetting{Name: s.Name, Value: s.Value, Flag: s.Flag})
+		out = append(out, olsweb.PHPSetting{Name: s.Name, Value: s.Value, Flag: s.Flag, Admin: s.Admin})
 	}
 	slices.SortFunc(out, func(a, b olsweb.PHPSetting) int { return strings.Compare(a.Name, b.Name) })
 	return out
@@ -246,7 +253,10 @@ func migrationFolders(rules []htaccess.FolderRule) []MigrationFolder {
 }
 
 // migrationMoved lists the converted redirects and error pages of the root
-// .htaccess in the same form: the path or expression, and what it became.
+// .htaccess, and the carried PHP settings, in the same form: the path,
+// expression or setting, and what it became. A PHP setting the old server
+// locked says so, as the copy locks it too and the site's code then cannot
+// change it.
 func migrationMoved(conv htaccess.SiteConversion) []MigrationFolder {
 	out := []MigrationFolder{}
 	for _, r := range conv.Redirects {
@@ -260,10 +270,18 @@ func migrationMoved(conv htaccess.SiteConversion) []MigrationFolder {
 		out = append(out, MigrationFolder{File: ".htaccess", Path: p.URL, Rule: fmt.Sprintf("error page for %d", p.Status)})
 	}
 	for _, s := range conv.PHPSettings {
-		out = append(out, MigrationFolder{File: settingFile(s), Path: s.Name, Rule: "PHP setting " + s.Value})
+		rule := "PHP setting " + s.Value
+		if s.Admin {
+			rule += lockedPHPText
+		}
+		out = append(out, MigrationFolder{File: settingFile(s), Path: s.Name, Rule: rule})
 	}
 	return out
 }
+
+// lockedPHPText ends the plan's line for a PHP setting the old server
+// locked with a php_admin line.
+const lockedPHPText = ", locked with php_admin on the old server, so it stays locked here: the website's own code cannot change it"
 
 // settingFile names the file a carried PHP setting came from: the root
 // .htaccess, the document root's .user.ini, or nginx's configuration.

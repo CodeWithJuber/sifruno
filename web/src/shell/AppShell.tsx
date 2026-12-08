@@ -257,7 +257,10 @@ export function AppShell() {
     if (focusLost()) focusMain();
   }, [pathname]);
 
+  // A customer's Home reads its own websites, not the server (CustomerHome),
+  // and reports that read as Home's.
   const active: Resource<unknown> | undefined = !page ? undefined
+    : page.id === "home" && limited ? pageResources.home
     : page.id === "home" || page.id === "storage" || page.id === "network" ? server
     : page.id === "server" ? services
     : pageResources[page.id];

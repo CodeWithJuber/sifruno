@@ -71,9 +71,8 @@ function useSearchParam(name: string): [string, (value: string, fallback?: strin
 }
 
 export function HomeView() {
-  const shell = useShell();
-  // A customer's Home is its websites; the server's readings are the admin's.
-  if (shell.viewer.restricted) return <WebsitesList />;
+  // Home decides by who is signed in: the admin's Home, or a customer's own
+  // (shell/Home.tsx, HomeScreen).
   return <HomeScreen />;
 }
 

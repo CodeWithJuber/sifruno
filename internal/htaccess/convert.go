@@ -1138,6 +1138,11 @@ type SiteConversion struct {
 	// php_flag lines, each setting once, its last line winning
 	// (phpsettings.go).
 	PHPSettings []PHPSetting `json:"php_settings,omitempty"`
+	// PHPFolders are the PHP settings the old server gave single folders
+	// below the document root (FolderPHP), sorted by path. A move from
+	// another server fills them (internal/hostaccounts); ConvertSite does
+	// not.
+	PHPFolders []FolderPHP `json:"php_folders,omitempty"`
 }
 
 // MaxSiteRedirects bounds the redirects a site's root .htaccess converts;

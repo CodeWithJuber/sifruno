@@ -1,0 +1,130 @@
+package sitesource
+
+// Temporary proof test for u01-vhost-modphp-version (run.sh copies it into
+// internal/sitesource as zz_vhostmodphp_proof_test.go and removes it). It
+// reads what the live Apache listed (apache2 -t -D DUMP_INCLUDES,
+// apache2 -M) and the files it read, with the run's conf folder named
+// /etc/apache2, and does what the move's serverSites does with them
+// (internal/hostaccounts/migrate_server.go): ParseApacheMainLoaded,
+// ParseApacheLoaded, Inherit, PHPLibrary, ServerSites, the package
+// manager's question when the move asks it (ModPHPPackagesCommand, run
+// here), ModPHPPackage and ResolvePHP. It uses only API the base commit
+// has, so the same file runs on both.
+
+import (
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestZZVhostModPHPProof(t *testing.T) {
+	run := os.Getenv("PROOF_RUN")
+	if run == "" {
+		t.Skip("PROOF_RUN not set")
+	}
+	conf := run + "/conf"
+	etc := func(s string) string { return strings.ReplaceAll(s, conf, "/etc/apache2") }
+	read := func(f string) string {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	list, mods := read(run+"/includes.txt"), read(run+"/modules.txt")
+	texts := map[string]string{}
+	for _, l := range strings.Split(list, "\n") {
+		if i := strings.Index(l, conf+"/"); i >= 0 {
+			f := strings.TrimSpace(l[i:])
+			texts[etc(f)] = etc(read(f))
+		}
+	}
+	inc, err := ParseApacheIncludes([]byte(etc(list)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadedMods := ParseApacheModules([]byte(mods))
+	m, err := ParseApacheMainLoaded(inc, answerFor(inc, texts), loadedMods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vhost := "/etc/apache2/sites/blog.conf"
+	apache, err := ParseApacheLoaded(vhost, []byte(texts[vhost]), loadedMods)
+	if err != nil || len(apache) != 1 {
+		t.Fatalf("%v %+v", err, apache)
+	}
+	m.Inherit(apache)
+	a := apache[0]
+	t.Logf("httpd -M: PHP module of PHP %d (list read: %v)", loadedMods.PHP, loadedMods.Known)
+	t.Logf("after Inherit: ModPHP %q (the main server's handler line), PHPValue.ModPHP %v (the virtual host's own PHP lines), PHPHandler %q, PHPSource %q", a.ModPHP, a.PHPValue.ModPHP, a.PHPHandler, a.PHPSource)
+	for _, p := range a.PHPValue.Settings {
+		t.Logf("  carried %s=%s from %s line %d", p.Name, p.Value, p.File, p.Line)
+	}
+	lib := m.PHPLibrary()
+	t.Logf("PHPLibrary: Written %q At %q File %q Major %d", lib.Written, lib.At, lib.File, lib.Major)
+
+	sites := ServerSites(nil, apache, nil)
+	ask := lib.File != "" && slices.ContainsFunc(sites, func(s ServerSite) bool {
+		return s.Server == "apache" && (s.ModPHP != "" || s.PHPValue.ModPHP) && s.PHPSource == ""
+	})
+	t.Logf("the move asks the old server's package manager (migrate_server.go modPHPPackages' condition): %v", ask)
+	if ask {
+		out, err := exec.Command("/bin/bash", "-c", ModPHPPackagesCommand).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lib.Files = ParseModPHPPackages(out)
+		t.Logf("  ModPHPPackagesCommand run here (Ubuntu, no RHEL module folders) answered %q", out)
+	}
+	out, err := exec.Command("/bin/bash", "-c", FPMVersionsCommand).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	here := ParseFPMVersions(out)
+	t.Logf("FPMVersionsCommand run here answered %q", strings.TrimSpace(string(out)))
+
+	live := read(run + "/live.txt")
+	ran := ""
+	for _, l := range strings.Split(live, "\n") {
+		if v, ok := strings.CutPrefix(l, "phpversion="); ok {
+			if parts := strings.SplitN(v, ".", 3); len(parts) >= 2 {
+				ran = parts[0] + "." + parts[1]
+			}
+		}
+	}
+	t.Logf("the live page printed PHP %s", ran)
+	fail := 0
+	for _, sc := range []struct {
+		name     string
+		versions map[string]string
+	}{
+		{"this container's PHP-FPM (FPMVersionsCommand above)", here},
+		{"stand-in: a server whose only PHP-FPM is PHP 8.2", map[string]string{"/usr/sbin/php-fpm8.2": "8.2"}},
+	} {
+		s := sites[0]
+		s.Notes = slices.Clone(s.Notes)
+		s.ModPHPPackage(lib)
+		s.ResolvePHP(nil, sc.versions)
+		t.Logf("--- %s: PHPSource %q", sc.name, s.PHPSource)
+		for _, n := range s.Notes {
+			t.Logf("  note [%s] %s: %s", n.Part, n.Where, n.Text)
+		}
+		if s.PHPSource == "php"+ran+"-fpm" {
+			t.Logf("PASS  PHPSource %s is the PHP the live page ran (%s)", s.PHPSource, ran)
+		} else {
+			t.Logf("FAIL  PHPSource %q is not the PHP the live page ran (%s)", s.PHPSource, ran)
+			fail++
+		}
+	}
+	if ask {
+		t.Logf("FAIL  the move would ask the old server's package manager for a version the library's name says")
+		fail++
+	} else {
+		t.Logf("PASS  the move does not ask the old server's package manager")
+	}
+	if fail > 0 {
+		t.Fail()
+	}
+}

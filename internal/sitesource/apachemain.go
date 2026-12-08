@@ -230,6 +230,19 @@ const maxMainPHPLines = 128
 // /usr/lib/apache2/modules/libphp8.3.so).
 var modPHPLib = regexp.MustCompile(`^libphp([5-8])\.([0-9]{1,2})\.so$`)
 
+// libPHP is the PHP version ("8.3") the name of the library Apache's main
+// server loads mod_php from says (modPHPLib), when its major version is
+// that of the PHP module Apache's list of loaded modules names, or the
+// list was not read; otherwise "". Apache loads one mod_php for the main
+// server and every virtual host: the first LoadModule line's (phpLib).
+func (m *ApacheMain) libPHP() string {
+	v := modPHPLib.FindStringSubmatch(path.Base(m.phpLib))
+	if v == nil || m.mods.Known && strconv.Itoa(m.mods.PHP) != v[1] {
+		return ""
+	}
+	return v[1] + "." + v[2]
+}
+
 // ModPHPLibrary is the file the old server's Apache loads mod_php from
 // (ApacheMain.PHPLibrary), and what the old server's package manager says
 // of the mod_php libraries in RHEL's module folders (Files, which the
@@ -252,6 +265,11 @@ type ModPHPLibrary struct {
 	// name is (phpModules).
 	Major int
 	Files []ModPHPFile
+	// named is the PHP version ("8.3") the file's name says when Apache
+	// takes it for mod_php's (ApacheMain.libPHP: Debian's libphpX.Y.so),
+	// else "": ServerSite.ModPHPPackage names the file in the note of a
+	// site that took it.
+	named string
 }
 
 // PHPLibrary is the mod_php library Apache's main server loads: the file
@@ -273,7 +291,7 @@ func (m *ApacheMain) PHPLibrary() ModPHPLibrary {
 	if m == nil || m.phpLib == "" {
 		return ModPHPLibrary{}
 	}
-	lib := ModPHPLibrary{Written: m.phpLib, At: m.phpLibAt, Major: m.phpLibMajor}
+	lib := ModPHPLibrary{Written: m.phpLib, At: m.phpLibAt, Major: m.phpLibMajor, named: m.libPHP()}
 	if m.mods.Known {
 		lib.Major = m.mods.PHP
 	}
@@ -1590,8 +1608,11 @@ func filesTails(re *syntax.Regexp) (tails []regexTail, ok bool) {
 }
 
 // Inherit gives each site what holds for it from outside its own lines:
-// the handler Apache's main server hands its PHP files to (handler), and
-// the TLS lines, as mod_ssl merges them (ApacheMain), in three steps.
+// the handler Apache's main server hands its PHP files to (handler), the
+// main server's PHP lines (mainPHP), the PHP version the name of the
+// library Apache loads mod_php from says, for a site whose virtual host
+// shows mod_php (vhostModPHP), and the TLS lines, as mod_ssl merges them
+// (ApacheMain), in three steps.
 //
 // First the certificate and key (certificate). A virtual host that turns
 // TLS on (SSLEngine On or Optional, its own or the main server's) and
@@ -1638,6 +1659,7 @@ func (m *ApacheMain) Inherit(sites []ApacheSite) {
 		s := &sites[i]
 		m.handler(s)
 		m.mainPHP(s)
+		m.vhostModPHP(s)
 		var at apacheCertWhere
 		if m.listed {
 			at = m.certificate(s)
@@ -1787,9 +1809,10 @@ func (m *ApacheMain) handler(s *ApacheSite) {
 	case modPHPHandlers[h.value]:
 		s.ModPHP, s.modPHP = h.where, m.mods.PHP
 		// The library a LoadModule line loads may name mod_php's version,
-		// when it is the PHP the list of loaded modules names.
-		if v := modPHPLib.FindStringSubmatch(path.Base(m.phpLib)); v != nil && (m.mods.PHP == 0 || strconv.Itoa(m.mods.PHP) == v[1]) {
-			s.PHPSource = "php" + v[1] + "." + v[2] + "-fpm"
+		// when it is the PHP the list of loaded modules names (libPHP; a
+		// list that names no PHP module returned above).
+		if v := m.libPHP(); v != "" {
+			s.PHPSource = "php" + v + "-fpm"
 		}
 	default:
 		run.other = h.value
@@ -1814,6 +1837,29 @@ func (m *ApacheMain) handler(s *ApacheSite) {
 	}
 	// readPHP marks PHPValue.ModPHP for a site whose ModPHP is set.
 	s.rejudge(run)
+}
+
+// vhostModPHP gives a site whose PHP was mod_php by its virtual host's
+// own PHP lines alone (PHPValue.ModPHP without ModPHP: no line of the
+// main server decided the handler of its PHP files, handler) what handler
+// gives a site the main server hands to mod_php: the PHP version of the
+// module Apache's list of loaded modules names (modPHP: the PHP-FPM
+// version ResolvePHP falls back on must be of that major version), and
+// the PHP version the name of the library Apache loads mod_php from says,
+// under the same condition (libPHP), unless its virtual host named one.
+// A site that takes it has a version before the move asks the old
+// server's package manager, which it then does not do for that site, and
+// ServerSite.ModPHPPackage gives it the note naming the library and its
+// LoadModule line (PHPLibrary's named). Call it after handler and
+// mainPHP, which judge PHPValue.ModPHP.
+func (m *ApacheMain) vhostModPHP(s *ApacheSite) {
+	if !s.PHPValue.ModPHP || s.ModPHP != "" {
+		return
+	}
+	s.modPHP = m.mods.PHP
+	if v := m.libPHP(); v != "" && s.PHPSource == "" {
+		s.PHPSource = "php" + v + "-fpm"
+	}
 }
 
 // mainPHP gives the site the PHP lines of Apache's main server that hold

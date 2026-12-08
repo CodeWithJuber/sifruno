@@ -10,11 +10,15 @@ import (
 // folders (ApacheSite.siteDir). Apache applies a <Directory> section for
 // the document root or any folder above it, "/" included, to every file
 // of the site, merged by the length of its path with the main server's
-// (ap_directory_walk, ap_core_reorder_directories); mod_php lays each
-// one's PHP lines over what came before, a php_admin line locking its
-// setting (merge_php_config). The live run of Apache 2.4.58 with mod_php
-// 8.3.6 this was checked against had the lines of
-// TestVirtualHostDirectoriesMergeWithTheMainServers.
+// (ap_directory_walk, ap_core_reorder_directories), a path written with
+// //, /./ or .. as it reads once cleaned (dirsection's
+// apr_filepath_merge); mod_php lays each one's PHP lines over what came
+// before, a php_admin line locking its setting (merge_php_config). A
+// section with a wildcard or a regular expression applied as far as its
+// pattern matched, which Sifruno does not work out. The live runs of
+// Apache 2.4.58 with mod_php 8.3.6 this was checked against had the lines
+// of TestVirtualHostDirectoriesMergeWithTheMainServers and
+// TestVirtualHostDirectoryPathsAsApacheCleansThem.
 
 // vhostDirRoot is the document root of the cases below, a folder below the
 // site's own: /var/www/blog and /var/www are above it.
@@ -56,6 +60,19 @@ func TestVirtualHostDirectoryAboveTheDocumentRoot(t *testing.T) {
 			modPHP: true, settings: "5 memory_limit=144M"},
 		{name: "a DocumentRoot line with a trailing slash", root: "\"/var/www/blog/public/\"", body: []string{"<Directory /var/www/blog>", mem, "</Directory>"},
 			modPHP: true, settings: "5 memory_limit=144M"},
+		// A path not written clean counts as Apache cleans it (dirsection's
+		// apr_filepath_merge, as path.Clean): // and /./ dropped, each ..
+		// taking the part before it away, a .. at "/" staying there.
+		{name: "a folder above written with //", body: []string{"<Directory /var/www//>", mem, "</Directory>"},
+			modPHP: true, settings: "5 memory_limit=144M"},
+		{name: "a folder above written with /./", body: []string{"<Directory /var/./www>", mem, "</Directory>"},
+			modPHP: true, settings: "5 memory_limit=144M"},
+		{name: "the document root written with .. and //", body: []string{"<Directory /var/www/blog/public/wp-admin/..//>", mem, "</Directory>"},
+			modPHP: true, settings: "5 memory_limit=144M"},
+		{name: "a .. at the root folder stays there", body: []string{"<Directory \"/../var/www/x/../blog/\">", mem, "</Directory>"},
+			modPHP: true, settings: "5 memory_limit=144M"},
+		{name: "the root folder written as //", body: []string{"<Directory //>", mem, "</Directory>"},
+			modPHP: true, settings: "5 memory_limit=144M"},
 
 		// Sections that apply to part of the site, or that Sifruno does not
 		// match against its folder, stay notes.
@@ -68,22 +85,41 @@ func TestVirtualHostDirectoryAboveTheDocumentRoot(t *testing.T) {
 				"6: php_value memory_limit: it is inside <Directory /var/www/blog2> (" + at(5) + ")" + partOnly,
 				"9: php_value upload_max_filesize: it is inside <Directory /srv> (" + at(8) + ")" + partOnly,
 			}},
-		{name: "wildcard, regular expression, DirectoryMatch, not clean, a variable", body: []string{met,
+		{name: "below the document root written with ..", body: []string{met, "<Directory /var/www/blog/public/x/../wp-admin>", mem, "</Directory>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"6: php_value memory_limit: it is inside <Directory /var/www/blog/public/x/../wp-admin> (" + at(5) + ")" + partOnly}},
+		{name: "another folder written with ..", body: []string{met, "<Directory /var/www/blog/public/../../blog2>", mem, "</Directory>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"6: php_value memory_limit: it is inside <Directory /var/www/blog/public/../../blog2> (" + at(5) + ")" + partOnly}},
+		// A wildcard or a regular expression: Apache applied the section as
+		// far as its pattern matched each request's folders or file, which
+		// Sifruno does not work out, so whether the line applied is not
+		// known. A section inside one is named by the pattern, as the main
+		// server's notes do.
+		{name: "wildcard, regular expression, DirectoryMatch", body: []string{met,
 			"<Directory /var/www/bl*>", mem, "</Directory>",
 			"<Directory ~ \"^/var/www\">", "    php_value upload_max_filesize 64M", "</Directory>",
 			"<DirectoryMatch \"^/var/www\">", "    php_value post_max_size 70M", "</DirectoryMatch>",
-			"<Directory /var/www//>", "    php_value max_input_vars 2000", "</Directory>",
-			"<Directory /var/./www>", "    php_value max_input_time 50", "</Directory>",
-			"<Directory ${SITES}>", "    php_value max_file_uploads 9", "</Directory>"},
+			"<Directory /var/www/blog/publi?>", "    php_value max_input_vars 2000", "</Directory>",
+			"<Directory /var/www/[b]log>", "    php_value max_input_time 50", "</Directory>",
+			"<Directory /var/www/blog/public/wp-*>", "    php_value max_file_uploads 9", "</Directory>",
+			"<Directory /var/www/bl*>", "<Files wp-login.php>", "    php_value max_input_nesting_level 32", "</Files>", "</Directory>"},
 			modPHP: true, settings: "4 max_execution_time=21",
 			notes: []string{
-				"6: php_value memory_limit: it is inside <Directory /var/www/bl*> (" + at(5) + ")" + partOnly,
-				"9: php_value upload_max_filesize: it is inside <Directory ~ ^/var/www> (" + at(8) + ")" + partOnly,
-				"12: php_value post_max_size: it is inside <DirectoryMatch ^/var/www> (" + at(11) + ")" + partOnly,
-				"15: php_value max_input_vars: it is inside <Directory /var/www//> (" + at(14) + ")" + partOnly,
-				"18: php_value max_input_time: it is inside <Directory /var/./www> (" + at(17) + ")" + partOnly,
-				"21: php_value max_file_uploads: it is inside <Directory ${SITES}> (" + at(20) + ")" + partOnly,
+				"6: php_value memory_limit: the virtual host sets this in <Directory /var/www/bl*> (" + at(5) + ")" + notMatched,
+				"9: php_value upload_max_filesize: the virtual host sets this in <Directory ~ ^/var/www> (" + at(8) + ")" + notMatched,
+				"12: php_value post_max_size: the virtual host sets this in <DirectoryMatch ^/var/www> (" + at(11) + ")" + notMatched,
+				"15: php_value max_input_vars: the virtual host sets this in <Directory /var/www/blog/publi?> (" + at(14) + ")" + notMatched,
+				"18: php_value max_input_time: the virtual host sets this in <Directory /var/www/[b]log> (" + at(17) + ")" + notMatched,
+				"21: php_value max_file_uploads: the virtual host sets this in <Directory /var/www/blog/public/wp-*> (" + at(20) + ")" + notMatched,
+				"25: php_value max_input_nesting_level: the virtual host sets this in <Directory /var/www/bl*> (" + at(23) + ")" + notMatched,
 			}},
+		// A path with a variable is neither one folder as written
+		// (literalDir) nor a pattern: it keeps the note for a section that
+		// applies to part of the site.
+		{name: "a variable", body: []string{met, "<Directory ${SITES}>", mem, "</Directory>"},
+			modPHP: true, settings: "4 max_execution_time=21",
+			notes: []string{"6: php_value memory_limit: it is inside <Directory ${SITES}> (" + at(5) + ")" + partOnly}},
 		// A DocumentRoot that is not one folder as written: only a section
 		// for it exactly counts, as before.
 		{name: "a DocumentRoot with a variable", root: "${SITE_ROOT}", body: []string{met, "<Directory /var/www>", mem, "</Directory>", "<Directory />", "    php_value upload_max_filesize 64M", "</Directory>", "<Directory ${SITE_ROOT}>", "    php_value post_max_size 70M", "</Directory>"},
@@ -117,6 +153,13 @@ func TestVirtualHostDirectoryAboveTheDocumentRoot(t *testing.T) {
 		{name: "two sections for one folder above", body: []string{"<Directory /var/www>", mem, "</Directory>", "<Directory /var/www/>", "    php_value memory_limit 155M", "</Directory>"},
 			modPHP: true, settings: "8 memory_limit=155M",
 			notes: []string{"5: " + notMine + "memory_limit in the website's virtual host is not carried: line 8 in a later <Directory /var/www/> (line 7) sets it again, and Apache applies the sections for one folder in the order they stand."}},
+		// A path not written clean merges by the length of its clean path.
+		{name: "the document root written with // after a folder above written with /./", body: []string{"<Directory /var/www//blog//public//>", mem, "</Directory>", "<Directory /var/./www>", "    php_value memory_limit 155M", "</Directory>"},
+			modPHP: true, settings: "5 memory_limit=144M",
+			notes: []string{"8: " + notMine + "memory_limit in the website's virtual host is not carried: line 5 in <Directory /var/www//blog//public//> (line 4)" + longerPath}},
+		{name: "one folder written two ways, in the order they stand", body: []string{"<Directory /var/www/blog/..>", mem, "</Directory>", "<Directory /var/./www/>", "    php_value memory_limit 155M", "</Directory>"},
+			modPHP: true, settings: "8 memory_limit=155M",
+			notes: []string{"5: " + notMine + "memory_limit in the website's virtual host is not carried: line 8 in a later <Directory /var/./www/> (line 7) sets it again, and Apache applies the sections for one folder in the order they stand."}},
 
 		// php_admin locks: a shallower section's against a deeper one's
 		// php_value, and a deeper section's php_admin over a shallower one.
@@ -213,8 +256,9 @@ func TestVirtualHostDirectoryAboveTheDocumentRoot(t *testing.T) {
 //	pcre.backtrack_limit '100003'  <IfModule mod_php.c> held
 //	pcre.recursion_limit '100000'  php.ini's: <IfModule mod_php7.c> did not hold
 //	max_file_uploads '20'          php.ini's; '5' for a page in /sub
-//	session.cookie_lifetime '81', error_reporting '4', html_errors '0'
-//	                               the wildcard, the <DirectoryMatch> and /var/www// applied too
+//	html_errors '0'                <Directory /var/www//>, /var/www once cleaned
+//	session.cookie_lifetime '81', error_reporting '4'
+//	                               the wildcard and the <DirectoryMatch> matched the site's folder
 const vhostDirMainConf = `<Directory /var/www>
     php_value max_input_vars 2001
     php_value default_socket_timeout 71
@@ -282,9 +326,10 @@ const vhostDirVhost = `<VirtualHost *:80>
 // The virtual host's <Directory> sections for "/" and the folders above
 // its document root merge with the main server's by the length of their
 // path, the main server's first for one folder, and a php_admin line of
-// either locks a later php_value line of the other. Each setting carries
-// what PHP printed (vhostDirMainConf); the sections that applied as well
-// but that Sifruno does not match are named, not carried.
+// either locks a later php_value line of the other; <Directory /var/www//>
+// counts as /var/www. Each setting carries what PHP printed
+// (vhostDirMainConf); the wildcard and the <DirectoryMatch>, which applied
+// as well but which Sifruno does not match, are named, not carried.
 func TestVirtualHostDirectoriesMergeWithTheMainServers(t *testing.T) {
 	s := debianMainPHP(t, false, []confFile{{3, mainPHPFile, vhostDirMainConf}}, vhostDirVhost)
 	if !s.PHPValue.ModPHP || s.ModPHP == "" || len(s.Refused) != 0 {
@@ -306,6 +351,7 @@ func TestVirtualHostDirectoriesMergeWithTheMainServers(t *testing.T) {
 		vhost("default_socket_timeout 72") + " default_socket_timeout=72",
 		vhost("upload_max_filesize 22M") + " upload_max_filesize=22M locked",
 		vhost("pcre.backtrack_limit") + " pcre.backtrack_limit=100003",
+		vhost("html_errors off") + " html_errors=off",
 	}, "\n")
 	if got := settingsAt(s.PHPValue); got != want {
 		t.Errorf("settings\n%s\nwant\n%s", got, want)
@@ -321,6 +367,9 @@ func TestVirtualHostDirectoriesMergeWithTheMainServers(t *testing.T) {
 	partOf := func(at, text, in string) string {
 		return vhost(at) + ": " + text + ": it is inside " + in + " (" + vhost(in) + ")" + partOnly
 	}
+	patternOf := func(at, text, in string) string {
+		return vhost(at) + ": " + text + ": the virtual host sets this in " + in + " (" + vhost(in) + ")" + notMatched
+	}
 	want = strings.Join([]string{
 		vhostNote("post_max_size 41M", "post_max_size", line("post_max_size 42M")+" in "+section("/var/www/blog", "<Directory /var/www/blog>")+strings.TrimSuffix(overTopAbove, ".")),
 		vhostNote("session.gc_maxlifetime 1001", "session.gc_maxlifetime", line("session.gc_maxlifetime 1002")+" in "+section("/", "<Directory />")+strings.TrimSuffix(overTopAbove, ".")),
@@ -331,9 +380,8 @@ func TestVirtualHostDirectoriesMergeWithTheMainServers(t *testing.T) {
 		vhostNote("max_execution_time 32", "max_execution_time", "Apache's main server locks it with a php_admin line ("+conf("max_execution_time 31")+"), which a php_value line in the virtual host's <Directory> section cannot change, so the line did nothing there"),
 		vhostNote("upload_max_filesize 21M", "upload_max_filesize", line("upload_max_filesize 22M")+" in "+section("/var/www/blog", "<Directory /var/www/blog>")+strings.TrimSuffix(longerPath, ".")),
 		vhost("pcre.recursion_limit") + ": php_value pcre.recursion_limit: it is inside <IfModule mod_php7.c> (" + vhost("<IfModule mod_php7.c>") + "), which Apache reads only when PHP 7's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server. It is not carried.",
-		partOf("session.cookie_lifetime", "php_value session.cookie_lifetime", "<Directory /var/www/bl*>"),
-		partOf("error_reporting", "php_value error_reporting", "<DirectoryMatch \"^/var/www/blog\">"),
-		partOf("html_errors", "php_flag html_errors", "<Directory /var/www//>"),
+		patternOf("session.cookie_lifetime", "php_value session.cookie_lifetime", "<Directory /var/www/bl*>"),
+		patternOf("error_reporting", "php_value error_reporting", "<DirectoryMatch \"^/var/www/blog\">"),
 		mainNote("max_input_vars 2001", "max_input_vars", "the virtual host sets it again at "+line("max_input_vars 2002")+", in "+section("/var/www/", "<Directory /var/www/>")+", and Apache applies the <Directory> sections for one folder in the order it read them, the main server's before the virtual host's"),
 		mainNote("display_errors on", "display_errors", "the virtual host locks it with a php_admin line ("+line("display_errors off")+"), which a php_flag line in a <Directory> section of Apache's main server cannot change, so the line did nothing there"),
 		mainNote("default_socket_timeout 71", "default_socket_timeout", "the virtual host sets it again at "+line("default_socket_timeout 72")+", in "+section("/var/www/blog", "<Directory /var/www/blog>")+", and Apache applies a <Directory> section for a longer path after one for a shorter path"),
@@ -368,5 +416,120 @@ func TestVirtualHostDirectoriesDidNothingForPHPFPM(t *testing.T) {
 	fpm := mainPHPFile + " line 2: Apache's main server sets PHP lines for the website (" + mainPHPFile + " line 2 and 4 more), which only mod_php reads, and the website's PHP ran in PHP-FPM, so they did nothing for it and are not carried."
 	if len(s.Notes) != lines+1 || !strings.HasSuffix(notes, "\n"+fpm) || strings.Contains(notes, "is not carried:") {
 		t.Errorf("notes\n%s", notes)
+	}
+}
+
+// vhostDirCleanMainConf and vhostDirCleanVhost are the main server's file
+// and the virtual host of the second live run, with /var for the run's own
+// folder: <Directory> paths written with //, /./ and .., and pattern
+// sections. What PHP printed, and why:
+//
+//	memory_limit '210M'             the document root's <Directory /var/www//blog//public//> after <Directory /var/./www>, though it stands first
+//	html_errors '0'                 the same section
+//	max_input_vars '3001'           <Directory /var/./www>
+//	upload_max_filesize '31M'       the virtual host's <Directory /var/./www> after the main server's <Directory /var/www>
+//	max_input_time '71'             <Directory /var/www/blog/public/sub/..>, the document root
+//	post_max_size '43M'             <Directory /../var/www/x/../blog/> over the top-level line
+//	max_input_nesting_level '64'    php.ini's; '55' in /sub (<Directory /var/www/blog/public/x/../sub>)
+//	default_socket_timeout '60'     php.ini's; '66' in /sub
+//	session.cookie_lifetime '82'    <Directory /var/www/bl*> matched every page
+//	session.gc_maxlifetime '1440'   php.ini's: <Directory /var/www/zz*> matched none
+//	error_reporting '5'             <DirectoryMatch ^/var/www/blog> matched every page
+//	max_file_uploads '20'           php.ini's; '6' in /sub (<Directory ~ ^/var/www/blog/public/sub>)
+const vhostDirCleanMainConf = `<Directory /var/www>
+    php_value upload_max_filesize 30M
+</Directory>
+`
+
+const vhostDirCleanVhost = `<VirtualHost *:80>
+    ServerName blog.example.test
+    DocumentRoot /var/www/blog/public
+    php_value post_max_size 41M
+    <Directory /var/www//blog//public//>
+        php_value memory_limit 210M
+        php_flag html_errors off
+    </Directory>
+    <Directory /var/./www>
+        php_value memory_limit 220M
+        php_value max_input_vars 3001
+        php_value upload_max_filesize 31M
+    </Directory>
+    <Directory /var/www/blog/public/sub/..>
+        php_value max_input_time 71
+    </Directory>
+    <Directory /../var/www/x/../blog/>
+        php_value post_max_size 43M
+    </Directory>
+    <Directory /var/www/blog/public/x/../sub>
+        php_value max_input_nesting_level 55
+    </Directory>
+    <Directory /var/www/blog/public/sub>
+        php_value default_socket_timeout 66
+    </Directory>
+    <Directory /var/www/bl*>
+        php_value session.cookie_lifetime 82
+    </Directory>
+    <Directory /var/www/zz*>
+        php_value session.gc_maxlifetime 1005
+    </Directory>
+    <DirectoryMatch "^/var/www/blog">
+        php_value error_reporting 5
+    </DirectoryMatch>
+    <Directory ~ "^/var/www/blog/public/sub">
+        php_value max_file_uploads 6
+    </Directory>
+</VirtualHost>
+`
+
+// A virtual host's <Directory> path counts as Apache cleans it, merged by
+// the length of its clean path with the main server's sections; a pattern
+// section, which applied to the whole site, part of it or none of it as
+// it matched, is named with a reach that is not known. Each setting
+// carries what PHP printed (vhostDirCleanMainConf).
+func TestVirtualHostDirectoryPathsAsApacheCleansThem(t *testing.T) {
+	s := debianMainPHP(t, false, []confFile{{3, mainPHPFile, vhostDirCleanMainConf}}, vhostDirCleanVhost)
+	if !s.PHPValue.ModPHP || s.ModPHP == "" || len(s.Refused) != 0 {
+		t.Fatalf("mod_php %q %v refused %v", s.ModPHP, s.PHPValue.ModPHP, s.Refused)
+	}
+	conf := func(s string) string { return lineOf(t, mainPHPFile, vhostDirCleanMainConf, s) }
+	vhost := func(s string) string { return lineOf(t, debianBlog, vhostDirCleanVhost, s) }
+	line := func(s string) string { return strings.TrimPrefix(vhost(s), debianBlog+" ") }
+	want := strings.Join([]string{
+		vhost("memory_limit 210M") + " memory_limit=210M",
+		vhost("html_errors off") + " html_errors=off",
+		vhost("max_input_vars 3001") + " max_input_vars=3001",
+		vhost("upload_max_filesize 31M") + " upload_max_filesize=31M",
+		vhost("max_input_time 71") + " max_input_time=71",
+		vhost("post_max_size 43M") + " post_max_size=43M",
+	}, "\n")
+	if got := settingsAt(s.PHPValue); got != want {
+		t.Errorf("settings\n%s\nwant\n%s", got, want)
+	}
+	vhostNote := func(at, name, why string) string {
+		return vhost(at) + ": The PHP setting " + name + " in the website's virtual host is not carried: " + why + "."
+	}
+	section := func(in string) string { return in + " (" + line(in) + ")" }
+	partOf := func(at, text, in string) string {
+		return vhost(at) + ": " + text + ": it is inside " + in + " (" + vhost(in) + ")" + partOnly
+	}
+	patternOf := func(at, text, in string) string {
+		return vhost(at) + ": " + text + ": the virtual host sets this in " + in + " (" + vhost(in) + ")" + notMatched
+	}
+	want = strings.Join([]string{
+		vhostNote("post_max_size 41M", "post_max_size", line("post_max_size 43M")+" in "+section("<Directory /../var/www/x/../blog/>")+strings.TrimSuffix(overTopAbove, ".")),
+		vhostNote("memory_limit 220M", "memory_limit", line("memory_limit 210M")+" in "+section("<Directory /var/www//blog//public//>")+strings.TrimSuffix(longerPath, ".")),
+		partOf("max_input_nesting_level 55", "php_value max_input_nesting_level", "<Directory /var/www/blog/public/x/../sub>"),
+		partOf("default_socket_timeout 66", "php_value default_socket_timeout", "<Directory /var/www/blog/public/sub>"),
+		patternOf("session.cookie_lifetime", "php_value session.cookie_lifetime", "<Directory /var/www/bl*>"),
+		patternOf("session.gc_maxlifetime", "php_value session.gc_maxlifetime", "<Directory /var/www/zz*>"),
+		patternOf("error_reporting", "php_value error_reporting", "<DirectoryMatch \"^/var/www/blog\">"),
+		patternOf("max_file_uploads", "php_value max_file_uploads", "<Directory ~ \"^/var/www/blog/public/sub\">"),
+		conf("upload_max_filesize 30M") + ": The PHP setting upload_max_filesize in Apache's main server configuration is not carried: the virtual host sets it again at " + line("upload_max_filesize 31M") + ", in " + section("<Directory /var/./www>") + ", and Apache applies the <Directory> sections for one folder in the order it read them, the main server's before the virtual host's.",
+	}, "\n")
+	// Sections are named as the virtual host wrote them, without quotes.
+	want = strings.Replace(want, "<DirectoryMatch \"^/var/www/blog\"> (", "<DirectoryMatch ^/var/www/blog> (", 1)
+	want = strings.Replace(want, "<Directory ~ \"^/var/www/blog/public/sub\"> (", "<Directory ~ ^/var/www/blog/public/sub> (", 1)
+	if got := items(s.Notes); got != want {
+		t.Errorf("notes\n%s\nwant\n%s", got, want)
 	}
 }

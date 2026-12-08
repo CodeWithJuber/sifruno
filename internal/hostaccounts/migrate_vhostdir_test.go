@@ -16,9 +16,12 @@ import (
 // <Directory> for the document root goes over the virtual host's for
 // /var/www, and the virtual host's for /var/www over the main server's for
 // the same folder), a php_admin line in <Directory /> locking the later
-// php_value lines and the root .htaccess's. A section for a folder below
-// the document root, and one with a wildcard, are named, not carried.
-// Apache 2.4.58 with mod_php 8.3.6 applied the same merge.
+// php_value lines and the root .htaccess's. A section whose path is not
+// written clean counts as Apache cleans it: <Directory
+// /var/www/blog/wp-admin/..//> is the document root's. A section for a
+// folder below the document root is named, not carried, and so is one
+// with a wildcard, whose reach Sifruno does not work out. Apache 2.4.58
+// with mod_php 8.3.6 applied the same merge.
 func TestServerPlanCarriesTheVirtualHostsDirectoriesAboveTheDocumentRoot(t *testing.T) {
 	const settings = "/etc/apache2/conf-enabled/php-settings.conf"
 	const settingsConf = "<Directory /var/www>\n    php_value max_input_vars 1111\n</Directory>\n<Directory /var/www/blog>\n    php_value upload_max_filesize 33M\n</Directory>\n"
@@ -41,6 +44,9 @@ func TestServerPlanCarriesTheVirtualHostsDirectoriesAboveTheDocumentRoot(t *test
 		"    </Directory>\n" +
 		"    <Directory /var/www/bl*>\n" +
 		"        php_value max_input_time 90\n" +
+		"    </Directory>\n" +
+		"    <Directory /var/www/blog/wp-admin/..//>\n" +
+		"        php_value default_socket_timeout 45\n" +
 		"    </Directory>\n" +
 		"</VirtualHost>\n"
 	apacheOnly(t, f, debianBlogConf, vhost)
@@ -78,12 +84,15 @@ func TestServerPlanCarriesTheVirtualHostsDirectoriesAboveTheDocumentRoot(t *test
 		"max_input_vars": {debianBlogConf, "PHP setting 2222"},
 		// The root .htaccess over the virtual host's <Directory /var/www/>.
 		"post_max_size": {".htaccess", "PHP setting 99M"},
+		// <Directory /var/www/blog/wp-admin/..//>, the document root once
+		// cleaned.
+		"default_socket_timeout": {debianBlogConf, "PHP setting 45"},
 	} {
 		if c := moved[name]; c.File != want.file || c.Rule != want.rule {
 			t.Errorf("%s = %+v, want %s %q", name, c, want.file, want.rule)
 		}
 	}
-	if len(moved) != 4 {
+	if len(moved) != 5 {
 		t.Errorf("converted %+v", plan.Converted)
 	}
 	notes := notesText(plan.NotCarried)
@@ -92,7 +101,7 @@ func TestServerPlanCarriesTheVirtualHostsDirectoriesAboveTheDocumentRoot(t *test
 		"php " + debianBlogConf + " line 9: The PHP setting upload_max_filesize in the website's virtual host is not carried: Apache's main server sets it again at " + settings + " line 5, in <Directory /var/www/blog> (" + settings + " line 4), and Apache applies a <Directory> section for a longer path after one for a shorter path.",
 		"php " + debianBlogConf + " line 10: The PHP setting memory_limit in the website's virtual host is not carried: the virtual host locks it with a php_admin line (line 6), which a php_value line in a <Directory> section cannot change, so the line did nothing there.",
 		"php " + debianBlogConf + " line 15: php_value max_execution_time: it is inside <Directory /var/www/blog/wp-admin> (" + debianBlogConf + " line 14), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.",
-		"php " + debianBlogConf + " line 18: php_value max_input_time: it is inside <Directory /var/www/bl*> (" + debianBlogConf + " line 17), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.",
+		"php " + debianBlogConf + " line 18: php_value max_input_time: the virtual host sets this in <Directory /var/www/bl*> (" + debianBlogConf + " line 17), which names folders with a wildcard or a regular expression, and Sifruno does not match those against the website's folder, so whether the line applied to the website is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.",
 		"php " + settings + " line 2: The PHP setting max_input_vars in Apache's main server configuration is not carried: the virtual host sets it again at line 11, in <Directory /var/www/> (line 8), and Apache applies the <Directory> sections for one folder in the order it read them, the main server's before the virtual host's.",
 		// The root .htaccess cannot change what <Directory /> locked.
 		"php .htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: Apache on the old server sets it for the website with a php_admin line (" + debianBlogConf + " line 6), which a .htaccess line cannot change, so the line did nothing there.",

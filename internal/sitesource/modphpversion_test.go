@@ -295,4 +295,26 @@ func TestRHELModPHPSiteTakesItsPackagesVersion(t *testing.T) {
 	if notes := items(site.Notes); site.PHPSource != "php8.2-fpm" || !strings.Contains(notes, note) || strings.Contains(notes, "PHP 8.3") {
 		t.Errorf("virtual host: source %q notes:\n%s", site.PHPSource, notes)
 	}
+
+	// Without the package's answer such a site falls back as one of the
+	// main server's does, on the only PHP-FPM of the module's major
+	// version, and its note says why the package did not decide (before,
+	// the general note on the server's only PHP-FPM).
+	site = ServerSites(nil, []ApacheSite{a}, nil)[0]
+	lib.Files = nil
+	site.ModPHPPackage(lib)
+	site.ResolvePHP(pools, versions)
+	want := rhelBlog + " line 1: The website's PHP ran in Apache's mod_php. Apache loads it from " + rhelLib + " (LoadModule in " + rhelLoadAt + "), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover."
+	if notes := items(site.Notes); site.PHPSource != "php8.3-fpm" || notes != want {
+		t.Errorf("virtual host, no answer: source %q notes:\n%s\nwant\n%s", site.PHPSource, notes, want)
+	}
+	// With PHP-FPM of another major version only, the version is not
+	// known, and the note says why on both counts.
+	site = ServerSites(nil, []ApacheSite{a}, nil)[0]
+	site.ModPHPPackage(lib)
+	site.ResolvePHP(nil, map[string]string{"/usr/sbin/php-fpm": "7.4"})
+	want = rhelBlog + " line 1: The website's PHP ran in Apache's mod_php. Apache loads it from " + rhelLib + " (LoadModule in " + rhelLoadAt + "), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM programs are PHP 7.4, none of them PHP 8, the module's major version, so which PHP version the website ran is not known, and this server's default PHP version is taken. Check the old server's (php -v there) and set the same here before cutover."
+	if notes := items(site.Notes); site.PHPSource != "" || notes != want {
+		t.Errorf("virtual host, PHP 7.4 only: source %q notes:\n%s\nwant\n%s", site.PHPSource, notes, want)
+	}
 }

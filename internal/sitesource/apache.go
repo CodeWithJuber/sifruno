@@ -47,7 +47,9 @@ type ApacheSite struct {
 	// a PHP-FPM pool, and PHPValue.ModPHP is set too.
 	ModPHP string
 	// modPHP is the PHP version whose module Apache's list of loaded
-	// modules names (ApacheModules.PHP) when ModPHP is set, 0 when not
+	// modules names (ApacheModules.PHP) when the site's PHP ran in
+	// mod_php: ModPHP is set (ApacheMain.handler) or only its own PHP
+	// lines show it (PHPValue.ModPHP, ApacheMain.vhostModPHP); 0 when not
 	// known.
 	modPHP int
 	TLS    *TLSFiles
@@ -609,18 +611,36 @@ func docRootSection(n *htaccess.Node, root string) bool {
 // Apache applies to every file of the site, and the folder it names, as a
 // clean absolute path: one for the document root itself
 // (docRootSection), or, when the document root is one folder as written
-// (siteRoot), one that names the document root or a folder above it, "/"
-// included, as written: an absolute path that is no regular expression
-// and has no wildcard or variable (literalDir), and that is clean but for
-// one trailing slash, which Apache's canonical path ends with
-// (docRootSection). ap_directory_walk merges every <Directory> section
-// whose path holds the folder of the file asked for, the virtual host's
-// sections as the main server's (server/request.c of
-// github.com/apache/httpd, 2.4.58), and every file of the site lies below
-// its document root, so such a section applies to all of them. above
-// says the folder is one above the document root. A section for a folder
-// below the document root applies to that part of the site only; one for
-// another folder, or any other section, is not reported.
+// (siteRoot), one whose path names the document root or a folder above
+// it, "/" included: an absolute path that is no regular expression and
+// has no wildcard or variable (literalDir), as Apache cleans it.
+// ap_directory_walk merges every <Directory> section whose path holds the
+// folder of the file asked for, the virtual host's sections as the main
+// server's (server/request.c of github.com/apache/httpd, 2.4.58), and
+// every file of the site lies below its document root, so such a section
+// applies to all of them. above says the folder is one above the document
+// root. A section for a folder below the document root applies to that
+// part of the site only; one for another folder, or any other section,
+// is not reported.
+//
+// Apache matches a <Directory> path only once it has made it canonical:
+// dirsection in server/core.c passes it to apr_filepath_merge with
+// APR_FILEPATH_TRUENAME and gives it one trailing slash. On Unix that
+// merge reads the path alone, not the disk: it drops empty and "." parts,
+// takes away the part before each "..", and keeps "/" for a ".." at "/"
+// (file_io/unix/filepath.c of github.com/apache/apr, 1.7.x; TRUENAME does
+// nothing there), which is what path.Clean does to an absolute path. So
+// /var/www//, /var/./www and /var/www/blog/.. all name /var/www, and
+// literalDir's path.Clean gives the folder Apache matched: Apache 2.4.58
+// with mod_php 8.3.6 applied <Directory /var/www//>, <Directory
+// /var/./www>, <Directory /var/www/blog/public/sub/..> and <Directory
+// /../var/www/x/../blog/> as the folders they clean to, merged by the
+// length of those. A ".." needs no other rule: Apache matches the cleaned
+// path as written, not the folder a symbolic link on the way leads to
+// ("Directives applied to a particular <Directory> will not apply to
+// files accessed from that same directory via a different path, such as
+// via different symbolic links",
+// httpd.apache.org/docs/2.4/mod/core.html#directory).
 func (s *ApacheSite) siteDir(n *htaccess.Node) (folder string, above, ok bool) {
 	root := siteRoot(s)
 	if docRootSection(n, s.Root) {
@@ -630,21 +650,31 @@ func (s *ApacheSite) siteDir(n *htaccess.Node) (folder string, above, ok bool) {
 	if root == "" || dir == "" || !withinDir(root, dir) {
 		return "", false, false
 	}
-	written := n.Args[0]
-	if len(written) > 1 {
-		written = strings.TrimSuffix(written, "/")
-	}
-	if written != dir {
-		return "", false, false
-	}
 	return dir, dir != root, true
+}
+
+// patternDir reports a <Directory> section whose path has a wildcard (*,
+// ?, [...]) or is a regular expression (<Directory ~ ...>), or a
+// <DirectoryMatch>. ap_directory_walk matches such a section against the
+// folders and file of each request (apr_fnmatch and ap_regexec in
+// server/request.c of github.com/apache/httpd, 2.4.58), so it applied to
+// the whole site, to part of it or to none of it, as its pattern matched;
+// Sifruno does not match those against the site's folder.
+func patternDir(n *htaccess.Node) bool {
+	switch strings.ToLower(n.Name) {
+	case "directorymatch":
+		return true
+	case "directory":
+		return len(n.Args) > 0 && (n.Args[0] == "~" || strings.ContainsAny(n.Args[0], "*?["))
+	}
+	return false
 }
 
 // phpLine is a php_value, php_flag, php_admin_value or php_admin_flag line
 // of a virtual host, and where it stands. For a line mod_php applied to
 // the whole site (readPHP), folder is the folder its <Directory> section
-// names (siteDir), "" at the virtual host's top level, and above says
-// that folder is one above the document root.
+// names, as Apache cleans it (siteDir), "" at the virtual host's top
+// level, and above says that folder is one above the document root.
 type phpLine struct {
 	n      *htaccess.Node
 	scope  apacheScope
@@ -887,17 +917,18 @@ func (s *ApacheSite) rejudge(run phpRun) {
 //     every request of the virtual host starts from (r->per_dir_config =
 //     r->server->lookup_defaults in server/request.c);
 //   - then its <Directory> sections for the document root and for the
-//     folders above it, "/" included (siteDir): ap_directory_walk merges
-//     the <Directory> sections that hold for a file's folder, the shortest
-//     path first and those for one folder in the order they stand, each
-//     folder's .htaccess after its sections, and lays them over those
-//     defaults ("How the sections are merged",
-//     httpd.apache.org/docs/2.4/sections.html). So a line there goes over
-//     a top-level line for the same setting wherever the two stand in the
-//     file, a line in a section for a longer path over one for a shorter
-//     path wherever each stands, and the root .htaccess, which
-//     modPHPSettings in internal/hostaccounts lays over these settings,
-//     over all of them.
+//     folders above it, "/" included, each path as Apache cleans it
+//     (/var/www//, /var/./www and /var/www/blog/.. name /var/www;
+//     siteDir): ap_directory_walk merges the <Directory> sections that
+//     hold for a file's folder, the shortest path first and those for one
+//     folder in the order they stand, each folder's .htaccess after its
+//     sections, and lays them over those defaults ("How the sections are
+//     merged", httpd.apache.org/docs/2.4/sections.html). So a line there
+//     goes over a top-level line for the same setting wherever the two
+//     stand in the file, a line in a section for a longer path over one
+//     for a shorter path wherever each stands, and the root .htaccess,
+//     which modPHPSettings in internal/hostaccounts lays over these
+//     settings, over all of them.
 //
 // Within the top level or one section the last line for a name wins,
 // whatever its kind (real_value_hnd). Over what came before, a line wins
@@ -937,14 +968,23 @@ func (s *ApacheSite) rejudge(run phpRun) {
 // A line in any other section (apacheScope) applied to that part of the
 // site only, so it is not carried: Apache 2.4.58 with mod_php 8.3.6 did not
 // apply a <Directory> line for a folder below the document root to a page
-// at the document root. Nor is one in a <Directory> section for a folder
-// above the document root when the document root is not one folder as
-// written, or in one whose path has a wildcard or a regular expression,
-// or is not written clean (/var/www//), as Sifruno does not match those
-// against the site's folder, or one in a section (<Files>, <If>) within a
-// <Directory> section that applies to the whole site. Nor is one in an
-// <IfModule> for a module other than PHP's, an <IfDefine> or an
-// <IfVersion>, whose condition on the old server Sifruno does not decide.
+// at the document root, however its path was written. Nor is one in a
+// section (<Files>, <If>) within a <Directory> section that applies to the
+// whole site, or in a <Directory> section for a folder above the document
+// root when the document root is not one folder as written. A line in a
+// <Directory> section whose path has a wildcard or is a regular
+// expression, or in a <DirectoryMatch> (patternDir), applied to the whole
+// site, to part of it or to none of it, as the pattern matched: Apache
+// 2.4.58 with mod_php 8.3.6 applied <Directory /var/www/bl*> and
+// <DirectoryMatch ^/var/www/blog> to every page of a site at
+// /var/www/blog/public, <Directory /var/www/zz*> to none and
+// <Directory ~ ^/var/www/blog/public/sub> to its /sub folder only. Sifruno
+// does not match those against the site's folder, so the line is not
+// carried, and its note says whether it applied is not known, as the note
+// on such a section of Apache's main server does (apacheWalk.phpLine). Nor
+// is one in an <IfModule> for a module other than PHP's, an <IfDefine> or
+// an <IfVersion>, whose condition on the old server Sifruno does not
+// decide.
 // A line of a site whose PHP is PHP-FPM did nothing there: mod_php runs
 // only the requests handed to it (php_handler declines the rest), and
 // PHP-FPM does not read Apache's configuration.
@@ -984,9 +1024,11 @@ func (s *ApacheSite) readPHP(run phpRun) {
 	notCarried := func(line int, name, why string) {
 		notes = append(notes, lined{line, sitemodel.Item{Part: "php", Text: "The PHP setting " + clip(name) + " in the website's virtual host is not carried: " + strings.TrimSuffix(why, ".") + ".", Where: fmt.Sprintf("%s line %d", file, line)}})
 	}
-	// part is the section that applied a line to part of the site only:
-	// any but a <Directory> for the document root or a folder above it
-	// (siteDir) with nothing else around the line.
+	// part is the section that kept a line from the whole site: any but a
+	// <Directory> for the document root or a folder above it (siteDir)
+	// with nothing else around the line. It applied the line to part of
+	// the site only, or, for a pattern section (patternDir), to as much of
+	// it as the pattern matched.
 	part := func(sc apacheScope) *htaccess.Node {
 		for i, sec := range sc.sections {
 			if _, _, ok := s.siteDir(sec); i > 0 || !ok {
@@ -1040,6 +1082,7 @@ func (s *ApacheSite) readPHP(run phpRun) {
 				unknown = cmp.Or(unknown, c)
 			}
 		}
+		in := part(sc)
 		switch {
 		case run.fpm != "" && run.main:
 			note(n, "the old server's own Apache configuration hands PHP files to PHP-FPM ("+clip(run.fpm)+", "+run.where+"), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.")
@@ -1049,8 +1092,10 @@ func (s *ApacheSite) readPHP(run phpRun) {
 			note(n, "the old server's own Apache configuration hands PHP files to "+clip(run.other)+" ("+run.where+"), not to mod_php, the one PHP that reads these lines, so what the line did on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case run.other != "":
 			note(n, "the virtual host hands PHP files to "+clip(run.other)+" ("+run.where+"), not to mod_php, the one PHP that reads these lines, so what the line did on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
-		case part(sc) != nil:
-			note(n, "it is inside "+section(part(sc))+", so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.")
+		case in != nil && patternDir(in):
+			note(n, "the virtual host sets this in "+section(in)+", which names folders with a wildcard or a regular expression, and Sifruno does not match those against the website's folder, so whether the line applied to the website is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+		case in != nil:
+			note(n, "it is inside "+section(in)+", so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.")
 		case off != nil && mods.Known:
 			v, not, _ := phpModuleCond(off)
 			when := "is loaded"
@@ -1212,12 +1257,13 @@ type mergeLine struct {
 }
 
 // mergePHP lays the PHP lines mod_php applied to the whole site (readPHP,
-// each with the folder of its <Directory> section, phpLine.folder) and the
-// main server's lines that hold for the site (ApacheMain.mainPHP) over
-// each other as mod_php does. It returns the line that won for each
-// setting, the main server's first in the order Apache read them and then
-// the virtual host's in the order they stand, and names each other line
-// with why it did not (notCarried, with the line, its setting and why).
+// each with the folder of its <Directory> section as Apache cleans it,
+// phpLine.folder) and the main server's lines that hold for the site
+// (ApacheMain.mainPHP) over each other as mod_php does. It returns the
+// line that won for each setting, the main server's first in the order
+// Apache read them and then the virtual host's in the order they stand,
+// and names each other line with why it did not (notCarried, with the
+// line, its setting and why).
 //
 // mod_php keeps the lines of one configuration in a table, the last line
 // for a setting over the ones before it whatever their kind
@@ -1237,7 +1283,8 @@ type mergeLine struct {
 //     main server's and the virtual host's in one list
 //     (merge_core_server_configs in server/core.c appends the virtual
 //     host's to the main server's), sorted by the number of parts of their
-//     path, "/" first with none, and then by their place in that list
+//     path as dirsection in server/core.c made it canonical (siteDir), "/"
+//     first with none, and then by their place in that list
 //     (ap_core_reorder_directories and reorder_sorter in server/core.c,
 //     which ap_fixup_virtual_hosts in server/config.c runs for each
 //     virtual host), so a section for a longer path after one for a
@@ -1254,7 +1301,10 @@ type mergeLine struct {
 // it, and the virtual host's own <Directory> sections for "/" and the
 // folders above its document root merged by the length of their path with
 // the main server's, the virtual host's after the main server's for one
-// folder.
+// folder, a path written with //, /./ or .. counting as it reads once
+// cleaned (<Directory /var/./www> after the main server's
+// <Directory /var/www>, <Directory /var/www//blog//public//> after
+// <Directory /var/./www> though it stands first).
 func mergePHP(lines []phpLine, main []apacheMainPHPLine, notCarried func(l mergeLine, name, why string)) []mergeLine {
 	// A layer is one configuration: the main server's or the virtual
 	// host's top level (dir nil), or one <Directory> section, with its

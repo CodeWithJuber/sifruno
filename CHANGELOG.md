@@ -284,6 +284,18 @@
   `<Directory>` sections for a folder above its document root, such as
   `<Directory /var/www/blog>` for `/var/www/blog/public`, merged with the
   main server's sections as Apache merges them.
+- Move a website here, from another Linux server: an Apache website whose
+  PHP ran in mod_php only because its virtual host sets PHP settings now
+  keeps the PHP version Debian or Ubuntu names in the module's file
+  (`libphp8.3.so`). Before, it took the server's only PHP-FPM, which may
+  be another version.
+- Move a website here, from another Linux server: a virtual host's
+  `<Directory>` section whose path is written with `//`, `/./` or `..`
+  now counts as the folder Apache reads it as, so its PHP settings for
+  the website's folder or a folder above it are carried. A section that
+  names folders with a wildcard or a regular expression is no longer
+  said to apply "there only": the plan says whether it applied to the
+  website is not known and asks you to set the setting again if needed.
 - SFTP keys: a website's Files tab has an SFTP access section with the
   server, username and website folder to copy, and its SSH keys (type,
   comment, fingerprint). Add SSH key takes a pasted public key and says

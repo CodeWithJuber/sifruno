@@ -1,0 +1,184 @@
+## A virtual host's <Directory> paths not written clean, and its pattern sections (live Apache + mod_php)
+date: 2026-12-08T21:03:26Z
+commit: 48821f1 (0 changed files; sha256 of internal/sitesource/apache.go 7fbb06056c48fe07)
+  Server version: Apache/2.4.58 (Ubuntu)
+  PHP 8.3.6 (cli) (built: Nov 18 2026 23:42:07) (NTS) (mod_php is libapache2-mod-php8.3, 8.3.6-0ubuntu0.24.04.14)
+R = run folder (conf/run/logs), W = /tmp/b9-u02-www.d6LQ (pages; Apache's children run as nobody)
+
+--- conf/conf.d/php.conf
+# mod_php's handler, as Debian's php8.3.conf sets it.
+<FilesMatch ".+\.ph(?:ar|p|tml)$">
+    SetHandler application/x-httpd-php
+</FilesMatch>
+--- conf/conf.d/admin.conf
+<Directory /tmp/b9-u02-www.d6LQ/www>
+    php_value upload_max_filesize 30M
+</Directory>
+--- conf/sites/blog.conf
+<VirtualHost 127.0.0.1:50079>
+    ServerName blog.test
+    DocumentRoot /tmp/b9-u02-www.d6LQ/www/blog/public
+    php_value post_max_size 41M
+    <Directory /tmp/b9-u02-www.d6LQ/www//blog//public//>
+        php_value memory_limit 210M
+        php_flag html_errors off
+    </Directory>
+    <Directory /tmp/b9-u02-www.d6LQ/./www>
+        php_value memory_limit 220M
+        php_value max_input_vars 3001
+        php_value upload_max_filesize 31M
+    </Directory>
+    <Directory /tmp/b9-u02-www.d6LQ/www/blog/public/sub/..>
+        php_value max_input_time 71
+    </Directory>
+    <Directory /../tmp/b9-u02-www.d6LQ/www/x/../blog/>
+        php_value post_max_size 43M
+    </Directory>
+    <Directory /tmp/b9-u02-www.d6LQ/www/blog/public/x/../sub>
+        php_value max_input_nesting_level 55
+    </Directory>
+    <Directory /tmp/b9-u02-www.d6LQ/www/blog/public/sub>
+        php_value default_socket_timeout 66
+    </Directory>
+    <Directory /tmp/b9-u02-www.d6LQ/www/bl*>
+        php_value session.cookie_lifetime 82
+    </Directory>
+    <Directory /tmp/b9-u02-www.d6LQ/www/zz*>
+        php_value session.gc_maxlifetime 1005
+    </Directory>
+    <DirectoryMatch "^/tmp/b9-u02-www.d6LQ/www/blog">
+        php_value error_reporting 5
+    </DirectoryMatch>
+    <Directory ~ "^/tmp/b9-u02-www.d6LQ/www/blog/public/sub">
+        php_value max_file_uploads 6
+    </Directory>
+</VirtualHost>
+--- conf/sites/plain.conf
+<VirtualHost 127.0.0.1:50079>
+    ServerName plain.test
+    DocumentRoot /tmp/b9-u02-www.d6LQ/plain
+</VirtualHost>
+
+--- apache2 -t
+  Syntax OK
+--- apache2 -S
+  VirtualHost configuration:
+  127.0.0.1:50079        is a NameVirtualHost
+           default server blog.test (R/conf/sites/blog.conf:1)
+           port 50079 namevhost blog.test (R/conf/sites/blog.conf:1)
+           port 50079 namevhost plain.test (R/conf/sites/plain.conf:1)
+  ServerRoot: "R/conf"
+  Main DocumentRoot: "/var/www/html"
+  Main ErrorLog: "R/logs/error.log"
+  Mutex default: dir="R/run" mechanism=fcntl
+  Mutex mpm-accept: using_defaults
+  Mutex watchdog-callback: using_defaults
+  PidFile: "R/run/httpd.pid"
+  Define: DUMP_VHOSTS
+  Define: DUMP_RUN_CFG
+  User: name="nobody" id=65534
+  Group: name="nogroup" id=65534
+--- started: pid 29474 (from R/run/httpd.pid), listening on 127.0.0.1:50079
+--- GET blog.test /index.php (a page at the DocumentRoot: what PHP applied)
+  memory_limit='210M'
+  html_errors='0'
+  max_input_vars='3001'
+  upload_max_filesize='31M'
+  max_input_time='71'
+  post_max_size='43M'
+  max_input_nesting_level='64'
+  default_socket_timeout='60'
+  session.cookie_lifetime='82'
+  session.gc_maxlifetime='1440'
+  error_reporting='5'
+  max_file_uploads='20'
+--- GET blog.test /sub/index.php (a page below the DocumentRoot)
+  memory_limit='210M'
+  html_errors='0'
+  max_input_vars='3001'
+  upload_max_filesize='31M'
+  max_input_time='71'
+  post_max_size='43M'
+  max_input_nesting_level='55'
+  default_socket_timeout='66'
+  session.cookie_lifetime='82'
+  session.gc_maxlifetime='1440'
+  error_reporting='5'
+  max_file_uploads='6'
+--- GET plain.test /index.php (php.ini's own values: no PHP line holds there)
+  memory_limit='128M'
+  html_errors='1'
+  max_input_vars='1000'
+  upload_max_filesize='2M'
+  max_input_time='60'
+  post_max_size='8M'
+  max_input_nesting_level='64'
+  default_socket_timeout='60'
+  session.cookie_lifetime='0'
+  session.gc_maxlifetime='1440'
+  error_reporting='22527'
+  max_file_uploads='20'
+--- error.log
+  [Tue Dec 08 21:03:26.540330 2026] [mpm_prefork:notice] [pid 29474] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Tue Dec 08 21:03:26.540358 2026] [core:notice] [pid 29474] AH00094: Command line: 'apache2 -f R/conf/httpd.conf'
+--- stopped 29474 (by R/run/httpd.pid)
+
+### What the move's code makes of the same files (internal/sitesource, temporary zz_vhostdir_clean_proof_test.go)
+parser: ModPHP "/etc/apache2/conf.d/php.conf line 3" PHPHandler "" mod_php true, 0 refused
+parser: carried upload_max_filesize=30M from /etc/apache2/conf.d/admin.conf line 2
+parser: carried post_max_size=41M from /etc/apache2/sites/blog.conf line 4
+parser: note [php] /etc/apache2/sites/blog.conf line 6: php_value memory_limit: it is inside <Directory W/www//blog//public//> (/etc/apache2/sites/blog.conf line 5), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 7: php_flag html_errors: it is inside <Directory W/www//blog//public//> (/etc/apache2/sites/blog.conf line 5), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 10: php_value memory_limit: it is inside <Directory W/./www> (/etc/apache2/sites/blog.conf line 9), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 11: php_value max_input_vars: it is inside <Directory W/./www> (/etc/apache2/sites/blog.conf line 9), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 12: php_value upload_max_filesize: it is inside <Directory W/./www> (/etc/apache2/sites/blog.conf line 9), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 15: php_value max_input_time: it is inside <Directory W/www/blog/public/sub/..> (/etc/apache2/sites/blog.conf line 14), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 18: php_value post_max_size: it is inside <Directory /..W/www/x/../blog/> (/etc/apache2/sites/blog.conf line 17), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 21: php_value max_input_nesting_level: it is inside <Directory W/www/blog/public/x/../sub> (/etc/apache2/sites/blog.conf line 20), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 24: php_value default_socket_timeout: it is inside <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 23), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 27: php_value session.cookie_lifetime: it is inside <Directory W/www/bl*> (/etc/apache2/sites/blog.conf line 26), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 30: php_value session.gc_maxlifetime: it is inside <Directory W/www/zz*> (/etc/apache2/sites/blog.conf line 29), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 33: php_value error_reporting: it is inside <DirectoryMatch ^W/www/blog> (/etc/apache2/sites/blog.conf line 32), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 36: php_value max_file_uploads: it is inside <Directory ~ ^W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 35), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+PASS  the site's PHP is mod_php (the main server's handler), nothing refused
+PASS  not carried default_socket_timeout: PHP applied no line to it at the DocumentRoot either (60, php.ini's own)
+PASS  not carried error_reporting, named in a note: PHP applied 5 (php.ini's own 22527); the move names the line and does not carry it
+PASS  not carried html_errors, named in a note: PHP applied 0 (php.ini's own 1); the move names the line and does not carry it
+PASS  not carried max_file_uploads: PHP applied no line to it at the DocumentRoot either (20, php.ini's own)
+PASS  not carried max_input_nesting_level: PHP applied no line to it at the DocumentRoot either (64, php.ini's own)
+PASS  not carried max_input_time, named in a note: PHP applied 71 (php.ini's own 60); the move names the line and does not carry it
+PASS  not carried max_input_vars, named in a note: PHP applied 3001 (php.ini's own 1000); the move names the line and does not carry it
+PASS  not carried memory_limit, named in a note: PHP applied 210M (php.ini's own 128M); the move names the line and does not carry it
+FAIL  carried post_max_size=41M: PHP applied 43M
+PASS  not carried session.cookie_lifetime, named in a note: PHP applied 82 (php.ini's own 0); the move names the line and does not carry it
+PASS  not carried session.gc_maxlifetime: PHP applied no line to it at the DocumentRoot either (1440, php.ini's own)
+FAIL  carried upload_max_filesize=30M: PHP applied 31M
+FAIL  expected carried memory_limit=210M from /etc/apache2/sites/blog.conf line 6: <Directory W/www//blog//public//> (the DocumentRoot, cleaned) after <Directory W/./www> (W/www, a shorter path) though it stands first
+FAIL  expected carried html_errors=off from /etc/apache2/sites/blog.conf line 7: <Directory W/www//blog//public//>, the DocumentRoot written with //
+FAIL  expected carried max_input_vars=3001 from /etc/apache2/sites/blog.conf line 11: <Directory W/./www>, a folder above the DocumentRoot written with /./
+FAIL  expected carried upload_max_filesize=31M from /etc/apache2/sites/blog.conf line 12: the virtual host's <Directory W/./www> after the main server's <Directory W/www> for the same folder (/etc/apache2/conf.d/admin.conf)
+FAIL  expected carried max_input_time=71 from /etc/apache2/sites/blog.conf line 15: <Directory W/www/blog/public/sub/..>, the DocumentRoot written with ..
+FAIL  expected carried post_max_size=43M from /etc/apache2/sites/blog.conf line 18: <Directory /..W/www/x/../blog/> (W/www/blog: .. above / stays at /, as in apr_filepath_merge) over the top-level line
+PASS  expected not carried, part of the site only: max_input_nesting_level in <Directory W/www/blog/public/x/../sub> (live: 64 at the DocumentRoot, 55 in /sub)
+PASS  expected not carried, part of the site only: default_socket_timeout in <Directory W/www/blog/public/sub> (live: 60 at the DocumentRoot, 66 in /sub)
+FAIL  expected not carried, reach not known: session.cookie_lifetime in <Directory W/www/bl*> (live: matched the site's folder: applied everywhere; 82 at the DocumentRoot, 82 in /sub, php.ini's 0)
+FAIL  expected not carried, reach not known: session.gc_maxlifetime in <Directory W/www/zz*> (live: matched no folder of the site: applied nowhere; 1440 at the DocumentRoot, 1440 in /sub, php.ini's 1440)
+FAIL  expected not carried, reach not known: error_reporting in <DirectoryMatch ^W/www/blog> (live: matched the site's folder: applied everywhere; 5 at the DocumentRoot, 5 in /sub, php.ini's 22527)
+FAIL  expected not carried, reach not known: max_file_uploads in <Directory ~ ^W/www/blog/public/sub> (live: matched /sub only; 20 at the DocumentRoot, 6 in /sub, php.ini's 20)
+PASS  live: <Directory W/www/bl*> applied to the whole site
+PASS  live: <Directory W/www/zz*> applied nowhere
+PASS  live: <DirectoryMatch ^W/www/blog> applied to the whole site
+PASS  live: <Directory ~ ^W/www/blog/public/sub> applied in /sub only
+PASS  live: <Directory W/www/blog/public/x/../sub> applied in /sub only
+18 passed, 12 failed
+--- FAIL: TestZZVhostDirCleanProof (0.00s)
+FAIL
+FAIL	sifruno/internal/sitesource	0.013s
+FAIL
+--- removed the temporary test: gone
+git status of the worktree:
+
+### Processes left
+$ pgrep -a -f apache2
+  (none)
+go test exit: 1

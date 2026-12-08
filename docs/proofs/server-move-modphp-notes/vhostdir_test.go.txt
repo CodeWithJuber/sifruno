@@ -1,0 +1,231 @@
+package sitesource
+
+// Temporary proof test for u02-vhost-dir-above (run.sh copies it into
+// internal/sitesource as zz_vhostdir_proof_test.go and removes it). It
+// reads what the live Apache listed (httpd -t -D DUMP_INCLUDES, httpd -M)
+// and the files it read, with the run's conf folder named /etc/apache2,
+// parses them as the move does, and checks what the move carries against
+// what PHP printed.
+//
+// (Batch 9 copy, server-move-modphp-notes: html_errors in <Directory W/www//> is now
+// expected carried, and the wildcard and <DirectoryMatch> notes to say their
+// reach is not known.)
+
+import (
+	"os"
+	"sort"
+	"strings"
+	"testing"
+)
+
+func zzvLive(t *testing.T, file string) (values, sets map[string]string) {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, sets = map[string]string{}, map[string]string{}
+	for _, l := range strings.Split(string(b), "\n") {
+		name, rest, ok := strings.Cut(l, "=")
+		if !ok || strings.ContainsAny(name, " <") {
+			continue
+		}
+		v, set, _ := strings.Cut(rest, " ini_set=")
+		values[name] = strings.Trim(v, "'")
+		sets[name] = set
+	}
+	return values, sets
+}
+
+func zzvFlag(v string) string {
+	switch strings.ToLower(v) {
+	case "on", "1", "true", "yes":
+		return "1"
+	case "off", "0", "false", "no", "":
+		return "0"
+	}
+	return v
+}
+
+func TestZZVhostDirProof(t *testing.T) {
+	run, www := os.Getenv("PROOF_RUN"), os.Getenv("PROOF_WWW")
+	if run == "" || www == "" {
+		t.Skip("PROOF_RUN and PROOF_WWW not set")
+	}
+	conf := run + "/conf"
+	etc := func(s string) string { return strings.ReplaceAll(s, conf, "/etc/apache2") }
+	list, err := os.ReadFile(run + "/includes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods, err := os.ReadFile(run + "/modules.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{}
+	for _, l := range strings.Split(string(list), "\n") {
+		if i := strings.Index(l, conf+"/"); i >= 0 {
+			b, err := os.ReadFile(strings.TrimSpace(l[i:]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			texts[etc(strings.TrimSpace(l[i:]))] = etc(string(b))
+		}
+	}
+	inc, err := ParseApacheIncludes([]byte(etc(string(list))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadedMods := ParseApacheModules(mods)
+	m, err := ParseApacheMainLoaded(inc, answerFor(inc, texts), loadedMods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := "/etc/apache2/sites/blog.conf"
+	sites, err := ParseApacheLoaded(site, []byte(texts[site]), loadedMods)
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("%v %+v", err, sites)
+	}
+	m.Inherit(sites)
+	s := sites[0]
+	t.Logf("parser: ModPHP %q PHPHandler %q mod_php %v, %d refused", s.ModPHP, s.PHPHandler, s.PHPValue.ModPHP, len(s.Refused))
+	carried := map[string]struct {
+		value string
+		admin bool
+		where string
+	}{}
+	for _, p := range s.PHPValue.Settings {
+		lock := ""
+		if p.Admin {
+			lock = " (locked)"
+		}
+		t.Logf("parser: carried %s=%s from %s line %d%s", p.Name, p.Value, p.File, p.Line, lock)
+		carried[p.Name] = struct {
+			value string
+			admin bool
+			where string
+		}{p.Value, p.Admin, p.File}
+	}
+	for _, n := range s.Notes {
+		t.Logf("parser: note [%s] %s: %s", n.Part, n.Where, n.Text)
+	}
+	for _, n := range s.Refused {
+		t.Logf("parser: refused %s: %s", n.Where, n.Text)
+	}
+	noted := func(name string) bool {
+		for _, n := range s.Notes {
+			if strings.Contains(n.Text, " "+name+" ") || strings.Contains(n.Text, " "+name+":") {
+				return true
+			}
+		}
+		return false
+	}
+
+	root, sets := zzvLive(t, run+"/live-root.txt")
+	sub, _ := zzvLive(t, run+"/live-sub.txt")
+	plain, _ := zzvLive(t, run+"/live-plain.txt")
+	pass, fail := 0, 0
+	check := func(ok bool, what string) {
+		if ok {
+			t.Logf("PASS  %s", what)
+			pass++
+			return
+		}
+		t.Logf("FAIL  %s", what)
+		fail++
+	}
+	check(s.PHPValue.ModPHP && s.ModPHP != "" && len(s.Refused) == 0, "the site's PHP is mod_php (the main server's handler), nothing refused")
+
+	// Every setting the page printed: what the move carries against what
+	// PHP applied at the DocumentRoot.
+	var names []string
+	for n := range root {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		live, base := root[n], plain[n]
+		if c, ok := carried[n]; ok {
+			v := c.value
+			if n == "display_errors" || n == "html_errors" {
+				v = zzvFlag(v)
+			}
+			check(live == v, "carried "+n+"="+c.value+": PHP applied "+live)
+			if set := sets[n]; set != "" {
+				check(c.admin == (set == "refused"), "  "+n+" locked="+map[bool]string{true: "yes", false: "no"}[c.admin]+": ini_set "+set)
+			}
+			continue
+		}
+		switch {
+		case live == base:
+			check(true, "not carried "+n+": PHP applied no line to it either ("+live+", php.ini's own)")
+		case noted(n):
+			check(true, "not carried "+n+", named in a note: PHP applied "+live+" (php.ini's own "+base+"); the move names the line and does not carry it")
+		default:
+			check(false, "not carried "+n+", no note: PHP applied "+live+" (php.ini's own "+base+")")
+		}
+	}
+
+	// The cases the slice is about, each against the value PHP applied.
+	want := map[string]struct {
+		value string
+		admin bool
+		why   string
+	}{
+		"max_input_vars":          {"2002", false, "the virtual host's <Directory W/www/> over the main server's <Directory W/www> for the same folder"},
+		"default_socket_timeout":  {"72", false, "the virtual host's <Directory W/www/blog> (longer path) over the main server's <Directory W/www>"},
+		"max_execution_time":      {"31", true, "the main server's php_admin_value in <Directory W/www> locks the virtual host's php_value in <Directory W/www/blog>"},
+		"max_input_nesting_level": {"61", false, "the main server's <Directory W/www/blog> (longer path) over the virtual host's <Directory W/www/>"},
+		"display_errors":          {"off", true, "the virtual host's php_admin_flag in <Directory /> locks the main server's php_flag in <Directory W/www/blog>"},
+		"post_max_size":           {"42M", false, "the virtual host's <Directory W/www/blog> over its own top-level line"},
+		"session.gc_maxlifetime":  {"1002", false, "the virtual host's <Directory /> over its own top-level line"},
+		"memory_limit":            {"200M", true, "the virtual host's php_admin_value in <Directory W/www/> locks its php_value in the DocumentRoot's <Directory>"},
+		"max_input_time":          {"51", false, "the DocumentRoot's <Directory> over <Directory W/www/>, which stands after it"},
+		"upload_max_filesize":     {"22M", true, "php_admin_value in <Directory W/www/blog> over php_value in <Directory W>"},
+		"pcre.backtrack_limit":    {"100003", false, "<Directory W> inside <IfModule mod_php.c>, which held"},
+		// u02-vhost-dir-reason: <Directory W/www//> is W/www once cleaned.
+		"html_errors": {"off", false, "the virtual host's <Directory W/www//>, W/www as Apache cleans it"},
+	}
+	var keys []string
+	for k := range want {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		w := want[k]
+		c, ok := carried[k]
+		check(ok && c.value == w.value && c.admin == w.admin, "expected carried "+k+"="+w.value+map[bool]string{true: " (locked)", false: ""}[w.admin]+": "+w.why)
+	}
+	for k, why := range map[string]string{
+		"pcre.recursion_limit": "<Directory W> inside <IfModule mod_php7.c>, which did not hold",
+		"max_file_uploads":     "<Directory W/www/blog/public/sub>, below the DocumentRoot",
+	} {
+		_, ok := carried[k]
+		check(!ok && noted(k), "expected not carried, with a note: "+k+": "+why)
+	}
+	// u02-vhost-dir-reason: a pattern section's note says its reach is not
+	// known, as the main server's does.
+	noteText := func(name string) string {
+		for _, n := range s.Notes {
+			if strings.Contains(n.Text, " "+name+":") {
+				return n.Text
+			}
+		}
+		return ""
+	}
+	const notKnown = ", which names folders with a wildcard or a regular expression, and Sifruno does not match those against the website's folder, so whether the line applied to the website is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings."
+	for k, why := range map[string]string{
+		"session.cookie_lifetime": "<Directory W/www/bl*>, a wildcard",
+		"error_reporting":         "<DirectoryMatch ^W/www/blog>, a regular expression",
+	} {
+		_, ok := carried[k]
+		n := noteText(k)
+		check(!ok && strings.Contains(n, ": the virtual host sets this in <") && strings.HasSuffix(n, notKnown), "expected not carried, reach not known: "+k+": "+why)
+	}
+	check(sub["max_file_uploads"] == "5" && root["max_file_uploads"] == plain["max_file_uploads"], "below the DocumentRoot: max_file_uploads "+sub["max_file_uploads"]+" in /sub, "+root["max_file_uploads"]+" at the DocumentRoot (php.ini's "+plain["max_file_uploads"]+")")
+	check(root["pcre.recursion_limit"] == plain["pcre.recursion_limit"], "<IfModule mod_php7.c> did not hold: pcre.recursion_limit "+root["pcre.recursion_limit"])
+	t.Logf("%d passed, %d failed", pass, fail)
+	if fail > 0 {
+		t.Fail()
+	}
+}

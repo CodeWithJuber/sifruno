@@ -40,7 +40,8 @@ type ServerSite struct {
 	// (ResolvePHP).
 	ModPHP string
 	// modPHP is the PHP version whose module the old server's Apache
-	// lists, when ModPHP is set (ApacheSite.modPHP).
+	// lists, when its PHP ran in mod_php (ModPHP, or PHPValue.ModPHP:
+	// ApacheSite.modPHP, which ApacheMain.Inherit sets for both).
 	modPHP int
 	// modPHPWhy says why the package that installed mod_php's library did
 	// not give the site's PHP version, once ModPHPPackage looked
@@ -647,7 +648,11 @@ func listens(pool FPMPool, address string) bool {
 // configuration hands to mod_php (ModPHP) has no pool, and, unless its
 // virtual host, the library Apache loads or the package that installed
 // that library (ModPHPPackage) named its version, the server's only
-// PHP-FPM's of the module's major version (modPHPVersion).
+// PHP-FPM's of the module's major version (modPHPVersion). A site whose
+// virtual host's own PHP lines alone show mod_php (PHPValue.ModPHP) may
+// still take the server's only pool, whose settings the plan then says
+// did not run it, and its version falls back as that site's does, with
+// the same note.
 func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 	// OpenLiteSpeed runs LSPHP itself, with no PHP-FPM pool.
 	if s.Server == "openlitespeed" {
@@ -689,6 +694,12 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 	if s.PHPSource != "" {
 		return
 	}
+	// mod_php by the virtual host's own PHP lines: no handler, so no
+	// address, and the version mod_php's, not a pool's.
+	if s.Server == "apache" && s.PHPValue.ModPHP {
+		s.modPHPVersion(versions)
+		return
+	}
 	if address != "" {
 		// Pools that agree name the version; pools that do not, none.
 		version := ""
@@ -722,13 +733,15 @@ func (s *ServerSite) ResolvePHP(pools []FPMPool, versions map[string]string) {
 	}
 }
 
-// modPHPVersion gives a site whose PHP ran in mod_php (ModPHP), when
-// neither its virtual host, the library Apache loads nor the package that
-// installed it named the version, the old server's PHP-FPM version of the
-// same major version as the module Apache lists, when there is one only,
-// with a note to check it: one php source package builds both on RHEL.
-// Otherwise the version is not known, and the note says so. Each note
-// says first why the library did not name the version (modPHPWhy).
+// modPHPVersion gives a site whose PHP ran in mod_php (ModPHP, or
+// PHPValue.ModPHP), when neither its virtual host, the library Apache
+// loads nor the package that installed it named the version, the old
+// server's PHP-FPM version of the same major version as the module Apache
+// lists, when there is one only, with a note to check it: one php source
+// package builds both on RHEL. Otherwise the version is not known, and the
+// note says so. Each note says first why the library did not name the
+// version (modPHPWhy). Without the module's major version (modPHP 0, as
+// when Apache did not list its modules) every PHP-FPM version counts.
 func (s *ServerSite) modPHPVersion(versions map[string]string) {
 	why := "The website's PHP ran in Apache's mod_php. " + cmp.Or(s.modPHPWhy, "The file Apache loads it from does not name its version.")
 	distinct := phpVersions(versions)
@@ -738,15 +751,19 @@ func (s *ServerSite) modPHPVersion(versions map[string]string) {
 			same = append(same, v)
 		}
 	}
+	only, more := "the only one of that major version", "more than one of that major version"
+	if s.modPHP == 0 {
+		only, more = "the only one it runs", "more than one"
+	}
 	if len(same) == 1 {
 		s.PHPSource = "php" + same[0] + "-fpm"
-		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: why + " The old server's PHP-FPM is PHP " + same[0] + ", the only one of that major version, so that is taken as the website's version: check that mod_php was PHP " + same[0] + " too (php -v on the old server) before cutover.", Where: s.Where})
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: why + " The old server's PHP-FPM is PHP " + same[0] + ", " + only + ", so that is taken as the website's version: check that mod_php was PHP " + same[0] + " too (php -v on the old server) before cutover.", Where: s.Where})
 		return
 	}
 	fpm := "The old server runs no PHP-FPM whose version Sifruno could read either"
 	switch {
 	case len(same) > 1:
-		fpm = "The old server's PHP-FPM programs are PHP " + strings.Join(same, ", ") + ", more than one of that major version"
+		fpm = "The old server's PHP-FPM programs are PHP " + strings.Join(same, ", ") + ", " + more
 	case len(distinct) > 0:
 		fpm = "The old server's PHP-FPM programs are PHP " + strings.Join(distinct, ", ") + ", none of them PHP " + strconv.Itoa(s.modPHP) + ", the module's major version"
 	}
@@ -765,12 +782,24 @@ func (s *ServerSite) modPHPVersion(versions map[string]string) {
 // gives the version when it alone owns the file, it is PHP's
 // (modPHPPackage), its version is X.Y.Z, and X is the major version of
 // the module Apache loads (lib.Major). Otherwise the site keeps why, for
-// the note of the version ResolvePHP falls back on: for a site of ModPHP
-// the old server's only PHP-FPM of that major version (modPHPVersion),
-// for any other the server's only PHP-FPM, as before. Call it before
+// the note of the version ResolvePHP falls back on for either kind of
+// site: the old server's only PHP-FPM of the module's major version
+// (modPHPVersion). A site of PHPValue.ModPHP took the version the
+// library's name says before (ApacheMain.Inherit, lib.named), as one of
+// ModPHP does, so the package is not asked for it; it gets the note that
+// names the library and its LoadModule line here. Call it before
 // ResolvePHP.
 func (s *ServerSite) ModPHPPackage(lib ModPHPLibrary) {
-	if s.Server != "apache" || s.ModPHP == "" && !s.PHPValue.ModPHP || s.PHPSource != "" {
+	if s.Server != "apache" || s.ModPHP == "" && !s.PHPValue.ModPHP {
+		return
+	}
+	if s.PHPSource != "" {
+		if s.ModPHP == "" && lib.named != "" && s.PHPSource == "php"+lib.named+"-fpm" {
+			item := sitemodel.Item{Part: "info", Text: "The website's PHP ran in Apache's mod_php. Apache loads it from " + clip(cmp.Or(lib.File, lib.Written)) + " (LoadModule in " + lib.At + "), a file whose name says PHP " + lib.named + ", so PHP " + lib.named + " is the website's version.", Where: s.Where}
+			if !slices.Contains(s.Notes, item) {
+				s.Notes = append(s.Notes, item)
+			}
+		}
 		return
 	}
 	version, text := lib.version()
@@ -793,8 +822,21 @@ var (
 
 // version is the PHP version ("8.2") of the package that installed the
 // library Apache loads, with the sentences of the note that says so; or
-// "" with the sentence that says why there is none (ModPHPPackage).
+// "" with the sentences that say why there is none (ModPHPPackage): why
+// the package did not give it (packageVersion), and, when the library's
+// name says a PHP version (Debian's libphpX.Y.so, modPHPLib) that
+// ApacheMain.libPHP did not take, as its major version is not that of
+// the module Apache loads, that this is not taken either.
 func (lib ModPHPLibrary) version() (string, string) {
+	v, text := lib.packageVersion()
+	if n := modPHPLib.FindStringSubmatch(path.Base(lib.Written)); v == "" && n != nil && lib.named == "" && lib.Major != 0 && n[1] != strconv.Itoa(lib.Major) {
+		text += " The file's name says PHP " + n[1] + "." + n[2] + ", but the old server's Apache loads " + phpVersionOf(lib.Major) + " module (" + phpModuleName(lib.Major) + "), so that version is not taken either."
+	}
+	return v, text
+}
+
+// packageVersion is version's answer from the package alone.
+func (lib ModPHPLibrary) packageVersion() (string, string) {
 	switch {
 	case lib.Written == "":
 		return "", "Sifruno found no LoadModule line for it that Apache surely read, so it did not ask the old server's package manager which PHP installed it."

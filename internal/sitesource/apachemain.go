@@ -357,7 +357,7 @@ func ParseApacheMainLoaded(inc *ApacheIncludes, out []byte, mods ApacheModules) 
 	}
 	if inc.clipped || w.budget == 0 {
 		m.main.doubtful(sitemodel.Item{Part: "rule", Text: "Apache reads more configuration than Sifruno follows (more than " + fmt.Sprint(maxApacheIncludes) + " files, or " + fmt.Sprint(maxApacheWalk) + " lines in all), so a certificate, key, chain or CA file set outside the virtual host, which it would inherit, is not known." + untrustedNote, Where: inc.roots[0].file})
-		m.php.unread.note(sitemodel.Item{Part: "php", Text: "Apache reads more configuration than Sifruno follows (more than " + fmt.Sprint(maxApacheIncludes) + " files, or " + fmt.Sprint(maxApacheWalk) + " lines in all), so a handler it sets for PHP files outside the virtual host is not known." + handlerAdvice, Where: inc.roots[0].file})
+		m.php.unread.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: "Apache reads more configuration than Sifruno follows (more than " + fmt.Sprint(maxApacheIncludes) + " files, or " + fmt.Sprint(maxApacheWalk) + " lines in all), so a handler it sets for PHP files outside the virtual host is not known." + handlerAdvice, Where: inc.roots[0].file}})
 	}
 	return m, nil
 }
@@ -811,7 +811,7 @@ func (w *apacheWalk) unread(file, from, why string, at apacheAt) {
 		w.vhostHandler(at.key, sitemodel.Item{Part: "php", Text: "The virtual host includes " + clip(file) + ", and Sifruno did not read it: " + why + ". A handler it may set for the website's PHP files is not known." + vhostHandlerNote, Where: from})
 		return
 	}
-	w.m.php.unread.note(sitemodel.Item{Part: "php", Text: "Apache reads " + clip(file) + " outside its virtual hosts, and Sifruno did not read it: " + why + ". A handler it may set for PHP files is not known." + handlerAdvice, Where: from})
+	w.m.php.unread.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: "Apache reads " + clip(file) + " outside its virtual hosts, and Sifruno did not read it: " + why + ". A handler it may set for PHP files is not known." + handlerAdvice, Where: from}})
 	if len(at.sections) == 0 {
 		w.m.main.doubtful(sitemodel.Item{Part: "rule", Text: "Apache reads " + clip(file) + " outside its virtual hosts, and Sifruno did not read it: " + why + ". A certificate, key, chain or CA file it may set for every virtual host is not known." + untrustedNote, Where: from})
 	}
@@ -867,21 +867,76 @@ const (
 	doubtLevels
 )
 
-// apacheDoubts are notes on what may have set a handler, at most
-// maxTLSDoubts; more counts the rest.
+// apacheDoubts are what may have set a handler, at most maxHandlerDoubts;
+// more counts the rest. A site is shown at most maxTLSDoubts of the ones
+// that may hold for it (shown).
 type apacheDoubts struct {
-	items []sitemodel.Item
-	more  int
+	list []apacheDoubt
+	more int
 }
 
-func (d *apacheDoubts) note(item sitemodel.Item) {
+// apacheDoubt is a note on a line that may have set a handler. dir is the
+// folder of the <Directory> section it stands in when that section names
+// one folder as written (literalDir), "" otherwise; add says the line is
+// an AddHandler or RemoveHandler in no <If>, <ElseIf> or <Else> section,
+// which a virtual host's late AddHandler goes over (apacheSitePHP.late).
+type apacheDoubt struct {
+	item sitemodel.Item
+	dir  string
+	add  bool
+}
+
+// maxHandlerDoubts bounds the lines of the main server kept as doubts.
+const maxHandlerDoubts = 64
+
+func (d *apacheDoubts) note(x apacheDoubt) {
 	switch {
-	case slices.Contains(d.items, item):
-	case len(d.items) == maxTLSDoubts:
+	case slices.ContainsFunc(d.list, func(y apacheDoubt) bool { return y.item == x.item }):
+	case len(d.list) == maxHandlerDoubts:
 		d.more++
 	default:
-		d.items = append(d.items, item)
+		d.list = append(d.list, x)
 	}
+}
+
+// shown is the notes a site is shown, those keep holds for, at most
+// maxTLSDoubts, and how many more there are: the kept ones past those, and
+// the lines past maxHandlerDoubts, whose sections were not kept.
+func (d apacheDoubts) shown(keep func(apacheDoubt) bool) (items []sitemodel.Item, more int) {
+	for _, x := range d.list {
+		switch {
+		case !keep(x):
+		case len(items) == maxTLSDoubts:
+			more++
+		default:
+			items = append(items, x.item)
+		}
+	}
+	return items, more + d.more
+}
+
+// literalDir is the folder a <Directory> section names when it names one
+// as written: an absolute path, not a regular expression (~) and without
+// wildcards or variables. Apache matches such a section to the folder of
+// the file asked for and every folder below it (ap_directory_walk in
+// server/request.c of github.com/apache/httpd, 2.4.58), so it holds for
+// no file of a site whose DocumentRoot is neither that folder nor below
+// it (withinDir).
+func literalDir(sec *htaccess.Node) string {
+	if !strings.EqualFold(sec.Name, "directory") || len(sec.Args) != 1 {
+		return ""
+	}
+	d := sec.Args[0]
+	if !strings.HasPrefix(d, "/") || strings.ContainsAny(d, "*?[\\$%~") {
+		return ""
+	}
+	return path.Clean(d)
+}
+
+// withinDir reports a folder that is dir or below it; both are clean absolute
+// paths.
+func withinDir(folder, dir string) bool {
+	return folder == dir || dir == "/" || strings.HasPrefix(folder, dir+"/")
 }
 
 // vhostHandler keeps the first note on a virtual host (key, vhostKey) that
@@ -915,7 +970,15 @@ func (w *apacheWalk) handler(file string, n *htaccess.Node, name string, at apac
 	variable := strings.Contains(strings.Join(n.Args, " "), "${") || name == "sethandler" && strings.Contains(strings.Join(n.Args, " "), "%{")
 	sure := at.cond == nil && !variable
 	doubt := func(level int, how string) {
-		php.doubts[level].note(sitemodel.Item{Part: "php", Text: n.Name + " " + clip(strings.Join(n.Args, " ")) + ": Apache's main server sets this " + how + "." + handlerAdvice, Where: where})
+		x := apacheDoubt{item: sitemodel.Item{Part: "php", Text: n.Name + " " + clip(strings.Join(n.Args, " ")) + ": Apache's main server sets this " + how + "." + handlerAdvice, Where: where}}
+		x.add = name == "addhandler" || name == "removehandler"
+		for _, sec := range at.sections {
+			if ifSection(sec.n) {
+				x.add = false
+			}
+			x.dir = cmp.Or(x.dir, literalDir(sec.n))
+		}
+		php.doubts[level].note(x)
 	}
 	// unknown says why a line Sifruno would take is not known.
 	unknown := "with a value Apache works out from a variable (${NAME}) or for each request (%{NAME}), so which handler it names is not known"
@@ -996,7 +1059,7 @@ func (w *apacheWalk) setHandler(n *htaccess.Node, where string, at apacheAt, sur
 	case files != nil:
 		doubt(doubtAny, "in "+sectionAt(files.n, files.file)+" within "+outer+", which Apache applies after its other <Files> sections, to some files or requests only, so which handler ran the website's PHP files is not known")
 	case !other:
-		doubt(doubtDir, "in "+outer+", which applies to the files below that folder only, and Sifruno does not compare that folder with the website's, so which handler ran the website's PHP files is not known")
+		doubt(doubtDir, "in "+outer+", which applies to the files below that folder only, and Sifruno takes no handler from such a section, so which handler ran the website's PHP files is not known")
 	case phpHandlerValue(n.Args[0]):
 		doubt(doubtAny, "in "+outer+", which Apache applies after every <Files> section, to the requests it names only, so which handler ran the website's PHP files is not known")
 	}
@@ -1378,8 +1441,12 @@ func (m *ApacheMain) Inherit(sites []ApacheSite) {
 // the same (apacheMainPHP's doubts, a file the virtual host includes,
 // mod_php on an Apache that lists no PHP module, or SetHandler none for
 // PHP files), the site keeps what its virtual host alone shows, with
-// notes naming them. A site Apache did not list its files for keeps it
-// too, without a note.
+// notes naming them. A doubt that cannot hold for the site is left out:
+// a line in a <Directory> section for a folder the site's files are not
+// in, and, under the virtual host's late AddHandler for .php
+// (apacheSitePHP.late) with no SetHandler of the main server over it, an
+// AddHandler or RemoveHandler outside every <If> section. A site Apache
+// did not list its files for keeps it too, without a note.
 func (m *ApacheMain) handler(s *ApacheSite) {
 	p := s.php
 	key := vhostKey(s.File, s.Line)
@@ -1399,15 +1466,28 @@ func (m *ApacheMain) handler(s *ApacheSite) {
 	case p.add == nil:
 		h = mp.add
 	}
+	// A doubt holds for the site unless it stands in a <Directory> section
+	// for a folder the site's files are not in (literalDir), or is an
+	// AddHandler or RemoveHandler line outside every <If> section that the
+	// virtual host's late AddHandler goes over, when no SetHandler of the
+	// main server goes over that in turn (core_override_type).
+	root := ""
+	if r := s.Root; strings.HasPrefix(r, "/") && !strings.ContainsAny(r, "*?[\\$%~") {
+		root = path.Clean(r)
+	}
+	late := h == nil && p.late != nil && !p.lateOff
+	keep := func(x apacheDoubt) bool {
+		return !(late && x.add) && (x.dir == "" || root == "" || withinDir(root, x.dir))
+	}
 	var notes []sitemodel.Item
 	more := 0
 	for _, l := range levels {
-		notes = append(notes, mp.doubts[l].items...)
-		more += mp.doubts[l].more
+		items, n := mp.doubts[l].shown(keep)
+		notes, more = append(notes, items...), more+n
 	}
 	if h != nil || len(notes) > 0 || more > 0 {
-		notes = append(notes, mp.unread.items...)
-		more += mp.unread.more
+		items, n := mp.unread.shown(func(apacheDoubt) bool { return true })
+		notes, more = append(notes, items...), more+n
 	}
 	if item, ok := m.vhostPHP[key]; ok && h != nil {
 		notes = append(notes, item)

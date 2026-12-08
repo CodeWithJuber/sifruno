@@ -75,8 +75,13 @@ type apacheSitePHP struct {
 	// own <Files> or <FilesMatch> section that may name a PHP file, or in
 	// a <Location> or <If> section. set is its first other SetHandler (at
 	// its top level or in a <Directory> section), and add its first
-	// AddHandler line for PHP files (phpHandlerLine).
-	own, set, add *htaccess.Node
+	// AddHandler line for PHP files (phpHandlerLine). late is its first
+	// AddHandler for .php that Apache merges after every line of the main
+	// server outside an <If> section, and that holds for every PHP file
+	// that exists (lateSections); lateOff says a RemoveHandler for .php in
+	// an <If> section may undo it.
+	own, set, add, late *htaccess.Node
+	lateOff             bool
 }
 
 // phpRun is what a virtual host's PHP lines are judged against (readPHP):
@@ -628,10 +633,14 @@ func otherPHPHandler(name string, args []string, sc apacheScope) bool {
 //     those sections last of all.
 //   - An AddHandler or RemoveHandler for .php, or an AddHandler whose
 //     handler may run PHP, is add.
+//   - An AddHandler for .php in <If "-f %{REQUEST_FILENAME}"> sections,
+//     and otherwise in <Files> or <FilesMatch> sections that name every
+//     PHP file only, is late too (lateSections), unless a condition
+//     (<IfModule>, <IfDefine>) stands around it.
 //
-// The conditions around a line (<IfModule>, <IfDefine>) count as holding:
-// a line kept here only ever keeps the site's PHP judged from its virtual
-// host alone.
+// The conditions around a line count as holding for own, set and add: a
+// line kept as one of them only ever keeps the site's PHP judged from its
+// virtual host alone.
 func (p *apacheSitePHP) handlerLine(name string, n *htaccess.Node, sc apacheScope) {
 	if len(n.Args) == 0 {
 		return
@@ -661,11 +670,69 @@ func (p *apacheSitePHP) handlerLine(name string, n *htaccess.Node, sc apacheScop
 		if phpExtension(n.Args[1:]) || phpHandlerValue(n.Args[0]) {
 			p.add = cmp.Or(p.add, n)
 		}
+		if phpExtension(n.Args[1:]) && len(sc.conds) == 0 && lateSections(sc.sections) {
+			p.late = cmp.Or(p.late, n)
+		}
 	case "removehandler":
 		if phpExtension(n.Args) {
 			p.add = cmp.Or(p.add, n)
+			p.lateOff = p.lateOff || slices.ContainsFunc(sc.sections, ifSection)
 		}
 	}
+}
+
+// lateSections reports sections around an AddHandler line of a virtual
+// host that Apache merges after every line of the main server outside an
+// <If> section, and that hold for every PHP file that exists: at least one
+// <If "-f %{REQUEST_FILENAME}">, and otherwise <Files> or <FilesMatch>
+// sections that name every PHP file (filesFor). Apache applies the <If>
+// sections last, after the <Directory>, <Files> and <Location> sections,
+// "even when they are enclosed in any of the preceding contexts"
+// (httpd.apache.org/docs/2.4/sections.html, "How the sections are
+// merged"): walk_location_and_if runs ap_if_walk after ap_location_walk,
+// and ap_if_walk_sub merges each <If> that holds over the request's
+// configuration (server/request.c of github.com/apache/httpd, 2.4.58). An
+// AddHandler of the main server in an <If> may still come after it: the
+// <If> sections merge in the order the walks met them, and those inside a
+// <Files> section within a <Directory> come after the virtual host's own
+// <Files> sections (merge_core_dir_configs appends sec_if as it appends
+// sec_file, server/core.c). The condition is the one DirectAdmin's
+// virtual hosts use (docs.directadmin.com/webservices/php/php-fpm.html),
+// the one <If> apacheSite reads: a PHP file it fails for does not exist,
+// so no PHP ran for it. Apache 2.4.58 with PHP-FPM 8.3.6 ran a PHP file
+// so (the proof run at integration): the virtual host's pool over the main
+// server's AddHandler at its top level, in a <Directory>, a <Files>, a
+// <Location> and its top-level <If>; the main server's pool where its
+// AddHandler stood in an <If> within a <Files> section of a <Directory>,
+// and where it set SetHandler.
+func lateSections(sections []*htaccess.Node) bool {
+	late := false
+	for _, sec := range sections {
+		switch strings.ToLower(sec.Name) {
+		case "if":
+			if len(sec.Args) != 1 || sec.Args[0] != "-f %{REQUEST_FILENAME}" {
+				return false
+			}
+			late = true
+		case "files", "filesmatch":
+			if filesFor(sec) != filesAll {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return late
+}
+
+// ifSection reports an <If>, <ElseIf> or <Else> section, which Apache
+// applies after every other section (lateSections).
+func ifSection(sec *htaccess.Node) bool {
+	switch strings.ToLower(sec.Name) {
+	case "if", "elseif", "else":
+		return true
+	}
+	return false
 }
 
 // phpHandlerValue reports a handler that may run PHP: one that names PHP

@@ -537,6 +537,8 @@ func TestFilesForPHPFiles(t *testing.T) {
 		want filesClass
 	}{
 		{"FilesMatch", []string{`.+\.ph(?:ar|p|tml)$`}, filesAll},
+		{"FilesMatch", []string{`\.(inc|php[0-9]*|phtml|phps)$`}, filesAll},
+		{"FilesMatch", []string{`\.(inc|php|phtml|phps|php81)$`}, filesAll},
 		{"FilesMatch", []string{`\.(php|phar)$`}, filesAll},
 		{"FilesMatch", []string{`\.php$`}, filesAll},
 		{"FilesMatch", []string{`(?i)\.php$`}, filesAll},
@@ -562,6 +564,151 @@ func TestFilesForPHPFiles(t *testing.T) {
 	} {
 		if got := filesFor(&htaccess.Node{Kind: htaccess.KindSection, Name: tc.name, Args: tc.args}); got != tc.want {
 			t.Errorf("<%s %q>: %d, want %d", tc.name, tc.args, got, tc.want)
+		}
+	}
+}
+
+// DirectAdmin's Apache: the main server hands PHP files to its own pool
+// for its web applications with an AddHandler in a <FilesMatch>, within
+// <Directory /var/www/html> as CustomBuild writes it (doApacheHostConf, in
+// the build log at forum.directadmin.com/threads/66779) and outside it as
+// well, and each user's virtual host hands them to the user's pool with
+// an AddHandler in <If "-f %{REQUEST_FILENAME}"> within a <FilesMatch>
+// (docs.directadmin.com/webservices/php/php-fpm.html). The shapes are
+// theirs; the files are not copies.
+const (
+	daMain         = "/etc/httpd/conf/httpd.conf"
+	daHostname     = "/etc/httpd/conf/extra/httpd-hostname.conf"
+	daHandlers     = "/etc/httpd/conf/extra/httpd-php-handlers.conf"
+	daBlog         = "/usr/local/directadmin/data/users/blog/httpd.conf"
+	daTop          = "Include conf/extra/httpd-hostname.conf\nInclude conf/extra/httpd-php-handlers.conf\nInclude /usr/local/directadmin/data/users/*/httpd.conf\n"
+	daWebapps      = "proxy:unix:/usr/local/php74/sockets/webapps.sock|fcgi://localhost"
+	daAddWebapps   = `AddHandler "` + daWebapps + `" .inc .php .php5 .php74 .phtml`
+	daMainFiles    = `<FilesMatch "\.(inc|php[0-9]*|phtml|phps)$">`
+	daBlogSock     = "proxy:unix:/usr/local/php81/sockets/blog.sock|fcgi://localhost"
+	daAddBlog      = `AddHandler "` + daBlogSock + `" .inc .php .phtml .php81`
+	daBlogFiles    = `<FilesMatch "\.(inc|php|phtml|phps|php81)$">`
+	daFileExists   = `<If "-f %{REQUEST_FILENAME}">`
+	daHandlersConf = "<FilesMatch \"\\.(inc|php|php5|php7|php8|phtml|phps)$\">\n</FilesMatch>\nAddType text/html .php\n"
+)
+
+// daServer reads DirectAdmin's server whose httpd-hostname.conf holds
+// hostname and whose blog virtual host holds the lines given.
+func daServer(t *testing.T, hostname string, vhost ...string) ApacheSite {
+	t.Helper()
+	files := []confFile{{1, daHostname, hostname}, {2, daHandlers, daHandlersConf}, {3, daBlog, blogVhost(vhost...)}}
+	return handled(t, daMain, daTop, files, loaded("mpm_event_module", "proxy_module", "proxy_fcgi_module"), daBlog)
+}
+
+// mainNotes are the site's notes on the main server's handler lines.
+func mainNotes(s ApacheSite) string {
+	var out []string
+	for _, n := range s.Notes {
+		if strings.Contains(n.Text, "Apache's main server") || strings.Contains(n.Text, "more lines or files") {
+			out = append(out, n.Where+": "+n.Text)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// The virtual host's AddHandler in <If "-f %{REQUEST_FILENAME}"> merges
+// after every main-server AddHandler outside an <If>, so the user's pool
+// ran the website's PHP: no note on the main server's lines, wherever they
+// stand. A main-server SetHandler for PHP files still goes over it.
+func TestDirectAdminVirtualHostHandlerGoesOverTheMainServers(t *testing.T) {
+	inDir := "<Directory /var/www/html>\nOptions -Indexes +FollowSymLinks\nAllowOverride None\n" + daMainFiles + "\n" + daAddWebapps + "\n</FilesMatch>\n</Directory>\n"
+	top := daMainFiles + "\n" + daAddWebapps + "\n</FilesMatch>\n"
+	remove := "<Directory /var/www>\nRemoveHandler .php\n</Directory>\n"
+	vhost := []string{daBlogFiles, daFileExists, daAddBlog, "</If>", "</FilesMatch>"}
+	for name, hostname := range map[string]string{
+		"in <Directory /var/www/html>": inDir,
+		"in a <FilesMatch> of its own": top,
+		"with a RemoveHandler":         top + remove,
+	} {
+		s := daServer(t, hostname, vhost...)
+		if !strings.HasPrefix(s.PHPHandler, daBlogSock+" ") || s.PHPSource != "php8.1-fpm" || s.ModPHP != "" {
+			t.Errorf("%s: handler %q source %q mod_php %q", name, s.PHPHandler, s.PHPSource, s.ModPHP)
+		}
+		if notes := mainNotes(s); notes != "" {
+			t.Errorf("%s: notes\n%s", name, notes)
+		}
+	}
+
+	s := daServer(t, top+daMainFiles+"\nSetHandler \""+daWebapps+"\"\n</FilesMatch>\n", vhost...)
+	if s.PHPHandler != daWebapps || s.PHPSource != "php7.4-fpm" {
+		t.Errorf("SetHandler: handler %q source %q", s.PHPHandler, s.PHPSource)
+	}
+	want := daBlog + " line 6: AddHandler " + clip(daBlogSock+" .inc .php .phtml .php81") + ": Apache's main server hands PHP files to " + daWebapps + " in <FilesMatch \\.(inc|php[0-9]*|phtml|phps)$> (" + daHostname + " line 4), which Apache applies after the virtual host's lines outside such a section, so this line did not hand the website's PHP files to its handler. Sifruno judges the website's PHP by the main server's line."
+	if notes := mainNotes(s); notes != want {
+		t.Errorf("SetHandler: notes\n%s\nwant\n%s", notes, want)
+	}
+}
+
+// What keeps the note: a main-server AddHandler in an <If> within a
+// <Files> section of a <Directory> (Apache merges such an <If> after the
+// virtual host's own), and DirectAdmin's older virtual hosts, whose AddHandler stands in a <FilesMatch> only,
+// where the main server's <Directory> holds the website's folder. Where
+// that <Directory> is another folder, nothing of it holds for the website.
+func TestMainServerAddHandlerThatMayHold(t *testing.T) {
+	ifInDir := "<Directory /var/www>\n" + daMainFiles + "\n<If \"true\">\n" + daAddWebapps + "\n</If>\n</FilesMatch>\n</Directory>\n"
+	dirOf := func(dir string) string {
+		return "<Directory " + dir + ">\n" + daMainFiles + "\n" + daAddWebapps + "\n</FilesMatch>\n</Directory>\n"
+	}
+	late := []string{daBlogFiles, daFileExists, daAddBlog, "</If>", "</FilesMatch>"}
+	older := []string{daBlogFiles, daAddBlog, "</FilesMatch>"}
+	for _, tc := range []struct {
+		name, hostname string
+		vhost          []string
+		line           int
+	}{
+		{"main <If> in a <Directory>", ifInDir, late, 4},
+		{"older virtual host", dirOf("/var/www"), older, 3},
+		{"older virtual host, its folder", dirOf("/var/www/blog/"), older, 3},
+	} {
+		s := daServer(t, tc.hostname, tc.vhost...)
+		if !strings.HasPrefix(s.PHPHandler, daBlogSock+" ") {
+			t.Errorf("%s: handler %q", tc.name, s.PHPHandler)
+		}
+		if notes := mainNotes(s); !strings.HasPrefix(notes, daHostname+" line "+strconv.Itoa(tc.line)+": AddHandler ") || strings.Count(notes, "\n") != 0 {
+			t.Errorf("%s: notes\n%s", tc.name, notes)
+		}
+	}
+	for _, dir := range []string{"/var/www/html", "/var/www/blo", "/var/www/blog2"} {
+		if notes := mainNotes(daServer(t, dirOf(dir), older...)); notes != "" {
+			t.Errorf("<Directory %s>: notes\n%s", dir, notes)
+		}
+	}
+	// A <Directory> Sifruno does not compare keeps its note.
+	for _, dir := range []string{"/var/www/*", "~ ^/var/www/html"} {
+		if notes := mainNotes(daServer(t, dirOf(dir), older...)); notes == "" {
+			t.Errorf("<Directory %s>: no note", dir)
+		}
+	}
+}
+
+func TestLateSections(t *testing.T) {
+	section := func(name string, args ...string) *htaccess.Node {
+		return &htaccess.Node{Kind: htaccess.KindSection, Name: name, Args: args}
+	}
+	all := section("FilesMatch", `\.(inc|php|phtml|phps|php81)$`)
+	exists := section("If", "-f %{REQUEST_FILENAME}")
+	for _, tc := range []struct {
+		name     string
+		sections []*htaccess.Node
+		want     bool
+	}{
+		{"FilesMatch If", []*htaccess.Node{all, exists}, true},
+		{"If", []*htaccess.Node{exists}, true},
+		{"FilesMatch", []*htaccess.Node{all}, false},
+		{"none", nil, false},
+		{"some PHP files", []*htaccess.Node{section("FilesMatch", `wp-login\.php$`), exists}, false},
+		{"Directory", []*htaccess.Node{section("Directory", "/var/www/blog"), exists}, false},
+		{"Location", []*htaccess.Node{section("Location", "/"), exists}, false},
+		{"another condition", []*htaccess.Node{all, section("If", "%{HTTP_HOST} == 'blog.example.test'")}, false},
+		{"ElseIf", []*htaccess.Node{all, section("ElseIf", "-f %{REQUEST_FILENAME}")}, false},
+	} {
+		if got := lateSections(tc.sections); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

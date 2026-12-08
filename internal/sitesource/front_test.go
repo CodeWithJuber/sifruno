@@ -558,6 +558,31 @@ func TestPleskProxyModeMovesAsApachesSite(t *testing.T) {
 	})
 }
 
+// Plesk's template names the certificate's CA file in
+// ssl_client_certificate (nginxDomainVirtualHost.php); without
+// ssl_verify_client nginx asks no visitor for a certificate, so the site
+// still moves.
+func TestPleskWithACAFileMovesAsApachesSite(t *testing.T) {
+	ca := "\tssl_certificate_key         /usr/local/psa/var/certificates/cert-AbC123;\n\tssl_client_certificate      /usr/local/psa/var/certificates/cert-XyZ789;\n"
+	dump := strings.Replace(pleskNginx, "\tssl_certificate_key         /usr/local/psa/var/certificates/cert-AbC123;\n", ca, 1)
+	if dump == pleskNginx {
+		t.Fatal("the fixture has no ssl_certificate_key line to follow")
+	}
+	sites := frontSites(t, dump, "/etc/httpd/conf/plesk.conf.d/vhosts/example.com.conf", pleskApache)
+	carried(t, sites, "/var/www/vhosts/example.com/httpdocs", "/etc/httpd/conf/plesk.conf.d/vhosts/example.com.conf line 1",
+		TLSFiles{Certificate: "/usr/local/psa/var/certificates/cert-AbC123", Key: "/usr/local/psa/var/certificates/cert-AbC123"})
+	if strings.Contains(strings.Join(lines(sites), "\n"), "ssl_client_certificate") {
+		t.Fatalf("ssl_client_certificate refused: %v", lines(sites))
+	}
+
+	verify := strings.Replace(dump, ca, ca+"\tssl_verify_client           on;\n", 1)
+	sites = frontSites(t, verify, "/etc/httpd/conf/plesk.conf.d/vhosts/example.com.conf", pleskApache)
+	if len(sites) != 1 || sites[0].Movable() {
+		t.Fatalf("a site that asks visitors for a certificate moved: %+v", sites)
+	}
+	hasItems(t, lines(sites), []string{"example.com.conf line 16: ssl_verify_client: Sifruno does not know what this line did in front of Apache"})
+}
+
 func TestPleskWithPHPByNginxIsRefused(t *testing.T) {
 	dump := strings.Replace(pleskNginx, "\tindex index.html index.cgi index.pl index.php index.xhtml index.htm index.shtml;\n\n\tlocation ~ ^/(plesk-stat", pleskPHPByNginx+"\n\tlocation ~ ^/(plesk-stat", 1)
 	sites := frontSites(t, dump, "/etc/httpd/conf/plesk.conf.d/vhosts/example.com.conf", pleskApache)

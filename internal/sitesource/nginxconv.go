@@ -72,12 +72,20 @@ type TLSFiles struct{ Certificate, Key string }
 
 // harmless directives change caching, logging, compression or headers, or
 // set what Sifruno sets itself (listen, server names, root, TLS). They do
-// not decide who may read what.
+// not decide who may read what. ssl_client_certificate names the CA
+// certificates nginx checks a visitor's certificate against, which it asks
+// for only under ssl_verify_client (off by default,
+// nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_verify_client), and
+// ssl_verify_client stays refused; without it the file serves OCSP
+// stapling, as ssl_trusted_certificate does. Plesk's nginx template writes
+// it beside every certificate that has a CA file (nginxDomainVirtualHost.php,
+// in the copy pleskTLSDirs cites).
 var harmless = map[string]string{
 	"access_log": "", "error_log": "", "log_not_found": "", "server_tokens": "", "sendfile": "", "tcp_nopush": "", "tcp_nodelay": "",
 	"keepalive_timeout": "", "charset": "", "listen": "", "server_name": "", "http2": "", "ssl_protocols": "", "ssl_ciphers": "",
 	"ssl_prefer_server_ciphers": "", "ssl_session_cache": "", "ssl_session_timeout": "", "ssl_session_tickets": "", "ssl_dhparam": "",
-	"ssl_stapling": "", "ssl_stapling_verify": "", "ssl_trusted_certificate": "", "ssl_ecdh_curve": "", "resolver": "", "resolver_timeout": "",
+	"ssl_stapling": "", "ssl_stapling_verify": "", "ssl_trusted_certificate": "", "ssl_client_certificate": "", "ssl_ecdh_curve": "",
+	"resolver": "", "resolver_timeout": "",
 	"expires":              "Cache lifetimes for files (expires) are not carried; OpenLiteSpeed's defaults apply.",
 	"add_header":           "Extra response headers (add_header) are not carried.",
 	"etag":                 "The etag setting is not carried.",
@@ -1007,9 +1015,11 @@ var (
 	// panel's applications, not the website's.
 	directAdminWebapps = map[string]bool{"/etc/nginx/webapps.conf": true, "/etc/nginx/webapps.ssl.conf": true}
 	// frontFine set how nginx itself runs in front; they change no answer.
+	// ssl_client_certificate is one while ssl_verify_client is refused
+	// (harmless says why).
 	frontFine = map[string]bool{
 		"index": true, "internal": true, "ssl": true, "disable_symlinks": true, "ssl_certificate": true, "ssl_certificate_key": true,
-		"client_body_buffer_size": true, "client_body_timeout": true, "client_header_timeout": true, "send_timeout": true,
+		"ssl_client_certificate": true, "client_body_buffer_size": true, "client_body_timeout": true, "client_header_timeout": true, "send_timeout": true,
 		"keepalive_requests": true, "large_client_header_buffers": true, "ssl_early_data": true, "ssl_buffer_size": true,
 	}
 )

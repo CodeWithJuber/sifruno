@@ -2005,8 +2005,11 @@ root over the migration's SSH with every path checked first:
      them with their line numbers, and `ResolvePHP` finds the pool where
      the handler points, or the only one for an Apache virtual host with
      none. The first line of a kind wins, and a `php_admin` line wins over
-     a `php_value` one;
-  2. nginx's `fastcgi_param PHP_VALUE`, as the PHP location received it;
+     a `php_value` one and locks the setting;
+  2. nginx's `fastcgi_param PHP_VALUE`, as the PHP location received it,
+     from the location, its server block or nginx's `http` block, the
+     nearest that sets any `fastcgi_param`. It changes a locked setting's
+     value and leaves the lock;
   3. the `.user.ini`, which counts only when the site's PHP there is
      PHP-FPM, and not for a setting the pool locked with a `php_admin`
      line.
@@ -2024,8 +2027,11 @@ root over the migration's SSH with every path checked first:
   errors. `docs/proofs/server-openlitespeed/transcript.txt` checks this
   reading against a real OpenLiteSpeed 1.9.5 and LSPHP 8.3.37.
 
-  The plan names the file and line each came from, and the copy
-  (`placeFiles`) carries the same into the vhost's `phpIniOverride`.
+  The plan names the file and line each came from, and says which ones
+  the old server locked with a `php_admin` line. The copy (`placeFiles`)
+  carries the same into the vhost's `phpIniOverride`, a locked one as
+  `php_admin_value` or `php_admin_flag`, so the site's own `ini_set`
+  cannot change it here either (`docs/proofs/server-move-leftovers`).
 - `migrate-files` reads the site by the account's domain again and copies
   its document root with rsync, the sender as the folder's owner
   (`runuser -u OWNER -- /usr/bin/rsync`, root only when root owns the
@@ -2043,15 +2049,21 @@ root over the migration's SSH with every path checked first:
   wp-config.php again and copies only the database it names, dumped on the
   source under its own name and loaded under the one here.
 - `migrate-certificate` reads the certificate and key files the site's
-  block names, as root, from `/etc/letsencrypt`, `/etc/pki`, `/etc/ssl`
-  or the web server's folders only, and checks them as an SSH move's.
+  block names, as root, from `/etc/letsencrypt`, `/etc/pki`, `/etc/ssl`,
+  the web server's folders, Plesk's `var/certificates` and a DirectAdmin
+  user's `domains` folder only (`sitesource.TLSRead`), and checks them as
+  an SSH move's. A file that is both, as Plesk's, is read once and parted
+  into its certificates and its one private key. For HestiaCP's files in
+  the user's home it reads HestiaCP's own copy below
+  `/usr/local/hestia/data/users`, after `stat` shows each folder on the way
+  and the file root's alone, no link (`TLSPathCommand`, `ParseTLSPath`).
 
 Not carried from such a server yet: a database of a site that is not
 WordPress (no file says which one it uses), a WordPress database whose
 user is not a localhost user, mail, DNS and FTP, aliases (named, not
 added), a domain that OpenLiteSpeed and nginx or Apache both name, two
-blocks for one domain that serve it differently, a certificate in a
-panel's own folder (Plesk's, HestiaCP's or DirectAdmin's), and a password
+blocks for one domain that serve it differently, a certificate in
+VestaCP's older home layout, and a password
 folder whose document root is not a `public_html` (its user file cannot
 be found in the copy).
 

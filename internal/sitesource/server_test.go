@@ -509,7 +509,7 @@ func TestResolvePHPTakesThePoolsSettings(t *testing.T) {
 	shop.ResolvePHP(pools, versions)
 	f := "/etc/php/8.2/fpm/pool.d/sites.conf"
 	want := []htaccess.PHPSetting{
-		{File: f, Line: 5, Name: "memory_limit", Value: "512M"},
+		{File: f, Line: 5, Name: "memory_limit", Value: "512M", Admin: true},
 		{File: f, Line: 6, Name: "upload_max_filesize", Value: "64M"},
 	}
 	if shop.PHPSource != "php8.2-fpm" || shop.Pool != f+" [shop]" || !slices.Equal(shop.PoolPHP.Settings, want) || !slices.Equal(shop.PoolPHP.Locked, []string{"memory_limit"}) {

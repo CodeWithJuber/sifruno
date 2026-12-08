@@ -12,6 +12,12 @@
 # files, runs the servers, and stops them and removes the pool files at the end. A PASS or FAIL line is a
 # check this proof made.
 #
+# Rerun on 2026-12-08 at branch claude/server-move-leftovers, after the php_admin lock, with the harness's
+# ServerSites call given the third argument PR #56 added: the output below is that rerun's. It differs from
+# the first run only in three plan lines, which now end ", locked with php_admin on the old server, so it
+# stays locked here": max_execution_time and log_errors, which the pool set with php_admin, and
+# upload_max_filesize, whose pool php_admin_value 32M PHP_VALUE's 64M replaced without undoing the lock.
+#
 # Evidence (seen in this run):
 #   - PHP-FPM applied the pool's settings, nginx's PHP_VALUE over them, and the .user.ini over both,
 #     except a setting the pool set with php_admin_value. For one setting in a pool, the first line of
@@ -148,13 +154,13 @@ PASS  the pool's auto_prepend_file ran before the script
     left out, as nginx never read them: []
   plan: tier native, PHP php8.3-fpm
     converted: .user.ini  memory_limit  PHP setting 512M
-    converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  max_execution_time  PHP setting 90
-    converted: /var/www/fpmproof/conf.d/blog.conf  upload_max_filesize  PHP setting 64M
+    converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  max_execution_time  PHP setting 90, locked with php_admin on the old server, so it stays locked here: the website's own code cannot change it
+    converted: /var/www/fpmproof/conf.d/blog.conf  upload_max_filesize  PHP setting 64M, locked with php_admin on the old server, so it stays locked here: the website's own code cannot change it
     converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  display_errors  PHP setting off
     converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  post_max_size  PHP setting 40M
     converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  error_reporting  PHP setting 32759
     converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  date.timezone  PHP setting Asia/Karachi
-    converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  log_errors  PHP setting on
+    converted: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf  log_errors  PHP setting on, locked with php_admin on the old server, so it stays locked here: the website's own code cannot change it
     converted: .user.ini  max_input_vars  PHP setting 4000
     converted: .user.ini  session.gc_maxlifetime  PHP setting 7200
     check before cutover: /etc/php/8.3/fpm/pool.d/sifruno-proof.conf line 24 (auto_prepend_file): the old server's PHP-FPM pool for the website set it, which made PHP run a file before every script (auto_prepend_file), often a security plugin's firewall such as Wordfence's. This server does not carry PHP settings that name files, so that file does not run after the move and the firewall's extended protection is off. Check the plugin's firewall settings on the copy before cutover.
@@ -172,9 +178,9 @@ PASS  the pool's auto_prepend_file ran before the script
     vhost: post_max_size = 40M (flag false)
     vhost: session.gc_maxlifetime = 7200 (flag false)
     vhost: upload_max_filesize = 64M (flag false)
-  --- PASS: TestProofServerPoolSettings (0.10s)
+  --- PASS: TestProofServerPoolSettings (0.13s)
   PASS
-  ok  	sifruno/internal/hostaccounts	0.115s
+  ok  	sifruno/internal/hostaccounts	0.148s
 PASS  date.timezone: the copy carries 'Asia/Karachi'; PHP-FPM applied 'Asia/Karachi'
 PASS  display_errors: the copy carries 'off'; PHP-FPM applied '0'
 PASS  error_reporting: the copy carries '32759'; PHP-FPM applied '32759'

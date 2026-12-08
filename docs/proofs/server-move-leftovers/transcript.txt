@@ -1,0 +1,226 @@
+# What a move from another Linux server still left behind: nginx's http-level PHP_VALUE and a php_admin
+# lock on the copy, 2026-12-08, branch claude/server-move-leftovers:
+#   - 7f8898f reads the PHP_VALUE in nginx's http block that a website's PHP location received;
+#   - 1d6206e writes a setting the old server locked with php_admin as php_admin_value or php_admin_flag;
+#   - 65150b3 keeps that lock when nginx's PHP_VALUE changes the setting's value.
+#
+# Where: a disposable Ubuntu 24.04.5 container (the session's own), as root, with nginx 1.24.0 and PHP-FPM
+# 8.3.6 from Ubuntu's archive, OpenLiteSpeed 1.9.5 and LSPHP 8.3.37 from LiteSpeed's repository, and Go
+# 1.27.1. Every line below is the output of docs/proofs/server-move-leftovers/run.sh, run once. It starts and
+# stops its own nginx and PHP-FPM, changes OpenLiteSpeed's configuration and puts the package's back. A PASS
+# or FAIL line is a check this proof made.
+#
+# Evidence (seen in this run):
+#   - For each of six websites, the memory_limit PHP-FPM applied is the one the broker's own code carries
+#     from nginx -T's answer, or PHP-FPM's own where it carries none (section 1).
+#   - The phpIniOverride block olsweb's Render writes for two settings the old server locked made LSPHP
+#     refuse the website's ini_set for them, and let it change the two others; the same settings written
+#     as php_value and php_flag let it change all four (section 2).
+# Inference (not seen here):
+#   - That PHP-FPM's PHP_VALUE leaves a php_admin lock in place while it changes the value: from
+#     fpm_php_zend_ini_alter_master in php-src (PHP-8.3), which sets modifiable only for ZEND_INI_SYSTEM.
+#     The value half ran in docs/proofs/server-fpm-pool-settings (64M over the pool's php_admin 32M).
+#   - That a worker keeps one request's PHP_VALUE for the requests after it: seen in this proof's first
+#     run, before pm.max_requests = 1, and not in this one; fpm_php_zend_ini_alter_master changes the
+#     entry's value itself, which the request's end does not restore.
+#
+# Not run here:
+#   - the dev VM (no KVM in this container), and a real Plesk, DirectAdmin, HestiaCP or CyberPanel server;
+#   - the certificates in a panel's folder (unit tests only);
+#   - a move's copy onto this server: section 2 puts olsweb's block into a vhost.conf of this proof's own.
+
+## 1. nginx's http-level PHP_VALUE, on nginx and PHP-FPM
+# nginx hands a location the fastcgi_param lines of the nearest level that sets any, and
+# none of an outer level once a nearer one sets one (ngx_http_fastcgi_merge_loc_conf).
+# Six websites share one http block that sets PHP_VALUE twice around their include.
+  nginx version: nginx/1.24.0 (Ubuntu)
+  PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)
+  PHP-FPM's own memory_limit (/etc/php/8.3/fpm/php.ini): 128M
+  nginx -T's answer, without fastcgi.conf's own lines and the temp paths:
+    # configuration file $WORK/nginx/conf/nginx.conf:
+    user nobody nogroup;
+    worker_processes 1;
+    pid $WORK/nginx/nginx.pid;
+    error_log $WORK/nginx/logs/error.log;
+    events { worker_connections 64; }
+    http {
+        access_log off;
+        include fastcgi.conf;
+        fastcgi_param PHP_VALUE "memory_limit=111M";
+        include $WORK/nginx/conf/sites/*.conf;
+        fastcgi_param PHP_VALUE "memory_limit=123M";
+    }
+    # configuration file $WORK/nginx/conf/fastcgi.conf:
+    # configuration file $WORK/nginx/conf/sites/a.conf:
+    server {
+        listen 127.0.0.1:8197;
+        server_name a.example.test;
+        root /srv/sifruno-proof-leftovers/www;
+        location ~ \.php$ {
+            fastcgi_pass 127.0.0.1:9197;
+        }
+    }
+    # configuration file $WORK/nginx/conf/sites/b.conf:
+    server {
+        listen 127.0.0.1:8197;
+        server_name b.example.test;
+        root /srv/sifruno-proof-leftovers/www;
+        location ~ \.php$ {
+            fastcgi_pass 127.0.0.1:9197;
+            include fastcgi.conf;
+        }
+    }
+    # configuration file $WORK/nginx/conf/sites/c.conf:
+    server {
+        listen 127.0.0.1:8197;
+        server_name c.example.test;
+        root /srv/sifruno-proof-leftovers/www;
+        include fastcgi.conf;
+        location ~ \.php$ {
+            fastcgi_pass 127.0.0.1:9197;
+        }
+    }
+    # configuration file $WORK/nginx/conf/sites/d.conf:
+    server {
+        listen 127.0.0.1:8197;
+        server_name d.example.test;
+        root /srv/sifruno-proof-leftovers/www;
+        include fastcgi.conf;
+        fastcgi_param PHP_VALUE "memory_limit=77M";
+        location ~ \.php$ {
+            fastcgi_pass 127.0.0.1:9197;
+        }
+    }
+    # configuration file $WORK/nginx/conf/sites/e.conf:
+    server {
+        listen 127.0.0.1:8197;
+        server_name e.example.test;
+        root /srv/sifruno-proof-leftovers/www;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param REQUEST_METHOD $request_method;
+        location ~ \.php$ {
+            fastcgi_pass 127.0.0.1:9197;
+        }
+    }
+    # configuration file $WORK/nginx/conf/sites/f.conf:
+    server {
+        listen 127.0.0.1:8197;
+        server_name f.example.test;
+        root /srv/sifruno-proof-leftovers/www;
+        location ~ \.php$ {
+            fastcgi_pass 127.0.0.1:9197;
+            include fastcgi.conf;
+            fastcgi_param PHP_VALUE "memory_limit=99M";
+        }
+    }
+
+  What PHP-FPM applied (GET /index.php, which prints memory_limit) beside what Sifruno
+  carries, read from that nginx -T answer by the broker's own code (nginx_test.go.txt):
+  a.example.test: PHP-FPM applied memory_limit 123M
+      Sifruno: carries memory_limit=123M from $WORK/nginx/conf/nginx.conf line 16
+      Sifruno: $WORK/nginx/conf/nginx.conf line 14: This fastcgi_param PHP_VALUE in nginx's http block is not carried: a later fastcgi_param PHP_VALUE in the http block takes its place, so it never reached the website's PHP.
+PASS  a.example.test: the copy gets the carried memory_limit 123M, as PHP-FPM applied
+  b.example.test: PHP-FPM applied memory_limit 128M
+      Sifruno: carries no PHP_VALUE setting
+      Sifruno: $WORK/nginx/conf/nginx.conf line 14: This fastcgi_param PHP_VALUE in nginx's http block is not carried: a later fastcgi_param PHP_VALUE in the http block takes its place, so it never reached the website's PHP.
+      Sifruno: $WORK/nginx/conf/nginx.conf line 16: This fastcgi_param PHP_VALUE in nginx's http block is not carried: the website's PHP location sets fastcgi_param lines of its own (include fastcgi_params sets some), so nginx leaves the http block's out; it never reached the website's PHP.
+PASS  b.example.test: the copy gets PHP's own memory_limit 128M (nothing carried), as PHP-FPM applied
+  c.example.test: PHP-FPM applied memory_limit 128M
+      Sifruno: carries no PHP_VALUE setting
+      Sifruno: $WORK/nginx/conf/nginx.conf line 14: This fastcgi_param PHP_VALUE in nginx's http block is not carried: a later fastcgi_param PHP_VALUE in the http block takes its place, so it never reached the website's PHP.
+      Sifruno: $WORK/nginx/conf/nginx.conf line 16: This fastcgi_param PHP_VALUE in nginx's http block is not carried: the website's server block sets fastcgi_param lines of its own, so nginx hands the PHP location those and leaves the http block's out; it never reached the website's PHP.
+PASS  c.example.test: the copy gets PHP's own memory_limit 128M (nothing carried), as PHP-FPM applied
+  d.example.test: PHP-FPM applied memory_limit 77M
+      Sifruno: carries memory_limit=77M from $WORK/nginx/conf/sites/d.conf line 6
+      Sifruno: $WORK/nginx/conf/nginx.conf line 14: This fastcgi_param PHP_VALUE in nginx's http block is not carried: a later fastcgi_param PHP_VALUE in the http block takes its place, so it never reached the website's PHP.
+      Sifruno: $WORK/nginx/conf/nginx.conf line 16: This fastcgi_param PHP_VALUE in nginx's http block is not carried: the website's server block sets fastcgi_param lines of its own, so nginx hands the PHP location those and leaves the http block's out; it never reached the website's PHP.
+PASS  d.example.test: the copy gets the carried memory_limit 77M, as PHP-FPM applied
+  e.example.test: PHP-FPM applied memory_limit 128M
+      Sifruno: carries no PHP_VALUE setting
+      Sifruno: $WORK/nginx/conf/nginx.conf line 14: This fastcgi_param PHP_VALUE in nginx's http block is not carried: a later fastcgi_param PHP_VALUE in the http block takes its place, so it never reached the website's PHP.
+      Sifruno: $WORK/nginx/conf/nginx.conf line 16: This fastcgi_param PHP_VALUE in nginx's http block is not carried: the website's server block sets fastcgi_param lines of its own, so nginx hands the PHP location those and leaves the http block's out; it never reached the website's PHP.
+PASS  e.example.test: the copy gets PHP's own memory_limit 128M (nothing carried), as PHP-FPM applied
+  f.example.test: PHP-FPM applied memory_limit 99M
+      Sifruno: carries memory_limit=99M from $WORK/nginx/conf/sites/f.conf line 9
+      Sifruno: $WORK/nginx/conf/nginx.conf line 14: This fastcgi_param PHP_VALUE in nginx's http block is not carried: a later fastcgi_param PHP_VALUE in the http block takes its place, so it never reached the website's PHP.
+      Sifruno: $WORK/nginx/conf/nginx.conf line 16: This fastcgi_param PHP_VALUE in nginx's http block is not carried: the website's PHP location sets fastcgi_param lines of its own (include fastcgi_params sets some), so nginx leaves the http block's out; it never reached the website's PHP.
+PASS  f.example.test: the copy gets the carried memory_limit 99M, as PHP-FPM applied
+
+## 2. A locked PHP setting stays locked on the copy, on OpenLiteSpeed and LSPHP
+# olsweb's Render writes each website's vhost.conf. Its phpIniOverride block for one website's
+# settings, as written now (php_admin for the two the old server locked) and as written
+# before (php_value and php_flag for all four), rendered by phpadmin_test.go.txt:
+  LiteSpeed/1.9.5 Open (BUILD built: Sun Nov 29 23:56:46 UTC 2026)
+  PHP 8.3.37 (litespeed) (built: Dec  4 2026 18:10:05)
+  locked:
+    php_admin_flag display_errors off
+    php_flag html_errors on
+    php_admin_value max_execution_time 120
+    php_value memory_limit 256M
+  unlocked:
+    php_flag display_errors off
+    php_flag html_errors on
+    php_value max_execution_time 120
+    php_value memory_limit 256M
+# Each website's index.php asks PHP to change all four with ini_set:
+    <?php
+    header('Content-Type: application/json');
+    $out = [];
+    foreach (['max_execution_time' => '5', 'display_errors' => '1', 'memory_limit' => '64M', 'html_errors' => '0'] as $n => $v) {
+        $before = ini_get($n);
+        $took = ini_set($n, $v) !== false;
+        $out[$n] = ['before' => $before, 'ini_set' => $took ? 'took' : 'refused', 'after' => ini_get($n)];
+    }
+    echo json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
+  GET http://locked.example.test/index.php:
+    {
+        "max_execution_time": {
+            "before": "120",
+            "ini_set": "refused",
+            "after": "120"
+        },
+        "display_errors": {
+            "before": "0",
+            "ini_set": "refused",
+            "after": "0"
+        },
+        "memory_limit": {
+            "before": "256M",
+            "ini_set": "took",
+            "after": "64M"
+        },
+        "html_errors": {
+            "before": "1",
+            "ini_set": "took",
+            "after": "0"
+        }
+    }
+  GET http://unlocked.example.test/index.php:
+    {
+        "max_execution_time": {
+            "before": "120",
+            "ini_set": "took",
+            "after": "5"
+        },
+        "display_errors": {
+            "before": "0",
+            "ini_set": "took",
+            "after": "1"
+        },
+        "memory_limit": {
+            "before": "256M",
+            "ini_set": "took",
+            "after": "64M"
+        },
+        "html_errors": {
+            "before": "1",
+            "ini_set": "took",
+            "after": "0"
+        }
+    }
+PASS  locked: php_admin_value max_execution_time 120 refused the website's ini_set and stayed 120
+PASS  locked: php_admin_flag display_errors off refused the website's ini_set and stayed off
+PASS  locked: memory_limit, not locked on the old server, is 256M and the website's ini_set changed it
+PASS  locked: html_errors, not locked on the old server, is on and the website's ini_set changed it
+PASS  unlocked (as written before): php_value max_execution_time 120 let the website's ini_set make it 5
+PASS  unlocked (as written before): php_flag display_errors off let the website's ini_set turn it on

@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"path"
@@ -674,7 +675,10 @@ func (s *store) serverSourceDatabase(ctx context.Context, m migrationRecord, r r
 }
 
 // serverCertificate reads the certificate and key files the site's block
-// names, as root (keys are root's alone), from the certificate folders.
+// names, as root (keys are root's alone), from the certificate folders and
+// the panels' own (sitesource.TLSRead), and parts them as the web server
+// read them (serverTLS). A file named as both, as Plesk names one, is read
+// once.
 func (s *store) serverCertificate(ctx context.Context, m migrationRecord, r record) (cpsource.VhostSSL, error) {
 	x, err := s.serverCopySite(ctx, m, r)
 	if err != nil {
@@ -684,33 +688,188 @@ func (s *store) serverCertificate(ctx context.Context, m migrationRecord, r reco
 	if tls == nil || tls.Certificate == "" || tls.Key == "" {
 		return cpsource.VhostSSL{}, cpsource.ErrNoCertificate
 	}
-	read := func(file string) ([]byte, error) {
-		command, err := sitesource.TLSFileCommand(file)
-		if err != nil {
-			return nil, &MigrationError{Step: "source", Detail: installDetail([]byte("The certificate file " + file + " is outside the folders Sifruno reads certificates from (/etc/letsencrypt, /etc/pki, /etc/ssl, the web server's own)."))}
+	cert, err := s.serverTLSFile(ctx, m, tls.Certificate)
+	if err != nil {
+		return cpsource.VhostSSL{}, err
+	}
+	defer clear(cert)
+	key := cert
+	if tls.Key != tls.Certificate {
+		if key, err = s.serverTLSFile(ctx, m, tls.Key); err != nil {
+			return cpsource.VhostSSL{}, err
 		}
-		out, code, errOut, err := s.serverCommand(ctx, m, command, sitesource.MaxTLSFile+1)
-		if errors.Is(err, ErrUnavailable) {
-			return nil, &MigrationError{Step: "source", Detail: installDetail([]byte(file + " is larger than a certificate file is."))}
-		}
-		if err != nil {
+		defer clear(key)
+	}
+	ssl, err := serverTLS(tls.Certificate, cert, tls.Key, key)
+	if err != nil {
+		return cpsource.VhostSSL{}, err
+	}
+	ssl.CABundle = s.serverTLSChain(ctx, m, tls.Certificate)
+	return ssl, nil
+}
+
+// tlsFileName names a certificate or key file in a refusal: the file the
+// block names, and the copy read instead when there is one.
+func tlsFileName(file, read string) string {
+	if read != "" && read != file {
+		return "HestiaCP's copy " + read + " of " + file
+	}
+	return file
+}
+
+// serverTLSFile reads one certificate or key file the site's block names,
+// at most sitesource.MaxTLSFile, from the file sitesource.TLSRead names for
+// it, once the path a check must pass first (HestiaCP's copy) has passed.
+func (s *store) serverTLSFile(ctx context.Context, m migrationRecord, file string) ([]byte, error) {
+	read, check, err := sitesource.TLSRead(file)
+	if err != nil {
+		return nil, &MigrationError{Step: "source", Detail: installDetail([]byte("The certificate file " + file + " is outside the folders Sifruno reads certificates from: /etc/letsencrypt, /etc/pki, /etc/ssl, the web server's own, Plesk's var/certificates, DirectAdmin's users' domains folders and HestiaCP's users' conf/web/DOMAIN/ssl."))}
+	}
+	if check {
+		if err := s.serverTLSPath(ctx, m, file, read); err != nil {
 			return nil, err
 		}
-		if code != 0 {
-			return nil, &MigrationError{Step: "source", Detail: installDetail([]byte(file + " could not be read on the old server.")), Output: installDetail(errOut)}
+	}
+	command, err := sitesource.TLSFileCommand(file)
+	if err != nil {
+		return nil, ErrInvalid
+	}
+	name := tlsFileName(file, read)
+	out, code, errOut, err := s.serverCommand(ctx, m, command, sitesource.MaxTLSFile+1)
+	if errors.Is(err, ErrUnavailable) {
+		return nil, &MigrationError{Step: "source", Detail: installDetail([]byte(name + " is larger than a certificate file is."))}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		return nil, &MigrationError{Step: "source", Detail: installDetail([]byte(name + " could not be read on the old server.")), Output: installDetail(errOut)}
+	}
+	return out, nil
+}
+
+// serverTLSPath checks the way to HestiaCP's own copy of a certificate or
+// key file before root reads it: sitesource.TLSRead says why that copy is
+// read, and ParseTLSPath what passes.
+func (s *store) serverTLSPath(ctx context.Context, m migrationRecord, file, read string) error {
+	command, err := sitesource.TLSPathCommand(file)
+	if err != nil {
+		return ErrInvalid
+	}
+	name := tlsFileName(file, read)
+	out, code, errOut, err := s.serverCommand(ctx, m, command, 8192)
+	switch {
+	case err != nil:
+		return err
+	case code != 0:
+		return &MigrationError{Step: "source", Detail: installDetail([]byte(name + ", or a folder on its way, is not on the old server.")), Output: installDetail(errOut)}
+	}
+	var changeable *sitesource.PathError
+	switch err := sitesource.ParseTLSPath(out, file); {
+	case errors.As(err, &changeable):
+		return &MigrationError{Step: "source", Detail: installDetail([]byte(changeable.Folder + ", on the way to HestiaCP's copy of " + file + ", is a link, is not a plain folder or file, or a user other than root may change it, so it could lead root to another file. Give it to root and take others' write away on the old server, then try again."))}
+	case err != nil:
+		return &MigrationError{Step: "source", Detail: installDetail([]byte("The owners of the folders on the way to " + name + " could not be read: a user without a name, or a name this version does not take."))}
+	}
+	return nil
+}
+
+// isPrivateKey reports a PEM block of a private key: PKCS #8 (plain or
+// encrypted), PKCS #1 or SEC 1.
+func isPrivateKey(b *pem.Block) bool { return strings.HasSuffix(b.Type, "PRIVATE KEY") }
+
+// serverTLS parts the certificate and key files a site's block names as
+// the web server's OpenSSL read them. OpenSSL's PEM reader passes over
+// blocks of another kind than the one it reads (pem_bytes_read_bio_flags
+// in crypto/pem/pem_lib.c, github.com/openssl/openssl), so the
+// certificate is the certificate file's CERTIFICATE blocks, the leaf and
+// its chain, and the key the key file's private key. One file holding
+// both, as Plesk's does, then gives the certificate step the certificates
+// and the key apart, as copiedCertificate takes them, and the DH or EC
+// parameters Apache reads from the certificate file
+// (httpd.apache.org/docs/2.4/mod/mod_ssl.html#sslcertificatefile) are left
+// out. A file whose text is not PEM blocks alone is handed on as it is,
+// and the certificate step refuses it as it refuses any. A certificate
+// file without a certificate, or a key file without a private key or with
+// more than one, is a source error that names the file.
+func serverTLS(certFile string, cert []byte, keyFile string, key []byte) (cpsource.VhostSSL, error) {
+	var ssl cpsource.VhostSSL
+	if blocks, ok := pemBlocks(cert); !ok {
+		ssl.Certificate = string(cert)
+	} else {
+		var certs bytes.Buffer
+		for _, b := range blocks {
+			if b.Type == "CERTIFICATE" {
+				certs.Write(pem.EncodeToMemory(b))
+			} else if isPrivateKey(b) {
+				clear(b.Bytes)
+			}
 		}
-		return out, nil
+		if certs.Len() == 0 {
+			return cpsource.VhostSSL{}, &MigrationError{Step: "source", Detail: installDetail([]byte("The certificate file " + certFile + " holds no certificate (no CERTIFICATE block), so it is not copied."))}
+		}
+		ssl.Certificate = certs.String()
 	}
-	cert, err := read(tls.Certificate)
+	if blocks, ok := pemBlocks(key); !ok {
+		ssl.Key = string(key)
+	} else {
+		var keys []*pem.Block
+		for _, b := range blocks {
+			if isPrivateKey(b) {
+				keys = append(keys, b)
+			}
+		}
+		defer func() {
+			for _, b := range keys {
+				clear(b.Bytes)
+			}
+		}()
+		where := "The key file " + keyFile
+		if keyFile == certFile {
+			where = "The certificate file " + keyFile + ", which is also its key file,"
+		}
+		switch len(keys) {
+		case 0:
+			return cpsource.VhostSSL{}, &MigrationError{Step: "source", Detail: installDetail([]byte(where + " holds no private key, so the certificate is not copied."))}
+		case 1:
+			text := pem.EncodeToMemory(keys[0])
+			ssl.Key = string(text)
+			clear(text)
+		default:
+			return cpsource.VhostSSL{}, &MigrationError{Step: "source", Detail: installDetail([]byte(where + " holds " + strconv.Itoa(len(keys)) + " private keys, so Sifruno cannot tell which one is the certificate's. Keep only the certificate's key in it on the old server, then try again."))}
+		}
+	}
+	return ssl, nil
+}
+
+// serverTLSChain is the CA file beside a DirectAdmin certificate that
+// holds no chain of its own: DOMAIN.cacert next to DOMAIN.cert, which
+// DirectAdmin's Apache template names in SSLCACertificateFile when it has
+// no DOMAIN.cert.combined (the generated httpd.conf sitesource's daTLSFile
+// cites). OpenSSL sends a server certificate's chain from that store when
+// the certificate file holds none (ssl_add_cert_chain in
+// ssl/statem/statem_lib.c, github.com/openssl/openssl), and this version's
+// parser does not carry SSLCACertificateFile, so the file's certificates
+// are read here as the CA bundle; the certificate step keeps only those on
+// the leaf's path. A file that is not there, or is not certificates alone,
+// gives no bundle: the certificate may need none.
+func (s *store) serverTLSChain(ctx context.Context, m migrationRecord, certFile string) string {
+	base, ok := strings.CutSuffix(certFile, ".cert")
+	if !ok || !strings.HasPrefix(certFile, "/usr/local/directadmin/data/users/") {
+		return ""
+	}
+	command, err := sitesource.TLSFileCommand(base + ".cacert")
 	if err != nil {
-		return cpsource.VhostSSL{}, err
+		return ""
 	}
-	key, err := read(tls.Key)
-	if err != nil {
-		return cpsource.VhostSSL{}, err
+	out, code, _, err := s.serverCommand(ctx, m, command, sitesource.MaxTLSFile+1)
+	if err != nil || code != 0 {
+		return ""
 	}
-	defer clear(key)
-	return cpsource.VhostSSL{Certificate: string(cert), Key: string(key)}, nil
+	if _, ok := pemCertificates(string(out)); !ok {
+		return ""
+	}
+	return string(out)
 }
 
 // serverPHPSettings lays the PHP settings a site from another server sets

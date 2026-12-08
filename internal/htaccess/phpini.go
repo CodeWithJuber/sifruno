@@ -164,10 +164,17 @@ func (out *PHPINI) read(file string, at int, name, rest, how string, nginx, flag
 
 // mergeSetting puts s over the setting of the same name, or after the
 // others. The names come from phpSettings, fewer than MaxSitePHPSettings,
-// so a site never has more than one move carries.
+// so a site never has more than one move carries. The lock of the setting
+// it replaces stays (Admin): PHP-FPM applies nginx's PHP_VALUE over a
+// pool's php_admin line with fpm_php_zend_ini_alter_master, which changes
+// the value but sets modifiable only for ZEND_INI_SYSTEM (php-src
+// sapi/fpm/fpm/fpm_php.c, PHP-8.3), so the setting stays the
+// administrator's with PHP_VALUE's value. A .user.ini line for a locked
+// setting never gets here (serverPHPSettings leaves it out).
 func mergeSetting(list []PHPSetting, s PHPSetting) []PHPSetting {
 	for i := range list {
 		if list[i].Name == s.Name {
+			s.Admin = s.Admin || list[i].Admin
 			list[i] = s
 			return list
 		}
@@ -177,7 +184,8 @@ func mergeSetting(list []PHPSetting, s PHPSetting) []PHPSetting {
 
 // MergePHPSettings lays later settings over earlier ones, as PHP applies
 // them: a setting both name takes the later one's value and place of
-// origin, and a new one goes after the others.
+// origin, and keeps a lock either had (mergeSetting); a new one goes after
+// the others.
 func MergePHPSettings(earlier []PHPSetting, later ...[]PHPSetting) []PHPSetting {
 	out := append([]PHPSetting(nil), earlier...)
 	for _, list := range later {

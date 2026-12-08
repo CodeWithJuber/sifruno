@@ -26,6 +26,29 @@ import (
 // (docs/migration-design.md, "PHP settings") a vhost's block set every
 // value it named, read back through PHP.
 //
+// A setting the old server locked (a move from another Linux server whose
+// PHP-FPM pool or OpenLiteSpeed virtual host set it with php_admin_value
+// or php_admin_flag) is written with that directive instead:
+//
+//	php_admin_value max_execution_time 120
+//	php_admin_flag log_errors on
+//
+// OpenLiteSpeed gives such a line the system type (PHP_CONF_SYSTEM,
+// src/http/phpconfig.cpp PHPConfig::parse at v1.9.4), and LSPHP sets it
+// as the administrator's, ZEND_INI_SYSTEM when PHP activates (php-src
+// sapi/litespeed/lsapi_main.c alter_ini, the same in PHP 7.4, 8.1 and
+// 8.3; only mod_lsapi's LSAPI_DISABLE_CPAN_BEHAV, which Sifruno does not
+// set, moves it to the runtime stage). That makes the setting one a
+// .user.ini and the site's own ini_set cannot change (Zend/zend_ini.c
+// zend_alter_ini_entry_ex refuses a mode the entry's modifiable lacks, and
+// ext/standard/basic_functions.c ini_set asks with PHP_INI_USER), as on
+// the old server. A real OpenLiteSpeed 1.9.5 with LSPHP 8.3.37 kept
+// php_admin_value max_execution_time 120 over a later php_value 30 and
+// over a .user.ini's 300 (docs/proofs/server-openlitespeed). The names and
+// values a locked setting may have are the same as any other's, so the
+// settings Sifruno keeps for itself (open_basedir, disable_functions and
+// the like) stay impossible either way.
+//
 // Only the names a site may set from .htaccess here are written (the
 // htaccess package's list), each once, sorted by name. A value is a word
 // of letters, digits, '.' and '_', optionally after one '-', so it names
@@ -36,11 +59,13 @@ import (
 // broker writes the smaller of the two.
 
 // PHPSetting is one line of a site's phpIniOverride: php_flag when Flag,
-// else php_value.
+// else php_value; php_admin_flag or php_admin_value when Admin, a setting
+// the old server locked. A setting stored without admin is not locked.
 type PHPSetting struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
 	Flag  bool   `json:"flag,omitempty"`
+	Admin bool   `json:"admin,omitempty"`
 }
 
 // MaxPHPSettings bounds a site's PHP settings.
@@ -145,9 +170,14 @@ func renderPHPIni(b *bytes.Buffer, settings []PHPSetting) {
 	}
 	b.WriteString("\nphpIniOverride  {\n")
 	for _, s := range settings {
-		directive := "php_value"
+		directive := "php_"
+		if s.Admin {
+			directive = "php_admin_"
+		}
 		if s.Flag {
-			directive = "php_flag"
+			directive += "flag"
+		} else {
+			directive += "value"
 		}
 		b.WriteString(directive + " " + s.Name + " " + s.Value + "\n")
 	}

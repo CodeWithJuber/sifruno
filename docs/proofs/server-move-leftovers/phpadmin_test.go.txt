@@ -1,0 +1,45 @@
+package olsweb
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestProofPHPAdminBlock renders a website's vhost.conf with Render, as the
+// broker writes it for a moved website, and saves its phpIniOverride block
+// in PROOF_OUT: locked.txt with the settings a php_admin line set on the
+// old server marked Admin, unlocked.txt with the same settings unmarked,
+// as this server wrote every one before.
+func TestProofPHPAdminBlock(t *testing.T) {
+	settings := []PHPSetting{
+		{Name: "display_errors", Value: "off", Flag: true, Admin: true},
+		{Name: "html_errors", Value: "on", Flag: true},
+		{Name: "max_execution_time", Value: "120", Admin: true},
+		{Name: "memory_limit", Value: "256M"},
+	}
+	unlocked := make([]PHPSetting, len(settings))
+	for i, s := range settings {
+		s.Admin = false
+		unlocked[i] = s
+	}
+	for name, list := range map[string][]PHPSetting{"locked": settings, "unlocked": unlocked} {
+		files, err := Render(phpSite(1024, list...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		vh := string(files[VhostConfigPath("blog")])
+		_, block, ok := strings.Cut(vh, "\nphpIniOverride  {\n")
+		if !ok {
+			t.Fatalf("%s: no phpIniOverride block:\n%s", name, vh)
+		}
+		block, _, ok = strings.Cut(block, "}\n")
+		if !ok {
+			t.Fatalf("%s: phpIniOverride block not closed", name)
+		}
+		if err := os.WriteFile(filepath.Join(os.Getenv("PROOF_OUT"), name+".txt"), []byte(block), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -247,10 +247,16 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
 - nginx's `fastcgi_param PHP_VALUE`, as the website's PHP location
   received it: its own last one, else the server block's when the
   location sets no `fastcgi_param` and includes none of `fastcgi_params`,
-  `fastcgi.conf` and `snippets/fastcgi-php.conf` (nginx inherits array
-  directives only then). PHP locations that hand PHP different values, a
-  value with an nginx variable, and `PHP_ADMIN_VALUE` are not carried, and
-  the plan names the line. `PHP_VALUE` that ran a file before or after
+  `fastcgi.conf` and `snippets/fastcgi-php.conf`, else the `http` block's
+  last one when the server block sets none either (nginx inherits array
+  directives only from the nearest level that sets any,
+  `ngx_http_fastcgi_merge_loc_conf`; 2026-12-08). The `http` block is read
+  with the files it includes, from nginx's one top-level `http` block;
+  where it cannot be read whole, or an earlier `PHP_VALUE` there is
+  replaced by a later one, the plan says which line was not carried.
+  PHP locations that hand PHP different values, a value with an nginx
+  variable, and `PHP_ADMIN_VALUE` are not carried, and the plan names the
+  line. `PHP_VALUE` that ran a file before or after
   every script is a warning, as the `.user.ini`'s is.
 - The document root's `.user.ini` (`htaccess.UserINISettings`), read as
   PHP reads INI: quoted values, `;` comments, `#` lines skipped, Off and
@@ -310,7 +316,10 @@ For one name, the later wins, in PHP-FPM's order:
 1. the root `.htaccess`;
 2. the pool, when a worker starts (`fpm_php_apply_defines`);
 3. `PHP_VALUE`, at the start of each request (`init_request_info`), which
-   also goes over a `php_admin` line;
+   also goes over a `php_admin` line: it changes the value and leaves the
+   lock (`fpm_php_zend_ini_alter_master` sets `modifiable` only for
+   `ZEND_INI_SYSTEM`), so the setting carries locked with `PHP_VALUE`'s
+   value;
 4. `.user.ini`, which PHP reads later in the request
    (`php_request_startup`), except for a setting the pool set with a
    `php_admin` line.
@@ -330,8 +339,30 @@ applied. On 43 pool cases, Sifruno's reader and PHP-FPM's:
   PHP-FPM 8.2.19, 8.3.7 and later take those two, and the reader follows
   them.
 
-The copy writes a `php_admin` setting as `php_value`, so on the copy the
-site's own `ini_set` can change it.
+A setting the pool or the OpenLiteSpeed virtual host set with a
+`php_admin` line carries locked (`PHPSetting.Admin`, 2026-12-08): the
+copy writes it as `php_admin_value` or `php_admin_flag` in the vhost's
+`phpIniOverride`, which LSPHP sets as the administrator's, so the site's
+`.user.ini` and its own `ini_set` cannot change it, as on the old server.
+The plan's line for it says so. The lock adds no name or value: the
+settings this server keeps for itself stay refused, and a locked
+`memory_limit` is still at most the account's memory. A record written
+before the lock reads as unlocked.
+`docs/proofs/server-move-leftovers/transcript.txt` runs that block on
+OpenLiteSpeed 1.9.5 with LSPHP 8.3.37: `ini_set` was refused for the two
+locked settings and changed the two others, while the same settings
+written as `php_value` and `php_flag`, as before, let it change all four.
+The same proof runs a `PHP_VALUE` in nginx 1.24's `http` block against
+six websites on PHP-FPM 8.3.6: each website's carried `memory_limit` is
+the one PHP-FPM applied.
+
+A PHP-FPM worker keeps the `PHP_VALUE` one request set for the requests
+it serves after it: in that proof's first run, a website whose nginx
+sent none answered with the 123M another had just set, until each
+request had a fresh worker (`pm.max_requests = 1`). On a server where
+websites share a pool, a website without `PHP_VALUE` may then have run
+with another's values. The copy carries what nginx sent the website
+itself.
 
 ## PHP versions
 
@@ -547,6 +578,13 @@ output stays under Technical details.
   applied, `engine` off and rewrite rules in the virtual host are
   refused, and the hidden-file rules close on OpenLiteSpeed the 15 paths
   of 20 their unit test closes, and no others.
+- What a move from another Linux server still left behind (2026-12-08):
+  a `PHP_VALUE` in nginx's `http` block, a `php_admin` lock, now kept on
+  the copy, and a certificate in Plesk's, DirectAdmin's or HestiaCP's
+  folder (the SSH adapter's choices, "Certificates in a panel's folder").
+  `docs/proofs/server-move-leftovers/transcript.txt` runs the first two on
+  nginx 1.24 with PHP-FPM 8.3.6 and on OpenLiteSpeed 1.9.5 with LSPHP
+  8.3.37; the certificates are covered by unit tests only.
 - PHP versions 7.4 to 8.4 (PHP versions, above): the broker's install
   from a fixed list, the summary's choice on every source, the move's PHP
   step and its check before the web step, and the install on a website's
@@ -613,21 +651,43 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   and redirects), so lines that did nothing on the old server act here.
   The plan says so, and to check the converted lines before the move.
 
+- **Certificates in a panel's folder** (2026-12-08). Besides
+  `/etc/letsencrypt`, `/etc/pki`, `/etc/ssl` and the web servers' own
+  folders, root reads a certificate or key directly in Plesk's
+  `/usr/local/psa/var/certificates` or `/opt/psa/var/certificates`, or in
+  a DirectAdmin user's `/usr/local/directadmin/data/users/USER/domains`
+  (`DOMAIN.cert`, `.key`, `.cacert`, `.ca`, `.combined`,
+  `.cert.combined`); a website's user owns neither folder. Plesk keeps
+  the key, the certificate and its CA's in one file: an Apache block
+  without `SSLCertificateKeyFile` takes the key from the certificate
+  file, as mod_ssl does, and the file is read once and parted into the
+  certificates and the one private key (none, or two, refuses, naming the
+  file). A DirectAdmin `DOMAIN.cert` takes `DOMAIN.cacert` beside it as
+  its chain. HestiaCP's files sit in the user's own home
+  (`/home/USER/conf/web/DOMAIN/ssl`), where the user could put a link in
+  root's way, so root reads HestiaCP's copy of them instead,
+  `/usr/local/hestia/data/users/USER/ssl/DOMAIN.EXT`, once `stat` shows
+  every folder on the way and the file root's, no link, and written by
+  root alone; else the certificate step refuses, naming the part that
+  failed. A Plesk nginx
+  block's `ssl_client_certificate` no longer refuses the site: nginx asks
+  visitors for a certificate only under `ssl_verify_client`, which still
+  refuses it. This comes from each panel's documentation, forums and
+  source; no Plesk, DirectAdmin or HestiaCP server was run.
+
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its
 OpenLiteSpeed configuration instead), a database typed in for a site that
-is not WordPress, and a certificate kept in a panel's own folder (Plesk's
-`/usr/local/psa/var/certificates`, HestiaCP's `/home/USER/conf/web`,
-DirectAdmin's users' folders): the certificate step refuses it, naming the
-file. PHP settings a move from another Linux server still leaves behind:
+is not WordPress, a certificate in VestaCP's older home layout, and a
+chain named only in Apache's `SSLCACertificateFile` or
+`SSLCertificateChainFile` (except DirectAdmin's `.cacert`). PHP settings a
+move from another Linux server still leaves behind:
 
 - an Apache virtual host's `php_value` lines (the plan names them);
-- a `PHP_VALUE` at nginx's `http` level;
+- nginx's `PHP_ADMIN_VALUE` (the plan names it);
 - a `.user.ini` below the document root, which applied to its folder only;
 - a pool file outside the pool folders `FPMPoolsCommand` reads, or one a
-  pool file `include`s;
-- a `php_admin` lock on the copy. That needs `php_admin_value` in the
-  vhost's `phpIniOverride`.
+  pool file `include`s.
 
 ## Not in this design yet
 

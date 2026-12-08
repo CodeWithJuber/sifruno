@@ -190,7 +190,7 @@ PASS  off.example.test: php_flag engine off answered every PHP file 403
   plan for example.test: tier native, PHP lsphp83
     converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf memory_limit PHP setting 256M
     converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf display_errors PHP setting off
-    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf max_execution_time PHP setting 120
+    converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf max_execution_time PHP setting 120, locked with php_admin on the old server, so it stays locked here: the website's own code cannot change it
     converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf upload_max_filesize PHP setting 64M
     converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf post_max_size PHP setting 70M
     converted: /usr/local/lsws/conf/vhosts/example.test/vhost.conf date.timezone PHP setting Asia/Karachi
@@ -224,7 +224,7 @@ PASS  off.example.test: php_flag engine off answered every PHP file 403
     fetched: .user.ini
   plan for userini.example.test: tier native, PHP lsphp83
     converted: .user.ini memory_limit PHP setting 512M
-    converted: /usr/local/lsws/conf/vhosts/userini.example.test/vhost.conf max_execution_time PHP setting 120
+    converted: /usr/local/lsws/conf/vhosts/userini.example.test/vhost.conf max_execution_time PHP setting 120, locked with php_admin on the old server, so it stays locked here: the website's own code cannot change it
     converted: .user.ini max_input_vars PHP setting 4000
     not carried (mail): : Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.
     not carried (rule): : OpenLiteSpeed applied only the rewrite rules of the website's .htaccess files. This server also applies the other .htaccess lines it converts (access rules, headers, error pages and redirects), so such lines, which did nothing on the old server, act here: check the converted lines before you move the website.
@@ -235,9 +235,9 @@ PASS  off.example.test: php_flag engine off answered every PHP file 403
     vhost here: memory_limit = 512M (flag false)
 
   ran on this machine: 9 of the broker's commands
-  --- PASS: TestProofOpenLiteSpeed (0.37s)
+  --- PASS: TestProofOpenLiteSpeed (0.38s)
   PASS
-  ok  	sifruno/internal/hostaccounts	0.380s
+  ok  	sifruno/internal/hostaccounts	0.401s
 PASS  the reason error_reporting is not carried names the number LSPHP applied (error_reporting() on the old server)
   example.test: what the copy carries beside what LSPHP applied
 PASS  date.timezone: the copy carries 'Asia/Karachi'; LSPHP applied 'Asia/Karachi'

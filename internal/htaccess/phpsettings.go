@@ -63,14 +63,28 @@ import (
 
 // PHPSetting is one PHP setting the vhost carries: a php_value or php_flag
 // line of the root .htaccess, or a line of a .user.ini or PHP_VALUE
-// (phpini.go). File and Line name where it came from. Name is lower case.
-// A flag's Value is "on" or "off".
+// (phpini.go), a PHP-FPM pool (fpmpool.go) or an OpenLiteSpeed virtual
+// host (olsphp.go). File and Line name where it came from. Name is lower
+// case. A flag's Value is "on" or "off".
+//
+// Admin says the old server locked the setting: the line that won for its
+// name in the site's PHP-FPM pool or OpenLiteSpeed virtual host was a
+// php_admin_value or php_admin_flag line, which PHP applied as the
+// administrator's (ZEND_INI_SYSTEM), so the site's .user.ini and its own
+// ini_set could not change it there. The copy writes such a setting as
+// php_admin_value or php_admin_flag (olsweb phpini.go), which locks it the
+// same way here. A .htaccess, .user.ini or PHP_VALUE line never sets it:
+// the converter refuses a .htaccess's php_admin lines, and PHP applies the
+// other two below the administrator's level (PHP_INI_PERDIR for a
+// .user.ini, ZEND_INI_USER for PHP_VALUE). A setting without it, as in
+// JSON written before it, is not locked.
 type PHPSetting struct {
 	File  string `json:"file,omitempty"`
 	Line  int    `json:"line"`
 	Name  string `json:"name"`
 	Value string `json:"value"`
 	Flag  bool   `json:"flag,omitempty"`
+	Admin bool   `json:"admin,omitempty"`
 }
 
 // MaxSitePHPSettings bounds the settings one site carries; more refuse.
@@ -143,7 +157,8 @@ var (
 
 // CarriedPHPSetting reports whether this server carries a setting with
 // this value into a site's phpIniOverride: the check the converter makes,
-// for the broker to make again on what it records.
+// for the broker to make again on what it records. A lock (Admin) carries
+// for the same names and values as any other setting.
 func CarriedPHPSetting(s PHPSetting) bool {
 	rule, ok := phpSettings[s.Name]
 	if !ok {

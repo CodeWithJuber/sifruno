@@ -194,6 +194,26 @@ func TestNginxRefusesWhatOpenLiteSpeedCannotDoNamingTheLine(t *testing.T) {
 	}
 }
 
+func TestNginxClientCertificateFileWithoutVerifyIsHarmless(t *testing.T) {
+	text := `server {
+    listen 443 ssl;
+    server_name example.com;
+    root /var/www/example.com;
+    ssl_certificate /etc/ssl/example.com.pem;
+    ssl_certificate_key /etc/ssl/example.com.key;
+    ssl_client_certificate /etc/ssl/example.com.ca;
+}
+`
+	c := ConvertNginx(servers(t, text)[0])
+	if len(c.Refused) != 0 || len(c.Notes) != 0 {
+		t.Fatalf("refused %q, notes %q", items(c.Refused), items(c.Notes))
+	}
+	c = ConvertNginx(servers(t, strings.Replace(text, "}\n", "    ssl_verify_client optional;\n}\n", 1))[0])
+	if refused := items(c.Refused); !strings.Contains(refused, "line 8: ssl_verify_client") {
+		t.Fatalf("ssl_verify_client not refused:\n%s", refused)
+	}
+}
+
 func TestNginxHTTPSRedirectAndSeveralServers(t *testing.T) {
 	text := `http {
   server {

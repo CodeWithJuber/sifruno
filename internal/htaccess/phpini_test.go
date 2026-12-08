@@ -205,6 +205,27 @@ func TestMergePHPSettingsLaterWins(t *testing.T) {
 	}
 }
 
+// PHP_VALUE changes the value of a setting a pool's php_admin line set,
+// but not its lock (fpm_php_zend_ini_alter_master): PHP-FPM 8.3.6 applied
+// PHP_VALUE's 64M over the pool's php_admin_value 32M
+// (docs/proofs/server-fpm-pool-settings), and a .user.ini still could not
+// change it.
+func TestMergePHPSettingsKeepsAPoolsLockUnderPHPValue(t *testing.T) {
+	pool := []PHPSetting{{File: "blog.conf", Line: 14, Name: "upload_max_filesize", Value: "32M", Admin: true}, {File: "blog.conf", Line: 15, Name: "max_input_vars", Value: "2000"}}
+	value := PHPValueSettings("conf.d/blog.conf", 10, "upload_max_filesize=64M\nmax_input_vars=3000").Settings
+	got := MergePHPSettings(nil, pool, value)
+	want := []PHPSetting{
+		{File: "conf.d/blog.conf", Line: 10, Name: "upload_max_filesize", Value: "64M", Admin: true},
+		{File: "conf.d/blog.conf", Line: 10, Name: "max_input_vars", Value: "3000"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("merged\n%+v\nwant\n%+v", got, want)
+	}
+	if value[0].Admin {
+		t.Fatal("MergePHPSettings changed its input")
+	}
+}
+
 func TestININotCarriedIsBounded(t *testing.T) {
 	got := UserINISettings(".user.ini", []byte(strings.Repeat("default_charset = UTF-8\n", MaxININotCarried+10)))
 	if len(got.NotCarried) != MaxININotCarried {

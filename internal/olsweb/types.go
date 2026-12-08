@@ -155,10 +155,11 @@ type Site struct {
 	// sorted by status.
 	HtaccessRedirects []HtaccessRedirect `json:"htaccess_redirects,omitempty"`
 	ErrorPages        []ErrorPage        `json:"error_pages,omitempty"`
-	// PHPSettings are the php_value and php_flag lines a migration
-	// converted from the site's root .htaccess (phpini.go), sorted by
-	// name, rendered as the vhost's phpIniOverride for an active site
-	// only: a suspended site runs no PHP.
+	// PHPSettings are the PHP settings a migration carried (phpini.go):
+	// php_value and php_flag lines, and php_admin_value and php_admin_flag
+	// lines for the ones the old server locked. Sorted by name, rendered as
+	// the vhost's phpIniOverride for an active site only: a suspended site
+	// runs no PHP.
 	PHPSettings []PHPSetting `json:"php_settings,omitempty"`
 }
 

@@ -551,7 +551,7 @@ func TestServerPHPSettingsLayThePoolFirst(t *testing.T) {
 	conv := htaccess.ConvertSite(site)
 	items := serverPHPSettings(&conv, site, nginx)
 	want := []htaccess.PHPSetting{
-		{File: pool, Line: 20, Name: "memory_limit", Value: "256M"},
+		{File: pool, Line: 20, Name: "memory_limit", Value: "256M", Admin: true},
 		{File: ".user.ini", Line: 2, Name: "max_input_vars", Value: "4000"},
 		{File: "conf.d/blog.conf", Line: 6, Name: "upload_max_filesize", Value: "64M"},
 	}
@@ -582,7 +582,7 @@ func TestServerPlanCarriesThePoolsPHPSettings(t *testing.T) {
 	for _, c := range plan.Converted {
 		moved[c.Path] = c
 	}
-	if c := moved["memory_limit"]; c.File != "/etc/php-fpm.d/www.conf" || c.Rule != "PHP setting 1G" {
+	if c := moved["memory_limit"]; c.File != "/etc/php-fpm.d/www.conf" || c.Rule != "PHP setting 1G"+lockedPHPText {
 		t.Errorf("memory_limit = %+v", c)
 	}
 	if c := moved["upload_max_filesize"]; c.File != ".user.ini" || c.Rule != "PHP setting 48M" {

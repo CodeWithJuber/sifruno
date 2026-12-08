@@ -300,6 +300,30 @@
   such as `E_ALL & ~E_NOTICE`, which LSPHP passes to PHP unread, is named
   as not carried with what it did there: PHP read it as 0, so the website
   reported no errors.
+- A website moved from another Linux server keeps a PHP setting locked
+  where the old server locked it: a `php_admin_value` or `php_admin_flag`
+  line in its PHP-FPM pool or OpenLiteSpeed virtual host is written as one
+  here too, so the website's own code cannot change the setting, and the
+  plan says so. Before, the copy wrote it as `php_value`, which the site's
+  `ini_set` could change. A `PHP_VALUE` from nginx over such a setting
+  changes its value and keeps the lock, as PHP-FPM does.
+- A `fastcgi_param PHP_VALUE` in nginx's `http` block now moves with the
+  websites it reached: those whose PHP location and server block set no
+  `fastcgi_param` of their own. One replaced by a later line there, or
+  that a website's own `fastcgi_param` lines kept out, is named as not
+  carried. `docs/proofs/server-move-leftovers/transcript.txt` runs both on
+  real servers: six websites on nginx 1.24 and PHP-FPM 8.3 each carry the
+  `memory_limit` PHP-FPM applied, and on OpenLiteSpeed 1.9.5 with LSPHP
+  8.3.37 the locked settings refused the website's `ini_set`.
+- Move a website whose certificate is in Plesk's, DirectAdmin's or
+  HestiaCP's own folder. Plesk's one file holding the key, the
+  certificate and its CA's is parted as the web server read it, a
+  DirectAdmin certificate takes its `.cacert` as the chain, and HestiaCP's
+  is read from HestiaCP's own copy outside the user's home, after a check
+  that only root could have changed the way to it. A Plesk nginx site
+  whose certificate has a CA file no longer stops at its
+  `ssl_client_certificate` line. No real panel server was run for this;
+  unit tests cover it.
 - A QR code to scan with the authenticator app, on the first-run setup, on
   a customer's setup page and where Account changes the app. The panel
   draws it in the browser from the app's link (our own encoder, no new

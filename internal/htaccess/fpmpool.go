@@ -12,9 +12,16 @@ import "strings"
 //     line of its kind wins, and a php_admin line wins over a php_value or
 //     php_flag line wherever it stands.
 //   - a php_admin line also makes the setting the administrator's
-//     (ZEND_INI_SYSTEM): a .user.ini or ini_set no longer changes it. A
-//     PHP_VALUE from the web server still does, as it is applied the same
-//     way (fpm_php_zend_ini_alter_master).
+//     (ZEND_INI_SYSTEM): a .user.ini or ini_set no longer changes it
+//     (Zend/zend_ini.c zend_alter_ini_entry_ex refuses a mode the entry's
+//     modifiable lacks). nginx's PHP_VALUE still changes its value:
+//     fpm_main.c applies it with ZEND_INI_USER through the same
+//     fpm_php_zend_ini_alter_master (fpm_php.c), which checks no lock. It
+//     does not undo the lock, as that function sets modifiable only for
+//     ZEND_INI_SYSTEM ("when mode == ZEND_INI_USER keep unchanged"), so the
+//     setting stays the administrator's with PHP_VALUE's value. The setting
+//     a php_admin line won carries with Admin set, and the copy locks it
+//     too.
 //   - the value is read by the same INI scanner as a .user.ini
 //     (ZEND_INI_SCANNER_NORMAL), which makes unquoted on, yes and true "1"
 //     and off, no, false and none "". A php_flag value must then be one of
@@ -119,6 +126,12 @@ func FPMPoolSettings(file string, lines []PoolLine) PoolPHP {
 			continue
 		}
 		out.read(file, l.Line, name, rest, how, false, flag)
+	}
+	// A setting that carries came from the one line read for its name: a
+	// php_admin line when the pool has one for that name, as every
+	// php_value or php_flag line for it was skipped above.
+	for i := range out.Settings {
+		out.Settings[i].Admin = admin[out.Settings[i].Name]
 	}
 	return out
 }

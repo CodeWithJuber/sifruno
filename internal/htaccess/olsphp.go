@@ -28,7 +28,8 @@ import (
 //     carries by the same rule (CarryPHP).
 //   - a php_admin line is set when PHP activates, as the administrator's
 //     (ZEND_INI_SYSTEM at ZEND_INI_STAGE_ACTIVATE), which makes the setting
-//     one a .user.ini or ini_set cannot change.
+//     one a .user.ini or ini_set cannot change. A setting whose winning
+//     line is one carries with Admin set, and the copy locks it too.
 //   - engine with a value that starts with 0 makes LSPHP answer
 //     "Forbidden: PHP engine is disable." to every script.
 //   - PHP reads error_reporting with C's atoi (Zend/zend.c
@@ -74,7 +75,8 @@ func OLSPHPSettings(file string, lines []PoolLine) (out PoolPHP, off *PoolLine) 
 			}
 			continue
 		}
-		if strings.HasPrefix(l.Directive, "php_admin_") && len(out.Locked) < MaxPoolLocked {
+		admin := strings.HasPrefix(l.Directive, "php_admin_")
+		if admin && len(out.Locked) < MaxPoolLocked {
 			out.Locked = append(out.Locked, name)
 		}
 		switch {
@@ -90,7 +92,9 @@ func OLSPHPSettings(file string, lines []PoolLine) (out PoolPHP, off *PoolLine) 
 		carried, ok, why := CarryPHP(name, value, flag)
 		switch {
 		case ok:
-			carried.File, carried.Line = file, l.Line
+			// This is the name's one winning line, so its kind is the
+			// setting's: a php_admin line locked it.
+			carried.File, carried.Line, carried.Admin = file, l.Line, admin
 			out.Settings = mergeSetting(out.Settings, carried)
 		case why != "":
 			if name == "error_reporting" && !flag {

@@ -15,7 +15,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -97,10 +99,39 @@ func TestProofMainServerChainOnApache(t *testing.T) {
 	if out, err := exec.Command(apache, "-f", conf, "-k", "start").CombinedOutput(); err != nil {
 		t.Fatalf("apache start: %v %s", err, out)
 	}
-	defer func() {
-		exec.Command(apache, "-f", conf, "-k", "stop").Run()
-		time.Sleep(300 * time.Millisecond)
-	}()
+	// Stopped by its process number, not "-k stop", which reads the
+	// configuration again and fails once the proof has removed the chain
+	// file. Stopped once its TLS answer is read, and again on any failure.
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		pid, err := os.ReadFile(run + "/httpd.pid")
+		if err != nil {
+			t.Errorf("Apache's process number: %v", err)
+			return
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(string(pid)))
+		if err != nil || n <= 1 {
+			t.Errorf("Apache's process number %q", pid)
+			return
+		}
+		if err := syscall.Kill(n, syscall.SIGTERM); err != nil {
+			t.Errorf("stopping Apache: %v", err)
+			return
+		}
+		for i := 0; i < 50; i++ {
+			if syscall.Kill(n, 0) != nil {
+				t.Logf("== Apache stopped (process %d is gone)", n)
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Errorf("Apache (process %d) did not stop", n)
+	}
+	defer stop()
 	var state tls.ConnectionState
 	for i := 0; ; i++ {
 		c, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port), &tls.Config{RootCAs: old.roots, ServerName: "blog.example.test"})
@@ -126,6 +157,7 @@ func TestProofMainServerChainOnApache(t *testing.T) {
 	if len(state.PeerCertificates) != 2 || state.PeerCertificates[1].Subject.CommonName != "Old Server Intermediate" {
 		t.Fatal("Apache did not send the leaf and the main server's chain")
 	}
+	stop()
 
 	// The broker's commands, answered from the same files.
 	strip := func(b []byte) string { return strings.ReplaceAll(string(b), root, "") }

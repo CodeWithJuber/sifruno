@@ -1,10 +1,11 @@
-# 2026-12-08T17:06:10Z, Apache/2.4.58 (Ubuntu), OpenSSL 3.0.13, Ubuntu 24.04.5 LTS
+# 2026-12-08T17:42:03Z, Apache/2.4.58 (Ubuntu), OpenSSL 3.0.13, Ubuntu 24.04.5 LTS
 Server version: Apache/2.4.58 (Ubuntu)
 main server: /etc/httpd/conf/httpd.conf line 15: SSLCertificateChainFile /etc/pki/tls/certs/blog-chain.crt (in <IfModule ssl_module>)
 virtual host: /etc/httpd/conf.d/blog.conf: SSLCertificateFile /etc/pki/tls/certs/blog.crt (the leaf alone), no chain or CA line
 == Apache sent 2 certificates, verified against the test root alone:
      0 s:blog.example.test,www.blog.example.test i:Old Server Intermediate
      1 s:Old Server Intermediate i:Old Server Root
+== Apache stopped (process 20306 is gone)
 == httpd -t -D DUMP_INCLUDES (exit 0), the proof's root left out:
      Included configuration files:
        (*) /etc/httpd/conf/httpd.conf
@@ -14,4 +15,5 @@ virtual host: /etc/httpd/conf.d/blog.conf: SSLCertificateFile /etc/pki/tls/certs
      the main server's chain file /etc/pki/tls/certs/blog-chain.crt was read once; the certificate's issuer is the one Apache sent
 == chain file removed, the step refuses:
      /etc/pki/tls/certs/blog-chain.crt could not be read on the old server. It is the file named in SSLCertificateChainFile, for the certificate's chain, at /etc/httpd/conf/httpd.conf line 15, outside the virtual host's own lines, which Apache applies to it, and the certificate file holds no chain of its own, so the certificate is not copied. Put the chain after the certificate in the certificate file on the old server, then try again.
---- PASS: TestProofMainServerChainOnApache (0.52s)
+--- PASS: TestProofMainServerChainOnApache (1.56s)
+== apache2 processes left from the proof's folders: 0

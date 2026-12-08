@@ -17,3 +17,4 @@ cd "$repo"
 umask 022
 GOTOOLCHAIN=${GOTOOLCHAIN:-go1.27.1} go test ./internal/hostaccounts -run '^TestProofMainServerChainOnApache$' -count=1 -v 2>&1 \
   | grep -v -e '^=== RUN' -e '^ok ' -e '^PASS$' | sed -E -e 's/^    proof_mainchain_test.go:[0-9]+: //' -e 's/^        //'
+echo "== apache2 processes left from the proof's folders: $(pgrep -fc 'apache2 -f /tmp/TestProofMainServerChainOnApache' || true)"

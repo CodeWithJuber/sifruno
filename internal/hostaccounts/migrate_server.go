@@ -168,6 +168,13 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	if err != nil {
 		return nil, &MigrationError{Step: "source", Detail: installDetail([]byte("OpenLiteSpeed's configuration could not be read: "+err.Error())) + "."}
 	}
+	if hasApache {
+		main, err := s.apacheMain(ctx, m)
+		if err != nil {
+			return nil, err
+		}
+		main.Inherit(apache)
+	}
 	hasOLS := len(bytes.TrimSpace(out)) > 0
 	if !hasNginx && !hasApache && !hasOLS {
 		return nil, &MigrationError{Step: "source", Detail: "The old server runs none of nginx (/usr/sbin/nginx), Apache (/usr/sbin/httpd or apache2ctl) and OpenLiteSpeed (/usr/local/lsws), so this way of moving does not apply to it. A cPanel server moves with the cPanel answer."}
@@ -181,6 +188,44 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 		sites[i].ResolvePHP(pools, versions)
 	}
 	return sites, nil
+}
+
+// apacheMain reads the chain and CA lines Apache's main server sets
+// outside its virtual hosts, which a virtual host that sets none inherits
+// (sitesource.ApacheMain): the files Apache lists it reads (httpd -t -D
+// DUMP_INCLUDES), then those of them in its configuration folders. An
+// Apache that does not list its files, a list or files that cannot be
+// read, or files over 16 MiB in all do not stop the listing: Inherit then
+// notes, on each site with a certificate and no chain of its own, that
+// an inherited chain is not known.
+func (s *store) apacheMain(ctx context.Context, m migrationRecord) (*sitesource.ApacheMain, error) {
+	out, code, _, err := s.serverCommand(ctx, m, sitesource.ApacheIncludesCommand, 4<<20)
+	switch {
+	case errors.Is(err, ErrUnavailable) || err == nil && code != 0:
+		out = nil
+	case err != nil:
+		return nil, err
+	}
+	inc, err := sitesource.ParseApacheIncludes(out)
+	if err != nil {
+		inc = nil
+	}
+	var files []byte
+	if command, ok := inc.FilesCommand(); ok {
+		data, code, _, err := s.serverCommand(ctx, m, command, sitesource.MaxApacheMainAnswer+1)
+		switch {
+		case errors.Is(err, ErrUnavailable): // each file is noted as not read
+		case err != nil:
+			return nil, err
+		case code == 0:
+			files = data
+		}
+	}
+	main, err := sitesource.ParseApacheMain(inc, files)
+	if err != nil {
+		return sitesource.ParseApacheMain(nil, nil)
+	}
+	return main, nil
 }
 
 // serverPHP reads the PHP-FPM pools and versions; a server whose answer
@@ -1018,12 +1063,12 @@ func (s *store) serverTLSChain(ctx context.Context, m migrationRecord, tls sites
 	if chain == tls.Certificate {
 		chain = ""
 	}
-	file, directive := chain, "SSLCertificateChainFile, for the certificate's chain"
+	file, directive, from := chain, "SSLCertificateChainFile, for the certificate's chain", tls.ChainFrom
 	if file == "" {
 		if own {
 			return "", nil
 		}
-		file, directive = tls.CA, "SSLCACertificateFile, which Apache builds the certificate's chain from"
+		file, directive, from = tls.CA, "SSLCACertificateFile, which Apache builds the certificate's chain from", tls.CAFrom
 	}
 	if file == "" || file == tls.Certificate {
 		return "", nil
@@ -1038,7 +1083,13 @@ func (s *store) serverTLSChain(ctx context.Context, m migrationRecord, tls sites
 	case own:
 		return "", nil
 	}
-	return "", &MigrationError{Step: "source", Detail: unusable.Detail + " It is the file the virtual host names in " + directive + ", and the certificate file holds no chain of its own, so the certificate is not copied. Put the chain after the certificate in the certificate file on the old server, then try again.", Output: unusable.Output}
+	named := "the virtual host names in " + directive
+	if from != "" {
+		// A line outside the virtual host's own: the main server's, or a
+		// file it includes (sitesource.ApacheMain).
+		named = "named in " + directive + ", at " + from + ", outside the virtual host's own lines, which Apache applies to it"
+	}
+	return "", &MigrationError{Step: "source", Detail: unusable.Detail + " It is the file " + named + ", and the certificate file holds no chain of its own, so the certificate is not copied. Put the chain after the certificate in the certificate file on the old server, then try again.", Output: unusable.Output}
 }
 
 // maxBundleCertificates is the most certificates the certificate step

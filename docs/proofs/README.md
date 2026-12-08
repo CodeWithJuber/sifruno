@@ -557,3 +557,19 @@ What this run does not show:
 - a 32-bit server's `/usr/lib/httpd/modules`, and mod_php packaged by others (IUS, Amazon Linux);
 - a `<Directory>` with a wildcard or a regular expression, which Apache applied to the whole site when it matched: the plan names its line as applying to part of the site, a reason to correct; the line is not carried either way;
 - the SSH connection: the move's commands ran on this machine.
+
+## A move from another Linux server: mod_php's version for a site its virtual host makes mod_php, and `<Directory>` paths as Apache cleans them
+
+Run 2026-12-08 in a throwaway Ubuntu 24.04 container, as root, with Apache 2.4.58 and mod_php 8.3.6 (`libapache2-mod-php8.3`) from Ubuntu's archive and Go 1.27.1, on branch `claude/server-move-modphp-notes` at `f828198`. Each run used an Apache of its own, with its own configuration folder, on a loopback port; `/etc/apache2` and the system's service were not touched.
+
+- **A site its virtual host makes mod_php.** The main server loads `libphp8.3.so` and hands no file to PHP; the virtual host's only PHP lines are its `php_value` lines. The page ran PHP 8.3.6 under `apache2handler`, with those lines applied. The move's code read the same files as PHP 8.3, with the note naming the library and its `LoadModule` line, and did not ask rpm, both with this container's PHP-FPM and with a stand-in server whose only PHP-FPM is 8.2. The base `48821f1`, exported beside it, took PHP 8.2 there and would ask rpm: [vhostmodphp-transcript.txt](server-move-modphp-notes/vhostmodphp-transcript.txt), script [vhostmodphp-run.sh](server-move-modphp-notes/vhostmodphp-run.sh), test [vhostmodphp_test.go.txt](server-move-modphp-notes/vhostmodphp_test.go.txt).
+- **`<Directory>` paths as Apache cleans them, and pattern sections.** A second run's virtual host has `<Directory>` sections for its document root written with `//`, a folder above it written with `/./` beside the main server's section for that folder, one with `..`, one with `..` above `/`, and four pattern sections. Every page printed what PHP applied. The move's code carries exactly what PHP applied to the site, merged at each clean path's depth, and gives each pattern line the new note: 30 checks passed, none failed: [vhostdir-clean-transcript.txt](server-move-modphp-notes/vhostdir-clean-transcript.txt). On `48821f1` the same run fails 12 of 30: [vhostdir-clean-before-transcript.txt](server-move-modphp-notes/vhostdir-clean-before-transcript.txt). Script [vhostdir-clean-run.sh](server-move-modphp-notes/vhostdir-clean-run.sh), test [vhostdir_clean_test.go.txt](server-move-modphp-notes/vhostdir_clean_test.go.txt). Batch 8's run again, its test now expecting `<Directory W/www//>`'s line carried and the pattern notes: 40 of 40 ([vhostdir-transcript.txt](server-move-modphp-notes/vhostdir-transcript.txt), [vhostdir-run.sh](server-move-modphp-notes/vhostdir-run.sh), [vhostdir_test.go.txt](server-move-modphp-notes/vhostdir_test.go.txt)); that batch's own copy keeps the expectations of its time.
+
+Each Apache was stopped by its process number and none was left; the page folders were removed.
+
+What this run does not show:
+
+- the dev VM, or a real Debian server other than this container, and a RHEL server's site of this kind, which unit tests cover;
+- a `<Directory>` whose path has a variable (`${NAME}`), which keeps the older "applied there only" note;
+- a library note for a site the main server hands to mod_php, whose version the library's name gives without one, as before;
+- the SSH connection: the move's commands ran on this machine.

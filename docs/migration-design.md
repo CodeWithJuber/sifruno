@@ -357,15 +357,19 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   `php_admin` line, so a `.htaccess` line for a locked setting is not
   carried and the plan names both lines. A line in the virtual host's
   `<Directory>` section for its document root, or for a folder above it
-  (`/` included, written as a plain path), applied to the whole site, over
+  (`/` included, a plain path counted as Apache cleans it: `//`, `/./`
+  and `..` as `path.Clean` reads them), applied to the whole site, over
   the virtual host's top-level lines wherever it stands and under the
   root `.htaccess` (Apache's "How the sections are merged"), so it
   carries; such sections merge with the main server's by the length of
   their path. A line inside a `<Directory>` for a folder below the
   document root, a `<Files>`, `<Location>` or `<If>` section, or their
   Match forms, applied to part of the site only and is not carried. A
-  `<Directory>` with a wildcard or a regular expression is not matched
-  against the site's folder, so its line is not carried either. A line inside `<IfModule>` for PHP's own module (`mod_php.c` or
+  `<Directory>` with a wildcard or a regular expression, or a
+  `<DirectoryMatch>`, applied to as much of the site as its pattern
+  matched; the move does not match it against the site's folder, so its
+  line is not carried and the plan says whether it applied is not known.
+  A line inside `<IfModule>` for PHP's own module (`mod_php.c` or
   `php_module` for PHP 8, `mod_php7.c` or `php7_module`, `mod_php5.c` or
   `php5_module`, matched exactly) applied when its condition held: the
   move asks Apache which modules it loads (`httpd -M`, mod_so's
@@ -953,6 +957,31 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   locks its setting. One for a folder below the document root stays a
   note. Seen on Apache 2.4.58 with mod_php 8.3.6
   (`docs/proofs/server-move-modphp-version`).
+- **mod_php's version for a site its virtual host makes mod_php**
+  (2026-12-08). A site whose PHP ran in mod_php only because its virtual
+  host has `php_value` lines (no line of the main server hands PHP files
+  to a handler) took the server's only PHP-FPM, and the move asked rpm,
+  which knows nothing of Debian's module folder. It now takes the version
+  Debian's `libphpX.Y.so` names under the same rule as a site the main
+  server hands to mod_php (the name's major version is the module's
+  `httpd -M` lists, or the list was not read), before the move decides to
+  ask rpm, with the note naming the file and its `LoadModule` line; when
+  nothing names it, it falls back as that site does. Seen on Apache 2.4.58
+  with mod_php 8.3.6 (`docs/proofs/server-move-modphp-notes`).
+- **A `<Directory>` path as Apache cleans it, and a pattern section's
+  note** (2026-12-08). `dirsection` in httpd's `server/core.c` makes a
+  `<Directory>` path canonical with `apr_filepath_merge`, which on Unix
+  reads the path alone as Go's `path.Clean` does; Apache matches the
+  cleaned path, not a symbolic link's target. A virtual host's
+  `<Directory /var/www//>`, `<Directory /var/./www>` or
+  `<Directory /var/www/blog/..>` now counts as that folder, carried and
+  merged by the length of its clean path. A wildcard `<Directory>`,
+  `<Directory ~>` or `<DirectoryMatch>` had a note saying it applied
+  "there only"; Apache matched `/var/www/bl*` and `^/var/www/blog` to every
+  page of a site at `/var/www/blog/public` and `/var/www/zz*` to none, so
+  the note now says whether it applied is not known, as the main server's
+  note does. Seen on Apache 2.4.58 with mod_php 8.3.6
+  (`docs/proofs/server-move-modphp-notes`).
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its

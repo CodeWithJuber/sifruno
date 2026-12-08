@@ -2062,8 +2062,13 @@ root over the migration's SSH with every path checked first:
   module counts exactly when that condition held under Apache's list of
   loaded modules (`apacheModules`); an Apache that lists none leaves the
   version to the virtual host's sections when they name one only, with a
-  note asking to check. A line in any other section is named as not
-  carried. `docs/proofs/server-move-apache-sections/transcript.txt` checks
+  note asking to check. A `<Directory>` path counts as Apache cleans it
+  (`//`, `/./` and `..` as `path.Clean` reads them). A line in any other
+  section is named as not carried; one in a `<Directory>` with a wildcard
+  or a regular expression, or a `<DirectoryMatch>`, with a note that
+  whether it applied to the site is not known
+  (`docs/proofs/server-move-modphp-notes`).
+  `docs/proofs/server-move-apache-sections/transcript.txt` checks
   this reading against Apache 2.4.58 with mod_php 8.3.6.
 
   Which PHP ran an Apache site is first judged by the handler Apache's
@@ -2086,7 +2091,11 @@ root over the migration's SSH with every path checked first:
   server's rpm says installed that file (`ModPHPPackagesCommand`, run only
   then: `php`, or Remi's `phpXY-php`, of the module's major version), or
   else, with a note that says why the package did not decide and asks to
-  check it, the server's only PHP-FPM of the same major version. A line Sifruno cannot
+  check it, the server's only PHP-FPM of the same major version. A site
+  that only its virtual host's own PHP lines make mod_php
+  (`PHPValue.ModPHP`, `ApacheMain.vhostModPHP`) takes the version the
+  library names the same way, without asking rpm, and otherwise falls
+  back as such a site does. A line Sifruno cannot
   judge (a condition, a pattern, a `<Directory>` with wildcards that may
   hold the site's files) is a note, and the virtual host decides alone.
   A Plesk domain's own PHP-FPM names no version in its file, so the site

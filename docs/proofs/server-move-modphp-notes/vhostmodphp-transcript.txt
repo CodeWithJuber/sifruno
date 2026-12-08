@@ -1,0 +1,145 @@
+## A site its virtual host makes mod_php: the PHP version from Debian's library name (live Apache + mod_php)
+date: 2026-12-08T21:22:06Z
+code: f828198 + working tree (1 changed files; sha256 of internal/sitesource/discover.go 7c32181b0eaf1502, apachemain.go e3e1336cae6d6506)
+base: 48821f1 exported to BASE (sha256 of discover.go b8500d339d903813, apachemain.go cafff03144e039b1)
+  Server version: Apache/2.4.58 (Ubuntu)
+  PHP 8.3.6 (cli) (built: Nov 18 2026 23:42:07) (NTS) (mod_php is libapache2-mod-php8.3 8.3.6-0ubuntu0.24.04.14; 1 libphp file(s) in /usr/lib/apache2/modules: libphp8.3.so )
+R = run folder (conf/run/logs), W = /tmp/b9final-www1.XyHi (the page; Apache's children run as nobody)
+
+--- conf/httpd.conf
+     1	ServerRoot R/conf
+     2	ServerName localhost
+     3	Listen 127.0.0.1:37397
+     4	PidFile R/run/httpd.pid
+     5	DefaultRuntimeDir R/run
+     6	Mutex file:R/run default
+     7	ErrorLog R/logs/error.log
+     8	LogLevel warn
+     9	User nobody
+    10	Group nogroup
+    11	StartServers 1
+    12	MinSpareServers 1
+    13	MaxSpareServers 2
+    14	LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so
+    15	LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+    16	LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+    17	LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+    18	TypesConfig R/conf/mime.types
+    19	DirectoryIndex index.php
+    20	IncludeOptional mods/*.load
+    21	IncludeOptional sites/*.conf
+--- conf/mods/php8.3.load
+     1	# Conflicts: php5
+     2	# Depends: mpm_prefork
+     3	LoadModule php_module /usr/lib/apache2/modules/libphp8.3.so
+--- conf/mime.types
+     1	application/x-httpd-php		php
+     2	text/plain			txt
+     3	text/html			html
+--- conf/sites/blog.conf
+     1	<VirtualHost 127.0.0.1:37397>
+     2	    ServerName blog.test
+     3	    DocumentRoot /tmp/b9final-www1.XyHi/blog
+     4	    php_value max_input_vars 2345
+     5	    php_value memory_limit 234M
+     6	</VirtualHost>
+
+--- lines that name a PHP handler or type in Apache's configuration files (SetHandler, AddHandler, AddType):
+  (none)
+
+--- apache2 -t
+  Syntax OK
+--- apache2 -t -D DUMP_INCLUDES
+  Included configuration files:
+    (*) R/conf/httpd.conf
+      (20) R/conf/mods/php8.3.load
+      (21) R/conf/sites/blog.conf
+--- apache2 -M (PHP's line)
+   php_module (shared)
+--- apache2 -S
+  VirtualHost configuration:
+  127.0.0.1:37397        blog.test (R/conf/sites/blog.conf:1)
+  ServerRoot: "R/conf"
+  Main DocumentRoot: "/var/www/html"
+  Main ErrorLog: "R/logs/error.log"
+  Mutex default: dir="R/run" mechanism=fcntl
+  Mutex mpm-accept: using_defaults
+  Mutex watchdog-callback: using_defaults
+  PidFile: "R/run/httpd.pid"
+  Define: DUMP_VHOSTS
+  Define: DUMP_RUN_CFG
+  User: name="nobody" id=65534
+  Group: name="nogroup" id=65534
+--- started: pid 20632 (from R/run/httpd.pid), listening on 127.0.0.1:37397
+--- processes
+  20632 apache2 -f R/conf/httpd.conf -k start
+  20635 apache2 -f R/conf/httpd.conf -k start
+--- GET blog.test /index.php: response headers
+  HTTP/1.1 200 OK
+  Date: Tue, 08 Dec 2026 21:22:06 GMT
+  Server: Apache/2.4.58 (Ubuntu)
+  Content-Length: 75
+  Content-Type: text/plain;charset=UTF-8
+
+--- GET blog.test /index.php: body (what PHP ran and what the virtual host's php_value lines set)
+  phpversion=8.3.6
+  sapi=apache2handler
+  max_input_vars=2345
+  memory_limit=234M
+--- error.log
+  [Tue Dec 08 21:22:06.645362 2026] [mpm_prefork:notice] [pid 20632] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Tue Dec 08 21:22:06.645396 2026] [core:notice] [pid 20632] AH00094: Command line: 'apache2 -f R/conf/httpd.conf'
+--- stopped 20632 (by R/run/httpd.pid)
+
+### What the move's code makes of the same files: change (internal/sitesource, temporary zz_vhostmodphp_proof_test.go)
+httpd -M: PHP module of PHP 8 (list read: true)
+after Inherit: ModPHP "" (the main server's handler line), PHPValue.ModPHP true (the virtual host's own PHP lines), PHPHandler "", PHPSource "php8.3-fpm"
+  carried max_input_vars=2345 from /etc/apache2/sites/blog.conf line 4
+  carried memory_limit=234M from /etc/apache2/sites/blog.conf line 5
+PHPLibrary: Written "/usr/lib/apache2/modules/libphp8.3.so" At "/etc/apache2/mods/php8.3.load line 3" File "/usr/lib/apache2/modules/libphp8.3.so" Major 8
+the move asks the old server's package manager (migrate_server.go modPHPPackages' condition): false
+FPMVersionsCommand run here answered "== /usr/sbin/php-fpm8.3 PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)"
+the live page printed PHP 8.3
+--- this container's PHP-FPM (FPMVersionsCommand above): PHPSource "php8.3-fpm"
+  note [info] /etc/apache2/sites/blog.conf line 1: The website's PHP ran in Apache's mod_php. Apache loads it from /usr/lib/apache2/modules/libphp8.3.so (LoadModule in /etc/apache2/mods/php8.3.load line 3), a file whose name says PHP 8.3, so PHP 8.3 is the website's version.
+PASS  PHPSource php8.3-fpm is the PHP the live page ran (8.3)
+--- stand-in: a server whose only PHP-FPM is PHP 8.2: PHPSource "php8.3-fpm"
+  note [info] /etc/apache2/sites/blog.conf line 1: The website's PHP ran in Apache's mod_php. Apache loads it from /usr/lib/apache2/modules/libphp8.3.so (LoadModule in /etc/apache2/mods/php8.3.load line 3), a file whose name says PHP 8.3, so PHP 8.3 is the website's version.
+PASS  PHPSource php8.3-fpm is the PHP the live page ran (8.3)
+PASS  the move does not ask the old server's package manager
+--- PASS: TestZZVhostModPHPProof (0.03s)
+PASS
+ok  	sifruno/internal/sitesource	0.042s
+--- go test exit (change): 0
+--- removed the temporary test: gone
+
+### What the move's code makes of the same files: base 48821f1 (internal/sitesource, temporary zz_vhostmodphp_proof_test.go)
+httpd -M: PHP module of PHP 8 (list read: true)
+after Inherit: ModPHP "" (the main server's handler line), PHPValue.ModPHP true (the virtual host's own PHP lines), PHPHandler "", PHPSource ""
+  carried max_input_vars=2345 from /etc/apache2/sites/blog.conf line 4
+  carried memory_limit=234M from /etc/apache2/sites/blog.conf line 5
+PHPLibrary: Written "/usr/lib/apache2/modules/libphp8.3.so" At "/etc/apache2/mods/php8.3.load line 3" File "/usr/lib/apache2/modules/libphp8.3.so" Major 8
+the move asks the old server's package manager (migrate_server.go modPHPPackages' condition): true
+  ModPHPPackagesCommand run here (Ubuntu, no RHEL module folders) answered ""
+FPMVersionsCommand run here answered "== /usr/sbin/php-fpm8.3 PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)"
+the live page printed PHP 8.3
+--- this container's PHP-FPM (FPMVersionsCommand above): PHPSource "php8.3-fpm"
+  note [info] /etc/apache2/sites/blog.conf line 1: The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.3 only, so that is its version.
+PASS  PHPSource php8.3-fpm is the PHP the live page ran (8.3)
+--- stand-in: a server whose only PHP-FPM is PHP 8.2: PHPSource "php8.2-fpm"
+  note [info] /etc/apache2/sites/blog.conf line 1: The website's block names no PHP-FPM pool of its own; the old server runs PHP 8.2 only, so that is its version.
+FAIL  PHPSource "php8.2-fpm" is not the PHP the live page ran (8.3)
+FAIL  the move would ask the old server's package manager for a version the library's name says
+--- FAIL: TestZZVhostModPHPProof (0.03s)
+FAIL
+FAIL	sifruno/internal/sitesource	0.047s
+FAIL
+--- go test exit (base 48821f1): 1
+--- removed the temporary test: gone
+
+git status of the worktree:
+  ?? docs/proofs/server-move-modphp-notes/
+
+### Processes left
+$ pgrep -a -f apache2
+  (none)

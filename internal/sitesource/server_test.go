@@ -2,6 +2,7 @@ package sitesource
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -420,5 +421,120 @@ func TestBlocksWithOtherPHPValuesRefuseTheSite(t *testing.T) {
 	}
 	if sites[1].Movable() || !strings.Contains(items(sites[1].Refused), "x.conf line 2: Another block for shop.example.com") {
 		t.Fatalf("shop = %+v", sites[1])
+	}
+}
+
+// fpmPools is FPMPoolsCommand's answer from a server with RHEL's www pool
+// and a Debian file holding two pools of its own, after PHP-FPM's
+// [global] section, which is no pool.
+const fpmPools = "== /etc/php-fpm.d/www.conf\n" +
+	"4:[www]\n" +
+	"38:listen = /run/php-fpm/www.sock\n" +
+	"415:php_admin_value[error_log] = /var/log/php-fpm/www-error.log\n" +
+	"416:php_admin_flag[log_errors] = on\n" +
+	"== /etc/php/8.2/fpm/pool.d/sites.conf\n" +
+	"1:[global]\n" +
+	"2:php_value[memory_limit] = 1G\n" +
+	"3:[shop]\n" +
+	"4:listen = /run/php/shop.sock\n" +
+	"5:php_admin_value[memory_limit] = 512M\n" +
+	"6:php_value [upload_max_filesize] = 64M\n" +
+	"7:php_value[ max_input_vars] = 5000\n" +
+	"8:php_value[memory_limit] = 128M\n" +
+	"9:  [blog]\n" +
+	"10:listen = /run/php/blog.sock\n" +
+	"11:php_flag[display_errors] = on\n"
+
+func TestParseFPMPoolsReadsEachPoolsPHPLines(t *testing.T) {
+	pools := ParseFPMPools([]byte(fpmPools))
+	if len(pools) != 3 {
+		t.Fatalf("pools = %+v", pools)
+	}
+	www, shop, blog := pools[0], pools[1], pools[2]
+	if www.File != "/etc/php-fpm.d/www.conf" || www.Name != "www" || www.Version != "" || !slices.Equal(www.Listen, []string{"/run/php-fpm/www.sock"}) || len(www.PHP) != 2 {
+		t.Fatalf("www = %+v", www)
+	}
+	wantShop := []htaccess.PoolLine{
+		{Line: 5, Directive: "php_admin_value", Name: "memory_limit", Value: " 512M"},
+		{Line: 6, Directive: "php_value", Name: "upload_max_filesize", Value: " 64M"},
+		{Line: 7, Directive: "php_value", Name: " max_input_vars", Value: " 5000"},
+		{Line: 8, Directive: "php_value", Name: "memory_limit", Value: " 128M"},
+	}
+	if shop.File != "/etc/php/8.2/fpm/pool.d/sites.conf" || shop.Name != "shop" || shop.Version != "8.2" || !slices.Equal(shop.PHP, wantShop) {
+		t.Fatalf("shop = %+v", shop)
+	}
+	if blog.Name != "blog" || blog.Version != "8.2" || !slices.Equal(blog.Listen, []string{"/run/php/blog.sock"}) || len(blog.PHP) != 1 || blog.PHP[0].Line != 11 {
+		t.Fatalf("blog = %+v", blog)
+	}
+}
+
+func TestParseFPMPoolsIsBounded(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("== /etc/php-fpm.d/www.conf\n1:[www]\n2:listen = /run/www.sock\n")
+	for i := range MaxPoolPHPLines + 1 {
+		fmt.Fprintf(&b, "%d:php_value[memory_limit] = %dM\n", i+3, i+1)
+	}
+	for i := range MaxFPMPools + 5 {
+		fmt.Fprintf(&b, "== /etc/php-fpm.d/p%d.conf\n1:[p%d]\n", i, i)
+	}
+	pools := ParseFPMPools([]byte(b.String()))
+	if len(pools) != MaxFPMPools || len(pools[0].PHP) != MaxPoolPHPLines || !pools[0].Clipped {
+		t.Fatalf("%d pools, %d lines, clipped %v", len(pools), len(pools[0].PHP), pools[0].Clipped)
+	}
+	s := ServerSite{Server: "nginx", PHPPass: "unix:/run/www.sock"}
+	s.ResolvePHP(pools[:1], nil)
+	if len(s.PoolPHP.Settings) != 0 || !strings.Contains(items(s.Notes), "more PHP settings than Sifruno reads (128)") {
+		t.Fatalf("clipped pool: %+v", s)
+	}
+}
+
+func TestResolvePHPTakesThePoolsSettings(t *testing.T) {
+	pools := ParseFPMPools([]byte(fpmPools))
+	versions := map[string]string{"/usr/sbin/php-fpm": "8.0"}
+
+	// nginx's fastcgi_pass names the shop pool: a php_admin line wins
+	// over a php_value one, and the name with a space set nothing.
+	shop := ServerSite{Server: "nginx", PHPPass: "unix:/run/php/shop.sock", Where: "/etc/nginx/conf.d/shop.conf line 1"}
+	shop.ResolvePHP(pools, versions)
+	f := "/etc/php/8.2/fpm/pool.d/sites.conf"
+	want := []htaccess.PHPSetting{
+		{File: f, Line: 5, Name: "memory_limit", Value: "512M"},
+		{File: f, Line: 6, Name: "upload_max_filesize", Value: "64M"},
+	}
+	if shop.PHPSource != "php8.2-fpm" || shop.Pool != f+" [shop]" || !slices.Equal(shop.PoolPHP.Settings, want) || !slices.Equal(shop.PoolPHP.Locked, []string{"memory_limit"}) {
+		t.Fatalf("shop = %+v", shop)
+	}
+	if len(shop.Notes) != 1 || shop.Notes[0].Part != "php" || shop.Notes[0].Where != f+" line 7" || !strings.Contains(shop.Notes[0].Text, "The PHP setting max_input_vars in the website's PHP-FPM pool is not carried: PHP-FPM takes the name between the brackets as written") {
+		t.Fatalf("shop notes = %+v", shop.Notes)
+	}
+
+	// A version the socket already named keeps it, and the pool still
+	// gives its settings.
+	blog := ServerSite{Server: "nginx", PHPPass: "unix:/run/php/blog.sock", PHPSource: "php8.1-fpm"}
+	blog.ResolvePHP(pools, versions)
+	if blog.PHPSource != "php8.1-fpm" || len(blog.PoolPHP.Settings) != 1 || blog.PoolPHP.Settings[0].Name != "display_errors" {
+		t.Fatalf("blog = %+v", blog)
+	}
+
+	// An Apache virtual host without a handler takes the server's only
+	// pool; where PHP kept its log is the old server's own.
+	rhel := ServerSite{Server: "apache"}
+	rhel.ResolvePHP(pools[:1], versions)
+	if rhel.Pool != "/etc/php-fpm.d/www.conf [www]" || len(rhel.PoolPHP.Settings) != 1 || rhel.PHPSource != "php8.0-fpm" || !strings.Contains(items(rhel.Notes), "told PHP where the old server keeps its error log, sessions, caches or temporary files (error_log)") {
+		t.Fatalf("rhel = %+v", rhel)
+	}
+
+	// With several pools and none named, no pool's settings carry.
+	several := ServerSite{Server: "apache"}
+	several.ResolvePHP(pools, versions)
+	if several.Pool != "" || len(several.PoolPHP.Settings) != 0 || !strings.Contains(items(several.Notes), "several PHP-FPM pools and the website's virtual host names none of them") {
+		t.Fatalf("several = %+v", several)
+	}
+
+	// A handler no pool file listens at: its settings are not known.
+	other := ServerSite{Server: "nginx", PHPPass: "unix:/opt/plesk/php/8.2/run/shop.sock"}
+	other.ResolvePHP(pools, versions)
+	if other.Pool != "" || !strings.Contains(items(other.Notes), "is in none of the pool folders Sifruno reads") {
+		t.Fatalf("other = %+v", other)
 	}
 }

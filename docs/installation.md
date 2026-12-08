@@ -2,7 +2,7 @@
 
 There are two ways to run Sifruno:
 
-- **On a server:** the installer sets up a fresh AlmaLinux 9 server with one command. Start here.
+- **On a server:** the installer sets up a fresh AlmaLinux 9 server with one command, [`curl -fsSL https://get.hostlelo.com | sudo bash`](#install-with-one-command) once a release is published. Start here.
 - **On your own machine:** [build from source and run a private loopback panel](#run-from-source-on-your-own-machine). This is for development; it installs no services and hosts nothing.
 
 ## Install on a fresh AlmaLinux 9 server
@@ -51,9 +51,53 @@ Do this before you run the installer. Sign in as root, not as a user whose home 
    xfs_quota -x -c 'state -u' /home
    ```
 
+### Install with one command
+
+Once a release is published on GitHub, this is the main way to install. On the server, as root, after [Set up /home](#set-up-home):
+
+```bash
+curl -fsSL https://get.hostlelo.com | sudo bash
+```
+
+`get.hostlelo.com` serves [`scripts/install/get.sh`](../scripts/install/get.sh) from this repository at a pinned release tag ([how it is deployed](../deploy/cloudflare/get-hostlelo/README.md)). get.sh does this, in order:
+
+1. Checks that it runs as root on AlmaLinux 9, x86_64. On a minimal image without `tar` or `gzip`, it installs them with dnf.
+2. Downloads the latest release's `sifruno-linux-amd64.tar.gz` and its `.sha256` from GitHub over HTTPS only, into a new folder only root can open.
+3. Checks the tarball's SHA-256 before unpacking it.
+4. Checks every file against the release's `SHA256SUMS`.
+5. Runs the release's `install.sh` with the options you give.
+6. Removes what it downloaded, also when something fails.
+
+A download that is cut off part-way runs nothing.
+
+Options after `-s --` go to `install.sh` unchanged; step 4 of [Install](#install) explains them:
+
+```bash
+curl -fsSL https://get.hostlelo.com | sudo bash -s -- --panel-host panel.example.com --acme-email YOUR-ADDRESS
+```
+
+To read the script before it runs as root, download it first. `--dry-run` checks the server and the release and prints the plan without changing anything:
+
+```bash
+curl -fsSL -o get.sh https://get.hostlelo.com
+less get.sh
+sudo bash get.sh --dry-run
+sudo bash get.sh
+```
+
+get.sh has three options of its own (`sudo bash get.sh --help` lists them all):
+
+| Option | What it does |
+| --- | --- |
+| `--version TAG` | Installs the release with this tag, such as `v0.1.0`, instead of the latest one. Or set `SIFRUNO_VERSION=TAG`. |
+| `--release-url URL` | Installs the tarball at this `https://` address instead; its checksum must be at `URL.sha256`. Or set `SIFRUNO_RELEASE_URL=URL`. |
+| `--sha256 HEX` | Also requires the tarball's SHA-256 to be `HEX`, as published somewhere you trust. Or set `SIFRUNO_SHA256=HEX`. |
+
+When it is done, carry on from step 5 of [Install](#install), then [First run](#first-run). Until the first release is published, the command installs nothing. Instead, build the release yourself and install it, as the next two sections describe.
+
 ### Build the release
 
-There is no published download yet, so build the release from source on a Linux machine with Git, Go **1.27.1** and Node.js **24.19.0**:
+Without a published release, or to install your own build, build the release from source on a Linux machine with Git, Go **1.27.1** and Node.js **24.19.0**:
 
 ```bash
 git clone https://github.com/CodeWithJuber/sifruno.git

@@ -574,6 +574,62 @@ What this run does not show:
 - a library note for a site the main server hands to mod_php, whose version the library's name gives without one, as before;
 - the SSH connection: the move's commands ran on this machine.
 
+## Install with one command: get.sh, and the Worker behind get.hostlelo.com
+
+Run 2026-12-08 in a throwaway Ubuntu 24.04 container, as root, on branch `claude/readme-one-line-install`. The tools were bash 5.2.21, curl 8.5.0, OpenSSL 3.0.13 and Python 3.13.18, with the release built from `2d6b1db` by `scripts/install/build-release.sh`. get.sh had the sha256 `c8164d2e…`.
+
+The script ran get.sh against a stand-in release. That release was the real one with only `install.sh` replaced, by a stub that prints how it was run and changes nothing; build-release.sh's own commands summed and packed it. A Python HTTPS server on 127.0.0.1 served it, with a throwaway CA that curl trusted through `CURL_CA_BUNDLE`, so get.sh's HTTPS-only download ran unchanged. get.sh read a stand-in AlmaLinux 9.6 os-release (its test-only `SIFRUNO_GET_OS_RELEASE`), except in the checks of the system itself.
+
+What the run showed:
+
+- **A good run.** With `--release-url … --panel-host panel.example.com --public-ip 203.0.113.10 --no-firewall --dry-run`, get.sh did the following:
+  - checked the tarball's SHA-256 against its `.sha256`, then all 141 files against `SHA256SUMS`;
+  - ran install.sh as root with umask 022, from a folder of root's alone (0700), with exactly those six arguments;
+  - left no temporary folder.
+
+  The same held for `curl -fsSL https://127.0.0.1:PORT/get.sh | bash -s -- …` with a matching `--sha256`, and for `SIFRUNO_RELEASE_URL` in place of the option.
+- **Refused before install.sh ran,** each with exit 1, its own message and no temporary folder left:
+  - a tarball with one byte changed;
+  - a `.sha256` with another hash;
+  - a `.sha256` that names another file (`sha256sum -c` would have checked that file instead);
+  - a tarball that differs from `--sha256`;
+  - a file changed after `SHA256SUMS` was made (the message names `ui/index.html`);
+  - a tarball with an entry outside `sifruno-linux-amd64/`;
+  - a tarball with a symlink in it.
+- **Plain http refused.** An `http://` address was refused with exit 2 before any download. A redirect to http stopped curl (`Protocol "http" not supported or disabled`).
+- **A cut-off download runs nothing.** The script fed bash the first N bytes of get.sh at 140 cut points: every 256 bytes, then every byte of the last line up to just before its closing brace. None started `main`, printed a line, made a folder or ran install.sh. Without only its final newline, the script ran in full.
+- **Not root:** refused, and no request reached the server.
+- **Not AlmaLinux 9:** this container's own Ubuntu was refused, and so were stand-ins for AlmaLinux 8.10 and Rocky Linux 9.6, each named in the message.
+- **No `tar` on the PATH:**
+  - with `--dry-run`, get.sh stopped with the `dnf -y install tar` command and installed nothing;
+  - without it, it ran a stand-in `dnf -y -q install tar` and went on.
+- **install.sh fails:** with exit 3, get.sh passed 3 on, said so, and still removed its folder.
+- **The real GitHub,** asked live:
+  - the repository has no release yet, so `releases/latest` answered 404 and get.sh said there is no published release, pointing to the guide;
+  - `--version v0.1.0` got a 404 from the download address.
+- **The real release.** get.sh's own checks passed on the release build-release.sh made (sha256 `2e6c7fc8…`, 153 entries): the SHA-256, the entries, the unpack and the 141 files against `SHA256SUMS`.
+- **Clean-up:** the HTTPS server was stopped, and nothing listens on its port.
+
+The run had 71 checks: 71 passed, none failed. Transcript: [transcript.txt](one-line-install/transcript.txt). Script: [run.sh](one-line-install/run.sh).
+
+The Worker (`deploy/cloudflare/get-hostlelo/worker.mjs`) was tested with `node --test scripts/cloudflare-get-worker.test.mjs` under Node.js 24, with a stand-in for GitHub: 8 tests, all passed. They cover:
+
+- the script, its headers and its SHA-256 at `/` and `/get.sh`, and `HEAD`;
+- a commit pin with a matching and a wrong `GET_SH_SHA256`;
+- the redirect for other paths and 405 for other methods;
+- refusing a branch as `GET_SH_REF`;
+- the error script for a 404, a 503, a thrown fetch, an HTML page, an empty body and an oversized file; run with `sh`, the error script exits 1 with nothing on stdout;
+- that `wrangler.toml` holds no account ID or token.
+
+shellcheck 0.9.0, from Ubuntu's archive, found nothing in get.sh. In run.sh it found nothing once a directive at its top turned off its notes on the deliberate single quotes of the `bash -c '…'` checks.
+
+What this run does not show:
+
+- **The dev VM or a real AlmaLinux 9 server.** No real install.sh ran: the stub stood in for it. The x86_64 check was not run on another architecture, and the real `dnf` was not run.
+- **Cloudflare itself.** The Worker was not deployed and ran only under Node.js, not workerd. `get.hostlelo.com`, its Custom Domain, the edge cache and the Redirect Rule alternative were not tried.
+- **A real GitHub release.** None exists. The download from GitHub's release address, its redirect to GitHub's file storage, and the API's answer for a published release were not seen; the tag in the answer was read only from stand-in JSON.
+- **The REUSE check as CI runs it.** CI runs reuse 6. The reuse 2.1.0 that Ubuntu ships cannot read `REUSE.toml`, so the new files were checked by hand: they fall under its `**` annotation only.
+
 ## The panel's own files: the same types on every host
 
 Run 2026-12-08 on AlmaLinux 9.9, as root, in a throwaway container (not the dev VM, and no Sifruno install), with Go 1.27.1 and the host's own `/etc/mime.types` from `mailcap` 2.1.49, which says `application/javascript` for `.js`. The panel's handler (`api.New`, built with [serve.go.txt](static-content-type/serve.go.txt)) served a small built panel on a loopback port, and curl read each file's type, with and without gzip; then the static-file tests ran on that host. Script [run.sh](static-content-type/run.sh).

@@ -1,0 +1,27 @@
+# The Cloudflare Worker that answers https://get.hostlelo.com with Sifruno's
+# one-line installer (README.md in this folder). No account ID, token or
+# other secret belongs in this file: `npx wrangler login` signs in, and the
+# account is the one that holds the hostlelo.com zone.
+name = "get-hostlelo"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+# The Worker is the origin of get.hostlelo.com: Cloudflare creates its DNS
+# record and certificate. With a route here, workers.dev stays off.
+[[routes]]
+pattern = "get.hostlelo.com"
+custom_domain = true
+
+[vars]
+# The repository get.sh is read from.
+GITHUB_REPO = "CodeWithJuber/sifruno"
+# The commit (40 hexadecimal digits) or release tag (vX.Y.Z) to serve
+# scripts/install/get.sh from. A branch is refused: what is pushed to it
+# would run as root on every server that installs next. Until this tag
+# exists, the Worker answers with a script that says so and exits 1.
+GET_SH_REF = "v0.1.0"
+# Optional: the SHA-256 of get.sh at GET_SH_REF. When set, the Worker serves
+# only a file with that SHA-256 (sha256sum scripts/install/get.sh).
+GET_SH_SHA256 = ""
+# Where every other path, and the error script, sends people.
+DOCS_URL = "https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md"

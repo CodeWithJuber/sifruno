@@ -678,7 +678,8 @@ func (s *store) serverSourceDatabase(ctx context.Context, m migrationRecord, r r
 // names, as root (keys are root's alone), from the certificate folders and
 // the panels' own (sitesource.TLSRead), and parts them as the web server
 // read them (serverTLS). A file named as both, as Plesk names one, is read
-// once.
+// once. The CA bundle is the chain or CA file an Apache virtual host names
+// apart from them, when mod_ssl sent the chain from it (serverTLSChain).
 func (s *store) serverCertificate(ctx context.Context, m migrationRecord, r record) (cpsource.VhostSSL, error) {
 	x, err := s.serverCopySite(ctx, m, r)
 	if err != nil {
@@ -704,7 +705,9 @@ func (s *store) serverCertificate(ctx context.Context, m migrationRecord, r reco
 	if err != nil {
 		return cpsource.VhostSSL{}, err
 	}
-	ssl.CABundle = s.serverTLSChain(ctx, m, tls.Certificate)
+	if ssl.CABundle, err = s.serverTLSChain(ctx, m, *tls, len(certificateBlocks(cert)) > 1); err != nil {
+		return cpsource.VhostSSL{}, err
+	}
 	return ssl, nil
 }
 
@@ -842,34 +845,120 @@ func serverTLS(certFile string, cert []byte, keyFile string, key []byte) (cpsour
 	return ssl, nil
 }
 
-// serverTLSChain is the CA file beside a DirectAdmin certificate that
-// holds no chain of its own: DOMAIN.cacert next to DOMAIN.cert, which
-// DirectAdmin's Apache template names in SSLCACertificateFile when it has
-// no DOMAIN.cert.combined (the generated httpd.conf sitesource's daTLSFile
-// cites). OpenSSL sends a server certificate's chain from that store when
-// the certificate file holds none (ssl_add_cert_chain in
-// ssl/statem/statem_lib.c, github.com/openssl/openssl), and this version's
-// parser does not carry SSLCACertificateFile, so the file's certificates
-// are read here as the CA bundle; the certificate step keeps only those on
-// the leaf's path. A file that is not there, or is not certificates alone,
-// gives no bundle: the certificate may need none.
-func (s *store) serverTLSChain(ctx context.Context, m migrationRecord, certFile string) string {
-	base, ok := strings.CutSuffix(certFile, ".cert")
-	if !ok || !strings.HasPrefix(certFile, "/usr/local/directadmin/data/users/") {
-		return ""
+// certificateBlocks are the CERTIFICATE blocks of a certificate, chain or
+// CA file, in order, as OpenSSL's PEM reader finds them: text and blocks
+// of another kind around them are passed over (pem_bytes_read_bio_flags,
+// as serverTLS cites). A private key passed over is cleared from the
+// decoded copy.
+func certificateBlocks(data []byte) []*pem.Block {
+	var out []*pem.Block
+	for rest := data; ; {
+		b, next := pem.Decode(rest)
+		if b == nil {
+			return out
+		}
+		if b.Type == "CERTIFICATE" {
+			out = append(out, b)
+		} else if isPrivateKey(b) {
+			clear(b.Bytes)
+		}
+		rest = next
 	}
-	command, err := sitesource.TLSFileCommand(base + ".cacert")
+}
+
+// serverTLSChain is the CA bundle the certificate step gets beside the
+// certificate file's own certificates: those of the file mod_ssl sent the
+// certificate's chain from, as sitesource's apacheSite cites. own says the
+// certificate file holds a chain of its own (more than one CERTIFICATE
+// block). SSLCertificateChainFile (tls.Chain) is read whenever it is set,
+// as Apache sends it even over the certificate file's own chain; the
+// certificate step verifies the leaf against both and installs only the
+// shortest path to a root it trusts, so the certificate file's chain does
+// no harm beside it. SSLCACertificateFile (tls.CA) is read only without a
+// chain file and when the certificate file holds the leaf alone: otherwise
+// OpenSSL never builds a chain from it. A chain file that is the
+// certificate file adds only that file's own chain, as mod_ssl reads it
+// past its first certificate (ssl_init_ctx_cert_chain), so it counts as no
+// chain file; a CA file that is the certificate file adds nothing.
+//
+// A chain or CA file that cannot be used (outside the folders TLSRead
+// allows, on a way to HestiaCP's copy that root alone does not hold, not
+// on the old server, larger than sitesource.MaxTLSFile, without a
+// CERTIFICATE block, or with more certificates than the certificate step
+// reads, maxBundleCertificates) is a source error that names it and says what to do
+// when the certificate file holds the leaf alone: the certificate step
+// could then only refuse the leaf as untrusted, which would hide why. A
+// system CA bundle named as SSLCACertificateFile
+// (/etc/pki/tls/certs/ca-bundle.crt, about 200 KiB) is too large, so it is
+// such a file; as a rule it holds roots, not the leaf's intermediate, so
+// Apache built no chain from it either, and the refusal says to put the
+// chain in the certificate file. When the certificate file holds a chain of its own,
+// the copy goes on with that chain instead: the certificate step installs
+// it only if it verifies, so a site keeps working where it can, and a
+// chain that does not verify is refused, never installed. Any other error
+// (the old server did not answer) is returned as it is.
+//
+// This replaces the DirectAdmin DOMAIN.cacert that this function once
+// guessed beside DOMAIN.cert. DirectAdmin's Apache names that file in
+// SSLCACertificateFile (the generated httpd.conf sitesource's daTLSFile
+// cites), which the parser now carries, and its nginx names
+// DOMAIN.cert.combined, the certificate followed by the CA's, when the
+// domain has a CA certificate (a DirectAdmin moderator's post with the
+// generated line,
+// forum.directadmin.com/threads/howto-custom-if-cacert-check-for-ssl-template-in-nginx.51661),
+// so no DirectAdmin configuration leaves the file to be guessed.
+func (s *store) serverTLSChain(ctx context.Context, m migrationRecord, tls sitesource.TLSFiles, own bool) (string, error) {
+	chain := tls.Chain
+	if chain == tls.Certificate {
+		chain = ""
+	}
+	file, directive := chain, "SSLCertificateChainFile, for the certificate's chain"
+	if file == "" {
+		if own {
+			return "", nil
+		}
+		file, directive = tls.CA, "SSLCACertificateFile, which Apache builds the certificate's chain from"
+	}
+	if file == "" || file == tls.Certificate {
+		return "", nil
+	}
+	bundle, err := s.serverChainFile(ctx, m, file)
+	var unusable *MigrationError
+	switch {
+	case err == nil:
+		return bundle, nil
+	case !errors.As(err, &unusable) || unusable.Step != "source":
+		return "", err
+	case own:
+		return "", nil
+	}
+	return "", &MigrationError{Step: "source", Detail: unusable.Detail + " It is the file the virtual host names in " + directive + ", and the certificate file holds no chain of its own, so the certificate is not copied. Put the chain after the certificate in the certificate file on the old server, then try again.", Output: unusable.Output}
+}
+
+// maxBundleCertificates is the most certificates the certificate step
+// reads from a CA bundle (pemCertificates).
+const maxBundleCertificates = 16
+
+// serverChainFile reads a chain or CA file as serverTLSFile reads a
+// certificate file, and keeps its certificates.
+func (s *store) serverChainFile(ctx context.Context, m migrationRecord, file string) (string, error) {
+	out, err := s.serverTLSFile(ctx, m, file)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	out, code, _, err := s.serverCommand(ctx, m, command, sitesource.MaxTLSFile+1)
-	if err != nil || code != 0 {
-		return ""
+	defer clear(out)
+	blocks := certificateBlocks(out)
+	switch {
+	case len(blocks) == 0:
+		return "", &MigrationError{Step: "source", Detail: installDetail([]byte("The file " + file + " holds no certificate (no CERTIFICATE block)."))}
+	case len(blocks) > maxBundleCertificates:
+		return "", &MigrationError{Step: "source", Detail: installDetail([]byte("The file " + file + " holds " + strconv.Itoa(len(blocks)) + " certificates, more than the " + strconv.Itoa(maxBundleCertificates) + " of a certificate's chain Sifruno reads: it is a bundle of many authorities."))}
 	}
-	if _, ok := pemCertificates(string(out)); !ok {
-		return ""
+	var bundle bytes.Buffer
+	for _, b := range blocks {
+		bundle.Write(pem.EncodeToMemory(b))
 	}
-	return string(out)
+	return bundle.String(), nil
 }
 
 // serverPHPSettings lays the PHP settings a site from another server sets

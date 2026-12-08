@@ -72,11 +72,14 @@ type Conversion struct {
 	Front *Front
 }
 
-// TLSFiles are the certificate and key files a server block names, and
-// Chain the file a virtual host names for the certificate's CA chain apart
-// from the certificate file (Apache's SSLCertificateChainFile or
-// SSLCACertificateFile; "" for none).
-type TLSFiles struct{ Certificate, Key, Chain string }
+// TLSFiles are the certificate and key files a server block names, and the
+// files of CA certificates an Apache virtual host names apart from the
+// certificate file ("" for none). Chain is SSLCertificateChainFile: when
+// it is set, mod_ssl sends its certificates after the leaf, even over a
+// chain in the certificate file. CA is SSLCACertificateFile, which mod_ssl
+// builds a chain from only when there is no chain file and the certificate
+// file holds only the leaf. apacheSite cites the sources.
+type TLSFiles struct{ Certificate, Key, Chain, CA string }
 
 // harmless directives change caching, logging, compression or headers, or
 // set what Sifruno sets itself (listen, server names, root, TLS). They do

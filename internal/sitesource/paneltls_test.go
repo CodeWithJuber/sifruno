@@ -214,11 +214,11 @@ func TestApacheKeyComesFromTheCertificateFile(t *testing.T) {
 		return sites[0].TLS
 	}
 	plesk := "/usr/local/psa/var/certificates/cert-AbC123"
-	if tls := vhost("SSLCertificateFile " + plesk + "\nSSLCACertificateFile /usr/local/psa/var/certificates/cert-Ca7890\n"); tls == nil || *tls != (TLSFiles{Certificate: plesk, Key: plesk}) {
+	if tls := vhost("SSLCertificateFile " + plesk + "\nSSLCACertificateFile /usr/local/psa/var/certificates/cert-Ca7890\n"); tls == nil || *tls != (TLSFiles{Certificate: plesk, Key: plesk, CA: "/usr/local/psa/var/certificates/cert-Ca7890"}) {
 		t.Errorf("certificate alone: %+v", tls)
 	}
 	da := "/usr/local/directadmin/data/users/fred/domains/example.com"
-	if tls := vhost("SSLCertificateFile " + da + ".cert.combined\nSSLCertificateKeyFile " + da + ".key\nSSLCACertificateFile " + da + ".cacert\n"); tls == nil || *tls != (TLSFiles{Certificate: da + ".cert.combined", Key: da + ".key"}) {
+	if tls := vhost("SSLCertificateFile " + da + ".cert.combined\nSSLCertificateKeyFile " + da + ".key\nSSLCACertificateFile " + da + ".cacert\n"); tls == nil || *tls != (TLSFiles{Certificate: da + ".cert.combined", Key: da + ".key", CA: da + ".cacert"}) {
 		t.Errorf("certificate and key: %+v", tls)
 	}
 	if tls := vhost("SSLCertificateKeyFile " + da + ".key\n"); tls == nil || tls.Certificate != "" {

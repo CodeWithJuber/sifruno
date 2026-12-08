@@ -67,6 +67,7 @@ func TestUserINILinesThatDoNotCarry(t *testing.T) {
 		{"memory_limit = 256 MB", "memory_limit", "a size such as 256M"},
 		{"memory_limit =", "memory_limit", "a size such as 256M"},
 		{"display_errors = stderr", "display_errors", "On, Off, 1 or 0"},
+		{"short_open_tag = maybe", "short_open_tag", "may show its code as text: change those tags to <?php before cutover"},
 		{"error_reporting = E_ALL & ~E_FOO", "error_reporting", "form this server does not read"},
 		{"error_reporting = ~E_NOTICE", "error_reporting", "whole number"},
 		{"error_reporting = 010 | E_ERROR", "error_reporting", "form this server does not read"},

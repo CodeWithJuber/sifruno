@@ -1,0 +1,67 @@
+package sitesource
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// TestProofApachePHPSections reads each virtual host of PROOF_CONF whose
+// ServerName is SITE.example.test, for SITE in PROOF_SITES, with the
+// parser's own code (ParseApacheLoaded, told what Apache's list of loaded
+// modules in PROOF_MODULES says, as ParseApacheModules reads it), as the file
+// /etc/apache2/sites-enabled/SITE.conf holding that virtual host alone, so
+// its lines are numbered from its <VirtualHost> line. It prints whether the
+// site's PHP counts as mod_php, each PHP setting the parser carries (and
+// whether it is locked), each note on a PHP line, and each refusal.
+func TestProofApachePHPSections(t *testing.T) {
+	conf, err := os.ReadFile(os.Getenv("PROOF_CONF"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := os.ReadFile(os.Getenv("PROOF_MODULES"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods := ParseApacheModules(list)
+	fmt.Printf("MODULES known=%v php=%d\n", mods.Known, mods.PHP)
+	vhosts := regexp.MustCompile(`(?s)<VirtualHost [^>]*>.*?</VirtualHost>`).FindAllString(string(conf), -1)
+	for _, site := range strings.Fields(os.Getenv("PROOF_SITES")) {
+		name := site + ".example.test"
+		var vhost string
+		for _, v := range vhosts {
+			if regexp.MustCompile(`(?m)^\s*ServerName\s+` + regexp.QuoteMeta(name) + `\s*$`).MatchString(v) {
+				vhost = v
+			}
+		}
+		if vhost == "" {
+			t.Fatalf("no virtual host for %s", name)
+		}
+		sites, err := ParseApacheLoaded("/etc/apache2/sites-enabled/"+site+".conf", []byte(vhost+"\n"), mods)
+		if err != nil || len(sites) != 1 {
+			t.Fatalf("%s: %v %+v", name, err, sites)
+		}
+		a := sites[0]
+		fmt.Printf("PARSE %s mod_php=%v\n", name, a.PHPValue.ModPHP)
+		for _, s := range a.PHPValue.Settings {
+			lock := ""
+			if s.Admin {
+				lock = " locked"
+			}
+			fmt.Printf("PARSE %s carries %s=%s%s from line %d\n", name, s.Name, s.Value, lock, s.Line)
+		}
+		for _, n := range a.Notes {
+			if n.Part == "php" {
+				fmt.Printf("PARSE %s NOTE %s: %s\n", name, n.Where, n.Text)
+			}
+			if n.Part == "info" && strings.Contains(n.Text, "<IfModule") {
+				fmt.Printf("PARSE %s INFO %s: %s\n", name, n.Where, n.Text)
+			}
+		}
+		for _, r := range a.Refused {
+			fmt.Printf("PARSE %s REFUSED %s: %s\n", name, r.Where, r.Text)
+		}
+	}
+}

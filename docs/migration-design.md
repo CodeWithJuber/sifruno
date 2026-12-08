@@ -215,7 +215,7 @@ the settings and limits the broker checks; it is not done.
 `date.timezone` (a time zone name). The later line for a setting wins; at
 most 32 settings. cPanel's `session.save_path` for its own session folder
 does nothing here (this server's PHP keeps sessions in its own), and Off
-for a setting PHP 5.4 removed does nothing on either server; neither
+for a setting PHP 5.4 or 7.0 removed does nothing on either server; neither
 refuses.
 
 **What refuses, naming the line:** `auto_prepend_file`,
@@ -355,11 +355,25 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   `sapi/apache2handler/apache_config.c`). The root `.htaccess`'s
   `php_value` goes over the virtual host's `php_value` but not its
   `php_admin` line, so a `.htaccess` line for a locked setting is not
-  carried and the plan names both lines. A line inside `<Directory>`,
-  `<Files>`, `<Location>`, `<If>` or their Match forms applied to part of
-  the site only, and one inside `<IfModule>`, `<IfDefine>` or `<IfVersion>`
-  only if its condition held, which the move does not know: neither is
-  carried, and the plan names the line. On a site whose PHP is PHP-FPM the
+  carried and the plan names both lines. A line in the virtual host's
+  `<Directory>` section for its document root applied to the whole site,
+  over the virtual host's top-level lines wherever it stands and under the
+  root `.htaccess` (Apache's "How the sections are merged"), so it
+  carries. A line inside any other `<Directory>`, `<Files>`, `<Location>`,
+  `<If>` or their Match forms applied to part of the site only and is not
+  carried. A line inside `<IfModule>` for PHP's own module (`mod_php.c` or
+  `php_module` for PHP 8, `mod_php7.c` or `php7_module`, `mod_php5.c` or
+  `php5_module`, matched exactly) applied when its condition held: the
+  move asks Apache which modules it loads (`httpd -M`, mod_so's
+  `dump_loaded_modules`) and carries the line exactly then. A line for
+  another PHP version's module, or under `!` for the loaded one, did
+  nothing, and the plan says so. Where Apache lists no modules, the move
+  takes the version from the virtual host's sections when they name one
+  version only, with a note asking a person to check, and leaves the line
+  not known otherwise. A line inside any other `<IfModule>`, `<IfDefine>`
+  or `<IfVersion>` applied only if its condition held, which the move does
+  not decide: it is not carried, and the plan names the line. On a site
+  whose PHP is PHP-FPM the
   lines did nothing (mod_php runs only the scripts handed to it), and the
   plan says so. `php_admin_flag engine off` refuses the site: Apache sent
   its PHP files as text. For a mod_php site no PHP-FPM pool's settings and
@@ -370,7 +384,11 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   carried settings before cutover. On Apache 2.4.58 with mod_php 8.3.6
   and PHP-FPM 8.3.6 (`docs/proofs/server-move-modphp-pools`), every
   setting the plan carries is the value and lock PHP applied, and every
-  line PHP applied that the copy does not carry is named in the plan.
+  line PHP applied that the copy does not carry is named in the plan. The
+  same holds for the lines in these sections
+  (`docs/proofs/server-move-apache-sections`, 39 checks): a virtual host
+  written for PHP 7 on that PHP 8 carries none of its
+  `<IfModule mod_php7.c>` lines, which PHP did not apply.
 
 For one name, the later wins, in PHP-FPM's order:
 
@@ -815,15 +833,30 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   each site it may concern, and the move goes on as before. A virtual
   host's own line wins over the main server's. Seen on Apache 2.4.58 with
   OpenSSL 3.0.13 (`docs/proofs/server-move-chain-db`).
+- **A certificate Apache's main server sets, and relative paths**
+  (2026-12-08). A virtual host that turns TLS on (`SSLEngine on` or
+  `optional`, its own or the main server's) and names no
+  `SSLCertificateFile` gets the main server's last one and the
+  `SSLCertificateKeyFile` in the same place of its list, as mod_ssl merges
+  them by position (`modssl_ctx_cfg_merge_certkeys_array`, Apache 2.4.8
+  and later); the plan's note names the lines they came from. A virtual
+  host that sets no `SSLEngine` gets no certificate, and one on an https
+  port while a certificate holds for it is a note. A relative certificate,
+  key, chain or CA path is read below the last `ServerRoot` the
+  configuration sets, as mod_ssl reads it; without one (Debian and Ubuntu
+  build theirs in) the plan names the line and asks for a full path, and
+  a `pkcs11:` name stays as written. Seen on Apache 2.4.58 with OpenSSL
+  3.0.13 (`docs/proofs/server-move-apache-sections`).
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its
 OpenLiteSpeed configuration instead). PHP settings a move from another
 Linux server still leaves behind, each named in the plan:
 
-- an Apache virtual host's PHP lines inside a section or a condition, and
-  any of them where the server's own configuration, not the virtual host,
-  chose PHP-FPM over mod_php;
+- an Apache virtual host's PHP lines in a section for part of the site or
+  under a condition other than PHP's module, and any of them where the
+  server's own configuration, not the virtual host, chose PHP-FPM over
+  mod_php;
 - a `.user.ini` below the document root, which applied to its folder only;
 - a pool behind an include line the move does not follow (outside the
   folders only root writes, or in a DirectAdmin user's own file), and

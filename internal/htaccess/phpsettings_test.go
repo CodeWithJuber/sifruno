@@ -86,7 +86,8 @@ func TestPHPLines(t *testing.T) {
 		{"php_value session.save_path /home/u/tmp", "", nil, "names a file, folder or program"},
 		{"php_value xdebug.output_dir /tmp", "", nil, "names a file or folder"},
 		{"php_value session.name SHOP", "", nil, "does not carry"},
-		{"php_flag register_globals on", "", nil, "does not carry"},
+		{"php_flag register_globals on", "", nil, "PHP 5.4 removed it"},
+		{"php_flag asp_tags off", HandlingIgnored, nil, "PHP 7.0 removed"},
 		{"php_admin_value memory_limit 256M", "", nil, "administrator"},
 		{"php_admin_flag display_errors off", "", nil, "administrator"},
 	} {
@@ -100,6 +101,192 @@ func TestPHPLines(t *testing.T) {
 		}
 		if g.Category != CategoryPHPSettings {
 			t.Errorf("%q: category %s", tc.text, g.Category)
+		}
+	}
+}
+
+// generalRefusal is the start of phpRefusal's reason for a setting it has
+// no words of its own for.
+const generalRefusal = "a PHP setting this server does not carry, as it carries only"
+
+// checkReasonShape fails a reason the callers cannot show whole: one that is
+// not printable ASCII, ends with a full stop they add again, or is so long
+// that tierRefusals, which keeps a refused line's last 512 bytes with its
+// file, line and directive in front, would cut its start.
+func checkReasonShape(t *testing.T, what, reason string) {
+	t.Helper()
+	for _, c := range []byte(reason) {
+		if c < 0x20 || c > 0x7e {
+			t.Errorf("%s: the reason has a byte tierRefusals drops (%#x): %q", what, c, reason)
+			break
+		}
+	}
+	if strings.HasSuffix(reason, ".") || len(reason) > 420 {
+		t.Errorf("%s: the reason ends with a full stop or has %d bytes (420 at most): %q", what, len(reason), reason)
+	}
+}
+
+// The settings old sites set most that this server does not carry each say
+// what the setting did, what changes here and what to do, and none of them
+// carries.
+func TestPHPRefusalReasons(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		flag        bool
+		want        []string
+	}{
+		// Extensions come from this server's PHP build.
+		{"extension", "redis.so", false, []string{"extension names a PHP extension for PHP to load (redis.so)", "does not load extensions a website names", "installed with its PHP version", "Check on the copy before cutover"}},
+		{"extension", "/opt/alt/php74/usr/lib64/php/modules/imagick.so", false, []string{"(imagick.so)", "Check on the copy before cutover"}},
+		{"extension", `C:\php\ext\php_redis.dll`, false, []string{"(php_redis.dll)"}},
+		{"zend_extension", "/usr/local/ioncube/ioncube_loader_lin_8.1.so", false, []string{"zend_extension names a Zend extension for PHP to load (ioncube_loader_lin_8.1.so)", "ionCube Loader", "only from its php.ini files", "installed with each version", "Check on the copy before cutover", "encoded files stop with an error"}},
+		{"zend_extension", "xdebug.so", false, []string{"(xdebug.so)", "Xdebug"}},
+		// Security settings are the server's.
+		{"allow_url_fopen", "on", true, []string{"allow_url_fopen is a security setting this server keeps for itself; a website does not set it here"}},
+		{"allow_url_include", "1", false, []string{"allow_url_include is a security setting this server keeps for itself; a website does not set it here"}},
+		{"file_uploads", "on", true, []string{"file_uploads is a setting this server keeps for itself", "takes uploaded files for every website"}},
+		// Tuning is the server's, and needs nothing.
+		{"opcache.memory_consumption", "256", false, []string{"opcache.memory_consumption tunes PHP's cache of compiled scripts", "nothing needs doing"}},
+		{"opcache.enable", "off", true, []string{"opcache.enable tunes", "nothing needs doing"}},
+		{"realpath_cache_size", "4096K", false, []string{"realpath_cache_size tunes PHP's cache of file paths", "nothing needs doing"}},
+		{"realpath_cache_ttl", "600", false, []string{"realpath_cache_ttl tunes", "nothing needs doing"}},
+		{"suhosin.post.max_vars", "5000", false, []string{"belongs to Suhosin", "does nothing here", "max_input_vars, which does carry"}},
+		// A value that names a folder still says so, whatever the setting.
+		{"opcache.file_cache", "/home/u/.opcache", false, []string{"names a file or folder of the old server"}},
+		// Settings PHP removed: what they did, the version, and what to do.
+		{"register_globals", "on", true, []string{"register_globals made each request's variables", "PHP 5.4 removed it", "which is all this server runs", "older than 5.4", "update the website's code before cutover"}},
+		{"magic_quotes_gpc", "1", false, []string{"added a backslash before each quote", "PHP 5.4 removed it", "which is all this server runs"}},
+		{"magic_quotes_runtime", "on", true, []string{"data read from files and databases", "PHP 5.4 removed it"}},
+		{"safe_mode", "on", true, []string{"PHP 5.4 removed it"}},
+		{"asp_tags", "on", true, []string{"between <% and %>", "shows as text", "PHP 7.0 removed it", "which is all this server runs", "older than 7.0"}},
+		{"always_populate_raw_post_data", "-1", false, []string{"$HTTP_RAW_POST_DATA", "PHP 7.0 removed it", "which is all this server runs"}},
+		{"mbstring.func_overload", "2", false, []string{"multibyte mb_ functions", "Bitrix", "PHP 8.0 removed it", "does not carry it for PHP 7.4 either", "older than 8.0", "update the website's code before cutover"}},
+		{"mbstring.func_overload", "0", false, []string{"PHP 8.0 removed it", "does not carry it for PHP 7.4 either"}},
+		{"track_errors", "on", true, []string{"$php_errormsg", "error_get_last()", "PHP 8.0 removed it", "PHP 7.4 either"}},
+		// The character set: UTF-8 changes nothing, another may.
+		{"default_charset", "UTF-8", false, []string{"Content-Type header", "does not carry", "its PHP uses UTF-8, as this line does, so nothing changes"}},
+		{"default_charset", "windows-1251", false, []string{"does not carry", "its PHP uses UTF-8, so pages written in another character set may show some letters wrongly", "on the copy before cutover"}},
+		{"mbstring.internal_encoding", "utf-8", false, []string{"PHP's mb_ functions", "its PHP uses UTF-8, as this line does, so nothing changes"}},
+		{"mbstring.internal_encoding", "cp1251", false, []string{"PHP's mb_ functions", "may show some letters wrongly", "on the copy before cutover"}},
+		// short_open_tag carries On, Off, 1 and 0; another value says what
+		// leaving it behind risks.
+		{"short_open_tag", "yes", false, []string{"a value for short_open_tag this server does not carry: it must be On, Off, 1 or 0", "short_open_tag Off by default", "opens with <? rather than <?php may show its code as text", "change those tags to <?php before cutover"}},
+		// Any other setting.
+		{"session.name", "SHOP", false, []string{generalRefusal, "output buffering and compression, short PHP tags, session lifetimes and cookies, and the time zone", "this server's PHP defaults", "on the copy before cutover"}},
+	} {
+		what := tc.name + " " + tc.value
+		_, ok, why := CarryPHP(tc.name, tc.value, tc.flag)
+		if ok || why == "" {
+			t.Errorf("%s: carried %t, reason %q", what, ok, why)
+			continue
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(why, w) {
+				t.Errorf("%s: the reason lacks %q: %q", what, w, why)
+			}
+		}
+		if tc.name != "session.name" && strings.Contains(why, generalRefusal) {
+			t.Errorf("%s: the general reason, not the setting's own: %q", what, why)
+		}
+		checkReasonShape(t, what, why)
+
+		// The same line in a root .htaccess refuses with the same reason.
+		directive := "php_value"
+		if tc.flag {
+			directive = "php_flag"
+		}
+		r := ClassifyFile(".htaccess", "/", []byte(directive+" "+tc.name+" "+tc.value+"\n"))
+		if len(r.Findings) != 1 || r.Findings[0].Handling != "" || r.Findings[0].PHPSetting != nil || r.Findings[0].Reason != why {
+			t.Errorf("%s: .htaccess findings %+v", what, r.Findings)
+		}
+	}
+	// The reasons this change left as they were fit the callers too.
+	for _, name := range []string{"auto_prepend_file", "auto_append_file", "open_basedir", "include_path", "xdebug.output_dir"} {
+		_, _, why := CarryPHP(name, "/home/u/public_html/x.php", false)
+		checkReasonShape(t, name, why)
+	}
+}
+
+// An extension line names its file in the reason only when the name is
+// plain; the old server's folders never show.
+func TestPHPExtensionName(t *testing.T) {
+	for value, want := range map[string]string{
+		"redis.so": " (redis.so)",
+		"/usr/lib64/php/modules/ioncube_loader_lin_7.4.so": " (ioncube_loader_lin_7.4.so)",
+		"php_intl.dll":           " (php_intl.dll)",
+		"":                       "",
+		"/":                      "",
+		"bad name.so":            "",
+		"/home/u/<b>x</b>.so":    "",
+		strings.Repeat("a", 65):  "",
+		"../../etc/passwd/..":    "",
+		"/home/alice/private.so": " (private.so)",
+	} {
+		if got := phpExtensionName(value); got != want {
+			t.Errorf("%q: %q, want %q", value, got, want)
+		}
+	}
+}
+
+// A settings file PHP-FPM reads gives the same reasons: a .user.ini's
+// extension line names the extension, and Off for asp_tags, which PHP 7.0
+// removed, does nothing either way and is not listed.
+func TestUserINIRefusalReasons(t *testing.T) {
+	got := UserINISettings(".user.ini", []byte("asp_tags = Off\nextension = imagick.so\nallow_url_fopen = On\nmbstring.func_overload = 2\n"))
+	if len(got.Settings) != 0 || len(got.NotCarried) != 3 {
+		t.Fatalf("%+v", got)
+	}
+	for i, want := range []string{"(imagick.so)", "security setting this server keeps for itself", "PHP 8.0 removed it"} {
+		if !strings.Contains(got.NotCarried[i].Reason, want) {
+			t.Errorf("line %d: %q lacks %q", got.NotCarried[i].Line, got.NotCarried[i].Reason, want)
+		}
+	}
+}
+
+// short_open_tag in a folder's .htaccess applied to that folder only, and
+// leaving it behind there may show code: the reason says so when the line
+// turned it on.
+func TestShortOpenTagInAFolderSaysWhatIsAtStake(t *testing.T) {
+	for value, risk := range map[string]bool{"on": true, "1": true, "off": false, "0": false} {
+		got := ConvertSite(siteOf(map[string]string{"forum/.htaccess": "php_flag short_open_tag " + value + "\n"}))
+		if got.Native || len(got.Refused) != 1 || got.Refused[0].File != "forum/.htaccess" {
+			t.Fatalf("%s: %+v", value, got)
+		}
+		why := got.Refused[0].Reason
+		if !strings.Contains(why, "applied there only") || strings.Contains(why, "show its code as text") != risk {
+			t.Errorf("%s: %q", value, why)
+		}
+		checkReasonShape(t, "forum short_open_tag "+value, why)
+	}
+}
+
+// The removed settings agree: those whose Off does nothing here are ones
+// PHP 5.4 or 7.0 removed, and none of them, nor any setting with words of
+// its own, is one this server carries.
+func TestRemovedPHPSettingsAgree(t *testing.T) {
+	for name := range removedPHPSettings {
+		if r, ok := removedPHP[name]; !ok || r.in != "5.4" && r.in != "7.0" {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+	for name, r := range removedPHP {
+		if want := r.in != "8.0" && name != "always_populate_raw_post_data"; removedPHPSettings[name] != want {
+			t.Errorf("%s: Off ignored %t, want %t", name, removedPHPSettings[name], want)
+		}
+		if _, carried := phpSettings[name]; carried {
+			t.Errorf("%s is carried", name)
+		}
+		// Only what PHP 8.0 removed is still a setting of the PHP 7.4 this
+		// server runs.
+		why := phpRefusal(name, "1")
+		if !strings.Contains(why, "PHP "+r.in+" removed it") || strings.Contains(why, "PHP 7.4 either") != (r.in == "8.0") || strings.Contains(why, "all this server runs") == (r.in == "8.0") {
+			t.Errorf("%s: %q", name, why)
+		}
+		checkReasonShape(t, name, why)
+	}
+	for _, name := range []string{"extension", "zend_extension", "allow_url_fopen", "allow_url_include", "file_uploads", "default_charset", "mbstring.internal_encoding", "realpath_cache_size", "realpath_cache_ttl"} {
+		if _, carried := phpSettings[name]; carried {
+			t.Errorf("%s is carried", name)
 		}
 	}
 }

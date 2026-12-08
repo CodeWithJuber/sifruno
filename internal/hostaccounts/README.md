@@ -1929,6 +1929,8 @@ root over the migration's SSH with every path checked first:
   file nginx read), `httpd -S` or `apache2ctl -S` (the files that hold
   virtual hosts, each then read with `head -c`, from `/etc/httpd`,
   `/etc/apache2` or DirectAdmin's users' folders only, at most 64 of 1 MiB),
+  `httpd -M` or `apache2ctl -M` (`ApacheModulesCommand`, which PHP module
+  Apache loads),
   OpenLiteSpeed's `httpd_config.conf` and each virtual host's `vhost.conf`
   or `vhconf.conf` below `/usr/local/lsws/conf`, and DirectAdmin's
   `/etc/openlitespeed` (and its `conf.d`) and each user's
@@ -2047,6 +2049,19 @@ root over the migration's SSH with every path checked first:
   errors. `docs/proofs/server-openlitespeed/transcript.txt` checks this
   reading against a real OpenLiteSpeed 1.9.5 and LSPHP 8.3.37.
 
+  For an Apache site whose PHP was mod_php the virtual host's own
+  `php_value`, `php_flag`, `php_admin_value` and `php_admin_flag` lines
+  take the pool's place (`sitesource.ParseApacheLoaded`): its top-level
+  lines, then its `<Directory>` section for the document root over them,
+  then the root `.htaccess` over both, where a `php_admin` line locks its
+  setting against what comes after. A line in an `<IfModule>` for PHP's
+  module counts exactly when that condition held under Apache's list of
+  loaded modules (`apacheModules`); an Apache that lists none leaves the
+  version to the virtual host's sections when they name one only, with a
+  note asking to check. A line in any other section is named as not
+  carried. `docs/proofs/server-move-apache-sections/transcript.txt` checks
+  this reading against Apache 2.4.58 with mod_php 8.3.6.
+
   The plan names the file and line each came from, and says which ones
   the old server locked with a `php_admin` line. The copy (`placeFiles`)
   carries the same into the vhost's `phpIniOverride`, a locked one as
@@ -2086,10 +2101,13 @@ root over the migration's SSH with every path checked first:
   virtual host that sets neither takes the main server's line
   (`apacheMain`: `ApacheIncludesCommand`, then the files it lists in
   Apache's configuration folders, read by `ApacheIncludes.FilesCommand`,
-  then `ApacheMain.Inherit`), and the refusal names that line. An Apache
-  that lists no files, or files that cannot be read, leaves a note on
-  each site with a certificate and no chain of its own, and the listing
-  goes on.
+  then `ApacheMain.Inherit`), and the refusal names that line. A virtual
+  host that turns TLS on and names no certificate takes the main server's
+  certificate and key the same way, and a relative certificate, key,
+  chain or CA path is read below the last `ServerRoot`; the plan's notes
+  name those lines. An Apache that lists no files, or files that cannot
+  be read, leaves a note on each site with a certificate and no chain of
+  its own, and on each relative path, and the listing goes on.
 
 Not carried from such a server yet: a database of a site that is not
 WordPress unless the admin types it in (no file says which one it uses),

@@ -1,0 +1,97 @@
+package hostaccounts
+
+// A scratch check, copied into internal/hostaccounts for one run and
+// removed again (inherit-run.sh): the certificate step of a move from a
+// server whose Apache virtual host turns TLS on and names no certificate
+// of its own copies the certificate, key and chain Apache's main server
+// sets (sitesource.ApacheMain.Inherit), and reads relative paths below
+// the last ServerRoot. It uses the package's own fakes and fixtures
+// (panelSite, apacheOnly, mainServer, copyCertificate).
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+const (
+	proofMainCert = "/etc/pki/tls/certs/localhost.crt"
+	proofMainKey  = "/etc/pki/tls/private/localhost.key"
+)
+
+func proofVhost(lines string) string {
+	return "<VirtualHost 203.0.113.5:443>\nServerName blog.example.test\nServerAlias www.blog.example.test\nDocumentRoot /var/www/blog\nSSLEngine on\n" + lines + "</VirtualHost>\n"
+}
+
+// The virtual host names no certificate: the main server's certificate,
+// key and chain are each read once and the certificate is in.
+func TestProofInheritedCertificateIsCopied(t *testing.T) {
+	old := newOldCertificate(t, leafSpec{dns: blogNames})
+	p := panelPEMOf(t, old)
+	vhost := proofVhost("")
+	s, f, m, r := panelSite(t, old, func(f *fakeMigrate) {
+		apacheOnly(t, f, chainConfFile, vhost)
+		f.answers[readFile(t, proofMainCert)] = p.leaf
+		f.answers[readFile(t, proofMainKey)] = p.key
+		f.answers[readFile(t, chainFile)] = p.mid
+	})
+	mainServer(t, f, []string{"SSLCertificateFile " + proofMainCert, "SSLCertificateKeyFile " + proofMainKey, "SSLCertificateChainFile " + chainFile}, vhost)
+	got := copyCertificate(t, s, m, r, old)
+	for _, file := range []string{proofMainCert, proofMainKey, chainFile} {
+		if n := count(f.commands, readFile(t, file)); n != 1 {
+			t.Fatalf("%s was read %d times", file, n)
+		}
+	}
+	t.Logf("copied=%v issuer=%q names=%q", got.Copied, got.Issuer, got.Certificate.Names)
+}
+
+// The virtual host's own lines are relative: they are read below the
+// main server's last ServerRoot, the one before it overridden.
+func TestProofRelativePathsAreReadBelowServerRoot(t *testing.T) {
+	old := newOldCertificate(t, leafSpec{dns: blogNames})
+	p := panelPEMOf(t, old)
+	vhost := proofVhost("SSLCertificateFile ssl/blog.crt\nSSLCertificateKeyFile ssl/blog.key\nSSLCertificateChainFile ssl/blog-chain.crt\n")
+	s, f, m, r := panelSite(t, old, func(f *fakeMigrate) {
+		apacheOnly(t, f, chainConfFile, vhost)
+		f.answers[readFile(t, "/etc/httpd/ssl/blog.crt")] = p.leaf
+		f.answers[readFile(t, "/etc/httpd/ssl/blog.key")] = p.key
+		f.answers[readFile(t, "/etc/httpd/ssl/blog-chain.crt")] = p.mid
+	})
+	mainServer(t, f, []string{"ServerRoot \"/etc/apache2\"", "ServerRoot \"/etc/httpd\""}, vhost)
+	got := copyCertificate(t, s, m, r, old)
+	for _, file := range []string{"/etc/httpd/ssl/blog.crt", "/etc/httpd/ssl/blog.key", "/etc/httpd/ssl/blog-chain.crt"} {
+		if n := count(f.commands, readFile(t, file)); n != 1 {
+			t.Fatalf("%s was read %d times", file, n)
+		}
+	}
+	if strings.Contains(strings.Join(f.commands, "\n"), "/etc/apache2/ssl/") {
+		t.Fatal("a path below the overridden ServerRoot was read")
+	}
+	t.Logf("copied=%v issuer=%q", got.Copied, got.Issuer)
+}
+
+// The inherited certificate file cannot be read: the move refuses, and
+// the refusal names the file (sitesource.TLSFiles has no field that names
+// the main server's line, so the line is in the plan's note only).
+func TestProofUnreadableInheritedCertificateIsRefused(t *testing.T) {
+	old := newOldCertificate(t, leafSpec{dns: blogNames})
+	p := panelPEMOf(t, old)
+	vhost := proofVhost("")
+	s, f, m, r := panelSite(t, old, func(f *fakeMigrate) {
+		apacheOnly(t, f, chainConfFile, vhost)
+		f.answers[readFile(t, proofMainKey)] = p.key
+		f.answers[readFile(t, chainFile)] = p.mid
+	})
+	mainServer(t, f, []string{"SSLCertificateFile " + proofMainCert, "SSLCertificateKeyFile " + proofMainKey, "SSLCertificateChainFile " + chainFile}, vhost)
+	f.fails[readFile(t, proofMainCert)] = fakeFailure{out: "/usr/bin/head: cannot open '" + proofMainCert + "' for reading: No such file or directory", code: 1}
+	got, err := moveCertificate(s, m, r)
+	if got.Copied {
+		t.Fatalf("copied: %+v", got)
+	}
+	sourceRefusal(t, err, p.key, proofMainCert)
+	var failed *MigrationError
+	if errors.As(err, &failed) {
+		t.Logf("refusal: %s", failed.Detail)
+	}
+	unchanged(t, s, r)
+}

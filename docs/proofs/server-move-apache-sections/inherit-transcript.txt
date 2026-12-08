@@ -1,0 +1,15 @@
+date: 2026-12-08T17:53:39Z
+commit: 52e2da7 (1 other changed files)
+=== RUN   TestProofInheritedCertificateIsCopied
+    proof_inherit_test.go:45: copied=true issuer="Old Server Intermediate" names="blog.example.test,www.blog.example.test"
+--- PASS: TestProofInheritedCertificateIsCopied (0.04s)
+=== RUN   TestProofRelativePathsAreReadBelowServerRoot
+    proof_inherit_test.go:70: copied=true issuer="Old Server Intermediate"
+--- PASS: TestProofRelativePathsAreReadBelowServerRoot (0.01s)
+=== RUN   TestProofUnreadableInheritedCertificateIsRefused
+    proof_inherit_test.go:94: refusal: /etc/pki/tls/certs/localhost.crt could not be read on the old server.
+--- PASS: TestProofUnreadableInheritedCertificateIsRefused (0.01s)
+PASS
+ok  	sifruno/internal/hostaccounts	0.088s
+exit: 0
+left in repo: 0

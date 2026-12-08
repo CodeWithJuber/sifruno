@@ -1,0 +1,292 @@
+## An Apache virtual host's PHP lines in <IfModule> for PHP's module and in the document root's <Directory>
+# <IfModule NAME> holds when a loaded module has NAME, as its source file name or its LoadModule name,
+# exactly; PHP 8's module is php_module in mod_php.c (php-src sapi/apache2handler). A line in it applies
+# as a line outside it. Apache lays a <Directory> section for the document root over the virtual host's
+# own lines, and the root .htaccess over both; mod_php keeps a php_admin line over a later php_value
+# (merge_php_config, should_overwrite_per_dir_entry).
+  Server version: Apache/2.4.58 (Ubuntu)
+  D php_module exported by libphp8.3.so, built from ./sapi/apache2handler/mod_php.c
+  apache2 -t: Syntax OK
+  apache2 -M, the move's ApacheModulesCommand (httpd -M) on this Apache: Loaded Modules: ... 11 modules, PHP's: php_module (shared)
+  Apache started from $WORK/apache/httpd.conf only, pid 31082, on 127.0.0.1:58667; its processes:
+    6     apache2 -f $WORK/apache/httpd.conf -k start
+  za.example.test, a virtual host without PHP lines, shows mod_php's own values: memory_limit=128M took max_execution_time=30 took (sapi=apache2handler)
+  The virtual hosts ($WWW/SITE is each one's DocumentRoot):
+  - ma.example.test
+      php_value max_execution_time 21
+      <IfModule php_module>
+          php_value memory_limit 144M
+      </IfModule>
+  - mb.example.test
+      <IfModule mod_php.c>
+          php_admin_value memory_limit 155M
+      </IfModule>
+      php_value max_execution_time 22
+  - mc.example.test
+      php_value max_execution_time 23
+      <IfModule !php_module>
+          php_value memory_limit 99M
+      </IfModule>
+  - md.example.test
+      <Directory $WWW/md>
+          php_value memory_limit 166M
+      </Directory>
+  - me.example.test
+      php_value max_execution_time 24
+      <Directory $WWW/me/>
+          php_value memory_limit 177M
+      </Directory>
+  - mf.example.test
+      <Directory $WWW/mf>
+          php_value memory_limit 188M
+      </Directory>
+      php_value memory_limit 111M
+      php_value max_execution_time 25
+  - mg.example.test
+      php_value memory_limit 111M
+      php_value max_execution_time 26
+      <Directory "$WWW/mg">
+          php_value memory_limit 199M
+      </Directory>
+  - mh.example.test
+      php_value max_execution_time 27
+      <Directory $WWW/mh>
+          php_admin_value memory_limit 155M
+      </Directory>
+  - mi.example.test
+      php_admin_value memory_limit 155M
+      php_value max_execution_time 28
+      <Directory $WWW/mi>
+          php_value memory_limit 66M
+      </Directory>
+  - mj.example.test
+      php_value max_execution_time 29
+      <Directory $WWW/mj/sub>
+          php_value memory_limit 133M
+      </Directory>
+  - mk.example.test
+      php_value memory_limit 66M
+      <Directory $WWW/mk>
+          php_admin_value memory_limit 155M
+          php_value memory_limit 77M
+          php_value max_execution_time 31
+      </Directory>
+  - ml.example.test
+      <Directory $WWW/ml>
+          php_admin_value memory_limit 155M
+      </Directory>
+      <Directory $WWW/ml/>
+          php_value memory_limit 77M
+          php_value max_execution_time 32
+      </Directory>
+  - mm.example.test
+      php_value max_execution_time 33
+      <IfModule mod_php.c>
+          <Directory $WWW/mm>
+              php_value memory_limit 122M
+          </Directory>
+      </IfModule>
+  - mn.example.test
+      php_value max_execution_time 34
+      <IfModule mod_php7.c>
+          php_value memory_limit 77M
+      </IfModule>
+      <IfModule mod_php.c>
+          php_value memory_limit 144M
+      </IfModule>
+  - mo.example.test
+      php_value max_execution_time 35
+      <IfModule mod_php7.c>
+          php_value memory_limit 77M
+      </IfModule>
+  mh.example.test's .htaccess: php_value memory_limit 99M; php_value max_execution_time 44
+
+  Each website's index.php prints memory_limit and max_execution_time, tries ini_set on each, and names
+  the PHP that ran it. Beside it: what Sifruno's parser reads from the virtual host (PARSE, parse_test.go.txt)
+  and what the move's plan carries with the root .htaccess (SITE and NOTE, plan_test.go.txt), both by the
+  repository's own code. A carried setting's value and lock should be PHP's; where PHP applied a line the
+  copy does not carry, the plan should name that line.
+PASS  the repository's code ran: go test ./internal/sitesource -run TestProofApachePHPSections passed
+  The parser read that list as: known=true php=8
+PASS  ParseApacheModules: Apache's list names PHP 8's module
+PASS  the repository's code ran: go test ./internal/hostaccounts -run TestProofApachePHPSectionsPlan passed
+  ma.example.test:
+      parser: mod_php=true
+      parser: carries max_execution_time=21 from line 4
+      parser: carries memory_limit=144M from line 6
+      plan: SITE carries max_execution_time=21 from /etc/apache2/sites-enabled/ma.conf
+      plan: SITE carries memory_limit=144M from /etc/apache2/sites-enabled/ma.conf
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=144M took max_execution_time=21 took
+PASS  ma.example.test: memory_limit: the copy carries what PHP applied (144M took)
+PASS  ma.example.test: max_execution_time: the copy carries what PHP applied (21 took)
+  mb.example.test:
+      parser: mod_php=true
+      parser: carries memory_limit=155M locked from line 5
+      parser: carries max_execution_time=22 from line 7
+      plan: SITE carries memory_limit=155M locked from /etc/apache2/sites-enabled/mb.conf
+      plan: SITE carries max_execution_time=22 from /etc/apache2/sites-enabled/mb.conf
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=155M refused max_execution_time=22 took
+PASS  mb.example.test: memory_limit: the copy carries what PHP applied (155M refused)
+PASS  mb.example.test: max_execution_time: the copy carries what PHP applied (22 took)
+  mc.example.test:
+      parser: mod_php=true
+      parser: carries max_execution_time=23 from line 4
+      parser: NOTE /etc/apache2/sites-enabled/mc.conf line 6: php_value memory_limit: it is inside <IfModule !php_module> (/etc/apache2/sites-enabled/mc.conf line 5), which Apache reads only when PHP 8's module is not loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server. It is not carried.
+      plan: SITE carries max_execution_time=23 from /etc/apache2/sites-enabled/mc.conf
+      plan: NOTE /etc/apache2/sites-enabled/mc.conf line 6: php_value memory_limit: it is inside <IfModule !php_module> (/etc/apache2/sites-enabled/mc.conf line 5), which Apache reads only when PHP 8's module is not loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server. It is not carried.
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=128M took max_execution_time=23 took
+PASS  mc.example.test: memory_limit: PHP applied its own default, and the copy carries none
+PASS  mc.example.test: max_execution_time: the copy carries what PHP applied (23 took)
+  md.example.test:
+      parser: mod_php=true
+      parser: carries memory_limit=166M from line 5
+      plan: SITE carries memory_limit=166M from /etc/apache2/sites-enabled/md.conf
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=166M took max_execution_time=30 took
+PASS  md.example.test: memory_limit: the copy carries what PHP applied (166M took)
+PASS  md.example.test: max_execution_time: PHP applied its own default, and the copy carries none
+  me.example.test:
+      parser: mod_php=true
+      parser: carries max_execution_time=24 from line 4
+      parser: carries memory_limit=177M from line 6
+      plan: SITE carries max_execution_time=24 from /etc/apache2/sites-enabled/me.conf
+      plan: SITE carries memory_limit=177M from /etc/apache2/sites-enabled/me.conf
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=177M took max_execution_time=24 took
+PASS  me.example.test: memory_limit: the copy carries what PHP applied (177M took)
+PASS  me.example.test: max_execution_time: the copy carries what PHP applied (24 took)
+  mf.example.test:
+      parser: mod_php=true
+      parser: carries memory_limit=188M from line 5
+      parser: carries max_execution_time=25 from line 8
+      parser: NOTE /etc/apache2/sites-enabled/mf.conf line 7: The PHP setting memory_limit in the website's virtual host is not carried: line 5 in <Directory $WWW/mf> (line 4) sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands.
+      plan: SITE carries memory_limit=188M from /etc/apache2/sites-enabled/mf.conf
+      plan: SITE carries max_execution_time=25 from /etc/apache2/sites-enabled/mf.conf
+      plan: NOTE /etc/apache2/sites-enabled/mf.conf line 7: The PHP setting memory_limit in the website's virtual host is not carried: line 5 in <Directory /var/www/blog> (line 4) sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands.
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=188M took max_execution_time=25 took
+PASS  mf.example.test: memory_limit: the copy carries what PHP applied (188M took)
+PASS  mf.example.test: max_execution_time: the copy carries what PHP applied (25 took)
+  mg.example.test:
+      parser: mod_php=true
+      parser: carries max_execution_time=26 from line 5
+      parser: carries memory_limit=199M from line 7
+      parser: NOTE /etc/apache2/sites-enabled/mg.conf line 4: The PHP setting memory_limit in the website's virtual host is not carried: line 7 in <Directory $WWW/mg> (line 6) sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands.
+      plan: SITE carries max_execution_time=26 from /etc/apache2/sites-enabled/mg.conf
+      plan: SITE carries memory_limit=199M from /etc/apache2/sites-enabled/mg.conf
+      plan: NOTE /etc/apache2/sites-enabled/mg.conf line 4: The PHP setting memory_limit in the website's virtual host is not carried: line 7 in <Directory /var/www/blog> (line 6) sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands.
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=199M took max_execution_time=26 took
+PASS  mg.example.test: memory_limit: the copy carries what PHP applied (199M took)
+PASS  mg.example.test: max_execution_time: the copy carries what PHP applied (26 took)
+  mh.example.test:
+      parser: mod_php=true
+      parser: carries max_execution_time=27 from line 4
+      parser: carries memory_limit=155M locked from line 6
+      plan: SITE carries max_execution_time=44 from .htaccess
+      plan: SITE carries memory_limit=155M locked from /etc/apache2/sites-enabled/mh.conf
+      plan: NOTE .htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: the website's virtual host on the old server sets it with a php_admin line (/etc/apache2/sites-enabled/mh.conf line 6), which a .htaccess line cannot change, so the line did nothing there.
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=155M refused max_execution_time=44 took
+PASS  mh.example.test: memory_limit: the copy carries what PHP applied (155M refused)
+PASS  mh.example.test: max_execution_time: the copy carries what PHP applied (44 took)
+  mi.example.test:
+      parser: mod_php=true
+      parser: carries memory_limit=155M locked from line 4
+      parser: carries max_execution_time=28 from line 5
+      parser: NOTE /etc/apache2/sites-enabled/mi.conf line 7: The PHP setting memory_limit in the website's virtual host is not carried: the virtual host locks it with a php_admin line (line 4), which a php_value line in a <Directory> section cannot change, so the line did nothing there.
+      plan: SITE carries memory_limit=155M locked from /etc/apache2/sites-enabled/mi.conf
+      plan: SITE carries max_execution_time=28 from /etc/apache2/sites-enabled/mi.conf
+      plan: NOTE /etc/apache2/sites-enabled/mi.conf line 7: The PHP setting memory_limit in the website's virtual host is not carried: the virtual host locks it with a php_admin line (line 4), which a php_value line in a <Directory> section cannot change, so the line did nothing there.
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=155M refused max_execution_time=28 took
+PASS  mi.example.test: memory_limit: the copy carries what PHP applied (155M refused)
+PASS  mi.example.test: max_execution_time: the copy carries what PHP applied (28 took)
+  mj.example.test:
+      parser: mod_php=true
+      parser: carries max_execution_time=29 from line 4
+      parser: NOTE /etc/apache2/sites-enabled/mj.conf line 6: php_value memory_limit: it is inside <Directory $WWW/mj/sub> (/etc/apache2/sites-enabled/mj.conf line 5), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+      plan: SITE carries max_execution_time=29 from /etc/apache2/sites-enabled/mj.conf
+      plan: NOTE /etc/apache2/sites-enabled/mj.conf line 6: php_value memory_limit: it is inside <Directory /var/www/blog/sub> (/etc/apache2/sites-enabled/mj.conf line 5), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=128M took max_execution_time=29 took
+PASS  mj.example.test: memory_limit: PHP applied its own default, and the copy carries none
+PASS  mj.example.test: max_execution_time: the copy carries what PHP applied (29 took)
+  mk.example.test:
+      parser: mod_php=true
+      parser: carries memory_limit=77M from line 7
+      parser: carries max_execution_time=31 from line 8
+      parser: NOTE /etc/apache2/sites-enabled/mk.conf line 4: The PHP setting memory_limit in the website's virtual host is not carried: line 7 in <Directory $WWW/mk> (line 5) sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands.
+      parser: NOTE /etc/apache2/sites-enabled/mk.conf line 6: The PHP setting memory_limit in the website's virtual host is not carried: a later line of the virtual host (line 7) sets it again, and mod_php keeps the later line.
+      plan: SITE carries memory_limit=77M from /etc/apache2/sites-enabled/mk.conf
+      plan: SITE carries max_execution_time=31 from /etc/apache2/sites-enabled/mk.conf
+      plan: NOTE /etc/apache2/sites-enabled/mk.conf line 4: The PHP setting memory_limit in the website's virtual host is not carried: line 7 in <Directory /var/www/blog> (line 5) sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands.
+      plan: NOTE /etc/apache2/sites-enabled/mk.conf line 6: The PHP setting memory_limit in the website's virtual host is not carried: a later line of the virtual host (line 7) sets it again, and mod_php keeps the later line.
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=77M took max_execution_time=31 took
+PASS  mk.example.test: memory_limit: the copy carries what PHP applied (77M took)
+PASS  mk.example.test: max_execution_time: the copy carries what PHP applied (31 took)
+  ml.example.test:
+      parser: mod_php=true
+      parser: carries memory_limit=155M locked from line 5
+      parser: carries max_execution_time=32 from line 9
+      parser: NOTE /etc/apache2/sites-enabled/ml.conf line 8: The PHP setting memory_limit in the website's virtual host is not carried: the virtual host locks it with a php_admin line (line 5), which a php_value line in a <Directory> section cannot change, so the line did nothing there.
+      plan: SITE carries memory_limit=155M locked from /etc/apache2/sites-enabled/ml.conf
+      plan: SITE carries max_execution_time=32 from /etc/apache2/sites-enabled/ml.conf
+      plan: NOTE /etc/apache2/sites-enabled/ml.conf line 8: The PHP setting memory_limit in the website's virtual host is not carried: the virtual host locks it with a php_admin line (line 5), which a php_value line in a <Directory> section cannot change, so the line did nothing there.
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=155M refused max_execution_time=32 took
+PASS  ml.example.test: memory_limit: the copy carries what PHP applied (155M refused)
+PASS  ml.example.test: max_execution_time: the copy carries what PHP applied (32 took)
+  mm.example.test:
+      parser: mod_php=true
+      parser: carries max_execution_time=33 from line 4
+      parser: carries memory_limit=122M from line 7
+      plan: SITE carries max_execution_time=33 from /etc/apache2/sites-enabled/mm.conf
+      plan: SITE carries memory_limit=122M from /etc/apache2/sites-enabled/mm.conf
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=122M took max_execution_time=33 took
+PASS  mm.example.test: memory_limit: the copy carries what PHP applied (122M took)
+PASS  mm.example.test: max_execution_time: the copy carries what PHP applied (33 took)
+  mn.example.test:
+      parser: mod_php=true
+      parser: carries max_execution_time=34 from line 4
+      parser: carries memory_limit=144M from line 9
+      parser: NOTE /etc/apache2/sites-enabled/mn.conf line 6: php_value memory_limit: it is inside <IfModule mod_php7.c> (/etc/apache2/sites-enabled/mn.conf line 5), which Apache reads only when PHP 7's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server. It is not carried.
+      plan: SITE carries max_execution_time=34 from /etc/apache2/sites-enabled/mn.conf
+      plan: SITE carries memory_limit=144M from /etc/apache2/sites-enabled/mn.conf
+      plan: NOTE /etc/apache2/sites-enabled/mn.conf line 6: php_value memory_limit: it is inside <IfModule mod_php7.c> (/etc/apache2/sites-enabled/mn.conf line 5), which Apache reads only when PHP 7's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server. It is not carried.
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=144M took max_execution_time=34 took
+PASS  mn.example.test: memory_limit: the copy carries what PHP applied (144M took)
+PASS  mn.example.test: max_execution_time: the copy carries what PHP applied (34 took)
+  mo.example.test:
+      parser: mod_php=true
+      parser: carries max_execution_time=35 from line 4
+      parser: NOTE /etc/apache2/sites-enabled/mo.conf line 6: php_value memory_limit: it is inside <IfModule mod_php7.c> (/etc/apache2/sites-enabled/mo.conf line 5), which Apache reads only when PHP 7's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server. It is not carried.
+      plan: SITE carries max_execution_time=35 from /etc/apache2/sites-enabled/mo.conf
+      plan: NOTE /etc/apache2/sites-enabled/mo.conf line 6: php_value memory_limit: it is inside <IfModule mod_php7.c> (/etc/apache2/sites-enabled/mo.conf line 5), which Apache reads only when PHP 7's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server. It is not carried.
+      plan: NOTE /etc/php-fpm.d/www.conf: The PHP-FPM pool /etc/php-fpm.d/www.conf did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.
+      PHP (apache2handler): memory_limit=128M took max_execution_time=35 took
+PASS  mo.example.test: memory_limit: PHP applied its own default, and the copy carries none
+PASS  mo.example.test: max_execution_time: the copy carries what PHP applied (35 took)
+  mj.example.test/sub/: PHP: memory_limit=133M took max_execution_time=29 took
+PASS  mj.example.test: the <Directory> line for a subfolder applied in sub/ only; the copy does not carry it, and the plan names it
+PASS  mn.example.test: the plan says the line in <IfModule mod_php7.c> did nothing, as Apache's list names PHP 8's php_module
+PASS  mo.example.test: the plan says the line in <IfModule mod_php7.c> did nothing, as Apache's list names PHP 8's php_module
+PASS  no website gets a note that Sifruno took the old server's PHP version from its <IfModule> sections: Apache's list said it
+PASS  mc.example.test: the plan says the line in <IfModule !php_module> did nothing
+  Apache's error log ($WORK/apache/logs/error.log), PHP warnings and errors:
+        (none)
+PASS  the proof's Apache stopped: no process runs from $WORK/apache/httpd.conf, nothing listens on its port, and its PidFile is gone
+
+passed 39, failed 0
+
+# After the script, checked separately:
+#   proof test files left in the worktree: 0
+#   websites' folders left: 0
+#   processes whose command line names the work folder: 0
+#   PidFile present: no

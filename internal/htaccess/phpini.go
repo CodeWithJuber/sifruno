@@ -355,7 +355,7 @@ func (out *PHPINI) read(file string, at int, name, rest, how string, nginx, flag
 	}
 	v, isFlag, ok := phpValue(rule.shape, rule.minusOne, value, flag)
 	if !ok {
-		out.skip(file, at, name, "a value for "+name+" this server does not carry: "+phpShapeText(rule.shape, rule.minusOne))
+		out.skip(file, at, name, phpValueRefusal(name, rule.shape, rule.minusOne))
 		return
 	}
 	out.Settings = mergeSetting(out.Settings, PHPSetting{File: file, Line: at, Name: name, Value: v, Flag: isFlag})

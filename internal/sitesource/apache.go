@@ -1,11 +1,12 @@
 package sitesource
 
 import (
+	"cmp"
 	"fmt"
-	"path"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"sifruno/internal/htaccess"
@@ -29,8 +30,10 @@ type ApacheSite struct {
 	// so the caller can find the pool behind a socket that names no version.
 	PHPHandler string
 	// PHPValue is what the php_value, php_flag, php_admin_value and
-	// php_admin_flag lines at the virtual host's top level set, for a site
-	// whose PHP is mod_php, the one PHP that reads them (modPHP);
+	// php_admin_flag lines mod_php applied to the whole site set, for a
+	// site whose PHP is mod_php, the one PHP that reads them (readPHP):
+	// those at the virtual host's top level and in its <Directory> section
+	// for the document root, also inside an <IfModule> for PHP's module;
 	// php_admin settings are locked (Admin), and ModPHP is set. It is
 	// empty for any other site: its PHP lines are notes.
 	PHPValue htaccess.PHPINI
@@ -83,8 +86,17 @@ var (
 
 // ParseApache reads the virtual hosts of one Apache configuration file.
 // Its syntax is .htaccess syntax (internal/htaccess's parser); a file with
-// a structural problem is refused, as Apache refuses it.
+// a structural problem is refused, as Apache refuses it. Which PHP module
+// the old server's Apache loads is not known; ParseApacheLoaded is told.
 func ParseApache(name string, data []byte) ([]ApacheSite, error) {
+	return ParseApacheLoaded(name, data, ApacheModules{})
+}
+
+// ParseApacheLoaded is ParseApache for an Apache whose list of loaded
+// modules (ParseApacheModules) has been read: the PHP lines in its
+// virtual hosts' <IfModule> sections for PHP's module are then carried or
+// not as that list decides (readPHP).
+func ParseApacheLoaded(name string, data []byte, mods ApacheModules) ([]ApacheSite, error) {
 	f, err := htaccess.Parse(data)
 	if err != nil {
 		return nil, &ParseError{File: name, Line: 0, Reason: "the file is larger than 1 MiB"}
@@ -100,7 +112,7 @@ func ParseApache(name string, data []byte) ([]ApacheSite, error) {
 				continue
 			}
 			if strings.EqualFold(n.Name, "VirtualHost") {
-				out = append(out, apacheSite(name, n))
+				out = append(out, apacheSite(name, n, mods))
 				continue
 			}
 			if strings.EqualFold(n.Name, "IfModule") || strings.EqualFold(n.Name, "IfDefine") {
@@ -112,7 +124,7 @@ func ParseApache(name string, data []byte) ([]ApacheSite, error) {
 	return out, nil
 }
 
-func apacheSite(file string, vh *htaccess.Node) ApacheSite {
+func apacheSite(file string, vh *htaccess.Node, mods ApacheModules) ApacheSite {
 	s := ApacheSite{File: file, Line: vh.Line}
 	for _, a := range vh.Args {
 		if len(s.Addresses) < maxAddresses && len(a) <= 64 {
@@ -126,9 +138,12 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 	var chain, ca string
 	var caPath *sitemodel.Item
 	// php are the virtual host's PHP lines, and other the first line that
-	// hands PHP files to a handler other than PHP-FPM's and mod_php's own.
+	// hands PHP files to a handler other than PHP-FPM's and mod_php's own;
+	// versions are the PHP versions whose Apache module an <IfModule> of
+	// the virtual host names (phpModules).
 	var php []phpLine
 	var other *htaccess.Node
+	versions := map[int]bool{}
 	var visit func([]*htaccess.Node, apacheScope)
 	visit = func(nodes []*htaccess.Node, sc apacheScope) {
 		for _, n := range nodes {
@@ -139,11 +154,10 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 				case "directory", "files", "filesmatch", "location", "locationmatch", "directorymatch":
 					visit(n.Children, sc.within(n))
 				case "ifmodule", "ifdefine", "ifversion":
-					inner := sc
-					if inner.cond == nil {
-						inner.cond = n
+					if version, _, ok := phpModuleCond(n); ok {
+						versions[version] = true
 					}
-					visit(n.Children, inner)
+					visit(n.Children, sc.under(n))
 				case "if":
 					// DirectAdmin hands only files that exist to PHP-FPM
 					// (<If "-f %{REQUEST_FILENAME}"> around its AddHandler),
@@ -277,7 +291,7 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 		}
 	}
 	visit(vh.Children, apacheScope{})
-	s.readPHP(file, php, other)
+	s.readPHP(file, php, other, versions, mods)
 	s.Names = append(s.Names, aliases...)
 	// Without SSLCertificateKeyFile, mod_ssl reads the key from the
 	// SSLCertificateFile file ("the end-entity certificate's private key
@@ -300,24 +314,140 @@ func apacheSite(file string, vh *htaccess.Node) ApacheSite {
 	return s
 }
 
-// apacheScope is where a line of a virtual host stands: section is the
-// outermost section around it that applies its lines to part of the site
-// only (<Directory>, <Files>, <Location>, <If> and their Match forms), and
-// cond the outermost <IfModule>, <IfDefine> or <IfVersion>, whose lines
-// Apache reads only when its condition holds; both are nil at the virtual
-// host's top level. php says a section around the line names PHP files
+// apacheScope is where a line of a virtual host stands: sections are the
+// sections around it that may apply its lines to part of the site only
+// (<Directory>, <Files>, <Location>, <If> and their Match forms), and
+// conds the <IfModule>, <IfDefine> and <IfVersion> sections around it,
+// whose lines Apache reads only when their condition holds; each list
+// runs from the outermost in, and both are empty at the virtual host's top
+// level. php says a section around the line names PHP files
 // (<FilesMatch \.php$>, Debian's ".+\.ph(?:ar|p|tml)$").
 type apacheScope struct {
-	section, cond *htaccess.Node
-	php           bool
+	sections, conds []*htaccess.Node
+	php             bool
 }
 
+// within is the scope inside section n; under is the scope inside
+// condition n. Each copies its list, so scopes never share one.
 func (sc apacheScope) within(n *htaccess.Node) apacheScope {
-	if sc.section == nil {
-		sc.section = n
-	}
+	sc.sections = append(slices.Clip(sc.sections), n)
 	sc.php = sc.php || strings.Contains(strings.ToLower(strings.Join(n.Args, " ")), ".ph")
 	return sc
+}
+
+func (sc apacheScope) under(n *htaccess.Node) apacheScope {
+	sc.conds = append(slices.Clip(sc.conds), n)
+	return sc
+}
+
+// phpModules are the names <IfModule> matches for PHP's Apache module
+// (mod_php), by the PHP version whose module has them. <IfModule NAME>
+// holds when a loaded module has the name, and <IfModule !NAME> when none
+// has (start_cond_section, test_ifmod_section and find_module in
+// server/core.c of github.com/apache/httpd, 2.4.58). find_module compares
+// the name exactly (strcmp, so case counts) with each compiled-in module's
+// source file name, which ap_add_module (server/config.c) takes from
+// __FILE__ without its folders, and with the name each LoadModule line
+// gave a loaded module (mod_so's ap_find_loaded_module_symbol); Apache's
+// documentation of <IfModule> names the same two, "rewrite_module is the
+// identifier and mod_rewrite.c is the file name"
+// (httpd.apache.org/docs/2.4/mod/core.html#ifmodule). PHP's module is
+// declared in php-src sapi/apache2handler: php5_module in mod_php5.c on
+// PHP-5.6, php7_module in mod_php7.c on PHP-7.4, php_module in mod_php.c
+// from PHP-8.0 (PHP-8.3 alike), and LoadModule must name the module as the
+// library exports it. Ubuntu 24.04's libphp8.3.so exports php_module and
+// was built from ./sapi/apache2handler/mod_php.c (its __FILE__ string).
+// mod_php8.c and php8_module name no module of any PHP, so they are not
+// here: Debian's php8.x-fpm.conf guard <IfModule !mod_php8.c> always holds.
+var phpModules = map[string]int{
+	"php5_module": 5, "mod_php5.c": 5,
+	"php7_module": 7, "mod_php7.c": 7,
+	"php_module": 8, "mod_php.c": 8,
+}
+
+// ApacheModules is what the old server's Apache said of PHP in its list
+// of loaded modules (ApacheModulesCommand): Known when the list was read,
+// and PHP, the PHP version whose module it names, 0 for none.
+type ApacheModules struct {
+	Known bool
+	PHP   int
+}
+
+// ParseApacheModules reads ApacheModulesCommand's answer: the lines after
+// "Loaded Modules:", each " NAME (static)" or " NAME (shared)", where NAME
+// is the name the module's LoadModule line gave it, the one <IfModule>
+// also matches (phpModules). An answer without that line, as from a
+// server without Apache, or one that names the modules of two PHP
+// versions, leaves the modules unknown.
+func ParseApacheModules(out []byte) ApacheModules {
+	var m ApacheModules
+	for _, line := range strings.Split(string(out), "\n") {
+		if line == "Loaded Modules:" {
+			m.Known = true
+			continue
+		}
+		name, kind, ok := strings.Cut(strings.TrimPrefix(line, " "), " ")
+		if !m.Known || !ok || kind != "(static)" && kind != "(shared)" || !strings.HasSuffix(name, "_module") {
+			continue
+		}
+		if v, ok := phpModules[name]; ok {
+			if m.PHP != 0 && m.PHP != v {
+				return ApacheModules{}
+			}
+			m.PHP = v
+		}
+	}
+	return m
+}
+
+// phpModuleName is the name of the PHP version's module that Apache's list
+// of loaded modules shows ("php_module" for PHP 8).
+func phpModuleName(version int) string {
+	for name, v := range phpModules {
+		if v == version && strings.HasSuffix(name, "_module") {
+			return name
+		}
+	}
+	return ""
+}
+
+// phpModuleCond reads an <IfModule> that names PHP's Apache module with
+// one word, as Apache reads the word (a leading "!" negates it): the PHP
+// version whose module it names, and whether it holds when that module is
+// not loaded (not). ok is false for any other section.
+func phpModuleCond(n *htaccess.Node) (version int, not, ok bool) {
+	if !strings.EqualFold(n.Name, "IfModule") || len(n.Args) != 1 {
+		return 0, false, false
+	}
+	name, not := strings.CutPrefix(n.Args[0], "!")
+	version, ok = phpModules[name]
+	return version, not, ok
+}
+
+// docRootSection reports a <Directory> section for the folder root, the
+// virtual host's document root, itself: a path that is no regular
+// expression (<Directory ~ ...>, <DirectoryMatch>) and no wildcard (*, ?,
+// [...]), and that names root exactly, one trailing slash aside on either.
+// Apache canonicalises a <Directory> path and gives it one trailing slash
+// (dirsection in server/core.c), so /var/www/blog and /var/www/blog/ name
+// the same folder; the parser has taken any quotes off already. Such a
+// section applies to every file of the site, as the virtual host's own
+// lines do.
+func docRootSection(n *htaccess.Node, root string) bool {
+	if !strings.EqualFold(n.Name, "Directory") || len(n.Args) != 1 || root == "" {
+		return false
+	}
+	path := n.Args[0]
+	if strings.HasPrefix(path, "~") || strings.ContainsAny(path, `*?[\`) {
+		return false
+	}
+	trim := func(p string) string {
+		if len(p) > 1 {
+			return strings.TrimSuffix(p, "/")
+		}
+		return p
+	}
+	return trim(path) == trim(root)
 }
 
 // phpLine is a php_value, php_flag, php_admin_value or php_admin_flag line
@@ -359,44 +489,98 @@ func otherPHPHandler(name string, args []string, sc apacheScope) bool {
 		}
 		return false
 	}
-	return sc.section == nil || sc.php
+	return len(sc.sections) == 0 || sc.php
 }
 
 // readPHP decides what the virtual host's PHP lines did on the old server
-// and carries the ones mod_php applied to the whole site (PHPValue).
+// and carries the ones mod_php applied to the whole site (PHPValue);
+// versions are the PHP versions whose module the virtual host's <IfModule>
+// sections name (phpModules), and mods what Apache's list of loaded
+// modules said of PHP.
 //
 // The website's PHP is mod_php when the virtual host hands PHP files to no
 // other handler (PHP-FPM's proxy, or otherPHPHandler's) and Apache took one
-// of these lines at its top level. A line no loaded module takes is a
-// configuration error ("Invalid command", ap_walk_config_sub in
-// server/config.c of github.com/apache/httpd, 2.4.x), on which httpd -S,
-// the move's list of virtual hosts, exits 1 (server/main.c), and only a
-// PHP module takes these. A handler the server's own configuration sets
-// for every site does not take such a site's PHP from mod_php on RHEL and
-// its rebuilds: their php.conf hands PHP to PHP-FPM only inside
-// <IfModule !mod_php.c>, and to mod_php inside <IfModule mod_php.c>
-// (php.conf of gitlab.com/redhat/centos-stream/rpms/php, branch c9s).
-// Debian enables mod_php for Apache when it installs it and leaves PHP-FPM
-// off (debian/libapache2-mod-php.postinst.extra and
+// of these lines outside every condition, at its top level or in its
+// <Directory> section for the document root (docRootSection). A line no
+// loaded module takes is a configuration error ("Invalid command",
+// ap_walk_config_sub in server/config.c of github.com/apache/httpd,
+// 2.4.x), in a <Directory> section too, whose lines Apache reads at start
+// (dirsection in server/core.c), on which httpd -S, the move's list of
+// virtual hosts, exits 1 (server/main.c), and only a PHP module takes
+// these. A handler the server's own configuration sets for every site does
+// not take such a site's PHP from mod_php on RHEL and its rebuilds: their
+// php.conf hands PHP to PHP-FPM only inside <IfModule !mod_php.c>, and to
+// mod_php inside <IfModule mod_php.c> (php.conf of
+// gitlab.com/redhat/centos-stream/rpms/php, branch c9s). Debian enables
+// mod_php for Apache when it installs it and leaves PHP-FPM off
+// (debian/libapache2-mod-php.postinst.extra and
 // debian/php-fpm.postinst.extra in salsa.debian.org/php-team/php, branch
-// debian/main/8.2); an administrator who also enables its
-// php8.x-fpm.conf by hand (a2enconf) hands PHP to PHP-FPM, as that file's
-// guard <IfModule !mod_php8.c> names no module PHP 8 has (its source file
-// is mod_php.c, which Apache's find_module in server/core.c matches by
-// name), so it always holds. The move does not read the server's own
-// configuration, so the plan says which PHP it took the site's to be
-// (serverPHPSettings).
+// debian/main/8.2); an administrator who also enables its php8.x-fpm.conf
+// by hand (a2enconf) hands PHP to PHP-FPM, as that file's guard
+// <IfModule !mod_php8.c> names no module PHP 8 has (phpModules), so it
+// always holds. The move does not read the server's own configuration, so
+// the plan says which PHP it took the site's to be (serverPHPSettings).
 //
-// A line in a section (apacheScope) applied to that part of the site only,
-// so it is not carried; nor is one in an <IfModule>, <IfDefine> or
-// <IfVersion>, whose condition on the old server is not known: the move
-// does not ask Apache which modules it loaded, and a PHP module's name
-// changes with PHP's version. Apache 2.4.58 with mod_php 8.3.6 did not
-// apply a <Directory> line for a folder at the site's root. A line of a
-// site whose PHP is PHP-FPM did nothing there: mod_php runs only the
-// requests handed to it (php_handler declines the rest), and PHP-FPM does
-// not read Apache's configuration.
-func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node) {
+// What mod_php applied to every request of the site (php-src
+// sapi/apache2handler/apache_config.c, PHP-5.6, PHP-7.4 and PHP-8.3
+// alike) comes in this order, each later line for a setting going over
+// what came before it:
+//
+//   - the lines at the virtual host's top level, which are the defaults
+//     every request of the virtual host starts from (r->per_dir_config =
+//     r->server->lookup_defaults in server/request.c);
+//   - then its <Directory> sections for the document root, in the order
+//     they stand: ap_directory_walk merges the <Directory> sections that
+//     hold for a file's folder, the shortest path first and those for one
+//     folder in the order they stand, each folder's .htaccess after its
+//     sections, and lays them over those defaults ("How the sections are
+//     merged", httpd.apache.org/docs/2.4/sections.html). So a line there
+//     goes over a top-level line for the same setting wherever the two
+//     stand in the file, and the root .htaccess, which modPHPSettings in
+//     internal/hostaccounts lays over these settings, over both.
+//
+// Within the top level or one section the last line for a name wins,
+// whatever its kind (real_value_hnd). Over what came before, a line wins
+// unless it is a php_value or php_flag line (PHP_INI_PERDIR) and what came
+// before a php_admin one (PHP_INI_SYSTEM): merge_php_config keeps the
+// higher (should_overwrite_per_dir_entry). So a top-level php_admin line
+// locks its setting against a php_value line in the document root's
+// <Directory>, and a php_admin line there locks it against the root
+// .htaccess. Apache 2.4.58 with mod_php 8.3.6 applied exactly this.
+//
+// A line inside an <IfModule> for PHP's module (phpModules) applied as the
+// same line outside it when its condition held. The move reads which PHP
+// module the old server's Apache loads from Apache's own list of loaded
+// modules (mods, ApacheModulesCommand), and each condition then held or
+// did not: a line in <IfModule mod_php7.c> on an Apache that loads PHP 8's
+// php_module did nothing, as Apache 2.4.58 with mod_php 8.3.6 skipped such
+// lines, and is not carried, with a note that names the list's PHP module.
+//
+// When that list could not be read, a line Apache took outside every
+// condition still shows a PHP module was loaded, but each PHP version's
+// module has its own names. When the virtual host's <IfModule> sections
+// name one PHP version's module only, Sifruno then takes that version's to
+// be the loaded one, as a virtual host is written for its server's PHP: a
+// line in <IfModule mod_php.c> then applied as a top-level one and
+// carries, and a line in <IfModule !mod_php.c> never did. That one is not
+// carried, with a note that it did nothing: the note shows a person what
+// Sifruno took the old server's PHP to be, which a server upgraded to
+// another PHP without its virtual hosts would belie. Lines carried from a
+// section for PHP 5's or 7's module get an info note for the same reason.
+// When the sections name more than one version's module, or no line shows
+// a PHP module was loaded, whether such a line applied is not known, so it
+// is not carried, and the plan names it. Lines inside the conditions of
+// several sections count only when all of them held.
+//
+// A line in any other section (apacheScope) applied to that part of the
+// site only, so it is not carried: Apache 2.4.58 with mod_php 8.3.6 did not
+// apply a <Directory> line for a folder of the site at its root. Nor is
+// one in an <IfModule> for a module other than PHP's, an <IfDefine> or an
+// <IfVersion>, whose condition on the old server Sifruno does not decide. A line of a site whose PHP is
+// PHP-FPM did nothing there: mod_php runs only the requests handed to it
+// (php_handler declines the rest), and PHP-FPM does not read Apache's
+// configuration.
+func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node, versions map[int]bool, mods ApacheModules) {
 	at := func(n *htaccess.Node) string { return fmt.Sprintf("%s line %d", file, n.Line) }
 	section := func(n *htaccess.Node) string {
 		return "<" + n.Name + " " + clip(strings.Join(n.Args, " ")) + "> (" + at(n) + ")"
@@ -413,32 +597,113 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node)
 		}
 		notes = append(notes, lined{n.Line, sitemodel.Item{Part: "php", Text: n.Name + setting + ": " + why, Where: at(n)}})
 	}
-	var top []htaccess.PoolLine
+	notCarried := func(line int, name, why string) {
+		notes = append(notes, lined{line, sitemodel.Item{Part: "php", Text: "The PHP setting " + clip(name) + " in the website's virtual host is not carried: " + strings.TrimSuffix(why, ".") + ".", Where: fmt.Sprintf("%s line %d", file, line)}})
+	}
+	// part is the section that applied a line to part of the site only:
+	// any but the document root's <Directory> with nothing else around the
+	// line.
+	part := func(sc apacheScope) *htaccess.Node {
+		for i, sec := range sc.sections {
+			if i > 0 || !docRootSection(sec, s.Root) {
+				return sec
+			}
+		}
+		return nil
+	}
+	// loaded says Apache took a line for the whole site outside every
+	// condition, so it had a PHP module loaded; version is then the PHP
+	// version whose module that was, when the <IfModule> sections name one.
+	// Apache's own list of loaded modules (mods), when it was read, names
+	// the version instead, and nothing is taken from the sections.
+	loaded := false
+	for _, l := range lines {
+		loaded = loaded || s.PHPHandler == "" && other == nil && part(l.scope) == nil && len(l.scope.conds) == 0 && len(l.n.Args) == 2
+	}
+	version := 0
+	switch {
+	case mods.Known:
+		version = mods.PHP
+	case loaded && len(versions) == 1:
+		for v := range versions {
+			version = v
+		}
+	}
+	// loads says what the list of loaded modules showed of PHP.
+	loads := "names no PHP module"
+	if version != 0 {
+		loads = "names " + phpVersionOf(version) + " module, " + phpModuleName(version)
+	}
+	// whole are the lines mod_php applied to the whole site, and older the
+	// first <IfModule> for PHP 5's or 7's module around one of them. The
+	// live proof ran a virtual host written for PHP 7 on PHP 8, where
+	// <IfModule mod_php7.c> did not hold and its lines did nothing, so a
+	// site whose PHP is taken from such a section is told to check it.
+	var whole []phpLine
+	var older *htaccess.Node
 	for _, l := range lines {
 		n, sc := l.n, l.scope
+		// off is the outermost condition around the line that did not
+		// hold, and unknown the outermost one that may not have held.
+		var off, unknown *htaccess.Node
+		for _, c := range sc.conds {
+			v, not, ok := phpModuleCond(c)
+			switch {
+			case ok && mods.Known && (v == version) == not, ok && !mods.Known && v == version && not:
+				off = cmp.Or(off, c)
+			case ok && (mods.Known || v == version):
+			default:
+				unknown = cmp.Or(unknown, c)
+			}
+		}
 		switch {
 		case s.PHPHandler != "":
 			note(n, "the virtual host hands the website's PHP to PHP-FPM ("+clip(s.PHPHandler)+"), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.")
 		case other != nil:
 			note(n, "the virtual host hands PHP files to "+clip(strings.Join(other.Args, " "))+" ("+at(other)+"), not to mod_php, the one PHP that reads these lines, so what the line did on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
-		case sc.section != nil:
-			note(n, "it is inside "+section(sc.section)+", so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.")
-		case sc.cond != nil && strings.EqualFold(sc.cond.Name, "IfModule"):
-			note(n, "it is inside "+section(sc.cond)+", which Apache reads only when that module is loaded (or, with !, is not), and Sifruno does not ask the old server's Apache which modules it loaded (PHP 8's is mod_php.c, PHP 7's mod_php7.c), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
-		case sc.cond != nil:
-			note(n, "it is inside "+section(sc.cond)+", which Apache reads only when its condition holds, and whether it held on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+		case part(sc) != nil:
+			note(n, "it is inside "+section(part(sc))+", so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.")
+		case off != nil && mods.Known:
+			v, not, _ := phpModuleCond(off)
+			when := "is loaded"
+			if not {
+				when = "is not loaded"
+			}
+			note(n, "it is inside "+section(off)+", which Apache reads only when "+phpVersionOf(v)+" module "+when+", and the list of modules the old server's Apache loads (httpd -M) "+loads+", so the line did nothing on the old server. It is not carried.")
+		case off != nil:
+			note(n, "it is inside "+section(off)+", which Apache skips while "+phpVersionOf(version)+" module is loaded. Apache took this virtual host's other PHP lines, so a PHP module was loaded, and the virtual host names no other PHP version's, so the line did nothing on the old server. It is not carried.")
+		case unknown != nil && loaded && phpModuleNamed(unknown):
+			v, not, _ := phpModuleCond(unknown)
+			when := "is loaded"
+			if not {
+				when = "is not loaded"
+			}
+			note(n, "it is inside "+section(unknown)+", which Apache reads only when "+phpVersionOf(v)+" module "+when+", and this virtual host names the Apache modules of more than one PHP version. The old server's Apache did not list the modules it loads (httpd -M), so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+		case unknown != nil && strings.EqualFold(unknown.Name, "IfModule"):
+			why := "the old server's Apache did not list the modules it loads (httpd -M; PHP 8's is php_module in mod_php.c, PHP 7's php7_module in mod_php7.c)"
+			if mods.Known {
+				why = "Sifruno reads the old server's list of loaded modules (httpd -M) for PHP's module only"
+			}
+			note(n, "it is inside "+section(unknown)+", which Apache reads only when that module is loaded (or, with !, is not), and "+why+", so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+		case unknown != nil:
+			note(n, "it is inside "+section(unknown)+", which Apache reads only when its condition holds, and whether it held on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case len(n.Args) != 2:
 			note(n, "a line without a setting name and one value, which Apache refuses. It is not carried.")
 		default:
-			top = append(top, htaccess.PoolLine{Line: n.Line, Directive: strings.ToLower(n.Name), Name: n.Args[0], Value: n.Args[1]})
+			whole = append(whole, l)
+			if len(sc.conds) > 0 && version < 8 && !mods.Known {
+				older = cmp.Or(older, sc.conds[0])
+			}
 		}
 	}
-	if len(top) > 0 {
+	if older != nil {
+		notes = append(notes, lined{older.Line, sitemodel.Item{Part: "info", Text: "Sifruno counts the PHP lines in the virtual host's <IfModule> sections for " + phpVersionOf(version) + " module, the first " + section(older) + ", as applied: Apache reads them only when that module is loaded, the virtual host names no other PHP version's module, and the old server's Apache did not list the modules it loads (httpd -M), so Sifruno takes the old server's PHP to be PHP " + strconv.Itoa(version) + ". If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover.", Where: at(older)}})
+	}
+	if top := mergePHP(whole, notCarried); len(top) > 0 {
 		var off *htaccess.PoolLine
 		s.PHPValue, off = htaccess.ApachePHPSettings(file, top)
 		for _, w := range slices.Concat(s.PHPValue.NotCarried, s.PHPValue.AdminNotCarried) {
-			text := "The PHP setting " + clip(w.Directive) + " in the website's virtual host is not carried: " + strings.TrimSuffix(w.Reason, ".") + "."
-			notes = append(notes, lined{w.Line, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)}})
+			notCarried(w.Line, w.Directive, w.Reason)
 		}
 		if off != nil {
 			s.Refused = append(s.Refused, sitemodel.Item{Part: "php", Text: off.Directive + " engine " + clip(off.Value) + ": the old server's mod_php ran none of this website's PHP files (with engine off it hands each request back to Apache, which answers with the file itself), and this server would run them. Sifruno does not move a website whose scripts were off.", Where: fmt.Sprintf("%s line %d", file, off.Line)})
@@ -448,6 +713,83 @@ func (s *ApacheSite) readPHP(file string, lines []phpLine, other *htaccess.Node)
 	for _, n := range notes {
 		s.Notes = append(s.Notes, n.item)
 	}
+}
+
+// mergePHP lays the PHP lines mod_php applied to the whole site (readPHP)
+// over each other as merge_php_config does: the virtual host's top-level
+// lines first, then each <Directory> section for the document root in the
+// order they stand. It returns the line that won for each setting, in the
+// order they stand, and names each other line with why it did not
+// (notCarried, with its line, its setting and why).
+func mergePHP(lines []phpLine, notCarried func(line int, name, why string)) []htaccess.PoolLine {
+	// A layer is the top level (dir nil) or one <Directory> section, with
+	// its lines in the order they stand; the top level comes first.
+	type layer struct {
+		dir   *htaccess.Node
+		lines []*htaccess.Node
+	}
+	layers := []*layer{{}}
+	for _, l := range lines {
+		var dir *htaccess.Node
+		if len(l.scope.sections) > 0 {
+			dir = l.scope.sections[0]
+		}
+		i := slices.IndexFunc(layers, func(ly *layer) bool { return ly.dir == dir })
+		if i < 0 {
+			i = len(layers)
+			layers = append(layers, &layer{dir: dir})
+		}
+		layers[i].lines = append(layers[i].lines, l.n)
+	}
+	admin := func(n *htaccess.Node) bool { return strings.HasPrefix(strings.ToLower(n.Name), "php_admin_") }
+	type winner struct{ n, dir *htaccess.Node }
+	won := map[string]winner{}
+	for _, ly := range layers {
+		last := map[string]int{}
+		for i, n := range ly.lines {
+			last[n.Args[0]] = i
+		}
+		for i, n := range ly.lines {
+			name := n.Args[0]
+			if j := last[name]; j != i {
+				notCarried(n.Line, name, "a later line of the virtual host (line "+strconv.Itoa(ly.lines[j].Line)+") sets it again, and mod_php keeps the later line")
+				continue
+			}
+			prev, ok := won[name]
+			switch {
+			case !ok:
+			case admin(n) || !admin(prev.n):
+				// A layer after the top level is a <Directory> section.
+				dir := "<" + ly.dir.Name + " " + clip(strings.Join(ly.dir.Args, " ")) + "> (line " + strconv.Itoa(ly.dir.Line) + ")"
+				if prev.dir == nil {
+					notCarried(prev.n.Line, name, "line "+strconv.Itoa(n.Line)+" in "+dir+" sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands")
+				} else {
+					notCarried(prev.n.Line, name, "line "+strconv.Itoa(n.Line)+" in a later "+dir+" sets it again, and Apache applies the sections for one folder in the order they stand")
+				}
+			default:
+				notCarried(n.Line, name, "the virtual host locks it with a php_admin line (line "+strconv.Itoa(prev.n.Line)+"), which a "+strings.ToLower(n.Name)+" line in a <Directory> section cannot change, so the line did nothing there")
+				continue
+			}
+			won[name] = winner{n, ly.dir}
+		}
+	}
+	out := make([]htaccess.PoolLine, 0, len(won))
+	for name, w := range won {
+		out = append(out, htaccess.PoolLine{Line: w.n.Line, Directive: strings.ToLower(w.n.Name), Name: name, Value: w.n.Args[1]})
+	}
+	slices.SortFunc(out, func(a, b htaccess.PoolLine) int { return a.Line - b.Line })
+	return out
+}
+
+// phpModuleNamed reports an <IfModule> naming PHP's Apache module.
+func phpModuleNamed(n *htaccess.Node) bool {
+	_, _, ok := phpModuleCond(n)
+	return ok
+}
+
+// phpVersionOf names the PHP version whose module it is ("PHP 8's").
+func phpVersionOf(version int) string {
+	return "PHP " + strconv.Itoa(version) + "'s"
 }
 
 // hostOnly drops a port or scheme a ServerName may carry.
@@ -462,571 +804,3 @@ func hostOnly(s string) string {
 // caPathNote is what a site is told of an SSLCACertificatePath folder
 // that holds for it while no chain file does.
 const caPathNote = "Sifruno does not read the certificates in this folder. If the certificate file holds no chain and SSLCACertificateFile does not hold it either, Apache may have built the certificate's chain from this folder, and then the certificate is not copied. To carry it, put the chain after the certificate in its file on the old server."
-
-// untrustedNote ends a note on a chain line or file Sifruno could not
-// take for a site.
-const untrustedNote = " If the certificate step then refuses the certificate as untrusted, put the chain after the certificate in its file on the old server."
-
-// ApacheMain is what holds for the virtual hosts' certificate chains
-// beyond the lines apacheSite reads in a virtual host itself: the
-// SSLCertificateChainFile, SSLCACertificateFile and SSLCACertificatePath
-// lines of Apache's main server, which a virtual host that sets none of
-// its own inherits, and those in files a virtual host includes.
-// ParseApacheMain reads them; Inherit gives them to the sites.
-//
-// How Apache comes to them (github.com/apache/httpd, 2.4.58):
-//
-//   - mod_ssl keeps each of these lines in the configuration of the
-//     server it stands in, the last one read replacing any before it
-//     (ssl_cmd_SSLCertificateChainFile, ssl_cmd_SSLCACertificateFile and
-//     ssl_cmd_SSLCACertificatePath in modules/ssl/ssl_engine_config.c).
-//     A line outside every <VirtualHost> is the main server's.
-//   - Once the whole configuration is read, each virtual host's
-//     configuration is merged over the main server's
-//     (ap_fixup_virtual_hosts in server/config.c), and mod_ssl's merge
-//     takes each of the three the virtual host does not set from the main
-//     server (cfgMergeString of cert_chain, auth.ca_cert_file and
-//     auth.ca_cert_path in modssl_ctx_cfg_merge). So the main server's
-//     last line counts wherever it stands, before or after the virtual
-//     host, and each line is merged on its own: a virtual host with its
-//     own CA file still inherits the main server's chain file.
-//   - An Include line reads its files where it stands (include_config in
-//     server/core.c), so their lines are the main server's, or a virtual
-//     host's when the Include is in one. ApacheIncludesCommand lists those
-//     files in that order.
-//   - Apache refuses the configuration with one of these lines in a
-//     <Directory>, <Location>, <Files>, <If> or <Proxy> ("not allowed in
-//     <Directory> context"), so none can stand there.
-//   - <IfModule mod_ssl.c> and <IfModule ssl_module> hold on a server
-//     with mod_ssl loaded, which a virtual host with a certificate shows,
-//     and the same with ! does not; Apache matches the name exactly, so an
-//     <IfModule MOD_SSL.C> is not read. Any other <IfModule>, an
-//     <IfDefine>, <IfVersion>, <IfFile>, <IfDirective> or <IfSection>, and
-//     a section Sifruno does not know (mod_macro's <Macro>), hold or not
-//     by what Sifruno does not ask the old server, so a main server's line
-//     in one is not taken, and a site it may apply to gets a note naming
-//     it. So does a file of the list Sifruno could not read.
-//
-// Apache 2.4.58 with OpenSSL 3.0.13, run in a container from a
-// configuration of its own on a loopback port, with a certificate file
-// holding the leaf alone and a virtual host without chain lines, sent:
-// the leaf and the intermediate for a main server's
-// SSLCertificateChainFile; the leaf, the intermediate and the root for a
-// main server's SSLCACertificateFile holding both; the leaf and the
-// intermediate for a main server's SSLCACertificatePath. A virtual host's
-// own chain file won over the main server's, and the main server's chain
-// file won over the virtual host's own CA file and over a chain in its
-// certificate file. Of two main server's chain files the one read last was
-// sent, also when it stood after the virtual host or in a file included
-// later. One in <IfModule ssl_module> was sent, one in
-// <IfModule !mod_ssl.c> not, and one in <IfDefine FOO> only when Apache
-// was started with -D FOO.
-type ApacheMain struct {
-	// listed says Apache listed the files it reads.
-	listed bool
-	main   apacheTLSLines
-	// vhosts are each <VirtualHost>'s lines, by its file and line
-	// (vhostKey), the files it includes among them.
-	vhosts map[string]*apacheTLSLines
-}
-
-// apacheTLSLines are one server's chain, CA file and CA folder lines.
-type apacheTLSLines struct{ chain, ca, caPath apacheTLSLine }
-
-func (t *apacheTLSLines) of(directive string) *apacheTLSLine {
-	switch directive {
-	case "sslcertificatechainfile":
-		return &t.chain
-	case "sslcacertificatefile":
-		return &t.ca
-	}
-	return &t.caPath
-}
-
-func (t *apacheTLSLines) doubtful(item sitemodel.Item) {
-	t.chain.doubtful(item)
-	t.ca.doubtful(item)
-	t.caPath.doubtful(item)
-}
-
-// apacheTLSLine is the line of one directive that holds for a server: the
-// last one Apache read, its value as written and where it stands ("FILE
-// line N"); included says it is in a file a virtual host includes. doubt
-// are the lines and files Apache read after it, or with none read, that
-// may have set it all the same, as notes for the site: at most
-// maxTLSDoubts, and more counts the rest.
-type apacheTLSLine struct {
-	set, included bool
-	value, where  string
-	doubt         []sitemodel.Item
-	more          int
-}
-
-const maxTLSDoubts = 4
-
-func (l *apacheTLSLine) take(value, where string, included bool) {
-	*l = apacheTLSLine{set: true, included: included, value: value, where: where}
-}
-
-func (l *apacheTLSLine) doubtful(item sitemodel.Item) {
-	switch {
-	case slices.Contains(l.doubt, item):
-	case len(l.doubt) == maxTLSDoubts:
-		l.more++
-	default:
-		l.doubt = append(l.doubt, item)
-	}
-}
-
-func vhostKey(file string, line int) string { return fmt.Sprintf("%s\x00%d", file, line) }
-
-// maxApacheWalk bounds the lines read across the list's files: a file
-// named many times is read each time.
-const maxApacheWalk = 1 << 21
-
-// ParseApacheMain reads the chain and CA lines of Apache's configuration
-// in the order Apache read them: the list ApacheIncludesCommand printed
-// (inc, from ParseApacheIncludes) and inc.FilesCommand's answer (out). A
-// nil inc, or a list that names no file, is a server whose Apache did not
-// list its files; a nil out, when FilesCommand was not run or its answer
-// could not be had, leaves every file not read. Either way Inherit notes
-// what is not known on each site it matters for. An answer not in the
-// command's form is ErrServer.
-//
-// The root wires it into serverSites once the virtual hosts are parsed
-// and before ServerSites: run ApacheIncludesCommand (an exit status other
-// than 0 is Apache's configuration error, as for ApacheVhostsCommand),
-// ParseApacheIncludes, then FilesCommand when it is ok with at most
-// MaxApacheMainAnswer bytes and one more, then ParseApacheMain and Inherit
-// on the sites.
-func ParseApacheMain(inc *ApacheIncludes, out []byte) (*ApacheMain, error) {
-	m := &ApacheMain{vhosts: map[string]*apacheTLSLines{}}
-	if inc == nil || len(inc.roots) == 0 {
-		return m, nil
-	}
-	m.listed = true
-	asked := inc.readable()
-	files, err := apacheMainAnswer(out, asked)
-	if err != nil {
-		return nil, err
-	}
-	w := &apacheWalk{m: m, asked: asked, answer: files, confs: map[string]*apacheConf{}, budget: maxApacheWalk}
-	for _, r := range inc.roots {
-		w.file(r, apacheAt{}, r.file)
-	}
-	if inc.clipped || w.budget == 0 {
-		m.main.doubtful(sitemodel.Item{Part: "rule", Text: "Apache reads more configuration than Sifruno follows (more than " + fmt.Sprint(maxApacheIncludes) + " files, or " + fmt.Sprint(maxApacheWalk) + " lines in all), so a certificate chain or CA file set outside the virtual host, which it would inherit, is not known." + untrustedNote, Where: inc.roots[0].file})
-	}
-	return m, nil
-}
-
-// apacheWalk reads the list's files in the order Apache read them.
-type apacheWalk struct {
-	m      *ApacheMain
-	asked  []string
-	answer map[string][]byte
-	confs  map[string]*apacheConf
-	budget int
-}
-
-// apacheConf is one file of the list as read: its sections and lines
-// (htaccess.Parse, which reads Apache's syntax), its lines as written, and
-// its Include lines in order; or why it was not read.
-type apacheConf struct {
-	nodes    []*htaccess.Node
-	raw      []string
-	includes []apacheIncludeLine
-	why      string
-}
-
-// apacheIncludeLine is an Include or IncludeOptional line: the line Apache
-// gives it (its last, when continued) and its pattern.
-type apacheIncludeLine struct {
-	end     int
-	pattern string
-}
-
-// apacheAt is where the walk stands: in a virtual host (vhost; included
-// when in a file it includes), in a section whose lines Apache refuses for
-// a server or does not read (skip), or below the main server's outermost
-// section whose condition is not known (cond, in condFile).
-type apacheAt struct {
-	vhost    *apacheTLSLines
-	included bool
-	skip     bool
-	cond     *htaccess.Node
-	condFile string
-}
-
-// dirSections apply their lines to some requests only. Apache refuses a
-// chain or CA line in one, and an Include in one reads its files into it.
-var dirSections = map[string]bool{
-	"directory": true, "directorymatch": true, "files": true, "filesmatch": true, "location": true, "locationmatch": true,
-	"if": true, "elseif": true, "else": true, "proxy": true, "proxymatch": true, "limit": true, "limitexcept": true,
-	"requireall": true, "requireany": true, "requirenone": true, "authnprovideralias": true, "authzprovideralias": true,
-}
-
-func (w *apacheWalk) conf(file string) *apacheConf {
-	if c, ok := w.confs[file]; ok {
-		return c
-	}
-	c := &apacheConf{}
-	w.confs[file] = c
-	data, read := w.answer[file]
-	switch {
-	case !cleanPath(file):
-		c.why = "its name holds characters Sifruno does not pass to the old server's shell"
-	case !under(file, apacheConfigDirs):
-		c.why = "it is outside the folders Sifruno reads Apache's configuration from (/etc/httpd, /etc/apache2, /usr/local/apache/conf and DirectAdmin's users' folders)"
-	case !slices.Contains(w.asked, file):
-		c.why = "Apache reads more than " + fmt.Sprint(MaxApacheMainFiles) + " files, more than Sifruno reads"
-	case !read:
-		c.why = "the old server's answer does not hold it"
-	case len(data) > MaxConfigBytes:
-		c.why = "it is larger than 1 MiB"
-	}
-	if c.why != "" {
-		return c
-	}
-	f, err := htaccess.Parse(data)
-	switch {
-	case err != nil:
-		c.why = "it is larger than 1 MiB"
-		return c
-	case len(f.Problems) > 0:
-		c.why = fmt.Sprintf("its line %d could not be read (%s)", f.Problems[0].Line, f.Problems[0].Reason)
-		return c
-	}
-	c.nodes = f.Nodes
-	c.raw = strings.Split(strings.TrimPrefix(string(data), "\xef\xbb\xbf"), "\n")
-	var collect func([]*htaccess.Node)
-	collect = func(nodes []*htaccess.Node) {
-		for _, n := range nodes {
-			if n.Kind == htaccess.KindSection {
-				collect(n.Children)
-			} else if l, ok := c.include(n); ok {
-				c.includes = append(c.includes, l)
-			}
-		}
-	}
-	collect(c.nodes)
-	return c
-}
-
-// include reads an Include or IncludeOptional line.
-func (c *apacheConf) include(n *htaccess.Node) (apacheIncludeLine, bool) {
-	name := strings.ToLower(n.Name)
-	if n.Kind != htaccess.KindDirective || name != "include" && name != "includeoptional" {
-		return apacheIncludeLine{}, false
-	}
-	l := apacheIncludeLine{end: n.Line}
-	if n.Continued {
-		l.end = lastLine(c.raw, n.Line)
-	}
-	if len(n.Args) > 0 {
-		l.pattern = n.Args[0]
-	}
-	return l, true
-}
-
-// lastLine is the last line of a line continued with a backslash from line
-// first, as htaccess.Parse joins it; Apache gives an Include that line.
-// Apache 2.4.58 listed the file of an Include continued from line 14 to 15
-// after (15).
-func lastLine(raw []string, first int) int {
-	j := first
-	for j < len(raw) && strings.HasSuffix(strings.TrimRight(raw[j-1], "\r"), "\\") {
-		j++
-	}
-	return j
-}
-
-// apachePlace is one file of the list being read: where its files are
-// placed at the Include lines that name them.
-type apachePlace struct {
-	f    *apacheInclude
-	conf *apacheConf
-	// next is the first of f's files not yet placed, seen the Include
-	// lines read so far.
-	next, seen int
-}
-
-// file reads one file of the list (from says where it is included), and
-// notes the files it includes that no Include line of it took.
-func (w *apacheWalk) file(f *apacheInclude, at apacheAt, from string) {
-	c := w.conf(f.file)
-	if c.why != "" {
-		w.unread(f.file, from, c.why, at)
-		return
-	}
-	p := &apachePlace{f: f, conf: c}
-	w.nodes(p, c.nodes, at)
-	for _, lost := range f.children[p.next:] {
-		w.unread(lost.file, f.file, "Sifruno could not tell which line of "+clip(f.file)+" includes it", at)
-	}
-}
-
-func (w *apacheWalk) nodes(p *apachePlace, nodes []*htaccess.Node, at apacheAt) {
-	for _, n := range nodes {
-		if w.budget == 0 {
-			return
-		}
-		w.budget--
-		name := strings.ToLower(n.Name)
-		if n.Kind == htaccess.KindSection {
-			w.nodes(p, n.Children, w.enter(p.f.file, n, name, at))
-			continue
-		}
-		if l, ok := p.conf.include(n); ok {
-			kids := p.place(l)
-			if at.skip {
-				continue
-			}
-			inner := at
-			inner.included = at.vhost != nil
-			for _, k := range kids {
-				w.file(k, inner, fmt.Sprintf("%s line %d", p.f.file, l.end))
-			}
-			continue
-		}
-		if n.Kind == htaccess.KindDirective && (name == "sslcertificatechainfile" || name == "sslcacertificatefile" || name == "sslcacertificatepath") {
-			w.line(p.f.file, n, name, at)
-		}
-	}
-}
-
-// place takes the files Apache read for the Include line l: none unless
-// the next file not yet placed carries l's line, as the first file of each
-// Include does; then the files after it that carry the same line, or that
-// l's pattern names and no later Include line of the file starts with.
-// The list gives a second file of one pattern the line of the last
-// Include Apache read before it (ApacheIncludesCommand), which may be any.
-func (p *apachePlace) place(l apacheIncludeLine) []*apacheInclude {
-	p.seen++
-	ch := p.f.children
-	if p.next == len(ch) || ch[p.next].line != l.end {
-		return nil
-	}
-	j := p.next + 1
-	for j < len(ch) && (ch[j].line == l.end || includeNames(l.pattern, ch[j].file) && !p.laterFirst(ch[j])) {
-		j++
-	}
-	kids := ch[p.next:j]
-	p.next = j
-	return kids
-}
-
-// laterFirst reports a file that may be the first file of a later Include
-// line of the file: it carries that line and the line's pattern names it.
-func (p *apachePlace) laterFirst(f *apacheInclude) bool {
-	return slices.ContainsFunc(p.conf.includes[min(p.seen, len(p.conf.includes)):], func(l apacheIncludeLine) bool {
-		return l.end == f.line && includeNames(l.pattern, f.file)
-	})
-}
-
-// includeNames reports whether an Include line's pattern names file, as
-// Apache reads it (ap_process_fnmatch_configs in server/config.c): a path,
-// absolute or below ServerRoot, with shell wildcards in any part, or a
-// folder, which names every file below it (Apache 2.4.58 read a folder's
-// files and its folder's files in name order). The list does not say
-// ServerRoot, so a relative pattern is matched against the end of the
-// name. path.Match lets "*" match a leading "." that apr_fnmatch's
-// APR_FNM_PERIOD does not; a name that wrongly matches still has to come
-// in the list's order.
-func includeNames(pattern, file string) bool {
-	if pattern == "" {
-		return false
-	}
-	pat := path.Clean(pattern)
-	want := strings.Split(strings.TrimPrefix(pat, "/"), "/")
-	parts := strings.Split(strings.TrimPrefix(file, "/"), "/")
-	for n := len(want); n <= len(parts); n++ {
-		names := parts[n-len(want) : n]
-		if path.IsAbs(pat) {
-			if n != len(want) {
-				break
-			}
-			names = parts[:n]
-		}
-		if ok, _ := path.Match(strings.Join(want, "/"), strings.Join(names, "/")); ok {
-			return true
-		}
-	}
-	return false
-}
-
-// enter is where the lines of section n stand.
-func (w *apacheWalk) enter(file string, n *htaccess.Node, name string, at apacheAt) apacheAt {
-	switch {
-	case at.skip || at.vhost != nil:
-		// A virtual host's lines count in any section, as apacheSite
-		// reads them.
-		return at
-	case name == "virtualhost":
-		lines := &apacheTLSLines{}
-		w.m.vhosts[vhostKey(file, n.Line)] = lines
-		return apacheAt{vhost: lines}
-	case dirSections[name]:
-		at.skip = true
-		return at
-	case name == "ifmodule" && len(n.Args) == 1:
-		module, not := strings.CutPrefix(n.Args[0], "!")
-		if module == "mod_ssl.c" || module == "ssl_module" {
-			at.skip = not
-			return at
-		}
-	}
-	if at.cond == nil {
-		at.cond, at.condFile = n, file
-	}
-	return at
-}
-
-// line takes a chain, CA file or CA folder line (name is the directive in
-// lower case) for the server it stands in.
-func (w *apacheWalk) line(file string, n *htaccess.Node, name string, at apacheAt) {
-	if at.skip || len(n.Args) != 1 {
-		return
-	}
-	where := fmt.Sprintf("%s line %d", file, n.Line)
-	switch {
-	case at.vhost != nil:
-		at.vhost.of(name).take(n.Args[0], where, at.included)
-	case at.cond != nil:
-		section := "<" + strings.TrimSpace(at.cond.Name+" "+clip(strings.Join(at.cond.Args, " "))) + "> (" + fmt.Sprintf("%s line %d", at.condFile, at.cond.Line) + ")"
-		why := "a section Sifruno does not follow, so whether Apache applied the line is not known"
-		switch strings.ToLower(at.cond.Name) {
-		case "ifmodule":
-			why = "which Apache reads only when that module is loaded (or, with !, is not), and Sifruno does not ask the old server's Apache which modules it loaded, so whether the line applied is not known"
-		case "ifdefine", "ifversion", "iffile", "ifdirective", "ifsection":
-			why = "which Apache reads only when its condition holds, and whether it held on the old server is not known"
-		}
-		w.m.main.of(name).doubtful(sitemodel.Item{Part: "rule", Text: n.Name + " " + clip(n.Args[0]) + ": Apache's main server sets this inside " + section + ", " + why + ". It is not taken for the virtual host." + untrustedNote, Where: where})
-	default:
-		w.m.main.of(name).take(n.Args[0], where, false)
-	}
-}
-
-// unread notes a file of the list that was not read (from says where it
-// is included, why why) on the lines it may have set.
-func (w *apacheWalk) unread(file, from, why string, at apacheAt) {
-	if at.skip {
-		return
-	}
-	if at.vhost != nil {
-		at.vhost.doubtful(sitemodel.Item{Part: "rule", Text: "The virtual host includes " + clip(file) + ", and Sifruno did not read it: " + why + ". A certificate chain or CA file it may name for the virtual host is not known." + untrustedNote, Where: from})
-		return
-	}
-	w.m.main.doubtful(sitemodel.Item{Part: "rule", Text: "Apache reads " + clip(file) + " outside its virtual hosts, and Sifruno did not read it: " + why + ". A certificate chain or CA file it may set for every virtual host is not known." + untrustedNote, Where: from})
-}
-
-// Inherit gives each site with a certificate the chain, CA file and CA
-// folder lines that hold for it from outside its own lines, as mod_ssl
-// merges them (ApacheMain): the line of a file its virtual host includes,
-// when Apache read it after the virtual host's own, and else, for a line
-// the virtual host does not set, the main server's. TLS.ChainFrom and
-// TLS.CAFrom then name that line. A CA folder that holds for the site
-// while no chain file does is a note, as the virtual host's own is
-// (apacheSite), and a chain file the site takes takes away the note on its
-// own CA folder. What may have set a line all the same (a main server's
-// line in a section whose condition is not known, a file not read, or a
-// list Apache did not print) is a note naming it, for the chain whenever
-// it may count and for the CA file and folder only while no chain file
-// holds. A nil ApacheMain changes nothing.
-//
-// The root calls it on the []ApacheSite that ParseApache gave, before
-// ServerSites merges them, as ParseApacheMain says.
-func (m *ApacheMain) Inherit(sites []ApacheSite) {
-	if m == nil {
-		return
-	}
-	for i := range sites {
-		if sites[i].TLS != nil {
-			m.inherit(&sites[i])
-		}
-	}
-}
-
-func (m *ApacheMain) inherit(s *ApacheSite) {
-	tls := s.TLS
-	if !m.listed {
-		if tls.Chain == "" {
-			s.note(sitemodel.Item{Part: "rule", Text: "Apache did not list the files it reads (httpd -t -D DUMP_INCLUDES, from Apache 2.4.23), so a certificate chain or CA file set outside the virtual host, which it would inherit, is not known." + untrustedNote, Where: fmt.Sprintf("%s line %d", s.File, s.Line)})
-		}
-		return
-	}
-	vh := m.vhosts[vhostKey(s.File, s.Line)]
-	if vh == nil {
-		vh = &apacheTLSLines{}
-	}
-	chain := held(vh.chain, m.main.chain, tls.Chain != "")
-	if chain.from {
-		tls.Chain, tls.ChainFrom = chain.value, chain.where
-	}
-	ca := held(vh.ca, m.main.ca, tls.CA != "")
-	if ca.from {
-		tls.CA, tls.CAFrom = ca.value, ca.where
-	}
-	caPath := held(vh.caPath, m.main.caPath, s.caPath != nil)
-	s.doubts(chain)
-	// mod_ssl builds no chain from a CA folder beside a chain file, and the
-	// virtual host's own folder does not hold once a file it includes sets
-	// another after it.
-	if s.caPath != nil && (tls.Chain != "" || caPath.from) {
-		s.Notes = slices.DeleteFunc(s.Notes, func(i sitemodel.Item) bool { return i == *s.caPath })
-	}
-	if tls.Chain != "" {
-		return
-	}
-	s.doubts(ca)
-	if caPath.from {
-		how := "which the virtual host inherits from Apache's main server"
-		if caPath.included {
-			how = "in a file the virtual host includes"
-		}
-		s.note(sitemodel.Item{Part: "rule", Text: "SSLCACertificatePath " + clip(caPath.value) + ", " + how + ": " + caPathNote, Where: caPath.where})
-	}
-	s.doubts(caPath)
-}
-
-// apacheHeld is the line that holds for a virtual host for one directive,
-// with what may have set it all the same; from says the site takes it, as
-// it is not one of the virtual host's own lines, which apacheSite read.
-type apacheHeld struct {
-	apacheTLSLine
-	from bool
-}
-
-// held is the line that holds: the virtual host's last (vh), its own or
-// in a file it includes, which the site takes unless apacheSite read it
-// (own); else, when apacheSite found none either, the main server's, with
-// what the virtual host's included files may set before the main server's
-// doubts.
-func held(vh, main apacheTLSLine, own bool) apacheHeld {
-	switch {
-	case vh.set:
-		return apacheHeld{vh, vh.included || !own}
-	case own:
-		return apacheHeld{}
-	}
-	h := apacheHeld{main, main.set}
-	h.doubt = append(slices.Clone(vh.doubt), main.doubt...)
-	h.more += vh.more
-	return h
-}
-
-// doubts notes what may have set a line all the same.
-func (s *ApacheSite) doubts(h apacheHeld) {
-	for _, d := range h.doubt {
-		s.note(d)
-	}
-	if h.more > 0 {
-		s.note(sitemodel.Item{Part: "rule", Text: fmt.Sprintf("%d more lines or files of Apache's configuration may set the certificate's chain or CA file for this virtual host, as the notes above say.", h.more), Where: fmt.Sprintf("%s line %d", s.File, s.Line)})
-	}
-}
-
-func (s *ApacheSite) note(item sitemodel.Item) {
-	if !slices.Contains(s.Notes, item) {
-		s.Notes = append(s.Notes, item)
-	}
-}

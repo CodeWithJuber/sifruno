@@ -198,8 +198,45 @@ const ApacheModulesCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/htt
 //     to root alone, mode 755
 //     (docs.plesk.com/en/for-hosters-and-providers/advanced-admin-linux/virtual-hosts-configuration/website-directory-structure/virtual-host-structure-linux/),
 //     and the ls -la in the 18.0.69 thread shows the same owners and
-//     php-fpm.conf root's, mode 644: the website's user, the pool's, owns
-//     none of them. The php.ini named with -c is not read here.
+//     php-fpm.conf root's, mode 644: the website's user, the pool's, owns none
+//     of them. The unit file is in the folder systemd reads the packages'
+//     units from: /lib/systemd/system on Debian and Ubuntu, root's, mode 644
+//     (the ls -l in the opcache thread above shows
+//     plesk-php73-fpm_DOMAIN.COM_144.service there with its ExecStart), and
+//     /usr/lib/systemd/system on CentOS
+//     (talk.plesk.com/threads/the-new-function-dedicated-fpm-application-served-by-apache.362526
+//     lists plesk-php74-fpm_domain.com_0.service there), which is the same
+//     folder where /lib is a link to usr/lib. The number after the domain is
+//     Plesk's own (plesk-php83-fpm_domain.tld_370 in
+//     talk.plesk.com/threads/restarting-dedicated-php-fpm-for-all-the-domains.385306).
+//     A unit of the same name in /etc/systemd/system overrides it
+//     (systemd.unit(5), "Unit File Load Path"). So the X.Y its ExecStart line
+//     runs is the domain's PHP version, which the command reads below. The
+//     drop-in folders beside a unit are not read (Plesk's shared units' hold
+//     limit_nofile.conf and respawn.conf, as their status in
+//     talk.plesk.com/threads/php-fpm-service-failed.373593 shows; what a
+//     domain's unit's hold is not confirmed), so an ExecStart one of them
+//     would set is not seen. The php.ini the unit names with -c is not read
+//     either. Plesk copies the PHP handler's php.ini to it when it makes the
+//     domain and applies the service plan's and the domain's settings to it
+//     (talk.plesk.com/threads/where-is-the-default-php-ini.321522): it
+//     "contains merged settings from different sources, including /etc/php.ini
+//     (or corresponding global config ...), database values for the
+//     corresponding domain, service plan and etc."
+//     (talk.plesk.com/threads/how-can-i-hide-php-version-in-http-headers.339622),
+//     and the one printed in
+//     talk.plesk.com/threads/error-loading-php-info.355671 is a whole php.ini,
+//     one directive per line in name order, with the domain's open_basedir
+//     among the server's values. Beside the 18.0.69 php-fpm.conf above it is
+//     2763 bytes, while that pool's php_value lines carry the domain's
+//     settings ("; php.ini custom configuration directives"). PHP-FPM 8.3.6,
+//     started as the unit starts it with a php.ini and a pool of those shapes,
+//     applied a setting only in php.ini, took a pool's php_value over
+//     php.ini's, and took and locked a pool's php_admin_value over it (the
+//     live check in this change's commit message). So the domain's own lines
+//     in that php.ini cannot be told from the server's defaults, and the site
+//     carries the pool's lines only, with a note that names the php.ini
+//     (ServerSite.ResolvePHP).
 //   - DirectAdmin's CustomBuild PHP: /usr/local/phpXY/etc/php-fpm.conf,
 //     which includes one pool per user with
 //     "include=/usr/local/directadmin/data/users/*/php/php-fpmXY.conf"
@@ -251,6 +288,19 @@ const ApacheModulesCommand = "if [ -x /usr/sbin/httpd ]; then exec /usr/sbin/htt
 // ParseFPMPools has no pool to name it on, so a site whose pool was not
 // read gets the note of a handler no pool listens at.
 //
+// After the main configurations the command reads the unit files Plesk
+// starts its domains' own PHP-FPMs with: each plesk-php*-fpm_*.service in
+// /etc/systemd/system, /usr/lib/systemd/system and /lib/systemd/system
+// whose folder, and each folder on its way, is a folder, not a link, and
+// root's (so /lib/systemd/system is skipped where /lib is a link, its
+// units read through /usr/lib), and that is itself a regular file, not a
+// link, root's and named in plain characters. It prints "~> FILE" and the
+// file's ExecStart lines, numbered, at most maxUnitExecStart of them,
+// and MaxFPMUnits files in all, then "!! limit". The unit's name and the
+// ExecStart line are text root wrote; the shell only prints them, and
+// ParseFPMPools reads the program, -c and --fpm-config from the line
+// (FPMUnit).
+//
 // An include line that is not followed is followed by "!! WHY" ("!! link
 // FILE" for a link), which ParseFPMPools turns into a note on that
 // PHP-FPM's pools, naming the line; past maxFPMUnread such lines, the
@@ -291,6 +341,14 @@ const FPMPoolsCommand = `R=; export LC_ALL=C; N=$(printf '\n_'); N=${N%_}; n=0; 
 	`{ [ -L "$d" ] || [ -L "$d/etc" ] || [ -L "$c" ]; } && continue; [ -O "$d" ] && [ -O "$d/etc" ] && [ -O "$c" ] || continue;; ` +
 	`*) p=${f%/etc/php-fpm.conf};; esac; ` +
 	`[ $n -lt 1000 ] || { printf '!! limit\n'; break; }; n=$((n+1)); fpm_read "$c" 1 "$p"; done; ` +
+	// The units systemd starts Plesk's domains' own PHP-FPMs with, from the
+	// unit folders that are root's with no link on the way, each with its
+	// ExecStart lines.
+	`k=0; for s in /etc/systemd/system /usr/lib/systemd/system /lib/systemd/system; do q=$R; IFS=/; set -f; ` +
+	`for w in ${s#/}; do q=$q/$w; [ -d "$q" ] && [ ! -L "$q" ] && [ -O "$q" ] || continue 2; done; unset IFS; set +f; ` +
+	`for u in $q/plesk-php*-fpm_*.service; do [ -f "$u" ] && [ ! -L "$u" ] && [ -O "$u" ] || continue; ` +
+	`case ${u##*/} in *[!A-Za-z0-9._-]*) continue;; esac; [ $k -lt 1000 ] || { printf '!! limit\n'; break 2; }; k=$((k+1)); ` +
+	`printf '~> %s\n' "${u#"$R"}"; /usr/bin/grep -n -m 4 -E '^[[:space:]]*ExecStart[[:space:]]*=' -- "$u"; done; done; ` +
 	// The pool folders whose main configuration is not there.
 	`set +f; unset IFS; for f in $R/etc/php-fpm.d/*.conf $R/etc/php/*/fpm/pool.d/*.conf $R/etc/opt/remi/php*/php-fpm.d/*.conf $R/opt/plesk/php/*/etc/php-fpm.d/*.conf $R/usr/local/directadmin/data/users/*/php/php-fpm[0-9][0-9].conf; do ` +
 	`[ -f "$f" ] || continue; case $f in "$R"/usr/local/directadmin/*) [ -L "$f" ] && continue; c=${f##*/php-fpm}; c=$R/usr/local/php${c%.conf}/etc/php-fpm.conf;; ` +
@@ -970,21 +1028,51 @@ func apacheMainAnswer(out []byte, asked []string) (map[string][]byte, error) {
 // (fpm_conf_set_string). Prefix is the pool's prefix with $pool replaced.
 // A relative socket in a pool without an absolute prefix stays as written:
 // PHP-FPM puts it below its global prefix, which no pool file names.
+//
+// Units are, for a pool of the PHP-FPM Plesk runs for a domain, the
+// systemd units FPMPoolsCommand read whose name is that domain's or whose
+// ExecStart runs that pool's file, at most maxPoolUnits; UnitsClipped says
+// there were more.
 type FPMPool struct {
+	File         string
+	Name         string
+	Listen       []string
+	Prefix       string
+	Version      string
+	PHP          []htaccess.PoolLine
+	Clipped      bool
+	Units        []FPMUnit
+	UnitsClipped bool
+}
+
+// FPMUnit is a systemd unit file Plesk writes to start a domain's own
+// PHP-FPM (FPMPoolsCommand): the file, and from the one ExecStart line
+// systemd runs (Line), the program it runs and the php.ini (-c or
+// --php-ini; "" with -n, which reads none) and PHP-FPM configuration
+// (--fpm-config or -y) it hands that program. A unit whose ExecStart could
+// not be read as one plain command has no Program: systemd's quoting,
+// specifiers and variables are not taken, nor more than one ExecStart,
+// which systemd refuses for a service that is not Type=oneshot
+// (systemd.service(5)).
+type FPMUnit struct {
 	File    string
-	Name    string
-	Listen  []string
-	Prefix  string
-	Version string
-	PHP     []htaccess.PoolLine
-	Clipped bool
+	Line    int
+	Program string
+	INI     string
+	Config  string
 }
 
 // MaxFPMPools bounds the pools read from one server, and MaxPoolPHPLines
-// the PHP setting lines read from one pool.
+// the PHP setting lines read from one pool. MaxFPMUnits bounds the unit
+// files FPMPoolsCommand reads (the command holds the number),
+// maxUnitExecStart the ExecStart lines it prints from one (grep -m), and
+// maxPoolUnits the units one pool keeps.
 const (
-	MaxFPMPools     = 256
-	MaxPoolPHPLines = 128
+	MaxFPMPools      = 256
+	MaxPoolPHPLines  = 128
+	MaxFPMUnits      = 1000
+	maxUnitExecStart = 4
+	maxPoolUnits     = 8
 )
 
 // maxFPMUnread bounds the include lines one PHP-FPM read that Sifruno did
@@ -1022,6 +1110,11 @@ var (
 	// fpmSource is a site's PHP-FPM as ServerSite.PHPSource names it,
 	// "php8.2-fpm", or an OpenLiteSpeed site's LSPHP, "lsphp82".
 	fpmSource = regexp.MustCompile(`^(?:php([5-9])\.([0-9])-fpm|lsphp([5-8])([0-9]))$`)
+	// fpmUnitFile is a unit file FPMPoolsCommand reads, and pleskUnitName
+	// the domain the name Plesk gives it carries:
+	// plesk-phpXY-fpm_DOMAIN_N.service.
+	fpmUnitFile   = regexp.MustCompile(`^/(?:etc|usr/lib|lib)/systemd/system/plesk-php[A-Za-z0-9._-]*-fpm_[A-Za-z0-9._-]*\.service$`)
+	pleskUnitName = regexp.MustCompile(`^plesk-php[0-9]+-fpm_([A-Za-z0-9][A-Za-z0-9.-]*)_[0-9]+\.service$`)
 )
 
 // fpmUnread says why FPMPoolsCommand did not read the files an include
@@ -1073,14 +1166,19 @@ func unreadReason(word, file string) string {
 // no line, and is left out. A file read on its own ("== FILE") keeps its
 // pools to itself, as before, and names its own include lines on the pool
 // they stand in.
+//
+// A unit file ("~> FILE" and its numbered ExecStart lines) goes to each
+// pool of a Plesk domain's own php-fpm.conf whose domain the unit's name
+// carries or whose file its ExecStart hands PHP-FPM (FPMPool.Units).
 func ParseFPMPools(out []byte) []FPMPool {
-	r := poolReader{cur: -1}
+	r := poolReader{cur: -1, unit: -1}
 	for _, line := range strings.Split(string(out), "\n") {
 		r.read(strings.TrimSpace(line))
 	}
 	r.closeMain()
 	for i := range r.pools {
 		r.pools[i].resolveListen()
+		r.pools[i].takeUnits(r.units)
 	}
 	return r.pools
 }
@@ -1107,6 +1205,13 @@ type poolReader struct {
 	// more are the include lines not followed past maxFPMUnread, counted
 	// on the last one named.
 	more map[htaccess.PoolLine]bool
+
+	// The unit files read, the one whose lines are read now (-1 for
+	// none), and how many of its ExecStart lines set a command and were
+	// read.
+	units       []FPMUnit
+	unit        int
+	execs, seen int
 }
 
 // fpmFile is a file of a main configuration's that is being read.
@@ -1128,18 +1233,164 @@ func (r *poolReader) read(line string) {
 	switch {
 	case strings.HasPrefix(line, "== "):
 		r.closeMain()
+		r.unit = -1
 		r.fileAlone(line[len("== "):])
 	case strings.HasPrefix(line, "=> "):
+		r.unit = -1
 		r.enter(line[len("=> "):])
 	case line == "<=":
 		r.leave()
 	case strings.HasPrefix(line, "!! "):
 		r.notFollowed(line[len("!! "):])
+	case strings.HasPrefix(line, "~> "):
+		r.closeMain()
+		r.file, r.cur = "", -1
+		r.unitFile(line[len("~> "):])
 	case len(r.open) > 0:
 		r.mainLine(line)
+	case r.unit >= 0:
+		r.unitLine(line)
 	case r.file != "":
 		r.aloneLine(line)
 	}
+}
+
+// unitFile starts a unit file FPMPoolsCommand read, past MaxFPMUnits or
+// outside the folders it reads none.
+func (r *poolReader) unitFile(file string) {
+	r.unit, r.execs, r.seen = -1, 0, 0
+	if len(r.units) == MaxFPMUnits || !fpmUnitFile.MatchString(file) || !cleanPath(file) {
+		return
+	}
+	r.units = append(r.units, FPMUnit{File: file})
+	r.unit = len(r.units) - 1
+}
+
+// unitLine reads an ExecStart line of the unit file read now. An empty
+// one resets the command, as systemd reads it; a second command, or a
+// line grep may have stopped before (maxUnitExecStart), leaves the unit
+// with no Program.
+func (r *poolReader) unitLine(line string) {
+	at, text := numbered(line)
+	name, value, ok := strings.Cut(text, "=")
+	if at == 0 || !ok || strings.TrimSpace(name) != "ExecStart" {
+		return
+	}
+	u := &r.units[r.unit]
+	r.seen++
+	value = strings.TrimSpace(value)
+	if value == "" {
+		r.execs = 0
+		*u = FPMUnit{File: u.File, Line: at}
+		return
+	}
+	r.execs++
+	*u = FPMUnit{File: u.File, Line: at}
+	if r.execs > 1 || r.seen >= maxUnitExecStart {
+		return
+	}
+	u.Program, u.INI, u.Config = execStart(value)
+}
+
+// execStart reads an ExecStart command that runs PHP-FPM: the program
+// (an absolute path, with none of systemd's prefixes) and the php.ini and
+// configuration its options name. php-fpm reads -c or --php-ini as the
+// php.ini, -y or --fpm-config as its configuration, the last of each
+// given, and -n as no php.ini (sapi/fpm/fpm/fpm_main.c, php-src PHP-8.3).
+// Only these forms are read: each option a word of its own, its value the
+// next word or after "=" in a long option's, and besides those only the
+// options that change neither (-F, -D, -R, -O, -g, -p and their long
+// names). Any other word (-d, which sets a PHP setting; options run
+// together; a value joined to a short option; a word that is no option,
+// where php_getopt stops reading options; main/getopt.c) leaves the
+// command not read, as does a quote, backslash, "%" specifier, "$"
+// variable or ";", with which systemd would split or expand the line
+// otherwise (systemd.service(5), "Command lines"), or a command longer
+// than four paths.
+func execStart(command string) (program, ini, config string) {
+	if len(command) > 4*maxPoolPath || strings.ContainsAny(command, "\"'\\%$;") {
+		return "", "", ""
+	}
+	words := strings.Fields(command)
+	if len(words) == 0 || !cleanPath(words[0]) {
+		return "", "", ""
+	}
+	noINI := false
+	for i := 1; i < len(words); i++ {
+		w := words[i]
+		if fpmFlags[w] {
+			noINI = noINI || w == "-n" || w == "--no-php-ini"
+			continue
+		}
+		name, value, joined := strings.Cut(w, "=")
+		kind, ok := fpmValued[name]
+		switch {
+		case !ok || joined && !strings.HasPrefix(name, "--"):
+			return "", "", ""
+		case !joined:
+			if i+1 == len(words) {
+				return "", "", ""
+			}
+			i++
+			value = words[i]
+		}
+		switch kind {
+		case "ini":
+			ini = value
+		case "config":
+			config = value
+		}
+	}
+	if noINI {
+		ini = ""
+	}
+	return words[0], ini, config
+}
+
+// fpmFlags are the php-fpm options execStart reads that take no value, and
+// fpmValued those that take one, by what the value is ("" for neither the
+// php.ini nor the configuration).
+var (
+	fpmFlags = map[string]bool{
+		"-n": true, "--no-php-ini": true, "-F": true, "--nodaemonize": true, "-D": true, "--daemonize": true,
+		"-R": true, "--allow-to-run-as-root": true, "-O": true, "--force-stderr": true,
+	}
+	fpmValued = map[string]string{
+		"-c": "ini", "--php-ini": "ini", "-y": "config", "--fpm-config": "config",
+		"-g": "", "--pid": "", "-p": "", "--prefix": "",
+	}
+)
+
+// takeUnits gives a pool of the PHP-FPM Plesk runs for a domain the units
+// whose name carries that domain or whose ExecStart hands PHP-FPM the
+// pool's file.
+func (p *FPMPool) takeUnits(units []FPMUnit) {
+	domain, ok := pleskDomain(p.File)
+	if !ok {
+		return
+	}
+	for _, u := range units {
+		m := pleskUnitName.FindStringSubmatch(path.Base(u.File))
+		if u.Config != p.File && (m == nil || m[1] != domain) {
+			continue
+		}
+		if len(p.Units) == maxPoolUnits {
+			p.UnitsClipped = true
+			return
+		}
+		p.Units = append(p.Units, u)
+	}
+}
+
+// pleskDomain is the domain whose own PHP-FPM reads file, a Plesk
+// domain's /var/www/vhosts/system/DOMAIN/etc/php-fpm.conf.
+func pleskDomain(file string) (string, bool) {
+	rest, ok := strings.CutPrefix(file, "/var/www/vhosts/system/")
+	domain, ok2 := strings.CutSuffix(rest, "/etc/php-fpm.conf")
+	if !ok || !ok2 || domain == "" || strings.Contains(domain, "/") {
+		return "", false
+	}
+	return domain, true
 }
 
 // add appends a pool and returns its index, or -1 past MaxFPMPools.

@@ -522,3 +522,24 @@ What this run does not show:
 - a `<Directory>` with wildcards, an `<IfDefine>` or another condition around a handler line, which the plan names as not known: unit tests only;
 - Plesk's per-domain `etc/php.ini`, and the PHP version its unit starts that PHP-FPM with, which the move does not read;
 - the SSH connection: the broker's commands ran on this machine.
+
+## A move from another Linux server: Apache's main-server PHP lines for a mod_php site, AddType, and the PHP version of Plesk's own PHP-FPM
+
+Run 2026-12-08 in a throwaway Ubuntu 24.04 container, as root, with Apache 2.4.58, mod_php 8.3.6 and PHP-FPM 8.3.6 from Ubuntu's archive, and Go 1.27.1, on branch `claude/server-move-main-phpvalue`.
+
+Four cases, each a real Apache, and for Plesk a real PHP-FPM, of the proof's own below a folder of its own. Each website's `index.php` printed what PHP applied and whether `ini_set` could change it. Beside each, the repository's own code read the same files, and the run checked what it carries against what PHP applied:
+
+- **The main server's PHP lines under the virtual host's**: the virtual host's `php_value` over the main server's, the main server's `php_admin_value` and `php_admin_flag` over the virtual host's (locked, `ini_set` refused), the main server's `<Directory>` above the document root over the virtual host's top-level line, and the virtual host's `<Directory>` for the document root over the main server's for the same folder, read after it. The plan carries each value PHP applied, locked where PHP refused `ini_set`. RHEL's session lines in `<IfModule mod_php.c>` applied, and the plan names them instead of carrying them. A `<Directory>` for a subfolder, `<IfModule !mod_php.c>` and a `<Directory>` for another folder are not carried.
+- **`AddType application/x-httpd-php .php` in the main server**: PHP ran the site, and the plan takes it as mod_php and carries the virtual host's line.
+- **The same `AddType` in the virtual host**: PHP ran the site, and the line is carried, no longer refused.
+- **Plesk's own PHP-FPM for a domain**: its systemd unit runs `/opt/plesk/php/8.2`, while this machine's only PHP-FPM is 8.3. The plan takes 8.2, read by the move's own command from the unit below the case's root. PHP-FPM 8.3, started as the unit starts it (`-c php.ini --fpm-config php-fpm.conf`), applied the pool's `php_value` over `php.ini` and locked the pool's `php_admin_value` over it. It also applied a setting only `php.ini` held, which the plan does not carry and names with the file.
+
+Every process was stopped by the number in its own pid file, and none was left. 28 checks passed, none failed: [transcript.txt](server-move-main-phpvalue/transcript.txt), script [run.sh](server-move-main-phpvalue/run.sh), test [parser_test.go.txt](server-move-main-phpvalue/parser_test.go.txt). The same script on the commit before the change (`aa5a674`) failed 15 checks. The plan carried the virtual host's `memory_limit` and `display_errors` where the main server locked them, missed the main server's `<Directory>` lines, did not name the session lines, did not take `AddType` as mod_php, and gave Plesk's domain PHP 8.3: [before-transcript.txt](server-move-main-phpvalue/before-transcript.txt).
+
+What this run does not show:
+
+- the dev VM, or a real Plesk or RHEL server: the unit, `php.ini` and `php-fpm.conf` are laid out in the shape public Plesk forum posts show, and RHEL's session lines are copied in shape only;
+- `soap.wsdl_cache_dir` applying: this PHP has no soap extension, so the line names a setting PHP does not know here;
+- PHP lines in a `<Files>`, `<Location>` or `<If>` section, under `<IfDefine>`, or in a `<Directory>` with wildcards, which the plan names: unit tests only;
+- an `AddHandler application/x-httpd-php-source` line, which showed the source on this Apache while the plan still takes the site as mod_php (as before this change);
+- the SSH connection: the commands ran on this machine.

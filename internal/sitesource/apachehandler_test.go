@@ -396,7 +396,10 @@ func TestMainServerOnRHEL(t *testing.T) {
 
 	s = handled(t, "/etc/httpd/conf/httpd.conf", rhelTop, files("mpm_prefork_module"), loaded("mpm_prefork_module", "proxy_module", "proxy_fcgi_module", "setenvif_module", "php_module"), rhelBlog)
 	modAt := lineOf(t, rhelPHP, rhelPHPConf, "SetHandler application/x-httpd-php")
-	if s.ModPHP != modAt || s.PHPHandler != "" || !s.PHPValue.ModPHP || phpSettingsOf(s.PHPValue) != "memory_limit=256M" || len(s.Notes) != 0 {
+	// php.conf's session and WSDL cache lines name the old server's own
+	// folders: named, not carried (apachemainphp_test.go).
+	own := lineOf(t, rhelPHP, rhelPHPConf, "php_value session.save_handler") + ": Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own."
+	if s.ModPHP != modAt || s.PHPHandler != "" || !s.PHPValue.ModPHP || phpSettingsOf(s.PHPValue) != "memory_limit=256M" || items(s.Notes) != own {
 		t.Errorf("with mod_php: handler %q mod_php %q %v settings %q notes\n%s", s.PHPHandler, s.ModPHP, s.PHPValue.ModPHP, phpSettingsOf(s.PHPValue), items(s.Notes))
 	}
 }

@@ -832,3 +832,48 @@ func TestResolvePHPWithTwoPoolsOnOneAddress(t *testing.T) {
 		t.Fatalf("pool %q, source %q", blog.Pool, blog.PHPSource)
 	}
 }
+
+// execStart reads the program, php.ini and configuration of a php-fpm
+// command only in the forms php_getopt reads them as written (php-src
+// main/getopt.c, sapi/fpm/fpm/fpm_main.c), and none of a command systemd
+// would split or expand.
+func TestExecStartReadsPHPFPMsOptions(t *testing.T) {
+	const fpm = "/opt/plesk/php/8.3/sbin/php-fpm"
+	for _, c := range []struct {
+		command, program, ini, config string
+	}{
+		{fpm + " -c /a/php.ini --fpm-config /a/php-fpm.conf --nodaemonize", fpm, "/a/php.ini", "/a/php-fpm.conf"},
+		{fpm + "   --php-ini=/a/php.ini -y /a/c.conf -F -R -O -g /run/x.pid --pid=/run/y.pid -p /srv --prefix=/srv", fpm, "/a/php.ini", "/a/c.conf"},
+		{fpm + " -c /a -c /b --fpm-config /x --fpm-config=/y", fpm, "/b", "/y"},
+		{fpm + " -c /a/php.ini -n --fpm-config /a/c", fpm, "", "/a/c"},
+		{fpm + " --no-php-ini -c /a/php.ini", fpm, "", ""},
+		{fpm, fpm, "", ""},
+		{"/usr/sbin/php-fpm8.3 --nodaemonize --fpm-config /etc/php/8.3/fpm/php-fpm.conf", "/usr/sbin/php-fpm8.3", "", "/etc/php/8.3/fpm/php-fpm.conf"},
+		// Not read: systemd's prefixes, a relative program, quotes,
+		// specifiers and variables, -d, options run together or joined to
+		// their value, a missing value, a word that is no option, and
+		// "=" after a flag.
+		{"-" + fpm + " -c /a", "", "", ""},
+		{"php-fpm -c /a", "", "", ""},
+		{"/opt/plesk/php/8.3/sbin/../../8.2/sbin/php-fpm -c /a", "", "", ""},
+		{fpm + ` -c "/a b/php.ini"`, "", "", ""},
+		{fpm + " -c '/a'", "", "", ""},
+		{fpm + " -c %h/php.ini", "", "", ""},
+		{fpm + " -c $INI", "", "", ""},
+		{fpm + " -c /a ; /bin/true", "", "", ""},
+		{fpm + ` -c /a\ b`, "", "", ""},
+		{fpm + " -d memory_limit=1G -c /a", "", "", ""},
+		{fpm + " -nc /a", "", "", ""},
+		{fpm + " -c/a/php.ini", "", "", ""},
+		{fpm + " -c=/a/php.ini", "", "", ""},
+		{fpm + " --fpm-config", "", "", ""},
+		{fpm + " /a/php-fpm.conf", "", "", ""},
+		{fpm + " -F=1", "", "", ""},
+		{fpm + " -c " + strings.Repeat("/a", 4*maxPoolPath), "", "", ""},
+	} {
+		program, ini, config := execStart(c.command)
+		if program != c.program || ini != c.ini || config != c.config {
+			t.Errorf("%.80s: %q %q %q, want %q %q %q", c.command, program, ini, config, c.program, c.ini, c.config)
+		}
+	}
+}

@@ -249,7 +249,8 @@ const pleskDedicatedAnswer = "=> /opt/plesk/php/8.2/etc/php-fpm.conf\n" +
 // (talk.plesk.com/threads/php-fpm-stuck-on-os-vendor-version.368606), and
 // nginx's fastcgi_pass "unix:/var/www/vhosts/system/DOMAIN/php-fpm.sock"
 // (a generated nginx.conf in stackoverflow.com/questions/78666976). Its
-// PHP settings carry, and its version is not known from the pool.
+// PHP settings carry, and its version is not known from the pool. The
+// php.ini Plesk starts it with is named in a note, as no unit was read.
 func TestResolvePHPFindsAPleskDomainsOwnPool(t *testing.T) {
 	pools := ParseFPMPools([]byte(pleskDedicatedAnswer))
 	var got []string
@@ -280,8 +281,10 @@ func TestResolvePHPFindsAPleskDomainsOwnPool(t *testing.T) {
 			{File: example, Line: 36, Name: "max_input_vars", Value: "5000"},
 			{File: example, Line: 37, Name: "max_execution_time", Value: "600", Admin: true},
 		}; s.Pool != example+" [example.com]" || !slices.Equal(s.PoolPHP.Settings, want) || !slices.Equal(s.PoolPHP.Locked, []string{"max_execution_time"}) ||
-			s.PHPSource != "" || len(s.Notes) != 1 || s.Notes[0].Part != "info" ||
-			!strings.Contains(s.Notes[0].Text, "("+example+"), and that file does not say which PHP version Plesk started it with; the old server runs PHP 8.2, 8.3, so the website's version is not known.") {
+			s.PHPSource != "" || len(s.Notes) != 2 || s.Notes[1].Part != "info" ||
+			!strings.Contains(s.Notes[1].Text, "("+example+"), and that file does not say which PHP version Plesk started it with; the old server runs PHP 8.2, 8.3, so the website's version is not known.") ||
+			s.Notes[0].Part != "php" || s.Notes[0].Where != "/var/www/vhosts/system/example.com/etc/php.ini" ||
+			!strings.Contains(s.Notes[0].Text, "read PHP settings from /var/www/vhosts/system/example.com/etc/php.ini too (php-fpm -c, as the systemd units Plesk writes for a domain's own PHP-FPM name it; no unit Sifruno read for this domain names it).") {
 			t.Fatalf("%s: pool %q, settings %+v, locked %v, source %q, notes:\n%s", pass, s.Pool, s.PoolPHP.Settings, s.PoolPHP.Locked, s.PHPSource, items(s.Notes))
 		}
 	}
@@ -299,7 +302,7 @@ func TestResolvePHPFindsAPleskDomainsOwnPool(t *testing.T) {
 	} {
 		s := ServerSite{Server: "apache", PHPPass: "proxy:unix:///var/www/vhosts/system/example.com/php-fpm.sock|fcgi://127.0.0.1:9000"}
 		s.ResolvePHP(pools, tc.versions)
-		if s.PHPSource != tc.source || len(s.Notes) != 1 || !strings.Contains(s.Notes[0].Text, tc.note) {
+		if s.PHPSource != tc.source || len(s.Notes) != 2 || !strings.Contains(s.Notes[1].Text, tc.note) {
 			t.Errorf("%v: source %q, notes:\n%s", tc.versions, s.PHPSource, items(s.Notes))
 		}
 	}
@@ -307,13 +310,311 @@ func TestResolvePHPFindsAPleskDomainsOwnPool(t *testing.T) {
 	shop := ServerSite{Server: "nginx", PHPPass: `"unix:/var/www/vhosts/system/shop.example.org/php-fpm.sock"`}
 	shop.ResolvePHP(pools, versions)
 	if shop.Pool != shopFile+" [shop.example.org]" || !slices.Equal(FPMPoolSettingsOf(pools[2]), []string{"upload_max_filesize=64M"}) ||
-		len(shop.Notes) != 2 || shop.Notes[0].Where != shopFile+" line 36" || shop.Notes[1].Part != "info" ||
-		!strings.Contains(shop.Notes[0].Text, "The line include = php-fpm.d/shop.conf in PHP-FPM's configuration was not followed: PHP-FPM also reads the files this line names, and Sifruno did not: its value is a relative name") {
+		len(shop.Notes) != 3 || shop.Notes[0].Part != "php" || shop.Notes[1].Where != shopFile+" line 36" || shop.Notes[2].Part != "info" ||
+		!strings.Contains(shop.Notes[1].Text, "The line include = php-fpm.d/shop.conf in PHP-FPM's configuration was not followed: PHP-FPM also reads the files this line names, and Sifruno did not: its value is a relative name") {
 		t.Fatalf("shop: pool %q, notes:\n%s", shop.Pool, items(shop.Notes))
 	}
 	blog := ServerSite{Server: "apache", PHPPass: "proxy:unix:///var/www/vhosts/system/blog.example.net/php-fpm.sock|fcgi://127.0.0.1:9000"}
 	blog.ResolvePHP(pools, versions)
 	if blog.Pool != "/opt/plesk/php/8.2/etc/php-fpm.d/blog.example.net.conf [blog.example.net]" || blog.PHPSource != "php8.2-fpm" {
 		t.Fatalf("blog: pool %q, source %q", blog.Pool, blog.PHPSource)
+	}
+}
+
+// pleskUnit is the unit file Plesk writes to start a domain's own PHP-FPM
+// with PHP version, its ExecStart (line 5) and ExecReload lines as a user
+// printed them from /lib/systemd/system/plesk-php73-fpm_DOMAIN.COM_144.service
+// (talk.plesk.com/threads/is-there-a-way-to-restart-reset-opcache-periodically-or-invalidate-not-accessed-files-dedicated-fpm-handler.363837).
+// The rest of the file is not public; these lines are this test's.
+func pleskUnit(version, domain string) string {
+	system := "/var/www/vhosts/system/" + domain
+	return "[Unit]\nDescription=PHP-FPM of " + domain + "\n\n[Service]\n" +
+		"ExecStart=/opt/plesk/php/" + version + "/sbin/php-fpm -c " + system + "/etc/php.ini --fpm-config " + system + "/etc/php-fpm.conf --nodaemonize\n" +
+		"ExecReload=/bin/kill -USR2 $MAINPID\n\n[Install]\nWantedBy=multi-user.target\n"
+}
+
+// pleskUnitsAnswer runs FPMPoolsCommand below root, with each shell, and
+// returns its answer with root taken out.
+func pleskUnitsAnswer(t *testing.T, root string) string {
+	t.Helper()
+	shells := []string{"/bin/sh"}
+	if _, err := os.Stat("/bin/bash"); err == nil {
+		shells = append(shells, "/bin/bash")
+	}
+	var first string
+	for _, shell := range shells {
+		cmd := exec.Command(shell, "-c", fpmPoolsBelow(t, root))
+		cmd.Env = append(os.Environ(), "LC_ALL=en_US.UTF-8", "IFS=x", "R=/etc")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", shell, err, out)
+		}
+		answer := strings.ReplaceAll(string(out), root, "")
+		if first == "" {
+			first = answer
+		} else if answer != first {
+			t.Fatalf("%s answers otherwise:\n%s\nthan:\n%s", shell, answer, first)
+		}
+	}
+	return first
+}
+
+// The command reads the unit files Plesk starts its domains' own PHP-FPMs
+// with, as systemd finds them: in /etc/systemd/system, and in
+// /usr/lib/systemd/system, which is /lib/systemd/system too where /lib is
+// a link to usr/lib, so that folder is not read twice. A unit file that is
+// a link, root's not, or named in other characters is not read, nor are
+// Plesk's other units; grep prints at most four ExecStart lines of one,
+// and no ExecStartPre. The answer gives each domain's pool its units, and
+// the version the unit runs.
+func TestFPMPoolsCommandReadsPleskUnits(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/grep"); err != nil {
+		t.Skip("no /usr/bin/grep")
+	}
+	root := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		at := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	system := "/var/www/vhosts/system/"
+	for _, domain := range []string{"example.com", "shop.example.org", "blog.example.net"} {
+		write(system+domain+"/etc/php-fpm.conf", pleskDedicated(domain, "php_value[memory_limit] = 512M\n"))
+	}
+	lib := "/usr/lib/systemd/system/"
+	write(lib+"plesk-php83-fpm_example.com_12.service", pleskUnit("8.3", "example.com"))
+	write(lib+"plesk-php83-fpm_example.com_12.service.d/limit_nofile.conf", "[Service]\nLimitNOFILE=4096\n")
+	write(lib+"plesk-php83-fpm.service", "[Service]\nExecStart=/opt/plesk/php/8.3/sbin/php-fpm --nodaemonize\n")
+	write(lib+"restart-plesk-php83-fpm.service", "[Service]\nExecStart=/bin/systemctl try-restart plesk-php83-fpm_*\n")
+	write(lib+"plesk-php83-fpm_x;y_1.service", pleskUnit("8.3", "example.com"))
+	// Five ExecStart lines and an ExecStartPre: grep prints four.
+	write(lib+"plesk-php74-fpm_blog.example.net_3.service", "[Service]\nExecStartPre=/bin/true\nExecStart=\n"+
+		"ExecStart=/opt/plesk/php/7.4/sbin/php-fpm --fpm-config /var/www/vhosts/system/blog.example.net/etc/php-fpm.conf\n"+
+		"ExecStart=/opt/plesk/php/8.0/sbin/php-fpm --fpm-config /var/www/vhosts/system/blog.example.net/etc/php-fpm.conf\nExecStart=\n"+
+		"ExecStart=/opt/plesk/php/8.1/sbin/php-fpm --fpm-config /var/www/vhosts/system/blog.example.net/etc/php-fpm.conf\n")
+	write("/etc/systemd/system/plesk-php82-fpm_shop.example.org_7.service", pleskUnit("8.2", "shop.example.org"))
+	write("/root/secret.service", pleskUnit("5.6", "shop.example.org"))
+	if err := os.Symlink(filepath.Join(root, "/root/secret.service"), filepath.Join(root, "/etc/systemd/system/plesk-php56-fpm_shop.example.org_8.service")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("usr/lib", filepath.Join(root, "lib")); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		write(lib+"plesk-php80-fpm_notroot.test_1.service", pleskUnit("8.0", "notroot.test"))
+		if err := os.Chown(filepath.Join(root, lib+"plesk-php80-fpm_notroot.test_1.service"), 65534, 65534); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		t.Log("not root: the owner check is not exercised")
+	}
+
+	answer := pleskUnitsAnswer(t, root)
+	_, units, ok := strings.Cut(answer, "~> ")
+	exampleLine := "5:ExecStart=/opt/plesk/php/8.3/sbin/php-fpm -c /var/www/vhosts/system/example.com/etc/php.ini --fpm-config /var/www/vhosts/system/example.com/etc/php-fpm.conf --nodaemonize\n"
+	want := "/etc/systemd/system/plesk-php82-fpm_shop.example.org_7.service\n" +
+		"5:ExecStart=/opt/plesk/php/8.2/sbin/php-fpm -c /var/www/vhosts/system/shop.example.org/etc/php.ini --fpm-config /var/www/vhosts/system/shop.example.org/etc/php-fpm.conf --nodaemonize\n" +
+		"~> /usr/lib/systemd/system/plesk-php74-fpm_blog.example.net_3.service\n" +
+		"3:ExecStart=\n" +
+		"4:ExecStart=/opt/plesk/php/7.4/sbin/php-fpm --fpm-config /var/www/vhosts/system/blog.example.net/etc/php-fpm.conf\n" +
+		"5:ExecStart=/opt/plesk/php/8.0/sbin/php-fpm --fpm-config /var/www/vhosts/system/blog.example.net/etc/php-fpm.conf\n" +
+		"6:ExecStart=\n" +
+		"~> /usr/lib/systemd/system/plesk-php83-fpm_example.com_12.service\n" + exampleLine
+	if !ok || units != want {
+		t.Fatalf("units read:\n%s\nwant:\n%s\nanswer:\n%s", units, want, answer)
+	}
+
+	pools := ParseFPMPools([]byte(answer))
+	if len(pools) != 3 {
+		t.Fatalf("%d pools: %+v", len(pools), pools)
+	}
+	got := map[string][]FPMUnit{}
+	for _, p := range pools {
+		got[p.Name] = p.Units
+	}
+	if u := got["example.com"]; len(u) != 1 || u[0] != (FPMUnit{File: lib + "plesk-php83-fpm_example.com_12.service", Line: 5, Program: "/opt/plesk/php/8.3/sbin/php-fpm",
+		INI: system + "example.com/etc/php.ini", Config: system + "example.com/etc/php-fpm.conf"}) {
+		t.Errorf("example.com's units %+v", u)
+	}
+	if u := got["shop.example.org"]; len(u) != 1 || u[0].Program != "/opt/plesk/php/8.2/sbin/php-fpm" || u[0].File != "/etc/systemd/system/plesk-php82-fpm_shop.example.org_7.service" {
+		t.Errorf("shop.example.org's units %+v", u)
+	}
+	// Four ExecStart lines read: grep may have stopped before the one
+	// systemd runs, so the unit's command is not known.
+	if u := got["blog.example.net"]; len(u) != 1 || u[0].Program != "" || u[0].File != lib+"plesk-php74-fpm_blog.example.net_3.service" {
+		t.Errorf("blog.example.net's units %+v", u)
+	}
+
+	versions := map[string]string{"/opt/plesk/php/8.2/sbin/php-fpm": "8.2", "/opt/plesk/php/8.3/sbin/php-fpm": "8.3"}
+	for _, c := range []struct{ domain, source, note string }{
+		{"example.com", "php8.3-fpm", "which the systemd unit Plesk writes for it runs with /opt/plesk/php/8.3/sbin/php-fpm (/usr/lib/systemd/system/plesk-php83-fpm_example.com_12.service line 5), PHP 8.3, so that is its version."},
+		{"shop.example.org", "php8.2-fpm", "runs with /opt/plesk/php/8.2/sbin/php-fpm (/etc/systemd/system/plesk-php82-fpm_shop.example.org_7.service line 5), PHP 8.2"},
+		{"blog.example.net", "", "nor do the systemd units Plesk writes for it (/usr/lib/systemd/system/plesk-php74-fpm_blog.example.net_3.service) name one PHP version Sifruno knows; the old server runs PHP 8.2, 8.3, so the website's version is not known."},
+	} {
+		s := ServerSite{Server: "nginx", PHPPass: "unix:" + system + c.domain + "/php-fpm.sock"}
+		s.ResolvePHP(pools, versions)
+		if s.PHPSource != c.source || len(s.Notes) != 2 || s.Notes[1].Part != "info" || !strings.Contains(s.Notes[1].Text, c.note) {
+			t.Errorf("%s: source %q, notes:\n%s", c.domain, s.PHPSource, items(s.Notes))
+		}
+	}
+}
+
+// Where /lib is a folder of its own (a system whose /usr is not merged),
+// its unit folder is read; a unit folder with a link on its way is not.
+func TestFPMPoolsCommandReadsUnitsWhereLibIsAFolder(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/grep"); err != nil {
+		t.Skip("no /usr/bin/grep")
+	}
+	root := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		at := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("/var/www/vhosts/system/example.com/etc/php-fpm.conf", pleskDedicated("example.com", ""))
+	write("/lib/systemd/system/plesk-php82-fpm_example.com_4.service", pleskUnit("8.2", "example.com"))
+	write("/srv/units/system/plesk-php83-fpm_example.com_5.service", pleskUnit("8.3", "example.com"))
+	if err := os.MkdirAll(filepath.Join(root, "/usr/lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "/srv/units"), filepath.Join(root, "/usr/lib/systemd")); err != nil {
+		t.Fatal(err)
+	}
+	answer := pleskUnitsAnswer(t, root)
+	if _, units, _ := strings.Cut(answer, "~> "); units != "/lib/systemd/system/plesk-php82-fpm_example.com_4.service\n"+
+		"5:ExecStart=/opt/plesk/php/8.2/sbin/php-fpm -c /var/www/vhosts/system/example.com/etc/php.ini --fpm-config /var/www/vhosts/system/example.com/etc/php-fpm.conf --nodaemonize\n" {
+		t.Fatalf("units read:\n%s", answer)
+	}
+	s := ServerSite{Server: "apache", PHPPass: "proxy:unix:///var/www/vhosts/system/example.com/php-fpm.sock|fcgi://127.0.0.1:9000"}
+	s.ResolvePHP(ParseFPMPools([]byte(answer)), nil)
+	if s.PHPSource != "php8.2-fpm" {
+		t.Fatalf("source %q, notes:\n%s", s.PHPSource, items(s.Notes))
+	}
+}
+
+// At MaxFPMUnits the command reads no further unit file, and says so.
+func TestFPMPoolsCommandBoundsPleskUnits(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/grep"); err != nil {
+		t.Skip("no /usr/bin/grep")
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, "/usr/lib/systemd/system")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range MaxFPMUnits + 1 {
+		name := "plesk-php83-fpm_d" + strconv.Itoa(10000+i) + ".test_1.service"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(pleskUnit("8.3", "d"+strconv.Itoa(10000+i)+".test")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := exec.Command("/bin/sh", "-c", fpmPoolsBelow(t, root)).Output()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	answer := strings.ReplaceAll(string(out), root, "")
+	if n := strings.Count(answer, "~> "); n != MaxFPMUnits || !strings.HasSuffix(answer, "d10999.test/etc/php-fpm.conf --nodaemonize\n!! limit\n") {
+		t.Fatalf("%d units read, ending:\n%s", n, answer[max(0, len(answer)-300):])
+	}
+}
+
+// The parser reads a unit's ExecStart as systemd runs it: an empty
+// ExecStart resets the command, a second one or a line grep may have
+// stopped before leaves it not known, and a unit outside the folders the
+// command reads is no unit. A unit goes to the pool whose file its
+// ExecStart names, or whose domain its name carries.
+func TestParseFPMPoolsReadsPleskUnits(t *testing.T) {
+	const conf = "/var/www/vhosts/system/example.com/etc/php-fpm.conf"
+	main := "=> " + conf + "\n6:[example.com]\n7:prefix = /var/www/vhosts/system/$pool\n11:listen = php-fpm.sock\n<=\n"
+	run := "/opt/plesk/php/8.3/sbin/php-fpm --fpm-config " + conf
+	for _, c := range []struct {
+		name, units string
+		want        []FPMUnit
+		clipped     bool
+	}{
+		{"an empty ExecStart before the command", "~> /usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service\n4:ExecStart=\n5:ExecStart=" + run + "\n",
+			[]FPMUnit{{File: "/usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service", Line: 5, Program: "/opt/plesk/php/8.3/sbin/php-fpm", Config: conf}}, false},
+		{"two commands", "~> /usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service\n4:ExecStart=" + run + "\n5:ExecStart=" + run + "\n",
+			[]FPMUnit{{File: "/usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service", Line: 5}}, false},
+		{"an empty ExecStart last", "~> /usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service\n4:ExecStart=" + run + "\n5:ExecStart =\n",
+			[]FPMUnit{{File: "/usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service", Line: 5}}, false},
+		{"a unit of another domain that runs this file", "~> /etc/systemd/system/plesk-php82-fpm_other.test_2.service\n9:ExecStart=/opt/plesk/php/8.2/sbin/php-fpm -y " + conf + "\n",
+			[]FPMUnit{{File: "/etc/systemd/system/plesk-php82-fpm_other.test_2.service", Line: 9, Program: "/opt/plesk/php/8.2/sbin/php-fpm", Config: conf}}, false},
+		{"a unit of another domain", "~> /etc/systemd/system/plesk-php82-fpm_other.test_2.service\n9:ExecStart=/opt/plesk/php/8.2/sbin/php-fpm\n", nil, false},
+		{"a unit outside the folders read", "~> /run/systemd/system/plesk-php83-fpm_example.com_1.service\n5:ExecStart=" + run + "\n" +
+			"~> /usr/lib/systemd/system/../../../tmp/plesk-php83-fpm_example.com_1.service\n5:ExecStart=" + run + "\n", nil, false},
+		{"lines before any unit", "5:ExecStart=" + run + "\n", nil, false},
+		{"more units than a pool keeps", strings.Repeat("~> /usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service\n5:ExecStart="+run+"\n", maxPoolUnits+1),
+			slices.Repeat([]FPMUnit{{File: "/usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service", Line: 5, Program: "/opt/plesk/php/8.3/sbin/php-fpm", Config: conf}}, maxPoolUnits), true},
+	} {
+		pools := ParseFPMPools([]byte(main + c.units + "== /etc/php-fpm.d/www.conf\n1:[www]\n2:listen = /run/php-fpm/www.sock\n"))
+		if len(pools) != 2 || !slices.Equal(pools[0].Units, c.want) || pools[0].UnitsClipped != c.clipped || pools[1].Units != nil {
+			t.Errorf("%s: units %+v clipped %v; www's %+v", c.name, pools[0].Units, pools[0].UnitsClipped, pools[1].Units)
+		}
+	}
+}
+
+// The version comes from the units that run the pool's file: Plesk's
+// program names it, or FPMVersionsCommand's answer for another; units
+// that disagree, run a program of no known version, or could not be read
+// leave it to the server's PHP versions, as before, and their names in
+// the note. The php.ini the unit hands PHP-FPM is named in a note, and a
+// unit that reads none (-n) gets none.
+func TestResolvePHPTakesThePleskUnitsVersion(t *testing.T) {
+	const conf = "/var/www/vhosts/system/example.com/etc/php-fpm.conf"
+	main := "=> " + conf + "\n6:[example.com]\n7:prefix = /var/www/vhosts/system/$pool\n11:listen = php-fpm.sock\n35:php_value[memory_limit] = 1024M\n<=\n"
+	unit := func(file, line string) string { return "~> /usr/lib/systemd/system/" + file + "\n" + line + "\n" }
+	ini := "/var/www/vhosts/system/example.com/etc/php.ini"
+	versions := map[string]string{"/opt/plesk/php/8.2/sbin/php-fpm": "8.2", "/opt/plesk/php/8.3/sbin/php-fpm": "8.3", "/usr/sbin/php-fpm8.1": "8.1"}
+	for _, c := range []struct {
+		name, units, source, version, ini string
+	}{
+		{"Plesk's program", unit("plesk-php83-fpm_example.com_1.service", "5:ExecStart=/opt/plesk/php/8.3/sbin/php-fpm -c "+ini+" --fpm-config "+conf+" --nodaemonize"),
+			"php8.3-fpm", "runs with /opt/plesk/php/8.3/sbin/php-fpm (/usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service line 5), PHP 8.3, so that is its version.",
+			"(php-fpm -c in /usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service line 5)"},
+		{"Plesk's program FPMVersionsCommand did not list", unit("plesk-php74-fpm_example.com_1.service", "5:ExecStart=/opt/plesk/php/7.4/sbin/php-fpm --php-ini=/srv/x.ini -y "+conf),
+			"php7.4-fpm", "PHP 7.4, so that is its version.", "read PHP settings from /srv/x.ini too (php-fpm -c in"},
+		{"another program of a known version", unit("plesk-php81-fpm_example.com_1.service", "5:ExecStart=/usr/sbin/php-fpm8.1 -n --fpm-config "+conf),
+			"php8.1-fpm", "runs with /usr/sbin/php-fpm8.1", ""},
+		{"two units that agree", unit("plesk-php83-fpm_example.com_1.service", "5:ExecStart=/opt/plesk/php/8.3/sbin/php-fpm -c "+ini+" -y "+conf) +
+			unit("plesk-php83-fpm_example.com_2.service", "5:ExecStart=/opt/plesk/php/8.3/sbin/php-fpm -c "+ini+" -y "+conf),
+			"php8.3-fpm", "PHP 8.3, so that is its version; 1 more of its units name the same.", "(php-fpm -c in /usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service line 5)"},
+		{"two units that disagree", unit("plesk-php82-fpm_example.com_1.service", "5:ExecStart=/opt/plesk/php/8.2/sbin/php-fpm -c "+ini+" -y "+conf) +
+			unit("plesk-php83-fpm_example.com_2.service", "5:ExecStart=/opt/plesk/php/8.3/sbin/php-fpm -c "+ini+" -y "+conf),
+			"", "nor do the systemd units Plesk writes for it (/usr/lib/systemd/system/plesk-php82-fpm_example.com_1.service, /usr/lib/systemd/system/plesk-php83-fpm_example.com_2.service) name one PHP version Sifruno knows; the old server runs PHP 8.1, 8.2, 8.3, so the website's version is not known.",
+			"(php-fpm -c in /usr/lib/systemd/system/plesk-php82-fpm_example.com_1.service line 5)"},
+		{"a program of no known version", unit("plesk-php83-fpm_example.com_1.service", "5:ExecStart=/srv/php/sbin/php-fpm -c "+ini+" -y "+conf),
+			"", "name one PHP version Sifruno knows; the old server runs PHP 8.1, 8.2, 8.3, so the website's version is not known.", "(php-fpm -c in"},
+		{"a unit that could not be read", unit("plesk-php83-fpm_example.com_1.service", "5:ExecStart=/opt/plesk/php/8.3/sbin/php-fpm -c \"/a b/php.ini\" -y "+conf),
+			"", "(/usr/lib/systemd/system/plesk-php83-fpm_example.com_1.service) name one PHP version Sifruno knows", "no unit Sifruno read for this domain names it)"},
+		{"a unit of the domain that runs another file", unit("plesk-php83-fpm_example.com_1.service", "5:ExecStart=/opt/plesk/php/8.3/sbin/php-fpm -y /etc/other.conf"),
+			"", "name one PHP version Sifruno knows", "no unit Sifruno read for this domain names it)"},
+		{"no unit", "", "", "and that file does not say which PHP version Plesk started it with; the old server runs PHP 8.1, 8.2, 8.3", "no unit Sifruno read for this domain names it)"},
+	} {
+		s := ServerSite{Server: "nginx", PHPPass: "unix:/var/www/vhosts/system/example.com/php-fpm.sock", Where: "example.com.conf line 3"}
+		s.ResolvePHP(ParseFPMPools([]byte(main+c.units)), versions)
+		notes := items(s.Notes)
+		info := s.Notes[len(s.Notes)-1]
+		if s.PHPSource != c.source || info.Part != "info" || info.Where != "example.com.conf line 3" || !strings.Contains(info.Text, c.version) ||
+			!slices.Equal(FPMPoolSettingsOf(ParseFPMPools([]byte(main))[0]), []string{"memory_limit=1024M"}) || s.PoolPHP.Settings[0].Value != "1024M" {
+			t.Errorf("%s: source %q, notes:\n%s", c.name, s.PHPSource, notes)
+		}
+		switch {
+		case c.ini == "" && len(s.Notes) != 1:
+			t.Errorf("%s: a php.ini noted for a unit that reads none:\n%s", c.name, notes)
+		case c.ini != "" && (len(s.Notes) != 2 || s.Notes[0].Part != "php" || !strings.Contains(s.Notes[0].Text, c.ini) ||
+			!strings.Contains(s.Notes[0].Text, "Plesk writes that file as a whole php.ini: the PHP version's php.ini with the service plan's and the domain's settings merged in, so the website's own settings cannot be told apart from the server's there, and the file is not carried.")):
+			t.Errorf("%s: the php.ini note lacks %q:\n%s", c.name, c.ini, notes)
+		}
 	}
 }

@@ -1,0 +1,257 @@
+package sitesource
+
+// The zzProof's comparison (docs/proofs/server-move-main-phpvalue/run.sh):
+// run.sh copies this file into internal/sitesource as zz_proof_test.go for
+// the run and removes it. It reads what each live Apache listed and the
+// files it read (each case's folder named /etc/apache2, as the move reads
+// it), what the live PHP printed, and for the Plesk case the files below
+// its root, and compares what the move's own code makes of them with what
+// PHP applied.
+
+import (
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+// live reads a page index.php printed: name='value' [ini_set=took|refused].
+func zzLive(t *testing.T, file string) (values, sets map[string]string) {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, sets = map[string]string{}, map[string]string{}
+	for _, l := range strings.Split(string(b), "\n") {
+		name, rest, ok := strings.Cut(l, "=")
+		if !ok || strings.ContainsAny(name, " <") {
+			continue
+		}
+		v, set, _ := strings.Cut(rest, " ini_set=")
+		values[name] = strings.Trim(v, "'")
+		sets[name] = set
+	}
+	return values, sets
+}
+
+// flag writes a php_flag value as ini_get prints it.
+func zzFlag(v string) string {
+	switch strings.ToLower(v) {
+	case "on", "1", "true", "yes":
+		return "1"
+	case "off", "0", "false", "no", "":
+		return "0"
+	}
+	return v
+}
+
+type zzProof struct {
+	t          *testing.T
+	pass, fail int
+}
+
+func (p *zzProof) check(ok bool, what string) {
+	if ok {
+		p.t.Logf("PASS  %s", what)
+		p.pass++
+		return
+	}
+	p.t.Logf("FAIL  %s", what)
+	p.fail++
+}
+
+func (p *zzProof) done() {
+	p.t.Logf("%d passed, %d failed", p.pass, p.fail)
+	if p.fail > 0 {
+		p.t.Fail()
+	}
+}
+
+func zzApacheCase(t *testing.T, dir string) ApacheSite {
+	t.Helper()
+	conf := dir + "/conf"
+	etc := func(s string) string { return strings.ReplaceAll(s, conf, "/etc/apache2") }
+	list, err := os.ReadFile(dir + "/includes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods, err := os.ReadFile(dir + "/modules.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{}
+	for _, l := range strings.Split(string(list), "\n") {
+		if i := strings.Index(l, conf+"/"); i >= 0 {
+			b, err := os.ReadFile(strings.TrimSpace(l[i:]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			texts[etc(strings.TrimSpace(l[i:]))] = etc(string(b))
+		}
+	}
+	inc, err := ParseApacheIncludes([]byte(etc(string(list))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded := ParseApacheModules(mods)
+	m, err := ParseApacheMainLoaded(inc, answerFor(inc, texts), loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := "/etc/apache2/sites/blog.conf"
+	sites, err := ParseApacheLoaded(site, []byte(texts[site]), loaded)
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("%s: %v %+v", dir, err, sites)
+	}
+	m.Inherit(sites)
+	s := sites[0]
+	t.Logf("parser: ModPHP %q PHPHandler %q mod_php %v", s.ModPHP, s.PHPHandler, s.PHPValue.ModPHP)
+	for _, p := range s.PHPValue.Settings {
+		lock := ""
+		if p.Admin {
+			lock = " (locked)"
+		}
+		t.Logf("parser: carried %s=%s from %s line %d%s", p.Name, p.Value, p.File, p.Line, lock)
+	}
+	for _, n := range s.Notes {
+		t.Logf("parser: note [%s] %s: %s", n.Part, n.Where, n.Text)
+	}
+	for _, n := range s.Refused {
+		t.Logf("parser: refused %s: %s", n.Where, n.Text)
+	}
+	return s
+}
+
+func zzCarried(s ApacheSite) map[string]zzSetting {
+	out := map[string]zzSetting{}
+	for _, p := range s.PHPValue.Settings {
+		out[p.Name] = zzSetting{p.Value, p.Admin, p.File}
+	}
+	return out
+}
+
+type zzSetting struct {
+	Value string
+	Admin bool
+	File  string
+}
+
+func zzNotesHave(s ApacheSite, text string) bool {
+	for _, n := range s.Notes {
+		if strings.Contains(n.Text, text) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestZZProofApacheMain: a real Apache with mod_php against what the move
+// carries for the same files.
+func TestZZProofApacheMain(t *testing.T) {
+	work := os.Getenv("PROOF_WORK")
+	if work == "" {
+		t.Skip("PROOF_WORK not set")
+	}
+	p := &zzProof{t: t}
+	defer p.done()
+
+	t.Log("== case main: the main server's PHP lines under the virtual host's")
+	s := zzApacheCase(t, work+"/apache/main")
+	c := zzCarried(s)
+	values, sets := zzLive(t, work+"/apache/main/live-root.txt")
+	sub, _ := zzLive(t, work+"/apache/main/live-sub.txt")
+	p.check(s.ModPHP != "" && s.PHPValue.ModPHP, "the site's PHP is mod_php, from the main server's handler line")
+	for _, name := range []string{"max_input_vars", "memory_limit", "max_execution_time", "default_socket_timeout", "upload_max_filesize", "max_file_uploads", "display_errors"} {
+		got, ok := c[name]
+		want := values[name]
+		if name == "display_errors" {
+			got.Value, want = zzFlag(got.Value), zzFlag(want)
+		}
+		p.check(ok && got.Value == want, "carried "+name+"="+got.Value+" ("+got.File+"), PHP applied "+values[name])
+		if set := sets[name]; set != "" {
+			p.check(got.Admin == (set == "refused"), "carried "+name+" locked="+map[bool]string{true: "yes", false: "no"}[got.Admin]+", PHP's ini_set "+set)
+		}
+	}
+	p.check(strings.Contains(c["memory_limit"].File, "admin.conf"), "memory_limit is the main server's php_admin_value, over the virtual host's php_value")
+	p.check(strings.Contains(c["max_input_vars"].File, "blog.conf"), "max_input_vars is the virtual host's php_value, over the main server's")
+	for _, name := range []string{"session.save_handler", "session.save_path"} {
+		_, ok := c[name]
+		p.check(!ok && values[name] != "" && values[name] != "false" && zzNotesHave(s, name), name+" applied on the old server ("+values[name]+"), names the old server's own way of keeping sessions: not carried, named in a note")
+	}
+	// The soap extension is not loaded here, so PHP knows no such setting
+	// (ini_get gives false); the move names the line all the same.
+	_, ok := c["soap.wsdl_cache_dir"]
+	p.check(!ok && zzNotesHave(s, "soap.wsdl_cache_dir"), "soap.wsdl_cache_dir (PHP here has no soap extension: "+values["soap.wsdl_cache_dir"]+"): not carried, named in a note")
+	_, ok = c["post_max_size"]
+	p.check(!ok && values["post_max_size"] != sub["post_max_size"], "post_max_size held for /sub only ("+values["post_max_size"]+" at the root, "+sub["post_max_size"]+" in /sub): not carried")
+	_, ok = c["max_input_time"]
+	p.check(!ok && values["max_input_time"] == "60", "max_input_time from <IfModule !mod_php.c> and <Directory /other>: neither applied (60), neither carried")
+
+	t.Log("== case addtype: AddType application/x-httpd-php .php in the main server")
+	s = zzApacheCase(t, work+"/apache/addtype")
+	values, _ = zzLive(t, work+"/apache/addtype/live-root.txt")
+	p.check(values["max_input_vars"] == "3333", "PHP ran the site (max_input_vars "+values["max_input_vars"]+")")
+	p.check(s.ModPHP != "" && zzCarried(s)["max_input_vars"].Value == "3333", "the site's PHP is mod_php, from the AddType line, and max_input_vars 3333 is carried")
+
+	t.Log("== case vhostaddtype: AddType in the virtual host")
+	s = zzApacheCase(t, work+"/apache/vhostaddtype")
+	values, _ = zzLive(t, work+"/apache/vhostaddtype/live-root.txt")
+	p.check(values["max_input_vars"] == "4444", "PHP ran the site (max_input_vars "+values["max_input_vars"]+")")
+	p.check(len(s.Refused) == 0 && zzCarried(s)["max_input_vars"].Value == "4444", "the virtual host's AddType is not refused, and max_input_vars 4444 is carried")
+}
+
+// TestZZProofPlesk: a Plesk domain's own PHP-FPM, its systemd unit and its
+// php.ini, read by the move's own command below the case's root.
+func TestZZProofPlesk(t *testing.T) {
+	work := os.Getenv("PROOF_WORK")
+	if work == "" {
+		t.Skip("PROOF_WORK not set")
+	}
+	p := &zzProof{t: t}
+	defer p.done()
+	root := work + "/plesk/root"
+	out, err := exec.Command("/bin/sh", "-c", fpmPoolsBelow(t, root)).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("FPMPoolsCommand below %s:\n%s", root, strings.ReplaceAll(string(out), root, "R"))
+	vout, err := exec.Command("/bin/sh", "-c", FPMVersionsCommand).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions := ParseFPMVersions(vout)
+	t.Logf("FPMVersionsCommand on this machine: %v", versions)
+	pools := ParseFPMPools(out)
+	const conf = "/var/www/vhosts/system/example.test/etc/php-fpm.conf"
+	var listen string
+	for _, pool := range pools {
+		if pool.File == conf && len(pool.Listen) > 0 {
+			listen = pool.Listen[0]
+		}
+	}
+	p.check(listen != "", "the domain's own pool is read from "+conf+", listening at "+strings.ReplaceAll(listen, root, "R"))
+	s := ServerSite{Server: "nginx", PHPPass: "unix:" + listen, Where: "example.test.conf line 1"}
+	s.ResolvePHP(pools, versions)
+	t.Logf("plan: PHP %q", s.PHPSource)
+	for _, set := range s.PoolPHP.Settings {
+		t.Logf("plan: carried %s=%s admin=%v from %s line %d", set.Name, set.Value, set.Admin, set.File, set.Line)
+	}
+	for _, n := range s.Notes {
+		t.Logf("plan: note [%s] %s: %s", n.Part, n.Where, strings.ReplaceAll(n.Text, root, "R"))
+	}
+	p.check(s.PHPSource == "php8.2-fpm", "the site's PHP is 8.2, the version its unit's ExecStart runs (/opt/plesk/php/8.2), not 8.3, the only PHP-FPM this machine has")
+	php := map[string]zzSetting{}
+	for _, set := range s.PoolPHP.Settings {
+		php[set.Name] = zzSetting{set.Value, set.Admin, set.File}
+	}
+	values, sets := zzLive(t, work+"/plesk/live.txt")
+	p.check(php["memory_limit"].Value == "300M" && values["memory_limit"] == "300M" && sets["memory_limit"] == "took", "memory_limit: the pool's php_value 300M carried; PHP-FPM applied 300M over php.ini's 200M, ini_set took")
+	p.check(php["default_socket_timeout"].Value == "70" && php["default_socket_timeout"].Admin && values["default_socket_timeout"] == "70" && sets["default_socket_timeout"] == "refused", "default_socket_timeout: the pool's php_admin_value 70 carried locked; PHP-FPM applied 70 over php.ini's 50, ini_set refused")
+	_, ok := php["precision"]
+	named := false
+	for _, n := range s.Notes {
+		named = named || n.Part == "php" && strings.Contains(n.Text, "/var/www/vhosts/system/example.test/etc/php.ini") && strings.Contains(n.Text, "not carried")
+	}
+	p.check(!ok && values["precision"] == "10" && named, "precision, in the domain's php.ini only: PHP-FPM applied it (10); not carried, and the plan names the php.ini")
+}

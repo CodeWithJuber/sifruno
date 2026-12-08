@@ -876,8 +876,49 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   every folder on its way, with no link; its pool listens below its
   `prefix`. That file names no PHP version, and Plesk starts it with the
   `/opt/plesk/php/X.Y` chosen for the domain, so the site takes the
-  server's only PHP version, or none with a note to check it in Plesk. Seen on Apache 2.4.58 with mod_php 8.3.6 and PHP-FPM 8.3.6
+  server's only PHP version, or none with a note to check it in Plesk.
+  Seen on Apache 2.4.58 with mod_php 8.3.6 and PHP-FPM 8.3.6
   (`docs/proofs/server-move-main-php`).
+- **The PHP version Plesk starts a domain's own PHP-FPM with**
+  (2026-12-08). Plesk starts that PHP-FPM with a systemd unit of its own,
+  `plesk-phpXY-fpm_DOMAIN_N.service` in `/lib/systemd/system` on Debian
+  and `/usr/lib/systemd/system` on RHEL, whose `ExecStart` runs
+  `/opt/plesk/php/X.Y/sbin/php-fpm -c .../etc/php.ini --fpm-config
+  .../etc/php-fpm.conf` (public Plesk forum posts; no Plesk server was
+  read). The pools' read prints, from the unit folders root owns with no
+  link on the way, each such unit that is root's own regular file, at most
+  1000, with its `ExecStart` lines. A site takes X.Y when every unit that
+  hands PHP-FPM its pool's file runs the same version; a unit whose command
+  uses systemd's quoting, specifiers or variables, or several commands,
+  keeps the earlier rule. Drop-in files beside a unit are not read. The
+  `php.ini` the unit names is not carried: Plesk writes it as a whole
+  `php.ini`, the version's own with the service plan's and the domain's
+  settings merged in, so the domain's lines cannot be told from the
+  server's, and the domain's settings are in the pool's `php_value` and
+  `php_admin_value` lines, which win over it (seen on PHP-FPM 8.3.6
+  started as the unit starts it). The plan names the file.
+- **Apache's main-server PHP lines for a mod_php site, and `AddType`**
+  (2026-12-08). mod_php merges a request's PHP settings from Apache's
+  main server's top level, then the virtual host's top level, then the
+  `<Directory>` sections in order of depth, the main server's first for
+  the same folder, and a `php_admin_` line keeps its setting from any
+  later line. The listing now reads the main server's `php_value`,
+  `php_flag`, `php_admin_value` and `php_admin_flag` lines at the top
+  level, in an `<IfModule>` that holds and in a `<Directory>` for the
+  site's document root or a folder above it, at most 128, and merges
+  them in that order under the virtual host's and the root `.htaccess`'s
+  lines. A setting the main server locked with a `php_admin_` line is
+  kept and a virtual host's or `.htaccess`'s change to it is named as not
+  carried. A line that tells PHP where the old server keeps its own error
+  log, sessions, caches or temporary files (RHEL's `php.conf` sets
+  `session.save_path` and `soap.wsdl_cache_dir` under `/var/lib/php`) is
+  named and not carried, so this server's own folders hold. A main-server section for part of
+  the site, or under a condition the listing cannot judge, is a note.
+  `AddType application/x-httpd-php .php`, which makes mod_php PHP's
+  handler when no `SetHandler` or `AddHandler` gives one, now counts as
+  mod_php in the main server and the virtual host; an `AddHandler` for
+  `.php` still goes over it. Seen on Apache 2.4.58 with mod_php 8.3.6
+  (`docs/proofs/server-move-main-phpvalue`).
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its
@@ -890,8 +931,8 @@ Linux server still leaves behind, each named in the plan:
 - a pool behind an include line the move does not follow (outside the
   folders only root writes, in a DirectAdmin user's own file, or a
   relative one in Plesk's per-domain `php-fpm.conf`), and the
-  `etc/php.ini` Plesk starts a domain's own PHP-FPM with, and that
-  PHP-FPM's version, which its systemd unit names;
+  `etc/php.ini` Plesk starts a domain's own PHP-FPM with, whose own lines
+  cannot be told from the server's;
 - PHP's version for mod_php on a server with several PHP-FPM versions of
   its major version, where Apache loads it from a file without one
   (RHEL's `modules/libphp.so`).

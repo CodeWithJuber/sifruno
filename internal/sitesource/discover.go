@@ -758,14 +758,27 @@ func pleskOwnPool(p FPMPool) bool {
 }
 
 // pleskOwnVersion gives a site whose PHP ran in the PHP-FPM Plesk runs for
-// its domain (pleskOwnPool) the one PHP version the old server runs; with
-// several, the version is not known, and the note says so. The files read
-// do not say which of them Plesk started it with, so /usr/sbin/php-fpm's,
-// the version given to a pool that names none, is not taken: Plesk's own
-// PHP is in /opt/plesk/php.
+// its domain (pleskOwnPool) the PHP version the systemd unit Plesk writes
+// for it starts it with (pleskUnitVersion). Without one, it gives the one
+// PHP version the old server runs; with several, the version is not known,
+// and the note says so. The pool's file does not say which of them Plesk
+// started it with, so /usr/sbin/php-fpm's, the version given to a pool
+// that names none, is not taken: Plesk's own PHP is in /opt/plesk/php.
 func (s *ServerSite) pleskOwnVersion(p FPMPool, versions map[string]string) {
+	if v, u, more, ok := pleskUnitVersion(p, versions); ok {
+		s.PHPSource = "php" + v + "-fpm"
+		text := "The website's PHP ran in the PHP-FPM Plesk runs for its domain (" + clip(p.File) + "), which the systemd unit Plesk writes for it runs with " + clip(u.Program) + " (" + clip(u.File) + " line " + strconv.Itoa(u.Line) + "), PHP " + v + ", so that is its version"
+		if more > 0 {
+			text += "; " + strconv.Itoa(more) + " more of its units name the same"
+		}
+		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: text + ".", Where: s.Where})
+		return
+	}
 	distinct := phpVersions(versions)
 	text := "The website's PHP ran in the PHP-FPM Plesk runs for its domain (" + clip(p.File) + "), and that file does not say which PHP version Plesk started it with"
+	if names := unitNames(p); names != "" {
+		text += ", nor do the systemd units Plesk writes for it (" + names + ") name one PHP version Sifruno knows"
+	}
 	if len(distinct) == 1 {
 		s.PHPSource = "php" + distinct[0] + "-fpm"
 		s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: text + "; the old server runs PHP " + distinct[0] + " only, so that is its version.", Where: s.Where})
@@ -776,6 +789,88 @@ func (s *ServerSite) pleskOwnVersion(p FPMPool, versions map[string]string) {
 		text = "The website's PHP ran in the PHP-FPM Plesk runs for its domain (" + clip(p.File) + "), and neither that file nor the old server's PHP-FPM programs say which PHP version it is. Check it in Plesk (the domain's PHP Settings) and set the same here before cutover."
 	}
 	s.Notes = append(s.Notes, sitemodel.Item{Part: "info", Text: text, Where: s.Where})
+}
+
+// pleskProgram is Plesk's own PHP-FPM program, the version in its path.
+var pleskProgram = regexp.MustCompile(`^/opt/plesk/php/([5-8])\.([0-9])/sbin/php-fpm$`)
+
+// pleskUnitVersion is the PHP version the systemd units Plesk writes for
+// the PHP-FPM of a Plesk domain's own pool start it with: the units whose
+// ExecStart hands PHP-FPM the pool's file (--fpm-config) run the program
+// FPMVersionsCommand gave a version (versions), or Plesk's
+// /opt/plesk/php/X.Y/sbin/php-fpm, X.Y, and every one of them the same
+// version. It returns the first such unit and how many more there are. A
+// unit of the domain whose ExecStart could not be read, or more units than
+// the pool keeps, leave the version not known (ok false), as do units that
+// name another version or a program of none known.
+func pleskUnitVersion(p FPMPool, versions map[string]string) (version string, first FPMUnit, more int, ok bool) {
+	if p.UnitsClipped {
+		return "", FPMUnit{}, 0, false
+	}
+	n := 0
+	for _, u := range p.Units {
+		if u.Program == "" {
+			return "", FPMUnit{}, 0, false
+		}
+		if u.Config != p.File {
+			continue
+		}
+		v := versions[u.Program]
+		if m := pleskProgram.FindStringSubmatch(u.Program); v == "" && m != nil {
+			v = m[1] + "." + m[2]
+		}
+		if v == "" || version != "" && v != version {
+			return "", FPMUnit{}, 0, false
+		}
+		if n == 0 {
+			version, first = v, u
+		}
+		n++
+	}
+	return version, first, max(n-1, 0), n > 0
+}
+
+// unitNames names the pool's units, at most three, for a note.
+func unitNames(p FPMPool) string {
+	var names []string
+	for _, u := range p.Units {
+		if len(names) == 3 {
+			names = append(names, "and more")
+			break
+		}
+		names = append(names, clip(u.File))
+	}
+	if p.UnitsClipped && len(names) <= 3 {
+		names = append(names, "and more")
+	}
+	return strings.Join(names, ", ")
+}
+
+// pleskINI notes, for a site whose PHP ran in the PHP-FPM Plesk runs for
+// its domain, the php.ini that PHP-FPM reads (-c): the one the first unit
+// that hands PHP-FPM the pool's file names, or, with no such unit read,
+// /var/www/vhosts/system/DOMAIN/etc/php.ini beside the pool's file, as
+// Plesk's units name it (FPMPoolsCommand). Plesk writes that file as a
+// whole php.ini, the handler's with the plan's and the domain's settings
+// merged in, so the domain's own lines cannot be told from the server's
+// there, and it is not carried; the pool's lines, which win over it, are.
+// A unit with no php.ini of its own (-n, or no -c) reads the program's
+// php.ini, which is the server's, so there is no note.
+func (s *ServerSite) pleskINI(p FPMPool) {
+	ini, from := path.Join(path.Dir(p.File), "php.ini"), "php-fpm -c, as the systemd units Plesk writes for a domain's own PHP-FPM name it; no unit Sifruno read for this domain names it"
+	for _, u := range p.Units {
+		if u.Program != "" && u.Config == p.File {
+			if u.INI == "" {
+				return
+			}
+			ini, from = u.INI, "php-fpm -c in "+clip(u.File)+" line "+strconv.Itoa(u.Line)
+			break
+		}
+	}
+	s.Notes = append(s.Notes, sitemodel.Item{Part: "php", Text: "The PHP-FPM Plesk runs for the website's domain read PHP settings from " + clip(ini) + " too (" + from + "). " +
+		"Plesk writes that file as a whole php.ini: the PHP version's php.ini with the service plan's and the domain's settings merged in, so the website's own settings cannot be told apart from the server's there, and the file is not carried. " +
+		"The pool's php_value and php_admin_value lines, where Plesk writes the domain's PHP settings and which win over that php.ini, are. " +
+		"A setting the website needs from that php.ini alone is not carried; if it needs one, set it again in the website's PHP settings.", Where: clip(ini)})
 }
 
 // poolName is a pool as the notes name it: "FILE [NAME]".
@@ -816,6 +911,9 @@ func unfollowed(pools []FPMPool) []string {
 // notes the lines that do not carry.
 func (s *ServerSite) usePool(p FPMPool) {
 	s.Pool = poolName(p)
+	if pleskOwnPool(p) {
+		s.pleskINI(p)
+	}
 	const source = "PHP-FPM pool"
 	if p.Clipped {
 		s.Notes = append(s.Notes, clippedPHP(source, s.Pool))

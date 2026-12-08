@@ -1,0 +1,267 @@
+## A mod_php website's PHP lines from Apache's main server, AddType, and a Plesk domain's own PHP-FPM version
+date: 2026-12-08T20:11:47Z
+commit: aa5a674 (1 changed files)
+  Server version: Apache/2.4.58 (Ubuntu)
+  PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)
+
+### Apache case main (127.0.0.1:48373)
+--- apache/main/conf/conf.d/admin.conf
+php_value max_input_vars 1111
+php_admin_value memory_limit 256M
+php_value max_execution_time 11
+<Directory W/apache/main/www>
+    php_value max_execution_time 13
+    php_value default_socket_timeout 14
+    php_value upload_max_filesize 33M
+    php_admin_flag display_errors off
+</Directory>
+<Directory W/apache/main/www/blog/sub>
+    php_value post_max_size 44M
+</Directory>
+<Directory W/apache/main/other>
+    php_value max_input_time 77
+</Directory>
+--- apache/main/conf/conf.d/php.conf
+# mod_php's handler, as Debian's php8.3.conf sets it.
+<FilesMatch ".+\.ph(?:ar|p|tml)$">
+    SetHandler application/x-httpd-php
+</FilesMatch>
+# Session and WSDL cache lines inside <IfModule mod_php.c>, as RHEL's php.conf has them.
+<IfModule mod_php.c>
+    php_value session.save_handler "files"
+    php_value session.save_path    "W/apache/main/sessions"
+    php_value soap.wsdl_cache_dir  "W/apache/main/wsdlcache"
+</IfModule>
+<IfModule !mod_php.c>
+    php_value max_input_time 99
+</IfModule>
+--- apache/main/conf/sites/blog.conf
+<VirtualHost 127.0.0.1:48373>
+    ServerName blog.test
+    DocumentRoot W/apache/main/www/blog
+    php_value max_input_vars 2222
+    php_value memory_limit 512M
+    php_value default_socket_timeout 22
+    <Directory W/apache/main/www/blog>
+        php_flag display_errors on
+        php_value max_file_uploads 8
+    </Directory>
+</VirtualHost>
+--- apache/main/conf/sites/zz-main.conf
+<Directory W/apache/main/www/blog>
+    php_value max_file_uploads 9
+</Directory>
+  Syntax OK
+--- GET /index.php (what PHP applied)
+  max_input_vars='2222'
+  memory_limit='256M' ini_set=refused
+  max_execution_time='13' ini_set=took
+  default_socket_timeout='14' ini_set=took
+  upload_max_filesize='33M'
+  post_max_size='8M'
+  max_file_uploads='8'
+  max_input_time='60'
+  display_errors='0' ini_set=refused
+  precision='14' ini_set=took
+  session.save_handler='files'
+  session.save_path='W/apache/main/sessions'
+  soap.wsdl_cache_dir=false
+--- GET /sub/index.php
+  max_input_vars='2222'
+  memory_limit='256M' ini_set=refused
+  max_execution_time='13' ini_set=took
+  default_socket_timeout='14' ini_set=took
+  upload_max_filesize='33M'
+  post_max_size='44M'
+  max_file_uploads='8'
+  max_input_time='60'
+  display_errors='0' ini_set=refused
+  precision='14' ini_set=took
+  session.save_handler='files'
+  session.save_path='W/apache/main/sessions'
+  soap.wsdl_cache_dir=false
+stopped 19250 (W/apache/main/run/httpd.pid)
+
+### Apache case addtype (127.0.0.1:46253)
+--- apache/addtype/conf/conf.d/php.conf
+AddType application/x-httpd-php .php
+--- apache/addtype/conf/sites/blog.conf
+<VirtualHost 127.0.0.1:46253>
+    ServerName blog.test
+    DocumentRoot W/apache/addtype/www/blog
+    php_value max_input_vars 3333
+</VirtualHost>
+  Syntax OK
+--- GET /index.php (what PHP applied)
+  max_input_vars='3333'
+  memory_limit='128M' ini_set=took
+  max_execution_time='30' ini_set=took
+  default_socket_timeout='60' ini_set=took
+  upload_max_filesize='2M'
+  post_max_size='8M'
+  max_file_uploads='20'
+  max_input_time='60'
+  display_errors='' ini_set=took
+  precision='14' ini_set=took
+  session.save_handler='files'
+  session.save_path='/var/lib/php/sessions'
+  soap.wsdl_cache_dir=false
+stopped 19291 (W/apache/addtype/run/httpd.pid)
+
+### Apache case vhostaddtype (127.0.0.1:39673)
+--- apache/vhostaddtype/conf/sites/blog.conf
+<VirtualHost 127.0.0.1:39673>
+    ServerName blog.test
+    DocumentRoot W/apache/vhostaddtype/www/blog
+    AddType application/x-httpd-php .php
+    php_value max_input_vars 4444
+</VirtualHost>
+  Syntax OK
+--- GET /index.php (what PHP applied)
+  max_input_vars='4444'
+  memory_limit='128M' ini_set=took
+  max_execution_time='30' ini_set=took
+  default_socket_timeout='60' ini_set=took
+  upload_max_filesize='2M'
+  post_max_size='8M'
+  max_file_uploads='20'
+  max_input_time='60'
+  display_errors='' ini_set=took
+  precision='14' ini_set=took
+  session.save_handler='files'
+  session.save_path='/var/lib/php/sessions'
+  soap.wsdl_cache_dir=false
+stopped 19330 (W/apache/vhostaddtype/run/httpd.pid)
+
+### Plesk case: a domain's own PHP-FPM (R = W/plesk/root)
+--- plesk/root/var/www/vhosts/system/example.test/etc/php.ini
+[PHP]
+default_socket_timeout = 50
+display_errors = Off
+engine = On
+max_input_vars = 1234
+memory_limit = 200M
+precision = 10
+short_open_tag = Off
+--- plesk/root/var/www/vhosts/system/example.test/etc/php-fpm.conf
+[global]
+error_log = W/plesk/root/var/www/vhosts/system/example.test/logs/php-fpm_error.log
+log_level = warning
+
+[example.test]
+prefix = W/plesk/root/var/www/vhosts/system/$pool
+user = nobody
+group = nogroup
+
+listen = php-fpm.sock
+listen.owner = nobody
+listen.group = nogroup
+listen.mode = 0660
+
+chdir = /
+
+; php.ini custom configuration directives
+php_value[memory_limit] = 300M
+php_admin_value[default_socket_timeout] = 70
+
+pm = ondemand
+pm.max_children = 2
+pm.process_idle_timeout = 10s
+--- plesk/root/usr/lib/systemd/system/plesk-php82-fpm_example.test_7.service
+[Unit]
+Description=The PHP 8.2 FastCGI Process Manager for example.test
+After=network.target
+
+[Service]
+Type=notify
+ExecStart=/opt/plesk/php/8.2/sbin/php-fpm -c /var/www/vhosts/system/example.test/etc/php.ini --fpm-config /var/www/vhosts/system/example.test/etc/php-fpm.conf --nodaemonize
+ExecReload=/bin/kill -USR2 $MAINPID
+
+[Install]
+WantedBy=multi-user.target
+--- PHP-FPM 8.3 started as the unit starts it (php-fpm -c ... --fpm-config ..., with --pid): its php.ini against the pool's lines
+--- GET /index.php (what PHP-FPM applied)
+  max_input_vars='1234'
+  memory_limit='300M' ini_set=took
+  max_execution_time='30' ini_set=took
+  default_socket_timeout='70' ini_set=refused
+  upload_max_filesize='2M'
+  post_max_size='8M'
+  max_file_uploads='20'
+  max_input_time='-1'
+  display_errors='' ini_set=took
+  precision='10' ini_set=took
+  session.save_handler='files'
+  session.save_path='/var/lib/php/sessions'
+  soap.wsdl_cache_dir=false
+stopped 19378 (W/plesk/apache/httpd.pid)
+stopped 19376 (W/plesk/run/php-fpm.pid)
+
+### What the move's code makes of the same files (internal/sitesource, zz_proof_test.go)
+== case main: the main server's PHP lines under the virtual host's
+parser: ModPHP "/etc/apache2/conf.d/php.conf line 3" PHPHandler "" mod_php true
+parser: carried max_input_vars=2222 from /etc/apache2/sites/blog.conf line 4
+parser: carried memory_limit=512M from /etc/apache2/sites/blog.conf line 5
+parser: carried default_socket_timeout=22 from /etc/apache2/sites/blog.conf line 6
+parser: carried display_errors=on from /etc/apache2/sites/blog.conf line 8
+parser: carried max_file_uploads=8 from /etc/apache2/sites/blog.conf line 9
+PASS  the site's PHP is mod_php, from the main server's handler line
+PASS  carried max_input_vars=2222 (/etc/apache2/sites/blog.conf), PHP applied 2222
+FAIL  carried memory_limit=512M (/etc/apache2/sites/blog.conf), PHP applied 256M
+FAIL  carried memory_limit locked=no, PHP's ini_set refused
+FAIL  carried max_execution_time= (), PHP applied 13
+PASS  carried max_execution_time locked=no, PHP's ini_set took
+FAIL  carried default_socket_timeout=22 (/etc/apache2/sites/blog.conf), PHP applied 14
+PASS  carried default_socket_timeout locked=no, PHP's ini_set took
+FAIL  carried upload_max_filesize= (), PHP applied 33M
+PASS  carried max_file_uploads=8 (/etc/apache2/sites/blog.conf), PHP applied 8
+FAIL  carried display_errors=1 (/etc/apache2/sites/blog.conf), PHP applied 0
+FAIL  carried display_errors locked=no, PHP's ini_set refused
+FAIL  memory_limit is the main server's php_admin_value, over the virtual host's php_value
+PASS  max_input_vars is the virtual host's php_value, over the main server's
+FAIL  session.save_handler applied on the old server (files), names the old server's own way of keeping sessions: not carried, named in a note
+FAIL  session.save_path applied on the old server (W/apache/main/sessions), names the old server's own way of keeping sessions: not carried, named in a note
+FAIL  soap.wsdl_cache_dir (PHP here has no soap extension: false): not carried, named in a note
+PASS  post_max_size held for /sub only (8M at the root, 44M in /sub): not carried
+PASS  max_input_time from <IfModule !mod_php.c> and <Directory /other>: neither applied (60), neither carried
+== case addtype: AddType application/x-httpd-php .php in the main server
+parser: ModPHP "" PHPHandler "" mod_php true
+parser: carried max_input_vars=3333 from /etc/apache2/sites/blog.conf line 4
+PASS  PHP ran the site (max_input_vars 3333)
+FAIL  the site's PHP is mod_php, from the AddType line, and max_input_vars 3333 is carried
+== case vhostaddtype: AddType in the virtual host
+parser: ModPHP "" PHPHandler "" mod_php true
+parser: carried max_input_vars=4444 from /etc/apache2/sites/blog.conf line 5
+parser: refused /etc/apache2/sites/blog.conf line 4: AddType: Sifruno does not convert this line of a virtual host.
+PASS  PHP ran the site (max_input_vars 4444)
+FAIL  the virtual host's AddType is not refused, and max_input_vars 4444 is carried
+10 passed, 13 failed
+--- FAIL: TestZZProofApacheMain (0.00s)
+FPMPoolsCommand below W/plesk/root:
+        => /var/www/vhosts/system/example.test/etc/php-fpm.conf
+        1:[global]
+        5:[example.test]
+        6:prefix = R/var/www/vhosts/system/$pool
+        10:listen = php-fpm.sock
+        18:php_value[memory_limit] = 300M
+        19:php_admin_value[default_socket_timeout] = 70
+        <=
+FPMVersionsCommand on this machine: map[/usr/sbin/php-fpm8.3:8.3]
+PASS  the domain's own pool is read from /var/www/vhosts/system/example.test/etc/php-fpm.conf, listening at R/var/www/vhosts/system/example.test/php-fpm.sock
+plan: PHP "php8.3-fpm"
+plan: carried memory_limit=300M admin=false from /var/www/vhosts/system/example.test/etc/php-fpm.conf line 18
+plan: carried default_socket_timeout=70 admin=true from /var/www/vhosts/system/example.test/etc/php-fpm.conf line 19
+plan: note [info] example.test.conf line 1: The website's PHP ran in the PHP-FPM Plesk runs for its domain (/var/www/vhosts/system/example.test/etc/php-fpm.conf), and that file does not say which PHP version Plesk started it with; the old server runs PHP 8.3 only, so that is its version.
+FAIL  the site's PHP is 8.2, the version its unit's ExecStart runs (/opt/plesk/php/8.2), not 8.3, the only PHP-FPM this machine has
+PASS  memory_limit: the pool's php_value 300M carried; PHP-FPM applied 300M over php.ini's 200M, ini_set took
+PASS  default_socket_timeout: the pool's php_admin_value 70 carried locked; PHP-FPM applied 70 over php.ini's 50, ini_set refused
+FAIL  precision, in the domain's php.ini only: PHP-FPM applied it (10); not carried, and the plan names the php.ini
+3 passed, 2 failed
+--- FAIL: TestZZProofPlesk (0.04s)
+FAIL
+FAIL	sifruno/internal/sitesource	0.049s
+FAIL
+
+### Processes left
+none: no apache2 or php-fpm8.3 process has the work folder in its command line
+go test exit: 1

@@ -3,6 +3,7 @@ package sitesource
 import (
 	"cmp"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -33,9 +34,11 @@ type ApacheSite struct {
 	// php_admin_flag lines mod_php applied to the whole site set, for a
 	// site whose PHP is mod_php, the one PHP that reads them (readPHP):
 	// those at the virtual host's top level and in its <Directory> section
-	// for the document root, also inside an <IfModule> for PHP's module;
-	// php_admin settings are locked (Admin), and ModPHP is set. It is
-	// empty for any other site: its PHP lines are notes.
+	// for the document root, also inside an <IfModule> for PHP's module,
+	// over those of Apache's main server that held for the site
+	// (ApacheMain.Inherit), each setting with the file and line it came
+	// from; php_admin settings are locked (Admin), and ModPHP is set. It
+	// is empty for any other site: its PHP lines are notes.
 	PHPValue htaccess.PHPINI
 	// ModPHP is where the old server's own Apache configuration hands the
 	// site's PHP files to mod_php ("FILE line N"), when ApacheMain.Inherit
@@ -86,6 +89,17 @@ type apacheSitePHP struct {
 	// an <If> section may undo it.
 	own, set, add, late *htaccess.Node
 	lateOff             bool
+	// addType is the virtual host's first AddType line that gives .php
+	// mod_php's type (modPHPHandlers), which hands PHP files to mod_php
+	// where no AddHandler or SetHandler holds for them (apacheMainPHP).
+	addType *htaccess.Node
+	// run is what readPHP last judged the lines against. main are the PHP
+	// lines of Apache's main server that hold for the site, and mainNotes
+	// the notes on those that may (ApacheMain.mainPHP): readPHP lays the
+	// virtual host's lines over them for a site whose PHP was mod_php.
+	run       phpRun
+	main      []apacheMainPHPLine
+	mainNotes []sitemodel.Item
 }
 
 // phpRun is what a virtual host's PHP lines are judged against (readPHP):
@@ -330,6 +344,16 @@ func apacheSite(file string, vh *htaccess.Node, mods ApacheModules) ApacheSite {
 			case "alias":
 				if want, ok := panelAliases[arg(0)]; ok && len(n.Args) == 2 && strings.HasSuffix(arg(1), want) {
 					s.Notes = append(s.Notes, sitemodel.Item{Part: "rule", Text: n.Name + " " + clip(arg(0)) + ": the old server's panel served its own pages there (statistics or error pages) from " + clip(arg(1)) + "; they are not carried, and this server shows its own.", Where: at(n)})
+					continue
+				}
+				s.Refused = append(s.Refused, sitemodel.Item{Part: "rule", Text: n.Name + ": Sifruno does not convert this line of a virtual host.", Where: at(n)})
+			case "addtype":
+				// AddType application/x-httpd-php .php hands PHP files to
+				// mod_php as an AddHandler line would, where no handler
+				// line holds for them (apacheMainPHP); any other AddType
+				// is not converted.
+				if len(n.Args) >= 2 && modPHPHandlers[strings.ToLower(n.Args[0])] && phpExtension(n.Args[1:]) {
+					s.php.addType = cmp.Or(s.php.addType, n)
 					continue
 				}
 				s.Refused = append(s.Refused, sitemodel.Item{Part: "rule", Text: n.Name + ": Sifruno does not convert this line of a virtual host.", Where: at(n)})
@@ -871,10 +895,23 @@ func (s *ApacheSite) rejudge(run phpRun) {
 // PHP-FPM did nothing there: mod_php runs only the requests handed to it
 // (php_handler declines the rest), and PHP-FPM does not read Apache's
 // configuration.
+//
+// The PHP lines of Apache's main server that held for the site
+// (s.php.main, ApacheMain.mainPHP) count for a site whose PHP was
+// mod_php: the main server hands its PHP files to mod_php (ModPHP), or the
+// virtual host's own lines show it as above. mergePHP lays the virtual
+// host's lines over them as mod_php does, and each setting carries from
+// the line that won, with that line's file. A main server's line that
+// tells PHP where the old server keeps its own error log, sessions,
+// caches or temporary files (RHEL's php.conf sets session.save_path
+// /var/lib/php/session) is named in one note and not carried, as a PHP-FPM
+// pool's is: this server's PHP keeps the website's in folders of its own.
+// A site whose PHP ran in PHP-FPM gets one note that those lines did
+// nothing for it, and a site whose PHP ran in another handler nothing.
 func (s *ApacheSite) readPHP(run phpRun) {
 	p := s.php
 	file, lines, versions, mods := p.file, p.lines, p.versions, p.mods
-	p.notes, p.refused = nil, nil
+	p.notes, p.refused, p.run = nil, nil, run
 	at := func(n *htaccess.Node) string { return fmt.Sprintf("%s line %d", file, n.Line) }
 	section := func(n *htaccess.Node) string {
 		return "<" + n.Name + " " + clip(strings.Join(n.Args, " ")) + "> (" + at(n) + ")"
@@ -997,88 +1034,318 @@ func (s *ApacheSite) readPHP(run phpRun) {
 	if older != nil {
 		notes = append(notes, lined{older.Line, sitemodel.Item{Part: "info", Text: "Sifruno counts the PHP lines in the virtual host's <IfModule> sections for " + phpVersionOf(version) + " module, the first " + section(older) + ", as applied: Apache reads them only when that module is loaded, the virtual host names no other PHP version's module, and the old server's Apache did not list the modules it loads (httpd -M), so Sifruno takes the old server's PHP to be PHP " + strconv.Itoa(version) + ". If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover.", Where: at(older)}})
 	}
-	if top := mergePHP(whole, notCarried); len(top) > 0 {
-		var off *htaccess.PoolLine
-		s.PHPValue, off = htaccess.ApachePHPSettings(file, top)
-		for _, w := range slices.Concat(s.PHPValue.NotCarried, s.PHPValue.AdminNotCarried) {
-			notCarried(w.Line, w.Directive, w.Reason)
+	// mod says the website's PHP was mod_php: the main server hands its PHP
+	// files to it (ModPHP), or Apache took the virtual host's own PHP lines
+	// with no other handler for them. Only then do the main server's PHP
+	// lines count (mainPHP).
+	mod := run.fpm == "" && run.other == "" && (s.ModPHP != "" || len(whole) > 0)
+	var main []apacheMainPHPLine
+	var mainNotes []sitemodel.Item
+	if mod {
+		main = p.main
+		mainNotes = slices.Clone(p.mainNotes)
+	}
+	mainNotCarried := func(file string, line int, name, why string) {
+		mainNotes = append(mainNotes, sitemodel.Item{Part: "php", Text: "The PHP setting " + clip(name) + " in Apache's main server configuration is not carried: " + strings.TrimSuffix(why, ".") + ".", Where: fmt.Sprintf("%s line %d", file, line)})
+	}
+	if run.fpm != "" && len(p.main) > 0 {
+		first := fmt.Sprintf("%s line %d", p.main[0].file, p.main[0].n.Line)
+		more := ""
+		if n := len(p.main) - 1; n > 0 {
+			more = " and " + strconv.Itoa(n) + " more"
 		}
-		if off != nil {
-			refused := sitemodel.Item{Part: "php", Text: off.Directive + " engine " + clip(off.Value) + ": the old server's mod_php ran none of this website's PHP files (with engine off it hands each request back to Apache, which answers with the file itself), and this server would run them. Sifruno does not move a website whose scripts were off.", Where: fmt.Sprintf("%s line %d", file, off.Line)}
+		mainNotes = append(mainNotes, sitemodel.Item{Part: "info", Text: "Apache's main server sets PHP lines for the website (" + first + more + "), which only mod_php reads, and the website's PHP ran in PHP-FPM, so they did nothing for it and are not carried.", Where: first})
+	}
+	won := mergePHP(siteRoot(s), whole, main, func(l mergeLine, name, why string) {
+		if l.main {
+			mainNotCarried(l.file, l.n.Line, name, why)
+			return
+		}
+		notCarried(l.n.Line, name, why)
+	})
+	// The lines that won: the main server's in the order Apache read them,
+	// each file's apart, as ApachePHPSettings reads one file, and then the
+	// virtual host's. A main server's line that names a folder or file of
+	// the old server's own (htaccess.FPMPoolSettings' Own) is named, not
+	// carried, as a PHP-FPM pool's is (ServerSite.settingNotes).
+	var top []htaccess.PoolLine
+	var files []string
+	byFile := map[string][]htaccess.PoolLine{}
+	var own []string
+	ownAt := ""
+	for _, w := range won {
+		pl := htaccess.PoolLine{Line: w.n.Line, Directive: strings.ToLower(w.n.Name), Name: w.n.Args[0], Value: w.n.Args[1]}
+		switch {
+		case !w.main:
+			top = append(top, pl)
+		case len(htaccess.FPMPoolSettings("", []htaccess.PoolLine{{Directive: "php_value", Name: pl.Name, Value: pl.Value}}).Own) > 0:
+			own = append(own, pl.Name)
+			ownAt = cmp.Or(ownAt, fmt.Sprintf("%s line %d", w.file, w.n.Line))
+		default:
+			if _, ok := byFile[w.file]; !ok {
+				files = append(files, w.file)
+			}
+			byFile[w.file] = append(byFile[w.file], pl)
+		}
+	}
+	type judged struct {
+		file string
+		main bool
+		ini  htaccess.PHPINI
+		off  *htaccess.PoolLine
+	}
+	var all []judged
+	for _, f := range files {
+		ini, off := htaccess.ApachePHPSettings(f, byFile[f])
+		all = append(all, judged{f, true, ini, off})
+	}
+	if len(top) > 0 {
+		ini, off := htaccess.ApachePHPSettings(file, top)
+		all = append(all, judged{file, false, ini, off})
+	}
+	for _, j := range all {
+		v := &s.PHPValue
+		v.Settings = append(v.Settings, j.ini.Settings...)
+		v.NotCarried = append(v.NotCarried, j.ini.NotCarried...)[:min(len(v.NotCarried)+len(j.ini.NotCarried), htaccess.MaxININotCarried)]
+		v.AdminNotCarried = append(v.AdminNotCarried, j.ini.AdminNotCarried...)[:min(len(v.AdminNotCarried)+len(j.ini.AdminNotCarried), htaccess.MaxININotCarried)]
+		for _, w := range j.ini.Warnings {
+			if j.main {
+				w.Reason = strings.Replace(w.Reason, "the old server's Apache virtual host set it", "the old server's Apache main server configuration set it", 1)
+			}
+			v.Warnings = append(v.Warnings, w)
+		}
+		for _, w := range slices.Concat(j.ini.NotCarried, j.ini.AdminNotCarried) {
+			if j.main {
+				mainNotCarried(w.File, w.Line, w.Directive, w.Reason)
+			} else {
+				notCarried(w.Line, w.Directive, w.Reason)
+			}
+		}
+		if off := j.off; off != nil {
+			refused := sitemodel.Item{Part: "php", Text: off.Directive + " engine " + clip(off.Value) + ": the old server's mod_php ran none of this website's PHP files (with engine off it hands each request back to Apache, which answers with the file itself), and this server would run them. Sifruno does not move a website whose scripts were off.", Where: fmt.Sprintf("%s line %d", j.file, off.Line)}
+			if j.main {
+				refused.Text = off.Directive + " engine " + clip(off.Value) + ": Apache's main server turns mod_php off for the website, so the old server's mod_php ran none of its PHP files (with engine off it hands each request back to Apache, which answers with the file itself), and this server would run them. Sifruno does not move a website whose scripts were off."
+			}
 			s.Refused = append(s.Refused, refused)
 			p.refused = append(p.refused, refused)
 		}
+	}
+	if len(own) > 0 {
+		mainNotes = append(mainNotes, sitemodel.Item{Part: "info", Text: "Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (" + clip(strings.Join(own, ", ")) + "); this server's PHP keeps the website's in folders of its own.", Where: ownAt})
+	}
+	if mod {
+		s.PHPValue.ModPHP = true
 	}
 	sort.SliceStable(notes, func(i, j int) bool { return notes[i].line < notes[j].line })
 	for _, n := range notes {
 		s.Notes = append(s.Notes, n.item)
 		p.notes = append(p.notes, n.item)
 	}
+	for _, item := range mainNotes {
+		s.Notes = append(s.Notes, item)
+		p.notes = append(p.notes, item)
+	}
+}
+
+// mergeLine is a PHP line mergePHP lays over the others: the virtual
+// host's, or one of Apache's main server (main) in file.
+type mergeLine struct {
+	n    *htaccess.Node
+	file string
+	main bool
 }
 
 // mergePHP lays the PHP lines mod_php applied to the whole site (readPHP)
-// over each other as merge_php_config does: the virtual host's top-level
-// lines first, then each <Directory> section for the document root in the
-// order they stand. It returns the line that won for each setting, in the
-// order they stand, and names each other line with why it did not
-// (notCarried, with its line, its setting and why).
-func mergePHP(lines []phpLine, notCarried func(line int, name, why string)) []htaccess.PoolLine {
-	// A layer is the top level (dir nil) or one <Directory> section, with
-	// its lines in the order they stand; the top level comes first.
+// over each other as mod_php does, the main server's lines that hold for
+// the site (ApacheMain.mainPHP) under the virtual host's, root being the
+// site's DocumentRoot (siteRoot). It returns the line that won for each
+// setting, the main server's first in the order Apache read them and then
+// the virtual host's in the order they stand, and names each other line
+// with why it did not (notCarried, with the line, its setting and why).
+//
+// mod_php keeps the lines of one configuration in a table, the last line
+// for a setting over the ones before it whatever their kind
+// (real_value_hnd), and merges a configuration over the one Apache
+// merged before it so that a line goes over what came before unless it
+// is a php_value or php_flag line (PHP_INI_PERDIR) and what came before a
+// php_admin one (PHP_INI_SYSTEM): merge_php_config copies the earlier
+// table and lays each entry of the later one over it when its status is
+// not lower (should_overwrite_per_dir_entry; php-src
+// sapi/apache2handler/apache_config.c, PHP-8.3). Apache merges, for a
+// request (github.com/apache/httpd, 2.4.58):
+//
+//   - the main server's lines outside every section, then the virtual
+//     host's, which ap_fixup_virtual_hosts (server/config.c) merges over
+//     the main server's for every virtual host;
+//   - then the <Directory> sections that hold for the file's folder, the
+//     main server's and the virtual host's in one list
+//     (merge_core_server_configs in server/core.c appends the virtual
+//     host's to the main server's), sorted by the number of parts of their
+//     path, "/" first, and then by their place in that list
+//     (ap_core_reorder_directories and reorder_sorter in server/core.c),
+//     so for one folder the main server's sections in the order Apache
+//     read them and then the virtual host's.
+//
+// Apache 2.4.58 with mod_php 8.3.6 applied exactly this: a virtual host's
+// php_value over the main server's, the main server's php_admin_value
+// over a virtual host's php_value (ini_set refused too), the main
+// server's <Directory> for a folder above the document root over the
+// virtual host's top-level line, and the virtual host's <Directory> for
+// the document root over the main server's for the same folder, read
+// after it.
+func mergePHP(root string, lines []phpLine, main []apacheMainPHPLine, notCarried func(l mergeLine, name, why string)) []mergeLine {
+	// A layer is one configuration: the main server's or the virtual
+	// host's top level (dir nil), or one <Directory> section, with its
+	// lines in the order they stand, and the number of parts of its path
+	// (depth).
 	type layer struct {
+		main  bool
 		dir   *htaccess.Node
-		lines []*htaccess.Node
+		file  string
+		seq   int
+		depth int
+		lines []mergeLine
 	}
-	layers := []*layer{{}}
+	depth := func(folder string) int {
+		if folder == "/" {
+			return 0
+		}
+		return strings.Count(folder, "/")
+	}
+	mainTop, vhostTop := &layer{main: true}, &layer{}
+	var dirs []*layer
+	order := map[*htaccess.Node]int{}
+	for i, l := range main {
+		order[l.n] = i
+		ly := mainTop
+		if l.sec != nil {
+			i := slices.IndexFunc(dirs, func(d *layer) bool { return d.seq == l.sec.seq })
+			if i < 0 {
+				i = len(dirs)
+				dirs = append(dirs, &layer{main: true, dir: l.sec.n, file: l.sec.file, seq: l.sec.seq, depth: depth(l.dir)})
+			}
+			ly = dirs[i]
+		}
+		ly.lines = append(ly.lines, mergeLine{n: l.n, file: l.file, main: true})
+	}
 	for _, l := range lines {
-		var dir *htaccess.Node
+		ly := vhostTop
 		if len(l.scope.sections) > 0 {
-			dir = l.scope.sections[0]
+			// docRootSection: a <Directory> section for the document root.
+			dir := l.scope.sections[0]
+			i := slices.IndexFunc(dirs, func(d *layer) bool { return !d.main && d.dir == dir })
+			if i < 0 {
+				i = len(dirs)
+				dirs = append(dirs, &layer{dir: dir, depth: depth(cmp.Or(root, path.Clean(dir.Args[0])))})
+			}
+			ly = dirs[i]
 		}
-		i := slices.IndexFunc(layers, func(ly *layer) bool { return ly.dir == dir })
-		if i < 0 {
-			i = len(layers)
-			layers = append(layers, &layer{dir: dir})
-		}
-		layers[i].lines = append(layers[i].lines, l.n)
+		ly.lines = append(ly.lines, mergeLine{n: l.n})
 	}
+	// The main server's sections stand before the virtual host's, each in
+	// the order they were met, so a stable sort keeps both orders.
+	slices.SortStableFunc(dirs, func(a, b *layer) int { return a.depth - b.depth })
+	layers := append([]*layer{mainTop, vhostTop}, dirs...)
 	admin := func(n *htaccess.Node) bool { return strings.HasPrefix(strings.ToLower(n.Name), "php_admin_") }
-	type winner struct{ n, dir *htaccess.Node }
+	at := func(l mergeLine) string {
+		if l.main {
+			return fmt.Sprintf("%s line %d", l.file, l.n.Line)
+		}
+		return "line " + strconv.Itoa(l.n.Line)
+	}
+	who := func(l mergeLine) string {
+		if l.main {
+			return "Apache's main server"
+		}
+		return "the virtual host"
+	}
+	section := func(ly *layer) string {
+		where := "line " + strconv.Itoa(ly.dir.Line)
+		if ly.main {
+			where = fmt.Sprintf("%s line %d", ly.file, ly.dir.Line)
+		}
+		return "<" + ly.dir.Name + " " + clip(strings.Join(ly.dir.Args, " ")) + "> (" + where + ")"
+	}
+	type winner struct {
+		l  mergeLine
+		ly *layer
+	}
 	won := map[string]winner{}
 	for _, ly := range layers {
 		last := map[string]int{}
-		for i, n := range ly.lines {
-			last[n.Args[0]] = i
+		for i, l := range ly.lines {
+			last[l.n.Args[0]] = i
 		}
-		for i, n := range ly.lines {
-			name := n.Args[0]
+		for i, l := range ly.lines {
+			name := l.n.Args[0]
 			if j := last[name]; j != i {
-				notCarried(n.Line, name, "a later line of the virtual host (line "+strconv.Itoa(ly.lines[j].Line)+") sets it again, and mod_php keeps the later line")
+				later := ly.lines[j]
+				if l.main {
+					notCarried(l, name, "a later line of Apache's main server ("+at(later)+") sets it again, and mod_php keeps the later line")
+				} else {
+					notCarried(l, name, "a later line of the virtual host (line "+strconv.Itoa(later.n.Line)+") sets it again, and mod_php keeps the later line")
+				}
 				continue
 			}
 			prev, ok := won[name]
+			vhosts := ok && !prev.l.main && !l.main
 			switch {
 			case !ok:
-			case admin(n) || !admin(prev.n):
-				// A layer after the top level is a <Directory> section.
-				dir := "<" + ly.dir.Name + " " + clip(strings.Join(ly.dir.Args, " ")) + "> (line " + strconv.Itoa(ly.dir.Line) + ")"
-				if prev.dir == nil {
-					notCarried(prev.n.Line, name, "line "+strconv.Itoa(n.Line)+" in "+dir+" sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands")
-				} else {
-					notCarried(prev.n.Line, name, "line "+strconv.Itoa(n.Line)+" in a later "+dir+" sets it again, and Apache applies the sections for one folder in the order they stand")
+			case admin(l.n) || !admin(prev.l.n):
+				var why string
+				switch {
+				case vhosts && prev.ly.dir == nil:
+					why = "line " + strconv.Itoa(l.n.Line) + " in " + section(ly) + " sets it again, and Apache applies a <Directory> section for the document root over the virtual host's own lines, wherever it stands"
+				case vhosts:
+					why = "line " + strconv.Itoa(l.n.Line) + " in a later " + section(ly) + " sets it again, and Apache applies the sections for one folder in the order they stand"
+				case ly.dir == nil:
+					// The virtual host's top level over the main server's.
+					why = "the virtual host sets it again (line " + strconv.Itoa(l.n.Line) + "), and Apache lays a virtual host's own lines over the main server's"
+				case prev.ly.dir == nil:
+					why = who(l) + " sets it again at " + at(l) + ", in " + section(ly) + ", and Apache applies a <Directory> section that holds the document root over the lines outside every section, wherever it stands"
+				case prev.ly.depth < ly.depth:
+					why = who(l) + " sets it again at " + at(l) + ", in " + section(ly) + ", and Apache applies a <Directory> section for a longer path after one for a shorter path"
+				default:
+					why = who(l) + " sets it again at " + at(l) + ", in " + section(ly) + ", and Apache applies the <Directory> sections for one folder in the order it read them, the main server's before the virtual host's"
 				}
+				notCarried(prev.l, name, why)
 			default:
-				notCarried(n.Line, name, "the virtual host locks it with a php_admin line (line "+strconv.Itoa(prev.n.Line)+"), which a "+strings.ToLower(n.Name)+" line in a <Directory> section cannot change, so the line did nothing there")
+				place := "in a <Directory> section"
+				switch {
+				case vhosts:
+				case l.main:
+					place = "in a <Directory> section of Apache's main server"
+				case ly.dir == nil:
+					place = "of the virtual host"
+				default:
+					place = "in the virtual host's <Directory> section"
+				}
+				lock := "line " + strconv.Itoa(prev.l.n.Line)
+				if prev.l.main {
+					lock = at(prev.l)
+				}
+				notCarried(l, name, who(prev.l)+" locks it with a php_admin line ("+lock+"), which a "+strings.ToLower(l.n.Name)+" line "+place+" cannot change, so the line did nothing there")
 				continue
 			}
-			won[name] = winner{n, ly.dir}
+			won[name] = winner{l, ly}
 		}
 	}
-	out := make([]htaccess.PoolLine, 0, len(won))
-	for name, w := range won {
-		out = append(out, htaccess.PoolLine{Line: w.n.Line, Directive: strings.ToLower(w.n.Name), Name: name, Value: w.n.Args[1]})
+	out := make([]mergeLine, 0, len(won))
+	for _, w := range won {
+		out = append(out, w.l)
 	}
-	slices.SortFunc(out, func(a, b htaccess.PoolLine) int { return a.Line - b.Line })
+	slices.SortFunc(out, func(a, b mergeLine) int {
+		switch {
+		case a.main && b.main:
+			return order[a.n] - order[b.n]
+		case a.main != b.main:
+			if a.main {
+				return -1
+			}
+			return 1
+		}
+		return a.n.Line - b.n.Line
+	})
 	return out
 }
 

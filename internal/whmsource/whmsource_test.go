@@ -206,10 +206,10 @@ func TestAnswersParseAsOverSSH(t *testing.T) {
 	if php, err := cpsource.ParseVhostPHP(a.PHP, whmtest.User, whmtest.Domain); err != nil || php != "ea-php82" || strings.Contains(string(a.PHP), "other.example.test") {
 		t.Fatalf("php: %q %v %s", php, err, a.PHP)
 	}
-	if dbs, err := cpsource.ParseDatabases(a.Databases, whmtest.User); err != nil || len(dbs) != 1 {
+	if dbs, _, err := cpsource.ParseDatabases(a.Databases, whmtest.User); err != nil || len(dbs) != 1 {
 		t.Fatalf("databases: %+v %v", dbs, err)
 	}
-	if users, err := cpsource.ParseDatabaseUsers(a.DatabaseUsers, whmtest.User); err != nil || len(users) != 1 {
+	if users, _, err := cpsource.ParseDatabaseUsers(a.DatabaseUsers, whmtest.User); err != nil || len(users) != 1 {
 		t.Fatalf("users: %+v %v", users, err)
 	}
 	// The site's certificate is no part of the answers every step carries.

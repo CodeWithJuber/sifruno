@@ -233,6 +233,25 @@
 
 ### Added
 
+- Updates: an admin opens **Updates** and sees which Sifruno the server
+  runs and the latest release on GitHub, with a link to what's new.
+  **Update now** asks first (the panel restarts and may not answer for a
+  minute or two; websites keep running), then follows the update and says
+  how it went: "Sifruno v1.3.0 is installed", or what failed, why and
+  what to do, with the log's last lines under Technical details. With no
+  release published, or one that is not newer, it says so and offers
+  Check again. Customers get neither the page nor its API.
+
+  The panel asks GitHub's latest release with a 10-second timeout, a
+  1 MiB limit and a 5-minute cache (`GET /api/v1/updates`, admins only).
+  The broker's one update operation takes a validated release tag and
+  starts `/usr/local/lib/sifruno/bin/sifruno-update` in the transient
+  unit `sifruno-update.service`, one at a time. The updater runs that
+  release's get.sh with the options `install.sh` recorded in
+  `/etc/sifruno/install-options` and keeps its state and log in
+  `/var/lib/sifruno-update`. `sifruno --version` prints the release, which
+  `build-release.sh` stamps from the tag. docs/installation.md (Update
+  Sifruno) covers updating from the panel and from the command line.
 - Install with one command: `curl -fsSL https://get.hostlelo.com | sudo bash`
   runs `scripts/install/get.sh` on a fresh AlmaLinux 9 server. It checks
   the server, then downloads the latest release (or the tag `--version`

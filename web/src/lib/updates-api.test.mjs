@@ -1,0 +1,172 @@
+// Updates page client checks with synthetic answers and fetch responses; no server or state.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
+const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.url), "utf8"));
+const api = await import(moduleURL(readFileSync(new URL("./updates-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL))));
+
+const notes = "https://github.com/CodeWithJuber/sifruno/releases/tag/v1.3.0";
+const latest = (change = {}) => ({ state: "found", tag: "v1.3.0", published_at: "2026-12-08T10:00:00Z", notes_url: notes, installable: true, checked_at: "2026-12-09T09:00:00Z", ...change });
+const report = (change = {}) => ({ $schema: "http://127.0.0.1:8080/UpdatesReport.json", installed: { version: "v1.2.3", release: true }, latest: latest(), update_available: true, can_update: true, run: null, ...change });
+const session = { authenticated: true, csrf_token: "c".repeat(43), expires_at: "2026-12-09T10:15:00Z" };
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
+
+async function withFetch(mock, operation) {
+  const original = globalThis.fetch; globalThis.fetch = mock;
+  try { await operation(); } finally { globalThis.fetch = original; }
+}
+
+// Answers the session read, then hands every other request to answer.
+function server(answer) {
+  const calls = [];
+  const mock = async (url, init) => {
+    if (url === "/api/v1/session") return json(session);
+    calls.push({ url, method: init.method, headers: init.headers, credentials: init.credentials, body: init.body === undefined ? undefined : JSON.parse(init.body) });
+    return answer(url, init);
+  };
+  return { calls, mock };
+}
+
+test("the server's answer is read strictly", () => {
+  const parsed = api.parseUpdatesReport(report());
+  assert.deepEqual(parsed, { installed: { version: "v1.2.3", release: true }, latest: latest(), update_available: true, can_update: true, run: null });
+  // Each state GitHub's answer can have.
+  for (const state of ["none", "unreachable", "limited", "unreadable"]) {
+    const value = report({ latest: { state, installable: false, checked_at: "2026-12-09T09:00:00Z", detail: "HTTP 404" }, update_available: false });
+    assert.equal(api.parseUpdatesReport(value).latest.state, state);
+  }
+  assert.equal(api.parseUpdatesReport(report({ latest: null, update_available: false })).latest, null);
+  assert.deepEqual(api.parseUpdatesReport(report({ installed: { version: "dev (abc1234-dirty)", release: false, commit: "abc1234-dirty" } })).installed, { version: "dev (abc1234-dirty)", release: false, commit: "abc1234-dirty" });
+  const run = { state: "failed", tag: "v1.3.0", started_at: "2026-12-09T09:01:00Z", finished_at: "2026-12-09T09:02:00Z", exit_status: 1, log: "get.sh: no release tarball\n" };
+  assert.deepEqual(api.parseUpdatesReport(report({ run })).run, run);
+  assert.equal(api.parseUpdatesReport(report({ run: { state: "running", tag: "" } })).run.tag, "", "a unit started outside the journal has no tag");
+
+  for (const change of [
+    (v) => { v.extra = 1; }, (v) => { delete v.run; }, (v) => { delete v.latest; }, (v) => { v.can_update = "yes"; },
+    (v) => { v.installed = { version: "1.2.3", release: true }; }, (v) => { v.installed.version = ""; }, (v) => { v.installed.token = "x"; },
+    (v) => { v.latest.state = "maybe"; }, (v) => { v.latest.tag = "v1.3.0<script>"; }, (v) => { v.latest.published_at = "yesterday"; },
+    (v) => { v.latest.notes_url = "https://example.com/v1.3.0"; }, (v) => { v.latest.notes_url = "javascript:alert(1)"; },
+    (v) => { v.latest.installable = false; }, (v) => { v.latest = { state: "none", tag: "v1.3.0", installable: false, checked_at: "2026-12-09T09:00:00Z" }; },
+    (v) => { v.latest = { state: "none", installable: false, checked_at: "2026-12-09T09:00:00Z" }; },
+    (v) => { v.run = { state: "done", tag: "v1.3.0" }; }, (v) => { v.run = { state: "failed", tag: "latest" }; },
+    (v) => { v.run = { state: "failed", tag: "v1.3.0", exit_status: 0 }; }, (v) => { v.run = { state: "failed", tag: "v1.3.0", log: "x".repeat(16385) }; },
+    (v) => { v.run_problem = "line\nbreak"; },
+  ]) { const value = report(); change(value); assert.equal(api.parseUpdatesReport(value), undefined, change.toString()); }
+  assert.equal(api.parseUpdatesReport(report({ latest: latest({ tag: "nightly", installable: false }), update_available: false })).latest.tag, "nightly");
+  assert.equal(api.parseUpdatesReport(report({ latest: latest({ notes_url: "https://github.com/CodeWithJuber/sifruno/releases" }) })).latest.notes_url, "https://github.com/CodeWithJuber/sifruno/releases");
+});
+
+test("the page names the installed Sifruno and the latest release", () => {
+  assert.equal(api.installedSentence({ version: "v1.2.3", release: true }), "Sifruno v1.2.3 is installed");
+  assert.equal(api.installedSentence({ version: "dev (abc1234)", release: false, commit: "abc1234" }), "A development build of Sifruno is installed");
+  assert.equal(api.installedSentence({ version: "unknown", release: false }), "This Sifruno build does not say which version it is");
+
+  const parse = (change) => api.parseUpdatesReport(report(change));
+  assert.deepEqual(api.releaseView(parse()), { kind: "available", tag: "v1.3.0" });
+  assert.deepEqual(api.releaseView(parse({ installed: { version: "v1.3.0", release: true }, update_available: false })), { kind: "current", tag: "v1.3.0" });
+  assert.deepEqual(api.releaseView(parse({ latest: { state: "none", installable: false, checked_at: "2026-12-09T09:00:00Z", detail: "HTTP 404" }, update_available: false })), { kind: "none" });
+  assert.deepEqual(api.releaseView(parse({ latest: null, update_available: false })), { kind: "not-checked" });
+  assert.deepEqual(api.releaseView(parse({ latest: latest({ tag: "nightly", installable: false }), update_available: false })), { kind: "not-installable", tag: "nightly" });
+
+  const unreachable = api.releaseView(parse({ latest: { state: "unreachable", installable: false, checked_at: "2026-12-09T09:00:00Z", detail: "dial tcp: lookup api.github.com: no such host" }, update_available: false }));
+  assert.equal(unreachable.kind, "problem");
+  assert.match(unreachable.problem.what, /could not ask GitHub/);
+  assert.match(unreachable.problem.next, /api\.github\.com over HTTPS \(port 443\).*Check again/);
+  assert.match(unreachable.problem.technical, /no such host/);
+  const limited = api.releaseView(parse({ latest: { state: "limited", installable: false, checked_at: "2026-12-09T09:00:00Z", detail: "HTTP 403, the limit resets at 2026-12-09T10:00:00Z" }, update_available: false }));
+  assert.match(limited.problem.why, /too often/);
+  assert.match(limited.problem.technical, /resets at 2026-12-09T10:00:00Z/);
+  assert.match(api.releaseView(parse({ latest: { state: "unreadable", installable: false, checked_at: "2026-12-09T09:00:00Z" }, update_available: false })).problem.what, /could not be read/);
+});
+
+test("the running or last update: progress, success, failure in the panel's error style", () => {
+  const now = new Date("2026-12-09T09:10:00Z");
+  const parse = (change) => api.parseUpdatesReport(report(change));
+  assert.deepEqual(api.runView(parse(), now), { kind: "quiet" });
+  assert.deepEqual(api.runView(parse({ run: { state: "running", tag: "v1.3.0", started_at: "2026-12-09T09:01:00Z" } }), now), { kind: "running", tag: "v1.3.0", startedAt: "2026-12-09T09:01:00Z" });
+  assert.equal(api.watching(parse({ run: { state: "running", tag: "v1.3.0" } })), true);
+  assert.equal(api.watching(parse({ run: { state: "succeeded", tag: "v1.3.0" } })), false);
+  assert.equal(api.watching(undefined), false);
+
+  // Back on the new release: announced while recent or watched, then quiet.
+  const done = { installed: { version: "v1.3.0", release: true }, update_available: false, run: { state: "succeeded", tag: "v1.3.0", started_at: "2026-12-09T09:01:00Z", finished_at: "2026-12-09T09:03:00Z" } };
+  assert.deepEqual(api.runView(parse(done), now), { kind: "succeeded", tag: "v1.3.0", finishedAt: "2026-12-09T09:03:00Z", panelBehind: false });
+  assert.deepEqual(api.runView(parse(done), new Date("2026-12-10T09:10:00Z")), { kind: "quiet" });
+  assert.equal(api.runView(parse(done), new Date("2026-12-10T09:10:00Z"), true).kind, "succeeded");
+  // Finished, but this panel still answers with the old release.
+  assert.equal(api.runView(parse({ run: done.run }), new Date("2026-12-10T09:10:00Z")).panelBehind, true);
+
+  const failed = api.runView(parse({ run: { state: "failed", tag: "v1.3.0", exit_status: 1, log: "get.sh: SHA256SUMS does not match\n" } }), now);
+  assert.equal(failed.kind, "problem");
+  assert.equal(failed.problem.what, "The update to Sifruno v1.3.0 failed");
+  assert.match(failed.problem.why, /exit status 1 .*still runs Sifruno v1\.2\.3/);
+  assert.match(failed.problem.next, /Technical details.*Update now.*docs\/installation\.md, Update Sifruno/);
+  assert.match(failed.problem.technical, /exit status 1\nLast lines of \/var\/lib\/sifruno-update\/update\.log:\nget\.sh: SHA256SUMS does not match/);
+  const interrupted = api.runView(parse({ run: { state: "interrupted", tag: "v1.3.0" } }), now);
+  assert.equal(interrupted.problem.what, "The update to Sifruno v1.3.0 did not finish");
+  assert.match(interrupted.problem.technical, /has no output yet/);
+  // What failed was installed later another way: nothing to announce.
+  assert.deepEqual(api.runView(parse({ installed: { version: "v1.3.0", release: true }, update_available: false, run: { state: "failed", tag: "v1.3.0", exit_status: 1 } }), now), { kind: "quiet" });
+});
+
+test("reading asks the updates route, again on Check again", async () => {
+  const { calls, mock } = server(() => json(report()));
+  await withFetch(mock, async () => {
+    assert.equal((await api.getUpdates()).latest.tag, "v1.3.0");
+    await api.getUpdates({ refresh: true });
+  });
+  assert.deepEqual(calls.map((c) => [c.method, c.url, c.credentials]), [["GET", "/api/v1/updates", "same-origin"], ["GET", "/api/v1/updates?refresh=true", "same-origin"]]);
+  assert.equal(calls[0].headers["X-CSRF-Token"], undefined);
+
+  await withFetch(server(() => json({ ...report(), surprise: true })).mock, async () => {
+    await assert.rejects(api.getUpdates(), (e) => e instanceof api.UpdatesApiError && /not in the form/.test(e.why) && /did not match/.test(e.technical));
+  });
+  // A customer, or a token: said plainly, with the server's code under Technical details.
+  await withFetch(server(() => json({ status: 403, detail: "Customers cannot use this.", error: "customer_not_allowed" }, 403)).mock, async () => {
+    await assert.rejects(api.getUpdates(), (e) => e.status === 403 && /Only the server's admins/.test(e.why) && /HTTP 403 \(customer_not_allowed\)/.test(e.technical));
+  });
+  // The panel restarting: no answer at all.
+  await withFetch(async () => { throw new TypeError("Failed to fetch"); }, async () => {
+    await assert.rejects(api.getUpdates(), (e) => e.status === 0 && /could not reach its server/.test(e.why) && /network error/.test(e.technical));
+  });
+});
+
+test("Update now sends exactly the tag with the session's CSRF token", async () => {
+  const running = report({ run: { state: "running", tag: "v1.3.0", started_at: "2026-12-09T09:01:00Z" } });
+  const { calls, mock } = server(() => json(running));
+  await withFetch(mock, async () => {
+    assert.equal((await api.startUpdate("v1.3.0")).run.state, "running");
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "/api/v1/updates");
+  assert.equal(calls[0].method, "POST");
+  assert.deepEqual(calls[0].body, { tag: "v1.3.0" });
+  assert.equal(calls[0].headers["X-CSRF-Token"], session.csrf_token);
+  assert.equal(calls[0].headers["Content-Type"], "application/json");
+
+  // A tag that is not a release is never sent.
+  const nothing = server(() => json(running));
+  await withFetch(nothing.mock, async () => {
+    for (const tag of ["latest", "1.3.0", "v1.3", "v1.3.0-rc1", "v1.3.0;reboot", ""]) await assert.rejects(api.startUpdate(tag), (e) => e.status === 422 && /not sent/.test(e.technical));
+  });
+  assert.equal(nothing.calls.length, 0);
+
+  // The server's own words for a refusal, and its wrapped error under Technical details.
+  const busy = { status: 409, title: "Conflict", detail: "An update is already running on this server, and one runs at a time, so nothing else was started.", errors: [{ message: "account service: hostaccounts: conflict" }] };
+  await withFetch(server(() => json(busy, 409)).mock, async () => {
+    await assert.rejects(api.startUpdate("v1.3.0"), (e) => e.message === "The update did not start" && e.why === busy.detail && /Reload the page/.test(e.next) && /HTTP 409; account service: hostaccounts: conflict/.test(e.technical));
+  });
+  const notStarted = { status: 422, detail: "The update to Sifruno v1.3.0 did not start: systemd did not start the updater.", errors: [{ message: "account service: Failed to start transient service unit" }] };
+  await withFetch(server(() => json(notStarted, 422)).mock, async () => {
+    await assert.rejects(api.startUpdate("v1.3.0"), (e) => e.why === notStarted.detail && /command line \(docs\/installation\.md, Update Sifruno\)/.test(e.next) && /Failed to start transient/.test(e.technical));
+  });
+  // A signed-out session: nothing is sent.
+  const signedOut = { calls: [] };
+  await withFetch(async (url) => { if (url === "/api/v1/session") return json({ authenticated: false }, 401); signedOut.calls.push(url); return json(running); }, async () => {
+    await assert.rejects(api.startUpdate("v1.3.0"), (e) => e.status === 401 && /nothing was sent/.test(e.technical));
+  });
+  assert.equal(signedOut.calls.length, 0);
+});

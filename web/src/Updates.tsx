@@ -1,0 +1,328 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CircleArrowUp, CircleCheck, ExternalLink, Info, LoaderCircle, RefreshCw, RotateCw, TriangleAlert } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import { formatDateTime, formatRelative } from "@/lib/format";
+import { getUpdates, installedSentence, pollIntervalMs, problemFrom, releaseView, restartPatienceMs, runView, startUpdate, updateDocs, updateLogPath, UpdatesApiError, watching } from "@/lib/updates-api";
+import type { Problem, UpdatesReport } from "@/lib/updates-api";
+import { useShell } from "@/shell/context";
+
+// Updates: which Sifruno this server runs, the latest release published on
+// GitHub, and Update now. The server starts the update in a service of its
+// own, which outlives the panel: the installer restarts the panel on the
+// way, so while an update runs the page keeps asking, says when the panel
+// does not answer, and says how it went once the panel is back. Admins
+// only; the server refuses customers and API tokens.
+
+const panel = "rounded-lg border border-border bg-card";
+
+// ---- Behaviour --------------------------------------------------------------
+
+function useUpdates() {
+  const { revision, setPageResource } = useShell();
+  const [report, setReport] = useState<UpdatesReport>();
+  const [problem, setProblem] = useState<Problem>();
+  const [loading, setLoading] = useState(true);
+  const [loadedAt, setLoadedAt] = useState<Date>();
+  const [checking, setChecking] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [startProblem, setStartProblem] = useState<Problem>();
+  // This page saw the update run, so it announces how it ended.
+  const [watched, setWatched] = useState(false);
+  // While an update runs: since when the panel has not answered.
+  const [silentSince, setSilentSince] = useState<number>();
+  const [announcement, setAnnouncement] = useState("");
+  // The version this page was loaded from; a panel back on another one
+  // serves a newer page.
+  const loadedVersion = useRef<string>(undefined);
+
+  const took = useCallback((value: UpdatesReport) => {
+    loadedVersion.current ??= value.installed.version;
+    setReport(value); setProblem(undefined); setLoadedAt(new Date()); setSilentSince(undefined);
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const controller = new AbortController();
+    setLoading(true);
+    getUpdates({ signal: controller.signal }).then(
+      (value) => { if (live) { took(value); setLoading(false); } },
+      (error: unknown) => { if (live) { setProblem(problemFrom(error, "The update information could not be loaded")); setLoading(false); } },
+    );
+    return () => { live = false; controller.abort(); };
+  }, [revision, took]);
+
+  useEffect(() => {
+    setPageResource("updates", { data: report, loading, error: problem?.what, loadedAt });
+  }, [report, loading, problem, loadedAt, setPageResource]);
+
+  // While an update runs, ask every few seconds. No answer means the panel
+  // is restarting; a page that waited too long says so and stops asking.
+  const running = watching(report);
+  const gaveUp = silentSince !== undefined && Date.now() - silentSince > restartPatienceMs;
+  useEffect(() => {
+    if (!running || gaveUp) return;
+    let live = true;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      getUpdates({ signal: controller.signal }).then(
+        (value) => { if (live) took(value); },
+        (error: unknown) => {
+          if (!live) return;
+          const status = error instanceof UpdatesApiError ? error.status : 0;
+          if (status === 0 || status === 502 || status === 503 || status === 504) {
+            setSilentSince((since) => since ?? Date.now());
+            setLoadedAt(new Date());
+          } else {
+            setProblem(problemFrom(error, "The update information could not be loaded"));
+          }
+        },
+      );
+    }, pollIntervalMs);
+    return () => { live = false; window.clearTimeout(timer); controller.abort(); };
+  }, [running, gaveUp, report, loadedAt, took]);
+
+  // Say the turns aloud: started, restarting, done.
+  const run = report?.run;
+  useEffect(() => {
+    if (!watched || !run) return;
+    if (run.state === "running") setAnnouncement(silentSince === undefined ? `Updating to Sifruno ${run.tag}.` : "The panel is restarting.");
+    else if (run.state === "succeeded") setAnnouncement(`Sifruno ${run.tag} is installed.`);
+    else setAnnouncement(`The update to Sifruno ${run.tag} did not finish.`);
+  }, [watched, run, silentSince]);
+
+  const check = useCallback(async () => {
+    setChecking(true);
+    try { took(await getUpdates({ refresh: true })); } catch (error) { setProblem(problemFrom(error, "The update information could not be loaded")); } finally { setChecking(false); }
+  }, [took]);
+
+  const start = useCallback(async (tag: string) => {
+    setStarting(true); setStartProblem(undefined);
+    try {
+      const value = await startUpdate(tag);
+      setWatched(true);
+      took(value);
+      return true;
+    } catch (error) {
+      setStartProblem(problemFrom(error, "The update did not start"));
+      return false;
+    } finally { setStarting(false); }
+  }, [took]);
+
+  const reload = useCallback(() => { setProblem(undefined); setSilentSince(undefined); void check(); }, [check]);
+  const panelChanged = report !== undefined && loadedVersion.current !== undefined && report.installed.version !== loadedVersion.current;
+  return { report, problem, loading, checking, starting, startProblem, watched, silentSince, gaveUp, announcement, panelChanged, check, start, reload };
+}
+
+// ---- Page -------------------------------------------------------------------
+
+export function Updates() {
+  const model = useUpdates();
+  const { report, problem } = model;
+  const [confirming, setConfirming] = useState(false);
+  if (!report) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="updates">
+    {problem ? <ProblemAlert problem={problem} onRetry={problem.status === 401 ? () => window.location.reload() : model.reload} retryLabel={problem.status === 401 ? "Sign in again" : "Try again"} testId="updates-problem" />
+      : <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the update information…</span><Skeleton className="h-8 w-2/3" /><Skeleton className="h-20 w-full" /></div>}
+  </div>;
+
+  const release = releaseView(report);
+  const run = runView(report, new Date(), model.watched);
+  const latest = report.latest;
+  const running = run.kind === "running";
+  const tag = release.kind === "available" ? release.tag : "";
+  const canStart = release.kind === "available" && report.can_update && !running;
+  const lastRun = report.run && run.kind === "quiet" ? report.run : null;
+  // Just updated to the latest release: the success says both.
+  const justUpdated = run.kind === "succeeded" && !run.panelBehind && release.kind === "current";
+
+  return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="updates" data-release={release.kind} data-run={run.kind}>
+    {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The page below shows the last answer.` }} onRetry={problem.status === 401 ? () => window.location.reload() : model.reload} retryLabel={problem.status === 401 ? "Sign in again" : "Try again"} testId="updates-problem" />}
+    <section className={`${panel} flex flex-col gap-5 p-4 md:p-6`} aria-labelledby="updates-installed">
+      <div className="flex flex-col gap-1">
+        <h2 id="updates-installed" data-testid="updates-installed">{installedSentence(report.installed)}</h2>
+        {!report.installed.release && <div className="text-sm text-muted-foreground">Build <code translate="no">{report.installed.version}</code>. Any published release counts as newer than a development build.</div>}
+      </div>
+
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="updates-facts">
+        <dt className="text-muted-foreground">Latest release</dt>
+        <dd className="text-foreground" data-testid="updates-latest">
+          {latest?.state === "found"
+            ? <><span translate="no" className="font-medium">{latest.tag}</span> ({formatDateTime(latest.published_at ?? "", "date")}) — <a href={latest.notes_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline" data-testid="updates-notes">What's new<ExternalLink className="size-3.5 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens GitHub in a new tab)</span></a></>
+            : latest?.state === "none" ? "None published yet"
+            : latest ? "Not known right now" : "Not checked by this panel"}
+        </dd>
+        {latest && <><dt className="text-muted-foreground">Checked</dt>
+          <dd className="text-foreground"><time dateTime={latest.checked_at} title={formatDateTime(latest.checked_at)}>{formatRelative(latest.checked_at)}</time></dd></>}
+        {lastRun && <><dt className="text-muted-foreground">Last update</dt>
+          <dd className="text-foreground" data-testid="updates-last-run">To <span translate="no">{lastRun.tag || "a release"}</span>, {lastRun.state === "succeeded" ? "finished" : lastRun.state === "failed" ? "failed" : "stopped"}{lastRun.finished_at ? ` ${formatDateTime(lastRun.finished_at, "auto")}` : ""}</dd></>}
+      </dl>
+
+      {run.kind === "running" && <UpdateProgress tag={run.tag} startedAt={run.startedAt} silentSince={model.silentSince} gaveUp={model.gaveUp} panelChanged={model.panelChanged} onAskAgain={model.reload} />}
+      {run.kind === "succeeded" && <Alert variant="success" role="status" data-testid="update-succeeded">
+        <CircleCheck aria-hidden="true" />
+        <AlertTitle>Sifruno {run.tag} is installed</AlertTitle>
+        <AlertDescription className="flex flex-col gap-3">
+          <div>{run.panelBehind
+            ? `The update finished${run.finishedAt ? ` ${formatDateTime(run.finishedAt, "auto")}` : ""}, but this panel still answers as ${report.installed.version}. It may still be restarting: reload the page in a minute.`
+            : `The update finished${run.finishedAt ? ` ${formatDateTime(run.finishedAt, "auto")}` : ""}. Websites kept running.${justUpdated ? " Sifruno is up to date: it is the latest release." : ""}`}</div>
+          {(model.panelChanged || run.panelBehind || justUpdated) && <div className="flex flex-wrap gap-2">
+            {(model.panelChanged || run.panelBehind) && <Button variant="outline" size="sm" onClick={() => window.location.reload()} data-testid="update-reload"><RotateCw aria-hidden="true" data-icon="inline-start" />Reload the page</Button>}
+            {justUpdated && <CheckAgain checking={model.checking} onCheck={() => void model.check()} />}
+          </div>}
+        </AlertDescription>
+      </Alert>}
+      {run.kind === "problem" && <ProblemAlert problem={run.problem} testId="update-failed" />}
+      {report.run_problem && report.can_update && <Alert variant="warning" role="status" data-testid="update-run-problem">
+        <TriangleAlert aria-hidden="true" />
+        <AlertTitle>The state of an update could not be read</AlertTitle>
+        <AlertDescription>{report.run_problem}</AlertDescription>
+      </Alert>}
+
+      {!running && !justUpdated && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(true)} canStart={canStart} />}
+      {model.startProblem && <ProblemAlert problem={model.startProblem} testId="update-start-problem" />}
+    </section>
+
+    <details className={`${panel} p-4 text-sm md:px-6`} data-testid="updates-how">
+      <summary className="w-fit cursor-pointer font-medium text-foreground">How updates work</summary>
+      <div className="mt-3 flex flex-col gap-2 text-muted-foreground">
+        <div>Update now downloads the release from GitHub, checks it against the release's SHA-256 sums and runs its installer with the options this server was installed with.</div>
+        <div>The update runs as a service of its own, so it keeps going while the panel restarts. One update runs at a time, and the panel only installs a release newer than the one it runs.</div>
+        <div>What the update printed is kept in <code translate="no">{updateLogPath}</code> on the server. To update from the command line instead, see {updateDocs}.</div>
+      </div>
+    </details>
+
+    <Dialog open={confirming} onOpenChange={(open) => { if (!model.starting) setConfirming(open); }}>
+      <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="update-confirm">
+        <DialogHeader>
+          <DialogTitle>Update Sifruno to {tag}?</DialogTitle>
+          <DialogDescription>The server downloads Sifruno {tag} from GitHub, checks it and installs it.</DialogDescription>
+        </DialogHeader>
+        <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-foreground">
+          <li>The panel restarts and may not answer for a minute or two.</li>
+          <li>Websites keep running.</li>
+          <li>This page shows how the update went when the panel is back.</li>
+        </ul>
+        {model.startProblem && confirming && <ProblemAlert problem={model.startProblem} testId="update-confirm-problem" />}
+        <DialogFooter>
+          {/* The safe action comes first, so it has focus when the dialog opens. */}
+          <DialogClose render={<Button type="button" variant="outline" />} disabled={model.starting} data-testid="update-cancel">Not now</DialogClose>
+          <Button type="button" disabled={model.starting} focusableWhenDisabled onClick={() => { void model.start(tag).then((ok) => { if (ok) setConfirming(false); }); }} data-testid="update-confirm-start">
+            {model.starting ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <CircleArrowUp aria-hidden="true" data-icon="inline-start" />}{model.starting ? "Starting…" : "Update now"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <div aria-live="polite" className="sr-only" data-testid="updates-announcer">{model.announcement}</div>
+  </div>;
+}
+
+// What to do about the latest release: update, nothing (up to date), wait
+// for one, or fix what kept the panel from asking.
+function CheckAgain({ checking, onCheck }: { checking: boolean; onCheck: () => void }) {
+  return <Button type="button" variant="outline" size="sm" disabled={checking} focusableWhenDisabled onClick={onCheck} data-testid="updates-check">
+    {checking ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <RefreshCw aria-hidden="true" data-icon="inline-start" />}{checking ? "Checking…" : "Check again"}
+  </Button>;
+}
+
+function ReleaseAction({ report, release, checking, canStart, onCheck, onUpdate }: { report: UpdatesReport; release: ReturnType<typeof releaseView>; checking: boolean; canStart: boolean; onCheck: () => void; onUpdate: () => void }) {
+  const checkAgain = <CheckAgain checking={checking} onCheck={onCheck} />;
+  switch (release.kind) {
+    case "available":
+      if (!report.can_update) return <Alert variant="info" data-testid="updates-cli-only">
+        <Info aria-hidden="true" />
+        <AlertTitle>Sifruno {release.tag} is available</AlertTitle>
+        <AlertDescription className="flex flex-col gap-1">
+          <div>{report.run_problem ?? "This panel cannot start an update."}</div>
+          <div><span className="font-medium">Next step:</span> Update from the command line on the server ({updateDocs}).</div>
+        </AlertDescription>
+      </Alert>;
+      return <div className="flex flex-col gap-3 border-t border-border pt-4" data-testid="updates-available">
+        <div className="text-sm text-foreground">Sifruno <span translate="no" className="font-medium">{release.tag}</span> is available. The panel restarts during the update; websites keep running.</div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" disabled={!canStart} onClick={onUpdate} data-testid="update-now"><CircleArrowUp aria-hidden="true" data-icon="inline-start" />Update now</Button>
+          {checkAgain}
+        </div>
+      </div>;
+    case "current":
+      return <Alert variant="success" data-testid="updates-current">
+        <CircleCheck aria-hidden="true" />
+        <AlertTitle>Sifruno is up to date</AlertTitle>
+        <AlertDescription className="flex flex-col gap-3">
+          <div>{report.installed.version === release.tag ? `${release.tag} is the latest release.` : `This server runs ${report.installed.version}; the latest published release is ${release.tag}.`}</div>
+          <div>{checkAgain}</div>
+        </AlertDescription>
+      </Alert>;
+    case "none":
+      return <Alert variant="info" data-testid="updates-none">
+        <Info aria-hidden="true" />
+        <AlertTitle>No release of Sifruno has been published yet</AlertTitle>
+        <AlertDescription className="flex flex-col gap-3">
+          <div>When the first one is published on GitHub, it shows here with Update now.</div>
+          <div>{checkAgain}</div>
+        </AlertDescription>
+      </Alert>;
+    case "not-installable":
+      return <Alert variant="warning" data-testid="updates-not-installable">
+        <TriangleAlert aria-hidden="true" />
+        <AlertTitle>The latest release cannot be installed from the panel</AlertTitle>
+        <AlertDescription className="flex flex-col gap-3">
+          <div>Its tag, <code translate="no">{release.tag}</code>, is not a version number such as v1.2.3, which the panel's update needs.</div>
+          <div><span className="font-medium">Next step:</span> Update from the command line on the server ({updateDocs}), or check again once a numbered release is out.</div>
+          <div>{checkAgain}</div>
+        </AlertDescription>
+      </Alert>;
+    case "not-checked":
+      return <Alert variant="info" data-testid="updates-not-checked">
+        <Info aria-hidden="true" />
+        <AlertTitle>This panel does not check for releases</AlertTitle>
+        <AlertDescription>See {updateDocs} to update from the command line.</AlertDescription>
+      </Alert>;
+    case "problem":
+      return <ProblemAlert problem={release.problem} onRetry={onCheck} retryLabel="Check again" retrying={checking} testId="updates-release-problem" />;
+  }
+}
+
+// An update on its way: the steps this page can see. The server does not
+// report the installer's own steps, so the bar counts these.
+function UpdateProgress({ tag, startedAt, silentSince, gaveUp, panelChanged, onAskAgain }: { tag: string; startedAt?: string; silentSince?: number; gaveUp: boolean; panelChanged: boolean; onAskAgain: () => void }) {
+  const restarting = silentSince !== undefined;
+  const steps = [
+    { label: `Update started${startedAt ? ` ${formatDateTime(startedAt, "auto")}` : ""}`, done: true },
+    { label: `Downloading, checking and installing Sifruno ${tag}`, done: restarting || panelChanged },
+    { label: "Restarting the panel", done: panelChanged && !restarting },
+    { label: "Finishing", done: false },
+  ];
+  const done = steps.filter((step) => step.done).length;
+  const current = steps.findIndex((step) => !step.done);
+  if (gaveUp) return <ProblemAlert problem={{
+    what: "The panel has not answered for 10 minutes",
+    why: `The update to Sifruno ${tag} restarted the panel, and it has not come back.`,
+    next: `On the server, run systemctl status sifruno and read ${updateLogPath}, then press Ask again.`,
+    technical: `GET /api/v1/updates: no answer since ${new Date(silentSince ?? Date.now()).toISOString()}`, status: 0,
+  }} onRetry={onAskAgain} retryLabel="Ask again" testId="update-silent" />;
+  return <div className="flex flex-col gap-4 border-t border-border pt-4" data-testid="update-running" data-restarting={String(restarting)}>
+    <div className="flex flex-col gap-1">
+      <h3 className="flex items-center gap-2"><LoaderCircle className="size-4 shrink-0 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" /><span>Updating to Sifruno <span translate="no">{tag}</span>…</span></h3>
+      <div className="text-sm text-muted-foreground">{restarting
+        ? "The panel is restarting and does not answer yet. This page keeps asking; websites keep running."
+        : "The panel restarts during the update and may not answer for a minute or two. Websites keep running."}</div>
+    </div>
+    <Progress value={done} max={steps.length} getAriaValueText={() => `${done} of ${steps.length} steps done`} data-testid="update-progress">
+      <ProgressLabel>Update progress</ProgressLabel>
+      <ProgressValue>{() => `${done} of ${steps.length} steps done`}</ProgressValue>
+    </Progress>
+    <ol className="flex flex-col gap-2 text-sm">
+      {steps.map((step, i) => <li key={step.label} className="flex items-center gap-2" aria-current={i === current ? "step" : undefined}>
+        {step.done ? <CircleCheck className="size-4 shrink-0 text-success" aria-hidden="true" />
+          : i === current ? <LoaderCircle className="size-4 shrink-0 text-foreground motion-safe:animate-spin" aria-hidden="true" />
+          : <span className="size-4 shrink-0 rounded-full border-2 border-muted-foreground/50" aria-hidden="true" />}
+        <span className={step.done || i === current ? "text-foreground" : "text-muted-foreground"}>{step.label}</span>
+        <span className="sr-only">{step.done ? " (done)" : i === current ? " (now)" : " (next)"}</span>
+      </li>)}
+    </ol>
+  </div>;
+}

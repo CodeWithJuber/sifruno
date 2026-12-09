@@ -290,10 +290,10 @@ func migrationFolders(rules []htaccess.FolderRule) []MigrationFolder {
 }
 
 // migrationMoved lists the converted redirects and error pages of the root
-// .htaccess, and the carried PHP settings, in the same form: the path,
-// expression or setting, and what it became. A PHP setting the old server
-// locked says so, as the copy locks it too and the site's code then cannot
-// change it.
+// .htaccess, and the carried PHP settings, the site's and then each
+// folder's, in the same form: the path, expression or setting, and what it
+// became. A PHP setting the old server locked says so, as the copy locks it
+// too and the site's code then cannot change it.
 func migrationMoved(conv htaccess.SiteConversion) []MigrationFolder {
 	out := []MigrationFolder{}
 	for _, r := range conv.Redirects {
@@ -313,6 +313,15 @@ func migrationMoved(conv htaccess.SiteConversion) []MigrationFolder {
 		}
 		out = append(out, MigrationFolder{File: settingFile(s), Path: s.Name, Rule: rule})
 	}
+	for _, f := range conv.PHPFolders {
+		for _, s := range f.Settings {
+			rule := "PHP setting " + s.Value + " for the folder " + f.Path + " and the folders below it"
+			if s.Admin {
+				rule += lockedPHPText
+			}
+			out = append(out, MigrationFolder{File: settingFile(s), Path: s.Name, Rule: rule})
+		}
+	}
 	return out
 }
 
@@ -321,7 +330,9 @@ func migrationMoved(conv htaccess.SiteConversion) []MigrationFolder {
 const lockedPHPText = ", locked with php_admin on the old server, so it stays locked here: the website's own code cannot change it"
 
 // settingFile names the file a carried PHP setting came from: the root
-// .htaccess, the document root's .user.ini, or nginx's configuration.
+// .htaccess, a .user.ini, nginx's configuration, or the old server's
+// own configuration for a folder (an Apache <Directory>, an OpenLiteSpeed
+// context).
 func settingFile(s htaccess.PHPSetting) string {
 	if s.File == "" {
 		return ".htaccess"

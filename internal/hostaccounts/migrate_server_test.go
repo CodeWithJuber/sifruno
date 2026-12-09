@@ -700,3 +700,23 @@ func TestServerPHPSettingsCarryFolderUserINIs(t *testing.T) {
 		t.Fatalf("openlitespeed: %+v %+v", conv.PHPFolders, items)
 	}
 }
+
+// The plan lists each folder's carried PHP settings after the site's, with
+// the folder and the file each came from, and a locked one says so.
+func TestMigrationMovedListsFolderPHP(t *testing.T) {
+	conv := htaccess.SiteConversion{
+		PHPSettings: []htaccess.PHPSetting{{File: ".user.ini", Line: 1, Name: "memory_limit", Value: "256M"}},
+		PHPFolders: []htaccess.FolderPHP{{Path: "/sub/", Settings: []htaccess.PHPSetting{
+			{File: "sub/.user.ini", Line: 1, Name: "memory_limit", Value: "512M"},
+			{File: "/etc/apache2/sites-enabled/blog.conf", Line: 9, Name: "upload_max_filesize", Value: "32M", Admin: true},
+		}}},
+	}
+	want := []MigrationFolder{
+		{File: ".user.ini", Path: "memory_limit", Rule: "PHP setting 256M"},
+		{File: "sub/.user.ini", Path: "memory_limit", Rule: "PHP setting 512M for the folder /sub/ and the folders below it"},
+		{File: "/etc/apache2/sites-enabled/blog.conf", Path: "upload_max_filesize", Rule: "PHP setting 32M for the folder /sub/ and the folders below it" + lockedPHPText},
+	}
+	if got := migrationMoved(conv); !reflect.DeepEqual(got, want) {
+		t.Fatalf("moved = %+v", got)
+	}
+}

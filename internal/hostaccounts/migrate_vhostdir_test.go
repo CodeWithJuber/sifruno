@@ -69,8 +69,13 @@ func TestServerPlanCarriesTheVirtualHostsDirectoriesAboveTheDocumentRoot(t *test
 	if err != nil || plan.Site == nil || plan.Site.Server != "apache" {
 		t.Fatalf("plan = %+v %v", plan, err)
 	}
-	moved := map[string]MigrationFolder{}
+	// The site's own settings; a folder's say so in their rule.
+	moved, inFolder := map[string]MigrationFolder{}, map[string]MigrationFolder{}
 	for _, c := range plan.Converted {
+		if strings.Contains(c.Rule, " for the folder ") {
+			inFolder[c.Path] = c
+			continue
+		}
 		moved[c.Path] = c
 	}
 	for name, want := range map[string]struct{ file, rule string }{
@@ -116,5 +121,8 @@ func TestServerPlanCarriesTheVirtualHostsDirectoriesAboveTheDocumentRoot(t *test
 		if c, ok := moved[name]; ok {
 			t.Errorf("%s carried: %+v", name, c)
 		}
+	}
+	if c := inFolder["max_execution_time"]; c.Rule != "PHP setting 300 for the folder /wp-admin/ and the folders below it" || len(inFolder) != 1 {
+		t.Errorf("folder settings = %+v", inFolder)
 	}
 }

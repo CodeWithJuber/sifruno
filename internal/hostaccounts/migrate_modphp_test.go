@@ -156,9 +156,17 @@ func TestServerPlanCarriesModPHPVirtualHostSettings(t *testing.T) {
 	if err != nil || plan.Tier != "native" || plan.Site == nil || plan.Site.Server != "apache" {
 		t.Fatalf("plan = %+v %v", plan, err)
 	}
-	moved := map[string]MigrationFolder{}
+	// The site's own settings; the folder /sub/'s are checked after.
+	moved, inFolder := map[string]MigrationFolder{}, []MigrationFolder{}
 	for _, c := range plan.Converted {
+		if strings.Contains(c.Rule, " for the folder ") {
+			inFolder = append(inFolder, c)
+			continue
+		}
 		moved[c.Path] = c
+	}
+	if want := []MigrationFolder{{File: modPHPConf, Path: "memory_limit", Rule: "PHP setting 133M for the folder /sub/ and the folders below it"}}; !reflect.DeepEqual(inFolder, want) {
+		t.Errorf("folder settings = %+v, want %+v", inFolder, want)
 	}
 	for name, want := range map[string]MigrationFolder{
 		"memory_limit":       {File: ".htaccess", Path: "memory_limit", Rule: "PHP setting 99M"},

@@ -41,6 +41,12 @@ type ApacheSite struct {
 	// php_admin settings are locked (Admin), and ModPHP is set. It is
 	// empty for any other site: its PHP lines are notes.
 	PHPValue htaccess.PHPINI
+	// FolderPHP are the PHP lines mod_php applied to one folder below the
+	// document root only, for a site whose PHP was mod_php (PHPValue.ModPHP):
+	// those of the virtual host's <Directory> sections for such a folder,
+	// with the same judgement of their conditions (readPHP,
+	// apachefolderphp.go). ModPHPFolders carries them per folder.
+	FolderPHP []htaccess.FolderPHPLine
 	// ModPHP is where the old server's own Apache configuration hands the
 	// site's PHP files to mod_php ("FILE line N"), when ApacheMain.Inherit
 	// found such a line that holds for the site: its PHP was mod_php, not
@@ -792,7 +798,9 @@ func patternDir(n *htaccess.Node) bool {
 // of a virtual host, and where it stands. For a line mod_php applied to
 // the whole site (readPHP), folder is the folder its <Directory> section
 // names, as Apache cleans it (siteDir), "" at the virtual host's top
-// level, and above says that folder is one above the document root.
+// level, and above says that folder is one above the document root; for a
+// line mod_php applied to one folder below the document root, folder is
+// that folder (folderBelowRoot).
 type phpLine struct {
 	n      *htaccess.Node
 	scope  apacheScope
@@ -971,7 +979,7 @@ func phpExtension(exts []string) bool {
 
 // rejudge judges the site's PHP lines again against run (readPHP), first
 // taking away what the last judgement added to Notes, Refused and
-// PHPValue.
+// PHPValue (readPHP sets FolderPHP afresh).
 func (s *ApacheSite) rejudge(run phpRun) {
 	p := s.php
 	for _, item := range p.notes {
@@ -1084,9 +1092,14 @@ func (s *ApacheSite) rejudge(run phpRun) {
 // several sections count only when all of them held.
 //
 // A line in any other section (apacheScope) applied to that part of the
-// site only, so it is not carried: Apache 2.4.58 with mod_php 8.3.6 did not
-// apply a <Directory> line for a folder below the document root to a page
-// at the document root, however its path was written. Nor is one in a
+// site only, so it is not carried for the whole site: Apache 2.4.58 with
+// mod_php 8.3.6 did not apply a <Directory> line for a folder below the
+// document root to a page at the document root, however its path was
+// written. A line whose one section is a <Directory> for a folder below
+// the document root that names one folder as written (folderBelowRoot)
+// gets the same judgement of its conditions as a line for the whole site,
+// and one that applied is kept for that folder (FolderPHP) when the site's
+// PHP was mod_php, and is a note otherwise. Nor is one in a
 // section (<Files>, <If>) within a <Directory> section that applies to the
 // whole site, or in a <Directory> section for a folder above the document
 // root when the document root is not one folder as written. A line in a
@@ -1178,12 +1191,13 @@ func (s *ApacheSite) readPHP(run phpRun) {
 	if version != 0 {
 		loads = "names " + phpVersionOf(version) + " module, " + phpModuleName(version)
 	}
-	// whole are the lines mod_php applied to the whole site, and older the
+	// whole are the lines mod_php applied to the whole site, folders those
+	// it applied to one folder below the document root, and older the
 	// first <IfModule> for PHP 5's or 7's module around one of them. The
 	// live proof ran a virtual host written for PHP 7 on PHP 8, where
 	// <IfModule mod_php7.c> did not hold and its lines did nothing, so a
 	// site whose PHP is taken from such a section is told to check it.
-	var whole []phpLine
+	var whole, folders []phpLine
 	var older *htaccess.Node
 	// took says Apache took a line for the whole site whose variable is
 	// not known, which shows mod_php ran the site's PHP as a carried line
@@ -1205,6 +1219,12 @@ func (s *ApacheSite) readPHP(run phpRun) {
 			}
 		}
 		in := part(sc)
+		// A line for one folder below the document root is judged as a
+		// line for the whole site, and kept for its folder.
+		folder := s.folderBelowRoot(sc)
+		if folder != "" {
+			in = nil
+		}
 		switch {
 		case run.fpm != "" && run.main:
 			note(n, "the old server's own Apache configuration hands PHP files to PHP-FPM ("+clip(run.fpm)+", "+run.where+"), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.")
@@ -1252,6 +1272,9 @@ func (s *ApacheSite) readPHP(run phpRun) {
 			took = true
 		case len(n.Args) != 2:
 			note(n, "a line without a setting name and one value, which Apache refuses. It is not carried.")
+		case folder != "":
+			l.folder = folder
+			folders = append(folders, l)
 		default:
 			if len(sc.sections) > 0 {
 				l.folder, l.above, _ = s.siteDir(sc.sections[0])
@@ -1261,9 +1284,6 @@ func (s *ApacheSite) readPHP(run phpRun) {
 				older = cmp.Or(older, sc.conds[0])
 			}
 		}
-	}
-	if older != nil {
-		notes = append(notes, lined{older.Line, sitemodel.Item{Part: "info", Text: "Sifruno counts the PHP lines in the virtual host's <IfModule> sections for " + phpVersionOf(version) + " module, the first " + section(older) + ", as applied: Apache reads them only when that module is loaded, the virtual host names no other PHP version's module, and the old server's Apache did not list the modules it loads (httpd -M), so Sifruno takes the old server's PHP to be PHP " + strconv.Itoa(version) + ". If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover.", Where: at(older)}})
 	}
 	// mod says the website's PHP was mod_php: the main server hands its PHP
 	// files to it (ModPHP), or Apache took the virtual host's own PHP lines
@@ -1275,6 +1295,20 @@ func (s *ApacheSite) readPHP(run phpRun) {
 	if mod {
 		main = p.main
 		mainNotes = slices.Clone(p.mainNotes)
+	}
+	s.FolderPHP = nil
+	for _, l := range folders {
+		if !mod {
+			note(l.n, "it is inside "+section(l.scope.sections[0])+", so on the old server it applied to that folder only. Sifruno carries PHP settings for one folder only from a site whose PHP ran in mod_php, and nothing in the old server's configuration shows that for this site. It is not carried: check that folder's pages on the copy before cutover.")
+			continue
+		}
+		s.FolderPHP = append(s.FolderPHP, s.folderLine(l))
+		if len(l.scope.conds) > 0 && version < 8 && !mods.Known {
+			older = cmp.Or(older, l.scope.conds[0])
+		}
+	}
+	if older != nil {
+		notes = append(notes, lined{older.Line, sitemodel.Item{Part: "info", Text: "Sifruno counts the PHP lines in the virtual host's <IfModule> sections for " + phpVersionOf(version) + " module, the first " + section(older) + ", as applied: Apache reads them only when that module is loaded, the virtual host names no other PHP version's module, and the old server's Apache did not list the modules it loads (httpd -M), so Sifruno takes the old server's PHP to be PHP " + strconv.Itoa(version) + ". If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover.", Where: at(older)}})
 	}
 	mainNotCarried := func(file string, line int, name, why string) {
 		mainNotes = append(mainNotes, sitemodel.Item{Part: "php", Text: "The PHP setting " + clip(name) + " in Apache's main server configuration is not carried: " + strings.TrimSuffix(why, ".") + ".", Where: fmt.Sprintf("%s line %d", file, line)})

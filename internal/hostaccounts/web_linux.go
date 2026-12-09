@@ -721,9 +721,9 @@ func (n *linuxSystem) writeSites(t *configTxn, sites []olsweb.Site) (map[string]
 }
 
 // configTest runs `openlitespeed -t` and judges it with olsTestPasses.
-func (n *linuxSystem) configTest(ctx context.Context, changed map[string]bool, docRootGone map[string]string) error {
+func (n *linuxSystem) configTest(ctx context.Context, changed map[string]bool, docRootGone map[string]string, folderGone map[olsLine]bool) error {
 	out, code, e := n.commandStatus(ctx, olsTestTimeout, olsBinary, "-t")
-	if e != nil || !olsTestPasses(out, code, changed, docRootGone) {
+	if e != nil || !olsTestPasses(out, code, changed, docRootGone, folderGone) {
 		return ErrWebRejected
 	}
 	return nil
@@ -739,6 +739,10 @@ const (
 	olsDocRootGone  = "Path for document root is not accessible: "
 	olsLevelError   = "[ERROR]"
 	olsLevelWarning = "[WARN]"
+	// OpenLiteSpeed 1.9.5 for a plain context whose folder is missing,
+	// followed by the folder's path (HttpVHost::configContext,
+	// src/http/httpvhost.cpp): an [ERROR] in the context's own context.
+	olsContextGone = "path is not accessible: "
 )
 
 // olsLine is one [ERROR] or [WARN] line of `openlitespeed -t`. Lines look
@@ -783,7 +787,22 @@ func olsLines(out []byte) []olsLine {
 // path. Any other broker vhost is skipped: its config did not change, and
 // what it reports comes from its tenant's own files. Anything else fails on
 // an error, and an exit status the lines do not explain fails too.
-func olsTestPasses(out []byte, code int, changed map[string]bool, docRootGone map[string]string) bool {
+//
+// One more line passes, however NAME is judged otherwise: a line of
+// folderGone (phpFolderGoneLines), the [ERROR]
+// "[config:server:vhosts:vhost:NAME:context:PATH] path is not accessible:
+// DOCROOTPATH" for a PHP folder PATH that broker vhost NAME was rendered
+// with, DOCROOT its document root as rendered. The broker writes a PHP
+// folder's context only when the folder is there (phpfolders_web_linux.go),
+// and its tenant can remove the folder before the test reads the config.
+// OpenLiteSpeed 1.9.5 then prints exactly that line, exits 2, drops only
+// that context and serves the vhost with its other settings (seen on 1.9.5
+// in an Ubuntu 24.04 container: the per-folder PHP research's config test,
+// and the broker's PHP-folder proof, which also started the server with the
+// folder gone). The same text as a warning, for another path, another
+// document root, another vhost's folder or in the vhost's own context, and
+// every other line beside it, are judged as above.
+func olsTestPasses(out []byte, code int, changed map[string]bool, docRootGone map[string]string, folderGone map[olsLine]bool) bool {
 	if code < 0 || code > 2 {
 		return false
 	}
@@ -798,6 +817,9 @@ func olsTestPasses(out []byte, code int, changed map[string]bool, docRootGone ma
 	for _, line := range lines {
 		if line.isError {
 			errorLines++
+		}
+		if folderGone[line] {
+			continue
 		}
 		vhost := olsContextVhost(line.context)
 		switch {
@@ -843,13 +865,16 @@ func (n *linuxSystem) installSites(ctx context.Context, sites []olsweb.Site, ten
 // test puts back everything t changed and returns the error (ErrRecovery if
 // that fails). touched names a vhost whose certificate t rewrote, so the
 // test judges it as changed even when its vhconf.conf bytes are the same.
-// tenantBroken names vhosts the test does not judge (judgedVhosts).
+// tenantBroken names vhosts the test does not judge (judgedVhosts). A PHP
+// folder that is not there is left out of the config first
+// (presentPHPFolders), and the test excuses one that goes after that check.
 func (n *linuxSystem) installWith(ctx context.Context, t *configTxn, sites []olsweb.Site, touched string, tenantBroken map[string]bool) error {
 	defer t.close()
+	sites = n.presentPHPFolders(sites, tenantBroken)
 	changed, e := n.writeSites(t, sites)
 	if e == nil {
 		strict, docRootGone := judgedVhosts(changed, touched, tenantBroken, sites)
-		e = n.configTest(ctx, strict, docRootGone)
+		e = n.configTest(ctx, strict, docRootGone, phpFolderGoneLines(sites))
 	}
 	if e != nil {
 		if r := t.restore(); r != nil {

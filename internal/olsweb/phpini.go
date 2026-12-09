@@ -169,6 +169,14 @@ func renderPHPIni(b *bytes.Buffer, settings []PHPSetting) {
 		return
 	}
 	b.WriteString("\nphpIniOverride  {\n")
+	writePHPIniLines(b, settings)
+	b.WriteString("}\n")
+}
+
+// writePHPIniLines writes settings as the lines of a phpIniOverride block,
+// the vhost's or a context's: php_value and php_flag, or php_admin_value
+// and php_admin_flag for a locked setting, at the start of the line.
+func writePHPIniLines(b *bytes.Buffer, settings []PHPSetting) {
 	for _, s := range settings {
 		directive := "php_"
 		if s.Admin {
@@ -181,5 +189,4 @@ func renderPHPIni(b *bytes.Buffer, settings []PHPSetting) {
 		}
 		b.WriteString(directive + " " + s.Name + " " + s.Value + "\n")
 	}
-	b.WriteString("}\n")
 }

@@ -1,0 +1,13 @@
+php_value memory_limit 96M
+# Locked by php_admin_value in <Directory .../sub>: does nothing.
+php_value upload_max_filesize 8M
+php_flag display_errors on
+<IfModule mod_php.c>
+    php_value max_input_time 120
+</IfModule>
+<IfModule !mod_php.c>
+    php_value max_input_time 5
+</IfModule>
+<Files nothere.php>
+    php_value max_input_time 7
+</Files>

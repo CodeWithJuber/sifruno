@@ -252,6 +252,25 @@
   `/var/lib/sifruno-update`. `sifruno --version` prints the release, which
   `build-release.sh` stamps from the tag. docs/installation.md (Update
   Sifruno) covers updating from the panel and from the command line.
+
+- A website moved from another Linux server keeps the PHP settings the old
+  server gave single folders below its document root:
+  - an Apache `<Directory>` section for a folder, when the site's PHP ran in
+    mod_php;
+  - a `.user.ini` in a folder, when the site's PHP read `.user.ini` files
+    (PHP-FPM, or LSPHP with `LSPHP_ENABLE_USER_INI=on`);
+  - an OpenLiteSpeed context that only sets PHP.
+
+  They are laid together as the old server applied them. A deeper folder
+  wins, and a `php_admin` line or nginx's `PHP_ADMIN_VALUE` keeps its lock;
+  each line that did nothing or does not carry is named in the plan. The
+  plan lists each folder's settings ("PHP setting 512M for the folder /sub/
+  and the folders below it"). The copy writes them as one OpenLiteSpeed
+  context per folder, at most 16 folders and 128 settings, and only while
+  the folder exists. Live runs on Apache with mod_php, on nginx with
+  PHP-FPM and on OpenLiteSpeed are in `docs/proofs/folder-php`. A folder's
+  `.htaccess` PHP lines are still not converted, as before.
+
 - Install with one command: `curl -fsSL https://get.hostlelo.com | sudo bash`
   runs `scripts/install/get.sh` on a fresh AlmaLinux 9 server. It checks
   the server, then downloads the latest release (or the tag `--version`

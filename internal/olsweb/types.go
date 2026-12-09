@@ -161,6 +161,11 @@ type Site struct {
 	// the vhost's phpIniOverride for an active site only: a suspended site
 	// runs no PHP.
 	PHPSettings []PHPSetting `json:"php_settings,omitempty"`
+	// PHPFolders are the PHP settings a migration carried for single
+	// folders below the document root (phpfolders.go), sorted by path,
+	// rendered as one context each for an active site only, and only for
+	// a folder the broker found there.
+	PHPFolders []PHPFolder `json:"php_folders,omitempty"`
 }
 
 // Redirect answers requests with a 301 or 302 to Target. Exactly one of

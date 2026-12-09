@@ -2,9 +2,11 @@ package htaccess
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 )
 
@@ -326,5 +328,93 @@ func TestWithoutLinks(t *testing.T) {
 	site = scan(t, root, LayoutSingle, DefaultLimits()).Sites[0]
 	if got := site.WithoutLinks(func(string) bool { return true }); got.Verdict != VerdictCompat || !reflect.DeepEqual(got.Causes, []string{CauseAccessControl}) {
 		t.Fatalf("with a file's cause %+v", got)
+	}
+}
+
+// The .user.ini files below a site's root are read as the root's is, each
+// with its folder's URL path, and the root's fields stay as they were.
+func TestScanReadsUserINIBelowTheRoot(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"site/.user.ini":                 "memory_limit = 256M\n",
+		"site/blog/.user.ini":            "max_execution_time = 60\nopen_basedir = /x\n",
+		"site/blog/deep/.user.ini":       "memory_limit = 512M\n" + wordfenceUserINI,
+		"site/blog-old/.user.ini":        "upload_max_filesize = 8M\n",
+		"site/linked/real.ini":           "memory_limit = 1G\n",
+		"site/big/x.txt":                 "x",
+		"site/named/.user.ini/.htaccess": "Deny from all\n",
+	})
+	symlink(t, "real.ini", filepath.Join(root, "site", "linked", ".user.ini"))
+	if err := os.WriteFile(filepath.Join(root, "site", "big", ".user.ini"), make([]byte, MaxFileBytes+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	site := scan(t, root, LayoutDir, DefaultLimits()).Sites[0]
+	if site.Name != "site" || len(site.UserINIPHP.Settings) != 1 || site.UserINIPHP.Settings[0].Value != "256M" || len(site.UserINI) != 0 || site.UserINIFoldersOver != 0 {
+		t.Fatalf("site %+v", site)
+	}
+	type folder struct {
+		Path, File string
+		Settings   []string
+		NotCarried []string
+		Warnings   []string
+	}
+	var got []folder
+	for _, f := range site.UserINIFolders {
+		g := folder{Path: f.Path, File: f.File}
+		for _, s := range f.PHP.Settings {
+			g.Settings = append(g.Settings, s.File+":"+strconv.Itoa(s.Line)+" "+s.Name+"="+s.Value)
+		}
+		for _, w := range f.PHP.NotCarried {
+			g.NotCarried = append(g.NotCarried, w.Directive)
+		}
+		for _, w := range f.Warnings {
+			g.Warnings = append(g.Warnings, w.Directive+" "+w.Reason)
+		}
+		got = append(got, g)
+	}
+	// The walk's order: depth first, by name.
+	want := []folder{
+		{Path: "/big/", File: "site/big/.user.ini", Warnings: []string{" the .user.ini of the folder /big/ was not read (larger than 1 MiB), so what PHP settings it gave that folder, and whether it made PHP run a file before every script there (such as a firewall), is not known. Check it on the old server before cutover, and set what the folder needs again after the move."}},
+		{Path: "/blog/", File: "site/blog/.user.ini", Settings: []string{"site/blog/.user.ini:1 max_execution_time=60"}, NotCarried: []string{"open_basedir"}},
+		{Path: "/blog/deep/", File: "site/blog/deep/.user.ini", Settings: []string{"site/blog/deep/.user.ini:1 memory_limit=512M"},
+			Warnings: []string{"auto_prepend_file " + UserINIWarnings("x", []byte(wordfenceUserINI))[0].Reason}},
+		{Path: "/blog-old/", File: "site/blog-old/.user.ini", Settings: []string{"site/blog-old/.user.ini:1 upload_max_filesize=8M"}},
+		{Path: "/linked/", File: "site/linked/.user.ini", Warnings: []string{" the .user.ini of the folder /linked/ was not read (a link, which the check does not follow), so what PHP settings it gave that folder, and whether it made PHP run a file before every script there (such as a firewall), is not known. Check it on the old server before cutover, and set what the folder needs again after the move."}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("folders\n%+v\nwant\n%+v", got, want)
+	}
+	// The link is still not followed, and a link to a file is no link to
+	// a folder: the site's only cause is the folder named .user.ini, whose
+	// .htaccess the walk read.
+	if len(site.SymlinkedDirs) != 0 || len(site.Files) != 1 || site.Files[0].Path != "site/named/.user.ini/.htaccess" || !reflect.DeepEqual(site.Causes, []string{CauseAccessControl}) {
+		t.Fatalf("links %v, files %+v, causes %v", site.SymlinkedDirs, site.Files, site.Causes)
+	}
+
+	// In the cPanel layout a folder's path is below the account's
+	// public_html.
+	root = t.TempDir()
+	writeTree(t, root, map[string]string{"alice/public_html/blog/.user.ini": "memory_limit = 256M\n"})
+	site = scan(t, root, LayoutCPanel, DefaultLimits()).Sites[0]
+	if len(site.UserINIFolders) != 1 || site.UserINIFolders[0].Path != "/blog/" || site.UserINIFolders[0].File != "alice/public_html/blog/.user.ini" || len(site.UserINIFolders[0].PHP.Settings) != 1 {
+		t.Fatalf("cPanel layout: %+v", site.UserINIFolders)
+	}
+}
+
+// Past MaxUserINIFolders the scan only counts the files, and the site's
+// verdict does not change: what was not read holds no access rule.
+func TestScanBoundsUserINIFolders(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{".htaccess": wordpressBlock}
+	for i := range MaxUserINIFolders + 3 {
+		files[fmt.Sprintf("f%03d/.user.ini", i)] = "memory_limit = 128M\n"
+	}
+	writeTree(t, root, files)
+	site := scan(t, root, LayoutSingle, DefaultLimits()).Sites[0]
+	if len(site.UserINIFolders) != MaxUserINIFolders || site.UserINIFoldersOver != 3 || site.Truncated || site.Verdict != VerdictNative {
+		t.Fatalf("%d folders, %d over, truncated %v, verdict %s", len(site.UserINIFolders), site.UserINIFoldersOver, site.Truncated, site.Verdict)
+	}
+	if first, last := site.UserINIFolders[0], site.UserINIFolders[MaxUserINIFolders-1]; first.Path != "/f000/" || first.File != "f000/.user.ini" || last.Path != "/f063/" {
+		t.Fatalf("first %+v, last %+v", first, last)
 	}
 }

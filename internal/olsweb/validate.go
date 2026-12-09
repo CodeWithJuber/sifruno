@@ -301,6 +301,9 @@ func validateSite(field string, in Site, workers int) (site, error) {
 	if err := checkPHPSettings(field, in.PHPSettings, v.memoryMiB); err != nil {
 		return site{}, err
 	}
+	if err := checkPHPFolders(field, in.PHPFolders, v.memoryMiB); err != nil {
+		return site{}, err
+	}
 	return v, nil
 }
 

@@ -76,8 +76,32 @@ type SiteResult struct {
 	// may not read .user.ini (DSO, LSAPI). A move from another server whose
 	// PHP-FPM read it does (hostaccounts).
 	UserINIPHP PHPINI `json:"-"`
-	nestedOnly bool
+	// UserINIFolders are the .user.ini files of the site's folders below
+	// its root, in the order the walk met them, read as the root's is: at
+	// most MaxUserINIFolders, and UserINIFoldersOver counts the others,
+	// which were not read. PHP-FPM applies each to its folder and the
+	// folders below it (folderini.go). Like UserINIPHP, the caller decides
+	// whether the site's PHP read them; ConvertSite does not carry them.
+	UserINIFolders     []UserINIFolder `json:"-"`
+	UserINIFoldersOver int             `json:"-"`
+	nestedOnly         bool
 }
+
+// UserINIFolder is a .user.ini in a folder below a site's root: Path the
+// folder's URL path ("/blog/"), File the file as the scan names it, PHP
+// what it sets (UserINISettings), and Warnings the files it made PHP run
+// before or after every script there (UserINIWarnings), or why it was
+// not read, when it was not.
+type UserINIFolder struct {
+	Path     string
+	File     string
+	PHP      PHPINI
+	Warnings []FileWarning
+}
+
+// MaxUserINIFolders bounds the .user.ini files below a site's root one
+// scan reads.
+const MaxUserINIFolders = 64
 
 type NameCount struct {
 	Name  string `json:"name"`
@@ -281,12 +305,18 @@ func (s *scanner) scanSite(base string) SiteResult {
 				site.Files = append(site.Files, s.readFile(rel, urlPath))
 			case e.Name() == ".user.ini" && cur.rel == base && t.IsRegular():
 				site.UserINI, site.UserINIPHP = s.readUserINI(rel)
+			case e.Name() == ".user.ini" && cur.rel != base && !t.IsDir() && t&fs.ModeSymlink == 0:
+				s.userINIFolder(&site, rel, siteURLPath(base, cur.rel), false)
 			case t&fs.ModeSymlink != 0:
 				if s.linkHidesDir(rel) {
 					site.SymlinkedDirs = append(site.SymlinkedDirs, rel)
 				}
-				if e.Name() == ".user.ini" && cur.rel == base {
+				switch {
+				case e.Name() != ".user.ini":
+				case cur.rel == base:
 					site.UserINI = []FileWarning{userINIUnread(rel, "a link, which the check does not follow")}
+				default:
+					s.userINIFolder(&site, rel, siteURLPath(base, cur.rel), true)
 				}
 			case t.IsDir():
 				if cur.depth >= s.limits.MaxDepth {
@@ -380,6 +410,28 @@ func (s *scanner) readUserINI(rel string) ([]FileWarning, PHPINI) {
 		return []FileWarning{userINIUnread(rel, why)}, PHPINI{}
 	}
 	return UserINIWarnings(rel, data), UserINISettings(rel, data)
+}
+
+// userINIFolder records the .user.ini rel of the folder at urlPath below
+// the site's root, read as the root's is (readUserINI), or, for a link,
+// which is never followed, why it was not read. Past MaxUserINIFolders it
+// only counts the file.
+func (s *scanner) userINIFolder(site *SiteResult, rel, urlPath string, link bool) {
+	if len(site.UserINIFolders) >= MaxUserINIFolders {
+		site.UserINIFoldersOver++
+		return
+	}
+	f := UserINIFolder{Path: urlPath, File: rel}
+	data, cause, why := []byte(nil), "", "a link, which the check does not follow"
+	if !link {
+		data, cause, why = s.readRegular(rel)
+	}
+	if link || cause != "" {
+		f.Warnings = []FileWarning{folderINIUnread(rel, urlPath, why)}
+	} else {
+		f.Warnings, f.PHP = UserINIWarnings(rel, data), UserINISettings(rel, data)
+	}
+	site.UserINIFolders = append(site.UserINIFolders, f)
 }
 
 // readRegular reads a regular file of at most MaxFileBytes, or returns the

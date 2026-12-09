@@ -278,8 +278,35 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   written; a `[PATH=]` or `[HOST=]` section is not carried. Only when the
   old server's PHP for the site is PHP-FPM (`ServerSite.PHPSource` or
   `PHPPass`): mod_php never read it, so the plan then says it was not
-  carried. The preflight fetches it with the `.htaccess` files
-  (`--include=/.user.ini`).
+  carried. The preflight fetches it, and every folder's `.user.ini`, with
+  the `.htaccess` files.
+- PHP settings for single folders below the document root (2026-12-09),
+  `htaccess.FolderPHP`, one set per folder path. There are three sources:
+  - mod_php: the virtual host's literal `<Directory>` sections for a folder
+    (`sitesource.ModPHPFolders`), merged in Apache's order: shorter path
+    first, a folder's sections in configuration order;
+  - PHP-FPM, or LSPHP with `LSPHP_ENABLE_USER_INI=on`: each folder's
+    `.user.ini` (`htaccess.UserINIFolderPHP`, at most 64 files read);
+  - OpenLiteSpeed: a context for a folder below the document root whose
+    only setting is `phpIniOverride` (`OLSSite.PHPFolders`).
+
+  A `php_admin` line, the pool's, the virtual host's or a folder's above,
+  and nginx's `PHP_ADMIN_VALUE` lock their setting. A `.user.ini` line
+  for a locked setting did nothing and is noted. For OpenLiteSpeed, a
+  `.user.ini` at or above a context's folder beats the context's
+  `php_value` (`htaccess.LayFolderPHP`, as LSPHP applies them).
+  `htaccess.BoundFolderPHP` keeps at most 16 folders and 128 settings and
+  names the rest. The plan lists each folder's settings, and the copy
+  writes one OpenLiteSpeed context per folder, only while the folder
+  exists (`olsweb` phpfolders.go; the broker's check in
+  `hostaccounts/phpfolders_web*.go`).
+
+  Seen on:
+  - Apache 2.4.58 with mod_php 8.3.6;
+  - nginx 1.24 with PHP-FPM 8.3.6;
+  - OpenLiteSpeed 1.9.5 with LSPHP 8.3
+
+  (`docs/proofs/folder-php`).
 - The website's PHP-FPM pool's `php_value`, `php_flag`, `php_admin_value`
   and `php_admin_flag` lines (`htaccess.FPMPoolSettings`, 2026-12-08).
   The pool is the one that listens where `fastcgi_pass` or the Apache
@@ -1029,15 +1056,18 @@ Not built yet: the panel API clients for DirectAdmin and CyberPanel
 OpenLiteSpeed configuration instead). PHP settings a move from another
 Linux server still leaves behind, each named in the plan:
 
-- an Apache virtual host's PHP lines in a section for part of the site or
-  under a condition other than PHP's module;
+- an Apache virtual host's PHP lines in a section for part of the site
+  other than a literal `<Directory>` for a folder below the document root
+  (`<DirectoryMatch>`, a wildcard, `<Location>`, a section inside a
+  folder's `<Directory>`), or under a condition other than PHP's module;
+  the main server's `<Directory>` for a folder below the document root;
+  and a folder's `.htaccess` PHP lines, which the scan still refuses;
 - an Apache line whose variable the move cannot give a value: one set
   only in Apache's environment (Debian's `/etc/apache2/envvars`, RHEL's
   `/etc/sysconfig/httpd`, or `-D` on the command line), or after an
   `Include` of a file the move does not read, such as certbot's
   `options-ssl-apache.conf`; `httpd -S`, which prints the values Apache
   holds, is not asked yet;
-- a `.user.ini` below the document root, which applied to its folder only;
 - a pool behind an include line the move does not follow (outside the
   folders only root writes, in a DirectAdmin user's own file, or a
   relative one in Plesk's per-domain `php-fpm.conf`), and the

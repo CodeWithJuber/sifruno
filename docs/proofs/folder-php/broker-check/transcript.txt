@@ -1,0 +1,200 @@
+### Machine
+2026-12-08T23:35:47Z
+Ubuntu 24.04.5 LTS
+LiteSpeed/1.9.5 Open (BUILD built: Sun Nov 29 23:56:46 UTC 2026)
+PHP 8.3.37 (litespeed) (built: Dec  4 2026 18:10:05)
+worktree: 50d0874 with its uncommitted changes
+
+### 1. The broker's check on the tree (recorded: /blog/ /gone/ /shop/ /tools/; /gone/ is not there)
+sifruno broker: php folders: site=u0123456789abcdef0123456789abcde user=olsu02 path="/gone/": its PHP settings are left out of the web server's config (error="no such file or directory"), because the folder is missing from the website's public_html, or a file or a link is in its place or on its way; they apply again at the first web change after the folder is back
+    zz_u02_proof_test.go:69: contexts written for: /blog/ /shop/ /tools/
+--- PASS: TestZZU02ProofRender (0.00s)
+--- the PHP folder contexts as run:
+context /blog/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_value max_execution_time 60
+php_value upload_max_filesize 32M
+  }
+}
+context /shop/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_value max_input_vars 3333
+  }
+}
+context /tools/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_admin_value memory_limit 1024M
+  }
+}
+PASS  the check left /gone/ out and kept /blog/ /shop/ /tools/
+2026-12-08 23:35:53.472274 [WARN] [5649] [config:server:vhosts:vhost:Example] Uid of /usr/local/lsws/Example/html/ is 0, smaller than minimum requirement 11, use server uid!
+2026-12-08 23:35:53.472306 [WARN] [5649] [config:server:vhosts:vhost:Example] Gid of /usr/local/lsws/Example/html/ is 65534, smaller than minimum requirement 10, use server gid!
+(exit 1)
+PASS  openlitespeed -t: no [ERROR] or [WARN] for the site's vhost
+PASS  olsTestPasses: the change passes
+
+### 2. Without the check (every recorded folder written), for contrast
+sifruno broker: php folders: site=u0123456789abcdef0123456789abcde user=olsu02 path="/gone/": its PHP settings are left out of the web server's config (error="no such file or directory"), because the folder is missing from the website's public_html, or a file or a link is in its place or on its way; they apply again at the first web change after the folder is back
+    zz_u02_proof_test.go:69: contexts written for: /blog/ /gone/ /shop/ /tools/
+--- PASS: TestZZU02ProofRender (0.00s)
+--- the PHP folder contexts as run:
+context /blog/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_value max_execution_time 60
+php_value upload_max_filesize 32M
+  }
+}
+context /gone/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_value max_input_vars 2222
+  }
+}
+context /shop/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_value max_input_vars 3333
+  }
+}
+context /tools/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_admin_value memory_limit 1024M
+  }
+}
+2026-12-08 23:35:54.649707 [WARN] [5805] [config:server:vhosts:vhost:Example] Uid of /usr/local/lsws/Example/html/ is 0, smaller than minimum requirement 11, use server uid!
+2026-12-08 23:35:54.649738 [WARN] [5805] [config:server:vhosts:vhost:Example] Gid of /usr/local/lsws/Example/html/ is 65534, smaller than minimum requirement 10, use server gid!
+2026-12-08 23:35:54.651185 [ERROR] [5805] [config:server:vhosts:vhost:sifruno-u0123456789abcdef0123456789abcde:context:/gone/] path is not accessible: $W/homes/olsu02/public_html/gone/
+(exit 2)
+PASS  openlitespeed -t: [ERROR] for context /gone/, exit 2
+PASS  olsTestPasses: refused when /gone/ is not a folder the broker rendered
+
+### 3. The race: the tenant removes /shop/ after the check, before the test
+sifruno broker: php folders: site=u0123456789abcdef0123456789abcde user=olsu02 path="/gone/": its PHP settings are left out of the web server's config (error="no such file or directory"), because the folder is missing from the website's public_html, or a file or a link is in its place or on its way; they apply again at the first web change after the folder is back
+    zz_u02_proof_test.go:69: contexts written for: /blog/ /shop/ /tools/
+--- PASS: TestZZU02ProofRender (0.00s)
+--- the PHP folder contexts as run:
+context /blog/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_value max_execution_time 60
+php_value upload_max_filesize 32M
+  }
+}
+context /shop/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_value max_input_vars 3333
+  }
+}
+context /tools/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_admin_value memory_limit 1024M
+  }
+}
+2026-12-08 23:35:55.811073 [WARN] [5935] [config:server:vhosts:vhost:Example] Uid of /usr/local/lsws/Example/html/ is 0, smaller than minimum requirement 11, use server uid!
+2026-12-08 23:35:55.811104 [WARN] [5935] [config:server:vhosts:vhost:Example] Gid of /usr/local/lsws/Example/html/ is 65534, smaller than minimum requirement 10, use server gid!
+2026-12-08 23:35:55.812642 [ERROR] [5935] [config:server:vhosts:vhost:sifruno-u0123456789abcdef0123456789abcde:context:/shop/] path is not accessible: $W/homes/olsu02/public_html/shop/
+(exit 2)
+PASS  openlitespeed -t: exactly one [ERROR] or [WARN] line for the vhost
+PASS  it is [ERROR] [config:server:vhosts:vhost:sifruno-u0123456789abcdef0123456789abcde:context:/shop/] path is not accessible: $W/homes/olsu02/public_html/shop/, exit 2
+PASS  olsTestPasses: passes with the folders the vhost was rendered with
+PASS  olsTestPasses: refused without them (the rule before this change)
+PASS  olsTestPasses: refused when /shop/ is not one of the vhost's PHP folders
+PASS  olsTestPasses: refused for another document root
+PASS  olsTestPasses: refused when the folders are another vhost's
+PASS  olsTestPasses: refused for the same line as a warning
+
+### 4. The server started with /shop/ gone (the config from step 3)
+6312 openlitespeed (lshttpd - main)
+6315 openlitespeed (lscgid)
+6317 openlitespeed (lshttpd - #01)
+/               memory_limit=256M max_execution_time=30 upload_max_filesize=2M post_max_size=16M max_input_vars=1000
+/blog/          memory_limit=256M max_execution_time=60 upload_max_filesize=32M post_max_size=16M max_input_vars=1000
+/blog/deeper/   memory_limit=256M max_execution_time=60 upload_max_filesize=32M post_max_size=16M max_input_vars=1000
+/tools/         memory_limit=1024M max_execution_time=30 upload_max_filesize=2M post_max_size=16M max_input_vars=1000
+/shop/x.php     HTTP 404
+PASS  the server runs with the vhost: / answers 200
+PASS  / has the vhost's settings: memory_limit 256M, post_max_size 16M, max_execution_time and upload not /blog/'s
+PASS  /blog/ keeps its settings: max_execution_time 60, upload_max_filesize 32M
+PASS  /blog/deeper/ has /blog/'s settings
+PASS  /tools/ keeps its locked memory_limit, capped at the account's 1024M (recorded -1)
+PASS  /shop/ (gone) answers 404
+PASS  the server stopped
+
+### 5. The next change: the check leaves /shop/ out too
+sifruno broker: php folders: site=u0123456789abcdef0123456789abcde user=olsu02 path="/gone/": its PHP settings are left out of the web server's config (error="no such file or directory"), because the folder is missing from the website's public_html, or a file or a link is in its place or on its way; they apply again at the first web change after the folder is back
+sifruno broker: php folders: site=u0123456789abcdef0123456789abcde user=olsu02 path="/shop/": its PHP settings are left out of the web server's config (error="no such file or directory"), because the folder is missing from the website's public_html, or a file or a link is in its place or on its way; they apply again at the first web change after the folder is back
+    zz_u02_proof_test.go:69: contexts written for: /blog/ /tools/
+--- PASS: TestZZU02ProofRender (0.00s)
+--- the PHP folder contexts as run:
+context /blog/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_value max_execution_time 60
+php_value upload_max_filesize 32M
+  }
+}
+context /tools/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_admin_value memory_limit 1024M
+  }
+}
+2026-12-08 23:36:06.399724 [WARN] [6484] [config:server:vhosts:vhost:Example] Uid of /usr/local/lsws/Example/html/ is 0, smaller than minimum requirement 11, use server uid!
+2026-12-08 23:36:06.399753 [WARN] [6484] [config:server:vhosts:vhost:Example] Gid of /usr/local/lsws/Example/html/ is 65534, smaller than minimum requirement 10, use server gid!
+(exit 1)
+PASS  contexts only for /blog/ and /tools/
+PASS  openlitespeed -t: no [ERROR] or [WARN] for the site's vhost
+PASS  olsTestPasses: the change passes
+
+### 6. The tenant puts /shop/ back; the next change writes it again
+sifruno broker: php folders: site=u0123456789abcdef0123456789abcde user=olsu02 path="/gone/": its PHP settings are left out of the web server's config (error="no such file or directory"), because the folder is missing from the website's public_html, or a file or a link is in its place or on its way; they apply again at the first web change after the folder is back
+    zz_u02_proof_test.go:69: contexts written for: /blog/ /shop/ /tools/
+--- PASS: TestZZU02ProofRender (0.00s)
+--- the PHP folder contexts as run:
+context /blog/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_value max_execution_time 60
+php_value upload_max_filesize 32M
+  }
+}
+context /shop/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_value max_input_vars 3333
+  }
+}
+context /tools/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_admin_value memory_limit 1024M
+  }
+}
+2026-12-08 23:36:07.577775 [WARN] [6624] [config:server:vhosts:vhost:Example] Uid of /usr/local/lsws/Example/html/ is 0, smaller than minimum requirement 11, use server uid!
+2026-12-08 23:36:07.577800 [WARN] [6624] [config:server:vhosts:vhost:Example] Gid of /usr/local/lsws/Example/html/ is 65534, smaller than minimum requirement 10, use server gid!
+(exit 1)
+PASS  a context for /shop/ again
+PASS  openlitespeed -t: no [ERROR] or [WARN] for the site's vhost
+
+### Teardown
+restored conf/vhosts/Example/vhconf.conf.txt
+restored conf/httpd_config.conf.txt
+restored conf/templates/ccl.conf.txt
+restored conf/templates/rails.conf.txt
+restored conf/httpd_config.conf0
+restored conf/httpd_config.conf
+restored conf/httpd_config.conf0,v
+server conf folder identical to before the test (cert/ and htpasswd files not read)
+user olsu02 removed
+removed temp dir
+proof helper not left in the worktree
+no OpenLiteSpeed or lsphp process left
+
+25 passed, 0 failed

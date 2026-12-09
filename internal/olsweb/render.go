@@ -304,6 +304,7 @@ func renderVhost(v site) []byte {
 	renderACMEChallenge(&b)
 	if !v.Suspended {
 		renderFolders(&b, v)
+		renderPHPFolders(&b, v)
 		renderErrorPages(&b, v.ErrorPages)
 	}
 

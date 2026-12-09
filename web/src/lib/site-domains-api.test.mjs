@@ -6,7 +6,9 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.url), "utf8"));
-const api = await import(moduleURL(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL))));
+const hostURL = moduleURL(readFileSync(new URL("./your-host.ts", import.meta.url), "utf8"));
+const host = await import(hostURL);
+const api = await import(moduleURL(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./your-host"', JSON.stringify(hostURL))));
 
 const accountId = "0123456789abcdef0123456789abcdef";
 const detail = (change = {}) => ({
@@ -185,7 +187,7 @@ test("Always use HTTPS says when the switch can change, why not, and what to do 
   assert.match(none.why, /no certificate yet/);
   assert.match(none.next, /^Get a certificate on this tab first: point example\.com at this server/);
   // The panel leaves alone a site made before certificates were set up.
-  assert.match(none.next, /if no certificate comes within a day, ask whoever runs this server\.$/);
+  assert.match(none.next, /if no certificate comes within a day, contact your host\.$/);
 
   const expired = api.alwaysHttps({ ...site, https: { on: true, not_after: "2026-11-26T11:59:59Z" } }, now);
   assert.equal(expired.kind, "expired");
@@ -194,24 +196,41 @@ test("Always use HTTPS says when the switch can change, why not, and what to do 
 
   const noManager = api.alwaysHttps({ ...site, https: { on: false, not_after: "" }, aliases: [{ name: "www.example.com", https: "off" }] }, now);
   assert.equal(noManager.kind, "no-certificates-here");
-  assert.match(noManager.next, /set up certificates/);
+  assert.equal(noManager.next, "Only your host can set up certificates on this server.");
 
+  // A customer's suspended website: its host suspended it, and only its
+  // host can resume it. Nothing sends the customer to Settings.
   const suspended = api.alwaysHttps({ ...site, state: "suspended" }, now);
   assert.equal(suspended.kind, "not-live");
-  assert.match(suspended.next, /Resume the website/);
-  assert.equal(api.alwaysHttps({ ...site, state: "recovery_required" }, now).kind, "not-live");
+  assert.equal(suspended.why, `This website was suspended by ${host.yourHost}, so its domains answer with an error page.`);
+  assert.equal(suspended.next, host.onlyYourHostCan("resume it"));
+  const review = api.alwaysHttps({ ...site, state: "recovery_required" }, now);
+  assert.equal(review.kind, "not-live");
+  assert.equal(review.next, "Only your host can run that check.");
 
-  // An admin runs the server: never "ask whoever runs this server", but
-  // what to check on it.
-  const forAdmin = [
-    api.alwaysHttps({ ...site, https: { on: false, not_after: "" } }, now, true),
-    api.alwaysHttps({ ...site, https: { on: false, not_after: "" }, aliases: [{ name: "www.example.com", https: "off" }] }, now, true),
-    api.alwaysHttps({ ...site, state: "recovery_required" }, now, true),
+  // Every state, as a customer reads it: one name for the host, and no
+  // screen, command or log that only an admin has.
+  const states = (admin) => [
+    api.alwaysHttps({ ...site, https: { on: false, not_after: "" } }, now, admin),
+    api.alwaysHttps({ ...site, https: { on: false, not_after: "" }, aliases: [{ name: "www.example.com", https: "off" }] }, now, admin),
+    api.alwaysHttps({ ...site, state: "recovery_required" }, now, admin),
+    api.alwaysHttps({ ...site, state: "suspended" }, now, admin),
+    api.alwaysHttps({ ...site, https: { on: true, not_after: "2026-11-26T11:59:59Z" } }, now, admin),
   ];
-  for (const state of forAdmin) assert.doesNotMatch(state.next, /ask whoever runs this server/i, state.kind);
+  for (const state of states(false)) {
+    assert.doesNotMatch(`${state.why} ${state.next}`, /whoever|Settings|Hosting accounts|install|journalctl|as root/i, state.kind);
+  }
+  for (const state of states(false).slice(0, 4)) assert.match(`${state.why} ${state.next}`, /your host/, state.kind);
+
+  // An admin runs the server: never told to ask its host, but what to
+  // check on the server and where.
+  const forAdmin = states(true);
+  for (const state of forAdmin) assert.doesNotMatch(`${state.why} ${state.next}`, /your host|whoever runs this server/i, state.kind);
   assert.match(forAdmin[0].next, /keep port 80 open.*journalctl -u sifruno \| grep acme$/);
   assert.match(forAdmin[1].next, /\.\/install\.sh --acme-email/);
   assert.match(forAdmin[2].next, /Hosting accounts, under Advanced/);
+  assert.equal(forAdmin[3].why, "This website is suspended, so its domains answer with an error page.");
+  assert.equal(forAdmin[3].next, "Resume the website in its Settings tab to change this.");
 
   assert.match(api.alwaysHttpsOutcome(site, now), /is on\. Visitors on http:\/\/ now go to https:\/\//);
   assert.match(api.alwaysHttpsOutcome({ ...site, https: { on: false, not_after: "" } }, now), /starts once a valid certificate is in force/);
@@ -294,5 +313,59 @@ test("a certificate copied from the old server says so, with its date", () => {
   assert.equal(api.certificateOrigin(api.parseSiteDomains(detail({ https: { on: false, not_after: "", source: "copied" } })), "en-GB"), undefined);
   for (const source of ["", "lets_encrypt", 1, null]) {
     assert.equal(api.parseSiteDomains(detail({ https: { on: true, not_after: "2027-02-22T15:44:09Z", source } })), undefined, JSON.stringify(source));
+  }
+});
+
+// What only an admin can do: look at the server, its services and its logs.
+const adminSteps = /Sifruno|this server|server's load|service log|different versions/;
+
+test("a failed server: the admin's step names the server, and a customer's own step does not", async () => {
+  const site = api.parseSiteDomains(detail());
+  // HTTP 503 without the server's words: the internal name is technical only.
+  await withFetch(async () => json({}, 503), async () => {
+    await assert.rejects(api.getSiteDomains(accountId), (error) => {
+      assert.equal(error.why, "A part of the server that this needs is not available right now.");
+      assert.match(error.technical, /returned HTTP 503; .*account service/);
+      assert.equal(error.next, "Try again in a minute. If it keeps failing, check the Sifruno services on this server.");
+      assert.equal(error.customerNext, "Try again in a minute.");
+      return true;
+    });
+  });
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({}, 503), async () => {
+    await assert.rejects(api.addDomain(site, "new.example.com"), (error) => {
+      assert.match(error.next, /^Reload the page to see the website as it is now before you try again\. If it keeps failing, check the Sifruno services on this server\.$/);
+      assert.equal(error.customerNext, "Reload the page to see the website as it is now before you try again.");
+      return true;
+    });
+  });
+  await withFetch(async () => json({}, 500), async () => {
+    await assert.rejects(api.getSiteDomains(accountId), (error) => /check the Sifruno service log\.$/.test(error.next) && error.customerNext === "Try again.");
+  });
+  await withFetch(async () => { throw new TypeError("fetch failed"); }, async () => {
+    await assert.rejects(api.getSiteDomains(accountId), (error) => error.status === 0 && /Check that Sifruno is running/.test(error.next) && error.customerNext === "Check that this computer is online, then try again.");
+  });
+  await withFetch(async () => json({ nothing: true }), async () => {
+    await assert.rejects(api.getSiteDomains(accountId), (error) => /different versions/.test(error.next) && error.customerNext === "Reload the page.");
+  });
+});
+
+test("a customer's own step never names the server, and a step for the person's own mistake suits both", async () => {
+  for (const status of [400, 415, 500, 502, 503, 504]) {
+    await withFetch(async () => json({}, status), async () => {
+      await assert.rejects(api.getSiteDomains(accountId), (error) => {
+        assert.equal(typeof error.customerNext, "string", `HTTP ${status}`);
+        assert.doesNotMatch(error.customerNext, adminSteps, `HTTP ${status}`);
+        return true;
+      });
+    });
+  }
+  for (const status of [401, 403, 404, 409, 422, 429]) {
+    await withFetch(async () => json({}, status), async () => {
+      await assert.rejects(api.getSiteDomains(accountId), (error) => {
+        assert.equal(error.customerNext, undefined, `HTTP ${status}: one step for both readers`);
+        assert.doesNotMatch(error.next, adminSteps, `HTTP ${status}`);
+        return true;
+      });
+    });
   }
 });

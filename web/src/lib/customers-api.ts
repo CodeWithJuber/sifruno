@@ -59,9 +59,12 @@ export function setupLinkURL(link: string, origin: string): string {
 
 export type LoginTone = "ready" | "waiting" | "attention" | "off";
 
+// The login's sign-in state in words that stand on their own, since a phone
+// shows them without the column's heading. "Turned off" alone reads like a
+// suspended website; turning sign-in off leaves the websites running.
 export function loginState(login: CustomerLogin): { label: string; tone: LoginTone } {
-  if (login.disabled) return { label: "Turned off", tone: "off" };
-  if (login.setup === "done") return { label: "Ready", tone: "ready" };
+  if (login.disabled) return { label: "Sign-in turned off", tone: "off" };
+  if (login.setup === "done") return { label: "Can sign in", tone: "ready" };
   if (login.setup === "pending") return { label: "Waiting for setup", tone: "waiting" };
   return { label: "Setup link expired", tone: "attention" };
 }

@@ -16,6 +16,10 @@ _Avoid_: client, user, account, reseller
 A **Customer**'s own sign-in to the **Panel**, limited to that Customer's **Websites**.
 _Avoid_: customer account, user
 
+**Your host**:
+What the **Panel** calls the **Admin**'s side when it speaks to a **Customer**: the person or business that gave the Customer its **Customer login** and can change what the Customer cannot.
+_Avoid_: whoever runs this server, whoever gave you this login, your hosting provider, the server's owner
+
 **Account**:
 The signed-in person's own sign-in details: password, **Authenticator app** and **Passkeys**.
 _Avoid_: profile; bare "account" for a **Hosting account**

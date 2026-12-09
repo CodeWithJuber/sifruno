@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Problem } from "@/components/problem-alert";
+import { yourHost } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import type { PageId } from "@/shell/pages";
 
@@ -11,21 +12,52 @@ import type { PageId } from "@/shell/pages";
 
 export type { Problem };
 
+// Where a customer's own step ends: what is left is for the host.
+const askHost = `If it keeps failing, contact ${yourHost}.`;
+
+// The next step for a customer. An error's next is the admin's step, and
+// may name the server, its services or its logs, which a customer cannot
+// reach. A client that knows both readers carries customerNext: undefined
+// when next suits both, otherwise the part a customer's own login can do,
+// and then the host is who to ask. A client that does not (websites-api.ts,
+// ssh-keys.ts) names the server only when the server itself failed (no
+// answer, or HTTP 5xx), so those steps are replaced.
+function customerStep(e: Error & { next: string; status: number }): string {
+  if ("customerNext" in e) {
+    const own = (e as { customerNext?: unknown }).customerNext;
+    return typeof own === "string" ? [own, askHost].filter(Boolean).join(" ") : e.next;
+  }
+  return e.status === 0 || e.status >= 500 ? `Reload the page, then try again. ${askHost}` : e.next;
+}
+
 // Every API error of the websites area carries what happened, why, what to
 // do next and the request; anything else is the panel's own failure.
-export function problemFrom(error: unknown, what: string): Problem {
+// restricted is the shell's viewer.restricted: a customer's session, or an
+// admin viewing as a customer. Left out, the step is the admin's.
+export function problemFrom(error: unknown, what: string, restricted = false): Problem {
   if (error instanceof Error && "why" in error && "next" in error && "technical" in error && "status" in error) {
     const e = error as Error & { why: string; next: string; technical: string; status: number };
-    return { what: e.message, why: e.why, next: e.next, technical: e.technical, status: e.status };
+    return { what: e.message, why: e.why, next: restricted ? customerStep(e) : e.next, technical: e.technical, status: e.status };
   }
   return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
+}
+
+// problemFrom for whoever is reading the screen: a screen that calls an API
+// client itself (Files) uses this, so its errors follow the reader too.
+export function useProblemFrom(): (error: unknown, what: string) => Problem {
+  const { viewer } = useShell();
+  const restricted = viewer.restricted;
+  return useCallback((error: unknown, what: string) => problemFrom(error, what, restricted), [restricted]);
 }
 
 // One read of the server, again on the header's refresh, on retry and on
 // reload. With a page id it reports to the shell, which drives the refresh
 // button and the footer. enabled false waits (a log tab not yet opened).
 export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSignal) => Promise<T>, what: string, enabled = true) {
-  const { revision, setPageResource } = useShell();
+  const { revision, setPageResource, viewer } = useShell();
+  // Looked at when a load fails, so a change of viewer starts no new read.
+  const restricted = useRef(viewer.restricted);
+  restricted.current = viewer.restricted;
   const [data, setData] = useState<T>();
   const [problem, setProblem] = useState<Problem>();
   const [loading, setLoading] = useState(enabled);
@@ -40,7 +72,7 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
     setLoading(true);
     loader.current(controller.signal).then(
       (value) => { if (live) { setData(value); setProblem(undefined); setLoadedAt(new Date()); setLoading(false); } },
-      (error: unknown) => { if (live) { setProblem(problemFrom(error, what)); setLoading(false); } },
+      (error: unknown) => { if (live) { setProblem(problemFrom(error, what, restricted.current)); setLoading(false); } },
     );
     return () => { live = false; controller.abort(); };
   }, [revision, attempt, what, enabled]);
@@ -84,6 +116,9 @@ export function useAnnouncer(): { text: string; announcer: Announcer } {
 // change's name, so the screen shows it where the change was made. It
 // resolves true when the change worked.
 export function useChange<Name extends string>(announcer?: Announcer) {
+  const { viewer } = useShell();
+  const restricted = useRef(viewer.restricted);
+  restricted.current = viewer.restricted;
   const [busy, setBusy] = useState<Name>();
   const [failure, setFailure] = useState<{ name: Name; problem: Problem }>();
   const [notice, setNotice] = useState("");
@@ -104,7 +139,7 @@ export function useChange<Name extends string>(announcer?: Announcer) {
       if (message) announcer?.say("status", message);
       return true;
     } catch (error) {
-      if (mounted.current) setFailure({ name, problem: problemFrom(error, what) });
+      if (mounted.current) setFailure({ name, problem: problemFrom(error, what, restricted.current) });
       return false;
     } finally {
       running.current = false;

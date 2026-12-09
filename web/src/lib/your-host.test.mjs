@@ -1,0 +1,24 @@
+// The words for a customer's host, with synthetic values; no server or state.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+const source = readFileSync(new URL("./your-host.ts", import.meta.url), "utf8");
+const words = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`);
+
+test("says who can act, as one sentence", () => {
+  assert.equal(words.onlyYourHostCan("resume this website"), "Only your host can resume this website.");
+  assert.equal(words.onlyYourHostCan(" change the PHP version. "), "Only your host can change the PHP version.");
+});
+
+test("gives the admin its own next step and a customer one it can take", () => {
+  assert.equal(words.nextStepFor(false, "Resume the website in Settings."), "Resume the website in Settings.");
+  assert.equal(words.nextStepFor(true, "Resume the website in Settings."), "Contact your host.");
+  assert.equal(words.nextStepFor(true, "Open Server.", words.onlyYourHostCan("restart PHP")), "Only your host can restart PHP.");
+});
+
+test("a customer's step never names an admin screen by default", () => {
+  for (const screen of ["Settings", "Server", "Customers", "Security"]) assert.ok(!words.contactYourHost.includes(screen));
+  assert.ok(words.contactYourHost.includes(words.yourHost));
+});

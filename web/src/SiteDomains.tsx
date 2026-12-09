@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { alwaysHttps, certificateOrigin, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
 import type { SiteDomains as Domains, WebsiteRedirect } from "@/lib/site-domains-api";
 import { aliasFact, certificateFact } from "@/lib/website-view";
+import { nextStepFor, onlyYourHostCan, yourHost } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import type { Announcer, Problem } from "@/websites/state";
 import { useSiteDomains } from "@/websites/use-site-domains";
@@ -239,7 +240,10 @@ export function SiteDomains({ accountId }: { accountId: string }) {
     {!live && <Alert variant="info" data-testid="domains-not-live">
       <Info aria-hidden="true" />
       <AlertTitle>{site.state === "suspended" ? "Suspended: domains show an error page" : "Domains cannot change now"}</AlertTitle>
-      <AlertDescription>{site.state === "suspended" ? "Resume the website in Settings to change them." : "The hosting account needs a check by whoever runs this server."}</AlertDescription>
+      {/* An admin resumes or checks it; a customer is told who can. */}
+      <AlertDescription>{site.state === "suspended"
+        ? nextStepFor(viewer.restricted, "Resume the website in its Settings tab to change them.", `This website was suspended by ${yourHost}. ${onlyYourHostCan("resume it")}`)
+        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings tab says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check")}`)}</AlertDescription>
     </Alert>}
 
     {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}

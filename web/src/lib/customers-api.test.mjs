@@ -62,8 +62,8 @@ test("answers are read strictly", () => {
 });
 
 test("the state label names what the admin should do", () => {
-  assert.deepEqual(api.loginState(login({ disabled: true })), { label: "Turned off", tone: "off" });
-  assert.deepEqual(api.loginState(login({ setup: "done", setup_expires_at: null })), { label: "Ready", tone: "ready" });
+  assert.deepEqual(api.loginState(login({ disabled: true })), { label: "Sign-in turned off", tone: "off" });
+  assert.deepEqual(api.loginState(login({ setup: "done", setup_expires_at: null })), { label: "Can sign in", tone: "ready" });
   assert.deepEqual(api.loginState(login()), { label: "Waiting for setup", tone: "waiting" });
   assert.deepEqual(api.loginState(login({ setup: "expired" })), { label: "Setup link expired", tone: "attention" });
 });

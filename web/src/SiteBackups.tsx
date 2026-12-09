@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatBytes } from "@/lib/format";
 import { checkConfirmDomain, formatWhen, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
+import { nextStepFor, onlyYourHostCan, yourHost } from "@/lib/your-host";
 import { TechnicalDetails } from "@/BackupParts";
 import type { Problem } from "@/websites/state";
 import { useShell } from "@/shell/context";
@@ -25,7 +26,10 @@ import { BusyButton, linkButton, Outcome, ProblemAlert, StatusLight } from "./We
 // One website's Backups: back up now, test a restore and download as a
 // cPanel backup in one row; the last backup, restore and restore test as
 // status lights; then the backups, each with Restore behind a typed
-// confirmation. Backup ids appear only under Technical details.
+// confirmation. Backup ids appear only under Technical details. A
+// customer's login reads the backups and downloads the cPanel backup; where
+// only an admin can act (storage, a backup now, a restore), the page says
+// that its host can.
 
 const panel = "rounded-lg border border-border bg-card";
 const whats: RestoreWhat[] = ["files", "database", "both"];
@@ -143,7 +147,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
         <EmptyHeader>
           <EmptyMedia variant="icon"><HardDrive aria-hidden="true" /></EmptyMedia>
           <EmptyTitle>Backup storage is not set up</EmptyTitle>
-          <EmptyDescription>{can.setUpStorage ? "Choose where backups are kept; then every website is backed up each night." : "Ask whoever runs this server to set it up."}</EmptyDescription>
+          <EmptyDescription data-testid="backups-not-configured-next">{can.setUpStorage ? "Choose where backups are kept; then every website is backed up each night." : `This website is not backed up until it is. ${onlyYourHostCan("set up backup storage")}`}</EmptyDescription>
         </EmptyHeader>
         {can.setUpStorage && <Link to="/server/backups" className={linkButton("default")} data-testid="go-backup-storage">Set up backup storage</Link>}
       </Empty>
@@ -162,11 +166,14 @@ export function SiteBackups({ accountId }: { accountId: string }) {
         {!data.ready && <Alert variant="destructive">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>Backups cannot run on this server</AlertTitle>
-          <AlertDescription>restic is missing or not the expected version. {can.backUp ? "Run the installer again, then reload." : "Ask whoever runs this server to fix it."}</AlertDescription>
+          <AlertDescription className="flex flex-col gap-2" data-testid="backups-not-ready">
+            <span>The backup program is missing or is not the expected version. {can.backUp ? "Run the installer again on the server, then reload this page." : onlyYourHostCan("repair backups on this server")}</span>
+            <TechnicalDetails>restic is missing or is not the expected version</TechnicalDetails>
+          </AlertDescription>
         </Alert>}
         {b.failure && <ProblemAlert problem={b.failure.problem} testId="backup-action-problem" />}
         <section ref={statusRef} tabIndex={-1} className={`${panel} flex flex-col gap-3 p-4 outline-none md:p-5`} aria-labelledby="backup-status-heading" data-testid="backup-status">
-          <h3 id="backup-status-heading">Last jobs</h3>
+          <h3 id="backup-status-heading">Latest backup activity</h3>
           {data.running
             ? <div className="flex items-center gap-2 text-sm text-foreground" data-testid="backup-running" data-kind={data.running.kind}>
               <LoaderCircle className="size-4 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />{runningLine(data.running, data.timezone)}
@@ -185,8 +192,10 @@ export function SiteBackups({ accountId }: { accountId: string }) {
             <h3 id="backups-list-heading">Backups</h3>
             <span className="text-sm text-muted-foreground tabular-nums" data-testid="snapshots-count">Every night at {data.nightly_at || "02:30"} ({data.timezone || "server time"}); keeps 7 daily, 4 weekly</span>
           </div>
+          {/* A customer sees its backups but cannot use them itself: say who can. */}
+          {viewer.restricted && !can.restore && <div className="text-sm text-foreground" data-testid="backups-host-only">{onlyYourHostCan("restore a backup or run one now")}</div>}
           {data.snapshots_error
-            ? <ProblemAlert problem={{ what: "The backups could not be listed", why: data.snapshots_error, next: "Check that the backup storage answers, then try again.", technical: "", status: 0 }} onRetry={b.reload} testId="snapshots-error" />
+            ? <ProblemAlert problem={{ what: "The backups could not be listed", why: data.snapshots_error, next: nextStepFor(viewer.restricted, "Check that the backup storage answers, then try again.", `Try again. If it keeps failing, contact ${yourHost}.`), technical: "", status: 0 }} onRetry={b.reload} testId="snapshots-error" />
             : data.snapshots.length === 0
               ? <div className="text-sm text-muted-foreground" data-testid="snapshots-empty">No backups yet. The first runs tonight{can.backUp ? ", or choose Back up now" : ""}.</div>
               : <Table aria-labelledby="backups-list-heading" data-testid="snapshots-table">

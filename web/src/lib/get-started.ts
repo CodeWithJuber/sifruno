@@ -3,12 +3,14 @@ import type { CustomerList } from "./customers-api";
 import type { BackupStorage } from "./site-backups-api";
 import type { Website } from "./websites-api";
 import type { WebsiteJob } from "./wordpress-api";
+import { yourHost } from "./your-host";
 
 // Home's "Get started" list: what makes a new server ready for customers,
 // read from the server's real state each time Home opens. Each step says why
 // it matters, where it stands, and offers one way to the screen that does
 // it. Nothing here is stored: a step ticks itself when the API says it is
 // done, and unticks if that stops being true (a failed restore test).
+// The steps are the admin's: a customer's login gets none (getStartedSteps).
 
 export type StepId = "panel-address" | "first-website" | "move-website" | "backups" | "customer-login" | "always-https";
 // done: nothing left to do. todo: the owner can act now. waiting: something
@@ -45,6 +47,9 @@ export interface ServerState {
   origin: string;
   // A day in the reader's terms, for "passed on 27 Nov 2026".
   day?: (iso: string) => string;
+  // The shell's viewer.restricted: a customer's session, or an admin viewing
+  // as a customer. Setting up the server is not that reader's job.
+  restricted?: boolean;
 }
 
 const defaultDay = (iso: string) => {
@@ -117,7 +122,7 @@ const getStartedStep = "Get started's step \"Give the panel its own address\" sh
 export function panelTrustNote(status: PasskeyStatus, origin: string, place: TrustPlace, admin = true): TrustNote | undefined {
   if (status.available) return undefined;
   const warning = "\"Your connection is not private\"";
-  const customerNext = "Ask your hosting provider to give the panel a certificate browsers trust.";
+  const customerNext = `Ask ${yourHost} to give the panel a certificate browsers trust.`;
   if (!status.address) {
     // Without a name the panel serves no phpMyAdmin: the button says why.
     if (place === "phpmyadmin") return undefined;
@@ -219,7 +224,10 @@ export function alwaysHttpsStep(reading: Reading<Website[]>): Step {
   return { ...base, state: "done", status: `${plural(secure.length, "website sends", "websites send")} visitors to https://.${waiting ? ` ${plural(waiting, "website follows", "websites follow")} once its certificate comes.` : ""}` };
 }
 
+// The admin's steps. A restricted viewer gets none: each step leads to a
+// screen only the admin can open, and reads sources a customer is refused.
 export function getStartedSteps(state: ServerState): Step[] {
+  if (state.restricted) return [];
   return [
     panelAddressStep(state.address, state.origin),
     firstWebsiteStep(state.websites),

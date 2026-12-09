@@ -249,16 +249,20 @@ const seeItNow = "Reload the folder to see it as it is now, then try again.";
 
 // message is what happened; why says why and, from the server, what to do;
 // next is the step when the server gave none; technical goes under
-// "Technical details".
+// "Technical details". next is the admin's step and may name the server
+// and its services. customerNext is set where it does: the part of the step
+// a customer's own login can do. The screen then adds who to ask
+// (problemFrom in websites/state.ts); undefined means next suits both.
 export class FilesApiError extends Error {
   readonly status: number;
   readonly why: string;
   readonly next: string;
+  readonly customerNext: string | undefined;
   readonly technical: string;
-  constructor(status: number, what: string, why: string, next: string, technical: string) {
+  constructor(status: number, what: string, why: string, next: string, technical: string, customerNext?: string) {
     super(what);
     this.name = "FilesApiError";
-    this.status = status; this.why = why; this.next = next; this.technical = technical;
+    this.status = status; this.why = why; this.next = next; this.technical = technical; this.customerNext = customerNext;
   }
 }
 
@@ -267,8 +271,9 @@ function serverText(v: unknown, limit = 600): string {
 }
 
 // The server's detail already says why and what to do; these stand in when
-// it sent none (an older server, a proxy's error page).
-function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
+// it sent none (an older server, a proxy's error page). internal: a name the
+// words leave out, for "Technical details".
+function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
   if (detail) return { why: detail, next: "" };
   const change = changes.includes(operation);
   switch (status) {
@@ -277,8 +282,11 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 404: return { why: "That website, file or folder was not found.", next: seeItNow };
     case 409: return { why: "The website or the file changed, or the website was busy.", next: seeItNow };
     case 413: return { why: "The file is larger than the file manager allows.", next: "Use SFTP for large files." };
-    case 503: return { why: "The account service is not available right now.", next: change ? seeItNow : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
-    default: return { why: `The server answered with an error (HTTP ${status}).`, next: change ? seeItNow : "Try again. If it keeps failing, check the Sifruno service log." };
+    case 503: return {
+      why: "A part of the server that this needs is not available right now.", internal: "no detail from the server; HTTP 503 here usually means the account service is not running",
+      next: change ? seeItNow : "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", customerNext: change ? seeItNow : "Try again in a minute.",
+    };
+    default: return { why: `The server answered with an error (HTTP ${status}).`, next: change ? seeItNow : "Try again. If it keeps failing, check the Sifruno service log.", customerNext: change ? seeItNow : "Try again." };
   }
 }
 
@@ -288,13 +296,13 @@ function problem(operation: Operation, status: number, value: unknown, where: st
   const first = Array.isArray(body.errors) && object(body.errors[0]) ? serverText(body.errors[0].message, 300) : "";
   // A refusal by the panel's own admission has {error, message}.
   const detail = serverText(body.detail, 900) || serverText(body.message, 300);
-  const { why, next } = explain(operation, status, detail);
-  return new FilesApiError(status, whatFailed[operation], why, next, `${where} returned HTTP ${status}${title ? ` (${title})` : ""}${first ? `; ${first}` : ""}`);
+  const { why, next, customerNext, internal } = explain(operation, status, detail);
+  return new FilesApiError(status, whatFailed[operation], why, next, `${where} returned HTTP ${status}${title ? ` (${title})` : ""}${first ? `; ${first}` : ""}${internal ? `; ${internal}` : ""}`, customerNext);
 }
 
 const unexpected = (operation: Operation, where: string) => changes.includes(operation)
-  ? new FilesApiError(0, notConfirmed, "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", seeItNow, `${where}: response did not match the files contract`)
-  : new FilesApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the files contract`);
+  ? new FilesApiError(0, notConfirmed, "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", seeItNow, `${where}: response did not match the files contract`, seeItNow)
+  : new FilesApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the files contract`, "Reload the page.");
 
 const refused = (operation: Operation, why: string, technical: string) => new FilesApiError(0, whatFailed[operation], why, "", `${technical}; nothing was sent`);
 
@@ -323,9 +331,10 @@ async function request(operation: Operation, url: string, options: { method?: "G
       });
     } catch {
       const what = sent ? notConfirmed : whatFailed[operation];
-      if (timedOut) throw new FilesApiError(0, what, `The server did not answer within ${Math.round(options.timeoutMs / 1000)} seconds.`, sent ? seeItNow : "Try again. If it keeps happening, check the server's load.", `${where}: no answer in time`);
+      if (timedOut) throw new FilesApiError(0, what, `The server did not answer within ${Math.round(options.timeoutMs / 1000)} seconds.`, sent ? seeItNow : "Try again. If it keeps happening, check the server's load.", `${where}: no answer in time`, sent ? seeItNow : "Try again.");
       const cancelled = Boolean(options.signal?.aborted);
-      throw new FilesApiError(0, what, cancelled ? "The request was cancelled." : sent ? "The panel lost its connection to the server before it answered. The change may still finish." : "The panel could not reach its server.", sent ? seeItNow : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`);
+      throw new FilesApiError(0, what, cancelled ? "The request was cancelled." : sent ? "The panel lost its connection to the server before it answered. The change may still finish." : "The panel could not reach its server.", sent ? seeItNow : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`,
+        sent ? seeItNow : "Check that this computer is online, then try again.");
     }
     const value: unknown = await response.json().catch(() => undefined);
     if (!response.ok) throw problem(operation, response.status, value, where);

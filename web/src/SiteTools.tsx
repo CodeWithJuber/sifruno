@@ -11,9 +11,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatBytes } from "@/lib/format";
-import { commandProblem, cronPresets, diskUse, getLog, maxJobs, monthLabel, normalizeSchedule, scheduleLabel, scheduleProblem, serverClock, serverZone } from "@/lib/site-tools-api";
+import { commandProblem, cronPresets, diskUse, getLog, maxJobs, monthLabel, normalizeSchedule, scheduleLabel, scheduleProblem, serverClock, serverZone, usageWarningPercent } from "@/lib/site-tools-api";
 import type { CronJob, LogKind, WebsiteCron, WebsiteLog } from "@/lib/site-tools-api";
 import type { Website, WebsiteUsage } from "@/lib/websites-api";
+import { onlyYourHostCan } from "@/lib/your-host";
+import { useShell } from "@/shell/context";
 import { useRead } from "@/websites/state";
 import { useSiteCron } from "@/websites/use-site-cron";
 import { BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
@@ -28,12 +30,15 @@ const panel = "rounded-lg border border-border bg-card";
 
 // ---- Usage --------------------------------------------------------------------
 
-// Disk against the quota as a gauge, with the same words beside it.
-export function DiskMeter({ usage, labelledBy }: { usage: WebsiteUsage; labelledBy?: string }) {
+// Disk against its limit as a gauge, with the same words beside it. The
+// gauge turns to the warning colour at usageWarningPercent of the limit,
+// where the Overview starts to warn in words. wrap lets the words go under
+// the gauge where the space is narrow; without it they stay on one line.
+export function DiskMeter({ usage, labelledBy, wrap = false }: { usage: WebsiteUsage; labelledBy?: string; wrap?: boolean }) {
   const disk = diskUse(usage);
-  if (disk.percent === undefined) return <span className="tabular-nums">{disk.used} <span className="text-muted-foreground">(no quota)</span></span>;
-  return <span className="inline-flex items-center gap-3 whitespace-nowrap">
-    <meter className="site-meter" min={0} max={usage.disk_limit_bytes} low={usage.disk_limit_bytes * 0.8} high={usage.disk_limit_bytes * 0.9} optimum={0} value={usage.disk_used_bytes} aria-labelledby={labelledBy} />
+  if (disk.percent === undefined) return <span className="tabular-nums">{disk.used} <span className="text-muted-foreground">(no limit)</span></span>;
+  return <span className={wrap ? "inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" : "inline-flex items-center gap-3 whitespace-nowrap"}>
+    <meter className="site-meter" min={0} max={usage.disk_limit_bytes} low={usage.disk_limit_bytes * usageWarningPercent / 100} high={usage.disk_limit_bytes * 0.9} optimum={0} value={usage.disk_used_bytes} aria-labelledby={labelledBy} />
     <span className="tabular-nums">{disk.used} of {disk.limit}{disk.full && <span className="text-destructive"> Full</span>}</span>
   </span>;
 }
@@ -45,6 +50,7 @@ export function trafficText(usage: WebsiteUsage): string {
 // ---- Cron jobs ----------------------------------------------------------------
 
 export function SiteCronSection({ site, onRevision }: { site: Website; onRevision: (revision: number) => void }) {
+  const { viewer } = useShell();
   const ids = useId();
   const cron = useSiteCron(site, onRevision);
   const [adding, setAdding] = useState(false);
@@ -67,7 +73,7 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
       </div>
       {cron.cron && !cron.full && <Button onClick={() => { cron.reset(); setAdding(true); }} data-testid="cron-open-add"><Plus data-icon="inline-start" aria-hidden="true" />Add cron job</Button>}
     </div>
-    {site.state === "suspended" && <div className="flex items-center gap-2 text-sm text-foreground" data-testid="cron-suspended"><Clock className="size-4 text-muted-foreground" aria-hidden="true" />Suspended: its cron jobs do not run until it is resumed.</div>}
+    {site.state === "suspended" && <div className="flex items-center gap-2 text-sm text-foreground" data-testid="cron-suspended"><Clock className="size-4 text-muted-foreground" aria-hidden="true" />Suspended: its cron jobs do not run until it is resumed.{viewer.restricted ? ` ${onlyYourHostCan("resume it")}` : ""}</div>}
     {cron.problem && <ProblemAlert problem={cron.problem} onRetry={cron.retry} testId="cron-problem" />}
     {!cron.cron && cron.loading && <div aria-busy="true"><span className="sr-only">Loading cron jobs</span><Skeleton className="h-16 w-full" /></div>}
     {cron.cron && (cron.jobs.length === 0

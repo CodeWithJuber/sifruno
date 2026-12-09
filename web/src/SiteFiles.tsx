@@ -26,8 +26,9 @@ import { formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { checkPastedKey, limitReached, looksPrivate, rsaKeyBits, typeName } from "@/lib/ssh-keys";
 import type { PublicKey } from "@/lib/ssh-keys";
+import { nextStepFor, onlyYourHostCan, yourHost } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
-import { problemFrom } from "@/websites/state";
+import { useProblemFrom } from "@/websites/state";
 import type { Problem } from "@/websites/state";
 import { keyName, useSiteSftp } from "@/websites/use-site-sftp";
 import { ActionMenu, BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
@@ -72,6 +73,8 @@ interface Editing { path: string; version: string; saved: string; draft: string;
 
 export function SiteFiles({ accountId, path }: { accountId: string; path: string }) {
   const navigate = useNavigate();
+  const { viewer } = useShell();
+  const problemFrom = useProblemFrom();
   const [site, setSite] = useState<Website>();
   const [folder, setFolder] = useState<FolderList>();
   const [problem, setProblem] = useState<Problem>();
@@ -187,7 +190,10 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
     {site.state !== "active" && <Alert variant="info" data-testid="files-read-only">
       <LockKeyhole aria-hidden="true" />
       <AlertTitle>{site.state === "suspended" ? "Suspended: files are read-only" : "Files are read-only for now"}</AlertTitle>
-      <AlertDescription>{site.state === "suspended" ? "Resume the website in Settings to change them." : "The hosting account needs a check first."}</AlertDescription>
+      {/* An admin resumes or checks it; a customer is told who can. */}
+      <AlertDescription>{site.state === "suspended"
+        ? nextStepFor(viewer.restricted, "Resume the website in its Settings tab to change them.", `This website was suspended by ${yourHost}. ${onlyYourHostCan("resume it")}`)
+        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings tab says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check")}`)}</AlertDescription>
     </Alert>}
 
     {actionProblem && <ProblemAlert problem={actionProblem} testId="files-action-problem">
@@ -390,6 +396,7 @@ function UploadList({ uploads, onReplace, onClear }: { uploads: Upload[]; onRepl
 // A name for a new folder or file, or a rename. The rules are the server's;
 // a taken name is caught here and by the server, which never replaces one.
 function NameForm({ title, label, description, initial, taken, submit, onSubmit, onCancel }: { title: string; label: string; description: string; initial: string; taken: Set<string>; submit: string; onSubmit: (name: string) => Promise<void>; onCancel: () => void }) {
+  const problemFrom = useProblemFrom();
   const id = useId();
   const [name, setName] = useState(initial);
   const [error, setError] = useState<string>();
@@ -428,6 +435,7 @@ function NameForm({ title, label, description, initial, taken, submit, onSubmit,
 }
 
 function DeleteForm({ entry, onDelete, onCancel }: { entry: FileEntry; onDelete: () => Promise<void>; onCancel: () => void }) {
+  const problemFrom = useProblemFrom();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
   const what = entry.type === "folder" ? `the folder ${entry.name} and everything in it` : entry.type === "link" ? `the link ${entry.name}` : `${entry.name}`;
@@ -455,6 +463,7 @@ function DeleteForm({ entry, onDelete, onCancel }: { entry: FileEntry; onDelete:
 // Read, write and run for the owner (the website's user), its group and
 // everyone else. Special bits are never set here.
 function ModeForm({ entry, onSave, onCancel }: { entry: FileEntry; onSave: (mode: string) => Promise<void>; onCancel: () => void }) {
+  const problemFrom = useProblemFrom();
   const id = useId();
   const [perms, setPerms] = useState<Permissions>(() => permissionsOf(entry.mode));
   const [busy, setBusy] = useState(false);
@@ -509,6 +518,7 @@ const sftpAnchor = "sftp-access";
 // a key never gives a shell. A removed key can be put back with Undo.
 function SftpAccess({ site }: { site: Website }) {
   const ids = useId();
+  const { viewer } = useShell();
   const sftp = useSiteSftp(site);
   const [adding, setAdding] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -612,7 +622,8 @@ function SftpAccess({ site }: { site: Website }) {
         <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">How SFTP works</summary>
         <div className="mt-2 flex flex-col gap-1 text-muted-foreground">
           <span>Connect with an SFTP app such as FileZilla, or with <code dir="ltr" translate="no" className="wrap-anywhere">sftp {data.username}@{data.host}</code>, using the private key that matches. It stays on your computer.</span>
-          <span>SFTP uses the server's SSH port: 22, unless it was changed. A key opens the files only, never a shell.</span>
+          {/* The API reports SSH's standard port; the panel cannot see a port moved on the server. */}
+          <span data-testid="sftp-port">SFTP uses the server's SSH port, normally <span className="tabular-nums">{data.port}</span>. {nextStepFor(viewer.restricted, "If SSH was moved to another port on this server, use that one.", `If that port does not answer, ask ${yourHost} which one to use.`)} A key opens the files only, never a shell.</span>
           <span>No key yet? Make one with <code dir="ltr" translate="no">ssh-keygen -t ed25519</code> and add the line from its .pub file.</span>
         </div>
       </details>
@@ -709,6 +720,7 @@ function AddKeyDialog({ open, onOpenChange, kept, busy, problem, finalFocus, onA
 // opened, so a file changed meanwhile (by the site or another person) is
 // never overwritten.
 function Editor({ accountId, editing, onChange, onClose }: { accountId: string; editing: Editing; onChange: (next: Editing) => void; onClose: () => void }) {
+  const problemFrom = useProblemFrom();
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
@@ -785,6 +797,7 @@ function Editor({ accountId, editing, onChange, onClose }: { accountId: string; 
 export function FilesSitePicker() {
   // A customer's login neither makes websites nor reaches the old static sites.
   const { viewer } = useShell();
+  const problemFrom = useProblemFrom();
   const canCreate = viewer.can("POST /api/v1/websites/wordpress");
   const canStatic = viewer.can("GET /api/v1/sites");
   const [sites, setSites] = useState<Website[]>();
@@ -795,7 +808,7 @@ export function FilesSitePicker() {
     setProblem(undefined);
     listWebsites({ signal: controller.signal }).then(setSites, (error: unknown) => { if (!controller.signal.aborted) setProblem(problemFrom(error, "Your websites could not be loaded.")); });
     return () => controller.abort();
-  }, [round]);
+  }, [round, problemFrom]);
   const usable = (sites ?? []).filter((site) => site.state !== "partly_deleted");
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="files-sites">
     {problem && <ProblemAlert problem={problem} testId="files-sites-problem"><Button variant="outline" size="sm" onClick={() => setRound((v) => v + 1)}><RefreshCw aria-hidden="true" />Try again</Button></ProblemAlert>}
@@ -803,12 +816,12 @@ export function FilesSitePicker() {
     {sites && <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="files-sites-heading">
       <h2 id="files-sites-heading">Choose a website</h2>
       {usable.length === 0
-        ? <Empty className="border border-border py-8"><EmptyHeader><EmptyMedia variant="icon"><Folder aria-hidden="true" /></EmptyMedia><EmptyTitle>No websites yet</EmptyTitle><EmptyDescription>{canCreate ? "Create a website first; its files then appear here." : "Your login has no websites at the moment. Ask whoever gave you the login to add yours."}</EmptyDescription></EmptyHeader>{canCreate && <EmptyContent><Link to="/websites/new" className={linkButton("default")} data-testid="files-sites-new">New website</Link></EmptyContent>}</Empty>
+        ? <Empty className="border border-border py-8"><EmptyHeader><EmptyMedia variant="icon"><Folder aria-hidden="true" /></EmptyMedia><EmptyTitle>No websites yet</EmptyTitle><EmptyDescription>{canCreate ? "Create a website first; its files then appear here." : `Your login has no websites at the moment. ${onlyYourHostCan("add a website to it")}`}</EmptyDescription></EmptyHeader>{canCreate && <EmptyContent><Link to="/websites/new" className={linkButton("default")} data-testid="files-sites-new">New website</Link></EmptyContent>}</Empty>
         : <ul role="list" className="flex flex-col gap-2">
           {usable.map((site) => <li key={site.account_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3" data-testid="files-site">
             <div className="flex min-w-0 flex-col">
               <span className="font-medium wrap-anywhere text-foreground" translate="no">{site.domain}</span>
-              <span className="text-sm text-muted-foreground">{site.state === "suspended" ? "Suspended: files are read-only" : site.kind === "php" ? "PHP site" : "WordPress"}</span>
+              <span className="text-sm text-muted-foreground">{site.state === "suspended" ? "Suspended: files are read-only" : site.kind === "php" ? "PHP website" : "WordPress"}</span>
             </div>
             <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} search={{ path: "public_html" }} className={linkButton("outline", "sm")} data-testid="files-site-open"><FolderOpen aria-hidden="true" />Open files<span className="sr-only"> of {site.domain}</span></Link>
           </li>)}

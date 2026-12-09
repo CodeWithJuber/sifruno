@@ -1,16 +1,23 @@
 import type { ServerReport } from "../lib/api";
 import { getStartedProgress, getStartedSteps, nextStep } from "../lib/get-started";
 import type { Reading, ServerState, Step, StepId } from "../lib/get-started";
-import type { Website } from "../lib/websites-api";
+import { siteTab } from "../lib/site-page";
+import { diskUse, monthLabel } from "../lib/site-tools-api";
+import { limitsSummary } from "../lib/websites-api";
+import type { Website, WebsiteUsage } from "../lib/websites-api";
 import type { WebsiteJob } from "../lib/wordpress-api";
+import { contactYourHost, onlyYourHostCan, yourHost } from "../lib/your-host";
+import type { Problem } from "../components/problem-alert";
 import type { StatusTone } from "../components/ui/status-light";
 import { formatBytes, formatDateTime, formatNumber } from "../lib/format";
 
-// What Home shows, from what the API reports: the "This server" strip (the
-// figures that matter, each with a status light), what needs attention now,
-// the Get started steps while setup is not done, the websites, and the one
-// primary action. Pure: the readings come in, the screen's content comes
-// out, so the rules are tested without a browser (home-model.test.mjs).
+// What Home shows, from what the API reports. The admin's Home (homeModel):
+// the "This server" strip (the figures that matter, each with a status
+// light), what needs attention now, the Get started steps while setup is not
+// done, the websites, and the one primary action. A customer's Home
+// (customerHome, at the end): its own websites and nothing of the server.
+// Pure: the readings come in, the screen's content comes out, so the rules
+// are tested without a browser (home-model.test.mjs).
 
 // The status light's tones (components/ui/status-light): success, as it should be;
 // warning, needs a look soon; danger, broken or at risk now; neutral,
@@ -152,8 +159,9 @@ export function homeModel(input: HomeInput): HomeModel {
   const progress = getStartedProgress(steps);
   const checking = steps.some((s) => s.status === "Checking…");
   // Hidden once complete, and kept away while the readings load so it does
-  // not flash; it comes back if a step stops being done.
-  const setupShown = !(input.setupHidden && (progress.complete || checking));
+  // not flash; it comes back if a step stops being done. A restricted viewer
+  // has no steps, so no Get started.
+  const setupShown = steps.length > 0 && !(input.setupHidden && (progress.complete || checking));
   const sites = data(input.websites) ?? [];
   const active = sites.filter((s) => s.state === "active");
   const storage = data(input.backups);
@@ -236,4 +244,247 @@ export function homeModel(input: HomeInput): HomeModel {
     sites: { rows, total: sites.length, loading: "loading" in input.websites, error: failed(input.websites) },
     primary,
   };
+}
+
+// ---- A customer's Home ---------------------------------------------------------
+//
+// What Home shows a customer's login, and an admin viewing as one: its own
+// websites with a link straight to each job, what needs attention on them
+// and who can act, their disk space and traffic, and who to ask. All of it
+// comes from the website list (GET /api/v1/websites/sites), the one read a
+// customer's Home makes. Nothing here names the server, another customer, or
+// a screen a customer cannot open: where only the host can act, it says so.
+
+export type CustomerJob = "files" | "databases" | "backups" | "domains";
+const customerJobs: readonly CustomerJob[] = ["files", "databases", "backups", "domains"];
+
+export interface CustomerLink { id: CustomerJob; label: string; to: string }
+
+// What each job's tab is for, said beside its link when one website is the
+// centre of Home. Each names only what a customer's login can do there.
+export const customerJobHelp: Record<CustomerJob, string> = {
+  files: "Upload, edit and delete the website's files.",
+  databases: "Databases, their users and phpMyAdmin.",
+  backups: "See the backups and download a copy of the website.",
+  domains: "Other domains, redirects and HTTPS.",
+};
+
+export interface CustomerSite {
+  id: string;
+  domain: string;
+  kind: string;
+  state: { tone: Tone; word: string };
+  // The certificate in words, for a website that runs.
+  https?: { tone: Tone; word: string };
+  // The website's own page (its Overview), when this login may open it.
+  to?: string;
+  // Straight to each job's tab: only the tabs this login may open.
+  links: CustomerLink[];
+  // The website itself and WordPress's own admin, in a new tab, while it runs.
+  visit?: string;
+  admin?: string;
+}
+
+export interface CustomerAttention {
+  id: string;
+  tone: "warning" | "danger";
+  title: string;
+  // What it means for the website.
+  detail: string;
+  // What to do, or who can.
+  next: string;
+  // A page this login may open. Left out where only the host can act.
+  action?: { label: string; to: string };
+}
+
+export interface CustomerUsage {
+  id: string;
+  domain: string;
+  tone: Tone;
+  // "Plenty of room", "Getting full", "Almost full", "Full", "No limit set" or "Not measured".
+  word: string;
+  // "4.4 GiB of 5 GiB (88%)", "1.2 GiB, no limit set", "Not measured right now".
+  disk: string;
+  // "3.4 GiB in December 2026 so far"; empty when not measured.
+  traffic: string;
+  // "Up to 100 processes, 1 GB of memory and 1 CPU", when the list carries the plan's limits.
+  limits?: string;
+  // The reading itself, for the gauge. Left out when the list carried none.
+  usage?: WebsiteUsage;
+}
+
+export interface CustomerHomeInput {
+  // The last answer of the website list, kept while a newer read runs or
+  // fails. Left out until the first answer arrives.
+  websites?: readonly Website[];
+  // The read that failed, as the API client words it.
+  problem?: Problem;
+  // viewer.can: whether this login may use a route of the server's customer table.
+  can: (route: string) => boolean;
+  // The customer login's name, for the help line.
+  username?: string;
+  now?: Date;
+}
+
+export interface CustomerHomeModel {
+  // loading: the first read has not answered. unread: it failed and there is
+  // no earlier answer to show. Otherwise by how many websites the login has.
+  view: "loading" | "unread" | "none" | "one" | "many";
+  // The failed read in a customer's words. With websites still shown (stale),
+  // they are the last answer that arrived.
+  problem?: Problem;
+  stale: boolean;
+  sites: CustomerSite[];
+  attention: CustomerAttention[];
+  // Empty when the list carries no usage and no limits: Home then has no Usage part.
+  usage: CustomerUsage[];
+  // The one filled button: the first thing the customer can do itself.
+  primary?: { label: string; to: string; source: "attention" | "website" };
+  help: string;
+}
+
+// The empty state: said as it is, with no "New website" (only the host makes one).
+export const customerNoWebsites = { title: "No websites yet", detail: `${yourHost[0].toUpperCase()}${yourHost.slice(1)} has not given this login a website yet.` } as const;
+
+// From this share of its disk space a website needs a look, and from this
+// one it is about to fill up: the marks of the gauge beside the words, the
+// same as on a website's Overview (DiskMeter in SiteTools.tsx).
+export const quotaWarnPercent = 80;
+export const quotaBadPercent = 90;
+
+// A website's state in a customer's words.
+export function customerSiteState(state: string): { tone: Tone; word: string } {
+  if (state === "active") return { tone: "success", word: "Running" };
+  if (state === "suspended") return { tone: "warning", word: "Suspended" };
+  if (state === "recovery_required") return { tone: "danger", word: "Needs a check" };
+  if (state === "partly_deleted") return { tone: "danger", word: "Partly deleted" };
+  return { tone: "neutral", word: "Unknown" };
+}
+
+// A failed read of the list in a customer's words. The API client's next
+// step can name the server's services and logs, which a customer cannot
+// reach, and its reason can name the panel's internals: those go under
+// Technical details. A sign-in that ended keeps its own step.
+export function customerProblem(problem: Problem): Problem {
+  if (problem.status === 401) return problem;
+  const internal = /account service|setup service|broker|Sifruno|whoever runs this server/i.test(problem.why);
+  const why = internal ? "The panel cannot read your websites right now." : problem.why;
+  const technical = internal ? [problem.technical, problem.why].filter(Boolean).join("\n") : problem.technical;
+  // No answer at all (the panel was not reached, or did not answer in time).
+  const noAnswer = problem.status === 0 && /could not reach|did not answer/.test(problem.why);
+  const first = problem.status === 503 || problem.status === 429 ? "Try again in a minute."
+    : noAnswer ? "Check that this computer is online, then try again."
+    : "Reload the page and try again.";
+  return { ...problem, why, technical, next: `${first} If it keeps failing, contact ${yourHost}.` };
+}
+
+// Percent of the disk limit in use, not rounded: 79.6% is not yet 80%.
+const quotaShare = (usage: WebsiteUsage) => usage.disk_limit_bytes > 0 ? (usage.disk_used_bytes / usage.disk_limit_bytes) * 100 : 0;
+
+function customerUsage(site: Website): CustomerUsage {
+  const limits = site.limits ? limitsSummary(site.limits) : undefined;
+  const base = { id: site.account_id, domain: site.domain, ...(limits ? { limits } : {}) };
+  const usage = site.usage;
+  if (!usage) return { ...base, tone: "neutral", word: "Not measured", disk: "Not measured right now", traffic: "" };
+  const traffic = `${formatBytes(usage.traffic_bytes)} in ${monthLabel(usage.traffic_month)}${usage.traffic_complete ? "" : " so far"}`;
+  const disk = diskUse(usage);
+  if (disk.percent === undefined) return { ...base, tone: "neutral", word: "No limit set", disk: `${disk.used}, no limit set`, traffic, usage };
+  const share = quotaShare(usage);
+  const reading = disk.full ? { tone: "danger" as const, word: "Full" }
+    : share >= quotaBadPercent ? { tone: "danger" as const, word: "Almost full" }
+    : share >= quotaWarnPercent ? { tone: "warning" as const, word: "Getting full" }
+    : { tone: "success" as const, word: "Plenty of room" };
+  return { ...base, ...reading, disk: `${disk.used} of ${disk.limit} (${disk.percent}%)`, traffic, usage };
+}
+
+export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
+  const now = input.now ?? new Date();
+  const websites = input.websites;
+  const problem = input.problem ? customerProblem(input.problem) : undefined;
+  const who = input.username ? ` Your username is ${input.username}.` : "";
+  if (!websites) {
+    return { view: problem ? "unread" : "loading", ...(problem ? { problem } : {}), stale: false, sites: [], attention: [], usage: [], help: `Need help? ${contactYourHost}${who}` };
+  }
+
+  const open = (id: CustomerJob | "overview") => siteTab(id).needs.every(input.can);
+  const jobs = customerJobs.filter(open);
+  const overview = open("overview");
+  const link = (site: Website, job: CustomerJob) => jobs.includes(job) && site.state !== "partly_deleted" ? sitePage(site, siteTab(job).segment) : undefined;
+
+  // The websites, the ones with a problem first.
+  const order = { danger: 0, warning: 1, neutral: 2, info: 2, success: 3 };
+  const sorted = [...websites].sort((a, b) => order[customerSiteState(a.state).tone] - order[customerSiteState(b.state).tone] || a.domain.localeCompare(b.domain));
+  const sites: CustomerSite[] = sorted.map((site) => {
+    const running = site.state === "active";
+    return {
+      id: site.account_id, domain: site.domain, kind: site.kind === "php" ? "PHP" : "WordPress", state: customerSiteState(site.state),
+      ...(running ? { https: httpsWord(site, now) } : {}),
+      ...(overview ? { to: sitePage(site) } : {}),
+      // A partly deleted website has no hosting account, so no files, databases, backups or domains.
+      links: site.state === "partly_deleted" ? [] : jobs.map((job) => ({ id: job, label: siteTab(job).label, to: sitePage(site, siteTab(job).segment) })),
+      ...(running && site.url ? { visit: site.url } : {}),
+      ...(running && site.kind === "wordpress" && site.admin_url ? { admin: site.admin_url } : {}),
+    };
+  });
+
+  // What needs attention, each with what it means and what to do. The
+  // website's state leads (it decides whether visitors reach it at all),
+  // then what is broken or at risk now, then what needs a look soon.
+  const ranked: { rank: number; item: CustomerAttention }[] = [];
+  const add = (rank: number, item: CustomerAttention) => ranked.push({ rank, item });
+  const openTab = (site: Website, job: CustomerJob) => { const to = link(site, job); return to ? { action: { label: `Open ${siteTab(job).label}`, to } } : {}; };
+  for (const site of sorted) {
+    const name = site.domain;
+    if (site.state === "suspended") {
+      add(0, { id: `suspended-${site.account_id}`, tone: "warning", title: `${name} is suspended`, detail: "Visitors see an error page instead of the website.", next: onlyYourHostCan("resume this website") });
+    } else if (site.state === "recovery_required") {
+      add(0, { id: `check-${site.account_id}`, tone: "danger", title: `${name} needs a check`, detail: "The panel found a change to its hosting account that it did not make or did not finish, and refuses changes to the hosting account until it is checked.", next: `${onlyYourHostCan("check this website")} ${contactYourHost}` });
+    } else if (site.state === "partly_deleted") {
+      add(0, { id: `deleted-${site.account_id}`, tone: "danger", title: `${name} is partly deleted`, detail: "Its hosting account is gone, and its database is still there.", next: onlyYourHostCan("finish deleting this website") });
+      continue;
+    } else if (site.state !== "active") {
+      add(0, { id: `state-${site.account_id}`, tone: "warning", title: `${name} has a state the panel does not know`, detail: "The panel cannot tell whether visitors reach the website.", next: contactYourHost });
+    }
+    if (site.state === "active" && site.site_folder_changed) {
+      // The file manager does not rename or replace public_html, so no link to Files.
+      add(1, { id: `folder-${site.account_id}`, tone: "danger", title: `${name}: the website's folder was changed`, detail: "public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load.",
+        next: `Put public_html back as it was. If you cannot, contact ${yourHost}.` });
+    }
+    if (site.state === "active") {
+      const certificate = certificateOf(site, now);
+      const renews = `The panel asks for a new certificate every few hours. If none comes within a day, contact ${yourHost}.`;
+      const check = link(site, "domains") ? `Check in ${siteTab("domains").label} that ${name} still points at your website. ${renews}` : contactYourHost;
+      if (certificate.state === "expired") {
+        add(1, { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired`, detail: `It ended ${day(certificate.until!.toISOString())}, so browsers warn visitors who open the website over https://.`, next: check, ...openTab(site, "domains") });
+      } else if (certificate.state === "ending") {
+        add(2, { id: `cert-${site.account_id}`, tone: "warning", title: `${name}: certificate not renewed`, detail: `It ends ${day(certificate.until!.toISOString())}. The panel normally renews it a month before.`, next: check, ...openTab(site, "domains") });
+      } else if (certificate.state === "none") {
+        add(2, { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate`, detail: "Visitors cannot open the website over https:// without a security warning.",
+          next: link(site, "domains") ? `Point ${name} at your website with the DNS record shown in ${siteTab("domains").label}. A certificate then comes by itself; if none comes within a day, contact ${yourHost}.` : contactYourHost, ...openTab(site, "domains") });
+      }
+    }
+    if (site.usage && site.usage.disk_limit_bytes > 0 && quotaShare(site.usage) >= quotaWarnPercent) {
+      const disk = diskUse(site.usage);
+      const bad = disk.full || quotaShare(site.usage) >= quotaBadPercent;
+      const more = onlyYourHostCan("give this website more disk space");
+      add(bad ? 1 : 2, { id: `disk-${site.account_id}`, tone: bad ? "danger" : "warning",
+        title: disk.full ? `${name} has used all of its disk space` : `${name} has used ${disk.percent}% of its disk space`,
+        detail: `${disk.used} of ${disk.limit}. ${disk.full ? "Uploads and updates of the website can fail until there is room." : "When it is full, uploads and updates of the website can fail."}`,
+        next: link(site, "files") ? `Delete files you do not need. ${more}` : `${more} ${contactYourHost}`, ...openTab(site, "files") });
+    }
+  }
+  const attention = ranked.sort((a, b) => a.rank - b.rank).map((r) => r.item);
+
+  // Usage: only what the list carries. A partly deleted website has none.
+  const measured = sorted.filter((s) => s.state !== "partly_deleted");
+  const usage = measured.some((s) => s.usage || s.limits) ? measured.map(customerUsage) : [];
+
+  const act = attention.find((a) => a.action)?.action;
+  const only = sites.length === 1 ? sites[0] : undefined;
+  const primary = act ? { ...act, source: "attention" as const } : only?.to ? { label: "Manage website", to: only.to, source: "website" as const } : undefined;
+  const help = websites.length === 0 ? `Expecting a website here? ${contactYourHost}${who}` : `Need another website, more disk space or a backup restored? ${contactYourHost}${who}`;
+
+  // A newer read failed: the websites shown are the last answer that arrived.
+  const kept = problem ? { ...problem, why: `${problem.why} Home shows your websites as the panel last read them.` } : undefined;
+  return { view: websites.length === 0 ? "none" : websites.length === 1 ? "one" : "many", ...(kept ? { problem: kept } : {}), stale: Boolean(kept), sites, attention, usage, ...(primary ? { primary } : {}), help };
 }

@@ -151,16 +151,20 @@ export const whatFailed: Record<Operation, string> = {
 };
 
 // message is what happened; why and next are shown under it; technical goes
-// under "Technical details".
+// under "Technical details". next is the admin's step and may name the
+// server and its services. customerNext is set where it does: the part of
+// the step a customer's own login can do. The screen then adds who to ask
+// (problemFrom in websites/state.ts); undefined means next suits both.
 export class DatabasesApiError extends Error {
   readonly status: number;
   readonly why: string;
   readonly next: string;
+  readonly customerNext: string | undefined;
   readonly technical: string;
-  constructor(status: number, what: string, why: string, next: string, technical: string) {
+  constructor(status: number, what: string, why: string, next: string, technical: string, customerNext?: string) {
     super(what);
     this.name = "DatabasesApiError";
-    this.status = status; this.why = why; this.next = next; this.technical = technical;
+    this.status = status; this.why = why; this.next = next; this.technical = technical; this.customerNext = customerNext;
   }
 }
 
@@ -176,34 +180,42 @@ function serverTechnical(problem: ObjectValue): string {
   return (problem.errors as unknown[]).slice(0, 3).map((item) => object(item) ? serverText(item.message) : "").filter(Boolean).join("; ");
 }
 
-function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
+// internal: a name the words leave out, for "Technical details".
+function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
   const versions = "Reload the page and try again. If it happens again, the panel and the server may be different versions.";
+  const reload = "Reload the page and try again.";
   if (operation === "openPhpMyAdmin") {
     switch (status) {
       case 409: return { why: detail || "This website has no database yet.", next: "Create a database below, then choose Open phpMyAdmin again." };
       case 429: return { why: detail || "Too many phpMyAdmin sign-ins are open.", next: "Use a phpMyAdmin tab you already have open, or try again later: each sign-in ends one hour after it was opened." };
-      case 503: return { why: detail || "phpMyAdmin or the database server is not available right now.", next: "If phpMyAdmin is not set up, run Sifruno's installer (install.sh) on the server again. Otherwise check the database server, then try again." };
-      case 502: return { why: detail || "The database server refused to make phpMyAdmin's temporary user.", next: "Try again. If it keeps failing, check the database server's log." };
+      case 503: return { why: detail || "phpMyAdmin or the database server is not available right now.", next: "If phpMyAdmin is not set up, run Sifruno's installer (install.sh) on the server again. Otherwise check the database server, then try again.", customerNext: "Try again in a minute." };
+      case 502: return { why: detail || "The database server refused to make phpMyAdmin's temporary user.", next: "Try again. If it keeps failing, check the database server's log.", customerNext: "Try again." };
     }
   }
   switch (status) {
-    case 400: return { why: detail || "The server could not read the request.", next: versions };
+    case 400: return { why: detail || "The server could not read the request.", next: versions, customerNext: reload };
     case 401: return { why: "Your sign-in has ended.", next: operation === "list" ? "Sign in again to see the databases." : "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
     case 404: return { why: detail || "The website, database or user was not found.", next: "Refresh the list. If it is no longer listed, it was removed." };
     case 409: return { why: detail || "That name is already in use on this server.", next: "Choose another name, then try again." };
     case 413: return { why: detail || "The request was too large for the server.", next: "Shorten the password, then try again." };
-    case 415: return { why: detail || "The server did not accept the request format.", next: versions };
+    case 415: return { why: detail || "The server did not accept the request format.", next: versions, customerNext: reload };
     case 422: return { why: detail || "The server did not accept one of the values.", next: "Fix the value the message names, then try again." };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
-    case 502: return { why: detail || "The database server refused the request.", next: "Refresh the list, then try again. If it keeps failing, check the database server's log." };
-    case 503: return { why: detail || "The database server or the account service is not available right now.", next: "Try again in a minute. If it keeps failing, check the database server and the Sifruno services on this server." };
-    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
+    case 502: return { why: detail || "The database server refused the request.", next: "Refresh the list, then try again. If it keeps failing, check the database server's log.", customerNext: "Refresh the list, then try again." };
+    case 503: return {
+      why: detail || "The database server, or another part of the server that this needs, is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the database server or the account service is not running" }),
+      next: "Try again in a minute. If it keeps failing, check the database server and the Sifruno services on this server.", customerNext: "Try again in a minute.",
+    };
+    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log.", customerNext: "Try again." };
   }
 }
 
-const unexpected = (operation: Operation, where: string) =>
-  new DatabasesApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", operation === "list" || operation === "openPhpMyAdmin" ? "Reload the page and try again. If it happens again, the panel and the server may be different versions." : "Refresh the list to see whether the change was made before you try again.", `${where}: response did not match the databases contract`);
+const unexpected = (operation: Operation, where: string) => {
+  const read = operation === "list" || operation === "openPhpMyAdmin";
+  const refresh = "Refresh the list to see whether the change was made before you try again.";
+  return new DatabasesApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", read ? "Reload the page and try again. If it happens again, the panel and the server may be different versions." : refresh, `${where}: response did not match the databases contract`, read ? "Reload the page and try again." : refresh);
+};
 
 const notSent = (operation: Operation, why: string, technical: string) =>
   new DatabasesApiError(422, whatFailed[operation], why, "Fix the marked field, then try again.", `not sent: ${technical}`);
@@ -244,18 +256,19 @@ async function request(operation: Operation, url: string, options: RequestOption
       if (timedOut) {
         // Opening phpMyAdmin changes nothing the page shows.
         const written = method === "POST" && Boolean(options.csrf) && operation !== "openPhpMyAdmin";
-        throw new DatabasesApiError(0, written ? "The panel could not confirm the change." : whatFailed[operation], `The server did not answer within ${seconds} seconds.`, written ? "Refresh the list to see whether the change was made before you try again." : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${seconds} s`);
+        const own = written ? "Refresh the list to see whether the change was made before you try again." : "Try again.";
+        throw new DatabasesApiError(0, written ? "The panel could not confirm the change." : whatFailed[operation], `The server did not answer within ${seconds} seconds.`, written ? own : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${seconds} s`, own);
       }
       const cancelled = Boolean(options.signal?.aborted);
-      throw new DatabasesApiError(0, whatFailed[operation], cancelled ? "The request was cancelled." : "The panel could not reach its server.", "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`);
+      throw new DatabasesApiError(0, whatFailed[operation], cancelled ? "The request was cancelled." : "The panel could not reach its server.", "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`, "Check that this computer is online, then try again.");
     }
     const value: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
       const problem = object(value) ? value : {};
       const title = serverText(problem.title, 100);
       const technical = serverTechnical(problem);
-      const { why, next } = explain(operation, response.status, serverText(problem.detail));
-      throw new DatabasesApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${technical ? `: ${technical}` : ""}`);
+      const { why, next, customerNext, internal } = explain(operation, response.status, serverText(problem.detail));
+      throw new DatabasesApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${technical ? `: ${technical}` : ""}${internal ? `; ${internal}` : ""}`, customerNext);
     }
     return value;
   } finally {

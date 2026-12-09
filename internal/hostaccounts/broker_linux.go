@@ -193,6 +193,9 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	if s.reconcilePHPInstalls() != nil {
 		fmt.Fprintln(os.Stderr, "sifruno broker: the PHP install journal could not be read or written at start; PHP installs answer unavailable until it can")
 	}
+	// Updates: the broker starts the installer's updater for one release in
+	// a transient unit and reads its state (update.go); it waits on nothing.
+	s.update = newLinuxUpdater()
 	// "Always use HTTPS" stops at a certificate's NotAfter: with the web
 	// operation on, the expiry loop renders the config again then
 	// (https_expiry.go). Every journaled change wakes it from here on; it

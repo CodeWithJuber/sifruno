@@ -20,9 +20,16 @@ readonly BIN_DIR="$PREFIX/bin"
 readonly UI_DIR="$PREFIX/ui"
 # sifruno-files is the file manager's helper: the broker runs it as a site's
 # own user and checks it before each run (root's, 0755, one link, in these
-# root-owned folders).
-readonly PROGRAMS=(sifruno hostbroker hostsetup panelctl sifruno-files)
+# root-owned folders). sifruno-update and get.sh update the server from the
+# panel: the broker's update operation starts sifruno-update, which runs this
+# release's get.sh for the release the panel's admin chose; the broker
+# checks both the same way before it starts them.
+readonly PROGRAMS=(sifruno hostbroker hostsetup panelctl sifruno-files sifruno-update get.sh)
 readonly BROKER_STATE=/var/lib/sifruno-broker
+# The options this run was given, which an update from the panel passes to
+# the next release's install.sh, and sifruno-update's status and log.
+readonly INSTALL_OPTIONS=/etc/sifruno/install-options
+readonly UPDATE_STATE=/var/lib/sifruno-update
 readonly BROKER_SOCKET=/run/sifruno-broker/control.sock
 readonly HOMES=/home
 readonly PANEL_USER=sifpanel
@@ -815,7 +822,8 @@ step_host_folders() {
   # 0711: sshd, running as the account, can open its own key file by name
   # but cannot list the folder; the broker requires exactly this mode.
   ensure_dir root root 0711 /etc/sifruno/ssh/authorized_keys
-  relabel "$PANEL_HOME" /etc/sifruno /etc/sifruno/ssh /etc/sifruno/ssh/authorized_keys
+  ensure_dir root root 0700 "$UPDATE_STATE"
+  relabel "$PANEL_HOME" /etc/sifruno /etc/sifruno/ssh /etc/sifruno/ssh/authorized_keys "$UPDATE_STATE"
 }
 
 # The broker accepts local files as the only passwd, group and shadow
@@ -2051,6 +2059,32 @@ write_unit() { # write_unit NAME CONTENT
   UNITS_WRITTEN=yes
 }
 
+# write_install_options records the options this run was given, one
+# key=value line each, root's and 0600: an update from the panel
+# (sifruno-update) runs the next release's install.sh with the same ones, so
+# the panel keeps its host name, Let's Encrypt address and public address.
+# --public-ip is recorded only when it was given; without it each run finds
+# the address again.
+write_install_options() {
+  local path="$INSTALL_OPTIONS"
+  {
+    echo "# Written by Sifruno's install.sh: the options of its last run. An update"
+    echo "# from the panel runs the next release's install.sh with the same ones."
+    [ -z "$PANEL_HOST" ] || printf 'panel_host=%s\n' "$PANEL_HOST"
+    [ -z "$ACME_EMAIL" ] || printf 'acme_email=%s\n' "$ACME_EMAIL"
+    [ "$PUBLIC_IP_FROM" != option ] || printf 'public_ip=%s\n' "$PUBLIC_IP"
+    [ "$FIREWALL" = yes ] || echo "firewall=no"
+  } > "$path.new"
+  chmod 0600 "$path.new"
+  if cmp -s "$path.new" "$path" && [ "$(stat -c '%U:%G %a' "$path")" = "root:root 600" ]; then
+    rm -f -- "$path.new"
+    return 0
+  fi
+  mv -f -- "$path.new" "$path"
+  relabel "$path"
+  changed "$path written"
+}
+
 step_units() {
   local uid web_user pma_uid
   uid="$(id -u "$PANEL_USER")"
@@ -2061,6 +2095,7 @@ step_units() {
     "Check the 'user' line in $OLS_CONF, then run this again."
   write_unit "$BROKER_UNIT" "$(broker_unit "$uid" "$web_user")"
   write_unit "$PANEL_UNIT" "$(panel_unit "$pma_uid")"
+  write_install_options
   if [ "$UNITS_WRITTEN" = yes ]; then
     systemctl daemon-reload
     RESTART_NEEDED=yes
@@ -2463,7 +2498,7 @@ main() {
   step "Install the programs in $BIN_DIR and the panel UI in $UI_DIR" step_programs
   step "Check the host policy with hostbroker --check-host" step_check_host
   step "Prepare the broker's and the panel's folders with hostsetup --apply" step_layout
-  step "Write $BROKER_UNIT and $PANEL_UNIT in $UNIT_DIR" step_units
+  step "Write $BROKER_UNIT and $PANEL_UNIT in $UNIT_DIR, and this run's options in $INSTALL_OPTIONS for updates from the panel" step_units
   # Before the units start: the panel asks Let's Encrypt for its
   # certificate over port 80 soon after it starts.
   if [ "$FIREWALL" = yes ]; then

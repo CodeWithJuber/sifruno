@@ -6,14 +6,17 @@
 #   artifacts/release/sifruno-linux-amd64.tar.gz.sha256
 #
 # The tarball unpacks to sifruno-linux-amd64/ with bin/ (sifruno, hostbroker,
-# hostsetup, panelctl, sifruno-files), ui/ (the built panel), phpmyadmin/
+# hostsetup, panelctl, sifruno-files, and the updater sifruno-update with the
+# get.sh it runs), ui/ (the built panel), phpmyadmin/
 # (phpMyAdmin's configuration and sign-in script), install.sh and a
 # SHA256SUMS of those files. Set SIFRUNO_RELEASE_OUT to write somewhere else.
 #
 # The programs say which Sifruno they are (sifruno --version, the panel's
 # Updates page). A release is built from its tag: SIFRUNO_RELEASE_TAG=v1.2.3,
 # or a clean checkout whose HEAD carries a vMAJOR.MINOR.PATCH tag. Any other
-# build is a development build and says "dev (<commit>)".
+# build is a development build and says "dev (<commit>)". SIFRUNO_RELEASE_TAG
+# is taken as given, also in a checkout with changes the tag's commit does
+# not hold, so set it only when building that tag's commit.
 set -euo pipefail
 umask 022
 
@@ -84,6 +87,9 @@ echo "Building the panel UI"
 [ -f "$REPO/web/dist/index.html" ] || die "npm run panel:build left no web/dist/index.html"
 cp -R -- "$REPO/web/dist" "$root/ui"
 cp -- "$HERE/install.sh" "$root/install.sh"
+# The panel's updater (scripts/install/sifruno-update) and the one-line
+# installer it runs; install.sh installs both next to the programs.
+cp -- "$HERE/sifruno-update" "$HERE/get.sh" "$root/bin/"
 # phpMyAdmin's configuration and Sifruno's sign-in script for it; the
 # installer downloads phpMyAdmin itself and checks it against its pin.
 mkdir -p "$root/phpmyadmin"

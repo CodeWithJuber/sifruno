@@ -248,6 +248,10 @@ type store struct {
 	// sets it). phpRun lets one install run at a time, outside mu.
 	php    phpSystem
 	phpRun phpState
+	// update starts the updater and reads its state (nil: off; the broker
+	// always sets it). updateRun lets one start run at a time, outside mu.
+	update    updateSystem
+	updateRun sync.Mutex
 	// uploading holds the ids of backup files being uploaded, under
 	// migrateMu, so the sweep leaves their folders alone.
 	uploading map[string]bool

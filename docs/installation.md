@@ -107,7 +107,9 @@ npm --prefix web ci --ignore-scripts --no-audit --no-fund
 scripts/install/build-release.sh
 ```
 
-This writes `artifacts/release/sifruno-linux-amd64.tar.gz` and `sifruno-linux-amd64.tar.gz.sha256`. The tarball holds the four programs, the panel UI, `install.sh` and a `SHA256SUMS` of those files.
+This writes `artifacts/release/sifruno-linux-amd64.tar.gz` and `sifruno-linux-amd64.tar.gz.sha256`. The tarball holds the programs (with the updater `sifruno-update` and the `get.sh` it runs), the panel UI, `install.sh` and a `SHA256SUMS` of those files.
+
+The programs say which Sifruno they are (`sifruno --version`, and the panel's **Updates** page). A release is built from its tag: on a clean checkout whose commit carries a tag such as `v1.2.3`, or with `SIFRUNO_RELEASE_TAG=v1.2.3 scripts/install/build-release.sh`. Any other build says `dev (<commit>)`. `SIFRUNO_RELEASE_TAG` is taken as given, also on a checkout with changes the tag's commit does not hold, so set it only when you build that tag's commit.
 
 ### Install
 
@@ -173,8 +175,8 @@ The installer ends by printing the first-run steps and the rollback steps for th
 | sshd | Writes `/etc/ssh/sshd_config.d/40-sifruno.conf`: password sign-in off, and every user except root and members of `wheel` is SFTP-only with keys the broker manages in `/etc/sifruno/ssh/authorized_keys`. Checked with `sshd -t`, then sshd is reloaded. |
 | OpenLiteSpeed | Adds one `include` line and turns on namespace isolation in `/usr/local/lsws/conf/httpd_config.conf`, and removes the package's sample site from it (`virtualHost Example` and its listener on port 8088). Moves the WebAdmin console to `127.0.0.1:7080` in `/usr/local/lsws/admin/conf/admin_config.conf`; Sifruno writes OpenLiteSpeed's config itself. When a listener moves, OpenLiteSpeed is stopped and started once, so websites are down for a few seconds. A backup is kept beside each file. |
 | MariaDB | Writes `/etc/my.cnf.d/sifruno.cnf` with `bind-address=127.0.0.1`: MariaDB answers on loopback only (websites connect to 127.0.0.1, the panel and phpMyAdmin through its socket). A running MariaDB that still listens elsewhere restarts once. Creates the admin user `sifpanel_dbadmin`; its password is only in `/var/lib/sifpanel/db-admin.cnf` (0600, `sifpanel`). |
-| Files | Programs in `/usr/local/lib/sifruno/bin`, the panel UI in `/usr/local/lib/sifruno/ui`, WP-CLI (pinned checksum) in `/usr/local/lib/sifruno/wp-cli.phar`, restic 0.20.0 for backups (pinned checksum) in `/usr/local/lib/sifruno/restic`. |
-| Folders | `/var/lib/sifpanel` and the panel's state in it, `/var/lib/sifruno-broker`, `/var/lib/sifruno-acme`, `/var/lib/sifruno-lscache` (root's, 0711: each website's page cache), `/etc/sifruno`, `/run/sifruno-broker`. On an upgrade, page caches that earlier releases kept in `/usr/local/lsws/cachedata` are removed, as OpenLiteSpeed's user, once no website uses them. |
+| Files | Programs in `/usr/local/lib/sifruno/bin` (with the updater `sifruno-update` and this release's `get.sh`), this run's options in `/etc/sifruno/install-options` (root's, 0600; [Update Sifruno](#update-sifruno)), the panel UI in `/usr/local/lib/sifruno/ui`, WP-CLI (pinned checksum) in `/usr/local/lib/sifruno/wp-cli.phar`, restic 0.20.0 for backups (pinned checksum) in `/usr/local/lib/sifruno/restic`. |
+| Folders | `/var/lib/sifpanel` and the panel's state in it, `/var/lib/sifruno-broker`, `/var/lib/sifruno-acme`, `/var/lib/sifruno-lscache` (root's, 0711: each website's page cache), `/var/lib/sifruno-update` (root's, 0700: the last update's state and log), `/etc/sifruno`, `/run/sifruno-broker`. On an upgrade, page caches that earlier releases kept in `/usr/local/lsws/cachedata` are removed, as OpenLiteSpeed's user, once no website uses them. |
 | Services | `sifruno-broker.service` (root; the only part that changes the host) and `sifruno.service` (the panel, as `sifpanel`), enabled and started. |
 | firewalld | Only when it runs: opens `http` and `https`, and `8443/tcp` with `--panel-host`, in its default zone ([The firewall](#the-firewall)). |
 
@@ -193,6 +195,35 @@ A fresh AlmaLinux 9 server often runs firewalld, which admits only SSH, Cockpit 
 It saves them with `firewall-cmd --permanent` and then runs `firewall-cmd --reload`, so they stay open after a reboot. A run that finds them open already says "nothing changed" and does not reload: a reload drops rules that were added without `--permanent`. phpMyAdmin's port 8444 stays closed; the installer prints the command that opens it.
 
 When firewalld does not run, the installer says so and changes nothing. With `--no-firewall` it leaves firewalld as it is. Either way, and with any firewall in front of the server, open the ports yourself.
+
+### Update Sifruno
+
+An update installs a newer release over this one, the way an install does: get.sh downloads the release from GitHub, checks the tarball's SHA-256 and every file against its `SHA256SUMS`, and only then runs the release's `install.sh`. Websites, databases, accounts and the panel's settings stay. The broker and the panel restart, so the panel may not answer for a minute or two; websites keep running. `/usr/local/lib/sifruno/bin/sifruno --version` prints the release this server runs.
+
+#### From the panel
+
+1. Sign in as the admin and open **Updates**. It says which Sifruno this server runs and which release GitHub lists as the latest, with a link to what's new. The panel asks GitHub at most every few minutes; **Check again** asks now. Only an admin sees this page: customers get neither the page nor its API.
+2. Press **Update now** and confirm. The broker starts `/usr/local/lib/sifruno/bin/sifruno-update` as root in a systemd unit of its own, `sifruno-update.service`, so the update carries on while the panel restarts. One update runs at a time: pressing again while one runs is refused.
+3. The page follows the update and, once the panel is back, says whether it worked. A failure says what happened and what to do, with the log's last lines under **Technical details**. If you signed in with the operator access key, the restart ends that session: sign in again when the page asks.
+
+The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip` and `--no-firewall`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
+
+On the server, `/var/lib/sifruno-update/update.log` holds everything get.sh and `install.sh` printed in the last update, `/var/lib/sifruno-update/status` its state, and `journalctl -u sifruno-update` the unit's own messages.
+
+An update from the panel does not run over SSH. If sshd's configuration has a `Match` rule on addresses or hosts (`Match Address`, `Match Host`, `Match LocalAddress`, `Match LocalPort` or `Match RDomain`), `install.sh` cannot tell whether you could still sign in over SSH, so it refuses before it changes anything, and the log says so. Update from the command line over SSH then.
+
+#### From the command line
+
+As root on the server, run get.sh with the release's tag and **the same `install.sh` options you installed with**. `sudo cat /etc/sifruno/install-options` shows the ones the last run recorded.
+
+```bash
+curl -fsSL -o get.sh https://get.hostlelo.com
+sudo bash get.sh --version v1.3.0 -- --panel-host panel.example.com --acme-email YOUR-ADDRESS
+```
+
+Give the options again every time. A run without them installs the release as if they had never been given: the panel answers on loopback only instead of on its host name and port 8443, Let's Encrypt is off for websites and the panel, and on a server installed with `--no-firewall` the installer opens ports in a running firewalld. That run also records its own options, so the next update from the panel uses them too. Add `--dry-run` after `--` to see the plan first.
+
+With sudo, keep the SSH connection's details for the check above: `sudo --preserve-env=SSH_CONNECTION bash get.sh ...`. To install a release you built yourself, follow [Install](#install) with the same options.
 
 ### Roll back
 

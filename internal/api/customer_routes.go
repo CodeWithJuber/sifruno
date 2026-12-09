@@ -152,6 +152,10 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/websites/jobs":          adminOnly,
 	"GET /api/v1/websites/jobs/{id}":     adminOnly,
 
+	// Updating Sifruno on the server (updates.go).
+	"GET /api/v1/updates":  adminOnly,
+	"POST /api/v1/updates": adminOnly,
+
 	// Hosting accounts: create, suspend, plans, delete, previews.
 	"GET /api/v1/accounts":              adminOnly,
 	"POST /api/v1/accounts":             adminOnly,

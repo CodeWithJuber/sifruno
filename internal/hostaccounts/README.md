@@ -22,9 +22,10 @@ paths: /usr/sbin/groupadd, useradd, usermod, userdel, groupdel (abandoning a
 create, below), nologin; /usr/bin/passwd,
 chage, kill (which runs only as an account's own user, see Processes),
 systemctl (`daemon-reload` and `list-units` of one slice, see Resource
-limits, and `kill` of a site run's own scope), systemd-run, setpriv and env
-(a site run's transient scope, its drop to the account's user and its
-environment, see WordPress).
+limits, `kill` of a site run's own scope, and `show` of the updater's unit,
+see Updates), systemd-run, setpriv and env (a site run's transient scope,
+its drop to the account's user and its environment, see WordPress; and the
+updater's unit, see Updates).
 Arguments are fixed typed options and validated account identity. Subprocesses
 have fixed credential-free locale/PATH, no shell and bounded output. A command
 that changes no account file (passwd, chage, a systemctl listing, xfs_quota)
@@ -884,6 +885,61 @@ docs/migration-design.md, PHP versions.
   8.2 site's web change stopped at its apply (`step="apply" error="differs
   from what the broker recorded"`) and held up every account until LSPHP
   8.2 was installed by hand and the broker restarted, which finished it.
+
+## Updates
+
+The panel's admin updates the server to one Sifruno release. The release's
+install.sh restarts the broker and the panel, so the broker does not run
+the update itself: it starts the updater the installer put in place in a
+transient systemd unit of its own, answers, and reads the updater's state
+afterwards (update.go, update_linux.go).
+
+- `POST /v1/update` (`tag`, `reason`, actor) takes a release tag of the
+  form `vMAJOR.MINOR.PATCH` and nothing else: not "latest", so the release
+  that starts is exactly the one the admin confirmed. When the broker is
+  itself a release (internal/version), a tag that is not newer than its own
+  answers 409 `update_not_newer`; a development build takes any release.
+  The unit already running answers 409 `conflict`, and one start runs at a
+  time; both are checked before anything is journaled or run. Then the
+  broker checks `/usr/bin/systemd-run`, the updater
+  `/usr/local/lib/sifruno/bin/sifruno-update` and the `get.sh` next to it
+  (root's, executable, one link, only root may change them or their
+  folders; each start, not pinned, since an update replaces them), journals
+  the request and runs, with no shell, a fixed environment and its own
+  process group:
+
+  `/usr/bin/systemd-run --quiet --no-ask-password --collect
+  --unit=sifruno-update.service --description=Sifruno update
+  --property=Type=exec --property=RuntimeMaxSec=1h --
+  /usr/local/lib/sifruno/bin/sifruno-update vX.Y.Z`
+
+  systemd-run returns once the updater runs (at most 30 seconds); the
+  answer is the status below. A failed start answers 422
+  `update_not_started` with the end of systemd-run's output.
+- The updater (scripts/install/sifruno-update) runs the `get.sh` of the
+  installed release with `--version vX.Y.Z` and the options in
+  `/etc/sifruno/install-options`, which install.sh writes (the panel's host
+  names, the Let's Encrypt address, a given public address, `--no-firewall`).
+  get.sh downloads that release from GitHub over HTTPS, checks the
+  tarball's SHA-256 and every file against its SHA256SUMS, and runs its
+  install.sh. The updater writes `/var/lib/sifruno-update/status` (state,
+  tag, start, end, exit status; root's, 0600, replaced in one rename) and
+  `update.log` (what get.sh and install.sh printed).
+- `GET /v1/update` answers the state: `running` while systemd says the unit
+  is active (`systemctl show --property=ActiveState --value --
+  sifruno-update.service`), then the status file's `succeeded` or `failed`
+  with the exit status, `interrupted` when the file still says running but
+  the unit is not (a restart or SIGKILL ended it before it wrote its
+  result; `--collect` leaves no failed unit behind), or `none`. It carries
+  the log's last 40 lines (printable ASCII, 8 KiB) and the newest 8 journal
+  rows. The files are read only as root's 0600 files with one link in
+  root's folders; a status file that does not read back as the updater
+  writes it answers unavailable.
+- The journal is its own bucket (`hostbroker-update-v1`): a `requested` row
+  before systemd-run runs, and `not_started` with its output's end when it
+  fails, each with the operation ID, the tag, the actor and the reason.
+  The newest 32 rows are kept. The update's own result is the updater's
+  status file, since the broker that started it is restarted by it.
 
 ## Domains and redirects
 

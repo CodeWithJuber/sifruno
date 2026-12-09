@@ -540,6 +540,43 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			json.NewEncoder(w).Encode(result)
+		case r.Method == "GET" && r.URL.Path == "/v1/update":
+			if r.ContentLength != 0 {
+				writeError(w, ErrInvalid)
+				return
+			}
+			status, err := s.updateStatus(ctx)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(status)
+		case r.Method == "POST" && r.URL.Path == "/v1/update":
+			// One release by its tag (update.go), journaled; the updater
+			// runs on in its own unit after this answers.
+			var in struct {
+				Input UpdateInput `json:"input"`
+				Actor string      `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"tag", "reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			status, err := s.startUpdate(ctx, in.Input, in.Actor)
+			var failed *UpdateStartError
+			if errors.As(err, &failed) {
+				w.WriteHeader(422)
+				json.NewEncoder(w).Encode(struct {
+					Error  string `json:"error"`
+					Detail string `json:"detail"`
+				}{"update_not_started", failed.Detail})
+				return
+			}
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(status)
 		case r.Method == "GET" && r.URL.Path == "/v1/backup":
 			if r.ContentLength != 0 {
 				writeError(w, ErrInvalid)
@@ -715,6 +752,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "web_rejected", 422
 	case errors.Is(err, ErrPHPMissing):
 		code, status = "php_missing", 409
+	case errors.Is(err, ErrUpdateNotNewer):
+		code, status = "update_not_newer", 409
 	case errors.Is(err, ErrCertificateRejected):
 		code, status = "certificate_rejected", 422
 	case errors.Is(err, ErrRecovery):

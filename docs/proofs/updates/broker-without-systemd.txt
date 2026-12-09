@@ -1,0 +1,5 @@
+# The broker's real UpdateRunning and StartUpdate in this container (systemd is not PID 1; /usr/local/lib/sifruno does not exist)
+$ ps -p 1 -o comm= -> process_api
+UpdateRunning: running=false err=native account service unavailable
+StartUpdate(v9.9.9): err=native account service unavailable detail="/usr/local/lib/sifruno/bin/sifruno-update is not a root-owned program that only root can change. Run the installer again from the command line (docs/installation.md, Update Sifruno)."
+StartUpdate(latest): err=invalid native account input detail=""

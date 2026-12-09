@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -39,6 +40,8 @@ import (
 	"sifruno/internal/sites"
 	"sifruno/internal/tlshost"
 	"sifruno/internal/trail"
+	"sifruno/internal/updates"
+	"sifruno/internal/version"
 	"sifruno/internal/whmapi"
 	"sifruno/internal/whmsource"
 	"sifruno/internal/wizard"
@@ -85,7 +88,23 @@ func run() error {
 	pmaUpstream := flag.String("phpmyadmin-upstream", "", "Loopback IP:PORT of OpenLiteSpeed's phpMyAdmin listener (the installer's is 127.0.0.1:8090); required with --phpmyadmin-listen")
 	pmaSocket := flag.String("phpmyadmin-socket", "/run/sifruno-panel/phpmyadmin.sock", "Unix socket on which phpMyAdmin's sign-in script redeems a one-time code; its folder must exist")
 	pmaUID := flag.Int("phpmyadmin-uid", -1, "User ID phpMyAdmin's PHP runs as (the installer's sifpma); the socket answers that user only")
+	showVersion := flag.Bool("version", false, "Print which Sifruno this is and exit")
+	releaseFeed := flag.String("release-feed", "", "Test only: ask this loopback address (http://127.0.0.1:PORT/...) for the latest release, in GitHub's form, instead of GitHub's API; refused unless it names a loopback IP address. Never set in production")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("Sifruno " + version.Current().Version)
+		return nil
+	}
+	// The Updates page asks GitHub which release is the latest; a test asks
+	// a stand-in on this machine instead.
+	feed := updates.GitHubLatest
+	if *releaseFeed != "" {
+		u, e := url.Parse(*releaseFeed)
+		if e != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || net.ParseIP(u.Hostname()) == nil || !net.ParseIP(u.Hostname()).IsLoopback() {
+			return errors.New("--release-feed is for a stand-in release server on this machine only: give an http or https address at a loopback IP, such as http://127.0.0.1:18080/latest, or leave it out")
+		}
+		feed = *releaseFeed
+	}
 	given := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	host, port, err := net.SplitHostPort(*listen)
@@ -452,7 +471,7 @@ func run() error {
 	if certificates != nil {
 		siteCertificates = certificates
 	}
-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins})
+	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil)})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.

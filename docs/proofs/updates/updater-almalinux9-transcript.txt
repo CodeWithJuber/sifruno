@@ -1,0 +1,86 @@
+== host
+AlmaLinux release 9.9 (Chartreuse Bobcat)
+GNU bash, version 5.1.8(1)-release (x86_64-redhat-linux-gnu)
+598f6e78ce36274f84f86c3f13afac89493921da2367fb9b98ed51a8a1f23b0e  /usr/local/lib/sifruno/bin/sifruno-update
+
+== 1 options + get.sh succeeds
+exit=0
+-- status:
+state=succeeded
+tag=v1.2.3
+started=2026-12-09T00:43:31Z
+finished=2026-12-09T00:43:31Z
+exit=0
+-- log:
+sifruno-update: updating this server to Sifruno v1.2.3 (2026-12-09T00:43:31Z)
+stand-in get.sh args: --version v1.2.3 -- --panel-host panel.example.com --acme-email ops@example.com --no-firewall
+sifruno-update: Sifruno v1.2.3 is installed.
+root:root 700 /var/lib/sifruno-update
+root:root 600 /var/lib/sifruno-update/status
+root:root 600 /var/lib/sifruno-update/update.log
+
+== 2 get.sh fails with 3
+exit=3
+-- status:
+state=failed
+tag=v1.2.4
+started=2026-12-09T00:43:31Z
+finished=2026-12-09T00:43:31Z
+exit=3
+-- log:
+sifruno-update: updating this server to Sifruno v1.2.4 (2026-12-09T00:43:31Z)
+stand-in get.sh args: --version v1.2.4 -- --panel-host panel.example.com --acme-email ops@example.com --no-firewall
+sifruno-update: the update to Sifruno v1.2.4 ended with exit status 3. The messages above say what happened and what to do.
+root:root 700 /var/lib/sifruno-update
+root:root 600 /var/lib/sifruno-update/status
+root:root 600 /var/lib/sifruno-update/update.log
+
+== 3 a line it does not accept
+exit=1
+-- status:
+state=failed
+tag=v1.2.5
+started=2026-12-09T00:43:32Z
+finished=2026-12-09T00:43:32Z
+exit=1
+-- log:
+sifruno-update: updating this server to Sifruno v1.2.5 (2026-12-09T00:43:32Z)
+usage: sifruno-update vMAJOR.MINOR.PATCH
+sifruno-update: /etc/sifruno/install-options has a line it does not accept: panel_host=panel.example.com;id
+  Why: install.sh writes one key=value line per option, and nothing else.
+  What to do: update once from the command line with your options, as docs/installation.md describes; that run writes the file again.
+sifruno-update: the update to Sifruno v1.2.5 ended with exit status 1. The messages above say what happened and what to do.
+root:root 700 /var/lib/sifruno-update
+root:root 600 /var/lib/sifruno-update/status
+root:root 600 /var/lib/sifruno-update/update.log
+
+== 4 options file missing
+exit=1
+-- status:
+state=failed
+tag=v1.2.6
+started=2026-12-09T00:43:32Z
+finished=2026-12-09T00:43:32Z
+exit=1
+-- log:
+sifruno-update: updating this server to Sifruno v1.2.6 (2026-12-09T00:43:32Z)
+sifruno-update: /etc/sifruno/install-options is missing.
+  Why: it holds the options this server was installed with, and the update runs install.sh with the same ones.
+  What to do: update once from the command line with your options, as docs/installation.md describes ("Update Sifruno"); that run writes the file.
+sifruno-update: the update to Sifruno v1.2.6 ended with exit status 1. The messages above say what happened and what to do.
+root:root 700 /var/lib/sifruno-update
+root:root 600 /var/lib/sifruno-update/status
+root:root 600 /var/lib/sifruno-update/update.log
+
+== 5 a bad tag
+exit=2
+
+== 6 a link in place of the state folder
+exit=1
+
+== cleanup
+ls: cannot access '/usr/local/lib/sifruno': No such file or directory
+ls: cannot access '/etc/sifruno': No such file or directory
+ls: cannot access '/var/lib/sifruno-update': No such file or directory
+sifruno-update: /var/lib/sifruno-update is a link; remove it, then try again.
+[exec id=f1e16590473c4618ab877bc56e80a126 exit=2 err={'name': 'CommandExecError', 'value': '2', 'timestamp': 1796777012180, 'traceback': ['exit status 2'], 'exit_code': 2}]

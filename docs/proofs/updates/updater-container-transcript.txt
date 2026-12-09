@@ -1,0 +1,218 @@
+--- diff between the repository's updater and the copy that runs here
+24a25
+> export STANDIN_EXIT="${STANDIN_EXIT:-0}" STANDIN_SLEEP="${STANDIN_SLEEP:-}"
+26,28c27,29
+< readonly GET=/usr/local/lib/sifruno/bin/get.sh
+< readonly OPTIONS=/etc/sifruno/install-options
+< readonly STATE_DIR=/var/lib/sifruno-update
+---
+> readonly GET=$SCRATCH/updates/updater-work/get.sh
+> readonly OPTIONS=$SCRATCH/updates/updater-work/install-options
+> readonly STATE_DIR=/run/sifruno-update-proof
+
+=== case 1: success, all four options
+updater exit: 0
+--- status file: root:root 600, log: root:root 600, folder: root:root 700
+state=succeeded
+tag=v1.2.4
+started=2026-12-09T00:02:07Z
+finished=2026-12-09T00:02:07Z
+exit=0
+--- update.log
+sifruno-update: updating this server to Sifruno v1.2.4 (2026-12-09T00:02:07Z)
+stand-in get.sh ran as uid 0 with 10 arguments:
+  [--version]
+  [v1.2.4]
+  [--]
+  [--panel-host]
+  [panel.example.net]
+  [--acme-email]
+  [ops@hosting.example]
+  [--public-ip]
+  [203.0.113.10]
+  [--no-firewall]
+environment SIFRUNO_*: 0
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+colour ^[[31mred^[[0m	tab
+sifruno-update: Sifruno v1.2.4 is installed.
+UpdateFiles: err=<nil> status="state=succeeded\ntag=v1.2.4\nstarted=2026-12-09T00:02:07Z\nfinished=2026-12-09T00:02:07Z\nexit=0\n"
+status (unit running=false): err=<nil>
+{
+  "state": "succeeded",
+  "tag": "v1.2.4",
+  "started_at": "2026-12-09T00:02:07Z",
+  "finished_at": "2026-12-09T00:02:07Z",
+  "log": "sifruno-update: updating this server to Sifruno v1.2.4 (2026-12-09T00:02:07Z)\nstand-in get.sh ran as uid 0 with 10 arguments:\n  [--version]\n  [v1.2.4]\n  [--]\n  [--panel-host]\n  [panel.example.net]\n  [--acme-email]\n  [ops@hosting.example]\n  [--public-ip]\n  [203.0.113.10]\n  [--no-firewall]\nenvironment SIFRUNO_*: 0\nPATH=/usr/sbin:/usr/bin:/sbin:/bin\ncolour [31mred[0m tab\nsifruno-update: Sifruno v1.2.4 is installed.",
+  "recent": []
+}
+
+=== case 2: get.sh fails with exit 3
+updater exit: 3
+--- status file: root:root 600, log: root:root 600, folder: root:root 700
+state=failed
+tag=v1.2.5
+started=2026-12-09T00:02:17Z
+finished=2026-12-09T00:02:17Z
+exit=3
+--- update.log
+sifruno-update: updating this server to Sifruno v1.2.5 (2026-12-09T00:02:17Z)
+stand-in get.sh ran as uid 0 with 10 arguments:
+  [--version]
+  [v1.2.5]
+  [--]
+  [--panel-host]
+  [panel.example.net]
+  [--acme-email]
+  [ops@hosting.example]
+  [--public-ip]
+  [203.0.113.10]
+  [--no-firewall]
+environment SIFRUNO_*: 0
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+colour ^[[31mred^[[0m	tab
+sifruno-update: the update to Sifruno v1.2.5 ended with exit status 3. The messages above say what happened and what to do.
+UpdateFiles: err=<nil> status="state=failed\ntag=v1.2.5\nstarted=2026-12-09T00:02:17Z\nfinished=2026-12-09T00:02:17Z\nexit=3\n"
+status (unit running=false): err=<nil>
+{
+  "state": "failed",
+  "tag": "v1.2.5",
+  "started_at": "2026-12-09T00:02:17Z",
+  "finished_at": "2026-12-09T00:02:17Z",
+  "exit_status": 3,
+  "log": "sifruno-update: updating this server to Sifruno v1.2.5 (2026-12-09T00:02:17Z)\nstand-in get.sh ran as uid 0 with 10 arguments:\n  [--version]\n  [v1.2.5]\n  [--]\n  [--panel-host]\n  [panel.example.net]\n  [--acme-email]\n  [ops@hosting.example]\n  [--public-ip]\n  [203.0.113.10]\n  [--no-firewall]\nenvironment SIFRUNO_*: 0\nPATH=/usr/sbin:/usr/bin:/sbin:/bin\ncolour [31mred[0m tab\nsifruno-update: the update to Sifruno v1.2.5 ended with exit status 3. The messages above say what happened and what to do.",
+  "recent": []
+}
+
+=== case 3: no options file
+updater exit: 1
+--- status file: root:root 600, log: root:root 600, folder: root:root 700
+state=failed
+tag=v1.2.6
+started=2026-12-09T00:02:18Z
+finished=2026-12-09T00:02:18Z
+exit=1
+--- update.log
+sifruno-update: updating this server to Sifruno v1.2.6 (2026-12-09T00:02:18Z)
+sifruno-update: $SCRATCH/updates/updater-work/install-options is missing.
+  Why: it holds the options this server was installed with, and the update runs install.sh with the same ones.
+  What to do: update once from the command line with your options, as docs/installation.md describes ("Update Sifruno"); that run writes the file.
+sifruno-update: the update to Sifruno v1.2.6 ended with exit status 1. The messages above say what happened and what to do.
+UpdateFiles: err=<nil> status="state=failed\ntag=v1.2.6\nstarted=2026-12-09T00:02:18Z\nfinished=2026-12-09T00:02:18Z\nexit=1\n"
+status (unit running=false): err=<nil>
+{
+  "state": "failed",
+  "tag": "v1.2.6",
+  "started_at": "2026-12-09T00:02:18Z",
+  "finished_at": "2026-12-09T00:02:18Z",
+  "exit_status": 1,
+  "log": "sifruno-update: updating this server to Sifruno v1.2.6 (2026-12-09T00:02:18Z)\nsifruno-update: $SCRATCH/updates/updater-work/install-options is missing.\n  Why: it holds the options this server was installed with, and the update runs install.sh with the same ones.\n  What to do: update once from the command line with your options, as docs/installation.md describes (\"Update Sifruno\"); that run writes the file.\nsifruno-update: the update to Sifruno v1.2.6 ended with exit status 1. The messages above say what happened and what to do.",
+  "recent": []
+}
+
+=== case 4: an options line it does not accept
+updater exit: 1
+--- status file: root:root 600, log: root:root 600, folder: root:root 700
+state=failed
+tag=v1.2.7
+started=2026-12-09T00:02:18Z
+finished=2026-12-09T00:02:18Z
+exit=1
+--- update.log
+sifruno-update: updating this server to Sifruno v1.2.7 (2026-12-09T00:02:18Z)
+sifruno-update: $SCRATCH/updates/updater-work/install-options has a line it does not accept: extra=--release-url=https://evil.example
+  Why: install.sh writes one key=value line per option, and nothing else.
+  What to do: update once from the command line with your options, as docs/installation.md describes; that run writes the file again.
+sifruno-update: the update to Sifruno v1.2.7 ended with exit status 1. The messages above say what happened and what to do.
+UpdateFiles: err=<nil> status="state=failed\ntag=v1.2.7\nstarted=2026-12-09T00:02:18Z\nfinished=2026-12-09T00:02:18Z\nexit=1\n"
+status (unit running=false): err=<nil>
+{
+  "state": "failed",
+  "tag": "v1.2.7",
+  "started_at": "2026-12-09T00:02:18Z",
+  "finished_at": "2026-12-09T00:02:18Z",
+  "exit_status": 1,
+  "log": "sifruno-update: updating this server to Sifruno v1.2.7 (2026-12-09T00:02:18Z)\nsifruno-update: $SCRATCH/updates/updater-work/install-options has a line it does not accept: extra=--release-url=https://evil.example\n  Why: install.sh writes one key=value line per option, and nothing else.\n  What to do: update once from the command line with your options, as docs/installation.md describes; that run writes the file again.\nsifruno-update: the update to Sifruno v1.2.7 ended with exit status 1. The messages above say what happened and what to do.",
+  "recent": []
+}
+
+=== case 5: no options but --no-firewall
+updater exit: 0
+stand-in get.sh ran as uid 0 with 4 arguments:
+  [--version]
+  [v1.2.8]
+  [--]
+
+=== case 6: arguments it refuses (nothing written)
+usage: sifruno-update vMAJOR.MINOR.PATCH
+updater 'latest' exit: 2
+usage: sifruno-update vMAJOR.MINOR.PATCH
+updater 'v1.2' exit: 2
+usage: sifruno-update vMAJOR.MINOR.PATCH
+updater 'v1.2.3;id' exit: 2
+usage: sifruno-update vMAJOR.MINOR.PATCH
+updater '--version' exit: 2
+usage: sifruno-update vMAJOR.MINOR.PATCH
+two arguments exit: 2
+status file unchanged
+
+=== case 7: SIGTERM while get.sh runs (systemd's RuntimeMaxSec or a stop)
+while running:
+state=running
+tag=v1.2.9
+started=2026-12-09T00:02:19Z
+UpdateFiles: err=<nil> status="state=running\ntag=v1.2.9\nstarted=2026-12-09T00:02:19Z\n"
+status (unit running=true): err=<nil>
+{
+  "state": "running",
+  "tag": "v1.2.9",
+  "started_at": "2026-12-09T00:02:19Z",
+  "log": "sifruno-update: updating this server to Sifruno v1.2.9 (2026-12-09T00:02:19Z)\nstand-in get.sh ran as uid 0 with 4 arguments:\n  [--version]\n  [v1.2.9]\n  [--]\n  [--no-firewall]\nenvironment SIFRUNO_*: 0\nPATH=/usr/sbin:/usr/bin:/sbin:/bin\ncolour [31mred[0m tab",
+  "recent": []
+}
+updater exit: 143
+--- status file: root:root 600, log: root:root 600, folder: root:root 700
+state=failed
+tag=v1.2.9
+started=2026-12-09T00:02:19Z
+finished=2026-12-09T00:02:21Z
+exit=143
+--- update.log
+sifruno-update: updating this server to Sifruno v1.2.9 (2026-12-09T00:02:19Z)
+stand-in get.sh ran as uid 0 with 4 arguments:
+  [--version]
+  [v1.2.9]
+  [--]
+  [--no-firewall]
+environment SIFRUNO_*: 0
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+colour ^[[31mred^[[0m	tab
+Terminated
+sifruno-update: the update to Sifruno v1.2.9 ended with exit status 143. The messages above say what happened and what to do.
+UpdateFiles: err=<nil> status="state=failed\ntag=v1.2.9\nstarted=2026-12-09T00:02:19Z\nfinished=2026-12-09T00:02:21Z\nexit=143\n"
+status (unit running=false): err=<nil>
+{
+  "state": "failed",
+  "tag": "v1.2.9",
+  "started_at": "2026-12-09T00:02:19Z",
+  "finished_at": "2026-12-09T00:02:21Z",
+  "exit_status": 143,
+  "log": "sifruno-update: updating this server to Sifruno v1.2.9 (2026-12-09T00:02:19Z)\nstand-in get.sh ran as uid 0 with 4 arguments:\n  [--version]\n  [v1.2.9]\n  [--]\n  [--no-firewall]\nenvironment SIFRUNO_*: 0\nPATH=/usr/sbin:/usr/bin:/sbin:/bin\ncolour [31mred[0m tab\nTerminated\nsifruno-update: the update to Sifruno v1.2.9 ended with exit status 143. The messages above say what happened and what to do.",
+  "recent": []
+}
+
+=== case 8: SIGKILL (no EXIT trap runs), then the unit is gone
+updater killed
+state=running
+tag=v1.3.0
+started=2026-12-09T00:02:21Z
+UpdateFiles: err=<nil> status="state=running\ntag=v1.3.0\nstarted=2026-12-09T00:02:21Z\n"
+status (unit running=false): err=<nil>
+{
+  "state": "interrupted",
+  "tag": "v1.3.0",
+  "started_at": "2026-12-09T00:02:21Z",
+  "log": "sifruno-update: updating this server to Sifruno v1.3.0 (2026-12-09T00:02:21Z)\nstand-in get.sh ran as uid 0 with 4 arguments:\n  [--version]\n  [v1.3.0]\n  [--]\n  [--no-firewall]\nenvironment SIFRUNO_*: 0\nPATH=/usr/sbin:/usr/bin:/sbin:/bin\ncolour [31mred[0m tab",
+  "recent": []
+}
+
+scratch state removed: ls: cannot access '/run/sifruno-update-proof': No such file or directory

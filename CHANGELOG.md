@@ -657,6 +657,9 @@
 
 ### Fixed
 
+- On a phone, an error's Technical details no longer run past the error
+  box and widen the page when they hold a long URL or path: the text now
+  wraps inside the box, on every page.
 - Moving a website from a cPanel server no longer stops when one of the
   account's databases has a name Sifruno cannot hold, such as
   `user_backup-5.26.2024_17-48-04_x.tar`, which cPanel's "Restore a MySQL

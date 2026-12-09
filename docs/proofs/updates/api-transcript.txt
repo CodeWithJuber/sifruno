@@ -1,0 +1,161 @@
+stand-in GitHub pid 22098 on 127.0.0.1:18741
+
+== case newer: panel pid 22102, --release-feed http://127.0.0.1:18741/newer/repos/CodeWithJuber/sifruno/releases/latest
+PASS  newer: without a session the API answers 401
+PASS  newer: admin signs in with this throwaway state's access key
+GET /api/v1/updates -> HTTP 200 in 0.00 s
+{
+  "$schema": "http://127.0.0.1:18740/UpdatesReport.json",
+  "installed": {
+    "version": "v1.2.3",
+    "release": true
+  },
+  "latest": {
+    "state": "found",
+    "tag": "v1.3.0",
+    "published_at": "2026-12-08T10:00:00Z",
+    "notes_url": "https://github.com/CodeWithJuber/sifruno/releases/tag/v1.3.0",
+    "installable": true,
+    "checked_at": "2026-12-09T00:26:03.21795528Z"
+  },
+  "update_available": true,
+  "can_update": false,
+  "run": null,
+  "run_problem": "The panel does not run with the account service here, so it cannot update the server or read an update's state."
+}
+PASS  newer: GET /api/v1/updates answers 200
+PASS  newer: installed is the stamped release v1.2.3
+PASS  newer: latest is v1.3.0 with its date and notes link
+PASS  newer: update_available is true
+PASS  newer: without the account service it cannot update and says why
+PASS  newer: a second read within minutes is answered from the kept answer
+PASS  newer: POST without the CSRF header is refused (403)
+panel pid 22102 stopped (exit 0)
+
+== case same: panel pid 22114, --release-feed http://127.0.0.1:18741/same/repos/CodeWithJuber/sifruno/releases/latest
+PASS  same: without a session the API answers 401
+PASS  same: admin signs in with this throwaway state's access key
+GET /api/v1/updates -> HTTP 200 in 0.00 s
+{
+  "$schema": "http://127.0.0.1:18740/UpdatesReport.json",
+  "installed": {
+    "version": "v1.2.3",
+    "release": true
+  },
+  "latest": {
+    "state": "found",
+    "tag": "v1.2.3",
+    "published_at": "2026-11-20T09:30:00Z",
+    "notes_url": "https://github.com/CodeWithJuber/sifruno/releases/tag/v1.2.3",
+    "installable": true,
+    "checked_at": "2026-12-09T00:26:03.334940017Z"
+  },
+  "update_available": false,
+  "can_update": false,
+  "run": null,
+  "run_problem": "The panel does not run with the account service here, so it cannot update the server or read an update's state."
+}
+PASS  same: GET /api/v1/updates answers 200
+PASS  same: installed is the stamped release v1.2.3
+PASS  same: latest is v1.2.3 and no update is available
+PASS  same: without the account service it cannot update and says why
+PASS  same: a second read within minutes is answered from the kept answer
+PASS  same: POST without the CSRF header is refused (403)
+panel pid 22114 stopped (exit 0)
+
+== case none: panel pid 22126, --release-feed http://127.0.0.1:18741/none/repos/CodeWithJuber/sifruno/releases/latest
+PASS  none: without a session the API answers 401
+PASS  none: admin signs in with this throwaway state's access key
+GET /api/v1/updates -> HTTP 200 in 0.00 s
+{
+  "$schema": "http://127.0.0.1:18740/UpdatesReport.json",
+  "installed": {
+    "version": "v1.2.3",
+    "release": true
+  },
+  "latest": {
+    "state": "none",
+    "installable": false,
+    "checked_at": "2026-12-09T00:26:03.460058451Z",
+    "detail": "HTTP 404"
+  },
+  "update_available": false,
+  "can_update": false,
+  "run": null,
+  "run_problem": "The panel does not run with the account service here, so it cannot update the server or read an update's state."
+}
+PASS  none: GET /api/v1/updates answers 200
+PASS  none: installed is the stamped release v1.2.3
+PASS  none: 404 reads as no release published, not an error
+PASS  none: without the account service it cannot update and says why
+PASS  none: a second read within minutes is answered from the kept answer
+PASS  none: POST without the CSRF header is refused (403)
+panel pid 22126 stopped (exit 0)
+
+== case unreachable: panel pid 22138, --release-feed http://127.0.0.1:18749/repos/CodeWithJuber/sifruno/releases/latest
+PASS  unreachable: without a session the API answers 401
+PASS  unreachable: admin signs in with this throwaway state's access key
+GET /api/v1/updates -> HTTP 200 in 0.00 s
+{
+  "$schema": "http://127.0.0.1:18740/UpdatesReport.json",
+  "installed": {
+    "version": "v1.2.3",
+    "release": true
+  },
+  "latest": {
+    "state": "unreachable",
+    "installable": false,
+    "checked_at": "2026-12-09T00:26:03.577261511Z",
+    "detail": "dial tcp 127.0.0.1:18749: connect: connection refused"
+  },
+  "update_available": false,
+  "can_update": false,
+  "run": null,
+  "run_problem": "The panel does not run with the account service here, so it cannot update the server or read an update's state."
+}
+PASS  unreachable: GET /api/v1/updates answers 200
+PASS  unreachable: installed is the stamped release v1.2.3
+PASS  unreachable: state unreachable with the reason under detail
+PASS  unreachable: the release URL is not echoed in detail
+PASS  unreachable: without the account service it cannot update and says why
+PASS  unreachable: POST without the CSRF header is refused (403)
+panel pid 22138 stopped (exit 0)
+
+== case limited: panel pid 22149, --release-feed http://127.0.0.1:18741/limited/repos/CodeWithJuber/sifruno/releases/latest
+PASS  limited: without a session the API answers 401
+PASS  limited: admin signs in with this throwaway state's access key
+GET /api/v1/updates -> HTTP 200 in 0.00 s
+{
+  "$schema": "http://127.0.0.1:18740/UpdatesReport.json",
+  "installed": {
+    "version": "v1.2.3",
+    "release": true
+  },
+  "latest": {
+    "state": "limited",
+    "installable": false,
+    "checked_at": "2026-12-09T00:26:03.697261731Z",
+    "detail": "HTTP 403, the limit resets at 2026-11-30T10:00:00Z"
+  },
+  "update_available": false,
+  "can_update": false,
+  "run": null,
+  "run_problem": "The panel does not run with the account service here, so it cannot update the server or read an update's state."
+}
+PASS  limited: GET /api/v1/updates answers 200
+PASS  limited: installed is the stamped release v1.2.3
+PASS  limited: 403 reads as GitHub's limit with its reset time
+PASS  limited: without the account service it cannot update and says why
+PASS  limited: a second read within minutes is answered from the kept answer
+PASS  limited: POST without the CSRF header is refused (403)
+panel pid 22149 stopped (exit 0)
+
+stand-in GitHub pid 22098 stopped
+
+stand-in log (what the panel sent):
+stand-in: GET /newer/repos/CodeWithJuber/sifruno/releases/latest case=newer -> 200 (Accept=application/vnd.github+json, X-GitHub-Api-Version=2022-11-28, User-Agent=sifruno-panel)
+stand-in: GET /same/repos/CodeWithJuber/sifruno/releases/latest case=same -> 200 (Accept=application/vnd.github+json, X-GitHub-Api-Version=2022-11-28, User-Agent=sifruno-panel)
+stand-in: GET /none/repos/CodeWithJuber/sifruno/releases/latest case=none -> 404 (Accept=application/vnd.github+json, X-GitHub-Api-Version=2022-11-28, User-Agent=sifruno-panel)
+stand-in: GET /limited/repos/CodeWithJuber/sifruno/releases/latest case=limited -> 403 (Accept=application/vnd.github+json, X-GitHub-Api-Version=2022-11-28, User-Agent=sifruno-panel)
+
+TOTAL: 41 PASS, 0 FAIL

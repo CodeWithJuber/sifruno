@@ -1,0 +1,77 @@
+started github-standin: pid 23830
+started broker-standin: pid 23831
+started panel: pid 23832
+PASS  panel v1.2.3 answers (pid 23832, running as nobody)
+PASS  access key opens a setup session
+PASS  admin created and signed in with password and code
+PASS  installed: "Sifruno v1.2.3 is installed"
+PASS  latest: v1.3.0 with its date and What's new
+PASS  What's new links to the release's notes on GitHub, in a new tab
+PASS  Update now is offered
+PASS  the admin's sidebar lists Updates
+PASS  the page heading is Updates
+PASS  01-available: no sideways scrolling at 1440 and 390 px
+PASS  confirm dialog: title names the release
+PASS  confirm dialog: the panel restarts and may be unreachable a minute or two; websites keep running
+PASS  confirm dialog: the safe button has focus
+PASS  02-confirm: no sideways scrolling at 1440 and 390 px
+PASS  Not now closes the dialog and starts nothing
+PASS  the broker was asked to start v1.3.0 with the page's reason
+PASS  running: "Updating to Sifruno v1.3.0…" with 1 of 4 steps
+PASS  running: Update now and Check again are gone
+PASS  a second press while one runs is refused (409, nothing else started)
+PASS  03-running: no sideways scrolling at 1440 and 390 px
+stopped panel v1.2.3 (as install.sh restarts it): pid 23832 (0)
+PASS  restarting: the page says the panel is restarting and keeps asking
+PASS  04-restarting: no sideways scrolling at 1440 and 390 px
+started panel: pid 23939
+PASS  panel v1.3.0 answers (pid 23939, running as nobody)
+PASS  back on v1.3.0 while the update finishes: 3 of 4 steps
+PASS  05-finishing: no sideways scrolling at 1440 and 390 px
+PASS  success: "Sifruno v1.3.0 is installed" and websites kept running
+PASS  success: the page offers Reload the page for the new panel
+PASS  success is announced to screen readers
+PASS  06-succeeded: no sideways scrolling at 1440 and 390 px
+PASS  reloaded: "Sifruno v1.3.0 is installed", up to date, with Check again
+PASS  Check again asks the server to ask GitHub again
+PASS  07-reloaded: no sideways scrolling at 1440 and 390 px
+stopped panel: pid 23939 (0)
+started panel: pid 23960
+PASS  panel v1.3.0 answers (pid 23960, running as nobody)
+PASS  failure: what (title), why (exit status, still v1.3.0), next step
+PASS  failure: the log's last lines under Technical details
+PASS  failure: Update now is offered again
+PASS  08-failed: no sideways scrolling at 1440 and 390 px
+stopped broker-standin: pid 23831 (SIGTERM)
+started broker-standin: pid 23977
+stopped panel: pid 23960 (0)
+started panel: pid 23985
+PASS  panel v1.3.0 answers (pid 23985, running as nobody)
+PASS  up to date: "Sifruno is up to date", "v1.3.0 is the latest release.", Check again
+PASS  up to date: no Update now
+PASS  09-up-to-date: no sideways scrolling at 1440 and 390 px
+stopped panel: pid 23985 (0)
+started panel: pid 23999
+PASS  panel v1.3.0 answers (pid 23999, running as nobody)
+PASS  no release: "No release of Sifruno has been published yet" with Check again
+PASS  no release: no error is shown
+PASS  10-none: no sideways scrolling at 1440 and 390 px
+stopped panel: pid 23999 (0)
+started panel: pid 24023
+PASS  panel v1.3.0 answers (pid 24023, running as nobody)
+PASS  unreachable: what, why and the next step (api.github.com, port 443, Check again)
+PASS  11-unreachable: no sideways scrolling at 1440 and 390 px
+PASS  admin gives customer alice a login
+PASS  alice finishes setup and is signed in as a customer
+PASS  customer: the sidebar has no Updates
+PASS  customer: GET /api/v1/updates answers 403 customer_not_allowed
+PASS  customer: POST /api/v1/updates answers 403
+PASS  customer: /updates shows the admin-only notice, not the page
+PASS  customer: the phone menu has no Updates
+PASS  no session: GET /api/v1/updates answers 401
+PASS  no access key, password, authenticator key or setup token in the pages
+PASS  no console or page errors (outside the restart)
+stopped panel: pid 24023 (0)
+stopped broker-standin: pid 23977 (SIGTERM)
+stopped github-standin: pid 23830 (SIGTERM)
+TOTAL: 58 PASS, 0 FAIL

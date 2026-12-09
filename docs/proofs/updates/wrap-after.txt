@@ -1,0 +1,10 @@
+PASS  390: no sideways scrolling with Technical details open  [scrollWidth 390, innerWidth 390]
+PASS  390: the alert ends inside the screen  [alert right 357]
+PASS  390: the technical text ends inside the alert  [text right 340]
+PASS  390: no page errors
+PASS  1440: no sideways scrolling with Technical details open  [scrollWidth 1440, innerWidth 1440]
+PASS  1440: the alert ends inside the screen  [alert right 1023]
+PASS  1440: the technical text ends inside the alert  [text right 1006]
+PASS  1440: no page errors
+
+8 PASS, 0 FAIL

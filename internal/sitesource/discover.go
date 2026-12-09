@@ -66,6 +66,13 @@ type ServerSite struct {
 	// phpIniOverride lines set (htaccess.OLSPHPSettings).
 	Pool    string
 	PoolPHP htaccess.PoolPHP
+	// PHPFolders are the PHP settings the old server's own configuration
+	// gave single folders below the document root, in path order: an
+	// OpenLiteSpeed site's contexts that only set PHP
+	// (OLSSite.PHPFolders). PHPFolderWarnings name the files such a
+	// folder's lines came from that were not read.
+	PHPFolders        []htaccess.FolderPHP
+	PHPFolderWarnings []htaccess.FileWarning
 	// Htaccess holds an nginx site's converted rules as the .htaccess
 	// files OpenLiteSpeed and the copy's own scan read, by folder relative
 	// to the document root ("" for the root itself).
@@ -238,6 +245,8 @@ func olsBlock(o OLSSite) ServerSite {
 		s.PHPSource = "lsphp" + strings.ReplaceAll(o.PHPVersion, ".", "")
 	}
 	const source = "OpenLiteSpeed virtual host"
+	s.PHPFolders = slices.Clone(o.PHPFolders)
+	s.PHPFolderWarnings = slices.Clone(o.PHPFolderWarnings)
 	if o.PHPClipped {
 		s.Notes = append(s.Notes, clippedPHP(source, o.Config))
 		return s
@@ -274,6 +283,12 @@ func rules(s ServerSite) string {
 	for _, p := range slices.Concat(s.PHPValue.Settings, s.PoolPHP.Settings) {
 		// A locked setting is not one the website's code may change.
 		b.WriteString("\x00" + p.Name + "=" + p.Value + "\x00" + strconv.FormatBool(p.Admin))
+	}
+	for _, f := range s.PHPFolders {
+		b.WriteString("\x00folder " + f.Path)
+		for _, p := range f.Settings {
+			b.WriteString("\x00" + p.Name + "=" + p.Value + "\x00" + strconv.FormatBool(p.Admin))
+		}
 	}
 	return b.String()
 }

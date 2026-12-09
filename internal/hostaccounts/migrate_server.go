@@ -1237,8 +1237,11 @@ func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResul
 	pool := site.PoolPHP
 	conv.Warnings = append(conv.Warnings, pool.Warnings...)
 	conv.Warnings = append(conv.Warnings, site.PHPValue.Warnings...)
+	conv.Warnings = append(conv.Warnings, site.PHPFolderWarnings...)
 	later := [][]htaccess.PHPSetting{pool.Settings, site.PHPValue.Settings}
 	ini := scanned.UserINIPHP
+	iniSets := len(ini.Settings) > 0 || len(ini.NotCarried) > 0 || len(scanned.UserINIFolders) > 0 || scanned.UserINIFoldersOver > 0
+	what, it := userINIWhat(scanned)
 	switch {
 	case site.ReadsUserINI():
 		var read []htaccess.PHPSetting
@@ -1261,12 +1264,55 @@ func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResul
 			}
 			items = append(items, sitemodel.Item{Part: "php", Text: text, Where: fmt.Sprintf("%s line %d", w.File, w.Line)})
 		}
-	case (len(ini.Settings) > 0 || len(ini.NotCarried) > 0) && site.Server == "openlitespeed":
-		items = append(items, sitemodel.Item{Part: "php", Text: "The website's .user.ini sets PHP settings, but the old server's LSPHP reads that file only when its program's environment sets LSPHP_ENABLE_USER_INI to on, which the website's does not, so the settings did nothing there and are not carried.", Where: ".user.ini"})
-	case len(ini.Settings) > 0 || len(ini.NotCarried) > 0:
-		items = append(items, sitemodel.Item{Part: "php", Text: "The website's .user.ini sets PHP settings, but the old server's configuration names no PHP-FPM for the site, and only PHP-FPM reads that file, so they are not carried. If the site needs them, set them again in the website's PHP settings.", Where: ".user.ini"})
+		// The .user.ini files below the document root carry for their own
+		// folders, under the same locks; an OpenLiteSpeed site's contexts
+		// are laid under them as LSPHP applies both.
+		locked := map[string]string{}
+		for _, n := range pool.Locked {
+			locked[n] = "the website's " + source + " on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there"
+		}
+		for _, p := range site.PHPValue.Settings {
+			if p.Admin {
+				locked[p.Name] = "the old server's nginx hands the website's PHP-FPM that setting in fastcgi_param PHP_ADMIN_VALUE, which a .user.ini cannot change, so the line did nothing there"
+			}
+		}
+		fr := htaccess.UserINIFolderPHP(scanned.UserINIFolders, scanned.UserINIFoldersOver, locked)
+		conv.Warnings = append(conv.Warnings, fr.Warnings...)
+		folders, laid := htaccess.LayFolderPHP(site.PHPFolders, fr.Folders, read)
+		conv.PHPFolders = folders
+		items = append(items, folderItems(fr.Notes)...)
+		items = append(items, folderItems(laid)...)
+	case iniSets && site.Server == "openlitespeed":
+		items = append(items, sitemodel.Item{Part: "php", Text: what + ", but the old server's LSPHP reads " + it + " only when its program's environment sets LSPHP_ENABLE_USER_INI to on, which the website's does not, so the settings did nothing there and are not carried.", Where: ".user.ini"})
+	case iniSets:
+		items = append(items, sitemodel.Item{Part: "php", Text: what + ", but the old server's configuration names no PHP-FPM for the site, and only PHP-FPM reads " + it + ", so they are not carried. If the site needs them, set them again in the website's PHP settings.", Where: ".user.ini"})
+	}
+	if !site.ReadsUserINI() {
+		folders, notes := htaccess.LayFolderPHP(site.PHPFolders, nil, nil)
+		conv.PHPFolders = folders
+		items = append(items, folderItems(notes)...)
 	}
 	conv.PHPSettings = htaccess.MergePHPSettings(conv.PHPSettings, later...)
+	return items
+}
+
+// userINIWhat opens a plan note on the .user.ini files a site's PHP did
+// not read, the document root's or those below it too, and names them
+// again later in the note.
+func userINIWhat(scanned htaccess.SiteResult) (what, it string) {
+	if len(scanned.UserINIFolders) > 0 || scanned.UserINIFoldersOver > 0 {
+		return "The website's .user.ini files (in its document root or folders below it) set PHP settings", "those files"
+	}
+	return "The website's .user.ini sets PHP settings", "that file"
+}
+
+// folderItems are the plan's notes on PHP settings the old server gave
+// single folders that do not carry.
+func folderItems(notes []htaccess.FolderNote) []sitemodel.Item {
+	items := make([]sitemodel.Item, 0, len(notes))
+	for _, n := range notes {
+		items = append(items, sitemodel.Item{Part: "php", Text: n.Text, Where: n.Where})
+	}
 	return items
 }
 
@@ -1323,8 +1369,9 @@ func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, 
 	if site.Pool != "" {
 		items = append(items, sitemodel.Item{Part: "php", Text: "The PHP-FPM pool " + clipText(site.Pool, 256) + " did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.", Where: clipText(site.Pool, 256)})
 	}
-	if ini := scanned.UserINIPHP; len(ini.Settings) > 0 || len(ini.NotCarried) > 0 {
-		items = append(items, sitemodel.Item{Part: "php", Text: "The website's .user.ini sets PHP settings, but the old server ran the website's PHP in Apache's mod_php, which does not read that file, so they did nothing there and are not carried.", Where: ".user.ini"})
+	if ini := scanned.UserINIPHP; len(ini.Settings) > 0 || len(ini.NotCarried) > 0 || len(scanned.UserINIFolders) > 0 || scanned.UserINIFoldersOver > 0 {
+		what, it := userINIWhat(scanned)
+		items = append(items, sitemodel.Item{Part: "php", Text: what + ", but the old server ran the website's PHP in Apache's mod_php, which does not read " + it + ", so they did nothing there and are not carried.", Where: ".user.ini"})
 	}
 	return items
 }

@@ -24,6 +24,7 @@ import (
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
 	"sifruno/internal/trail"
+	"sifruno/internal/updates"
 	"sifruno/internal/whmsource"
 	"sifruno/internal/wizard"
 )
@@ -71,6 +72,10 @@ type Options struct {
 	// MigrationLogins holds, in memory, the WHM login of each move connected
 	// with it (D-0005); the wizard holds the same store.
 	MigrationLogins *whmsource.Sessions
+	// Releases says which Sifruno release is the latest published one, for
+	// the Updates page (updates.go). Nil: the page says it cannot tell, and
+	// no update starts.
+	Releases *updates.Feed
 }
 type statusOutput struct{ Body compat.Report }
 type trailBody struct {
@@ -105,6 +110,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerMigrations(api, o)
 	registerWebsites(api, o)
 	registerPHPVersions(api, o)
+	registerUpdates(api, o)
 	registerWebsiteDomains(api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
@@ -272,7 +278,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !origins[origin] && !(remote && origin == "https://"+r.Host) {
-			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) {
+			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) {
 				operator.WriteError(w, 403, "origin_not_allowed", "Origin not allowed")
 				return
 			}
@@ -304,7 +310,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -314,7 +320,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
-		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) {
+		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) {
 			if o.Operator == nil {
 				operator.WriteError(w, 503, "operator_unavailable", "Operator authentication unavailable")
 				return
@@ -408,6 +414,23 @@ func build(o Options) (http.Handler, *routeMux) {
 				wait = migrationWait
 			}
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(wait))
+		}
+		if isUpdatesPath(r.URL.Path) {
+			// An admin's session, as for the account routes; the POST also
+			// needs Origin and CSRF and its one key, rechecked after the body
+			// is read. The customer table refuses a customer (adminOnly).
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+			if mutation {
+				if !prepareStrictJSON(w, r, []wizardField{{name: "tag"}}) {
+					return
+				}
+				if r, ok = admit(w, r, true); !ok {
+					return
+				}
+			}
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(90 * time.Second))
 		}
 		// The host name the request came to, already checked: a panel host
 		// name over HTTPS (operator.Remote), else loopback.

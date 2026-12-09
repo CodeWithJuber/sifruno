@@ -32,14 +32,14 @@ export function ProblemAlert({ problem, onRetry, retryLabel = "Try again", retry
   return <Alert variant="destructive" role="alert" data-testid={testId}>
     <CircleAlert aria-hidden="true" />
     <AlertTitle>{problem.what}</AlertTitle>
-    <AlertDescription className="flex flex-col gap-3">
+    <AlertDescription className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-col gap-1">
         <div>{problem.why}</div>
         {problem.next && <div><span className="font-medium">Next step:</span> {problem.next}</div>}
       </div>
       {problem.technical && <details>
         <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-        <div translate="no" className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{problem.technical}</div>
+        <div translate="no" className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">{problem.technical}</div>
       </details>}
       {(onRetry || children) && <div className="flex flex-wrap gap-2">
         {onRetry && <Button variant="outline" size="sm" disabled={busy} focusableWhenDisabled onClick={retry}>

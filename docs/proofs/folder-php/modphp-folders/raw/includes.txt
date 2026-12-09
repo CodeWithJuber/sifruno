@@ -1,0 +1,7 @@
+Included configuration files:
+  (*) /tmp/claude-0/s/454673829483/scratchpad/b11/u03-run/conf/httpd.conf
+    (20) /tmp/claude-0/s/454673829483/scratchpad/b11/u03-run/conf/mods/php8.3.load
+    (21) /tmp/claude-0/s/454673829483/scratchpad/b11/u03-run/conf/conf.d/admin.conf
+    (21) /tmp/claude-0/s/454673829483/scratchpad/b11/u03-run/conf/conf.d/php.conf
+    (22) /tmp/claude-0/s/454673829483/scratchpad/b11/u03-run/conf/sites/blog.conf
+    (22) /tmp/claude-0/s/454673829483/scratchpad/b11/u03-run/conf/sites/plain.conf

@@ -1,0 +1,412 @@
+### Machine
+2026-12-09T00:00:58Z
+Ubuntu 24.04.5 LTS
+LiteSpeed/1.9.5 Open (BUILD built: Sun Nov 29 23:56:46 UTC 2026)
+PHP 8.3.37 (litespeed) (built: Dec  4 2026 18:10:05)
+worktree: 0ca2ebc with its uncommitted changes
+
+### The virtual host as run (conf/vhosts/u04proof/vhconf.conf), from its phpIniOverride
+phpIniOverride  {
+php_admin_value max_execution_time 77
+php_value memory_limit 256M
+php_flag display_errors Off
+}
+
+context /blog/ {
+  allowBrowse             1
+  phpIniOverride  {
+php_value memory_limit 512M
+php_admin_value upload_max_filesize 64M
+php_value max_input_vars 3000
+php_value max_execution_time 300
+php_value default_socket_timeout 41
+php_admin_value session.gc_maxlifetime 4444
+  }
+}
+
+context /blog/wp-admin/ {
+  location                $DOC_ROOT/blog/wp-admin/
+  allowBrowse             1
+
+  rewrite  {
+
+  }
+  addDefaultCharset       off
+
+  phpIniOverride  {
+php_value memory_limit 768M
+php_value upload_max_filesize 128M
+php_value session.gc_maxlifetime 5555
+php_flag display_errors On
+  }
+}
+
+### The .user.ini files
+--- /.user.ini
+; the site root's .user.ini
+max_input_vars = 1800
+default_socket_timeout = 50
+max_execution_time = 50
+--- /other/.user.ini
+; /other/
+max_input_vars = 2500
+--- /blog/wp-admin/.user.ini
+; /blog/wp-admin/
+memory_limit = 900M
+session.gc_maxlifetime = 6666
+
+### Reader (this worktree)
+--- PASS: TestZZOLSFoldersForLiveProof (0.01s)
+PASS
+ok  	sifruno/internal/sitesource	0.018s
+{
+  "expect": {
+    "/": {
+      "default_socket_timeout": {
+        "value": "50",
+        "admin": false,
+        "from": "site: .user.ini line 3"
+      },
+      "display_errors": {
+        "value": "off",
+        "admin": false,
+        "from": "site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 45"
+      },
+      "max_execution_time": {
+        "value": "77",
+        "admin": true,
+        "from": "site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 43"
+      },
+      "max_input_vars": {
+        "value": "1800",
+        "admin": false,
+        "from": "site: .user.ini line 2"
+      },
+      "memory_limit": {
+        "value": "256M",
+        "admin": false,
+        "from": "site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 44"
+      }
+    },
+    "/blog/": {
+      "default_socket_timeout": {
+        "value": "50",
+        "admin": false,
+        "from": "site: .user.ini line 3"
+      },
+      "display_errors": {
+        "value": "off",
+        "admin": false,
+        "from": "site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 45"
+      },
+      "max_execution_time": {
+        "value": "77",
+        "admin": true,
+        "from": "site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 43"
+      },
+      "max_input_vars": {
+        "value": "1800",
+        "admin": false,
+        "from": "site: .user.ini line 2"
+      },
+      "memory_limit": {
+        "value": "512M",
+        "admin": false,
+        "from": "/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 51"
+      },
+      "session.gc_maxlifetime": {
+        "value": "4444",
+        "admin": true,
+        "from": "/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 56"
+      },
+      "upload_max_filesize": {
+        "value": "64M",
+        "admin": true,
+        "from": "/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 52"
+      }
+    },
+    "/blog/deeper/": {
+      "default_socket_timeout": {
+        "value": "50",
+        "admin": false,
+        "from": "site: .user.ini line 3"
+      },
+      "display_errors": {
+        "value": "off",
+        "admin": false,
+        "from": "site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 45"
+      },
+      "max_execution_time": {
+        "value": "77",
+        "admin": true,
+        "from": "site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 43"
+      },
+      "max_input_vars": {
+        "value": "1800",
+        "admin": false,
+        "from": "site: .user.ini line 2"
+      },
+      "memory_limit": {
+        "value": "512M",
+        "admin": false,
+        "from": "/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 51"
+      },
+      "session.gc_maxlifetime": {
+        "value": "4444",
+        "admin": true,
+        "from": "/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 56"
+      },
+      "upload_max_filesize": {
+        "value": "64M",
+        "admin": true,
+        "from": "/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 52"
+      }
+    },
+    "/blog/wp-admin/": {
+      "default_socket_timeout": {
+        "value": "50",
+        "admin": false,
+        "from": "site: .user.ini line 3"
+      },
+      "display_errors": {
+        "value": "on",
+        "admin": false,
+        "from": "/blog/wp-admin/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 73"
+      },
+      "max_execution_time": {
+        "value": "77",
+        "admin": true,
+        "from": "site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 43"
+      },
+      "max_input_vars": {
+        "value": "1800",
+        "admin": false,
+        "from": "site: .user.ini line 2"
+      },
+      "memory_limit": {
+        "value": "900M",
+        "admin": false,
+        "from": "/blog/wp-admin/: blog/wp-admin/.user.ini line 2"
+      },
+      "session.gc_maxlifetime": {
+        "value": "4444",
+        "admin": true,
+        "from": "/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 56"
+      },
+      "upload_max_filesize": {
+        "value": "64M",
+        "admin": true,
+        "from": "/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 52"
+      }
+    },
+    "/other/": {
+      "default_socket_timeout": {
+        "value": "50",
+        "admin": false,
+        "from": "site: .user.ini line 3"
+      },
+      "display_errors": {
+        "value": "off",
+        "admin": false,
+        "from": "site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 45"
+      },
+      "max_execution_time": {
+        "value": "77",
+        "admin": true,
+        "from": "site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 43"
+      },
+      "max_input_vars": {
+        "value": "2500",
+        "admin": false,
+        "from": "/other/: other/.user.ini line 2"
+      },
+      "memory_limit": {
+        "value": "256M",
+        "admin": false,
+        "from": "site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 44"
+      }
+    }
+  },
+  "notes": [
+    ".user.ini line 4: (root .user.ini) max_execution_time: the website's OpenLiteSpeed virtual host on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there",
+    "/usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 54: The PHP setting max_execution_time in the virtual host's context for the folder /blog/ is not carried: the virtual host sets it with a php_admin line, which a context's php_value line cannot change, so the line did nothing there.",
+    "/usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 71: The PHP setting upload_max_filesize in the virtual host's context for the folder /blog/wp-admin/ is not carried: the virtual host's context for the folder /blog/ sets it with a php_admin line, which a context below it cannot change with a php_value line, so the line did nothing there.",
+    "/usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 72: The PHP setting session.gc_maxlifetime in the virtual host's context for the folder /blog/wp-admin/ is not carried: the virtual host's context for the folder /blog/ sets it with a php_admin line, which a context below it cannot change with a php_value line, so the line did nothing there.",
+    "/usr/local/lsws/conf/vhosts/u04proof/vhconf.conf: OpenLiteSpeed did not apply the rewrite rules of this website's .htaccess files (the virtual host has no rewrite block), and it never applies their other lines. This server applies the .htaccess lines it converts, so rules that did nothing on the old server act here: check the website's .htaccess files before you move it.",
+    "/usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 55: The PHP setting default_socket_timeout in the virtual host's context for the folder /blog/ is not carried: the website's .user.ini sets it too (line 3), and LSPHP applied the .user.ini files after the context's line, so the line did nothing there.",
+    "/usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 53: The PHP setting max_input_vars in the virtual host's context for the folder /blog/ is not carried: the website's .user.ini sets it too (line 2), and LSPHP applied the .user.ini files after the context's line, so the line did nothing there.",
+    "/usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 70: The PHP setting memory_limit in the virtual host's context for the folder /blog/wp-admin/ is not carried: the website's blog/wp-admin/.user.ini sets it too (line 2), and LSPHP applied the .user.ini files after the context's line, so the line did nothing there.",
+    "blog/wp-admin/.user.ini line 3: The PHP setting session.gc_maxlifetime in the .user.ini of the folder /blog/wp-admin/ is not carried: the virtual host's context for the folder /blog/ sets it with a php_admin line (/usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 56), which a .user.ini cannot change, so the line did nothing there."
+  ],
+  "php_folders": [
+    {
+      "path": "/blog/",
+      "settings": [
+        {
+          "line": 51,
+          "name": "memory_limit",
+          "value": "512M"
+        },
+        {
+          "line": 56,
+          "name": "session.gc_maxlifetime",
+          "value": "4444",
+          "admin": true
+        },
+        {
+          "line": 52,
+          "name": "upload_max_filesize",
+          "value": "64M",
+          "admin": true
+        }
+      ]
+    },
+    {
+      "path": "/blog/wp-admin/",
+      "settings": [
+        {
+          "line": 73,
+          "name": "display_errors",
+          "value": "on",
+        },
+        {
+          "line": 2,
+          "name": "memory_limit",
+          "value": "900M"
+        }
+      ]
+    },
+    {
+      "path": "/other/",
+      "settings": [
+        {
+          "line": 2,
+          "name": "max_input_vars",
+          "value": "2500"
+        }
+      ]
+    }
+  ],
+  "site": [
+    {
+      "line": 43,
+      "name": "max_execution_time",
+      "value": "77",
+      "admin": true
+    },
+    {
+      "line": 44,
+      "name": "memory_limit",
+      "value": "256M"
+    },
+    {
+      "line": 45,
+      "name": "display_errors",
+      "value": "off",
+    },
+    {
+      "line": 2,
+      "name": "max_input_vars",
+      "value": "1800"
+    },
+    {
+      "line": 3,
+      "name": "default_socket_timeout",
+      "value": "50"
+    }
+  ],
+  "warnings": null
+}
+
+### openlitespeed -t
+2026-12-09 00:01:04.831567 [WARN] [7924] [config:server:vhosts:vhost:Example] Uid of /usr/local/lsws/Example/html/ is 0, smaller than minimum requirement 11, use server uid!
+2026-12-09 00:01:04.831604 [WARN] [7924] [config:server:vhosts:vhost:Example] Gid of /usr/local/lsws/Example/html/ is 65534, smaller than minimum requirement 10, use server gid!
+(exit 1)
+
+### Pages
+--- /
+{"script":"/x.php","sapi":"litespeed","pid":8284,"ini":{"memory_limit":"256M","max_input_vars":"1800","upload_max_filesize":"2M","post_max_size":"8M","max_execution_time":"77","display_errors":"0","precision":"14","date.timezone":"UTC","disable_functions":"","session.gc_maxlifetime":"1440","default_socket_timeout":"50","html_errors":"1","user_ini.filename":".user.ini","user_ini.cache_ttl":"300"},"ini_set":{"max_execution_time":"refused","post_max_size":"refused","memory_limit":"changed"}}
+--- /other/
+{"script":"/other/x.php","sapi":"litespeed","pid":8284,"ini":{"memory_limit":"256M","max_input_vars":"2500","upload_max_filesize":"2M","post_max_size":"8M","max_execution_time":"77","display_errors":"0","precision":"14","date.timezone":"UTC","disable_functions":"","session.gc_maxlifetime":"1440","default_socket_timeout":"50","html_errors":"1","user_ini.filename":".user.ini","user_ini.cache_ttl":"300"},"ini_set":{"max_execution_time":"refused","post_max_size":"refused","memory_limit":"changed"}}
+--- /blog/
+{"script":"/blog/x.php","sapi":"litespeed","pid":8284,"ini":{"memory_limit":"512M","max_input_vars":"1800","upload_max_filesize":"64M","post_max_size":"8M","max_execution_time":"77","display_errors":"0","precision":"14","date.timezone":"UTC","disable_functions":"","session.gc_maxlifetime":"4444","default_socket_timeout":"50","html_errors":"1","user_ini.filename":".user.ini","user_ini.cache_ttl":"300"},"ini_set":{"max_execution_time":"refused","post_max_size":"refused","memory_limit":"changed"}}
+--- /blog/deeper/
+{"script":"/blog/deeper/x.php","sapi":"litespeed","pid":8276,"ini":{"memory_limit":"512M","max_input_vars":"1800","upload_max_filesize":"64M","post_max_size":"8M","max_execution_time":"77","display_errors":"0","precision":"14","date.timezone":"UTC","disable_functions":"","session.gc_maxlifetime":"4444","default_socket_timeout":"50","html_errors":"1","user_ini.filename":".user.ini","user_ini.cache_ttl":"300"},"ini_set":{"max_execution_time":"refused","post_max_size":"refused","memory_limit":"changed"}}
+--- /blog/wp-admin/
+{"script":"/blog/wp-admin/x.php","sapi":"litespeed","pid":8284,"ini":{"memory_limit":"900M","max_input_vars":"1800","upload_max_filesize":"64M","post_max_size":"8M","max_execution_time":"77","display_errors":"1","precision":"14","date.timezone":"UTC","disable_functions":"","session.gc_maxlifetime":"4444","default_socket_timeout":"50","html_errors":"1","user_ini.filename":".user.ini","user_ini.cache_ttl":"300"},"ini_set":{"max_execution_time":"refused","post_max_size":"refused","memory_limit":"changed"}}
+
+### Name by name: the live ini_get against the reader
+the virtual host
+  PASS  openlitespeed -t: no [ERROR] or [WARN] for vhost:u04proof (0)
+/
+  PASS  PHP ran in LSPHP (litespeed)
+  PASS  memory_limit             live '256M'     reader '256M' (site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 44)
+  PASS  max_execution_time       live '77'       reader '77' (site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 43)
+  PASS  display_errors           live '0'        reader 'off' (site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 45)
+  PASS  upload_max_filesize      live '2M'       reader: nothing sets it here, as at / ('2M')
+  PASS  max_input_vars           live '1800'     reader '1800' (site: .user.ini line 2)
+  PASS  default_socket_timeout   live '50'       reader '50' (site: .user.ini line 3)
+  PASS  session.gc_maxlifetime   live '1440'     reader: nothing sets it here, as at / ('1440')
+  PASS  ini_set(max_execution_time) refused: the virtual host locks it
+/other/
+  PASS  PHP ran in LSPHP (litespeed)
+  PASS  memory_limit             live '256M'     reader '256M' (site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 44)
+  PASS  max_execution_time       live '77'       reader '77' (site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 43)
+  PASS  display_errors           live '0'        reader 'off' (site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 45)
+  PASS  upload_max_filesize      live '2M'       reader: nothing sets it here, as at / ('2M')
+  PASS  max_input_vars           live '2500'     reader '2500' (/other/: other/.user.ini line 2)
+  PASS  default_socket_timeout   live '50'       reader '50' (site: .user.ini line 3)
+  PASS  session.gc_maxlifetime   live '1440'     reader: nothing sets it here, as at / ('1440')
+  PASS  ini_set(max_execution_time) refused: the virtual host locks it
+/blog/
+  PASS  PHP ran in LSPHP (litespeed)
+  PASS  memory_limit             live '512M'     reader '512M' (/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 51)
+  PASS  max_execution_time       live '77'       reader '77' (site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 43)
+  PASS  display_errors           live '0'        reader 'off' (site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 45)
+  PASS  upload_max_filesize      live '64M'      reader '64M' (/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 52)
+  PASS  max_input_vars           live '1800'     reader '1800' (site: .user.ini line 2)
+  PASS  default_socket_timeout   live '50'       reader '50' (site: .user.ini line 3)
+  PASS  session.gc_maxlifetime   live '4444'     reader '4444' (/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 56)
+  PASS  ini_set(max_execution_time) refused: the virtual host locks it
+/blog/deeper/
+  PASS  PHP ran in LSPHP (litespeed)
+  PASS  memory_limit             live '512M'     reader '512M' (/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 51)
+  PASS  max_execution_time       live '77'       reader '77' (site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 43)
+  PASS  display_errors           live '0'        reader 'off' (site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 45)
+  PASS  upload_max_filesize      live '64M'      reader '64M' (/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 52)
+  PASS  max_input_vars           live '1800'     reader '1800' (site: .user.ini line 2)
+  PASS  default_socket_timeout   live '50'       reader '50' (site: .user.ini line 3)
+  PASS  session.gc_maxlifetime   live '4444'     reader '4444' (/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 56)
+  PASS  ini_set(max_execution_time) refused: the virtual host locks it
+/blog/wp-admin/
+  PASS  PHP ran in LSPHP (litespeed)
+  PASS  memory_limit             live '900M'     reader '900M' (/blog/wp-admin/: blog/wp-admin/.user.ini line 2)
+  PASS  max_execution_time       live '77'       reader '77' (site: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 43)
+  PASS  display_errors           live '1'        reader 'on' (/blog/wp-admin/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 73)
+  PASS  upload_max_filesize      live '64M'      reader '64M' (/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 52)
+  PASS  max_input_vars           live '1800'     reader '1800' (site: .user.ini line 2)
+  PASS  default_socket_timeout   live '50'       reader '50' (site: .user.ini line 3)
+  PASS  session.gc_maxlifetime   live '4444'     reader '4444' (/blog/: /usr/local/lsws/conf/vhosts/u04proof/vhconf.conf line 56)
+  PASS  ini_set(max_execution_time) refused: the virtual host locks it
+
+### The site's error log
+
+46 passed, 0 failed
+
+### Teardown
+restored conf/vhosts/Example/vhconf.conf.txt
+restored conf/httpd_config.conf.txt
+restored conf/templates/ccl.conf.txt
+restored conf/templates/rails.conf.txt
+restored conf/httpd_config.conf0
+restored conf/httpd_config.conf
+restored conf/httpd_config.conf0,v
+removed added conf/vhosts/u04proof/vhconf.conf
+removed added conf/vhosts/u04proof/vhconf.conf.txt
+removed added conf/vhosts/u04proof/
+server conf folder identical to before the test (cert/ and htpasswd files not read)
+user u04olsp removed
+removed /home/u04olsp
+removed temp dir
+7751 /bin/bash -c source /root/.claude/shell-snapshots/snapshot-bash-1796774065222-uwt5n8.sh 2>/dev/null || true && \builtin export BUN_OPTIONS="--smol${BUN_OPTIONS:+ $BUN_OPTIONS}" && \builtin shopt -u extglob failglob 2>/dev/null || true && { \builtin unalias -- 'which'; \builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && { 'eval' 'case ":${LD_LIBRARY_PATH:-/}:" in *[:\;[:cntrl:]][!/]*) __cc_lib_rest="${LD_LIBRARY_PATH}:"; __cc_lib_kept=; __cc_lib_drop=; while :; do case "$__cc_lib_rest" in '"'"''"'"') break;; esac; __cc_lib_size=${#__cc_lib_rest}; __cc_lib_entry="${__cc_lib_rest%%[:;[:cntrl:]]*}"; __cc_lib_rest="${__cc_lib_rest#"$__cc_lib_entry"?}"; case $((${#__cc_lib_rest} < __cc_lib_size)) in 0*) __cc_lib_drop=1; break;; esac; case "$__cc_lib_entry" in /*|'"'"'$ORIGIN'"'"'|'"'"'$ORIGIN/'"'"'*|'"'"'${ORIGIN}'"'"'|'"'"'${ORIGIN}/'"'"'*) __cc_lib_kept="${__cc_lib_kept:+${__cc_lib_kept}:}$__cc_lib_entry";; *) __cc_lib_drop=1;; esac; done; case "$__cc_lib_drop" in '"'"''"'"') ;; *) ( LD_LIBRARY_PATH= ) 2>/dev/null && LD_LIBRARY_PATH="${__cc_lib_kept:-/dev/null/none}";; esac; unset -v __cc_lib_rest __cc_lib_kept __cc_lib_entry __cc_lib_size __cc_lib_drop;; esac' 2>/dev/null || :; } && { { \builtin test -x /root/.claude/rm-guard/ce0feaa67b3544455d149ba24123df4b/refuse/rm && \builtin test -x /bin/sh && \builtin export PATH=/root/.claude/rm-guard/ce0feaa67b3544455d149ba24123df4b/refuse"${PATH:+:$PATH}" && \builtin shopt -s checkhash; } 2>/dev/null || :; } && { { \builtin echo 0 >| /sys/fs/cgroup/pids/process_api/cc-shell/tasks; } 2>/dev/null || :; } && eval 'cd /tmp/claude-0/s/454673829483/scratchpad/b11/u04-evidence && bash run-ols.sh /home/user/sifruno-folderphp/.forge/worktrees/folder-php/u04-userini-ols-folders > transcript-ols.txt 2>&1; echo "exit $?"; sed -n '"'"'/^### Reader/,/^### openlitespeed/p'"'"' transcript-ols.txt | grep -v '"'"'"\(value\|admin\|line\)"'"'"' | head -90' < /dev/null && pwd -P >| /tmp/claude-0356-cwd
+8274 [lsphp] <defunct>

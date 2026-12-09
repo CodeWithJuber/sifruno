@@ -1,0 +1,450 @@
+### Machine
+2026-12-08T23:58:40Z
+Ubuntu 24.04.5 LTS
+PHP 8.3.6 (fpm-fcgi) (built: Nov 18 2026 23:42:07)
+nginx version: nginx/1.24.0 (Ubuntu)
+worktree: 0ca2ebc with its uncommitted changes
+
+### The pool and the site's nginx server, as run
+[u04proof]
+user = www-data
+group = www-data
+listen = $P/run/fpm.sock
+listen.owner = www-data
+listen.group = www-data
+listen.mode = 0660
+pm = static
+pm.max_children = 1
+php_admin_value[user_ini.cache_ttl] = 0
+php_admin_value[max_execution_time] = 77
+php_value[memory_limit] = 128M
+php_value[session.gc_maxlifetime] = 1234
+
+server {
+    listen 127.0.0.1:18741;
+    server_name proof.example.com;
+    root $P/site/public_html;
+    index x.php;
+    location ~ \.php$ {
+        include /etc/nginx/fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param PHP_VALUE "max_input_vars=1500";
+        fastcgi_param PHP_ADMIN_VALUE "post_max_size=64M";
+        fastcgi_pass unix:$P/run/fpm.sock;
+    }
+}
+
+### The .user.ini files
+--- /.user.ini
+; the site root's .user.ini
+memory_limit = 200M
+max_input_vars = 2000
+upload_max_filesize = 20M
+max_execution_time = 50
+post_max_size = 30M
+display_errors = Off
+precision = 10
+--- /sub/.user.ini
+; /sub/
+memory_limit = 300M
+max_input_vars = 3000
+max_execution_time = 60
+date.timezone = Europe/Paris
+disable_functions = exec
+session.gc_maxlifetime = 4444
+--- /sub/deep/.user.ini
+; /sub/deep/
+memory_limit = 400M
+upload_max_filesize = 40M
+display_errors = On
+max_execution_time = 70
+default_socket_timeout = 33
+precision = 12
+
+### Reader (this worktree: sitesource reads the pool and nginx, htaccess scans and reads the .user.ini files)
+--- PASS: TestZZUserINIForLiveProof (0.00s)
+PASS
+ok  	sifruno/internal/sitesource	0.013s
+{
+  "expect": {
+    "/": {
+      "display_errors": {
+        "value": "off",
+        "flag": true,
+        "from": ".user.ini line 7"
+      },
+      "max_input_vars": {
+        "value": "2000",
+        "flag": false,
+        "from": ".user.ini line 3"
+      },
+      "memory_limit": {
+        "value": "200M",
+        "flag": false,
+        "from": ".user.ini line 2"
+      },
+      "upload_max_filesize": {
+        "value": "20M",
+        "flag": false,
+        "from": ".user.ini line 4"
+      }
+    },
+    "/other/": {
+      "display_errors": {
+        "value": "off",
+        "flag": true,
+        "from": ".user.ini line 7"
+      },
+      "max_input_vars": {
+        "value": "2000",
+        "flag": false,
+        "from": ".user.ini line 3"
+      },
+      "memory_limit": {
+        "value": "200M",
+        "flag": false,
+        "from": ".user.ini line 2"
+      },
+      "upload_max_filesize": {
+        "value": "20M",
+        "flag": false,
+        "from": ".user.ini line 4"
+      }
+    },
+    "/sub/": {
+      "date.timezone": {
+        "value": "Europe/Paris",
+        "flag": false,
+        "from": "sub/.user.ini line 5"
+      },
+      "display_errors": {
+        "value": "off",
+        "flag": true,
+        "from": ".user.ini line 7"
+      },
+      "max_input_vars": {
+        "value": "3000",
+        "flag": false,
+        "from": "sub/.user.ini line 3"
+      },
+      "memory_limit": {
+        "value": "300M",
+        "flag": false,
+        "from": "sub/.user.ini line 2"
+      },
+      "session.gc_maxlifetime": {
+        "value": "4444",
+        "flag": false,
+        "from": "sub/.user.ini line 7"
+      },
+      "upload_max_filesize": {
+        "value": "20M",
+        "flag": false,
+        "from": ".user.ini line 4"
+      }
+    },
+    "/sub/deep/": {
+      "date.timezone": {
+        "value": "Europe/Paris",
+        "flag": false,
+        "from": "sub/.user.ini line 5"
+      },
+      "default_socket_timeout": {
+        "value": "33",
+        "flag": false,
+        "from": "sub/deep/.user.ini line 6"
+      },
+      "display_errors": {
+        "value": "on",
+        "flag": true,
+        "from": "sub/deep/.user.ini line 4"
+      },
+      "max_input_vars": {
+        "value": "3000",
+        "flag": false,
+        "from": "sub/.user.ini line 3"
+      },
+      "memory_limit": {
+        "value": "400M",
+        "flag": false,
+        "from": "sub/deep/.user.ini line 2"
+      },
+      "session.gc_maxlifetime": {
+        "value": "4444",
+        "flag": false,
+        "from": "sub/.user.ini line 7"
+      },
+      "upload_max_filesize": {
+        "value": "40M",
+        "flag": false,
+        "from": "sub/deep/.user.ini line 3"
+      }
+    },
+    "/sub/plain/": {
+      "date.timezone": {
+        "value": "Europe/Paris",
+        "flag": false,
+        "from": "sub/.user.ini line 5"
+      },
+      "display_errors": {
+        "value": "off",
+        "flag": true,
+        "from": ".user.ini line 7"
+      },
+      "max_input_vars": {
+        "value": "3000",
+        "flag": false,
+        "from": "sub/.user.ini line 3"
+      },
+      "memory_limit": {
+        "value": "300M",
+        "flag": false,
+        "from": "sub/.user.ini line 2"
+      },
+      "session.gc_maxlifetime": {
+        "value": "4444",
+        "flag": false,
+        "from": "sub/.user.ini line 7"
+      },
+      "upload_max_filesize": {
+        "value": "20M",
+        "flag": false,
+        "from": ".user.ini line 4"
+      }
+    }
+  },
+  "locked": [
+    "max_execution_time",
+    "post_max_size",
+    "user_ini.cache_ttl"
+  ],
+  "nginx_php_value": [
+    {
+      "file": "$P/site.conf",
+      "line": 9,
+      "name": "max_input_vars",
+      "value": "1500"
+    },
+    {
+      "file": "$P/site.conf",
+      "line": 10,
+      "name": "post_max_size",
+      "value": "64M",
+      "admin": true
+    }
+  ],
+  "notes": [
+    "sub/.user.ini line 6: The PHP setting disable_functions in the .user.ini of the folder /sub/ is not carried: disable_functions is a security setting this server keeps for itself; a website does not set it here.",
+    "sub/.user.ini line 4: The PHP setting max_execution_time in the .user.ini of the folder /sub/ is not carried: the website's PHP-FPM pool on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there.",
+    "sub/deep/.user.ini line 7: The PHP setting precision in the .user.ini of the folder /sub/deep/ is not carried: a PHP setting this server does not carry, as it carries only memory and upload sizes, time and input limits, error display and reporting, output buffering and compression, short PHP tags, session lifetimes and cookies, and the time zone. Here the website runs with this server's PHP defaults for it instead: check on the copy before cutover that the website works.",
+    "sub/deep/.user.ini line 5: The PHP setting max_execution_time in the .user.ini of the folder /sub/deep/ is not carried: the website's PHP-FPM pool on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there."
+  ],
+  "php_folders": [
+    {
+      "path": "/sub/",
+      "settings": [
+        {
+          "file": "sub/.user.ini",
+          "line": 5,
+          "name": "date.timezone",
+          "value": "Europe/Paris"
+        },
+        {
+          "file": "sub/.user.ini",
+          "line": 3,
+          "name": "max_input_vars",
+          "value": "3000"
+        },
+        {
+          "file": "sub/.user.ini",
+          "line": 2,
+          "name": "memory_limit",
+          "value": "300M"
+        },
+        {
+          "file": "sub/.user.ini",
+          "line": 7,
+          "name": "session.gc_maxlifetime",
+          "value": "4444"
+        }
+      ]
+    },
+    {
+      "path": "/sub/deep/",
+      "settings": [
+        {
+          "file": "sub/deep/.user.ini",
+          "line": 6,
+          "name": "default_socket_timeout",
+          "value": "33"
+        },
+        {
+          "file": "sub/deep/.user.ini",
+          "line": 4,
+          "name": "display_errors",
+          "value": "on",
+          "flag": true
+        },
+        {
+          "file": "sub/deep/.user.ini",
+          "line": 2,
+          "name": "memory_limit",
+          "value": "400M"
+        },
+        {
+          "file": "sub/deep/.user.ini",
+          "line": 3,
+          "name": "upload_max_filesize",
+          "value": "40M"
+        }
+      ]
+    }
+  ],
+  "pool_locked": [
+    "user_ini.cache_ttl",
+    "max_execution_time"
+  ],
+  "root_not_carried": [
+    ".user.ini line 5: max_execution_time: the website's PHP-FPM pool on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there",
+    ".user.ini line 6: post_max_size: the old server's nginx hands the website's PHP-FPM that setting in fastcgi_param PHP_ADMIN_VALUE, which a .user.ini cannot change, so the line did nothing there",
+    ".user.ini line 8: precision: a PHP setting this server does not carry, as it carries only memory and upload sizes, time and input limits, error display and reporting, output buffering and compression, short PHP tags, session lifetimes and cookies, and the time zone. Here the website runs with this server's PHP defaults for it instead: check on the copy before cutover that the website works"
+  ],
+  "root_read": [
+    {
+      "file": ".user.ini",
+      "line": 2,
+      "name": "memory_limit",
+      "value": "200M"
+    },
+    {
+      "file": ".user.ini",
+      "line": 3,
+      "name": "max_input_vars",
+      "value": "2000"
+    },
+    {
+      "file": ".user.ini",
+      "line": 4,
+      "name": "upload_max_filesize",
+      "value": "20M"
+    },
+    {
+      "file": ".user.ini",
+      "line": 7,
+      "name": "display_errors",
+      "value": "off",
+      "flag": true
+    }
+  ],
+  "warnings": null
+}
+
+### Start PHP-FPM and nginx
+[08-Dec-2026 23:58:41] NOTICE: configuration file $P/fpm.conf test is successful
+nginx: the configuration file $P/nginx.conf syntax is ok
+nginx: configuration file $P/nginx.conf test is successful
+PHP-FPM master 2782, nginx master 2785
+
+### Pages
+--- page-base.json
+{"script":"/x.php","sapi":"fpm-fcgi","pid":2783,"ini":{"memory_limit":"128M","max_input_vars":"1500","upload_max_filesize":"2M","post_max_size":"64M","max_execution_time":"77","display_errors":"","precision":"14","date.timezone":"UTC","disable_functions":"","session.gc_maxlifetime":"1234","default_socket_timeout":"60","html_errors":"1","user_ini.filename":".user.ini","user_ini.cache_ttl":"0"},"ini_set":{"max_execution_time":"refused","post_max_size":"refused","memory_limit":"changed"}}
+--- page_.json
+{"script":"/x.php","sapi":"fpm-fcgi","pid":2783,"ini":{"memory_limit":"200M","max_input_vars":"2000","upload_max_filesize":"20M","post_max_size":"64M","max_execution_time":"77","display_errors":"","precision":"10","date.timezone":"UTC","disable_functions":"","session.gc_maxlifetime":"1234","default_socket_timeout":"60","html_errors":"1","user_ini.filename":".user.ini","user_ini.cache_ttl":"0"},"ini_set":{"max_execution_time":"refused","post_max_size":"refused","memory_limit":"changed"}}
+--- page_other_.json
+{"script":"/other/x.php","sapi":"fpm-fcgi","pid":2783,"ini":{"memory_limit":"200M","max_input_vars":"2000","upload_max_filesize":"20M","post_max_size":"64M","max_execution_time":"77","display_errors":"","precision":"10","date.timezone":"UTC","disable_functions":"","session.gc_maxlifetime":"1234","default_socket_timeout":"60","html_errors":"1","user_ini.filename":".user.ini","user_ini.cache_ttl":"0"},"ini_set":{"max_execution_time":"refused","post_max_size":"refused","memory_limit":"changed"}}
+--- page_sub_.json
+{"script":"/sub/x.php","sapi":"fpm-fcgi","pid":2783,"ini":{"memory_limit":"300M","max_input_vars":"3000","upload_max_filesize":"20M","post_max_size":"64M","max_execution_time":"77","display_errors":"","precision":"10","date.timezone":"Europe/Paris","disable_functions":"","session.gc_maxlifetime":"4444","default_socket_timeout":"60","html_errors":"1","user_ini.filename":".user.ini","user_ini.cache_ttl":"0"},"ini_set":{"max_execution_time":"refused","post_max_size":"refused","memory_limit":"changed"}}
+--- page_sub_deep_.json
+{"script":"/sub/deep/x.php","sapi":"fpm-fcgi","pid":2783,"ini":{"memory_limit":"400M","max_input_vars":"3000","upload_max_filesize":"40M","post_max_size":"64M","max_execution_time":"77","display_errors":"1","precision":"12","date.timezone":"Europe/Paris","disable_functions":"","session.gc_maxlifetime":"4444","default_socket_timeout":"33","html_errors":"1","user_ini.filename":".user.ini","user_ini.cache_ttl":"0"},"ini_set":{"max_execution_time":"refused","post_max_size":"refused","memory_limit":"changed"}}
+--- page_sub_plain_.json
+{"script":"/sub/plain/x.php","sapi":"fpm-fcgi","pid":2783,"ini":{"memory_limit":"300M","max_input_vars":"3000","upload_max_filesize":"20M","post_max_size":"64M","max_execution_time":"77","display_errors":"","precision":"10","date.timezone":"Europe/Paris","disable_functions":"","session.gc_maxlifetime":"4444","default_socket_timeout":"60","html_errors":"1","user_ini.filename":".user.ini","user_ini.cache_ttl":"0"},"ini_set":{"max_execution_time":"refused","post_max_size":"refused","memory_limit":"changed"}}
+
+### Name by name: the live ini_get against the reader
+/
+  PASS  date.timezone            live 'UTC'            reader: no .user.ini at or above sets it: the old server's 'UTC'
+  PASS  default_socket_timeout   live '60'             reader: no .user.ini at or above sets it: the old server's '60'
+  PASS  disable_functions        live ''               reader: no .user.ini at or above sets it: the old server's ''
+  PASS  display_errors           live ''               reader: carried 'off' (.user.ini line 7)
+  PASS  max_execution_time       live '77'             reader: locked, so .user.ini line 5 did nothing: stays '77' (note given: True)
+  PASS  max_input_vars           live '2000'           reader: carried '2000' (.user.ini line 3)
+  PASS  memory_limit             live '200M'           reader: carried '200M' (.user.ini line 2)
+  PASS  post_max_size            live '64M'            reader: locked, so .user.ini line 6 did nothing: stays '64M' (note given: True)
+  PASS  precision                live '10'             reader: not carried (.user.ini line 8), a note says so; the old server gave '10', the copy gives its default
+  PASS  session.gc_maxlifetime   live '1234'           reader: no .user.ini at or above sets it: the old server's '1234'
+  PASS  upload_max_filesize      live '20M'            reader: carried '20M' (.user.ini line 4)
+  PASS  ini_set(max_execution_time) refused (locked: True)
+  PASS  ini_set(memory_limit) changed (locked: False)
+  PASS  user_ini.cache_ttl is 0 here
+/other/
+  PASS  date.timezone            live 'UTC'            reader: no .user.ini at or above sets it: the old server's 'UTC'
+  PASS  default_socket_timeout   live '60'             reader: no .user.ini at or above sets it: the old server's '60'
+  PASS  disable_functions        live ''               reader: no .user.ini at or above sets it: the old server's ''
+  PASS  display_errors           live ''               reader: carried 'off' (.user.ini line 7)
+  PASS  max_execution_time       live '77'             reader: locked, so .user.ini line 5 did nothing: stays '77' (note given: True)
+  PASS  max_input_vars           live '2000'           reader: carried '2000' (.user.ini line 3)
+  PASS  memory_limit             live '200M'           reader: carried '200M' (.user.ini line 2)
+  PASS  post_max_size            live '64M'            reader: locked, so .user.ini line 6 did nothing: stays '64M' (note given: True)
+  PASS  precision                live '10'             reader: not carried (.user.ini line 8), a note says so; the old server gave '10', the copy gives its default
+  PASS  session.gc_maxlifetime   live '1234'           reader: no .user.ini at or above sets it: the old server's '1234'
+  PASS  upload_max_filesize      live '20M'            reader: carried '20M' (.user.ini line 4)
+  PASS  ini_set(max_execution_time) refused (locked: True)
+  PASS  ini_set(memory_limit) changed (locked: False)
+  PASS  user_ini.cache_ttl is 0 here
+/sub/
+  PASS  date.timezone            live 'Europe/Paris'   reader: carried 'Europe/Paris' (sub/.user.ini line 5)
+  PASS  default_socket_timeout   live '60'             reader: no .user.ini at or above sets it: the old server's '60'
+  PASS  disable_functions        live ''               reader: not carried (sub/.user.ini line 6), a note says so; the old server gave '', the copy gives its default
+  PASS  display_errors           live ''               reader: carried 'off' (.user.ini line 7)
+  PASS  max_execution_time       live '77'             reader: locked, so sub/.user.ini line 4 did nothing: stays '77' (note given: True)
+  PASS  max_input_vars           live '3000'           reader: carried '3000' (sub/.user.ini line 3)
+  PASS  memory_limit             live '300M'           reader: carried '300M' (sub/.user.ini line 2)
+  PASS  post_max_size            live '64M'            reader: locked, so .user.ini line 6 did nothing: stays '64M' (note given: True)
+  PASS  precision                live '10'             reader: not carried (.user.ini line 8), a note says so; the old server gave '10', the copy gives its default
+  PASS  session.gc_maxlifetime   live '4444'           reader: carried '4444' (sub/.user.ini line 7)
+  PASS  upload_max_filesize      live '20M'            reader: carried '20M' (.user.ini line 4)
+  PASS  ini_set(max_execution_time) refused (locked: True)
+  PASS  ini_set(memory_limit) changed (locked: False)
+  PASS  user_ini.cache_ttl is 0 here
+/sub/plain/
+  PASS  date.timezone            live 'Europe/Paris'   reader: carried 'Europe/Paris' (sub/.user.ini line 5)
+  PASS  default_socket_timeout   live '60'             reader: no .user.ini at or above sets it: the old server's '60'
+  PASS  disable_functions        live ''               reader: not carried (sub/.user.ini line 6), a note says so; the old server gave '', the copy gives its default
+  PASS  display_errors           live ''               reader: carried 'off' (.user.ini line 7)
+  PASS  max_execution_time       live '77'             reader: locked, so sub/.user.ini line 4 did nothing: stays '77' (note given: True)
+  PASS  max_input_vars           live '3000'           reader: carried '3000' (sub/.user.ini line 3)
+  PASS  memory_limit             live '300M'           reader: carried '300M' (sub/.user.ini line 2)
+  PASS  post_max_size            live '64M'            reader: locked, so .user.ini line 6 did nothing: stays '64M' (note given: True)
+  PASS  precision                live '10'             reader: not carried (.user.ini line 8), a note says so; the old server gave '10', the copy gives its default
+  PASS  session.gc_maxlifetime   live '4444'           reader: carried '4444' (sub/.user.ini line 7)
+  PASS  upload_max_filesize      live '20M'            reader: carried '20M' (.user.ini line 4)
+  PASS  ini_set(max_execution_time) refused (locked: True)
+  PASS  ini_set(memory_limit) changed (locked: False)
+  PASS  user_ini.cache_ttl is 0 here
+/sub/deep/
+  PASS  date.timezone            live 'Europe/Paris'   reader: carried 'Europe/Paris' (sub/.user.ini line 5)
+  PASS  default_socket_timeout   live '33'             reader: carried '33' (sub/deep/.user.ini line 6)
+  PASS  disable_functions        live ''               reader: not carried (sub/.user.ini line 6), a note says so; the old server gave '', the copy gives its default
+  PASS  display_errors           live '1'              reader: carried 'on' (sub/deep/.user.ini line 4)
+  PASS  max_execution_time       live '77'             reader: locked, so sub/deep/.user.ini line 5 did nothing: stays '77' (note given: True)
+  PASS  max_input_vars           live '3000'           reader: carried '3000' (sub/.user.ini line 3)
+  PASS  memory_limit             live '400M'           reader: carried '400M' (sub/deep/.user.ini line 2)
+  PASS  post_max_size            live '64M'            reader: locked, so .user.ini line 6 did nothing: stays '64M' (note given: True)
+  PASS  precision                live '12'             reader: not carried (sub/deep/.user.ini line 7), a note says so; the old server gave '12', the copy gives its default
+  PASS  session.gc_maxlifetime   live '4444'           reader: carried '4444' (sub/.user.ini line 7)
+  PASS  upload_max_filesize      live '40M'            reader: carried '40M' (sub/deep/.user.ini line 3)
+  PASS  ini_set(max_execution_time) refused (locked: True)
+  PASS  ini_set(memory_limit) changed (locked: False)
+  PASS  user_ini.cache_ttl is 0 here
+PASS  the reader took max_execution_time (pool php_admin_value) and post_max_size (nginx PHP_ADMIN_VALUE) as locked
+
+### PHP-FPM and nginx logs
+[08-Dec-2026 23:58:41] NOTICE: configuration file $P/fpm.conf test is successful
+[08-Dec-2026 23:58:41] NOTICE: systemd monitor interval set to 10000ms
+
+71 passed, 0 failed
+
+### Teardown
+process 2785 stopped
+process 2782 stopped
+removed /var/www/u04-userini-proof
+no process of this proof left

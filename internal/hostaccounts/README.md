@@ -2127,6 +2127,15 @@ root over the migration's SSH with every path checked first:
   carries the same into the vhost's `phpIniOverride`, a locked one as
   `php_admin_value` or `php_admin_flag`, so the site's own `ini_set`
   cannot change it here either (`docs/proofs/server-move-leftovers`).
+  Settings the old server gave single folders (an Apache `<Directory>`
+  under mod_php, a folder's `.user.ini` where PHP read them, an
+  OpenLiteSpeed context that only sets PHP) carry as the conversion's
+  `PHPFolders`. `serverPHPSettings` and `modPHPSettings` lay them as the
+  old server did, and the plan lists them per folder. The copy writes one
+  context per folder while the folder exists (`docs/proofs/folder-php`).
+  The preflight fetches every folder's `.user.ini`; for an nginx site,
+  `keepFolderUserINIs` moves each into its folder beside nginx's converted
+  rules, following no link.
 - `migrate-files` reads the site by the account's domain again and copies
   its document root with rsync, the sender as the folder's owner
   (`runuser -u OWNER -- /usr/bin/rsync`, root only when root owns the

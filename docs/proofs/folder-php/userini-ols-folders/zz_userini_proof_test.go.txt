@@ -1,0 +1,145 @@
+package sitesource
+
+// Live-proof helper for batch folder-php u04, not committed: reads the
+// running proof's PHP-FPM pool and nginx server with this package's own
+// readers, scans the document root with internal/htaccess, and reads its
+// .user.ini files as the move would (htaccess.UserINIFolderPHP, then
+// LayFolderPHP), with the locks built from the pool's php_admin lines and
+// nginx's PHP_ADMIN_VALUE as the integrator is asked to build them. It
+// writes, for each folder run.sh fetches, the value of each name the
+// .user.ini files set as the copy would give it, and which names keep the
+// old server's value (locked, or not carried). Run only by run-fpm.sh.
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"sifruno/internal/htaccess"
+)
+
+func TestZZUserINIForLiveProof(t *testing.T) {
+	poolFile, nginxFile, root, out := os.Getenv("PROOF_POOL"), os.Getenv("PROOF_NGINX"), os.Getenv("PROOF_ROOT"), os.Getenv("PROOF_OUT")
+	if poolFile == "" || nginxFile == "" || root == "" || out == "" {
+		t.Skip("run by run-fpm.sh only")
+	}
+	pool, err := os.ReadFile(poolFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// FPMPoolsCommand's answer for one file: its lines, numbered.
+	var answer strings.Builder
+	answer.WriteString("== " + poolFile + "\n")
+	for i, l := range strings.Split(strings.TrimSuffix(string(pool), "\n"), "\n") {
+		fmt.Fprintf(&answer, "%d:%s\n", i+1, l)
+	}
+	pools := ParseFPMPools([]byte(answer.String()))
+	conf, err := os.ReadFile(nginxFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nf, err := ParseNginx(nginxFile, conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var site ServerSite
+	for _, s := range ServerSites([]*NginxFile{nf}, nil, nil) {
+		if s.Domain == "proof.example.com" {
+			site = s
+		}
+	}
+	if site.Domain == "" {
+		t.Fatal("no proof.example.com in the nginx file")
+	}
+	site.ResolvePHP(pools, nil)
+	if !site.ReadsUserINI() {
+		t.Fatalf("the site's PHP reads no .user.ini: %+v", site)
+	}
+	report, err := htaccess.Scan(root, htaccess.LayoutSingle, htaccess.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	scanned := report.Sites[0]
+
+	// The locks, worded as serverPHPSettings words the root's.
+	locked := map[string]string{}
+	for _, n := range site.PoolPHP.Locked {
+		locked[n] = "the website's PHP-FPM pool on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there"
+	}
+	for _, p := range site.PHPValue.Settings {
+		if p.Admin {
+			locked[p.Name] = "the old server's nginx hands the website's PHP-FPM that setting in fastcgi_param PHP_ADMIN_VALUE, which a .user.ini cannot change, so the line did nothing there"
+		}
+	}
+	// The root's .user.ini, as serverPHPSettings reads it today.
+	var rootRead []htaccess.PHPSetting
+	for _, s := range scanned.UserINIPHP.Settings {
+		if _, ok := locked[s.Name]; !ok {
+			rootRead = append(rootRead, s)
+		}
+	}
+	read := htaccess.UserINIFolderPHP(scanned.UserINIFolders, scanned.UserINIFoldersOver, locked)
+	folders, laid := htaccess.LayFolderPHP(nil, read.Folders, rootRead)
+
+	// What the copy gives each folder: the site's settings (the root
+	// .user.ini's here), then each PHP folder at or above it, shallow to
+	// deep, a deeper one winning for its name.
+	type setting struct {
+		Value string `json:"value"`
+		Flag  bool   `json:"flag"`
+		From  string `json:"from"`
+	}
+	expect := map[string]map[string]setting{}
+	for _, f := range []string{"/", "/other/", "/sub/", "/sub/plain/", "/sub/deep/"} {
+		got := map[string]setting{}
+		for _, s := range rootRead {
+			got[s.Name] = setting{s.Value, s.Flag, fmt.Sprintf("%s line %d", s.File, s.Line)}
+		}
+		for _, pf := range folders {
+			if strings.HasPrefix(f, pf.Path) {
+				for _, s := range pf.Settings {
+					got[s.Name] = setting{s.Value, s.Flag, fmt.Sprintf("%s line %d", s.File, s.Line)}
+				}
+			}
+		}
+		expect[f] = got
+	}
+	var notes []string
+	for _, n := range append(read.Notes, laid...) {
+		notes = append(notes, n.Where+": "+n.Text)
+	}
+	var lockedNames []string
+	for n := range locked {
+		lockedNames = append(lockedNames, n)
+	}
+	slices.Sort(lockedNames)
+	var rootNotCarried []string
+	for _, s := range scanned.UserINIPHP.Settings {
+		if why, ok := locked[s.Name]; ok {
+			rootNotCarried = append(rootNotCarried, fmt.Sprintf("%s line %d: %s: %s", s.File, s.Line, s.Name, why))
+		}
+	}
+	for _, w := range scanned.UserINIPHP.NotCarried {
+		rootNotCarried = append(rootNotCarried, fmt.Sprintf("%s line %d: %s: %s", w.File, w.Line, w.Directive, w.Reason))
+	}
+	data, err := json.MarshalIndent(map[string]any{
+		"locked":           lockedNames,
+		"root_read":        rootRead,
+		"root_not_carried": rootNotCarried,
+		"php_folders":      folders,
+		"notes":            notes,
+		"warnings":         read.Warnings,
+		"expect":           expect,
+		"pool_locked":      site.PoolPHP.Locked,
+		"nginx_php_value":  site.PHPValue.Settings,
+	}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, append(data, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

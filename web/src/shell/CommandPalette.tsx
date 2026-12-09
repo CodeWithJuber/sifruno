@@ -1,19 +1,22 @@
 import { useId } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Dialog } from "@base-ui/react/dialog";
-import { Search } from "lucide-react";
+import { ExternalLink, Search } from "lucide-react";
 import { Kbd } from "@/components/ui/kbd";
 import { paletteMatch } from "@/shell/palette";
 
-// Ctrl+K opens any page, website or action (plan, UX rule 8). Built from Base UI's
-// Autocomplete and Dialog: shadcn's Command needs cmdk, which is not on the
-// plan's approved dependency list.
+// Ctrl+K opens any page, website, action or (for a customer) tool (plan, UX
+// rule 8); Enter in the sidebar's search field opens it with the words
+// already typed. Built from Base UI's Autocomplete and Dialog: shadcn's
+// Command needs cmdk, which is not on the plan's approved dependency list.
 
 export interface Command {
   id: string;
   label: string;
   hint: string;
   search: string;
+  // It opens outside the panel, in a new tab (a website, WordPress's admin).
+  external?: boolean;
   run: () => void;
 }
 
@@ -24,7 +27,8 @@ export interface CommandGroup {
 
 // query and onQueryChange: what is typed, so the shell can narrow long lists
 // (2000 websites) before they reach the list, which draws every match.
-export function CommandPalette({ open, onOpenChange, groups, query, onQueryChange }: { open: boolean; onOpenChange: (open: boolean) => void; groups: CommandGroup[]; query: string; onQueryChange: (query: string) => void }) {
+// placeholder names what this person can find (a customer has tools).
+export function CommandPalette({ open, onOpenChange, groups, query, onQueryChange, placeholder = "Search pages and actions…" }: { open: boolean; onOpenChange: (open: boolean) => void; groups: CommandGroup[]; query: string; onQueryChange: (query: string) => void; placeholder?: string }) {
   const helpId = useId();
   const choose = (command: Command) => {
     onOpenChange(false);
@@ -38,7 +42,7 @@ export function CommandPalette({ open, onOpenChange, groups, query, onQueryChang
           <Autocomplete.Root open inline items={groups} value={query} onValueChange={(value) => onQueryChange(value)} filter={(item: Command, typed) => paletteMatch(item.search, typed)} autoHighlight="always" keepHighlight itemToStringValue={(item: Command) => item.search}>
             <Autocomplete.InputGroup className="flex items-center gap-2 border-b border-border px-3 focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-ring focus-within:outline-solid">
               <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <Autocomplete.Input data-slot="command-input" aria-label="Search pages and actions" aria-describedby={helpId} placeholder="Search pages and actions…" className="h-11 w-full border-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground" />
+              <Autocomplete.Input data-slot="command-input" aria-label="Search pages and actions" aria-describedby={helpId} placeholder={placeholder} className="h-11 w-full border-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground" />
             </Autocomplete.InputGroup>
             <Dialog.Close className="sr-only">Close search</Dialog.Close>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -49,7 +53,7 @@ export function CommandPalette({ open, onOpenChange, groups, query, onQueryChang
                   <Autocomplete.Collection>
                     {(command: Command) => <Autocomplete.Item key={command.id} value={command} onClick={() => choose(command)} data-testid={`command-${command.id}`}
                       className="mx-1 grid min-h-9 cursor-default grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border-s-2 border-transparent px-3 text-sm outline-none select-none data-highlighted:border-primary data-highlighted:bg-secondary data-highlighted:text-foreground">
-                      <span className="truncate">{command.label}</span>
+                      <span className="truncate">{command.label}{command.external && <><ExternalLink className="ms-1 inline size-3 align-baseline text-muted-foreground rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></>}</span>
                       <span className="text-xs text-muted-foreground">{command.hint}</span>
                     </Autocomplete.Item>}
                   </Autocomplete.Collection>

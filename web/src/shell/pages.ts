@@ -3,9 +3,10 @@ import type { LucideIcon } from "lucide-react";
 
 // One list drives the sidebar, the command palette, the breadcrumb and the
 // page heading, so a page cannot appear in one place and be missing elsewhere.
-// The sidebar names jobs: a short flat list, the older screens folded under
-// More, and the signed-in person's Account at its foot. testId keeps the ids
-// the browser QA scripts click.
+// The sidebar names jobs: an admin's under four headings (sidebarSections),
+// a customer's as a short list, the older screens folded under More, and the
+// signed-in person's Account at its foot. testId keeps the ids the browser
+// QA scripts click.
 
 export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "hosting-accounts" | "account" | "setup" | "server" | "storage" | "network" | "backup-storage" | "security" | "api-tokens" | "settings" | "tour";
 
@@ -149,4 +150,39 @@ export function sidebarSections(publicPreview: boolean, role: MenuRole = "admin"
 export function menuEntry(page: Page | undefined): PageId | undefined {
   for (let p = page; p; p = p.parent ? pageById(p.parent) : undefined) if (p.menu) return p.id;
   return undefined;
+}
+
+// Jobs the admin's sidebar lists under the page they belong to, as WHM
+// lists "Create a New Account" among its account tools and CyberPanel
+// "Create Website" under Websites: the two ways a website gets onto the
+// server sit under Websites. They are not main-menu pages, so
+// sidebarSections keeps its meaning. A customer's menu has neither.
+export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"] };
+
+export function sidebarActions(under: Page, publicPreview: boolean, role: MenuRole = "admin"): Page[] {
+  const shown = visiblePages(publicPreview, role);
+  return (menuActions[under.id] ?? []).flatMap((id) => shown.filter((p) => p.id === id));
+}
+
+// The sidebar entry a page lights, counting those jobs: New website lights
+// itself, not Websites.
+export function litEntry(page: Page | undefined): PageId | undefined {
+  if (page && Object.values(menuActions).some((ids) => ids?.includes(page.id))) return page.id;
+  return menuEntry(page);
+}
+
+// Where a page sits in the sidebar, as search shows it ("Server › Backups"):
+// for an admin the heading of the menu entry it is under, "More" for the
+// older screens, or else the page above it; for a customer, whose menu has
+// no headings, the page above it. Undefined where it would only repeat the
+// page's own name (Server under Server) or the page is at the top (Home).
+export function pagePlace(page: Page, role: MenuRole = "admin"): string | undefined {
+  const entry = menuEntry(page);
+  const top = entry ? pageById(entry) : undefined;
+  const heading = role === "customer" ? undefined
+    : top?.menu === "more" ? "More"
+    : top?.group ? menuGroups.find((g) => g.id === top.group)?.label
+    : undefined;
+  const place = heading ?? (page.parent ? pageById(page.parent).label : undefined);
+  return place && place !== page.label ? place : undefined;
 }

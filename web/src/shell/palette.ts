@@ -1,33 +1,62 @@
-import type { Page } from "./pages";
+import type { MenuSection, Page } from "./pages";
+import { customerTools, toolExternal, toolHref, toolSearchText } from "./tools";
+import type { Tool } from "./tools";
+import type { SiteTabId } from "../lib/site-page";
 
-// What Ctrl+K offers: the actions people come to do, each website by its
-// domain (and its Files and Backups), every page, and the server's services.
-// Pure, so the lists and their search words are tested without a browser
-// (home-model.test.mjs). The palette matches what is typed against `search`.
+// Search, in two places: Ctrl+K's lists (the actions people come to do,
+// each website by its domain, a customer's tools, every page under its
+// sidebar heading, the server's services) and the filter at the top of the
+// sidebar. Pure, so the lists and their search words are tested without a
+// browser (home-model.test.mjs, admin-nav.test.mjs). Both match what is
+// typed against `search` with paletteMatch.
 
 export interface PaletteCommand {
   id: string;
   label: string;
   hint: string;
   search: string;
-  // Where it goes, or a verb the shell runs.
+  // Where it goes in the panel, an address outside it (a website itself,
+  // WordPress's admin: opened in a new tab), or a verb the shell runs.
   to?: string;
+  href?: string;
   run?: "theme" | "refresh" | "sign-out";
 }
 export interface PaletteGroup { value: string; items: PaletteCommand[] }
 
+// The website fields a tool needs to know where it goes; the admin's
+// search reads only the domain and aliases.
+export interface PaletteWebsite {
+  account_id: string;
+  domain: string;
+  aliases?: readonly { name: string }[];
+  kind?: string;
+  state?: string;
+  url?: string;
+  admin_url?: string;
+}
+
+// For a restricted session (a customer, or an admin viewing as one): how a
+// tool's tab is addressed (site-page.ts) and whether this login may open
+// the tool at all (its tab's API routes, as the session's route list says).
+export interface ToolAccess {
+  segment: (tab: SiteTabId) => string;
+  opens: (tool: Tool) => boolean;
+}
+
 export interface PaletteInput {
   pages: readonly Page[];
-  // The parent page's label, for "Server › Storage".
-  parentLabel: (page: Page) => string | undefined;
+  // Where a page sits in the sidebar, for "Server › Backups" (pagePlace).
+  placeLabel: (page: Page) => string | undefined;
   admin: boolean;
   signedIn: boolean;
   theme: "light" | "dark";
-  websites: readonly { account_id: string; domain: string; aliases?: readonly { name: string }[] }[];
+  websites: readonly PaletteWebsite[];
   services: readonly { id: string; name: string; display_name: string }[];
   // What is typed. Websites show once something is typed, at most siteLimit
   // of them, so search stays quick on a server with 2000 websites.
   query?: string;
+  // A restricted session's tools; left out for an admin.
+  tools?: ToolAccess;
 }
 
 export const siteLimit = 8;
@@ -38,6 +67,32 @@ export const siteLimit = 8;
 export function paletteMatch(search: string, query: string): boolean {
   const text = search.toLowerCase();
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word) || (word.length > 3 && word.endsWith("s") && text.includes(word.slice(0, -1))));
+}
+
+// A customer's tools (shell/tools.ts), each opening its place for the
+// customer's website. With one website (the usual case) a tool goes straight
+// there. With several, File manager opens the website picker that Files
+// already is, and every other tool opens its tab of the first website by
+// domain, whose name the entry carries ("bakery.example.com › Databases");
+// typing another website's domain lists that one's own Files and Backups.
+// A tool this login may not open, or one with no place for the website
+// (WordPress admin on a PHP website), is left out. Password and security
+// is the login's own and needs no website.
+export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAccess): PaletteCommand[] {
+  const usable = websites.filter((site) => site.state !== "partly_deleted").sort((a, b) => a.domain.localeCompare(b.domain));
+  const first = usable[0];
+  const several = usable.length > 1;
+  return customerTools.flatMap((tool): PaletteCommand[] => {
+    if (!access.opens(tool)) return [];
+    const base = { id: `tool-${tool.id}`, label: tool.label, hint: "Tool", search: toolSearchText(tool) };
+    if (tool.target.kind === "account") return [{ ...base, to: "/account" }];
+    if (!first) return [];
+    if (several && tool.target.kind === "tab" && tool.target.tab === "files") return [{ ...base, to: "/websites/files" }];
+    const to = toolHref(tool, { account_id: first.account_id, kind: first.kind ?? "", url: first.url ?? "", admin_url: first.admin_url ?? "" }, access.segment);
+    if (!to) return [];
+    const named = several ? { label: `${first.domain} › ${tool.label}`, search: `${base.search} ${first.domain}` } : {};
+    return [{ ...base, ...named, ...(toolExternal(tool) ? { href: to } : { to }) }];
+  });
 }
 
 export function paletteGroups(input: PaletteInput): PaletteGroup[] {
@@ -53,7 +108,7 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     ...(input.signedIn ? [{ id: "sign-out", label: "Sign out", hint: "Action", search: "sign out log out logout", run: "sign-out" as const }] : []),
   ];
   const word = (input.query ?? "").trim().toLowerCase().split(/\s+/)[0] ?? "";
-  const names = (site: PaletteInput["websites"][number]) => [site.domain, ...(site.aliases ?? []).map((a) => a.name)];
+  const names = (site: PaletteWebsite) => [site.domain, ...(site.aliases ?? []).map((a) => a.name)];
   const matching = word ? input.websites.filter((site) => names(site).some((name) => name.toLowerCase().includes(word))) : [];
   const sites = [...matching].sort((a, b) => a.domain.localeCompare(b.domain)).slice(0, siteLimit).flatMap((site) => {
     const words = names(site).join(" ");
@@ -64,16 +119,55 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
       { id: `site-${site.account_id}-backups`, label: `${site.domain} › Backups`, hint: "Website", search: `${words} backups restore`, to: `${base}/backups` },
     ];
   });
+  const tools = input.tools ? toolCommands(input.websites, input.tools) : [];
   const pageCommands = input.pages.map((p) => {
-    const parent = input.parentLabel(p);
-    const label = parent ? `${parent} › ${p.label}` : p.label;
+    const place = input.placeLabel(p);
+    const label = place ? `${place} › ${p.label}` : p.label;
     return { id: `page-${p.id}`, label, hint: "Page", search: `${label} ${p.keywords ?? ""}`.trim(), to: p.path };
   });
   const services = input.services.map((s) => ({ id: `service-${s.id}`, label: s.display_name || s.name, hint: "Service", search: `${s.name} ${s.display_name} service`, to: "/server" }));
+  // A customer comes to use a tool, so its tools lead.
   return [
+    ...(tools.length ? [{ value: "Tools", items: tools }] : []),
     { value: "Actions", items: actions },
     ...(sites.length ? [{ value: "Websites", items: sites }] : []),
     { value: "Pages", items: pageCommands },
     ...(services.length ? [{ value: "Services", items: services }] : []),
   ];
+}
+
+// ---- The sidebar's own filter ---------------------------------------------------
+
+// What the field at the top of the sidebar leaves in the menu, as WHM's
+// sidebar filter does. A page stays when what is typed matches its name or
+// its search words (not its heading: "customer" would keep every page under
+// "Websites and customers"); a page with jobs under it (Websites, with New
+// website and Move a website here) stays as their place when one of them
+// matches, so "cpanel" shows Websites › Move a website here. A heading stays
+// while one of its pages does. More's older screens are listed unfolded.
+// With nothing typed, the menu is whole.
+export interface MenuEntry { page: Page; actions: Page[]; matched: boolean }
+export interface MenuView {
+  sections: { id: string; label: string; entries: MenuEntry[] }[];
+  more: Page[];
+  // How many entries matched what is typed (a place kept only for a job
+  // under it does not count).
+  count: number;
+}
+
+export function menuView(sections: readonly MenuSection[], more: readonly Page[], actionsOf: (page: Page) => readonly Page[], query: string): MenuView {
+  const typed = query.trim();
+  const matches = (page: Page) => paletteMatch(`${page.label} ${page.keywords ?? ""}`, typed);
+  let count = 0;
+  const shown = sections.map((section) => ({ id: section.id, label: section.label, entries: section.pages.flatMap((page): MenuEntry[] => {
+    const all = [...actionsOf(page)];
+    if (!typed) return [{ page, actions: all, matched: false }];
+    const matched = matches(page);
+    const actions = all.filter(matches);
+    count += (matched ? 1 : 0) + actions.length;
+    return matched || actions.length ? [{ page, actions, matched }] : [];
+  }) })).filter((section) => section.entries.length > 0);
+  const olderShown = typed ? more.filter(matches) : [...more];
+  if (typed) count += olderShown.length;
+  return { sections: shown, more: olderShown, count };
 }

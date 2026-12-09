@@ -30,9 +30,12 @@ const yourHost = await import(yourHostURL);
 const table = JSON.parse(read("./customer-routes.json"));
 const customerRoutes = Object.keys(table).filter((route) => ["customerOpen", "ownWebsite", "ownWebsites"].includes(table[route]));
 const server = await import(moduleURL(read("../shell/server-model.ts")));
-const palette = await import(moduleURL(read("../shell/palette.ts")));
-// pages.ts takes its icons from lucide-react, which a data: module cannot load.
-const pages = await import(moduleURL(read("../shell/pages.ts").replace(/^import \{([^}]+)\} from "lucide-react";$/m, (_, names) => `const {${names}} = new Proxy({}, { get: () => () => null });`)));
+// pages.ts and tools.ts take their icons from lucide-react, which a data:
+// module cannot load; palette.ts reads the customer's tools from tools.ts.
+const noIcons = (source) => source.replace(/^import \{([^}]+)\} from "lucide-react";$/m, (_, names) => `const {${names}} = new Proxy({}, { get: () => () => null });`);
+const shellToolsURL = moduleURL(noIcons(read("../shell/tools.ts")));
+const palette = await import(moduleURL(read("../shell/palette.ts").replace('"./tools"', JSON.stringify(shellToolsURL))));
+const pages = await import(moduleURL(noIcons(read("../shell/pages.ts"))));
 
 const id = (n) => n.toString(16).padStart(32, "0");
 const now = new Date("2026-12-01T12:00:00Z");
@@ -365,7 +368,7 @@ test("server readings get a word and a tone", () => {
 test("Ctrl+K: actions, websites by domain and alias, pages with their search words", () => {
   const shown = pages.visiblePages(false, "admin");
   const blog = { account_id: id(1), domain: "blog.example.com", aliases: [{ name: "www.blog.example.com", https: "on" }] };
-  const groupsFor = (query, websites = [blog]) => palette.paletteGroups({ pages: shown, parentLabel: (p) => p.parent ? pages.pageById(p.parent).label : undefined,
+  const groupsFor = (query, websites = [blog]) => palette.paletteGroups({ pages: shown, placeLabel: (p) => pages.pagePlace(p, "admin"),
     admin: true, signedIn: true, theme: "light", websites, services: [{ id: "a", name: "apt-daily.service", display_name: "apt-daily.service" }], query });
   // Websites wait for something typed.
   assert.deepEqual(groupsFor("").map((g) => g.value), ["Actions", "Pages", "Services"]);
@@ -380,7 +383,7 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
   const lots = Array.from({ length: 2000 }, (_, n) => ({ account_id: id(n + 10), domain: `site${n}.example.com` }));
   const sites = groupsFor("example", lots).find((g) => g.value === "Websites").items;
   assert.equal(sites.filter((c) => !c.id.includes("-files") && !c.id.includes("-backups")).length, palette.siteLimit);
-  const customer = palette.paletteGroups({ pages: pages.visiblePages(false, "customer"), parentLabel: () => undefined, admin: false, signedIn: true, theme: "dark", websites: [], services: [] });
+  const customer = palette.paletteGroups({ pages: pages.visiblePages(false, "customer"), placeLabel: (p) => pages.pagePlace(p, "customer"), admin: false, signedIn: true, theme: "dark", websites: [], services: [] });
   assert.deepEqual(customer[0].items.map((c) => c.id), ["theme", "refresh", "sign-out"]);
   // What the palette shows first for what people type, words in any order, plurals too.
   const first = (query) => groupsFor(query).flatMap((g) => g.items).find((c) => palette.paletteMatch(c.search, query))?.to;
@@ -389,9 +392,19 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
   assert.equal(first("logins customer"), "/customers");
   assert.equal(first("blog files"), `/websites/sites/${id(1)}/files`);
   assert.equal(palette.paletteMatch("Server › Storage disk space", "zzz"), false);
+  // Each page carries the heading it sits under in the sidebar.
+  const label = (to) => groupsFor("").find((g) => g.value === "Pages").items.find((c) => c.to === to)?.label;
+  assert.equal(label("/server/backups"), "Server › Backups");
+  assert.equal(label("/server/storage"), "Server › Storage");
+  assert.equal(label("/server"), "Server");
+  assert.equal(label("/customers"), "Websites and customers › Customers");
+  assert.equal(label("/security/api-tokens"), "Security › API tokens");
+  assert.equal(label("/activity"), "More › Activity");
+  assert.equal(label("/"), "Home");
+  assert.equal(customer.find((g) => g.value === "Pages").items.find((c) => c.to === "/websites/files")?.label, "Websites › Files");
 });
 
-test("the sidebar: eight jobs, the older screens under More, Account at the foot", () => {
+test("the sidebar: eight jobs under their headings, the older screens under More, Account at the foot", () => {
   const admin = pages.sidebarMenu(false, "admin");
   assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Files", "Customers", "Backups", "Server", "Security", "Settings"]);
   assert.deepEqual(admin.more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
@@ -405,4 +418,11 @@ test("the sidebar: eight jobs, the older screens under More, Account at the foot
   assert.equal(pages.menuEntry(pages.pageById("site-domains")), "websites");
   assert.equal(pages.menuEntry(pages.pageById("api-tokens")), "security");
   assert.equal(pages.menuEntry(pages.pageById("static-files")), "static-sites");
+  // New website and Move a website here sit under Websites in the admin's
+  // sidebar and light themselves; a customer's menu has neither.
+  assert.deepEqual(pages.sidebarActions(pages.pageById("websites"), false, "admin").map((p) => p.label), ["New website", "Move a website here"]);
+  assert.deepEqual(pages.sidebarActions(pages.pageById("websites"), false, "customer"), []);
+  assert.deepEqual(pages.sidebarActions(pages.pageById("websites"), true, "admin"), []);
+  assert.equal(pages.litEntry(pages.pageById("new-website")), "new-website");
+  assert.equal(pages.litEntry(pages.pageById("website-job")), "websites");
 });

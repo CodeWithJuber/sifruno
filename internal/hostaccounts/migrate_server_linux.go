@@ -165,15 +165,15 @@ func addConverted(h *cpmove.Home, files map[string]string) error {
 	return nil
 }
 
-// serverHtaccessArgs copies only the document root's .htaccess files, and
-// the .user.ini at its top, into dest, keeping their folders, as the owner.
+// serverHtaccessArgs copies only the document root's .htaccess and
+// .user.ini files into dest, keeping their folders, as the owner.
 func serverHtaccessArgs(rsh, host string, src serverSource, dest string) ([]string, bool) {
 	sender, ok := serverSender(src.owner)
 	if !ok || !sitesource.ValidDocRoot(src.site.DocRoot) {
 		return nil, false
 	}
 	return []string{"--rsh=" + rsh, "--rsync-path=" + sender, "-rlt", "--prune-empty-dirs", "--one-file-system", "--timeout=300",
-		"--include=/.user.ini", "--include=*/", "--include=.htaccess", "--exclude=*",
+		"--include=*/", "--include=.htaccess", "--include=.user.ini", "--exclude=*",
 		"--", host + ":" + src.site.DocRoot + "/", dest + "/"}, true
 }
 
@@ -221,13 +221,18 @@ func (m *migrator) ServerPreflight(ctx context.Context, rec migrationRecord, src
 			return htaccess.SiteResult{}, nil, ErrUnavailable
 		}
 		err = writeConverted(public, src.site.Htaccess)
-		public.Close()
 		if err != nil {
+			public.Close()
 			return htaccess.SiteResult{}, nil, err
 		}
-		// PHP-FPM read the root's .user.ini whatever nginx did, so the
-		// scan reads it beside nginx's rules (serverPHPSettings).
-		if err := keepUserINI(int(stage.Fd())); err != nil {
+		// PHP-FPM read the .user.ini files whatever nginx did, so the scan
+		// reads them beside nginx's rules (serverPHPSettings).
+		err = keepUserINI(int(stage.Fd()))
+		if err == nil {
+			err = keepFolderUserINIs(int(stage.Fd()), stagePath+"/found", public)
+		}
+		public.Close()
+		if err != nil {
 			return htaccess.SiteResult{}, nil, ErrUnavailable
 		}
 	} else if unix.Renameat(int(stage.Fd()), "found", int(stage.Fd()), "htaccess/public_html") != nil {
@@ -251,6 +256,42 @@ func keepUserINI(stage int) error {
 		return nil
 	}
 	return unix.Renameat(stage, "found/.user.ini", stage, "htaccess/public_html/.user.ini")
+}
+
+// keepFolderUserINIs moves each fetched .user.ini below the document
+// root's top, a file or a link the scan warns about, into its folder beside
+// nginx's converted rules (made when missing, stagedFolder), at most a
+// thousand; the scan reads the first MaxUserINIFolders of them and counts
+// the rest. The walk follows no link, and the fetch left nothing else
+// changing the stage.
+func keepFolderUserINIs(stage int, found string, public *os.File) error {
+	moved := 0
+	return filepath.WalkDir(found, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || d.Name() != ".user.ini" {
+			return nil
+		}
+		rel, err := filepath.Rel(found, p)
+		if err != nil || !filepath.IsLocal(rel) {
+			return ErrInvalid
+		}
+		folder := filepath.Dir(rel)
+		if folder == "." {
+			// keepUserINI moved the root's.
+			return nil
+		}
+		if moved++; moved > 1000 {
+			return filepath.SkipAll
+		}
+		dir, err := stagedFolder(public, filepath.ToSlash(folder))
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+		return unix.Renameat(stage, filepath.Join("found", rel), int(dir.Fd()), ".user.ini")
+	})
 }
 
 // htaccessFiles lists the .htaccess files below dir by relative path, at

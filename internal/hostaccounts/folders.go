@@ -39,19 +39,22 @@ import (
 // name, each with whether the old server locked it (Admin); webSites writes
 // memory_limit no larger than the account's memory. The canonical JSON is
 // a string in the record; a set from before the redirects, the PHP
-// settings or the lock has the same JSON as before, and a setting stored
-// without the lock is not locked.
+// settings, the lock or the PHP folders has the same JSON as before, and a
+// setting stored without the lock is not locked. PHPFolders hold the
+// settings the old server gave single folders below the document root
+// (olsweb phpfolders.go), sorted by path, each folder's by name.
 type siteFolders struct {
 	Folders     []olsweb.Folder           `json:"folders"`
 	Users       map[string]string         `json:"users"`
 	Redirects   []olsweb.HtaccessRedirect `json:"redirects,omitempty"`
 	ErrorPages  []olsweb.ErrorPage        `json:"error_pages,omitempty"`
 	PHPSettings []olsweb.PHPSetting       `json:"php_settings,omitempty"`
+	PHPFolders  []olsweb.PHPFolder        `json:"php_folders,omitempty"`
 }
 
 // empty reports a set with nothing to render.
 func (f siteFolders) empty() bool {
-	return len(f.Folders) == 0 && len(f.Redirects) == 0 && len(f.ErrorPages) == 0 && len(f.PHPSettings) == 0
+	return len(f.Folders) == 0 && len(f.Redirects) == 0 && len(f.ErrorPages) == 0 && len(f.PHPSettings) == 0 && len(f.PHPFolders) == 0
 }
 
 // maxFoldersBytes bounds a set as the record holds it (canonical JSON,
@@ -104,7 +107,7 @@ func validStoredFolders(id, encoded string) bool {
 	if encoded == "" {
 		return true
 	}
-	if olsweb.CheckFolders(siteName(id), f.Folders) != nil || olsweb.CheckMoved(f.Redirects, f.ErrorPages) != nil || !validStoredPHP(f.PHPSettings) {
+	if olsweb.CheckFolders(siteName(id), f.Folders) != nil || olsweb.CheckMoved(f.Redirects, f.ErrorPages) != nil || !validStoredPHP(f.PHPSettings) || !validStoredPHPFolders(f.PHPFolders) {
 		return false
 	}
 	files := olsweb.FolderRealmFiles(f.Folders)
@@ -132,6 +135,22 @@ func validStoredPHP(settings []olsweb.PHPSetting) bool {
 		}
 	}
 	return olsweb.CheckPHPSettings(sitePHP(settings, maxLimitMemoryMiB), maxLimitMemoryMiB) == nil
+}
+
+// validStoredPHPFolders checks recorded PHP folders as validStoredPHP
+// checks the site's settings: each setting one the converter carries, and
+// the list one olsweb writes at the largest memory a plan may give.
+func validStoredPHPFolders(folders []olsweb.PHPFolder) bool {
+	written := make([]olsweb.PHPFolder, len(folders))
+	for i, f := range folders {
+		for _, s := range f.Settings {
+			if !htaccess.CarriedPHPSetting(htaccess.PHPSetting{Name: s.Name, Value: s.Value, Flag: s.Flag, Admin: s.Admin}) {
+				return false
+			}
+		}
+		written[i] = olsweb.PHPFolder{Path: f.Path, Settings: sitePHP(f.Settings, maxLimitMemoryMiB)}
+	}
+	return olsweb.CheckPHPFolders(written, maxLimitMemoryMiB) == nil
 }
 
 // sitePHP is a site's recorded PHP settings as its vhost writes them:
@@ -185,6 +204,7 @@ type SiteProtection struct {
 	Redirects   []olsweb.HtaccessRedirect
 	ErrorPages  []olsweb.ErrorPage
 	PHPSettings []olsweb.PHPSetting
+	PHPFolders  []olsweb.PHPFolder
 }
 
 // protectionFolders maps converted rules (sorted by path, as ConvertSite
@@ -231,9 +251,26 @@ func protectionPHP(conv htaccess.SiteConversion) []olsweb.PHPSetting {
 	return out
 }
 
+// protectionPHPFolders maps the PHP settings the old server gave single
+// folders, sorted by path, each folder's by name, each locked where the
+// old server locked it.
+func protectionPHPFolders(conv htaccess.SiteConversion) []olsweb.PHPFolder {
+	var out []olsweb.PHPFolder
+	for _, f := range conv.PHPFolders {
+		folder := olsweb.PHPFolder{Path: f.Path}
+		for _, s := range f.Settings {
+			folder.Settings = append(folder.Settings, olsweb.PHPSetting{Name: s.Name, Value: s.Value, Flag: s.Flag, Admin: s.Admin})
+		}
+		slices.SortFunc(folder.Settings, func(a, b olsweb.PHPSetting) int { return strings.Compare(a.Name, b.Name) })
+		out = append(out, folder)
+	}
+	slices.SortFunc(out, func(a, b olsweb.PHPFolder) int { return strings.Compare(a.Path, b.Path) })
+	return out
+}
+
 // converts reports a conversion with anything for the vhost to carry.
 func converts(conv htaccess.SiteConversion) bool {
-	return len(conv.Rules) > 0 || len(conv.Redirects) > 0 || len(conv.ErrorPages) > 0 || len(conv.PHPSettings) > 0
+	return len(conv.Rules) > 0 || len(conv.Redirects) > 0 || len(conv.ErrorPages) > 0 || len(conv.PHPSettings) > 0 || len(conv.PHPFolders) > 0
 }
 
 // MigrationFolder is one converted .htaccess in a migration's tier report:
@@ -253,10 +290,10 @@ func migrationFolders(rules []htaccess.FolderRule) []MigrationFolder {
 }
 
 // migrationMoved lists the converted redirects and error pages of the root
-// .htaccess, and the carried PHP settings, in the same form: the path,
-// expression or setting, and what it became. A PHP setting the old server
-// locked says so, as the copy locks it too and the site's code then cannot
-// change it.
+// .htaccess, and the carried PHP settings, the site's and then each
+// folder's, in the same form: the path, expression or setting, and what it
+// became. A PHP setting the old server locked says so, as the copy locks it
+// too and the site's code then cannot change it.
 func migrationMoved(conv htaccess.SiteConversion) []MigrationFolder {
 	out := []MigrationFolder{}
 	for _, r := range conv.Redirects {
@@ -276,6 +313,15 @@ func migrationMoved(conv htaccess.SiteConversion) []MigrationFolder {
 		}
 		out = append(out, MigrationFolder{File: settingFile(s), Path: s.Name, Rule: rule})
 	}
+	for _, f := range conv.PHPFolders {
+		for _, s := range f.Settings {
+			rule := "PHP setting " + s.Value + " for the folder " + f.Path + " and the folders below it"
+			if s.Admin {
+				rule += lockedPHPText
+			}
+			out = append(out, MigrationFolder{File: settingFile(s), Path: s.Name, Rule: rule})
+		}
+	}
 	return out
 }
 
@@ -284,7 +330,9 @@ func migrationMoved(conv htaccess.SiteConversion) []MigrationFolder {
 const lockedPHPText = ", locked with php_admin on the old server, so it stays locked here: the website's own code cannot change it"
 
 // settingFile names the file a carried PHP setting came from: the root
-// .htaccess, the document root's .user.ini, or nginx's configuration.
+// .htaccess, a .user.ini, nginx's configuration, or the old server's
+// own configuration for a folder (an Apache <Directory>, an OpenLiteSpeed
+// context).
 func settingFile(s htaccess.PHPSetting) string {
 	if s.File == "" {
 		return ".htaccess"
@@ -365,7 +413,7 @@ func (s *store) setSiteFolders(ctx context.Context, id string, p SiteProtection,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	want := siteFolders{Folders: p.Folders, Users: map[string]string{}, Redirects: p.Redirects, ErrorPages: p.ErrorPages, PHPSettings: p.PHPSettings}
+	want := siteFolders{Folders: p.Folders, Users: map[string]string{}, Redirects: p.Redirects, ErrorPages: p.ErrorPages, PHPSettings: p.PHPSettings, PHPFolders: p.PHPFolders}
 	if !idPattern.MatchString(id) || want.empty() || !validUserFiles(p) || !validText(reason, 500) || !validText(actor, 120) {
 		return ErrInvalid
 	}

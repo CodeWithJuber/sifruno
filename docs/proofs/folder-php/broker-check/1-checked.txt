@@ -1,0 +1,2 @@
+2026-12-08 23:35:53.472274 [WARN] [5649] [config:server:vhosts:vhost:Example] Uid of /usr/local/lsws/Example/html/ is 0, smaller than minimum requirement 11, use server uid!
+2026-12-08 23:35:53.472306 [WARN] [5649] [config:server:vhosts:vhost:Example] Gid of /usr/local/lsws/Example/html/ is 65534, smaller than minimum requirement 10, use server gid!

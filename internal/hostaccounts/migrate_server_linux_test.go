@@ -385,13 +385,14 @@ func TestServerListingReadsWhatTheStagedWalkReads(t *testing.T) {
 	}
 }
 
-// The preflight fetches the .htaccess files and the root's .user.ini, and
-// for an nginx site keeps that file beside nginx's converted rules.
+// The preflight fetches the .htaccess and .user.ini files at every level,
+// and for an nginx site keeps the root's .user.ini beside nginx's
+// converted rules.
 func TestServerPreflightKeepsTheRootUserINI(t *testing.T) {
 	src := serverSource{site: sitesource.ServerSite{Server: "nginx", DocRoot: "/var/www/blog"}, owner: sitesource.Owner{Name: "nginx", UID: 995}}
 	args, ok := serverHtaccessArgs("/usr/bin/ssh", "source.example.test", src, "/stage/found")
-	ini, dirs := slices.Index(args, "--include=/.user.ini"), slices.Index(args, "--include=*/")
-	if !ok || ini < 0 || ini > dirs || !slices.Equal(args[dirs:dirs+3], []string{"--include=*/", "--include=.htaccess", "--exclude=*"}) {
+	dirs := slices.Index(args, "--include=*/")
+	if !ok || dirs < 0 || !slices.Equal(args[dirs:dirs+4], []string{"--include=*/", "--include=.htaccess", "--include=.user.ini", "--exclude=*"}) {
 		t.Fatalf("args = %v", args)
 	}
 	for _, tc := range []struct {
@@ -425,5 +426,55 @@ func TestServerPreflightKeepsTheRootUserINI(t *testing.T) {
 		if err != nil || (kept == nil) != tc.kept {
 			t.Errorf("%s: err %v, kept %v", tc.name, err, kept == nil)
 		}
+	}
+}
+
+// An nginx site's .user.ini files below the document root's top are kept
+// in their folders beside nginx's converted rules: a folder the rules made
+// is used, a missing one is made, and a .user.ini folder, a link on the
+// way or the root's file are left where they are.
+func TestServerPreflightKeepsFolderUserINIs(t *testing.T) {
+	dir := t.TempDir()
+	found := filepath.Join(dir, "found")
+	for _, d := range []string{"found/shop/deep", "found/blog", "found/odd/.user.ini", "found/real", "htaccess/public_html/shop"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for f, body := range map[string]string{"found/.user.ini": "a=1\n", "found/shop/.user.ini": "b=2\n", "found/shop/deep/.user.ini": "c=3\n", "found/blog/.user.ini": "d=4\n", "found/real/.user.ini": "e=5\n"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A link to a folder: the walk does not go through it.
+	if err := os.Symlink("real", filepath.Join(found, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	stage, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.Close()
+	public, err := os.Open(filepath.Join(dir, "htaccess/public_html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer public.Close()
+	if err := keepFolderUserINIs(int(stage.Fd()), found, public); err != nil {
+		t.Fatal(err)
+	}
+	for f, want := range map[string]string{"shop/.user.ini": "b=2\n", "shop/deep/.user.ini": "c=3\n", "blog/.user.ini": "d=4\n", "real/.user.ini": "e=5\n"} {
+		got, err := os.ReadFile(filepath.Join(dir, "htaccess/public_html", f))
+		if err != nil || string(got) != want {
+			t.Errorf("%s: %q, %v", f, got, err)
+		}
+	}
+	for _, f := range []string{"htaccess/public_html/.user.ini", "htaccess/public_html/linked", "htaccess/public_html/odd"} {
+		if _, err := os.Lstat(filepath.Join(dir, f)); err == nil {
+			t.Errorf("%s was made", f)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(found, ".user.ini")); err != nil {
+		t.Errorf("the root's .user.ini moved: %v", err)
 	}
 }

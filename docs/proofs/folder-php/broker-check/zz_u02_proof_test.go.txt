@@ -1,0 +1,84 @@
+//go:build linux
+
+package hostaccounts
+
+// Live-proof helper, not committed: run.sh copies it into
+// internal/hostaccounts as zz_u02_proof_test.go and removes it afterwards.
+// It runs the broker's own folder check (keepPresentPHPFolders) on the
+// proof's tree and writes one vhost: olsweb's render of the site, with the
+// PHP folders' contexts as olsweb (u01) renders them (integrated branch).
+//
+// PROOF_HOMES  the homes folder of the tree (<tmp>/homes)
+// PROOF_USER   the account's user name
+// PROOF_OUT    where to write vhconf.conf
+// PROOF_ALL=1  write a context for every recorded folder, as a broker
+//              without the check would
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"sifruno/internal/olsweb"
+)
+
+// proofSiteName is a site name as siteName makes it (u + 31 hex digits).
+const proofSiteName = "u0123456789abcdef0123456789abcde"
+
+func TestZZU02ProofRender(t *testing.T) {
+	homesDir, user, out := os.Getenv("PROOF_HOMES"), os.Getenv("PROOF_USER"), os.Getenv("PROOF_OUT")
+	if homesDir == "" || user == "" || out == "" {
+		t.Skip("run by run.sh only")
+	}
+	set := func(name, value string, admin bool) olsweb.PHPSetting {
+		return olsweb.PHPSetting{Name: name, Value: value, Admin: admin}
+	}
+	// What a move recorded for the site (siteFolders.PHPFolders), and the
+	// account's memory.
+	recorded := []olsweb.PHPFolder{
+		{Path: "/blog/", Settings: []olsweb.PHPSetting{set("max_execution_time", "60", false), set("upload_max_filesize", "32M", false)}},
+		{Path: "/gone/", Settings: []olsweb.PHPSetting{set("max_input_vars", "2222", false)}},
+		{Path: "/shop/", Settings: []olsweb.PHPSetting{set("max_input_vars", "3333", false)}},
+		{Path: "/tools/", Settings: []olsweb.PHPSetting{set("memory_limit", "-1", true)}},
+	}
+	const memoryMiB = 1024
+	site := olsweb.Site{
+		Name: proofSiteName, Username: user, Group: user,
+		Domains: []string{"php.example.com"}, PHPVersion: "8.3",
+		DocRoot:     filepath.Join(homesDir, user, "public_html"),
+		Limits:      olsweb.Limits{PHPChildren: sitePHPChildren, MemoryMiB: memoryMiB},
+		PHPSettings: sitePHP([]olsweb.PHPSetting{set("memory_limit", "256M", false), set("post_max_size", "16M", true)}, memoryMiB),
+		PHPFolders:  sitePHPFolders(recorded, memoryMiB),
+	}
+	homes, err := os.Open(homesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer homes.Close()
+	// The broker's check, as installWith runs it (no account's public_html
+	// found changed by the store).
+	kept := keepPresentPHPFolders(homes, homesDir, []olsweb.Site{site}, nil)[0]
+	if os.Getenv("PROOF_ALL") == "1" {
+		kept = site
+	}
+	var paths []string
+	for _, f := range kept.PHPFolders {
+		paths = append(paths, f.Path)
+	}
+	t.Logf("contexts written for: %s", strings.Join(paths, " "))
+
+	// olsweb renders a document root inside /home/<user>/ only; run.sh
+	// points that path at the tree.
+	render := kept
+	render.DocRoot = "/home/" + user + "/public_html"
+	files, err := olsweb.Render(olsweb.Server{Listeners: []olsweb.Listener{{Name: "http", Address: "*", Port: 80}}, Sites: []olsweb.Site{render}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vhconf := string(files[olsweb.VhostConfigPath(proofSiteName)])
+	// Integrated: olsweb (u01) renders the PHP folders' contexts itself.
+	if err := os.WriteFile(out, []byte(vhconf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

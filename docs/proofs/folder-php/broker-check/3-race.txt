@@ -1,0 +1,3 @@
+2026-12-08 23:35:55.811073 [WARN] [5935] [config:server:vhosts:vhost:Example] Uid of /usr/local/lsws/Example/html/ is 0, smaller than minimum requirement 11, use server uid!
+2026-12-08 23:35:55.811104 [WARN] [5935] [config:server:vhosts:vhost:Example] Gid of /usr/local/lsws/Example/html/ is 65534, smaller than minimum requirement 10, use server gid!
+2026-12-08 23:35:55.812642 [ERROR] [5935] [config:server:vhosts:vhost:sifruno-u0123456789abcdef0123456789abcde:context:/shop/] path is not accessible: $W/homes/olsu02/public_html/shop/

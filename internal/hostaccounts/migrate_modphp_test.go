@@ -81,6 +81,30 @@ func TestModPHPSettingsLieUnderTheRootHtaccess(t *testing.T) {
 	}
 }
 
+// A <Directory> for a folder below the document root carries its settings
+// for that folder, over the site's as the copy carries them (the root
+// .htaccess's over the virtual host's), and a php_admin line of the site's
+// still locks its name there.
+func TestModPHPFolderSettingsLieOverTheSites(t *testing.T) {
+	site := modPHPSite(t, "php_admin_value max_execution_time 17", "<Directory /var/www/blog/sub>", "    php_value memory_limit 133M", "    php_value max_execution_time 90", "    php_flag engine off", "</Directory>")
+	scanned := scannedSite(t, map[string]string{".htaccess": "php_value memory_limit 99M\n"})
+	conv := htaccess.ConvertSite(scanned)
+	items := serverPHPSettings(&conv, scanned, site)
+	want := []htaccess.FolderPHP{{Path: "/sub/", Settings: []htaccess.PHPSetting{{File: modPHPConf, Line: 6, Name: "memory_limit", Value: "133M"}}}}
+	if !reflect.DeepEqual(conv.PHPFolders, want) {
+		t.Fatalf("folders\n%+v\nwant\n%+v", conv.PHPFolders, want)
+	}
+	notes := notesText(items)
+	for _, line := range []string{
+		"php " + modPHPConf + " line 7: The PHP setting max_execution_time for the folder /sub/, in the virtual host's <Directory /var/www/blog/sub> (" + modPHPConf + " line 5), is not carried: the old server locks it for the whole website with a php_admin line (" + modPHPConf + " line 4)",
+		"php " + modPHPConf + " line 8: php_flag engine off for the folder /sub/",
+	} {
+		if !strings.Contains(notes, line) {
+			t.Errorf("not carried lacks %q:\n%s", line, notes)
+		}
+	}
+}
+
 // A php_admin line that does not carry still locked its setting, so the
 // .htaccess line for it did nothing; a php_admin line a later php_value
 // replaced locked nothing (the live probe's case d), so the .htaccess line
@@ -154,7 +178,6 @@ func TestServerPlanCarriesModPHPVirtualHostSettings(t *testing.T) {
 	}
 	notes := notesText(plan.NotCarried)
 	for _, line := range []string{
-		"php " + modPHPConf + " line 9: php_value memory_limit: it is inside <Directory /var/www/blog/sub> (" + modPHPConf + " line 8), so on the old server it applied there only",
 		"php .htaccess line 2: The PHP setting max_execution_time in the website's .htaccess is not carried: Apache on the old server sets it for the website with a php_admin line (" + modPHPConf + " line 5)",
 		"php /etc/php-fpm.d/www.conf [www]: The PHP-FPM pool /etc/php-fpm.d/www.conf [www] did not run this website's PHP on the old server, mod_php did",
 		"php .user.ini: The website's .user.ini sets PHP settings, but the old server ran the website's PHP in Apache's mod_php",

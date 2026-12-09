@@ -1314,6 +1314,12 @@ func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, 
 	}
 	conv.Warnings = append(conv.Warnings, vhost.Warnings...)
 	conv.PHPSettings = htaccess.MergePHPSettings(vhost.Settings, kept)
+	// The PHP settings the old server gave single folders below the
+	// document root, over the site's own as the copy carries them.
+	folders, notes, warnings := sitesource.ModPHPFolders(site.FolderPHP, conv.PHPSettings, vhost.AdminNotCarried)
+	conv.PHPFolders = folders
+	conv.Warnings = append(conv.Warnings, warnings...)
+	items = append(items, notes...)
 	if site.Pool != "" {
 		items = append(items, sitemodel.Item{Part: "php", Text: "The PHP-FPM pool " + clipText(site.Pool, 256) + " did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.", Where: clipText(site.Pool, 256)})
 	}

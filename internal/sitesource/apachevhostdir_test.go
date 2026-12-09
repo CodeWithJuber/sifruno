@@ -43,6 +43,9 @@ func TestVirtualHostDirectoryAboveTheDocumentRoot(t *testing.T) {
 		body     []string
 		modPHP   bool
 		settings string
+		// folders are the lines kept for one folder below the document
+		// root (folderLinesText).
+		folders string
 		// notes are "LINE: text" for each note the site has, of part
 		// "php" but for those in fileNotes, of part "file"; refused the
 		// same for its one refusal.
@@ -78,8 +81,7 @@ func TestVirtualHostDirectoryAboveTheDocumentRoot(t *testing.T) {
 		// Sections that apply to part of the site, or that Sifruno does not
 		// match against its folder, stay notes.
 		{name: "below the document root", body: []string{met, "<Directory /var/www/blog/public/wp-admin>", mem, "</Directory>"},
-			modPHP: true, settings: "4 max_execution_time=21",
-			notes: []string{"6: php_value memory_limit: it is inside <Directory /var/www/blog/public/wp-admin> (" + at(5) + ")" + partOnly}},
+			modPHP: true, settings: "4 max_execution_time=21", folders: "/wp-admin/ 6 memory_limit=144M"},
 		{name: "other folders", body: []string{met, "<Directory /var/www/blog2>", mem, "</Directory>", "<Directory /srv>", "    php_value upload_max_filesize 64M", "</Directory>"},
 			modPHP: true, settings: "4 max_execution_time=21",
 			notes: []string{
@@ -87,8 +89,7 @@ func TestVirtualHostDirectoryAboveTheDocumentRoot(t *testing.T) {
 				"9: php_value upload_max_filesize: it is inside <Directory /srv> (" + at(8) + ")" + partOnly,
 			}},
 		{name: "below the document root written with ..", body: []string{met, "<Directory /var/www/blog/public/x/../wp-admin>", mem, "</Directory>"},
-			modPHP: true, settings: "4 max_execution_time=21",
-			notes: []string{"6: php_value memory_limit: it is inside <Directory /var/www/blog/public/x/../wp-admin> (" + at(5) + ")" + partOnly}},
+			modPHP: true, settings: "4 max_execution_time=21", folders: "/wp-admin/ 6 memory_limit=144M"},
 		{name: "another folder written with ..", body: []string{met, "<Directory /var/www/blog/public/../../blog2>", mem, "</Directory>"},
 			modPHP: true, settings: "4 max_execution_time=21",
 			notes: []string{"6: php_value memory_limit: it is inside <Directory /var/www/blog/public/../../blog2> (" + at(5) + ")" + partOnly}},
@@ -214,6 +215,9 @@ func TestVirtualHostDirectoryAboveTheDocumentRoot(t *testing.T) {
 			a := phpSectionVhostLoaded(t, root, tc.body, tc.mods)
 			if a.PHPValue.ModPHP != tc.modPHP || phpSettingsText(a.PHPValue) != tc.settings {
 				t.Errorf("mod_php %v, settings %q; want %v, %q", a.PHPValue.ModPHP, phpSettingsText(a.PHPValue), tc.modPHP, tc.settings)
+			}
+			if got := folderLinesText(a.FolderPHP); got != tc.folders {
+				t.Errorf("folder lines %q, want %q", got, tc.folders)
 			}
 			notes := items(a.Notes)
 			for _, want := range append(tc.notes, tc.fileNotes...) {
@@ -368,16 +372,12 @@ func TestVirtualHostDirectoriesMergeWithTheMainServers(t *testing.T) {
 	}
 	section := func(path, at string) string { return "<Directory " + path + "> (" + line(at) + ")" }
 	mainSection := func(path, at string) string { return "<Directory " + path + "> (" + conf(at) + ")" }
-	partOf := func(at, text, in string) string {
-		return vhost(at) + ": " + text + ": it is inside " + in + " (" + vhost(in) + ")" + partOnly
-	}
 	patternOf := func(at, text, in string) string {
 		return vhost(at) + ": " + text + ": the virtual host sets this in " + in + " (" + vhost(in) + ")" + notMatched
 	}
 	want = strings.Join([]string{
 		vhostNote("post_max_size 41M", "post_max_size", line("post_max_size 42M")+" in "+section("/var/www/blog", "<Directory /var/www/blog>")+strings.TrimSuffix(overTopAbove, ".")),
 		vhostNote("session.gc_maxlifetime 1001", "session.gc_maxlifetime", line("session.gc_maxlifetime 1002")+" in "+section("/", "<Directory />")+strings.TrimSuffix(overTopAbove, ".")),
-		partOf("max_file_uploads 5", "php_value max_file_uploads", "<Directory /var/www/blog/public/sub>"),
 		vhostNote("memory_limit 300M", "memory_limit", "the virtual host locks it with a php_admin line ("+line("memory_limit 200M")+"), which a php_value line in a <Directory> section cannot change, so the line did nothing there"),
 		vhostNote("max_input_nesting_level 62", "max_input_nesting_level", "Apache's main server sets it again at "+conf("max_input_nesting_level 61")+", in "+mainSection("/var/www/blog", "<Directory /var/www/blog>")+", and Apache applies a <Directory> section for a longer path after one for a shorter path"),
 		vhostNote("max_input_time 52", "max_input_time", line("max_input_time 51")+" in "+section("/var/www/blog/public", "<Directory /var/www/blog/public>")+strings.TrimSuffix(longerPath, ".")),
@@ -395,6 +395,11 @@ func TestVirtualHostDirectoriesMergeWithTheMainServers(t *testing.T) {
 	want = strings.Replace(want, "<DirectoryMatch \"^/var/www/blog\"> (", "<DirectoryMatch ^/var/www/blog> (", 1)
 	if got := items(s.Notes); got != want {
 		t.Errorf("notes\n%s\nwant\n%s", got, want)
+	}
+	// The line of the <Directory> for one folder below the document root
+	// is kept for that folder.
+	if got, want := folderLinesText(s.FolderPHP), "/sub/ "+strings.TrimPrefix(vhost("max_file_uploads 5"), debianBlog+" line ")+" max_file_uploads=5"; got != want {
+		t.Errorf("folder lines %q, want %q", got, want)
 	}
 
 	// The plan's site keeps the settings, each with its own file and line.
@@ -513,17 +518,12 @@ func TestVirtualHostDirectoryPathsAsApacheCleansThem(t *testing.T) {
 		return vhost(at) + ": The PHP setting " + name + " in the website's virtual host is not carried: " + why + "."
 	}
 	section := func(in string) string { return in + " (" + line(in) + ")" }
-	partOf := func(at, text, in string) string {
-		return vhost(at) + ": " + text + ": it is inside " + in + " (" + vhost(in) + ")" + partOnly
-	}
 	patternOf := func(at, text, in string) string {
 		return vhost(at) + ": " + text + ": the virtual host sets this in " + in + " (" + vhost(in) + ")" + notMatched
 	}
 	want = strings.Join([]string{
 		vhostNote("post_max_size 41M", "post_max_size", line("post_max_size 43M")+" in "+section("<Directory /../var/www/x/../blog/>")+strings.TrimSuffix(overTopAbove, ".")),
 		vhostNote("memory_limit 220M", "memory_limit", line("memory_limit 210M")+" in "+section("<Directory /var/www//blog//public//>")+strings.TrimSuffix(longerPath, ".")),
-		partOf("max_input_nesting_level 55", "php_value max_input_nesting_level", "<Directory /var/www/blog/public/x/../sub>"),
-		partOf("default_socket_timeout 66", "php_value default_socket_timeout", "<Directory /var/www/blog/public/sub>"),
 		patternOf("session.cookie_lifetime", "php_value session.cookie_lifetime", "<Directory /var/www/bl*>"),
 		patternOf("session.gc_maxlifetime", "php_value session.gc_maxlifetime", "<Directory /var/www/zz*>"),
 		patternOf("error_reporting", "php_value error_reporting", "<DirectoryMatch \"^/var/www/blog\">"),
@@ -535,5 +535,11 @@ func TestVirtualHostDirectoryPathsAsApacheCleansThem(t *testing.T) {
 	want = strings.Replace(want, "<Directory ~ \"^/var/www/blog/public/sub\"> (", "<Directory ~ ^/var/www/blog/public/sub> (", 1)
 	if got := items(s.Notes); got != want {
 		t.Errorf("notes\n%s\nwant\n%s", got, want)
+	}
+	// The lines of the <Directory> sections for /sub, however its path is
+	// written, are kept for that folder.
+	at := func(s string) string { return strings.TrimPrefix(vhost(s), debianBlog+" line ") }
+	if got, want := folderLinesText(s.FolderPHP), "/sub/ "+at("max_input_nesting_level 55")+" max_input_nesting_level=55, /sub/ "+at("default_socket_timeout 66")+" default_socket_timeout=66"; got != want {
+		t.Errorf("folder lines %q, want %q", got, want)
 	}
 }

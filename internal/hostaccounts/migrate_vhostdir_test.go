@@ -100,7 +100,6 @@ func TestServerPlanCarriesTheVirtualHostsDirectoriesAboveTheDocumentRoot(t *test
 		"php " + debianBlogConf + " line 4: The PHP setting post_max_size in the website's virtual host is not carried: line 12 in <Directory /var/www/> (line 8) sets it again, and Apache applies a <Directory> section for a folder above the document root over the virtual host's own lines, wherever it stands.",
 		"php " + debianBlogConf + " line 9: The PHP setting upload_max_filesize in the website's virtual host is not carried: Apache's main server sets it again at " + settings + " line 5, in <Directory /var/www/blog> (" + settings + " line 4), and Apache applies a <Directory> section for a longer path after one for a shorter path.",
 		"php " + debianBlogConf + " line 10: The PHP setting memory_limit in the website's virtual host is not carried: the virtual host locks it with a php_admin line (line 6), which a php_value line in a <Directory> section cannot change, so the line did nothing there.",
-		"php " + debianBlogConf + " line 15: php_value max_execution_time: it is inside <Directory /var/www/blog/wp-admin> (" + debianBlogConf + " line 14), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.",
 		"php " + debianBlogConf + " line 18: php_value max_input_time: the virtual host sets this in <Directory /var/www/bl*> (" + debianBlogConf + " line 17), which names folders with a wildcard or a regular expression, and Sifruno does not match those against the website's folder, so whether the line applied to the website is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.",
 		"php " + settings + " line 2: The PHP setting max_input_vars in Apache's main server configuration is not carried: the virtual host sets it again at line 11, in <Directory /var/www/> (line 8), and Apache applies the <Directory> sections for one folder in the order it read them, the main server's before the virtual host's.",
 		// The root .htaccess cannot change what <Directory /> locked.
@@ -111,7 +110,8 @@ func TestServerPlanCarriesTheVirtualHostsDirectoriesAboveTheDocumentRoot(t *test
 			t.Errorf("not carried lacks %q:\n%s", line, notes)
 		}
 	}
-	// Nothing of the wp-admin folder's or the wildcard's lines carries.
+	// Nothing of the wp-admin folder's or the wildcard's lines carries for
+	// the whole site; the wp-admin folder's carries for that folder.
 	for _, name := range []string{"max_execution_time", "max_input_time"} {
 		if c, ok := moved[name]; ok {
 			t.Errorf("%s carried: %+v", name, c)

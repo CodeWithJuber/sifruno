@@ -54,6 +54,10 @@ type ServerSite struct {
 	// PHP_VALUE's, as PHP-FPM applies them. An Apache site's is what its
 	// virtual host's php_* lines set (ApacheSite.PHPValue).
 	PHPValue htaccess.PHPINI
+	// FolderPHP are the PHP lines an Apache site's virtual host gave one
+	// folder below its document root (ApacheSite.FolderPHP), which
+	// ModPHPFolders merges into what the move carries for each folder.
+	FolderPHP []htaccess.FolderPHPLine
 	// Pool names the PHP-FPM pool that serves the site ("FILE [NAME]"),
 	// and PoolPHP is what its php_value, php_flag, php_admin_value and
 	// php_admin_flag lines set (htaccess.FPMPoolSettings): ResolvePHP finds
@@ -219,7 +223,7 @@ func nginxBlock(s Server, dump map[string]*NginxFile) ServerSite {
 }
 
 func apacheBlock(a ApacheSite) ServerSite {
-	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, ModPHP: a.ModPHP, modPHP: a.modPHP, TLS: a.TLS, PHPValue: a.PHPValue,
+	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, ModPHP: a.ModPHP, modPHP: a.modPHP, TLS: a.TLS, PHPValue: a.PHPValue, FolderPHP: slices.Clone(a.FolderPHP),
 		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes), listen: slices.Clone(a.Addresses)}
 }
 

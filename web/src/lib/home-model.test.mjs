@@ -398,7 +398,7 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
   assert.equal(label("/server/storage"), "Server › Storage");
   assert.equal(label("/server"), "Server");
   assert.equal(label("/customers"), "Websites and customers › Customers");
-  assert.equal(label("/security/api-tokens"), "Security › API tokens");
+  assert.equal(label("/security/api-tokens"), "This panel › API tokens");
   assert.equal(label("/activity"), "More › Activity");
   assert.equal(label("/"), "Home");
   assert.equal(customer.find((g) => g.value === "Pages").items.find((c) => c.to === "/websites/files")?.label, "Websites › Files");

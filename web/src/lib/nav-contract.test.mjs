@@ -15,14 +15,13 @@ const pages = await import(pagesURL);
 const tools = await import(moduleURL(noIcons(read("../shell/tools.ts"))));
 const roles = await import(moduleURL(read("../shell/roles.ts").replace('"./pages"', JSON.stringify(pagesURL))));
 
-test("the admin's sidebar has Home on top, then its jobs under four headings", () => {
+test("the admin's sidebar has Home on top, then its jobs under three headings", () => {
   const sections = pages.sidebarSections(false, "admin");
   assert.deepEqual(sections.map((s) => [s.id, s.label, s.pages.map((p) => p.id)]), [
     ["top", "", ["home"]],
     ["hosting", "Websites and customers", ["websites", "files", "customers"]],
     ["server", "Server", ["backup-storage", "server"]],
-    ["security", "Security", ["security"]],
-    ["settings", "Settings", ["settings"]],
+    ["panel", "This panel", ["security", "settings"]],
   ]);
   // Every main-menu page is in exactly one section, so none is lost.
   const shown = sections.flatMap((s) => s.pages.map((p) => p.id)).sort();

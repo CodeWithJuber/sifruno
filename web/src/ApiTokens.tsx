@@ -18,7 +18,7 @@ import { checkTokenName, createApiToken, defaultExpiryDays, expiresOn, expiryCho
 import type { ApiToken, CreatedToken, TokenList } from "@/lib/tokens-api";
 import { useShell } from "@/shell/context";
 
-// Security › API tokens. The tokens come first, one line each, with when each
+// This panel › API tokens, a page under Security. The tokens come first, one line each, with when each
 // was last used and when it expires. New API token opens a dialog that
 // makes the token and then shows it once, for a program such as the WHMCS
 // module; the token lives only in that dialog's state, and the server

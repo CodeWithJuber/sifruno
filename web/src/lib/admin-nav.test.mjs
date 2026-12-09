@@ -43,13 +43,12 @@ const adminMenu = (query) => {
 const customerMenu = (query) => palette.menuView(pages.sidebarSections(false, "customer"), pages.sidebarMenu(false, "customer").more, (p) => pages.sidebarActions(p, false, "customer"), query);
 const shape = (view) => view.sections.map((s) => [s.label, s.entries.map((e) => [e.page.label, ...e.actions.map((a) => `› ${a.label}`)])]);
 
-test("the admin's sidebar: Home, then four headings, New website and Move a website here under Websites", () => {
+test("the admin's sidebar: Home, then three headings, New website and Move a website here under Websites", () => {
   assert.deepEqual(shape(adminMenu("")), [
     ["", [["Home"]]],
     ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Files"], ["Customers"]]],
     ["Server", [["Backups"], ["Server"]]],
-    ["Security", [["Security"]]],
-    ["Settings", [["Settings"]]],
+    ["This panel", [["Security"], ["Settings"]]],
   ]);
   assert.deepEqual(adminMenu("").more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   // A customer's menu stays short, with no heading and no jobs under Websites.
@@ -71,7 +70,7 @@ test("typing in the sidebar's field leaves only what matches, under its heading"
   // Search words, plurals and case count; the heading's own words do not.
   assert.deepEqual(shape(adminMenu("Customer logins")), [["Websites and customers", [["Customers"]]]]);
   assert.deepEqual(shape(adminMenu("disk")), [], "Storage is a tab of Server, not a menu entry");
-  assert.deepEqual(shape(adminMenu("passkeys")), [["Security", [["Security"]]]]);
+  assert.deepEqual(shape(adminMenu("passkeys")), [["This panel", [["Security"]]]]);
   const none = adminMenu("zzz");
   assert.equal(none.count, 0);
   assert.deepEqual(none.sections, []);
@@ -87,7 +86,7 @@ test("search shows where each page sits in the sidebar", () => {
   assert.equal(place("storage"), "Server");
   assert.equal(place("server"), undefined, "Server under Server says nothing");
   assert.equal(place("new-website"), "Websites and customers");
-  assert.equal(place("api-tokens"), "Security");
+  assert.equal(place("api-tokens"), "This panel");
   assert.equal(place("hosting-accounts"), "More");
   assert.equal(place("home"), undefined);
   assert.equal(place("account"), undefined);

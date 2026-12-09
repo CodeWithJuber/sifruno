@@ -17,7 +17,7 @@ import { cn } from "cn";
 
 // The panel's sidebar. Who is signed in comes first (a chip, "Server admin"
 // or "Customer", with what that role looks after), then a search field a
-// person can see, then the menu: an admin's under four headings as WHM
+// person can see, then the menu: an admin's under three headings as WHM
 // groups its tools, a customer's as a short list, the older screens folded
 // under More, and Account, the theme and Sign out at the foot. Typing in
 // the field filters the menu (as WHM's sidebar filter does) and, for a

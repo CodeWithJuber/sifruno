@@ -3,7 +3,7 @@ import type { LucideIcon } from "lucide-react";
 
 // One list drives the sidebar, the command palette, the breadcrumb and the
 // page heading, so a page cannot appear in one place and be missing elsewhere.
-// The sidebar names jobs: an admin's under four headings (sidebarSections),
+// The sidebar names jobs: an admin's under three headings (sidebarSections),
 // a customer's as a short list, the older screens folded under More, and the
 // signed-in person's Account at its foot. testId keeps the ids the browser
 // QA scripts click.
@@ -48,12 +48,14 @@ export interface Page {
 const websitesRead = ["GET /api/v1/websites/sites"] as const;
 
 // The admin's sidebar headings, in order.
-export type MenuGroupId = "hosting" | "server" | "security" | "settings";
+export type MenuGroupId = "hosting" | "server" | "panel";
 export const menuGroups: readonly { id: MenuGroupId; label: string }[] = [
   { id: "hosting", label: "Websites and customers" },
   { id: "server", label: "Server" },
-  { id: "security", label: "Security" },
-  { id: "settings", label: "Settings" },
+  // Security and Settings are about the panel itself (who is signed in to
+  // it, what its AI may spend), so they share one heading rather than each
+  // sitting under a heading that repeats its own name.
+  { id: "panel", label: "This panel" },
 ];
 
 // The order here is the sidebar's order.
@@ -84,9 +86,9 @@ export const pages: readonly Page[] = [
   { id: "server", path: "/server", label: "Server", title: "Server", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", group: "server", keywords: "services health cpu memory uptime" },
   { id: "storage", path: "/server/storage", label: "Storage", title: "Server", subtitle: "", icon: HardDrive, testId: "nav-storage", audience: "both", parent: "server", keywords: "disk space usage volumes full" },
   { id: "network", path: "/server/network", label: "Network", title: "Server", subtitle: "", icon: Network, testId: "nav-network", audience: "both", parent: "server", keywords: "traffic bandwidth" },
-  { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", audience: "private", menu: "main", group: "security", keywords: "sessions sign out passkeys" },
+  { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", audience: "private", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
   { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", audience: "private", parent: "security", keywords: "whmcs billing api key" },
-  { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", audience: "private", menu: "main", group: "settings", keywords: "ai spending budget limit" },
+  { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", audience: "private", menu: "main", group: "panel", keywords: "ai spending budget limit" },
   { id: "activity", path: "/activity", label: "Activity", title: "Activity", subtitle: "", icon: History, testId: "nav-trail", audience: "private", menu: "more", keywords: "changes history recovery" },
   // The older hosting-accounts screen; it keeps the nav id the QA scripts click.
   { id: "hosting-accounts", path: "/customers/accounts", label: "Hosting accounts", title: "Hosting accounts", subtitle: "Linux accounts on this server and their home folders.", icon: Users, testId: "nav-accounts", audience: "private", menu: "more" },

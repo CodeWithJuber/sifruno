@@ -17,11 +17,11 @@
     "check:workflows": "bash scripts/ci/public-repo-guard.sh"
   },
   "devDependencies": {
-    "@fontsource/inter": "5.3.0",
+    "@fontsource/inter": "5.3.1",
     "@zip.js/zip.js": "2.25.1",
-    "lucide-static": "1.84.0",
+    "lucide-static": "1.88.0",
     "opentype.js": "2.0.0",
-    "playwright": "1.65.1",
+    "playwright": "1.65.2",
     "sharp": "0.35.6"
   }
 }

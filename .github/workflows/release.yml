@@ -1,0 +1,164 @@
+name: Release
+
+# Publishes a Sifruno release when a version tag such as v1.2.3 is pushed:
+# the release that get.sh installs on a new server and that the panel's
+# Updates page offers to an installed one. Until a tag is pushed, both keep
+# showing the previous release, however far main has moved. CONTRIBUTING.md
+# ("Releases") has the steps for the person who cuts a release.
+#
+# What a tag sets off:
+#   1. checks: every source check (source-checks.yml) on the tagged commit.
+#   2. build: scripts/ci/release.sh check refuses a tag that is not a commit
+#      of main, is not newer than the release tags there are, or comes
+#      without its section in CHANGELOG.md and its number in the package
+#      files. Then scripts/install/build-release.sh builds the tarball with
+#      the Go and Node versions pinned here, and the job checks that the
+#      tarball's files match its SHA256SUMS and that its sifruno says it is
+#      this release.
+#   3. publish: creates the GitHub release with the tarball, its .sha256 and
+#      the changelog's section as notes. A release that exists is never
+#      replaced: servers may have installed it.
+#
+# It never runs for a pull request. Only people who may push to this
+# repository can push a tag. Only the publish job holds a token that can
+# write (contents: write, to create the release), and that job checks out
+# and runs nothing from the repository: it fetches what the build job made,
+# checks its SHA-256 against the one the build job reported, and calls gh.
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  # A release in progress finishes; a second tag waits for it.
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Source checks on the tagged commit
+    permissions:
+      contents: read
+    uses: ./.github/workflows/source-checks.yml
+
+  build:
+    name: Build the release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+      TAG: ${{ github.ref_name }}
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+    steps:
+      - name: Check out the tag with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag can be released
+        run: |
+          # main, to see that the tagged commit is part of it. The repository
+          # is public, so this needs no token.
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          bash scripts/ci/release.sh check "$TAG"
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          cache: false
+          go-version: '1.27.1'
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          package-manager-cache: false
+          node-version: '24.19.0'
+      - name: Install pinned development dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix web ci --ignore-scripts --no-audit --no-fund
+      - name: Build the release
+        id: build
+        run: |
+          umask 022
+          export SIFRUNO_RELEASE_TAG="$TAG" SIFRUNO_RELEASE_OUT="$RUNNER_TEMP/release"
+          bash scripts/install/build-release.sh
+          echo "sha256=$(cut -d' ' -f1 "$SIFRUNO_RELEASE_OUT/sifruno-linux-amd64.tar.gz.sha256")" >>"$GITHUB_OUTPUT"
+      - name: The tarball is whole and says it is this release
+        run: |
+          (cd "$RUNNER_TEMP/release" && sha256sum --check --quiet sifruno-linux-amd64.tar.gz.sha256)
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -C "$RUNNER_TEMP/unpacked" -xzf "$RUNNER_TEMP/release/sifruno-linux-amd64.tar.gz"
+          cd "$RUNNER_TEMP/unpacked/sifruno-linux-amd64"
+          sha256sum --check --quiet SHA256SUMS
+          said="$(./bin/sifruno --version)"
+          if [ "$said" != "Sifruno $TAG" ]; then
+            echo "The built sifruno says \"$said\", not \"Sifruno $TAG\", so nothing is published." >&2
+            exit 1
+          fi
+          echo "$said"
+      - name: Write the release's notes
+        run: bash scripts/ci/release.sh notes "$TAG" "$RUNNER_TEMP/release/sifruno-linux-amd64.tar.gz.sha256" >"$RUNNER_TEMP/release/notes.md"
+      - name: Hand the release to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sifruno-release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish the release on GitHub
+    needs: [checks, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      # actions: read fetches the build job's artifact; contents: write
+      # creates the release.
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      BUILT_SHA256: ${{ needs.build.outputs.sha256 }}
+    steps:
+      - name: Fetch what the build job made
+        run: |
+          if ! command -v gh >/dev/null; then
+            echo "This runner image has no gh, which this job uses to fetch the build and create the release, so nothing is published." >&2
+            exit 1
+          fi
+          gh run download "$GITHUB_RUN_ID" --name sifruno-release --dir "$RUNNER_TEMP/release"
+          # gh puts one named artifact's files in the folder itself; look for
+          # the tarball, so that a gh that makes a subfolder works as well.
+          tarball="$(find "$RUNNER_TEMP/release" -type f -name sifruno-linux-amd64.tar.gz -print -quit)"
+          if [ -z "$tarball" ]; then
+            echo "The build job's artifact holds no sifruno-linux-amd64.tar.gz, so nothing is published." >&2
+            exit 1
+          fi
+          cd "$(dirname "$tarball")"
+          sha256sum --check --quiet sifruno-linux-amd64.tar.gz.sha256
+          fetched="$(cut -d' ' -f1 sifruno-linux-amd64.tar.gz.sha256)"
+          if [ -z "$BUILT_SHA256" ] || [ "$fetched" != "$BUILT_SHA256" ]; then
+            echo "The tarball fetched has SHA-256 \"$fetched\", but the build job reported \"$BUILT_SHA256\", so nothing is published." >&2
+            exit 1
+          fi
+          if [ ! -s notes.md ]; then
+            echo "The build job's artifact holds no release notes, so nothing is published." >&2
+            exit 1
+          fi
+          echo "RELEASE_DIR=$PWD" >>"$GITHUB_ENV"
+      - name: Publish the release
+        run: |
+          cd "$RELEASE_DIR"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "A release $TAG already exists, published or as a draft, and this workflow never replaces one: servers may have installed it. Nothing was changed. A draft left by a run that stopped can be deleted on the Releases page, then this job run again. To ship a fix for a published release, tag the next version." >&2
+            exit 1
+          fi
+          gh release create "$TAG" --verify-tag --title "Sifruno $TAG" --notes-file notes.md \
+            sifruno-linux-amd64.tar.gz sifruno-linux-amd64.tar.gz.sha256

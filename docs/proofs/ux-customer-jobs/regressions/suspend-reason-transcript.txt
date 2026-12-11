@@ -1,0 +1,220 @@
+PASS  [1s] admin 1440: the list shows the reason under the suspended status
+PASS  [1s] admin 1440: the reason is isolated with dir=auto
+PASS  [1s] admin 1440: a suspended website with no reason kept shows none
+PASS  [1s] admin 1440: a live website shows none
+PASS  [1s] admin 1440: no horizontal overflow on Websites (200-letter and Arabic reasons listed)
+PASS  [1s] admin 1440: nothing sticks out of the row with a 200-letter reason sideways
+PASS  [1s] admin 1440: the table is no wider than its panel
+PASS  [1s] admin 1440: the field is labelled for who reads it
+PASS  [1s] admin 1440: the hint gives an example and says visitors do not see it
+PASS  [1s] admin 1440: the count is in letters
+PASS  [1s] admin 1440: the reason field has focus when the dialog opens
+PASS  [1s] admin 1440: no word "note" in the dialog
+PASS  [1s] admin 1440: 200 letters: the count says so and no problem
+PASS  [2s] admin 1440: 201 letters: the field says so before anything is sent
+PASS  [2s] admin 1440: 201 letters: the count says how many too many
+PASS  [2s] admin 1440: the field is marked invalid
+PASS  [2s] admin 1440: 201 letters: Suspend website is marked unavailable
+PASS  [2s] admin 1440: Enter with 201 letters sends nothing and keeps the dialog
+PASS  [2s] admin 1440: nothing sticks out of the dialog with a 201-letter reason sideways
+PASS  [3s] admin 1440: nothing sticks out of the dialog sideways
+PASS  [3s] admin 1440: the row's suspend sends state, expected_revision and the trimmed reason
+PASS  [3s] admin 1440: the outcome says the customer sees the reason
+PASS  [3s] admin 1440: the row now shows the reason
+PASS  [3s] admin 1440: Resume sends no reason
+PASS  [3s] admin 1440: the resumed row shows no reason
+PASS  [4s] admin 1440: the dialog opens empty again
+PASS  [4s] admin 1440: a suspend with an empty field sends no reason key
+PASS  [4s] admin 1440: the outcome keeps today's words without a reason
+PASS  [4s] admin 1440: no request went unanswered
+PASS  [4s] admin 390: the list shows the reason under the suspended status
+PASS  [4s] admin 390: the reason is isolated with dir=auto
+PASS  [4s] admin 390: a suspended website with no reason kept shows none
+PASS  [4s] admin 390: a live website shows none
+PASS  [4s] admin 390: no horizontal overflow on Websites (200-letter and Arabic reasons listed)
+PASS  [4s] admin 390: nothing sticks out of the row with a 200-letter reason sideways
+PASS  [4s] admin 390: the table is no wider than its panel
+PASS  [5s] admin 390: the field is labelled for who reads it
+PASS  [5s] admin 390: the hint gives an example and says visitors do not see it
+PASS  [5s] admin 390: the count is in letters
+PASS  [5s] admin 390: the reason field has focus when the dialog opens
+PASS  [5s] admin 390: no word "note" in the dialog
+PASS  [5s] admin 390: 200 letters: the count says so and no problem
+PASS  [5s] admin 390: 201 letters: the field says so before anything is sent
+PASS  [5s] admin 390: 201 letters: the count says how many too many
+PASS  [5s] admin 390: the field is marked invalid
+PASS  [5s] admin 390: 201 letters: Suspend website is marked unavailable
+PASS  [5s] admin 390: Enter with 201 letters sends nothing and keeps the dialog
+PASS  [5s] admin 390: nothing sticks out of the dialog with a 201-letter reason sideways
+PASS  [6s] admin 390: nothing sticks out of the dialog sideways
+PASS  [6s] admin 390: the row's suspend sends state, expected_revision and the trimmed reason
+PASS  [6s] admin 390: the outcome says the customer sees the reason
+PASS  [6s] admin 390: the row now shows the reason
+PASS  [7s] admin 390: Resume sends no reason
+PASS  [7s] admin 390: the resumed row shows no reason
+PASS  [7s] admin 390: the dialog opens empty again
+PASS  [7s] admin 390: a suspend with an empty field sends no reason key
+PASS  [7s] admin 390: the outcome keeps today's words without a reason
+PASS  [7s] admin 390: no request went unanswered
+PASS  [8s] admin settings 1440: the row says since when
+PASS  [8s] admin settings 1440: the row shows the reason
+PASS  [8s] admin settings 1440: the row says who suspended it
+PASS  [8s] admin settings 1440: the journal's name for the admin is not shown
+PASS  [8s] admin settings 1440: no horizontal overflow on Settings
+PASS  [8s] admin settings 1440: Change the reason opens with the current reason
+PASS  [8s] admin settings 1440: the dialog is the change form
+PASS  [8s] admin settings 1440: its hint says an empty field removes the reason
+PASS  [8s] admin settings 1440: nothing sticks out of the change dialog sideways
+PASS  [9s] admin settings 1440: saving sends a suspend of the suspended website with the new reason
+PASS  [9s] admin settings 1440: the outcome says the reason was saved
+PASS  [9s] admin settings 1440: since when stays
+PASS  [9s] admin settings 1440: an emptied field sends reason "" (removes it)
+PASS  [9s] admin settings 1440: the row says no reason was given
+PASS  [9s] admin settings 1440: the outcome says the reason was removed
+PASS  [9s] admin settings 1440: Resume sends no reason
+PASS  [9s] admin settings 1440: no Change the reason on a live website
+PASS  [10s] admin settings 1440: Suspend website on Settings sends the reason
+PASS  [10s] admin settings 1440: a new suspension starts its own since
+PASS  [10s] admin settings 1440: no horizontal overflow with an Arabic reason
+PASS  [10s] admin settings 1440: no request went unanswered
+PASS  [11s] admin settings 390: the row says since when
+PASS  [11s] admin settings 390: the row shows the reason
+PASS  [11s] admin settings 390: the row says who suspended it
+PASS  [11s] admin settings 390: the journal's name for the admin is not shown
+PASS  [11s] admin settings 390: no horizontal overflow on Settings
+PASS  [12s] admin settings 390: Change the reason opens with the current reason
+PASS  [12s] admin settings 390: the dialog is the change form
+PASS  [12s] admin settings 390: its hint says an empty field removes the reason
+PASS  [12s] admin settings 390: nothing sticks out of the change dialog sideways
+PASS  [12s] admin settings 390: saving sends a suspend of the suspended website with the new reason
+PASS  [12s] admin settings 390: the outcome says the reason was saved
+PASS  [12s] admin settings 390: since when stays
+PASS  [12s] admin settings 390: an emptied field sends reason "" (removes it)
+PASS  [12s] admin settings 390: the row says no reason was given
+PASS  [12s] admin settings 390: the outcome says the reason was removed
+PASS  [13s] admin settings 390: Resume sends no reason
+PASS  [13s] admin settings 390: no Change the reason on a live website
+PASS  [13s] admin settings 390: Suspend website on Settings sends the reason
+PASS  [13s] admin settings 390: a new suspension starts its own since
+PASS  [13s] admin settings 390: no horizontal overflow with an Arabic reason
+PASS  [13s] admin settings 390: no request went unanswered
+PASS  [14s] admin warning 1440: a reason that was not kept shows a warning that says the website is suspended
+PASS  [14s] admin warning 1440: no done mark beside the warning
+PASS  [14s] admin warning 1440: the row says the website is suspended
+PASS  [15s] keyboard 1440: Tab reaches Suspend website
+PASS  [15s] keyboard 1440: Enter opens the dialog with focus in the reason
+PASS  [15s] keyboard 1440: Enter in the field suspends with the reason
+PASS  [15s] keyboard 1440: focus is back on the page after the dialog
+NOTE  keyboard 1440: focus after the dialog closed: change-state
+PASS  [15s] keyboard 1440: Tab reaches Change the reason
+PASS  [15s] keyboard 1440: the change dialog opens with focus in the reason
+PASS  [16s] keyboard 1440: Tab moves to Keep the reason then Save the reason
+PASS  [16s] keyboard 1440: Save the reason by keyboard sends the new reason
+PASS  [16s] keyboard 1440: Escape closes the dialog and sends nothing
+PASS  [17s] keyboard 390: Tab reaches Suspend website
+PASS  [17s] keyboard 390: Enter opens the dialog with focus in the reason
+PASS  [17s] keyboard 390: Enter in the field suspends with the reason
+PASS  [18s] keyboard 390: focus is back on the page after the dialog
+NOTE  keyboard 390: focus after the dialog closed: change-state
+PASS  [18s] keyboard 390: Tab reaches Change the reason
+PASS  [18s] keyboard 390: the change dialog opens with focus in the reason
+PASS  [18s] keyboard 390: Tab moves to Keep the reason then Save the reason
+PASS  [18s] keyboard 390: Save the reason by keyboard sends the new reason
+PASS  [18s] keyboard 390: Escape closes the dialog and sends nothing
+PASS  [19s] customer 390 named host: says who suspended it
+PASS  [19s] customer 390 named host: the reason in the admin's words, quoted
+PASS  [19s] customer 390 named host: what to do, with the host's name
+PASS  [19s] customer 390 named host: no link to Settings on the line
+PASS  [19s] customer 390 named host: nobody's account name is shown
+PASS  [19s] customer 390 named host: no horizontal overflow
+PASS  [21s] viewing as customer 390 named host: says who suspended it
+PASS  [21s] viewing as customer 390 named host: the reason in the admin's words, quoted
+PASS  [21s] viewing as customer 390 named host: what to do, with the host's name
+PASS  [21s] viewing as customer 390 named host: no link to Settings on the line
+PASS  [21s] viewing as customer 390 named host: nobody's account name is shown
+PASS  [21s] viewing as customer 390 named host: no horizontal overflow
+PASS  [22s] viewing as customer 390 named host: Settings has no Change the reason or Suspend
+PASS  [22s] customer 390 no host name: says who suspended it
+PASS  [22s] customer 390 no host name: the reason in the admin's words, quoted
+PASS  [22s] customer 390 no host name: what to do, with the host's name
+PASS  [22s] customer 390 no host name: no link to Settings on the line
+PASS  [22s] customer 390 no host name: nobody's account name is shown
+PASS  [22s] customer 390 no host name: no horizontal overflow
+PASS  [23s] customer 390: the customer's list shows the reason
+PASS  [23s] customer 390: the list shows only its own websites
+PASS  [23s] customer 390: no horizontal overflow in the list with long reasons
+PASS  [23s] customer 390: nothing sticks out of the row with a 200-letter reason sideways
+PASS  [23s] customer 390: nothing sticks out of the row with an Arabic reason sideways
+PASS  [24s] customer 390 200 letters without spaces: the reason is shown whole
+PASS  [24s] customer 390 200 letters without spaces: it reads in its own direction (bdi dir=auto)
+PASS  [24s] customer 390 200 letters without spaces: no horizontal overflow
+PASS  [24s] customer 390 200 letters without spaces: nothing sticks out of the attention panel sideways
+PASS  [25s] customer 390 Arabic: the reason is shown whole
+PASS  [25s] customer 390 Arabic: it reads in its own direction (bdi dir=auto)
+PASS  [25s] customer 390 Arabic: no horizontal overflow
+PASS  [25s] customer 390 Arabic: nothing sticks out of the attention panel sideways
+PASS  [26s] customer 390 Home: what happened, the reason, then who can act, in that order
+PASS  [26s] customer 390 Home: the 200-letter reason is whole
+PASS  [26s] customer 390 Home: the Arabic reason is whole and reads in its own direction
+PASS  [26s] customer 390 Home: a website suspended without a reason has no reason line
+PASS  [26s] customer 390 Home: nobody's account name is shown
+PASS  [26s] customer 390 Home: no horizontal overflow
+PASS  [26s] customer 390 Home: nothing sticks out of Needs attention sideways
+PASS  [27s] viewing as customer 390 Home: what happened, the reason, then who can act, in that order
+PASS  [27s] viewing as customer 390 Home: the 200-letter reason is whole
+PASS  [27s] viewing as customer 390 Home: the Arabic reason is whole and reads in its own direction
+PASS  [27s] viewing as customer 390 Home: a website suspended without a reason has no reason line
+PASS  [27s] viewing as customer 390 Home: nobody's account name is shown
+PASS  [27s] viewing as customer 390 Home: no horizontal overflow
+PASS  [27s] viewing as customer 390 Home: nothing sticks out of Needs attention sideways
+PASS  [29s] customer 390 no reason kept: today's words
+PASS  [29s] customer 390 no reason kept: no reason line
+PASS  [29s] customer 1440 named host: says who suspended it
+PASS  [30s] customer 1440 named host: the reason in the admin's words, quoted
+PASS  [30s] customer 1440 named host: what to do, with the host's name
+PASS  [30s] customer 1440 named host: no link to Settings on the line
+PASS  [30s] customer 1440 named host: nobody's account name is shown
+PASS  [30s] customer 1440 named host: no horizontal overflow
+PASS  [31s] viewing as customer 1440 named host: says who suspended it
+PASS  [31s] viewing as customer 1440 named host: the reason in the admin's words, quoted
+PASS  [31s] viewing as customer 1440 named host: what to do, with the host's name
+PASS  [31s] viewing as customer 1440 named host: no link to Settings on the line
+PASS  [31s] viewing as customer 1440 named host: nobody's account name is shown
+PASS  [31s] viewing as customer 1440 named host: no horizontal overflow
+PASS  [32s] viewing as customer 1440 named host: Settings has no Change the reason or Suspend
+PASS  [33s] customer 1440 no host name: says who suspended it
+PASS  [33s] customer 1440 no host name: the reason in the admin's words, quoted
+PASS  [33s] customer 1440 no host name: what to do, with the host's name
+PASS  [33s] customer 1440 no host name: no link to Settings on the line
+PASS  [33s] customer 1440 no host name: nobody's account name is shown
+PASS  [33s] customer 1440 no host name: no horizontal overflow
+PASS  [34s] customer 1440: the customer's list shows the reason
+PASS  [34s] customer 1440: the list shows only its own websites
+PASS  [34s] customer 1440: no horizontal overflow in the list with long reasons
+PASS  [34s] customer 1440: nothing sticks out of the row with a 200-letter reason sideways
+PASS  [34s] customer 1440: nothing sticks out of the row with an Arabic reason sideways
+PASS  [35s] customer 1440 200 letters without spaces: the reason is shown whole
+PASS  [35s] customer 1440 200 letters without spaces: it reads in its own direction (bdi dir=auto)
+PASS  [35s] customer 1440 200 letters without spaces: no horizontal overflow
+PASS  [35s] customer 1440 200 letters without spaces: nothing sticks out of the attention panel sideways
+PASS  [36s] customer 1440 Arabic: the reason is shown whole
+PASS  [36s] customer 1440 Arabic: it reads in its own direction (bdi dir=auto)
+PASS  [36s] customer 1440 Arabic: no horizontal overflow
+PASS  [36s] customer 1440 Arabic: nothing sticks out of the attention panel sideways
+PASS  [37s] customer 1440 Home: what happened, the reason, then who can act, in that order
+PASS  [37s] customer 1440 Home: the 200-letter reason is whole
+PASS  [37s] customer 1440 Home: the Arabic reason is whole and reads in its own direction
+PASS  [37s] customer 1440 Home: a website suspended without a reason has no reason line
+PASS  [37s] customer 1440 Home: nobody's account name is shown
+PASS  [37s] customer 1440 Home: no horizontal overflow
+PASS  [37s] customer 1440 Home: nothing sticks out of Needs attention sideways
+PASS  [38s] viewing as customer 1440 Home: what happened, the reason, then who can act, in that order
+PASS  [38s] viewing as customer 1440 Home: the 200-letter reason is whole
+PASS  [38s] viewing as customer 1440 Home: the Arabic reason is whole and reads in its own direction
+PASS  [38s] viewing as customer 1440 Home: a website suspended without a reason has no reason line
+PASS  [38s] viewing as customer 1440 Home: nobody's account name is shown
+PASS  [38s] viewing as customer 1440 Home: no horizontal overflow
+PASS  [38s] viewing as customer 1440 Home: nothing sticks out of Needs attention sideways
+PASS  [40s] customer 1440 no reason kept: today's words
+PASS  [40s] customer 1440 no reason kept: no reason line
+TOTAL 217 PASS, 0 FAIL, 0 page errors

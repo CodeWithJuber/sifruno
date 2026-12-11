@@ -1,0 +1,153 @@
+# u03-move-several browser proof, http://127.0.0.1:4102, 2026-12-11T16:02:59.935Z
+# Stand-in API answers in the browser (a simulation of the Go handlers); no panel server, no broker, no dev VM.
+# Stand-in data: 200 accounts; "shop" matches 5: cannot 1, needs a choice 1, ready 3; shopd fails during its copy.
+
+## A. Admin, 1440 px: filter, select, review, run with one failure, report
+PASS  the list counts all 200 accounts (1440)
+PASS  all 200 rows are listed (1440)
+PASS  every movable row keeps its single Move button testid (1440)
+PASS  the filter shows the 5 matching rows (1440)
+PASS  the count says 5 of 200 shown, 5 selected (1440)
+PASS  the button says Move the selected (5) (1440)
+PASS  no horizontal overflow on the list (1440)
+PASS  the review puts Not carried first (1440)  [move-queue-not-carried,move-queue-cannot,move-queue-choose,move-queue-ready]
+PASS  the review lists 1 that cannot be moved, with the reason (1440)
+PASS  the review lists 1 that need a choice (1440)
+PASS  the review lists 3 ready (1440)
+PASS  install is the default choice (1440)
+PASS  choosing the nearest PHP adds it to Not carried (1440)
+PASS  the Start button names 4 websites (1440)
+PASS  nothing sticks out of the review sideways (1440)
+PASS  no horizontal overflow on the review (1440)
+PASS  a line shows the copy with its progress (1440)
+PASS  the others wait (1440)
+PASS  the address no longer names the ended connection (1440)
+PASS  the browser keeps the list without the token or a fingerprint (1440)  [{"host":"old-cpanel.example.com","address":"old-cpanel.example.com:2087","ssh_port":"22","started":"2026-12-11T16:03:02.]
+PASS  the next account asks for the WHM login again, with the address filled in (1440)
+PASS  the starts went out in the order shown (1440)  [shopa,shopb,shopd,shope_with_a_long_account_name1]
+PASS  the account that needed a choice was sent php "nearest" (1440)
+PASS  ready accounts were sent no PHP choice (1440)
+PASS  the account that cannot be moved was never sent (1440)
+PASS  no more than one copy ran at once, and the server refused nothing (1440)  [max 1; ]
+PASS  one WHM connection per account; the trusted certificate was resent, not asked again (1440)  [4 connections]
+PASS  each later connection's same SSH key was confirmed without a click (1440)
+PASS  the report names the failed account and why, and the list went on after it (1440)
+PASS  the report puts Not carried first (1440)  [move-queue-report-not-carried,move-queue-report-lines]
+PASS  Not carried holds each move's own notes (1440)
+PASS  the summary is a warning with 3 of 4 copied (1440)  [3 of 4 websites copied. 1 failed. No website was switched over: each copied one waits for its last steps (compare, mark ready, change DNS) on its own page.]
+PASS  the summary says nothing was switched over (1440)
+PASS  each started account links to its own move (1440)
+PASS  no ready or cutover call was sent (1440)
+PASS  nothing sticks out of the report sideways (1440)
+PASS  no horizontal overflow on the report (1440)
+SENT  POST /api/v1/websites/migrations/whm {"address":"old-cpanel.example.com:2087","token":"(32 letters)"}
+      POST /api/v1/websites/migrations/whm {"address":"old-cpanel.example.com:2087","token":"(32 letters)","tls_fingerprint":"AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"}
+      POST /api/v1/websites/migrations/sources/{id}/host-key {"fingerprint":"SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"}
+      POST /api/v1/websites/migrations {"source":"b1000000000000000000000000000000","username":"shopa"}
+      POST /api/v1/websites/migrations/whm {"address":"old-cpanel.example.com:2087","token":"(32 letters)","ssh_port":22,"tls_fingerprint":"AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"}
+      POST /api/v1/websites/migrations/sources/{id}/host-key {"fingerprint":"SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"}
+      POST /api/v1/websites/migrations {"source":"b4000000000000000000000000000000","username":"shopb","php":"nearest"}
+      POST /api/v1/websites/migrations/whm {"address":"old-cpanel.example.com:2087","token":"(32 letters)","ssh_port":22,"tls_fingerprint":"AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"}
+      POST /api/v1/websites/migrations/sources/{id}/host-key {"fingerprint":"SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"}
+      POST /api/v1/websites/migrations {"source":"b7000000000000000000000000000000","username":"shopd"}
+      POST /api/v1/websites/migrations/whm {"address":"old-cpanel.example.com:2087","token":"(32 letters)","ssh_port":22,"tls_fingerprint":"AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"}
+      POST /api/v1/websites/migrations/sources/{id}/host-key {"fingerprint":"SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"}
+      POST /api/v1/websites/migrations {"source":"ba000000000000000000000000000000","username":"shope_with_a_long_account_name1"}
+URL before opening a move: ?from=cpanel
+PASS  "Its last steps" opens that website's move page (1440)
+URL after Back: ?from=cpanel
+PASS  Done with this list forgets it and shows the connect form (1440)
+PASS  no stand-in request went unanswered (1440)
+
+## A. Admin, 390 px: filter, select, review, run with one failure, report
+PASS  the list counts all 200 accounts (390)
+PASS  all 200 rows are listed (390)
+PASS  every movable row keeps its single Move button testid (390)
+PASS  the filter shows the 5 matching rows (390)
+PASS  the count says 5 of 200 shown, 5 selected (390)
+PASS  the button says Move the selected (5) (390)
+PASS  no horizontal overflow on the list (390)
+PASS  the review puts Not carried first (390)  [move-queue-not-carried,move-queue-cannot,move-queue-choose,move-queue-ready]
+PASS  the review lists 1 that cannot be moved, with the reason (390)
+PASS  the review lists 1 that need a choice (390)
+PASS  the review lists 3 ready (390)
+PASS  install is the default choice (390)
+PASS  choosing the nearest PHP adds it to Not carried (390)
+PASS  the Start button names 4 websites (390)
+PASS  nothing sticks out of the review sideways (390)
+PASS  no horizontal overflow on the review (390)
+PASS  a line shows the copy with its progress (390)
+PASS  the others wait (390)
+PASS  the address no longer names the ended connection (390)
+PASS  the browser keeps the list without the token or a fingerprint (390)  [{"host":"old-cpanel.example.com","address":"old-cpanel.example.com:2087","ssh_port":"22","started":"2026-12-11T16:03:27.]
+PASS  the next account asks for the WHM login again, with the address filled in (390)
+PASS  the starts went out in the order shown (390)  [shopa,shopb,shopd,shope_with_a_long_account_name1]
+PASS  the account that needed a choice was sent php "nearest" (390)
+PASS  ready accounts were sent no PHP choice (390)
+PASS  the account that cannot be moved was never sent (390)
+PASS  no more than one copy ran at once, and the server refused nothing (390)  [max 1; ]
+PASS  one WHM connection per account; the trusted certificate was resent, not asked again (390)  [4 connections]
+PASS  each later connection's same SSH key was confirmed without a click (390)
+PASS  the report names the failed account and why, and the list went on after it (390)
+PASS  the report puts Not carried first (390)  [move-queue-report-not-carried,move-queue-report-lines]
+PASS  Not carried holds each move's own notes (390)
+PASS  the summary is a warning with 3 of 4 copied (390)  [3 of 4 websites copied. 1 failed. No website was switched over: each copied one waits for its last steps (compare, mark ready, change DNS) on its own page.]
+PASS  the summary says nothing was switched over (390)
+PASS  each started account links to its own move (390)
+PASS  no ready or cutover call was sent (390)
+PASS  nothing sticks out of the report sideways (390)
+PASS  no horizontal overflow on the report (390)
+SENT  POST /api/v1/websites/migrations/whm {"address":"old-cpanel.example.com:2087","token":"(32 letters)"}
+      POST /api/v1/websites/migrations/whm {"address":"old-cpanel.example.com:2087","token":"(32 letters)","tls_fingerprint":"AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"}
+      POST /api/v1/websites/migrations/sources/{id}/host-key {"fingerprint":"SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"}
+      POST /api/v1/websites/migrations {"source":"bd000000000000000000000000000000","username":"shopa"}
+      POST /api/v1/websites/migrations/whm {"address":"old-cpanel.example.com:2087","token":"(32 letters)","ssh_port":22,"tls_fingerprint":"AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"}
+      POST /api/v1/websites/migrations/sources/{id}/host-key {"fingerprint":"SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"}
+      POST /api/v1/websites/migrations {"source":"b1000000000000000000000000000000","username":"shopb","php":"nearest"}
+      POST /api/v1/websites/migrations/whm {"address":"old-cpanel.example.com:2087","token":"(32 letters)","ssh_port":22,"tls_fingerprint":"AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"}
+      POST /api/v1/websites/migrations/sources/{id}/host-key {"fingerprint":"SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"}
+      POST /api/v1/websites/migrations {"source":"b1300000000000000000000000000000","username":"shopd"}
+      POST /api/v1/websites/migrations/whm {"address":"old-cpanel.example.com:2087","token":"(32 letters)","ssh_port":22,"tls_fingerprint":"AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"}
+      POST /api/v1/websites/migrations/sources/{id}/host-key {"fingerprint":"SHA256:QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"}
+      POST /api/v1/websites/migrations {"source":"b1600000000000000000000000000000","username":"shope_with_a_long_account_name1"}
+URL before opening a move: ?from=cpanel
+PASS  "Its last steps" opens that website's move page (390)
+URL after Back: ?from=cpanel
+PASS  Done with this list forgets it and shows the connect form (390)
+PASS  no stand-in request went unanswered (390)
+
+## B. Admin, 390 px: Stop after the second account
+PASS  nothing sticks out of the Stop dialog sideways (390)
+PASS  after Stop, the running copy finished and nothing else started  [shopa,shopb]
+PASS  the report lists the 2 not started
+PASS  the copy that ran during Stop is reported copied
+PASS  no horizontal overflow on the stopped report (390)
+
+## C. Admin, 1440 px: reload while a copy runs
+PASS  after the reload the list is back, with what only this browser knew said plainly  [1 move read back from the server. The 3 accounts still waiting were kept by this browser only, with their PHP choice; the server does not know them yet. Sign in to WHM again to go on.]
+PASS  all 4 accounts are listed again
+PASS  after a reload WHM's certificate is asked again (it was not kept)
+PASS  after a reload the SSH key is confirmed once more by the admin, not by the page
+PASS  the list went on after the reload, one copy at a time
+PASS  the report after a reload reads each move back
+
+## D. Admin, 1440 px: keyboard only, selection and review
+PASS  the filter has focus
+PASS  Tab reaches Select all shown
+PASS  Tab reaches Move the selected
+PASS  the review's heading takes focus
+PASS  Tab reaches the PHP choice
+PASS  Tab reaches Start
+PASS  the keyboard started the list with the first account
+PASS  the Stop dialog opens with Keep going focused
+PASS  keyboard Stop ends the list after the running copy
+
+## E. Admin, 1440 px: one account, as before
+PASS  Move on one row starts that account alone and opens its move page
+PASS  the single flow kept no list in the browser
+
+## F. Customer, 390 px
+PASS  a customer sees no list, filter or Move the selected
+PASS  a customer's page sent no move request
+
+TOTAL  104 PASS, 0 FAIL

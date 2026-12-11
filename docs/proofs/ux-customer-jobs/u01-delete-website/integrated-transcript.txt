@@ -1,0 +1,143 @@
+PASS  [1s] admin 1440 shop: the Settings row says what the delete removes
+PASS  [1s] admin 1440 shop: the dialog opens with focus on its title
+PASS  [1s] admin 1440 shop: every figure was read
+PASS  [1s] admin 1440 shop: the dialog opens at its top: the title and "Deleted for good" are on screen
+PASS  [1s] admin 1440 shop: Other domains shows aliases and redirects
+PASS  [1s] admin 1440 shop: Disk use shows the usage read
+PASS  [1s] admin 1440 shop: Newest backup: 3 days ago
+PASS  [1s] admin 1440 shop: focus stayed on the title after the reads arrived
+PASS  [1s] admin 1440 shop: Deleted for good names the hosting account
+PASS  [1s] admin 1440 shop: Deleted for good names the database made with the website
+PASS  [1s] admin 1440 shop: Deleted for good counts other domains and redirects
+PASS  [1s] admin 1440 shop: Stays: the backups on the storage
+PASS  [1s] admin 1440 shop: Stays: the customer login, without this website
+PASS  [1s] admin 1440 shop: Stays: Activity and DNS
+PASS  [1s] admin 1440 shop: no internal word (restic, broker, account service) in the dialog
+PASS  [1s] admin 1440 shop: Back up first is offered
+PASS  [1s] admin 1440 shop: no horizontal overflow on the page
+PASS  [1s] admin 1440 shop: nothing sticks out of the dialog sideways
+PASS  [2s] admin 1440 shop: the progress says Backing up…
+PASS  [2s] admin 1440 shop: Back up first sends POST …/backups with an empty body and the CSRF token
+PASS  [2s] admin 1440 shop: the dialog says the delete waits
+PASS  [2s] admin 1440 shop: Delete website is disabled while the backup runs
+PASS  [2s] admin 1440 shop: no "done" while it runs
+PASS  [2s] admin 1440 shop running: nothing sticks out of the dialog while the backup runs sideways
+PASS  [3s] admin 1440 shop: Enter in the field while it runs sends no delete
+PASS  [12s] admin 1440 shop: the backup ends with the server's result: done
+PASS  [12s] admin 1440 shop: Newest backup follows: now
+PASS  [12s] admin 1440 shop: Delete website is usable again
+PASS  [13s] admin 1440 shop: the delete sends confirm_domain and expected_revision only
+PASS  [13s] admin 1440 shop: the admin lands on the deleted view
+PASS  [13s] admin 1440 shop: the deleted view says where the backups are
+PASS  [13s] admin 1440 shop: it links to Backups
+PASS  [13s] admin 1440 shop: Technical details name the storage's tag for the website
+PASS  [13s] admin 1440 shop: the deleted view has no horizontal overflow
+PASS  [13s] admin 1440 shop: no unanswered request
+PASS  [14s] admin 390 shop: the Settings row says what the delete removes
+PASS  [15s] admin 390 shop: the dialog opens with focus on its title
+PASS  [15s] admin 390 shop: every figure was read
+PASS  [15s] admin 390 shop: the dialog opens at its top: the title and "Deleted for good" are on screen
+PASS  [15s] admin 390 shop: Other domains shows aliases and redirects
+PASS  [15s] admin 390 shop: Disk use shows the usage read
+PASS  [15s] admin 390 shop: Newest backup: 3 days ago
+PASS  [15s] admin 390 shop: focus stayed on the title after the reads arrived
+PASS  [15s] admin 390 shop: Deleted for good names the hosting account
+PASS  [15s] admin 390 shop: Deleted for good names the database made with the website
+PASS  [15s] admin 390 shop: Deleted for good counts other domains and redirects
+PASS  [15s] admin 390 shop: Stays: the backups on the storage
+PASS  [15s] admin 390 shop: Stays: the customer login, without this website
+PASS  [15s] admin 390 shop: Stays: Activity and DNS
+PASS  [15s] admin 390 shop: no internal word (restic, broker, account service) in the dialog
+PASS  [15s] admin 390 shop: Back up first is offered
+PASS  [15s] admin 390 shop: no horizontal overflow on the page
+PASS  [15s] admin 390 shop: nothing sticks out of the dialog sideways
+PASS  [15s] admin 390 shop: the progress says Backing up…
+PASS  [15s] admin 390 shop: Back up first sends POST …/backups with an empty body and the CSRF token
+PASS  [15s] admin 390 shop: the dialog says the delete waits
+PASS  [15s] admin 390 shop: Delete website is disabled while the backup runs
+PASS  [15s] admin 390 shop: no "done" while it runs
+PASS  [15s] admin 390 shop running: nothing sticks out of the dialog while the backup runs sideways
+PASS  [16s] admin 390 shop: Enter in the field while it runs sends no delete
+PASS  [25s] admin 390 shop: the backup ends with the server's result: done
+PASS  [25s] admin 390 shop: Newest backup follows: now
+PASS  [25s] admin 390 shop: Delete website is usable again
+PASS  [26s] admin 390 shop: the delete sends confirm_domain and expected_revision only
+PASS  [26s] admin 390 shop: the admin lands on the deleted view
+PASS  [26s] admin 390 shop: the deleted view says where the backups are
+PASS  [26s] admin 390 shop: it links to Backups
+PASS  [26s] admin 390 shop: Technical details name the storage's tag for the website
+PASS  [26s] admin 390 shop: the deleted view has no horizontal overflow
+PASS  [26s] admin 390 shop: no unanswered request
+PASS  [27s] admin 1440 backup fails: every figure was read
+PASS  [27s] admin 1440 backup fails: Newest backup: No backup exists
+PASS  [27s] admin 1440 backup fails: Stays has no backups line while the storage lists no backup of it
+PASS  [32s] admin 1440 backup fails: the problem says what happened
+PASS  [32s] admin 1440 backup fails: the problem says why, in the server's words
+PASS  [32s] admin 1440 backup fails: the problem says what next
+PASS  [32s] admin 1440 backup fails: the step and the server's detail are under Technical details
+PASS  [32s] admin 1440 backup fails: never says done
+PASS  [32s] admin 1440 backup fails: the delete is not held up
+PASS  [33s] admin 1440 backup fails: Delete website works once the domain matches
+PASS  [33s] admin 1440 backup fails: nothing sticks out of the dialog with the failure sideways
+PASS  [34s] admin 1440 restore running: it says a restore of this website is running
+PASS  [34s] admin 1440 restore running: the delete waits
+PASS  [34s] admin 1440 restore running: Delete website stays disabled with the domain typed
+PASS  [34s] admin 1440 restore running: Back up first cannot be pressed
+PASS  [34s] admin 1440 restore running: Enter sends no delete
+PASS  [34s] admin 1440 restore running: nothing was started
+PASS  [40s] admin 1440 restore running: the dialog reads again while the job runs (every 5 s; timing depends on the machine)
+PASS  [41s] admin 1440 restore running: Keep the website closes the dialog
+PASS  [42s] admin 390 backups not set up: every figure was read
+PASS  [42s] admin 390 backups not set up: Newest backup says backups are not set up
+PASS  [42s] admin 390 backups not set up: no Back up first
+PASS  [42s] admin 390 backups not set up: the note says what, why and next, and that the delete can go on
+PASS  [42s] admin 390 backups not set up: the note links to Backups
+PASS  [42s] admin 390 backups not set up: no backups line in Stays
+PASS  [42s] admin 390 backups not set up: Delete website works
+PASS  [42s] admin 390 backups not set up: nothing sticks out of the dialog sideways
+PASS  [42s] admin 390 backups not set up: no horizontal overflow on the page
+PASS  [43s] admin 390 backups not set up: the backup storage was read for the deleted view
+PASS  [43s] admin 390 backups not set up: after the delete, no line about backups (none are set up)
+PASS  [44s] admin 1440 partly deleted: the row keeps today's words
+PASS  [45s] admin 1440 partly deleted: the dialog says it removes its database
+PASS  [45s] admin 1440 partly deleted: no lists, numbers or backup there
+PASS  [45s] admin 1440 partly deleted: the delete sends the recorded revision
+PASS  [45s] admin 1440 partly deleted: no reads of databases, usage or backups were made for it
+PASS  [76s] admin 390 long names: every figure was read
+PASS  [76s] admin 390 long names: the title names the 63-letter label whole
+PASS  [76s] admin 390 long names: nothing sticks out of the dialog with a long domain and account name sideways
+PASS  [76s] admin 390 long names: no horizontal overflow on the page
+PASS  [78s] admin 1440 long names: every figure was read
+PASS  [78s] admin 1440 long names: the title names the 63-letter label whole
+PASS  [78s] admin 1440 long names: nothing sticks out of the dialog with a long domain and account name sideways
+PASS  [78s] admin 1440 long names: no horizontal overflow on the page
+PASS  [79s] admin 1440 keyboard: Tab reaches Delete website…
+PASS  [79s] admin 1440 keyboard: the dialog opens with focus on its title
+PASS  [79s] admin 1440 keyboard: every figure was read
+PASS  [79s] admin 1440 keyboard: Stays has no backups line before a backup exists
+PASS  [79s] admin 1440 keyboard: Tab from the title reaches Back up first
+PASS  [79s] admin 1440 keyboard: the backup started from the keyboard
+PASS  [79s] admin 1440 keyboard: focus stays on the busy button
+PASS  [84s] admin 1440 keyboard: done when the server says so
+PASS  [84s] admin 1440 keyboard: Stays now names the backup just made
+PASS  [84s] admin 1440 keyboard: Tab reaches the domain field
+PASS  [84s] admin 1440 keyboard: Tab reaches Delete website
+PASS  [84s] admin 1440 keyboard: deleted by keyboard, with the right body
+PASS  [85s] customer 390: no Delete website on the website's page
+PASS  [86s] customer 390: no Delete website on Settings by its address
+PASS  [86s] customer 390: no delete or backup was sent, and no customer list read
+PASS  [87s] customer 390: the row menu offers no delete
+PASS  [88s] customer 1440: no Delete website on the website's page
+PASS  [88s] customer 1440: no Delete website on Settings by its address
+PASS  [88s] customer 1440: no delete or backup was sent, and no customer list read
+PASS  [89s] customer 1440: the row menu offers no delete
+PASS  [89s] admin viewing as alice 390: no Delete website on the website's page
+PASS  [90s] admin viewing as alice 390: no Delete website on Settings by its address
+PASS  [90s] admin viewing as alice 390: no delete or backup was sent, and no customer list read
+PASS  [90s] admin viewing as alice 390: the row menu offers no delete
+PASS  [91s] admin viewing as alice 1440: no Delete website on the website's page
+PASS  [92s] admin viewing as alice 1440: no Delete website on Settings by its address
+PASS  [92s] admin viewing as alice 1440: no delete or backup was sent, and no customer list read
+PASS  [92s] admin viewing as alice 1440: the row menu offers no delete
+PASS  [93s] admin 1440: the row menu has no Delete entry (it stays on Settings, with this dialog only)
+TOTAL 142 PASS, 0 FAIL, 0 page errors

@@ -1,0 +1,151 @@
+PASS  [1s] admin 1440: alice's menu offers "Suspend websites…" and "Resume website…"
+PASS  [1s] admin 1440: bob's menu offers "Suspend website…" and no Resume
+PASS  [1s] admin 1440: carla's menu offers "Suspend websites…" and no Resume
+PASS  [1s] admin 1440: emptyco's menu offers no Suspend and no Resume
+PASS  [1s] admin 1440: kim's menu offers "Suspend websites…" and no Resume
+PASS  [1s] admin 1440: many's menu offers "Suspend websites…" and no Resume
+PASS  [1s] admin 1440: solo's menu offers "Suspend website…" and no Resume
+PASS  [1s] admin 1440: stopper's menu offers "Suspend websites…" and no Resume
+PASS  [2s] admin 1440: the dialog lists all 5 websites: the live ones by domain, then the suspended ones
+PASS  [2s] admin 1440: the live websites no one else opens are ticked
+PASS  [2s] admin 1440: the shared website is unticked and says who else opens it
+PASS  [2s] admin 1440: the already suspended one is left out, unticked and disabled, with its reason and since when
+PASS  [2s] admin 1440: it says it is left out
+PASS  [2s] admin 1440: the title names the customer's websites
+PASS  [2s] admin 1440: one line tells this from turning sign-in off
+PASS  [2s] admin 1440: the reason field has the per-website label
+PASS  [2s] admin 1440: the button counts what is ticked
+PASS  [2s] admin 1440: "Also give this reason…" is off and disabled while the reason is empty
+PASS  [2s] admin 1440: no horizontal overflow on the page with the dialog open
+PASS  [2s] admin 1440: nothing sticks out of the suspend dialog sideways
+PASS  [2s] admin 1440: no website row overlaps the next
+PASS  [3s] admin 1440: a 201-letter reason shows the server's words and sends nothing
+PASS  [3s] admin 1440: the count says by how much
+PASS  [3s] admin 1440: the confirm button is marked not usable
+PASS  [3s] admin 1440: nothing sticks out of the dialog with the 201-letter error sideways
+PASS  [3s] admin 1440: a 200-letter reason is accepted
+PASS  [3s] admin 1440: nothing sticks out of the dialog with a 200-letter reason sideways
+PASS  [3s] admin 1440: with a reason, "Also give this reason…" can be ticked
+PASS  [3s] admin 1440: one request per ticked website, in list order
+PASS  [3s] admin 1440: each sends only state, the trimmed reason and the revision it read, with the CSRF token
+PASS  [3s] admin 1440: nothing was sent for the shared or the already suspended website
+PASS  [3s] admin 1440: a partial run gets the warning mark, not the done mark
+PASS  [3s] admin 1440: the summary counts what was done
+PASS  [3s] admin 1440: the report names the refused website with the server's own words
+PASS  [3s] admin 1440: and says what to do next
+PASS  [3s] admin 1440: the request is under Technical details
+PASS  [3s] admin 1440: nothing sticks out of the report sideways
+PASS  [4s] admin 1440: focus is on Close when the run ends
+PASS  [4s] admin 1440: focus returns to alice's row button
+PASS  [4s] admin 1440: the page notice keeps the warning mark and the summary
+PASS  [4s] admin 1440: the row shows the new states without reloading the page
+PASS  [4s] admin 1440: no horizontal overflow after the run
+PASS  [5s] admin 1440: Resume ticks every suspended website
+PASS  [5s] admin 1440: Resume shows each one's reason
+PASS  [5s] admin 1440: Resume says the reasons differ
+PASS  [5s] admin 1440: a live shared website on Resume carries no "gives it back" note
+PASS  [5s] admin 1440: Resume has no reason field
+PASS  [5s] admin 1440: the live ones are listed as already live
+PASS  [5s] admin 1440: nothing sticks out of the resume dialog sideways
+PASS  [5s] admin 1440: Resume sends state active and the revision, never a reason
+PASS  [5s] admin 1440: a full run gets the done mark
+PASS  [5s] admin 1440: and says it plainly
+PASS  [6s] admin 1440: focus returns to the row after Resume too
+PASS  [6s] admin 1440: the row shows them live again
+PASS  [6s] admin 1440: every websites and customers request was answered by the stand-in
+PASS  [6s] admin 390: alice's menu offers "Suspend websites…" and "Resume website…"
+PASS  [6s] admin 390: bob's menu offers "Suspend website…" and no Resume
+PASS  [7s] admin 390: carla's menu offers "Suspend websites…" and no Resume
+PASS  [7s] admin 390: emptyco's menu offers no Suspend and no Resume
+PASS  [7s] admin 390: kim's menu offers "Suspend websites…" and no Resume
+PASS  [7s] admin 390: many's menu offers "Suspend websites…" and no Resume
+PASS  [7s] admin 390: solo's menu offers "Suspend website…" and no Resume
+PASS  [7s] admin 390: stopper's menu offers "Suspend websites…" and no Resume
+PASS  [7s] admin 390: the dialog lists all 5 websites: the live ones by domain, then the suspended ones
+PASS  [7s] admin 390: the live websites no one else opens are ticked
+PASS  [7s] admin 390: the shared website is unticked and says who else opens it
+PASS  [7s] admin 390: the already suspended one is left out, unticked and disabled, with its reason and since when
+PASS  [7s] admin 390: it says it is left out
+PASS  [8s] admin 390: the title names the customer's websites
+PASS  [8s] admin 390: one line tells this from turning sign-in off
+PASS  [8s] admin 390: the reason field has the per-website label
+PASS  [8s] admin 390: the button counts what is ticked
+PASS  [8s] admin 390: "Also give this reason…" is off and disabled while the reason is empty
+PASS  [8s] admin 390: no horizontal overflow on the page with the dialog open
+PASS  [8s] admin 390: nothing sticks out of the suspend dialog sideways
+PASS  [8s] admin 390: no website row overlaps the next
+PASS  [8s] admin 390: a 201-letter reason shows the server's words and sends nothing
+PASS  [8s] admin 390: the count says by how much
+PASS  [8s] admin 390: the confirm button is marked not usable
+PASS  [8s] admin 390: nothing sticks out of the dialog with the 201-letter error sideways
+PASS  [8s] admin 390: a 200-letter reason is accepted
+PASS  [8s] admin 390: nothing sticks out of the dialog with a 200-letter reason sideways
+PASS  [8s] admin 390: with a reason, "Also give this reason…" can be ticked
+PASS  [8s] admin 390: one request per ticked website, in list order
+PASS  [8s] admin 390: each sends only state, the trimmed reason and the revision it read, with the CSRF token
+PASS  [8s] admin 390: nothing was sent for the shared or the already suspended website
+PASS  [8s] admin 390: a partial run gets the warning mark, not the done mark
+PASS  [8s] admin 390: the summary counts what was done
+PASS  [8s] admin 390: the report names the refused website with the server's own words
+PASS  [9s] admin 390: and says what to do next
+PASS  [9s] admin 390: the request is under Technical details
+PASS  [9s] admin 390: nothing sticks out of the report sideways
+PASS  [9s] admin 390: focus is on Close when the run ends
+PASS  [9s] admin 390: focus returns to alice's row button
+PASS  [9s] admin 390: the page notice keeps the warning mark and the summary
+PASS  [9s] admin 390: the row shows the new states without reloading the page
+PASS  [9s] admin 390: no horizontal overflow after the run
+PASS  [10s] admin 390: Resume ticks every suspended website
+PASS  [10s] admin 390: Resume shows each one's reason
+PASS  [10s] admin 390: Resume says the reasons differ
+PASS  [10s] admin 390: a live shared website on Resume carries no "gives it back" note
+PASS  [10s] admin 390: Resume has no reason field
+PASS  [10s] admin 390: the live ones are listed as already live
+PASS  [10s] admin 390: nothing sticks out of the resume dialog sideways
+PASS  [10s] admin 390: Resume sends state active and the revision, never a reason
+PASS  [10s] admin 390: a full run gets the done mark
+PASS  [10s] admin 390: and says it plainly
+PASS  [11s] admin 390: focus returns to the row after Resume too
+PASS  [11s] admin 390: the row shows them live again
+PASS  [11s] admin 390: every websites and customers request was answered by the stand-in
+PASS  [12s] admin 1440 again: ticking it ticks the already suspended website
+PASS  [12s] admin 1440 again: and says what that does
+PASS  [12s] admin 1440 again: the suspended one is sent state suspended with the new reason
+PASS  [12s] admin 1440 again: its since-when stays (stand-in keeps it as the server's keepSuspension does)
+PASS  [13s] admin 1440 conflict: each website is sent once; the conflicting one is not sent again
+PASS  [13s] admin 1440 conflict: no reason key is sent when the field is empty
+PASS  [13s] admin 1440 conflict: the report has the server's words for the conflict
+PASS  [13s] admin 1440 conflict: it read the website again once and says what it is now
+PASS  [13s] admin 1440 conflict: and what to do next
+PASS  [13s] admin 1440 conflict: the rest still ran
+PASS  [16s] admin 390 stop: progress says "Suspending 2 of 4" and names the website
+PASS  [16s] admin 390 stop: Stop says it finishes the one in flight
+PASS  [18s] admin 390 stop: after Stop on the second, exactly two were sent
+PASS  [18s] admin 390 stop: the report says the rest was not tried because of Stop
+PASS  [18s] admin 390 stop: and names each one not tried
+PASS  [18s] admin 390 stop: a stopped run gets the warning mark
+PASS  [18s] admin 390 stop: nothing sticks out of the stopped report sideways
+PASS  [19s] admin 390 one: one website is spoken of in the singular
+PASS  [20s] admin 390 one: with nothing ticked it says so and the button is not usable
+PASS  [20s] admin 390 one: the report never says "all 1" or "1 websites"
+PASS  [20s] admin 390 none: a customer with no websites is offered neither job
+PASS  [21s] admin 390 forty: all 40 are listed
+PASS  [21s] admin 390 forty: the list scrolls inside the dialog
+PASS  [21s] admin 390 forty: the dialog fits the screen
+PASS  [21s] admin 390 forty: the confirm button is reachable on a 390 px screen
+PASS  [21s] admin 390 forty: no horizontal overflow on the page
+PASS  [21s] admin 390 forty: nothing sticks out of the dialog with 40 websites and long domains sideways
+PASS  [21s] admin 390 forty: nothing sticks out of the scrolling list sideways
+PASS  [21s] admin 390 forty: no website row overlaps the next (long domains wrap inside their row)
+PASS  [22s] keyboard 1440: Tab reaches kim's row menu
+PASS  [22s] keyboard 1440: the arrow keys reach "Suspend websites…"
+PASS  [22s] keyboard 1440: the reason field has focus when the dialog opens
+PASS  [22s] keyboard 1440: Enter in the field sends both websites with the reason
+PASS  [22s] keyboard 1440: focus is on Close
+PASS  [22s] keyboard 1440: focus is back on kim's row menu
+PASS  [24s] customer 390: the customer sees no customer rows and no Suspend or Resume websites
+PASS  [24s] customer 390: nothing was sent to the state route
+PASS  [26s] view-as 1440: the customer sees no customer rows and no Suspend or Resume websites
+PASS  [26s] view-as 1440: nothing was sent to the state route
+
+TOTAL  149 PASS, 0 FAIL

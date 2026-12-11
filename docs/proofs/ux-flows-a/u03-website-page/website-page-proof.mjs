@@ -593,8 +593,9 @@ for (const role of roles) {
   await open(page, bakery, "domains");
   await page.locator(tid("show-dns")).first().click();
   const help = await textOf(page, `${tid("dns-help")}:visible`);
-  say(`OBSERVED  ${role.id}, Domains: the DNS help is unchanged and still names no address: "${help.slice(0, 220)}"`);
-  check(`${role.id}, Domains: the DNS help shows (unchanged)`, /Points to This server's public IP address/.test(help), help.slice(0, 200));
+  say(`OBSERVED  ${role.id}, Domains: the DNS help: "${help.slice(0, 220)}"`);
+  // Since ux-plain-words the help lists the record to set (type, name, value) instead of "Points to".
+  check(`${role.id}, Domains: the DNS help lists the record to set`, /Set this record where you manage the domain's DNS/.test(help) && /Type/.test(help) && /Value/.test(help), help.slice(0, 200));
   // The counts are as they were before this unit ("N of 16"): the glossary has no wording for them.
   check(`${role.id}, Domains: the counts are unchanged`, (await textOf(page, tid("domains-count"))) === "3 of 16" && (await textOf(page, tid("redirects-count"))) === "1 of 100", `${await textOf(page, tid("domains-count"))} | ${await textOf(page, tid("redirects-count"))}`);
   await shot(page, `${role.id}-domains-dns-help-open-1440`);

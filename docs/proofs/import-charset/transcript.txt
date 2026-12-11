@@ -1,0 +1,16 @@
+## Before: the import's arguments as they were
+RUN   before-a: exit 1, stored bytes none, client said: -------------- INSERT INTO notes VALUES (1,'café 😀') --------------  ERROR 1366 (22007) at line 3: Incorrect string value: '\xF0\x9F\x98\x80' for column `proof_wp`.`notes`.`body` at row 1 
+RUN   before-b: exit 0, stored bytes 636166C3A920F09F9880
+PASS  before: a dump with SET NAMES utf8mb4 keeps its text  [636166C3A920F09F9880]
+RUN   before-c: exit 0, stored bytes 636166C3A9
+PASS  before: a dump with SET NAMES latin1 keeps its text  [636166C3A9]
+NOTE  before: the dump with no SET NAMES line did not keep its text (exit 1, stored none)
+## After: --default-character-set=utf8mb4 added
+RUN   after-a: exit 0, stored bytes 636166C3A920F09F9880
+PASS  after: a dump with no SET NAMES line keeps its text  [636166C3A920F09F9880]
+PASS  after: that import exits 0  [0]
+RUN   after-b: exit 0, stored bytes 636166C3A920F09F9880
+PASS  after: a dump with SET NAMES utf8mb4 keeps its text  [636166C3A920F09F9880]
+RUN   after-c: exit 0, stored bytes 636166C3A9
+PASS  after: a dump with SET NAMES latin1 keeps its text  [636166C3A9]
+6 PASS, 0 FAIL

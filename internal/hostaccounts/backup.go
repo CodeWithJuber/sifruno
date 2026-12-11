@@ -489,9 +489,13 @@ func rootSQLArgs() []string {
 
 // importArgs loads a dump as the temporary user, from its own option file,
 // into exactly one database. --binary-mode turns off the client's own
-// commands (such as \! for a shell) while reading the dump.
+// commands (such as \! for a shell) while reading the dump. The connection
+// starts as utf8mb4, the character set every dump made here is written in
+// (dumpArgs): a dump with no SET NAMES line of its own (mysqldump --compact,
+// a hand-made file) would otherwise be read in the client's own default,
+// which refuses a 4-byte character. A dump that has the line keeps its own.
 func importArgs(cnf, db string) []string {
-	return []string{"--defaults-file=" + cnf, "--binary-mode", "--batch", "--one-database", db}
+	return []string{"--defaults-file=" + cnf, "--default-character-set=utf8mb4", "--binary-mode", "--batch", "--one-database", db}
 }
 
 // copyArgs copies the staged home into the account's home as the site user:

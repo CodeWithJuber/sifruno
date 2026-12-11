@@ -1,0 +1,278 @@
+package activitylog
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// openTest is a store in a fresh folder whose reports are kept.
+func openTest(t *testing.T) (*Store, *[]string) {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "activity"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	reports := &[]string{}
+	s.logf = func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		*reports = append(*reports, fmt.Sprintf(format, args...))
+	}
+	return s, reports
+}
+
+func change(status int, id string) Entry {
+	return Entry{At: time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC), Actor: "local-operator", Operation: "website-state", Method: "POST",
+		Route: "/api/v1/websites/sites/{account_id}/state", IDs: map[string]string{"account_id": id}, Status: status}
+}
+
+func seqs(items []Entry) []uint64 {
+	out := []uint64{}
+	for _, e := range items {
+		out = append(out, e.Seq)
+	}
+	return out
+}
+
+func TestAppendAndReadNewestFirst(t *testing.T) {
+	s, reports := openTest(t)
+	if page, err := s.List(Query{}); err != nil || len(page.Items) != 0 || page.Next != 0 {
+		t.Fatalf("empty: %+v %v", page, err)
+	}
+	for i := 0; i < 5; i++ {
+		s.Record(change(200, fmt.Sprintf("site%d", i)))
+	}
+	s.Sync()
+	page, err := s.List(Query{})
+	if err != nil || fmt.Sprint(seqs(page.Items)) != "[5 4 3 2 1]" || page.Next != 0 {
+		t.Fatalf("%v %v", seqs(page.Items), err)
+	}
+	if got := page.Items[0]; got.IDs["account_id"] != "site4" || got.Actor != "local-operator" || got.Status != 200 || got.At.Location() != time.UTC {
+		t.Fatalf("newest: %+v", got)
+	}
+	if len(*reports) != 0 {
+		t.Fatalf("reports: %v", *reports)
+	}
+}
+
+func TestPagingAndOnlyFailed(t *testing.T) {
+	s, _ := openTest(t)
+	for i := 1; i <= 450; i++ {
+		status := 200
+		if i%3 == 0 {
+			status = 403
+		}
+		s.Record(change(status, "a"))
+	}
+	s.Sync()
+	first, _ := s.List(Query{})
+	if len(first.Items) != PageMax || first.Items[0].Seq != 450 || first.Next != 251 {
+		t.Fatalf("first page: %d items, next %d", len(first.Items), first.Next)
+	}
+	second, _ := s.List(Query{Before: first.Next})
+	if len(second.Items) != PageMax || second.Items[0].Seq != 250 || second.Next != 51 {
+		t.Fatalf("second page: %d, %d, next %d", len(second.Items), second.Items[0].Seq, second.Next)
+	}
+	third, _ := s.List(Query{Before: second.Next})
+	if len(third.Items) != 50 || third.Items[49].Seq != 1 || third.Next != 0 {
+		t.Fatalf("last page: %d next %d", len(third.Items), third.Next)
+	}
+	failed, _ := s.List(Query{Failed: true, Limit: 10})
+	if len(failed.Items) != 10 || failed.Items[0].Seq != 450 || failed.Items[1].Seq != 447 || failed.Next != 423 {
+		t.Fatalf("failed: %v next %d", seqs(failed.Items), failed.Next)
+	}
+	for _, e := range failed.Items {
+		if !e.Failed() {
+			t.Fatalf("%+v is not failed", e)
+		}
+	}
+}
+
+// When the current file is full it becomes the previous one, and the
+// previous one's entries are lost: the newest between perFile and
+// 2*perFile entries are kept.
+func TestBoundAndRotation(t *testing.T) {
+	s, _ := openTest(t)
+	s.perFile = 10
+	for i := 0; i < 35; i++ {
+		s.Record(change(200, "a"))
+	}
+	s.Sync()
+	page, _ := s.List(Query{})
+	if len(page.Items) != 15 || page.Items[0].Seq != 35 || page.Items[14].Seq != 21 {
+		t.Fatalf("kept %v", seqs(page.Items))
+	}
+	names, _ := os.ReadDir(s.dir)
+	var files []string
+	for _, n := range names {
+		files = append(files, n.Name())
+	}
+	if fmt.Sprint(files) != "[.sifruno-state activity.1.jsonl activity.jsonl]" {
+		t.Fatalf("files %v", files)
+	}
+	// A new store on the same folder carries on counting.
+	again, err := Open(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.perFile = 10
+	again.Record(change(200, "b"))
+	again.Sync()
+	page, _ = again.List(Query{})
+	if page.Items[0].Seq != 36 || len(page.Items) != 16 {
+		t.Fatalf("after reopen %v", seqs(page.Items))
+	}
+}
+
+func TestManyAtOnce(t *testing.T) {
+	s, reports := openTest(t)
+	var wg sync.WaitGroup
+	for i := 0; i < 64; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			s.Record(change(200, fmt.Sprintf("s%d", i)))
+		}(i)
+	}
+	wg.Wait()
+	s.Sync()
+	page, _ := s.List(Query{})
+	if len(page.Items) != 64 || page.Items[0].Seq != 64 || page.Items[63].Seq != 1 {
+		t.Fatalf("%d entries", len(page.Items))
+	}
+	ids := map[string]bool{}
+	for _, e := range page.Items {
+		ids[e.IDs["account_id"]] = true
+	}
+	if len(ids) != 64 || len(*reports) != 0 {
+		t.Fatalf("%d distinct, reports %v", len(ids), *reports)
+	}
+}
+
+func TestDamagedLinesSkipped(t *testing.T) {
+	s, _ := openTest(t)
+	s.Record(change(200, "first"))
+	s.Sync()
+	f, err := os.OpenFile(filepath.Join(s.dir, currentFile), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Not JSON, an unknown key, a missing actor, an overlong line, and a
+	// line cut short (no line break) at the end.
+	f.WriteString("not json\n")
+	f.WriteString(`{"seq":7,"at":"2026-12-11T12:00:00Z","actor":"x","operation":"o","method":"POST","route":"/r","status":200,"body":"secret"}` + "\n")
+	f.WriteString(`{"seq":8,"at":"2026-12-11T12:00:00Z","operation":"o","method":"POST","route":"/r","status":200}` + "\n")
+	f.WriteString(strings.Repeat("x", 3*maxLine) + "\n")
+	f.WriteString(`{"seq":9,"at":"2026-12`)
+	f.Close()
+	page, err := s.List(Query{})
+	if err != nil || fmt.Sprint(seqs(page.Items)) != "[1]" {
+		t.Fatalf("%v %v", seqs(page.Items), err)
+	}
+	// A new store starts, writes after the cut line on a line of its own,
+	// and reads both good entries.
+	again, err := Open(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Record(change(500, "second"))
+	again.Sync()
+	page, err = again.List(Query{})
+	if err != nil || fmt.Sprint(seqs(page.Items)) != "[2 1]" || page.Items[0].IDs["account_id"] != "second" {
+		t.Fatalf("%v %v", seqs(page.Items), err)
+	}
+}
+
+func TestModes(t *testing.T) {
+	s, _ := openTest(t)
+	s.Record(change(200, "a"))
+	s.Sync()
+	dir, _ := os.Stat(s.dir)
+	file, _ := os.Stat(filepath.Join(s.dir, currentFile))
+	if dir.Mode().Perm() != 0o700 || file.Mode().Perm() != 0o600 {
+		t.Fatalf("folder %v file %v", dir.Mode().Perm(), file.Mode().Perm())
+	}
+	// A file left with wider permissions is narrowed when a store starts.
+	if err := os.Chmod(filepath.Join(s.dir, currentFile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := Open(s.dir)
+	again.Sync()
+	file, _ = os.Stat(filepath.Join(s.dir, currentFile))
+	if file.Mode().Perm() != 0o600 {
+		t.Fatalf("file %v", file.Mode().Perm())
+	}
+}
+
+// A write that fails loses its entry, does not panic, and is reported once
+// until a write works again. A directory where the file should be fails
+// even for root.
+func TestFailedWriteReportedOnce(t *testing.T) {
+	s, reports := openTest(t)
+	if err := os.Mkdir(filepath.Join(s.dir, currentFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		s.Record(change(200, "lost"))
+	}
+	s.Sync()
+	if len(*reports) != 1 || !strings.Contains((*reports)[0], "a change was not recorded") {
+		t.Fatalf("reports %v", *reports)
+	}
+	if _, err := s.List(Query{}); err == nil {
+		t.Fatal("a folder in place of the file read as a record")
+	}
+	os.Remove(filepath.Join(s.dir, currentFile))
+	s.Record(change(200, "kept"))
+	s.Sync()
+	page, err := s.List(Query{})
+	if err != nil || len(page.Items) != 1 || page.Items[0].IDs["account_id"] != "kept" {
+		t.Fatalf("%+v %v", page, err)
+	}
+	os.Remove(filepath.Join(s.dir, currentFile))
+	os.Mkdir(filepath.Join(s.dir, currentFile), 0o700)
+	s.Record(change(200, "lost again"))
+	s.Sync()
+	if len(*reports) != 2 {
+		t.Fatalf("reports after working again %v", *reports)
+	}
+}
+
+// A full queue drops the entry at once, reported once; Record never waits.
+func TestFullQueueDropsWithoutWaiting(t *testing.T) {
+	s, reports := openTest(t)
+	// Hold the files so the writer cannot drain the queue.
+	s.Sync()
+	s.files.Lock()
+	start := time.Now()
+	for i := 0; i < QueueSize+50; i++ {
+		s.Record(change(200, "a"))
+	}
+	elapsed := time.Since(start)
+	s.files.Unlock()
+	s.Sync()
+	// The limit is generous so a busy machine does not fail it; a Record
+	// that waited for the writer would never return.
+	if elapsed > 5*time.Second {
+		t.Fatalf("recording took %v", elapsed)
+	}
+	if len(*reports) != 1 || !strings.Contains((*reports)[0], "already waiting") {
+		t.Fatalf("reports %v", *reports)
+	}
+	page, _ := s.List(Query{Limit: 1})
+	if page.Items[0].Seq < QueueSize || page.Items[0].Seq > QueueSize+1 {
+		t.Fatalf("written %d", page.Items[0].Seq)
+	}
+}
+
+func TestNilStore(t *testing.T) {
+	var s *Store
+	s.Record(change(200, "a"))
+	s.Sync()
+}

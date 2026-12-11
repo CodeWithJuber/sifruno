@@ -395,7 +395,8 @@ for (const width of [390, 1440]) {
   await page.getByTestId("alerts-save").click();
   await page.getByTestId("alerts-webhook-error").filter({ hasText: "was not saved" }).waitFor({ timeout: 10000 });
   check(`${tag}: the server's refusal shows under the address`, (await page.getByTestId("alerts-webhook-error").textContent()).includes("The webhook address was not saved"));
-  check(`${tag}: focus goes back to the address`, await input.evaluate((el) => el === document.activeElement));
+  // The page moves focus in the frame after the refusal shows, so wait for it.
+  check(`${tag}: focus goes back to the address`, await page.waitForFunction(() => document.activeElement?.getAttribute("data-testid") === "alerts-webhook-input", undefined, { timeout: 2000 }).then(() => true, () => false), await testId(page));
   check(`${tag}: the refused address is still in the field to correct`, (await input.inputValue()) === hook);
   await context.close();
 }

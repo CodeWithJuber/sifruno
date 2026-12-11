@@ -260,7 +260,8 @@ for (const width of [390, 1440]) {
   await page.getByTestId("your-business-email-error").waitFor({ timeout: 10000 });
   const serverWhy = await page.getByTestId("your-business-email-error").textContent();
   check(`${tag}: the server's refusal shows under the field it names`, serverWhy.includes("The support email must be one email address"), serverWhy);
-  check(`${tag}: focus goes to that field`, await page.getByTestId("your-business-email").evaluate((el) => el === document.activeElement));
+  // The page moves focus in the frame after the refusal shows, so wait for it.
+  check(`${tag}: focus goes to that field`, await page.waitForFunction(() => document.activeElement?.getAttribute("data-testid") === "your-business-email", undefined, { timeout: 2000 }).then(() => true, () => false));
   await context.close();
 }
 

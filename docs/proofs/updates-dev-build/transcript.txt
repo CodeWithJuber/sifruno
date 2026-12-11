@@ -1,0 +1,60 @@
+PASS  dev build, 1440 px: says a development build of Sifruno is installed
+PASS  dev build, 1440 px: no "Update available", no Update now
+PASS  dev build, 1440 px: plain explanation that Sifruno cannot tell newer from older
+PASS  dev build, 1440 px: the latest release v0.1.0 is still shown
+PASS  dev build, 1440 px: the commit is under Technical details, closed
+PASS  dev build, 1440 px: secondary button "Install v0.1.0 instead" (outline, not the main button)
+PASS  dev build, 1440 px: no sideways scrolling
+PASS  dev build, 1440 px: Technical details hold the build and the commit
+PASS  dev build, 1440 px: details open, no sideways scrolling
+PASS  dev build, 1440 px: confirm says it replaces this build with v0.1.0, which may be older
+PASS  dev build, 1440 px: confirm says what the restart does
+PASS  dev build, 1440 px: confirm button is "Install v0.1.0", the safe button has focus
+PASS  dev build, 1440 px: confirm dialog, no sideways scrolling
+PASS  dev build, 1440 px: Not now sends nothing
+PASS  dev build, 1440 px: confirming sends exactly {tag, replace_development_build: true}
+PASS  dev build, 1440 px: the page follows the install ("Updating to Sifruno v0.1.0")
+PASS  dev build, 1440 px: no page errors or console errors
+      stand-in error answers: 404 /api/v1/platform, 404 /api/v1/server, 404 /api/v1/services, 404 /api/v1/host-contact
+PASS  refused, 1440 px: says what happened, why and what to do
+PASS  refused, 1440 px: the request detail sits under Technical details, closed
+PASS  refused, 1440 px: no sideways scrolling, no page errors
+      stand-in error answers: 404 /api/v1/platform, 404 /api/v1/server, 404 /api/v1/services, 404 /api/v1/host-contact, 409 POST /api/v1/updates
+PASS  release, 1440 px: "Sifruno v0.1.0 is installed" and "Sifruno v0.2.0 is available"
+PASS  release, 1440 px: Update now is the main button; no development-build text, no Install instead
+PASS  release, 1440 px: no sideways scrolling
+PASS  release, 1440 px: confirm text as before
+PASS  release, 1440 px: Update now sends exactly {tag}, without the development-build field
+PASS  release, 1440 px: no page errors or console errors
+      stand-in error answers: 404 /api/v1/platform, 404 /api/v1/server, 404 /api/v1/services, 404 /api/v1/host-contact
+PASS  dev build, 390 px: says a development build of Sifruno is installed
+PASS  dev build, 390 px: no "Update available", no Update now
+PASS  dev build, 390 px: plain explanation that Sifruno cannot tell newer from older
+PASS  dev build, 390 px: the latest release v0.1.0 is still shown
+PASS  dev build, 390 px: the commit is under Technical details, closed
+PASS  dev build, 390 px: secondary button "Install v0.1.0 instead" (outline, not the main button)
+PASS  dev build, 390 px: no sideways scrolling
+PASS  dev build, 390 px: Technical details hold the build and the commit
+PASS  dev build, 390 px: details open, no sideways scrolling
+PASS  dev build, 390 px: confirm says it replaces this build with v0.1.0, which may be older
+PASS  dev build, 390 px: confirm says what the restart does
+PASS  dev build, 390 px: confirm button is "Install v0.1.0", the safe button has focus
+PASS  dev build, 390 px: confirm dialog, no sideways scrolling
+PASS  dev build, 390 px: Not now sends nothing
+PASS  dev build, 390 px: confirming sends exactly {tag, replace_development_build: true}
+PASS  dev build, 390 px: the page follows the install ("Updating to Sifruno v0.1.0")
+PASS  dev build, 390 px: no page errors or console errors
+      stand-in error answers: 404 /api/v1/platform, 404 /api/v1/server, 404 /api/v1/services, 404 /api/v1/host-contact
+PASS  refused, 390 px: says what happened, why and what to do
+PASS  refused, 390 px: the request detail sits under Technical details, closed
+PASS  refused, 390 px: no sideways scrolling, no page errors
+      stand-in error answers: 404 /api/v1/platform, 404 /api/v1/server, 404 /api/v1/services, 404 /api/v1/host-contact, 409 POST /api/v1/updates
+PASS  release, 390 px: "Sifruno v0.1.0 is installed" and "Sifruno v0.2.0 is available"
+PASS  release, 390 px: Update now is the main button; no development-build text, no Install instead
+PASS  release, 390 px: no sideways scrolling
+PASS  release, 390 px: confirm text as before
+PASS  release, 390 px: Update now sends exactly {tag}, without the development-build field
+PASS  release, 390 px: no page errors or console errors
+      stand-in error answers: 404 /api/v1/platform, 404 /api/v1/server, 404 /api/v1/services, 404 /api/v1/host-contact
+
+52 PASS, 0 FAIL

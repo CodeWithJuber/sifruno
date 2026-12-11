@@ -3,7 +3,7 @@ import type { CustomerList } from "./customers-api";
 import type { BackupStorage } from "./site-backups-api";
 import type { Website } from "./websites-api";
 import type { WebsiteJob } from "./wordpress-api";
-import { yourHost } from "./your-host";
+import { hostLabel } from "./your-host";
 
 // Home's "Get started" list: what makes a new server ready for customers,
 // read from the server's real state each time Home opens. Each step says why
@@ -106,7 +106,8 @@ export function panelAddressStep(reading: Reading<PasskeyStatus>, origin: string
 // it. "untrusted": open at the name, which has no trusted certificate yet.
 // "no-name": the panel has no name. "unknown": open at another address, so
 // this page cannot tell. admin: the viewer can act on Get started; a
-// customer is told who can.
+// customer is told who can. hostName names the host for a customer (Settings, Your
+// business); without it the note says "your host".
 export type TrustPlace = "setup-link" | "phpmyadmin";
 export interface TrustNote {
   state: "untrusted" | "no-name" | "unknown";
@@ -119,10 +120,10 @@ export interface TrustNote {
 
 const getStartedStep = "Get started's step \"Give the panel its own address\" shows what to check";
 
-export function panelTrustNote(status: PasskeyStatus, origin: string, place: TrustPlace, admin = true): TrustNote | undefined {
+export function panelTrustNote(status: PasskeyStatus, origin: string, place: TrustPlace, admin = true, hostName?: string): TrustNote | undefined {
   if (status.available) return undefined;
   const warning = "\"Your connection is not private\"";
-  const customerNext = `Ask ${yourHost} to give the panel a certificate browsers trust.`;
+  const customerNext = `Ask ${hostLabel(hostName)} to give the panel a certificate browsers trust.`;
   if (!status.address) {
     // Without a name the panel serves no phpMyAdmin: the button says why.
     if (place === "phpmyadmin") return undefined;

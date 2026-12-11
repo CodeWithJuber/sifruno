@@ -1,5 +1,5 @@
 import { validSession } from "./sites-api";
-import { onlyYourHostCan, yourHost } from "./your-host";
+import { hostLabel, onlyYourHostCan } from "./your-host";
 
 // Client for a website's Domains page: its other domains (aliases, which
 // serve the same website), its redirects and its "Always use HTTPS" switch. The
@@ -182,29 +182,30 @@ export type AlwaysHttps =
 // where. Anyone else is a customer (the default, as before): it gets a step
 // its own login can take, or is told that only its host can act. A
 // customer is never sent to the website's Settings actions, Hosting
-// accounts or the server.
-export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https" | "aliases">, now: Date = new Date(), admin = false): AlwaysHttps {
+// accounts or the server. hostName names the host in a customer's words
+// (Settings, Your business); without it they say "your host".
+export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https" | "aliases">, now: Date = new Date(), admin = false, hostName?: string): AlwaysHttps {
   if (site.state !== "active") {
     if (site.state === "suspended") {
       return admin
         ? { kind: "not-live", why: "This website is suspended, so its domains answer with an error page.", next: "Resume the website in its Settings tab to change this." }
-        : { kind: "not-live", why: `This website was suspended by ${yourHost}, so its domains answer with an error page.`, next: onlyYourHostCan("resume it") };
+        : { kind: "not-live", why: `This website was suspended by ${hostLabel(hostName)}, so its domains answer with an error page.`, next: onlyYourHostCan("resume it", hostName) };
     }
     return admin
       ? { kind: "not-live", why: "The hosting account needs a check before this can change.", next: "Open Hosting accounts, under Advanced in the menu, to see what the account needs." }
-      : { kind: "not-live", why: "The hosting account needs a check before this can change.", next: onlyYourHostCan("run that check") };
+      : { kind: "not-live", why: "The hosting account needs a check before this can change.", next: onlyYourHostCan("run that check", hostName) };
   }
   if (!site.https.on) {
     // An alias says "off" only when this server has no certificate manager.
     if (site.aliases.some((alias) => alias.https === "off")) {
-      return { kind: "no-certificates-here", why: "Certificates are not set up on this server, so the website has none and stays on http://.", next: admin ? "On the server, as root, run the installer again with your email address: ./install.sh --acme-email you@example.com. Websites then get certificates by themselves." : onlyYourHostCan("set up certificates on this server") };
+      return { kind: "no-certificates-here", why: "Certificates are not set up on this server, so the website has none and stays on http://.", next: admin ? "On the server, as root, run the installer again with your email address: ./install.sh --acme-email you@example.com. Websites then get certificates by themselves." : onlyYourHostCan("set up certificates on this server", hostName) };
     }
     // The panel asks for one by itself once the domain points here, but
     // one may still not come (the certificate authority refuses or limits
     // it), so the step ends with who to ask, or for an admin where to look.
     return { kind: "no-certificate", why: "This website has no certificate yet, so visitors cannot be sent to https:// without a security warning.", next: admin
       ? `Point ${site.domain} at this server with the DNS record below, and keep port 80 open to the internet: the certificate authority checks the domain there. The panel asks every few hours by itself. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme`
-      : `Get a certificate on this tab first: point ${site.domain} at this server with the DNS record below. The panel tries every few hours; if no certificate comes within a day, contact ${yourHost}.` };
+      : `Get a certificate on this tab first: point ${site.domain} at this server with the DNS record below. The panel tries every few hours; if no certificate comes within a day, contact ${hostLabel(hostName)}.` };
   }
   const until = site.https.not_after ? new Date(site.https.not_after) : undefined;
   if (until && !Number.isNaN(until.getTime()) && until.getTime() <= now.getTime()) {

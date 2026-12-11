@@ -426,3 +426,23 @@ test("the sidebar: eight jobs under their headings, the older screens under More
   assert.equal(pages.litEntry(pages.pageById("new-website")), "new-website");
   assert.equal(pages.litEntry(pages.pageById("website-job")), "websites");
 });
+
+test("a customer's Home names the host in every sentence when a name is set, and keeps today's words without one", () => {
+  const sites = [
+    own(1, "paused.example.com", { state: "suspended" }), own(2, "check.example.com", { state: "recovery_required" }),
+    own(3, "gone.example.com", { state: "partly_deleted" }), own(4, "odd.example.com", { state: "moving" }),
+    own(5, "full.example.com", { usage: usage(5 * gib, 5 * gib), site_folder_changed: true, https: { on: false, not_after: "" } }),
+  ];
+  const unavailable = { what: "Your websites could not be loaded.", why: "The panel could not reach its server.", next: "", technical: "", status: 0 };
+  for (const change of [{}, { problem: unavailable }]) {
+    const plain = words(customer(sites, change));
+    const named = words(customer(sites, { ...change, hostName: "HostLelo" }));
+    assert.ok(plain.includes("your host"), "the generic words are there to replace");
+    assert.doesNotMatch(plain, /HostLelo/);
+    assert.equal(named, plain.replaceAll("your host", "HostLelo (your host)"));
+  }
+  assert.equal(home.customerHome({ can, now, hostName: "HostLelo" }).help, "Need help? Contact HostLelo (your host).");
+  assert.equal(home.customerNoWebsitesFor("HostLelo").detail, "HostLelo (your host) has not given this login a website yet.");
+  assert.deepEqual(home.customerNoWebsitesFor(), home.customerNoWebsites);
+  assert.equal(home.customerProblem(unavailable, "HostLelo").next, "Check that this computer is online, then try again. If it keeps failing, contact HostLelo (your host).");
+});

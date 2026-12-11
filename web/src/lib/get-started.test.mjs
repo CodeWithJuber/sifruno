@@ -222,3 +222,11 @@ test("the note beside a setup link and Open phpMyAdmin follows the panel's certi
   assert.equal(elsewhere.href, `${origin}/`);
   assert.equal(gs.panelTrustNote(untrusted, "http://127.0.0.1:8080", "phpmyadmin").state, "unknown");
 });
+
+test("a customer's note names the host when a name is set", () => {
+  const untrusted = { available: false, address: origin, detail: "Passkeys need a certificate browsers trust." };
+  assert.equal(gs.panelTrustNote(untrusted, origin, "phpmyadmin", false, "HostLelo").next, "Ask HostLelo (your host) to give the panel a certificate browsers trust.");
+  assert.equal(gs.panelTrustNote(untrusted, origin, "phpmyadmin", false, "").next, "Ask your host to give the panel a certificate browsers trust.");
+  // The admin's step is its own, name or not.
+  assert.equal(gs.panelTrustNote(untrusted, origin, "phpmyadmin", true, "HostLelo").next, gs.panelTrustNote(untrusted, origin, "phpmyadmin").next);
+});

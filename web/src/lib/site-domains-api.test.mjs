@@ -369,3 +369,18 @@ test("a customer's own step never names the server, and a step for the person's 
     });
   }
 });
+
+test("Always use HTTPS names the host in a customer's words when a name is set", () => {
+  const now = new Date("2026-11-26T12:00:00Z");
+  const site = api.parseSiteDomains(detail());
+  const cases = [{ ...site, state: "suspended" }, { ...site, state: "recovery_required" }, { ...site, https: { on: false, not_after: "" } },
+    { ...site, https: { on: false, not_after: "" }, aliases: [{ name: "www.example.com", https: "off" }] }];
+  for (const c of cases) {
+    const plain = api.alwaysHttps(c, now);
+    const named = api.alwaysHttps(c, now, false, "HostLelo");
+    assert.match(`${plain.why} ${plain.next}`, /your host/);
+    assert.deepEqual(named, { ...plain, why: plain.why.replaceAll("your host", "HostLelo (your host)"), next: plain.next.replaceAll("your host", "HostLelo (your host)") });
+    // An admin reads its own steps, name or not.
+    assert.deepEqual(api.alwaysHttps(c, now, true, "HostLelo"), api.alwaysHttps(c, now, true));
+  }
+});

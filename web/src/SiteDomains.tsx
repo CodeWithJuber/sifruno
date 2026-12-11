@@ -15,8 +15,9 @@ import { Switch } from "@/components/ui/switch";
 import { alwaysHttps, certificateOrigin, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
 import type { SiteDomains as Domains, WebsiteRedirect } from "@/lib/site-domains-api";
 import { aliasFact, certificateFact } from "@/lib/website-view";
-import { nextStepFor, onlyYourHostCan, yourHost } from "@/lib/your-host";
+import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
+import { useHostName } from "@/websites/state";
 import type { Announcer, Problem } from "@/websites/state";
 import { useSiteDomains } from "@/websites/use-site-domains";
 import { BusyButton, Outcome, ProblemAlert, StatusLight } from "./WebsitesPage";
@@ -194,6 +195,7 @@ function AddRedirectDialog({ site, open, onOpenChange, busy, problem, announcer,
 
 export function SiteDomains({ accountId }: { accountId: string }) {
   const { viewer } = useShell();
+  const hostName = useHostName();
   // A login that may not change the switch does not see it.
   const canHttps = viewer.can("POST /api/v1/websites/sites/{account_id}/always-https");
   const d = useSiteDomains(accountId);
@@ -242,8 +244,8 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       <AlertTitle>{site.state === "suspended" ? "Suspended: domains show an error page" : "Domains cannot change now"}</AlertTitle>
       {/* An admin resumes or checks it; a customer is told who can. */}
       <AlertDescription>{site.state === "suspended"
-        ? nextStepFor(viewer.restricted, "Resume the website in its Settings tab to change them.", `This website was suspended by ${yourHost}. ${onlyYourHostCan("resume it")}`)
-        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings tab says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check")}`)}</AlertDescription>
+        ? nextStepFor(viewer.restricted, "Resume the website in its Settings tab to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
+        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings tab says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
     </Alert>}
 
     {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}
@@ -360,7 +362,8 @@ export function SiteDomains({ accountId }: { accountId: string }) {
 // changes only while the website is live with a valid certificate;
 // otherwise it cannot be pressed, and one line says why and what next.
 function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onChange }: { site: Domains; admin: boolean; locked: boolean; saving?: boolean; status: string; failure?: Problem; onChange: (on: boolean) => void }) {
-  const state = alwaysHttps(site, new Date(), admin);
+  const hostName = useHostName();
+  const state = alwaysHttps(site, new Date(), admin, hostName);
   const blocked = state.kind !== "ready";
   const checked = saving ?? site.always_https;
   const cert = certificateFact(site.https);

@@ -5,7 +5,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, CircleX, ExternalLink, Eye, EyeOff, Info, RefreshCw, Undo2, UserRoundPlus } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { DnsHelp } from "@/components/dns-help";
+import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
@@ -22,6 +22,8 @@ import { phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
 import { customerFromAddress, newCustomerSearch } from "@/lib/new-customer";
 import { useShell } from "@/shell/context";
 import { useNewSitePhp } from "@/websites/use-new-site-php";
+import { useHostName } from "@/websites/state";
+import { usePointTo } from "@/websites/use-site-domains";
 import "./new-website.css";
 
 // The "New website" wizard: a form for a WordPress site or a PHP site, then
@@ -505,6 +507,20 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
 // Where a PHP site's files go and how to put them there. SFTP signs in with
 // a key only, since the account's password is locked; the key is added under
 // SFTP access on the website's Files tab.
+// The end of New website, while the website has no certificate: how to
+// point its domain here, with this server's address from the website's
+// read. A link to its Domains and SSL tab when the read failed.
+function PointNewDomain({ domain, accountId }: { domain: string; accountId?: string }) {
+  const { viewer } = useShell();
+  const hostName = useHostName();
+  const { address, names } = usePointTo(accountId);
+  return <details className="text-sm" data-testid="point-new-domain">
+    <summary className="w-fit max-w-full cursor-pointer wrap-anywhere text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3" data-testid="set-up-dns"><DnsWords words={dnsTitle(domain)} /></summary>
+    <DnsHelp id="dns-help" domain={domain} names={names} address={address} admin={!viewer.restricted} hostName={hostName} />
+    {address.state === "unread" && accountId && <Link to="/websites/sites/$accountId/domains" params={{ accountId }} className="mt-2 inline-flex text-primary underline underline-offset-4 hover:decoration-2 pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="dns-help-domains-tab">Domains and SSL</Link>}
+  </details>;
+}
+
 function UploadFiles({ job }: { job: WebsiteJob }) {
   const placeholder = job.steps.find((step) => step.name === "placeholder");
   return <div className="flex flex-col gap-2 text-sm" data-testid="upload-files">
@@ -676,10 +692,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
       <JobFacts job={job} result={result} />
       {php && <UploadFiles job={job} />}
       {/* With HTTPS working, the domain already points here. */}
-      {!secure && <details className="text-sm">
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="set-up-dns">Point <bdi translate="no">{job.domain}</bdi> at this server</summary>
-        <DnsHelp id="dns-help" domain={job.domain} hidden={false} />
-      </details>}
+      {!secure && <PointNewDomain domain={job.domain} accountId={result.account_id} />}
     </section>;
   }
 

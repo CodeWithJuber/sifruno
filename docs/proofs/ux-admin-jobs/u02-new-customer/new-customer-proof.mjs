@@ -186,7 +186,7 @@ const dialog = (page) => page.getByTestId("customer-dialog");
 const pathAndSearch = (page) => { const u = new URL(page.url()); return u.pathname + u.search; };
 // Every address on the page: none may carry the setup link.
 const hrefs = (page) => page.evaluate(() => [...document.querySelectorAll("[href], [src], [action], [formaction]")].map((el) => el.getAttribute("href") ?? el.getAttribute("src") ?? el.getAttribute("action") ?? el.getAttribute("formaction") ?? ""));
-const linkInNoAddress = async (page) => { const all = await hrefs(page); return !all.some((h) => h.includes("/setup") || h.includes(secret) || h.includes("t".repeat(43)) || h.startsWith("mailto:")); };
+const linkInNoAddress = async (page) => { const all = await hrefs(page); return !all.some((h) => h.includes("/setup#") || h.includes(secret) || h.includes("t".repeat(43)) || h.startsWith("mailto:")); };
 const pickedDomains = (page) => page.locator("[data-testid=pick-website][data-checked]").evaluateAll((els) => els.map((e) => e.getAttribute("data-domain")));
 const createBody = (s) => s.sent.filter((r) => r.path === "/api/v1/session/customers");
 

@@ -39,25 +39,28 @@ export function canCloseCustomer(viewer: { restricted: boolean; can: (route: str
 
 // ---- The customer's websites ----------------------------------------------------
 
-interface ListedSite { account_id: string; domain: string; state: string }
+interface ListedSite { account_id: string; domain: string; state: string; revision?: number }
 interface ListedLogin { username: string; websites: readonly string[] }
 
 export type Choice = "keep" | "delete";
 
 // One website of the customer, as the dialog lists it. others: the other
-// customer logins that open it, in name order.
-export interface Row { id: string; domain: string; state: string; others: string[] }
+// customer logins that open it, in name order. revision: the hosting
+// account's, as the page read it.
+export interface Row { id: string; domain: string; state: string; revision?: number; others: string[] }
 
 // The customer's websites in domain order, and how many it was given that
-// the websites list does not have (deleted since).
-export function rowsFor(username: string, logins: readonly ListedLogin[], siteOf: (id: string) => ListedSite | undefined): { rows: Row[]; missing: number } {
-  const ids = [...new Set(logins.find((login) => login.username === username)?.websites ?? [])];
+// the websites list does not have (deleted since). fallback: the websites
+// to list when the login itself is no longer on the list.
+export function rowsFor(username: string, logins: readonly ListedLogin[], siteOf: (id: string) => ListedSite | undefined, fallback: readonly string[] = []): { rows: Row[]; missing: number } {
+  const login = logins.find((item) => item.username === username);
+  const ids = [...new Set(login ? login.websites : fallback)];
   const rows: Row[] = [];
   for (const id of ids) {
     const site = siteOf(id);
     if (!site) continue;
     const others = logins.filter((login) => login.username !== username && login.websites.includes(id)).map((login) => login.username).sort((a, b) => a.localeCompare(b));
-    rows.push({ id, domain: site.domain, state: site.state, others });
+    rows.push({ id, domain: site.domain, state: site.state, ...(site.revision !== undefined ? { revision: site.revision } : {}), others });
   }
   rows.sort((a, b) => a.domain.localeCompare(b.domain));
   return { rows, missing: ids.length - rows.length };
@@ -157,15 +160,10 @@ export function confirmProblem(typed: string, username: string): string {
   return typed === username ? "" : `That is not ${username}. Type the sign-in name exactly as it is shown.`;
 }
 
-// Kept websites: what stays and who can still open it.
-export function keptState(state: string): string {
-  switch (state) {
-    case "active": return "Stays live for visitors.";
-    case "suspended": return "Stays suspended.";
-    case "partly_deleted": return "Stays partly deleted.";
-    default: return "Stays as it is.";
-  }
-}
+// Kept websites: what stays and who can still open it. stateText: the
+// website's state as the page shows it (website-view.ts stateFact), the only
+// thing the page knows of it; whether visitors reach it is not known here.
+export const keptState = (stateText: string) => `Stays as it is: ${stateText}.`;
 export function keptWho(row: Pick<Row, "others">, username: string, loginRemoved: boolean): string {
   if (!loginRemoved) return row.others.length === 0 ? `${username} can still open it.` : `${customerLabel([username, ...row.others].sort((a, b) => a.localeCompare(b)))} can still open it.`;
   return row.others.length === 0 ? "No customer login can open it now." : `${customerLabel(row.others)} can still open it.`;
@@ -188,9 +186,10 @@ export function problemOf(error: unknown, what: string): Problem {
 }
 
 // refused: the server said no (or nothing was sent), so the step did not
-// happen, or, for a delete, the server said exactly what it removed.
+// happen. partly: a delete that removed part of the website (the hosting
+// account first), then failed; the server lists what went and what is left.
 // unknown: the panel cannot tell whether it happened.
-export type Kind = "refused" | "unknown";
+export type Kind = "refused" | "partly" | "unknown";
 
 // Read in the handlers and clients, not guessed:
 //  - status 0 is the client's own: a lost or late answer, or one it cannot
@@ -198,11 +197,14 @@ export type Kind = "refused" | "unknown";
 //    outcome is unknown. A failure before the POST (reading the session for
 //    its CSRF token, a value the panel's checks refused) sent nothing.
 //  - 500, 502, 504: no clear answer.
-//  - 503 from delete-website (websiteRemoveError) carries RemoveFailure.Why:
-//    "… Nothing was removed." and "… Removed before that: …" are the
-//    server's own account; "cannot tell" and "May still be on the server"
-//    are not, nor is the bare "could not delete the website" without a
-//    RemoveFailure.
+//  - A delete's RemoveFailure.Why with "Removed before that: …" (remove.go
+//    RemoveSite) means part of the website went: partly, whatever the
+//    status (websiteRemoveError maps the failed step's reason to 409, 422
+//    or 503).
+//  - 503 from delete-website (websiteRemoveError) otherwise: "… Nothing was
+//    removed." is the server's own account; "cannot tell" and "May still be
+//    on the server" are not, nor is the bare "could not delete the website"
+//    without a RemoveFailure.
 //  - 503 from the login route (operator_unavailable) says "nothing changed".
 //  - 503 from the backup start comes before any job starts (backupSite,
 //    backupReadySite, backupStartError); Try again reads the backups first
@@ -211,11 +213,12 @@ export type Kind = "refused" | "unknown";
 export function outcomeKind(step: Step["kind"], problem: Pick<Problem, "status" | "why" | "technical">): Kind {
   const { status, why, technical } = problem;
   if (status === 0) return /^POST /.test(technical) ? "unknown" : "refused";
+  if (step === "delete" && /Removed before that:/.test(why)) return "partly";
   if (status >= 500 && status !== 503) return "unknown";
   if (status !== 503) return "refused";
   if (step === "delete") {
     if (/cannot tell|May still be on the server/.test(why)) return "unknown";
-    return /nothing was removed|Removed before that:/i.test(why) ? "refused" : "unknown";
+    return /nothing was removed/i.test(why) ? "refused" : "unknown";
   }
   if (step === "login") return /nothing changed/i.test(why) ? "refused" : "unknown";
   return "refused";
@@ -229,7 +232,12 @@ export type Outcome =
   // Not on the server any more when it was read again, and not known to be
   // by this run.
   | { result: "gone" }
-  | { result: "refused"; problem: Problem }
+  // ran: a backup that started and ended failed (not a no from the server).
+  | { result: "refused"; problem: Problem; ran?: boolean }
+  // A delete that removed part of the website, then failed.
+  | { result: "partly"; problem: Problem }
+  // Not sent: a check the panel makes before it could not be made.
+  | { result: "blocked"; problem: Problem }
   // job: the backup the server said it started (to follow it on Try again);
   // at: when the request was sent, by this browser's clock.
   | { result: "unknown"; problem: Problem; job?: JobSeen; at?: string };
@@ -244,6 +252,51 @@ export function firstOpen(outcomes: Outcomes, total: number): number {
   return total;
 }
 
+// ---- What changed since the page read it ------------------------------------------
+
+// Who opens a website is the panel's own list of logins: giving a website to
+// another login does not change the website's revision
+// (customer_admin.go setCustomerWebsites), so the delete's revision check
+// does not catch it. Before it sends the first backup or delete, and again
+// before the first delete when backups ran in between, the run reads the
+// websites and logins again. A website chosen for deletion that is not as
+// the admin saw it stops the run before anything more is sent, and the
+// admin chooses again with the websites as they are now. A change made in
+// the moment between that read and the delete cannot be seen by the page.
+export interface Change { id: string; domain: string; what: string[]; now: string }
+
+export interface Fresh { sites: readonly ListedSite[]; logins: readonly ListedLogin[] }
+
+// stateText: a state in the page's words (website-view.ts stateFact).
+export function changesFor(username: string, rows: readonly Row[], steps: readonly Step[], outcomes: Outcomes, fresh: Fresh, stateText: (state: string) => string): Change[] {
+  const login = fresh.logins.find((item) => item.username === username);
+  const changes: Change[] = [];
+  steps.forEach((step, i) => {
+    if (step.kind !== "delete" || isDone(outcomes[i])) return;
+    const site = fresh.sites.find((item) => item.account_id === step.id);
+    const row = rows.find((item) => item.id === step.id);
+    // Not on the server any more: Try again's reconcile says so.
+    if (!site || !row) return;
+    const others = fresh.logins.filter((item) => item.username !== username && item.websites.includes(step.id)).map((item) => item.username).sort((a, b) => a.localeCompare(b));
+    const added = others.filter((name) => !row.others.includes(name));
+    const what: string[] = [];
+    if (login && !login.websites.includes(step.id)) what.push(`It is no longer given to ${username}.`);
+    if (added.length) what.push(`It is now also opened by ${customerLabel(added)}.`);
+    if (site.state !== row.state) what.push(`Its state is now ${stateText(site.state)} (it was ${stateText(row.state)}).`);
+    if (what.length === 0 && site.revision !== undefined && row.revision !== undefined && site.revision !== row.revision) what.push("It was changed after the page read it.");
+    if (what.length === 0) return;
+    changes.push({ id: step.id, domain: step.domain, what, now: `Now: ${stateText(site.state)}. Other customer logins that open it: ${others.length ? customerLabel(others) : "none"}.` });
+  });
+  return changes;
+}
+
+export const changedTitle = "Nothing more was sent: a website chosen for deletion changed since the page read it.";
+export const changedNext = "Choose again for each website, as it is now, and type the sign-in name again. Steps already done stay done and are not sent again.";
+export const checkLine = "Just before it sends the first delete, the panel reads the logins and websites again and stops if a website to delete was given to another login or changed. A change made in the moment between that read and the delete cannot be seen.";
+export const typedReset = "The choices changed, so type the sign-in name again.";
+
+// ---- The run -------------------------------------------------------------------------
+
 export interface CloseDeps {
   startBackup: (id: string) => Promise<JobSeen>;
   // The website's backups (GET …/backups); undefined when this viewer may
@@ -253,6 +306,12 @@ export interface CloseDeps {
   // server's account of what it removed.
   deleteSite: (id: string) => Promise<{ detail: string }>;
   removeLogin: () => Promise<void>;
+  // Reads the websites and logins again: what changed for the websites still
+  // to delete (changesFor). Throws when they cannot be read.
+  check?: (outcomes: Outcomes) => Promise<Change[]>;
+  // Whether the website, or the login, is still on the server's list, read
+  // again. Throws when it cannot be read.
+  listed?: (step: Step) => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
   stopped: () => boolean;
   now: () => Date;
@@ -268,10 +327,12 @@ export interface CloseEnd {
   at?: number;
   // Stop was pressed: the step at "at" was not sent.
   stopped: boolean;
+  // Websites to delete that changed: nothing at "at" or after was sent.
+  changes?: Change[];
 }
 
-// Reads that may fail in a row while a backup is followed before its
-// outcome counts as unknown.
+// Reads that may fail in a row while a backup is followed, or waited for,
+// before the panel stops counting on them.
 export const readFailuresAllowed = 3;
 
 const watchStopped = (domain: string): Problem => ({
@@ -280,18 +341,25 @@ const watchStopped = (domain: string): Problem => ({
   next: "", technical: "", status: 0,
 });
 
-// Waits while a job runs for the website. read: the last read, or
-// undefined when none could be made (the server then decides).
-async function untilIdle(id: string, deps: CloseDeps): Promise<{ read?: BackupsNow; stopped: boolean }> {
+// Waits while a job runs for the website. read: the last read; failed: the
+// reads kept failing, so whether a job runs is not known.
+async function untilIdle(id: string, deps: CloseDeps): Promise<{ read?: BackupsNow; failed?: Problem; stopped: boolean }> {
   if (!deps.readBackups) return { stopped: false };
-  let read: BackupsNow;
-  try { read = await deps.readBackups(id); } catch { return { stopped: false }; }
-  while (read.running) {
+  let failures = 0;
+  for (;;) {
+    let read: BackupsNow;
+    try { read = await deps.readBackups(id); } catch (error) {
+      failures += 1;
+      if (failures >= readFailuresAllowed) return { failed: problemOf(error, "The backups could not be loaded."), stopped: false };
+      if (deps.stopped()) return { stopped: true };
+      await deps.sleep(deps.pollMs);
+      continue;
+    }
+    failures = 0;
+    if (!read.running) return { read, stopped: false };
     if (deps.stopped()) return { read, stopped: true };
     await deps.sleep(deps.pollMs);
-    try { read = await deps.readBackups(id); } catch { return { stopped: false }; }
   }
-  return { read, stopped: false };
 }
 
 // Follows a backup the server started until its own result says how it
@@ -313,7 +381,7 @@ async function follow(step: Extract<Step, { kind: "backup" }>, job: JobSeen, at:
     const progress = backupProgress(read, job);
     if (progress.kind === "running") continue;
     if (progress.kind === "done") return { result: "done" };
-    if (progress.kind === "failed") return { result: "refused", problem: backupFailedProblem(progress.result) };
+    if (progress.kind === "failed") return { result: "refused", ran: true, problem: backupFailedProblem(progress.result) };
     return { result: "unknown", job, at, problem: { what: `The panel could not tell how the backup of ${step.domain} ended.`, why: progressText(progress), next: "", technical: "", status: 0 } };
   }
 }
@@ -326,7 +394,7 @@ function earlierBackup(read: BackupsNow, before: Outcome | undefined): Outcome |
   if (before.job) {
     const progress = backupProgress(read, before.job);
     if (progress.kind === "done") return { result: "done", checked: true };
-    if (progress.kind === "failed") return { result: "refused", problem: backupFailedProblem(progress.result) };
+    if (progress.kind === "failed") return { result: "refused", ran: true, problem: backupFailedProblem(progress.result) };
     return undefined;
   }
   const last = read.last_backup;
@@ -341,6 +409,8 @@ async function backupStep(step: Extract<Step, { kind: "backup" }>, before: Outco
     if (before?.result === "unknown") return { ...before, problem: watchStopped(step.domain) };
     return "stopped";
   }
+  // An earlier attempt's backup that cannot be checked is not started again.
+  if (idle.failed && before?.result === "unknown") return { ...before, problem: { ...idle.failed, what: `The panel could not check whether the earlier backup of ${step.domain} is still running, so it did not start another.` } };
   if (idle.read) { const earlier = earlierBackup(idle.read, before); if (earlier) return earlier; }
   if (deps.stopped()) return "stopped";
   const at = deps.now().toISOString();
@@ -352,44 +422,78 @@ async function backupStep(step: Extract<Step, { kind: "backup" }>, before: Outco
   return follow(step, job, at, deps);
 }
 
-async function deleteStep(step: Extract<Step, { kind: "delete" }>, deps: CloseDeps): Promise<Outcome | "stopped"> {
+// A 404 for a website or login: read the list again. Not there: done, when
+// this run sent the step before and its answer was lost (the first request
+// did it), else gone (someone else did). undefined: still there, or the
+// list could not be read; the 404 stands as the server's no.
+async function absentAfter404(step: Step, before: Outcome | undefined, deps: CloseDeps): Promise<Outcome | undefined> {
+  if (!deps.listed) return undefined;
+  try {
+    if (await deps.listed(step)) return undefined;
+  } catch { return undefined; }
+  return before?.result === "unknown" ? { result: "done", checked: true } : { result: "gone" };
+}
+
+async function deleteStep(step: Extract<Step, { kind: "delete" }>, before: Outcome | undefined, deps: CloseDeps): Promise<Outcome | "stopped"> {
   // The server's delete does not wait for a running backup, restore or
-  // restore test; the panel does (deleteWaits).
+  // restore test; the panel does (deleteWaits). When it cannot read whether
+  // one runs, it does not send the delete.
   const idle = await untilIdle(step.id, deps);
   if (idle.stopped || deps.stopped()) return "stopped";
+  if (idle.failed) return { result: "blocked", problem: { ...idle.failed, what: `The panel could not read whether a backup or restore of ${step.domain} is running, so it did not send the delete.` } };
   try {
     const done = await deps.deleteSite(step.id);
     return { result: "done", detail: done.detail };
   } catch (error) {
     const problem = problemOf(error, `${step.domain} was not deleted.`);
-    return outcomeKind("delete", problem) === "unknown" ? { result: "unknown", problem, at: deps.now().toISOString() } : { result: "refused", problem };
+    if (problem.status === 404) { const absent = await absentAfter404(step, before, deps); if (absent) return absent; }
+    const kind = outcomeKind("delete", problem);
+    return kind === "unknown" ? { result: "unknown", problem, at: deps.now().toISOString() } : kind === "partly" ? { result: "partly", problem: { ...problem, what: `${step.domain} was only partly deleted.` } } : { result: "refused", problem };
   }
 }
 
-async function loginStep(deps: CloseDeps, username: string): Promise<Outcome> {
+async function loginStep(step: Extract<Step, { kind: "login" }>, before: Outcome | undefined, deps: CloseDeps): Promise<Outcome> {
   try {
     await deps.removeLogin();
     return { result: "done" };
   } catch (error) {
-    const problem = problemOf(error, `The login ${username} was not removed.`);
+    const problem = problemOf(error, `The login ${step.username} was not removed.`);
+    if (problem.status === 404) { const absent = await absentAfter404(step, before, deps); if (absent) return absent; }
     return outcomeKind("login", problem) === "unknown" ? { result: "unknown", problem, at: deps.now().toISOString() } : { result: "refused", problem };
   }
 }
 
 // One step after another, from the first not done. A step done before is
-// never sent again. The run stops at the first step refused or not known,
-// and at Stop (between steps, or while it waits for a backup); the login is
-// removed only when every step before it is done.
+// never sent again. The run stops at the first step not done, at a change
+// in a website still to delete, and at Stop (between steps, or while it
+// waits for a backup); the login is removed only when every step before it
+// is done.
 export async function runClose(steps: readonly Step[], before: Outcomes, deps: CloseDeps): Promise<CloseEnd> {
   const outcomes: (Outcome | undefined)[] = steps.map((_, i) => before[i]);
+  let checked = false;
+  let backupSince = false;
   for (let index = 0; index < steps.length; index += 1) {
     if (isDone(outcomes[index])) continue;
     if (deps.stopped()) return { outcomes, at: index, stopped: true };
     deps.onStep?.(index);
     const step = steps[index];
+    if (step.kind !== "login" && deps.check && (!checked || (step.kind === "delete" && backupSince))) {
+      let changes: Change[];
+      try { changes = await deps.check(outcomes); } catch (error) {
+        const outcome: Outcome = { result: "blocked", problem: { ...problemOf(error, "The websites and logins could not be read."), what: `The panel could not read the websites and logins again before “${stepLabel(step)}”, so it sent nothing more.` } };
+        outcomes[index] = outcome;
+        deps.onOutcome?.(index, outcome);
+        return { outcomes, at: index, stopped: false };
+      }
+      checked = true;
+      backupSince = false;
+      if (changes.length) return { outcomes, at: index, stopped: false, changes };
+      if (deps.stopped()) return { outcomes, at: index, stopped: true };
+    }
     const outcome = step.kind === "backup" ? await backupStep(step, outcomes[index], deps)
-      : step.kind === "delete" ? await deleteStep(step, deps)
-      : await loginStep(deps, step.username);
+      : step.kind === "delete" ? await deleteStep(step, outcomes[index], deps)
+      : await loginStep(step, outcomes[index], deps);
+    if (step.kind === "backup") backupSince = true;
     if (outcome === "stopped") return { outcomes, at: index, stopped: true };
     outcomes[index] = outcome;
     deps.onOutcome?.(index, outcome);
@@ -405,10 +509,12 @@ export async function runClose(steps: readonly Step[], before: Outcomes, deps: C
 //  - a website no longer listed: its delete is done if its last answer was
 //    lost (it happened), else gone; a backup of it is gone too;
 //  - the login no longer listed: likewise;
-//  - a step refused is cleared, to be sent again (with the website as it is
-//    now: its new revision, or partly deleted);
-//  - a backup whose answer was lost keeps what the panel knows of it, so the
-//    run waits for that job, or takes its result, before starting another.
+//  - an answer that was lost is kept, so the run knows the step was sent:
+//    it waits for that backup, or takes its result, before starting
+//    another, and a delete or login sent again that answers 404 counts as
+//    done once a read confirms it is gone;
+//  - any other step not done is cleared, to be sent again (the run first
+//    checks that the websites to delete are as the admin chose them).
 export function reconcile(steps: readonly Step[], outcomes: Outcomes, fresh: { siteIds: ReadonlySet<string>; usernames: ReadonlySet<string> }): (Outcome | undefined)[] {
   return steps.map((step, i) => {
     const outcome = outcomes[i];
@@ -418,7 +524,7 @@ export function reconcile(steps: readonly Step[], outcomes: Outcomes, fresh: { s
       if (step.kind !== "backup" && outcome?.result === "unknown") return { result: "done", checked: true };
       return { result: "gone" };
     }
-    if (step.kind === "backup" && outcome?.result === "unknown") return outcome;
+    if (outcome?.result === "unknown") return outcome;
     return undefined;
   });
 }
@@ -430,57 +536,95 @@ export function outcomeWord(outcome: Outcome | undefined, sent: boolean): string
   switch (outcome.result) {
     case "done": return outcome.checked ? "Done (seen when read again)" : "Done";
     case "gone": return "Already gone when read again";
-    case "refused": return "Refused";
+    case "refused": return outcome.ran ? "Failed" : "Refused";
+    case "partly": return "Partly deleted";
+    case "blocked": return "Not sent (could not check)";
     case "unknown": return "Not known";
   }
 }
 
-export function kindLine(kind: Kind): string {
-  return kind === "refused" ? "Refused: the server said no, and why." : "Not known: the panel cannot tell whether this step happened.";
+export type Stop = Extract<Outcome, { result: "refused" | "partly" | "blocked" | "unknown" }>;
+
+export function kindLine(outcome: Stop): string {
+  switch (outcome.result) {
+    case "refused": return outcome.ran ? "Failed: the backup ran and did not succeed." : "Refused: the server said no, and why.";
+    case "partly": return "Partly deleted: the server removed part of the website, then a later step failed.";
+    case "blocked": return "Not sent: the panel could not check that it was safe to send.";
+    case "unknown": return "Not known: the panel cannot tell whether this step happened.";
+  }
 }
 
 // What to do at a stop. A refusal's own next step stays where it is about
 // the session or too many requests; Try again re-reads, so "reload" is not
 // needed.
-export function stopNext(outcome: Extract<Outcome, { result: "refused" | "unknown" }>, step: Step): string {
+export function stopNext(outcome: Stop, step: Step): string {
   const label = stepLabel(step);
-  if (outcome.result === "unknown") return `Press Try again: the panel first reads the websites and logins again, to see whether “${label}” happened, and does not send again a step that is done.`;
-  const own = [401, 403, 429].includes(outcome.problem.status) && outcome.problem.next ? `${outcome.problem.next} ` : "";
-  return `${own}Put right what the message says, then press Try again: it reads the websites and logins again and continues from “${label}”. Nothing already done is sent again.`;
+  switch (outcome.result) {
+    case "unknown": return `Press Try again: the panel first reads the websites and logins again, to see whether “${label}” happened, and does not send again a step that is done.`;
+    case "partly": return `Press Try again: the panel reads the websites and logins again and shows ${step.kind === "delete" ? step.domain : "the website"} as it is now, so you choose again whether to delete what is left of it. The login is removed only after that.`;
+    case "blocked": return `Try again in a minute: the panel checks again before it sends “${label}”. Nothing already done is sent again.`;
+    case "refused": {
+      const own = [401, 403, 429].includes(outcome.problem.status) && outcome.problem.next ? `${outcome.problem.next} ` : "";
+      return `${own}Put right what the message says, then press Try again: it reads the websites and logins again and continues from “${label}”. Nothing already done is sent again.`;
+    }
+  }
 }
 
 export const stoppedNext = (step: Step) => `Press Try again to continue from “${stepLabel(step)}”. Nothing already done is sent again.`;
+
+export interface Deleted { id: string; domain: string; detail?: string }
 
 export interface Report {
   finished: boolean;
   title: string;
   summary: string;
-  deleted: { id: string; domain: string; detail?: string }[];
+  deleted: Deleted[];
+  // Partly deleted by this run: some of it removed, the rest still there.
+  partly: { id: string; domain: string }[];
   notDeleted: { id: string; domain: string }[];
+  // The login is gone: removed by this run, or already gone (loginGone).
   loginRemoved: boolean;
+  loginGone: boolean;
 }
 
-export function reportOf(username: string, steps: readonly Step[], end: CloseEnd, kept: number): Report {
+// earlier: websites deleted by an earlier run of this dialog, before the
+// admin chose again.
+export function reportOf(username: string, steps: readonly Step[], end: CloseEnd, kept: number, earlier: readonly Deleted[] = []): Report {
   const deletes = steps.map((step, i) => ({ step, outcome: end.outcomes[i] })).filter((x): x is { step: Extract<Step, { kind: "delete" }>; outcome: Outcome | undefined } => x.step.kind === "delete");
-  const deleted = deletes.filter((x) => isDone(x.outcome)).map((x) => ({ id: x.step.id, domain: x.step.domain, ...(x.outcome?.result === "done" && x.outcome.detail ? { detail: x.outcome.detail } : {}) }));
-  const notDeleted = deletes.filter((x) => !isDone(x.outcome)).map((x) => ({ id: x.step.id, domain: x.step.domain }));
-  const loginRemoved = isDone(end.outcomes[steps.length - 1]);
+  const deleted: Deleted[] = [...earlier, ...deletes.filter((x) => isDone(x.outcome)).map((x) => ({ id: x.step.id, domain: x.step.domain, ...(x.outcome?.result === "done" && x.outcome.detail ? { detail: x.outcome.detail } : {}) }))];
+  const partly = deletes.filter((x) => x.outcome?.result === "partly").map((x) => ({ id: x.step.id, domain: x.step.domain }));
+  const notDeleted = deletes.filter((x) => !isDone(x.outcome) && x.outcome?.result !== "partly").map((x) => ({ id: x.step.id, domain: x.step.domain }));
+  const last = end.outcomes[steps.length - 1];
+  const loginRemoved = isDone(last);
+  const loginGone = last?.result === "gone";
   const finished = end.at === undefined;
   const parts = [
     deleted.length ? `deleted ${websitesCount(deleted.length)}` : "",
     kept ? `kept ${websitesCount(kept)}` : "",
   ].filter(Boolean);
   if (finished) {
-    const head = parts.length ? `${parts.join(" and ").replace(/^./, (c) => c.toUpperCase())}, and removed ${username}'s login.` : `Removed ${username}'s login.`;
-    return { finished, title: `Closed ${username}`, summary: head, deleted, notDeleted, loginRemoved };
+    const login = loginGone ? `${username}'s login was already removed` : `removed ${username}'s login`;
+    // A user name is never capitalised.
+    const head = parts.length ? `${parts.join(" and ").replace(/^./, (ch) => ch.toUpperCase())}, and ${login}.` : loginGone ? `The login ${username} was already removed.` : `Removed ${username}'s login.`;
+    return { finished, title: `Closed ${username}`, summary: head, deleted, partly, notDeleted, loginRemoved, loginGone };
   }
-  const done = deleted.length ? `Deleted ${websitesCount(deleted.length)} so far. ` : "No website was deleted. ";
-  const unknownStop = end.outcomes[end.at ?? 0]?.result === "unknown";
-  const why = end.stopped ? "You pressed Stop." : unknownStop ? "The panel could not tell whether the last step happened." : "A step was refused.";
+  const done = [
+    deleted.length ? `Deleted ${websitesCount(deleted.length)} so far.` : "",
+    partly.length ? `${websitesCount(partly.length)} partly deleted.` : "",
+    deleted.length || partly.length ? "" : "No website was deleted.",
+  ].filter(Boolean).join(" ");
+  const at = end.outcomes[end.at ?? 0];
+  const why = end.changes?.length ? "A website chosen for deletion changed since the page read it, so nothing more was sent."
+    : end.stopped ? "You pressed Stop."
+    : at?.result === "unknown" ? "The panel could not tell whether the last step happened."
+    : at?.result === "partly" ? "A website was only partly deleted."
+    : at?.result === "blocked" ? "The panel could not check that the next step was safe to send, so it did not send it."
+    : at?.result === "refused" && at.ran ? "A backup failed."
+    : "A step was refused.";
   return {
     finished, title: `${username} is not closed yet`,
-    summary: `${why} ${done}${notDeleted.length ? `${websitesCount(notDeleted.length)} still to delete. ` : ""}The login ${username} was not removed.`,
-    deleted, notDeleted, loginRemoved,
+    summary: `${why} ${done} ${notDeleted.length ? `${websitesCount(notDeleted.length)} still to delete. ` : ""}The login ${username} was not removed.`,
+    deleted, partly, notDeleted, loginRemoved, loginGone,
   };
 }
 

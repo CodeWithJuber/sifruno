@@ -103,8 +103,9 @@ test("words of the question", () => {
   assert.equal(c.keptWho({ others: [] }, "alice", true), "No customer login can open it now.");
   assert.equal(c.keptWho({ others: ["bob"] }, "alice", true), "bob can still open it.");
   assert.equal(c.keptWho({ others: [] }, "alice", false), "alice can still open it.");
-  assert.equal(c.keptState("suspended"), "Stays suspended.");
-  assert.equal(c.keptState("active"), "Stays live for visitors.");
+  // Only the state the page shows; nothing about whether visitors reach it.
+  assert.equal(c.keptState("Suspended"), "Stays as it is: Suspended.");
+  assert.equal(c.keptState("Live"), "Stays as it is: Live.");
 });
 
 // ---- Telling the answers apart -----------------------------------------------------
@@ -123,7 +124,7 @@ test("5xx: 500, 502 and 504 are not known; a delete's 503 is told by the server'
   const delete503 = (why) => c.outcomeKind("delete", { status: 503, why, technical: "" });
   assert.equal(delete503("The account service did not answer. Nothing was removed."), "refused");
   assert.equal(delete503("The account still had running processes after 3 attempts, so nothing was removed. Suspend the site first (that stops its processes and keeps the site off), then delete it again."), "refused");
-  assert.equal(delete503("The database server did not remove the database acct_wp. Removed before that: the hosting account acct with its files and its site on the web server. Still on the server: the database acct_wp. The hosting account is gone, so Websites lists this website as partly deleted. Delete it again to remove the rest."), "refused");
+  assert.equal(delete503("The database server did not remove the database acct_wp. Removed before that: the hosting account acct with its files and its site on the web server. Still on the server: the database acct_wp. The hosting account is gone, so Websites lists this website as partly deleted. Delete it again to remove the rest."), "partly");
   assert.equal(delete503("The account service did not answer, so the panel cannot tell whether the hosting account was deleted. Nothing was removed before that. May still be on the server: the hosting account acct with its files and its site on the web server."), "unknown");
   assert.equal(delete503("The panel could not delete the website. Reload the page to see what is left of it."), "unknown");
   assert.equal(delete503("The account service or the website setup service is not available right now."), "unknown");
@@ -263,7 +264,8 @@ test("Try again after a lost delete that did not happen: sent again once, the do
   const plan = steps({ alpha: "delete", charlie: "delete" });
   const first = await c.runClose(plan, [], deps);
   const still = c.reconcile(plan, first.outcomes, { siteIds: new Set([id("c"), id("b"), id("s")]), usernames: new Set(["alice"]) });
-  assert.deepEqual(still.map((o) => o?.result), ["done", undefined, undefined]);
+  // The lost answer is kept, so a 404 on the resend can be read as done.
+  assert.deepEqual(still.map((o) => o?.result), ["done", "unknown", undefined]);
   assert.equal(c.firstOpen(still, plan.length), 1);
   await c.runClose(plan, still, deps);
   assert.deepEqual(deps.sent.filter((s) => !s.startsWith("read")), [`delete ${id("a")}`, `delete ${id("c")}`, `delete ${id("c")}`, "login"]);
@@ -287,7 +289,9 @@ test("run: a backup that fails stops before any delete; its words are the Delete
   const end = await c.runClose(plan, [], deps);
   assert.equal(end.at, 0);
   assert.equal(end.outcomes[0].result, "refused");
+  assert.equal(end.outcomes[0].ran, true);
   assert.equal(end.outcomes[0].problem.what, "The backup failed.");
+  assert.equal(c.reportOf("alice", plan, end, 3).summary, "A backup failed. No website was deleted. 1 website still to delete. The login alice was not removed.");
   assert.equal(end.outcomes[0].problem.why, "The storage server did not accept the connection, so nothing was backed up.");
   assert.ok(!deps.sent.some((s) => s.startsWith("delete") || s === "login"));
 });
@@ -362,6 +366,193 @@ test("the words at a stop", () => {
   assert.equal(c.stopNext({ result: "refused", problem: { ...problem, status: 409 } }, step).startsWith("Put right"), true);
   assert.equal(c.outcomeWord(undefined, false), "Not sent");
   assert.equal(c.outcomeWord({ result: "done", checked: true }, true), "Done (seen when read again)");
-  assert.equal(c.kindLine("refused"), "Refused: the server said no, and why.");
-  assert.equal(c.kindLine("unknown"), "Not known: the panel cannot tell whether this step happened.");
+  assert.equal(c.kindLine({ result: "refused", problem }), "Refused: the server said no, and why.");
+  assert.equal(c.kindLine({ result: "unknown", problem }), "Not known: the panel cannot tell whether this step happened.");
+  // A backup that ran and failed is not a refusal.
+  assert.equal(c.kindLine({ result: "refused", ran: true, problem }), "Failed: the backup ran and did not succeed.");
+  assert.equal(c.outcomeWord({ result: "refused", ran: true, problem }, false), "Failed");
+  assert.equal(c.kindLine({ result: "partly", problem }), "Partly deleted: the server removed part of the website, then a later step failed.");
+  assert.equal(c.kindLine({ result: "blocked", problem }), "Not sent: the panel could not check that it was safe to send.");
+});
+
+// ---- After the review: partial deletes, 404s, changes, unreadable backups --------
+
+const removedBefore = "The database server did not remove the database acct_wp. Removed before that: the hosting account acct with its files and its site on the web server. Still on the server: the database acct_wp. The hosting account is gone, so Websites lists this website as partly deleted. Delete it again to remove the rest.";
+
+test("a delete that removed part of the website is partly deleted, whatever its status; never 'no website was deleted'", async () => {
+  for (const status of [409, 422, 503]) assert.equal(c.outcomeKind("delete", { status, why: removedBefore, technical: "" }), "partly", String(status));
+  // "Nothing was removed before that" is not a partial removal.
+  assert.equal(c.outcomeKind("delete", { status: 409, why: "The hosting account changed or was busy, so the account service did not delete it. Nothing was removed before that.", technical: "" }), "refused");
+  // Something removed and the next step unsure is still partly.
+  assert.equal(c.outcomeKind("delete", { status: 503, why: "X. Removed before that: the database acct_wp. May still be on the server: the hosting account.", technical: "" }), "partly");
+  const deps = fake({ deleteAnswers: { [id("a")]: apiError(503, removedBefore) } });
+  const plan = steps({ alpha: "delete", charlie: "delete" });
+  const end = await c.runClose(plan, [], deps);
+  assert.equal(end.at, 0);
+  assert.equal(end.outcomes[0].result, "partly");
+  // Never "was not deleted": part of it was.
+  assert.equal(end.outcomes[0].problem.what, "alpha.example.com was only partly deleted.");
+  assert.ok(!deps.sent.includes("login"));
+  assert.deepEqual(deps.sent.filter((s) => !s.startsWith("read")), [`delete ${id("a")}`]);
+  const report = c.reportOf("alice", plan, end, 2);
+  assert.deepEqual(report.partly.map((x) => x.domain), ["alpha.example.com"]);
+  assert.deepEqual(report.notDeleted.map((x) => x.domain), ["charlie.example.com"]);
+  assert.equal(report.loginRemoved, false);
+  assert.equal(report.summary, "A website was only partly deleted. 1 website partly deleted. 1 website still to delete. The login alice was not removed.");
+  assert.doesNotMatch(report.summary, /No website was deleted/);
+  assert.equal(c.outcomeWord(end.outcomes[0], false), "Partly deleted");
+  assert.match(c.stopNext(end.outcomes[0], plan[0]), /shows alpha\.example\.com as it is now/);
+});
+
+test("a 404 on a delete sent again after a lost answer is done once the list confirms it; on a first send it is gone; still listed, it is refused", async () => {
+  const notFound = apiError(404, "That website was not found. It may have been removed already, or it was not made with New website. Nothing was removed.");
+  const lost = apiError(0, "lost", `POST /api/v1/websites/sites/${id("a")}/delete: network error; expected revision 3`);
+  const plan = steps({ alpha: "delete" });
+  const deps = fake({ deleteAnswers: { [id("a")]: [lost, notFound] } });
+  deps.listed = async () => false;
+  const first = await c.runClose(plan, [], deps);
+  assert.equal(first.outcomes[0].result, "unknown");
+  // The first delete is still running when the list is read again: still listed.
+  const again = c.reconcile(plan, first.outcomes, { siteIds: new Set([id("a")]), usernames: new Set(["alice"]) });
+  const second = await c.runClose(plan, again, deps);
+  assert.deepEqual(second.outcomes[0], { result: "done", checked: true });
+  assert.equal(second.at, undefined);
+  assert.deepEqual(deps.sent.filter((s) => !s.startsWith("read")), [`delete ${id("a")}`, `delete ${id("a")}`, "login"]);
+  assert.equal(c.reportOf("alice", plan, second, 3).deleted.length, 1);
+
+  const fresh404 = fake({ deleteAnswers: { [id("a")]: notFound } });
+  fresh404.listed = async () => false;
+  assert.deepEqual((await c.runClose(plan, [], fresh404)).outcomes[0], { result: "gone" });
+  const still = fake({ deleteAnswers: { [id("a")]: notFound } });
+  still.listed = async () => true;
+  assert.equal((await c.runClose(plan, [], still)).outcomes[0].result, "refused");
+  const unread = fake({ deleteAnswers: { [id("a")]: notFound } });
+  unread.listed = async () => { throw apiError(503, "no answer"); };
+  const end = await c.runClose(plan, [], unread);
+  assert.equal(end.outcomes[0].result, "refused");
+  assert.ok(!unread.sent.includes("login"));
+});
+
+test("the login: 404 customer_not_found once the list confirms it is gone; removed by someone else is said as already removed", async () => {
+  const notFound = apiError(404, "That customer is not on the list. It may have been removed. Reload the page.");
+  const plan = steps({});
+  const deps = fake({ loginAnswer: notFound });
+  deps.listed = async (step) => { assert.equal(step.kind, "login"); return false; };
+  const end = await c.runClose(plan, [], deps);
+  assert.deepEqual(end.outcomes[0], { result: "gone" });
+  const report = c.reportOf("alice", plan, end, 4);
+  assert.equal(report.loginGone, true);
+  assert.equal(report.summary, "Kept 4 websites, and alice's login was already removed.");
+  assert.equal(c.reportOf("empty", [{ kind: "login", username: "empty" }], { outcomes: [{ result: "gone" }], stopped: false }, 0).summary, "The login empty was already removed.");
+  // Sent before with a lost answer, then 404: done by this run.
+  const lost = { result: "unknown", problem: { what: "", why: "", next: "", technical: "", status: 0 } };
+  const again = fake({ loginAnswer: notFound });
+  again.listed = async () => false;
+  const second = await c.runClose(plan, [lost], again);
+  assert.deepEqual(second.outcomes[0], { result: "done", checked: true });
+  assert.equal(c.reportOf("alice", plan, second, 4).loginGone, false);
+  // Gone when read again before Try again, never sent: already removed.
+  assert.deepEqual(c.reconcile(plan, [undefined], { siteIds: new Set(), usernames: new Set() })[0], { result: "gone" });
+});
+
+const freshSites = (change = {}) => [...sites.values()].map((s) => ({ ...s, revision: 3, ...(change[s.account_id] ?? {}) }));
+const revRows = () => c.rowsFor("alice", logins, (key) => { const s = sites.get(key); return s && { ...s, revision: 3 }; }).rows;
+const words = (state) => ({ active: "Live", suspended: "Suspended", partly_deleted: "Partly deleted" })[state] ?? "Status unknown";
+
+test("changes: a website to delete given to another login, taken off the customer, in another state, or changed; nothing else counts", () => {
+  const rows = revRows();
+  const plan = c.planClose("alice", rows, choose({ alpha: "delete", charlie: "delete", bravo: "delete" }), new Set());
+  const same = c.changesFor("alice", rows, plan, [], { sites: freshSites(), logins }, words);
+  assert.deepEqual(same, []);
+  const moved = [{ ...logins[0], websites: logins[0].websites.filter((x) => x !== id("c")) }, { username: "bob", websites: [id("s"), id("a")] }, logins[2], logins[3]];
+  const found = c.changesFor("alice", rows, plan, [], { sites: freshSites({ [id("b")]: { state: "partly_deleted", revision: 4 } }), logins: moved }, words);
+  assert.deepEqual(found.map((x) => [x.domain, x.what]), [
+    ["alpha.example.com", ["It is now also opened by bob."]],
+    ["bravo.example.com", ["Its state is now Partly deleted (it was Suspended)."]],
+    ["charlie.example.com", ["It is no longer given to alice."]],
+  ]);
+  assert.equal(found[0].now, "Now: Live. Other customer logins that open it: bob.");
+  // Only the revision moved (a 409's cause): still a change, shown as it is now.
+  const rev = c.changesFor("alice", rows, plan, [], { sites: freshSites({ [id("a")]: { revision: 5 } }), logins }, words);
+  assert.deepEqual(rev.map((x) => x.what), [["It was changed after the page read it."]]);
+  // A delete already done, a website gone, and a kept website are not checked.
+  const done = c.changesFor("alice", rows, plan, [{ result: "done" }], { sites: freshSites({ [id("a")]: { revision: 9 } }).filter((s) => s.account_id !== id("b")), logins: [...logins.slice(0, 1), { username: "bob", websites: [id("s"), id("a"), id("b")] }] }, words);
+  assert.deepEqual(done, []);
+  const kept = c.planClose("alice", rows, choose({ alpha: "delete" }), new Set());
+  assert.deepEqual(c.changesFor("alice", rows, kept, [], { sites: freshSites(), logins: [logins[0], { username: "bob", websites: [id("s"), id("c")] }] }, words), []);
+});
+
+test("run: the check runs before the first backup and again before the first delete; a change stops it with nothing sent", async () => {
+  const change = [{ id: id("a"), domain: "alpha.example.com", what: ["It is now also opened by bob."], now: "" }];
+  const plan = steps({ alpha: "delete", charlie: "delete" }, [id("a")]);
+  const deps = fake();
+  const answers = [[], change];
+  deps.check = async () => { deps.sent.push("check"); return answers.shift(); };
+  const end = await c.runClose(plan, [], deps);
+  assert.deepEqual(end.changes, change);
+  assert.equal(end.at, 1);
+  assert.equal(end.outcomes[1], undefined);
+  assert.deepEqual(deps.sent.filter((s) => !s.startsWith("read")), ["check", `backup ${id("a")}`, "check"]);
+  const report = c.reportOf("alice", plan, end, 2);
+  assert.match(report.summary, /^A website chosen for deletion changed since the page read it, so nothing more was sent\. No website was deleted\./);
+  // Changed before Start: nothing at all is sent.
+  const early = fake();
+  early.check = async () => change;
+  const stopped = await c.runClose(steps({ alpha: "delete" }), [], early);
+  assert.deepEqual(stopped.changes, change);
+  assert.deepEqual(early.sent, []);
+  // The check cannot read: not sent, and the login is not removed.
+  const unread = fake();
+  unread.check = async () => { throw apiError(503, "The server could not save or read the logins right now."); };
+  const blocked = await c.runClose(steps({ alpha: "delete" }), [], unread);
+  assert.equal(blocked.outcomes[0].result, "blocked");
+  assert.deepEqual(unread.sent, []);
+  // No website to delete: no check, the login alone.
+  const only = fake();
+  only.check = async () => { throw new Error("must not check"); };
+  await c.runClose(steps({}), [], only);
+  assert.deepEqual(only.sent, ["login"]);
+});
+
+test("Try again after a 409: the website's new revision is a change, so the delete is not sent again on it unseen", async () => {
+  const rows = revRows();
+  const plan = c.planClose("alice", rows, choose({ alpha: "delete" }), new Set());
+  const deps = fake({ deleteAnswers: { [id("a")]: [apiError(409, "This website changed after the page loaded it. Nothing was removed.")] } });
+  const first = await c.runClose(plan, [], deps);
+  assert.equal(first.outcomes[0].result, "refused");
+  const again = c.reconcile(plan, first.outcomes, { siteIds: new Set([id("a")]), usernames: new Set(["alice"]) });
+  deps.check = async (outcomes) => c.changesFor("alice", rows, plan, outcomes, { sites: freshSites({ [id("a")]: { state: "suspended", revision: 4 } }), logins }, words);
+  const second = await c.runClose(plan, again, deps);
+  assert.deepEqual(second.changes.map((x) => x.what), [["Its state is now Suspended (it was Live)."]]);
+  assert.deepEqual(deps.sent.filter((s) => s.startsWith("delete")), [`delete ${id("a")}`]);
+});
+
+test("run: when whether a backup or restore runs cannot be read, the delete is not sent", async () => {
+  const deps = fake({ readFails: { [id("a")]: 99 } });
+  const plan = steps({ alpha: "delete" });
+  const end = await c.runClose(plan, [], deps);
+  assert.equal(end.outcomes[0].result, "blocked");
+  assert.match(end.outcomes[0].problem.what, /could not read whether a backup or restore of alpha\.example\.com is running, so it did not send the delete/);
+  assert.equal(deps.sent.filter((s) => s === `read ${id("a")}`).length, c.readFailuresAllowed);
+  assert.ok(!deps.sent.some((s) => s.startsWith("delete") || s === "login"));
+  assert.equal(c.reportOf("alice", plan, end, 3).summary, "The panel could not check that the next step was safe to send, so it did not send it. No website was deleted. 1 website still to delete. The login alice was not removed.");
+  // One failed read among good ones does not stop it.
+  const once = fake({ readFails: { [id("a")]: 1 } });
+  assert.equal((await c.runClose(plan, [], once)).at, undefined);
+});
+
+test("run: an earlier backup whose answer was lost is not started again when its state cannot be read", async () => {
+  const lost = { result: "unknown", problem: { what: "", why: "", next: "", technical: "", status: 0 }, at: "2026-12-11T09:59:00.000Z" };
+  const deps = fake({ readFails: { [id("a")]: 99 } });
+  const plan = steps({ alpha: "delete" }, [id("a")]);
+  const end = await c.runClose(plan, [lost], deps);
+  assert.equal(end.outcomes[0].result, "unknown");
+  assert.match(end.outcomes[0].problem.what, /did not start another/);
+  assert.ok(!deps.sent.some((s) => s.startsWith("backup") || s.startsWith("delete")));
+});
+
+test("rows: a login gone from the list keeps its websites listed by the ids the page had", () => {
+  const { rows } = c.rowsFor("alice", logins.slice(1), siteOf, [id("a"), id("s")]);
+  assert.deepEqual(rows.map((r) => [r.domain, r.others]), [["alpha.example.com", []], ["shared.example.com", ["bob", "carol"]]]);
+  assert.equal(c.typedReset, "The choices changed, so type the sign-in name again.");
 });

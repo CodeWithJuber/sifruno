@@ -37,6 +37,7 @@ const Updates = lazy(() => import("@/Updates").then((m) => ({ default: m.Updates
 const FilesSitePicker = lazy(() => import("@/SiteFiles").then((m) => ({ default: m.FilesSitePicker })));
 const Customers = lazy(() => import("@/Customers").then((m) => ({ default: m.Customers })));
 const CustomerAccount = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerAccount })));
+const Email = lazy(() => import("@/Email").then((m) => ({ default: m.Email })));
 const CustomerSetup = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerSetup })));
 
 export function LoadingState({ label }: { label: string }) {
@@ -157,7 +158,7 @@ export function SettingsView() {
       <nav id="other-settings" aria-labelledby="other-settings-heading" className="flex scroll-mt-20 flex-col gap-2">
         <h2 id="other-settings-heading" tabIndex={-1} className="outline-none">Other settings</h2>
         <ul role="list" className="flex flex-col">
-          {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, API tokens"], ["backup-storage", "Backup storage and schedule"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
+          {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, API tokens"], ["backup-storage", "Backup storage and schedule"], ["email", "Where customers' email lives, and what this panel does for it"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
             <Link to={pageById(id).path} className="flex items-center gap-3 py-3 text-sm hover:text-primary">
               <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">{pageById(id).label}</span><span className="text-muted-foreground">{what}</span></span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
@@ -177,6 +178,11 @@ export function SecurityView() {
 
 export function CustomersView() {
   return <Customers />;
+}
+
+// Email: a customer's view or an admin's, by who is signed in.
+export function EmailView() {
+  return <Email />;
 }
 
 export function AccountView() {

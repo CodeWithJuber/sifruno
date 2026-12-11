@@ -206,7 +206,7 @@ try {
   // Since e3c28a4 Account sits at the sidebar's foot, and a customer's menu
   // also has Files (its websites' files); nothing is folded under More.
   const menu = await cust.locator('[data-slot="sidebar-menu-button"]').evaluateAll((items) => items.map((i) => i.textContent.trim()));
-  check("the customer's menu is Home, Websites and Files, with Account at its foot", menu.join(",") === "Home,Websites,Files"
+  check("the customer's menu is Home, Websites, Files and Email, with Account at its foot", menu.join(",") === "Home,Websites,Files,Email"
     && (await cust.getByTestId("nav-account").count()) === 1 && (await cust.getByTestId("menu-more").count()) === 0, menu.join(","));
   check("the customer sees one website", (await cust.getByTestId("websites-count").innerText()).trim() === "1 website");
   check(`the customer's list shows ${siteA.domain} and not ${siteB.domain}`, (await cust.getByText(siteA.domain).count()) > 0 && (await cust.getByText(siteB.domain).count()) === 0);
@@ -307,7 +307,7 @@ try {
   check("while viewing, the admin sees only the customer's website", (await admin.getByTestId("websites-count").innerText()).trim() === "1 website");
   check("while viewing, New website is not offered", (await admin.getByTestId("new-website-link").count()) === 0);
   const adminMenu = await admin.locator('[data-slot="sidebar-menu-button"]').evaluateAll((items) => items.map((i) => i.textContent.trim()));
-  check("while viewing, the menu is the customer's", adminMenu.join(",") === "Home,Websites,Files" && (await admin.getByTestId("menu-more").count()) === 0, adminMenu.join(","));
+  check("while viewing, the menu is the customer's", adminMenu.join(",") === "Home,Websites,Files,Email" && (await admin.getByTestId("menu-more").count()) === 0, adminMenu.join(","));
   const viewing = await call(admin, "GET", `/api/v1/websites/sites/${siteB.account_id}`);
   check("while viewing, the other website is refused", viewing.status === 404, `HTTP ${viewing.status}`);
   await admin.screenshot({ path: join(outDir, "1440-admin-view-as.png") });

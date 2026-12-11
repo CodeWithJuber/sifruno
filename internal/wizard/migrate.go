@@ -1457,7 +1457,7 @@ func (r *Runner) ReadyMigration(ctx context.Context, id, actor string) (Job, err
 		m.DNS = append(m.DNS, DNSRecord{Name: "www." + job.Domain, Type: dnsType(m.Address), Value: m.Address})
 		names += " and www." + job.Domain
 	}
-	addActivity(m, actor, "Marked the website ready for cutover. Point "+names+" at "+m.Address+"; mail records stay as they are.")
+	addActivity(m, actor, "Marked the website ready for cutover. Point "+names+" at "+m.Address+" after checking where the domain's MX record points, so that email keeps arriving.")
 	job.UpdatedAt = timestamp(time.Now())
 	r.save(job)
 	return job, nil

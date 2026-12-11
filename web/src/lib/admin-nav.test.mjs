@@ -52,7 +52,7 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
   ]);
   assert.deepEqual(adminMenu("").more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   // A customer's menu stays short, with no heading and no jobs under Websites.
-  assert.deepEqual(shape(customerMenu("")), [["", [["Home"], ["Websites"], ["Files"]]]]);
+  assert.deepEqual(shape(customerMenu("")), [["", [["Home"], ["Websites"], ["Files"], ["Email"]]]]);
   // The public preview has neither job.
   assert.ok(palette.menuView(pages.sidebarSections(true, "admin"), [], (p) => pages.sidebarActions(p, true, "admin"), "").sections.every((s) => s.entries.every((e) => e.actions.length === 0)));
 });

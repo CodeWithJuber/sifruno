@@ -1,0 +1,276 @@
+PASS  [1s] keep all 1440: the title names the customer
+PASS  [1s] keep all 1440: both websites listed in domain order, each starting as keep
+PASS  [1s] keep all 1440: the kept line says no customer login can open it after this
+PASS  [1s] keep all 1440: the button says Remove login
+PASS  [1s] keep all 1440: the confirmation says no website is deleted
+PASS  [1s] keep all 1440: no horizontal scroll
+PASS  [1s] keep all 1440: only the login's delete was sent
+PASS  [1s] keep all 1440: report title Closed kim
+PASS  [2s] keep all 1440: summary
+PASS  [2s] keep all 1440: each kept website stays live and no customer login has it now
+PASS  [2s] keep all 1440: a link to websites with no customer
+PASS  [2s] keep all 1440: no horizontal scroll in the report
+PASS  [2s] keep all 1440: the row is gone after the list is read again
+PASS  [2s] keep all 1440: the page notice
+PASS  [3s] keep all 390: the title names the customer
+PASS  [3s] keep all 390: both websites listed in domain order, each starting as keep
+PASS  [3s] keep all 390: the kept line says no customer login can open it after this
+PASS  [3s] keep all 390: the button says Remove login
+PASS  [3s] keep all 390: the confirmation says no website is deleted
+PASS  [3s] keep all 390: no horizontal scroll
+PASS  [4s] keep all 390: only the login's delete was sent
+PASS  [4s] keep all 390: report title Closed kim
+PASS  [4s] keep all 390: summary
+PASS  [4s] keep all 390: each kept website stays live and no customer login has it now
+PASS  [4s] keep all 390: a link to websites with no customer
+PASS  [4s] keep all 390: no horizontal scroll in the report
+PASS  [5s] keep all 390: the row is gone after the list is read again
+PASS  [5s] keep all 390: the page notice
+PASS  [5s] mixed 1440: the shared website is marked shared and starts as keep
+PASS  [5s] mixed 1440: it says why
+PASS  [5s] mixed 1440: its kept line says another login can still open it
+PASS  [5s] mixed 1440: deleting the shared one, Stays names bob without this website
+PASS  [6s] mixed 1440: Deleted for good is deleteLists' list
+PASS  [6s] mixed 1440: Stays is deleteLists' list, without the login being closed
+PASS  [6s] mixed 1440: Back up first is offered and ticked
+PASS  [6s] mixed 1440: the backup's words are the Delete dialog's
+PASS  [6s] mixed 1440: the confirmation names the website to delete
+PASS  [6s] mixed 1440: it says the panel sends the domain itself
+PASS  [6s] mixed 1440: the order
+PASS  [6s] mixed 1440: the button counts the deletes
+PASS  [6s] mixed 1440: it says a change just before the delete stops the run
+PASS  [6s] mixed 1440: unticking the backup clears the typed name and says why
+PASS  [6s] mixed 1440: no horizontal scroll
+PASS  [12s] mixed 1440: requests in order: backup, delete, login
+PASS  [12s] mixed 1440: the delete sends the domain and revision only, with the CSRF token
+PASS  [12s] mixed 1440: the delete was sent after the backup's result was read
+PASS  [12s] mixed 1440: summary
+PASS  [12s] mixed 1440: the backups line is the after-delete sentence
+PASS  [12s] mixed 1440: its technical details name the storage tag
+PASS  [12s] mixed 1440: the suspended one stays suspended with no login
+PASS  [12s] mixed 1440: the shared one stays live and bob still has it
+PASS  [12s] mixed 1440: login removed
+PASS  [12s] mixed 1440: no horizontal scroll in the report
+PASS  [13s] mixed 390: the shared website is marked shared and starts as keep
+PASS  [13s] mixed 390: it says why
+PASS  [13s] mixed 390: its kept line says another login can still open it
+PASS  [13s] mixed 390: deleting the shared one, Stays names bob without this website
+PASS  [13s] mixed 390: Deleted for good is deleteLists' list
+PASS  [13s] mixed 390: Stays is deleteLists' list, without the login being closed
+PASS  [13s] mixed 390: Back up first is offered and ticked
+PASS  [13s] mixed 390: the backup's words are the Delete dialog's
+PASS  [13s] mixed 390: the confirmation names the website to delete
+PASS  [13s] mixed 390: it says the panel sends the domain itself
+PASS  [13s] mixed 390: the order
+PASS  [13s] mixed 390: the button counts the deletes
+PASS  [13s] mixed 390: it says a change just before the delete stops the run
+PASS  [13s] mixed 390: unticking the backup clears the typed name and says why
+PASS  [13s] mixed 390: no horizontal scroll
+PASS  [19s] mixed 390: requests in order: backup, delete, login
+PASS  [19s] mixed 390: the delete sends the domain and revision only, with the CSRF token
+PASS  [19s] mixed 390: the delete was sent after the backup's result was read
+PASS  [19s] mixed 390: summary
+PASS  [19s] mixed 390: the backups line is the after-delete sentence
+PASS  [19s] mixed 390: its technical details name the storage tag
+PASS  [19s] mixed 390: the suspended one stays suspended with no login
+PASS  [19s] mixed 390: the shared one stays live and bob still has it
+PASS  [19s] mixed 390: login removed
+PASS  [19s] mixed 390: no horizontal scroll in the report
+PASS  [26s] backup fails 390: only the backup was started; no delete, no login
+PASS  [26s] backup fails 390: the stop says the backup failed, not refused
+PASS  [26s] backup fails 390: the step says Failed
+PASS  [26s] backup fails 390: summary: a backup failed
+PASS  [26s] backup fails 390: what: The backup failed.
+PASS  [26s] backup fails 390: why is the server's message
+PASS  [26s] backup fails 390: the login was not removed
+PASS  [26s] backup fails 390: Try again is offered
+PASS  [26s] backup fails 390: no horizontal scroll
+PASS  [27s] refused midway 1440: backups not set up: the Delete dialog's note
+PASS  [27s] refused midway 1440: d1 deleted, d2 refused, d3 and the login never sent
+PASS  [27s] refused midway 1440: the stand-in recorded no remove-login call
+PASS  [27s] refused midway 1440: the stop is refused, with the server's reason
+PASS  [27s] refused midway 1440: it says refused, not unknown
+PASS  [27s] refused midway 1440: next step names where Try again continues
+PASS  [27s] refused midway 1440: steps: done, refused, not sent, not sent
+PASS  [27s] refused midway 1440: summary
+PASS  [28s] refused midway 1440: dave's row is still there
+PASS  [28s] refused midway 1440: the page notice says not closed
+PASS  [29s] refused then Try again 390: after the 409, Try again sends nothing and shows d2 as it is now
+PASS  [30s] refused then Try again 390: the change names d2, what changed and what it is now
+PASS  [30s] refused then Try again 390: d1 (deleted) is not listed again; it is named as deleted before
+PASS  [30s] refused then Try again 390: d2 is back to keep, d3 still delete, the typed name empty
+PASS  [30s] refused then Try again 390: no horizontal scroll in choose again
+PASS  [30s] refused then Try again 390: chosen again, d2 is sent with its new revision; d1 not sent again
+PASS  [30s] refused then Try again 390: the second d2 delete carries the revision read again
+PASS  [30s] refused then Try again 390: the websites were read again before anything was sent again
+PASS  [30s] refused then Try again 390: closed
+PASS  [30s] refused then Try again 390: the report counts d1 from before
+PASS  [30s] refused then Try again 390: no horizontal scroll
+PASS  [31s] not known 1440: stopped after e1; e2 and the login not sent
+PASS  [31s] not known 1440: the stop is not known, not refused
+PASS  [31s] not known 1440: it says so
+PASS  [31s] not known 1440: what: could not confirm
+PASS  [31s] not known 1440: next: Try again reads again first
+PASS  [32s] not known 1440: after Try again: e2 and the login; e1 never sent twice
+PASS  [32s] not known 1440: no request was sent twice
+PASS  [32s] not known 1440: the websites and logins were read again before the next send
+PASS  [32s] not known 1440: e1 is done, seen when read again
+PASS  [32s] not known 1440: summary
+PASS  [33s] not known 390: stopped after e1; e2 and the login not sent
+PASS  [33s] not known 390: the stop is not known, not refused
+PASS  [33s] not known 390: it says so
+PASS  [33s] not known 390: what: could not confirm
+PASS  [33s] not known 390: next: Try again reads again first
+PASS  [34s] not known 390: after Try again: e2 and the login; e1 never sent twice
+PASS  [34s] not known 390: no request was sent twice
+PASS  [34s] not known 390: the websites and logins were read again before the next send
+PASS  [34s] not known 390: e1 is done, seen when read again
+PASS  [34s] not known 390: summary
+PASS  [35s] login refused 1440: the stop is refused with the server's words
+PASS  [35s] login refused 1440: what: the login was not removed
+PASS  [35s] login refused 1440: the kept website: fay can still open it
+PASS  [36s] login refused 1440: Try again sent only the login, once more
+PASS  [36s] login refused 1440: closed
+PASS  [37s] no websites 390: says the login has no websites
+PASS  [37s] no websites 390: the order line
+PASS  [37s] no websites 390: no horizontal scroll
+PASS  [37s] no websites 390: only the login
+PASS  [37s] no websites 390: summary
+PASS  [38s] typed wrong 1440: empty: asks to type the name
+PASS  [38s] typed wrong 1440: wrong: says it is not dave
+PASS  [38s] typed wrong 1440: the field is marked and has focus
+PASS  [38s] typed wrong 1440: changing a choice clears the typed name and says why
+PASS  [39s] typed wrong 1440: the cleared name does not start anything
+PASS  [39s] typed wrong 1440: nothing was sent
+PASS  [41s] keyboard 1 1440: Tab reaches kbd's row menu
+PASS  [41s] keyboard 1 1440: the arrow keys reach Close customer…
+PASS  [41s] keyboard 1 1440 open: focus is on close-customer-title and stays there
+PASS  [41s] keyboard 1 1440: Tab goes to the website's Keep
+PASS  [41s] keyboard 1 1440: ArrowRight chose Delete and focus is on it
+PASS  [41s] keyboard 1 1440: Tab reaches the confirmation field
+PASS  [42s] keyboard 1 1440 form → run: focus is on close-stop and stays there
+PASS  [42s] keyboard 1 1440 run → report: focus is on close-try-again and stays there
+PASS  [43s] keyboard 1 1440 re-read fails → report: focus is on close-try-again and stays there
+PASS  [43s] keyboard 1 1440: nothing sent when the re-read failed
+PASS  [43s] keyboard 1 1440 report → run: focus is on close-stop and stays there
+PASS  [43s] keyboard 1 1440 run → closed: focus is on close-done and stays there
+PASS  [43s] keyboard 1 1440: requests: delete refused, delete again, login
+PASS  [44s] keyboard 1 1440: focus goes back to the list (the row's menu, or the heading once the row is gone)
+PASS  [45s] keyboard 2 390: Tab reaches kbd's row menu
+PASS  [45s] keyboard 2 390: the arrow keys reach Close customer…
+PASS  [45s] keyboard 2 390 open: focus is on close-customer-title and stays there
+PASS  [45s] keyboard 2 390: Tab goes to the website's Keep
+PASS  [45s] keyboard 2 390: ArrowRight chose Delete and focus is on it
+PASS  [45s] keyboard 2 390: Tab reaches the confirmation field
+PASS  [46s] keyboard 2 390 form → run: focus is on close-stop and stays there
+PASS  [46s] keyboard 2 390 run → report: focus is on close-try-again and stays there
+PASS  [47s] keyboard 2 390 re-read fails → report: focus is on close-try-again and stays there
+PASS  [47s] keyboard 2 390: nothing sent when the re-read failed
+PASS  [47s] keyboard 2 390 report → run: focus is on close-stop and stays there
+PASS  [47s] keyboard 2 390 run → closed: focus is on close-done and stays there
+PASS  [47s] keyboard 2 390: requests: delete refused, delete again, login
+PASS  [48s] keyboard 2 390: focus goes back to the list (the row's menu, or the heading once the row is gone)
+PASS  [48s] keyboard 3 1440: Tab reaches kbd's row menu
+PASS  [48s] keyboard 3 1440: the arrow keys reach Close customer…
+PASS  [49s] keyboard 3 1440 open: focus is on close-customer-title and stays there
+PASS  [49s] keyboard 3 1440: Tab goes to the website's Keep
+PASS  [49s] keyboard 3 1440: ArrowRight chose Delete and focus is on it
+PASS  [49s] keyboard 3 1440: Tab reaches the confirmation field
+PASS  [49s] keyboard 3 1440 form → run: focus is on close-stop and stays there
+PASS  [50s] keyboard 3 1440 run → report: focus is on close-try-again and stays there
+PASS  [50s] keyboard 3 1440 re-read fails → report: focus is on close-try-again and stays there
+PASS  [50s] keyboard 3 1440: nothing sent when the re-read failed
+PASS  [50s] keyboard 3 1440 report → run: focus is on close-stop and stays there
+PASS  [51s] keyboard 3 1440 run → closed: focus is on close-done and stays there
+PASS  [51s] keyboard 3 1440: requests: delete refused, delete again, login
+PASS  [51s] keyboard 3 1440: focus goes back to the list (the row's menu, or the heading once the row is gone)
+PASS  [52s] keyboard 4 390: Tab reaches kbd's row menu
+PASS  [52s] keyboard 4 390: the arrow keys reach Close customer…
+PASS  [52s] keyboard 4 390 open: focus is on close-customer-title and stays there
+PASS  [52s] keyboard 4 390: Tab goes to the website's Keep
+PASS  [52s] keyboard 4 390: ArrowRight chose Delete and focus is on it
+PASS  [52s] keyboard 4 390: Tab reaches the confirmation field
+PASS  [53s] keyboard 4 390 form → run: focus is on close-stop and stays there
+PASS  [53s] keyboard 4 390 run → report: focus is on close-try-again and stays there
+PASS  [54s] keyboard 4 390 re-read fails → report: focus is on close-try-again and stays there
+PASS  [54s] keyboard 4 390: nothing sent when the re-read failed
+PASS  [54s] keyboard 4 390 report → run: focus is on close-stop and stays there
+PASS  [54s] keyboard 4 390 run → closed: focus is on close-done and stays there
+PASS  [54s] keyboard 4 390: requests: delete refused, delete again, login
+PASS  [55s] keyboard 4 390: focus goes back to the list (the row's menu, or the heading once the row is gone)
+PASS  [55s] keyboard 5 1440: Tab reaches kbd's row menu
+PASS  [55s] keyboard 5 1440: the arrow keys reach Close customer…
+PASS  [56s] keyboard 5 1440 open: focus is on close-customer-title and stays there
+PASS  [56s] keyboard 5 1440: Tab goes to the website's Keep
+PASS  [56s] keyboard 5 1440: ArrowRight chose Delete and focus is on it
+PASS  [56s] keyboard 5 1440: Tab reaches the confirmation field
+PASS  [56s] keyboard 5 1440 form → run: focus is on close-stop and stays there
+PASS  [57s] keyboard 5 1440 run → report: focus is on close-try-again and stays there
+PASS  [57s] keyboard 5 1440 re-read fails → report: focus is on close-try-again and stays there
+PASS  [57s] keyboard 5 1440: nothing sent when the re-read failed
+PASS  [57s] keyboard 5 1440 report → run: focus is on close-stop and stays there
+PASS  [58s] keyboard 5 1440 run → closed: focus is on close-done and stays there
+PASS  [58s] keyboard 5 1440: requests: delete refused, delete again, login
+PASS  [58s] keyboard 5 1440: focus goes back to the list (the row's menu, or the heading once the row is gone)
+PASS  [59s] partly deleted 1440: only d1's delete was sent; d2 and the login not
+PASS  [59s] partly deleted 1440: the stop is partly deleted, not refused
+PASS  [59s] partly deleted 1440: the alert's title says partly deleted, not "not deleted"
+PASS  [59s] partly deleted 1440: the server's account of what went and what is left
+PASS  [59s] partly deleted 1440: the step says Partly deleted
+PASS  [59s] partly deleted 1440: the headline says partly deleted, never that nothing was deleted
+PASS  [59s] partly deleted 1440: listed under Partly deleted, not under not deleted
+PASS  [59s] partly deleted 1440: the login stays
+PASS  [59s] partly deleted 1440: no horizontal scroll
+PASS  [60s] partly deleted 1440: Try again shows d1 as partly deleted and sends nothing
+PASS  [60s] partly deleted 1440: choosing Delete again shows the short dialog's words
+PASS  [62s] partly deleted 390: only d1's delete was sent; d2 and the login not
+PASS  [62s] partly deleted 390: the stop is partly deleted, not refused
+PASS  [62s] partly deleted 390: the alert's title says partly deleted, not "not deleted"
+PASS  [62s] partly deleted 390: the server's account of what went and what is left
+PASS  [62s] partly deleted 390: the step says Partly deleted
+PASS  [62s] partly deleted 390: the headline says partly deleted, never that nothing was deleted
+PASS  [62s] partly deleted 390: listed under Partly deleted, not under not deleted
+PASS  [62s] partly deleted 390: the login stays
+PASS  [62s] partly deleted 390: no horizontal scroll
+PASS  [62s] partly deleted 390: Try again shows d1 as partly deleted and sends nothing
+PASS  [62s] partly deleted 390: choosing Delete again shows the short dialog's words
+PASS  [64s] lost then 404 1440: not known after the lost answer
+PASS  [64s] lost then 404 1440: e1 sent again (still listed), answered 404, then e2 and the login
+PASS  [64s] lost then 404 1440: e1 counted as done, seen when read again, not refused
+PASS  [64s] lost then 404 1440: closed, 2 deleted
+PASS  [65s] login already removed 390: one remove-login request, answered 404
+PASS  [65s] login already removed 390: the step says already gone
+PASS  [65s] login already removed 390: the summary says already removed, not removed by this run
+PASS  [65s] login already removed 390: the login line says so
+PASS  [65s] login already removed 390: no horizontal scroll
+PASS  [67s] changed before start 1440: nothing was sent
+PASS  [67s] changed before start 1440: both changes named, with what they are now
+PASS  [67s] changed before start 1440: d1 back to keep and marked shared; d2 no longer listed; the name empty
+PASS  [67s] changed before start 1440: the title is still the question
+PASS  [67s] changed before start 1440: no horizontal scroll
+PASS  [69s] changed before start 390: nothing was sent
+PASS  [69s] changed before start 390: both changes named, with what they are now
+PASS  [69s] changed before start 390: d1 back to keep and marked shared; d2 no longer listed; the name empty
+PASS  [69s] changed before start 390: the title is still the question
+PASS  [69s] changed before start 390: no horizontal scroll
+PASS  [70s] changed before Try again 1440: e1 refused busy
+PASS  [70s] changed before Try again 1440: nothing more sent
+PASS  [70s] changed before Try again 1440: e2 is named: now also opened by bob
+PASS  [70s] changed before Try again 1440: e1 keeps its Delete choice, e2 back to keep
+PASS  [70s] changed before Try again 1440: chosen again: e1 then the login; e2 kept
+PASS  [70s] changed before Try again 1440: e2 kept, bob can still open it
+PASS  [82s] backup reads fail 390: no delete and no login sent
+PASS  [82s] backup reads fail 390: the stop: not sent, could not check
+PASS  [82s] backup reads fail 390: what happened
+PASS  [82s] backup reads fail 390: what to do next
+PASS  [82s] backup reads fail 390: the backups were read 3 times before giving up
+PASS  [82s] backup reads fail 390: no horizontal scroll
+PASS  [84s] customer 390: no Close customer control
+PASS  [84s] customer 390: nothing was posted
+PASS  [84s] customer 390: no horizontal scroll
+PASS  [87s] view-as 1440: no Close customer control
+PASS  [87s] view-as 1440: nothing was posted
+PASS  [87s] view-as 1440: no horizontal scroll
+PASS  [87s] zero page errors
+
+TOTAL  274 PASS, 0 FAIL

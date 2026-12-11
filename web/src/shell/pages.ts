@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, Layers, ListChecks, Network, Plus, ScrollText, Server, Settings, ShieldCheck, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
+import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, Layers, ListChecks, Mail, Network, Plus, ScrollText, Server, Settings, ShieldCheck, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 // One list drives the sidebar, the command palette, the breadcrumb and the
@@ -8,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
 // signed-in person's Account at its foot. testId keeps the ids the browser
 // QA scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "hosting-accounts" | "account" | "setup" | "server" | "storage" | "network" | "backup-storage" | "security" | "api-tokens" | "settings" | "updates" | "tour";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "hosting-accounts" | "email" | "account" | "setup" | "server" | "storage" | "network" | "backup-storage" | "security" | "api-tokens" | "settings" | "updates" | "tour";
 
 export interface Page {
   id: PageId;
@@ -31,6 +31,9 @@ export interface Page {
   // sidebar (menuGroups), as WHM groups its tools. Home has none: it sits
   // above the groups. A customer's short menu has no headings.
   group?: MenuGroupId;
+  // The one role whose sidebar lists the page; both when unset. The page
+  // stays open to the other role by its address and in search.
+  menuFor?: MenuRole;
   // The page this one sits under, for the breadcrumb (and Server's tabs).
   parent?: PageId;
   // Other words people search for this page with (Ctrl+K).
@@ -81,6 +84,12 @@ export const pages: readonly Page[] = [
   { id: "site-logs", path: "/websites/sites/$accountId/logs", label: "Logs", title: "", subtitle: "", icon: ScrollText, testId: "nav-site-logs", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/logs$/ },
   { id: "site-settings", path: "/websites/sites/$accountId/settings", label: "Settings", title: "", subtitle: "", icon: Settings, testId: "nav-site-settings", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/settings$/ },
   { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "Who can sign in to manage which websites.", icon: Users, testId: "nav-customers", audience: "private", menu: "main", group: "hosting", keywords: "customer login logins clients setup link" },
+  // Email: what the panel does for email today (no mailboxes yet) and where
+  // a customer's email lives. Admins and customers both, each with its own
+  // view (Email.tsx); only a customer's menu lists it (docs/ux-workflows.md
+  // plans it there), and an admin reaches it from Settings, Other settings,
+  // and from search. It reads the host's contact to say who to ask.
+  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "Where email lives, and what this panel does for it.", icon: Mail, testId: "nav-email", audience: "private", menu: "main", menuFor: "customer", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders autoresponder smtp inbox", needs: ["GET /api/v1/host-contact"] },
   // Backup storage is the job "Backups"; its address stays under /server.
   { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", audience: "private", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
   { id: "server", path: "/server", label: "Server", title: "Server", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", group: "server", keywords: "services health cpu memory uptime" },
@@ -114,14 +123,14 @@ export function pageById(id: PageId): Page {
   return page;
 }
 
-// A customer (a site owner) sees Home, Websites with each website's tabs, and
-// Account (plan, "Panel ka dhancha"); so does an admin viewing the panel as
-// a customer. The server decides what a customer may do; this only shapes
+// A customer (a site owner) sees Home, Websites with each website's tabs,
+// Email, and Account (plan, "Panel ka dhancha"); so does an admin viewing
+// the panel as a customer. The server decides what a customer may do; this only shapes
 // the menu and keeps admin pages out of the way. Admins see Account too.
 export type MenuRole = "admin" | "customer";
 
 export function customerPage(p: Page): boolean {
-  return p.id === "home" || p.id === "websites" || p.id === "files" || p.id === "account" || p.id === "setup" || p.path.startsWith("/websites/sites/");
+  return p.id === "home" || p.id === "websites" || p.id === "files" || p.id === "email" || p.id === "account" || p.id === "setup" || p.path.startsWith("/websites/sites/");
 }
 
 export function visiblePages(publicPreview: boolean, role: MenuRole = "admin"): Page[] {
@@ -133,7 +142,7 @@ export function visiblePages(publicPreview: boolean, role: MenuRole = "admin"): 
 // Account entry for the foot.
 export interface Menu { main: Page[]; more: Page[]; account?: Page }
 export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin"): Menu {
-  const shown = visiblePages(publicPreview, role);
+  const shown = visiblePages(publicPreview, role).filter((p) => !p.menuFor || p.menuFor === role);
   return { main: shown.filter((p) => p.menu === "main"), more: shown.filter((p) => p.menu === "more"), account: shown.find((p) => p.menu === "account") };
 }
 

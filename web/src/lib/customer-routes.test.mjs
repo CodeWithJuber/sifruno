@@ -43,7 +43,7 @@ test("the copy of the table is whole", () => {
 
 test("the customer's menu needs only routes customers may use", () => {
   const menu = shell.visiblePages(false, "customer");
-  assert.deepEqual(menu.filter((p) => !p.parent).map((p) => p.label), ["Home", "Websites", "Account"]);
+  assert.deepEqual(menu.filter((p) => !p.parent).map((p) => p.label), ["Home", "Websites", "Email", "Account"]);
   for (const page of menu) assertCustomerMay(`menu entry ${page.label} (${page.path})`, page.needs);
 });
 

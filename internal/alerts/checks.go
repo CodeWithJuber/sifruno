@@ -52,7 +52,7 @@ func (c DiskCheck) Run(_ context.Context, _ time.Time) ([]Finding, error) {
 			continue
 		}
 		percent := int(math.Floor(*d.UsedPercent))
-		detail := "When it is full, websites cannot save uploads, email cannot be received, and backups fail."
+		detail := "When it is full, websites cannot save uploads and backups fail."
 		if d.FreeBytes != nil && d.TotalBytes != nil {
 			detail = fmt.Sprintf("%s of %s is free. %s", size(*d.FreeBytes), size(*d.TotalBytes), detail)
 		}

@@ -108,10 +108,11 @@ Slices that change only the panel's screens, over the API as it is:
 | One website's page: whose it is and View as customer for the Admin; no dead ends, "your host", usage against limits for the Customer | both | in batch ux-flows-a |
 | New customer as one flow over the existing calls, with Copy message | Admin | built in batch ux-admin-jobs |
 | Files, Databases and Backups open the only or last website; a website switcher | Customer | built in batch ux-daily-tools |
-| An honest Email page; the SFTP guide with the real port and steps per system | Customer | next |
+| An honest Email page; the SFTP guide with steps per app. The real SSH port and the host key fingerprint need a server route and are not shown | Customer | built in batch ux-customer-help |
 | Delete website: say what remains, offer a final backup | Admin | built in batch ux-customer-jobs |
 | Suspend or resume all of one customer's websites with one reason, one request per website over the website's own state route | Admin | built in batch ux-customer-jobs |
 | Move several websites from one cPanel server as one guided list, one copy at a time | Admin | built in batch ux-customer-jobs |
+| Close customer: keep or delete each website, a last backup, one typed confirmation, the login removed last, over the existing calls | Admin | built in batch ux-customer-help |
 
 Slices that touch sign-in, permissions, credentials or the root broker. Each goes in its own commit marked "needs human review":
 

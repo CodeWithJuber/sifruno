@@ -306,7 +306,7 @@ for (const width of [1440, 390]) {
     }
     check(`${tag}: a customer's sidebar has no headings`, (await headings(page)).length === 0);
     const menu = await entries(page);
-    check(`${tag}: a customer's sidebar is Home, Websites, Files`, menu.join(",") === "Home,Websites,Files", menu.join(","));
+    check(`${tag}: a customer's sidebar is Home, Websites, Files, Email`, menu.join(",") === "Home,Websites,Files,Email", menu.join(","));
     await shot(page, `customer-sidebar-${width}`);
     const field = page.getByTestId("menu-search");
     if (phone) await field.tap(); else await field.click();

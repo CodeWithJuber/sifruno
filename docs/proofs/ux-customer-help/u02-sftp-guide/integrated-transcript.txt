@@ -1,0 +1,243 @@
+PASS  customer 390: the old "How SFTP works" block is gone
+PASS  customer 390: the guide has its heading
+PASS  customer 390: it says sign-in is by key, never a password
+PASS  customer 390: four app tabs in a tablist  [FileZilla, WinSCP, Cyberduck, Terminal]
+PASS  customer 390: FileZilla is chosen first
+PASS  customer 390: the port is "usually 22", never certain  [Port: SFTP uses the server's SSH port, usually 22. The panel cannot see whether this server moved it. If the connection is refused or times out, ask Example Hosting (your host) which port to use.]
+PASS  customer 390: a refused connection points to the host by name
+PASS  customer 390: with no key, the add step says to press Add SSH key
+PASS  customer 390: a Copy button is a 24 px target on a mouse, 44 px on touch  [44 x 44]
+PASS  customer 390: no horizontal scroll
+PASS  customer 390: Copy in a step puts the username on the clipboard
+PASS  customer 390: Copy in a step puts the server on the clipboard
+PASS  customer 390: a second Copy of the same value copies and says so again
+PASS  customer 390: each Copy button has a name
+PASS  customer 390: FileZilla shows the server bakery.example.com and the username sitea
+PASS  customer 390: FileZilla says which file is the public half
+PASS  customer 390: FileZilla never asks for a server password
+PASS  customer 390: FileZilla says to use the key you have and make no new one
+PASS  customer 390: FileZilla looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  customer 390: FileZilla sends a reader with a key on to the add section by its name
+PASS  customer 390: FileZilla never advises an empty passphrase
+PASS  customer 390: FileZilla's connect step explains the host key question
+PASS  customer 390: FileZilla's steps name no server internals
+PASS  customer 390: WinSCP shows the server bakery.example.com and the username sitea
+PASS  customer 390: WinSCP says which file is the public half
+PASS  customer 390: WinSCP never asks for a server password
+PASS  customer 390: WinSCP says to use the key you have and make no new one
+PASS  customer 390: WinSCP never advises an empty passphrase
+PASS  customer 390: WinSCP's connect step explains the host key question
+PASS  customer 390: WinSCP's steps name no server internals
+PASS  customer 390: Cyberduck shows the server bakery.example.com and the username sitea
+PASS  customer 390: Cyberduck says which file is the public half
+PASS  customer 390: Cyberduck never asks for a server password
+PASS  customer 390: Cyberduck says to use the key you have and make no new one
+PASS  customer 390: Cyberduck looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  customer 390: Cyberduck sends a reader with a key on to the add section by its name
+PASS  customer 390: Cyberduck never advises an empty passphrase
+PASS  customer 390: Cyberduck's connect step explains the host key question
+PASS  customer 390: Cyberduck's steps name no server internals
+PASS  customer 390: Terminal shows the website's own sftp command  [Run ]
+PASS  customer 390: Terminal says which file is the public half
+PASS  customer 390: Terminal never asks for a server password
+PASS  customer 390: Terminal says to use the key you have and make no new one
+PASS  customer 390: Terminal looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  customer 390: Terminal sends a reader with a key on to the add section by its name
+PASS  customer 390: Terminal never advises an empty passphrase
+PASS  customer 390: Terminal's connect step explains the host key question
+PASS  customer 390: Terminal's steps name no server internals
+PASS  customer 390: Copy puts the sftp command on the clipboard
+PASS  customer 390: no horizontal scroll on the Terminal tab
+PASS  customer 390: no horizontal scroll on the WinSCP tab
+PASS  customer 390: troubles name "Permission denied (publickey)"
+PASS  customer 390: troubles check the exact username
+PASS  customer 390: the host key step asks the host by name, mid-sentence
+PASS  customer 390: a refused connection: ask the host which port
+PASS  customer 390: the address is the domain, so DNS is named
+PASS  customer 390: the host key question is explained without a made-up fingerprint
+PASS  customer 390: where files go names public_html
+PASS  customer 390: the customer's troubles name no server internals
+PASS  customer 390: no horizontal scroll with troubles open
+PASS  customer 1440: the old "How SFTP works" block is gone
+PASS  customer 1440: the guide has its heading
+PASS  customer 1440: it says sign-in is by key, never a password
+PASS  customer 1440: four app tabs in a tablist  [FileZilla, WinSCP, Cyberduck, Terminal]
+PASS  customer 1440: FileZilla is chosen first
+PASS  customer 1440: the port is "usually 22", never certain  [Port: SFTP uses the server's SSH port, usually 22. The panel cannot see whether this server moved it. If the connection is refused or times out, ask Example Hosting (your host) which port to use.]
+PASS  customer 1440: a refused connection points to the host by name
+PASS  customer 1440: with no key, the add step says to press Add SSH key
+PASS  customer 1440: a Copy button is a 24 px target on a mouse, 44 px on touch  [24 x 24]
+PASS  customer 1440: no horizontal scroll
+PASS  customer 1440: Copy in a step puts the username on the clipboard
+PASS  customer 1440: Copy in a step puts the server on the clipboard
+PASS  customer 1440: a second Copy of the same value copies and says so again
+PASS  customer 1440: each Copy button has a name
+PASS  customer 1440: FileZilla shows the server bakery.example.com and the username sitea
+PASS  customer 1440: FileZilla says which file is the public half
+PASS  customer 1440: FileZilla never asks for a server password
+PASS  customer 1440: FileZilla says to use the key you have and make no new one
+PASS  customer 1440: FileZilla looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  customer 1440: FileZilla sends a reader with a key on to the add section by its name
+PASS  customer 1440: FileZilla never advises an empty passphrase
+PASS  customer 1440: FileZilla's connect step explains the host key question
+PASS  customer 1440: FileZilla's steps name no server internals
+PASS  customer 1440: WinSCP shows the server bakery.example.com and the username sitea
+PASS  customer 1440: WinSCP says which file is the public half
+PASS  customer 1440: WinSCP never asks for a server password
+PASS  customer 1440: WinSCP says to use the key you have and make no new one
+PASS  customer 1440: WinSCP never advises an empty passphrase
+PASS  customer 1440: WinSCP's connect step explains the host key question
+PASS  customer 1440: WinSCP's steps name no server internals
+PASS  customer 1440: Cyberduck shows the server bakery.example.com and the username sitea
+PASS  customer 1440: Cyberduck says which file is the public half
+PASS  customer 1440: Cyberduck never asks for a server password
+PASS  customer 1440: Cyberduck says to use the key you have and make no new one
+PASS  customer 1440: Cyberduck looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  customer 1440: Cyberduck sends a reader with a key on to the add section by its name
+PASS  customer 1440: Cyberduck never advises an empty passphrase
+PASS  customer 1440: Cyberduck's connect step explains the host key question
+PASS  customer 1440: Cyberduck's steps name no server internals
+PASS  customer 1440: Terminal shows the website's own sftp command  [Run ]
+PASS  customer 1440: Terminal says which file is the public half
+PASS  customer 1440: Terminal never asks for a server password
+PASS  customer 1440: Terminal says to use the key you have and make no new one
+PASS  customer 1440: Terminal looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  customer 1440: Terminal sends a reader with a key on to the add section by its name
+PASS  customer 1440: Terminal never advises an empty passphrase
+PASS  customer 1440: Terminal's connect step explains the host key question
+PASS  customer 1440: Terminal's steps name no server internals
+PASS  customer 1440: Copy puts the sftp command on the clipboard
+PASS  customer 1440: no horizontal scroll on the Terminal tab
+PASS  customer 1440: no horizontal scroll on the WinSCP tab
+PASS  customer 1440: troubles name "Permission denied (publickey)"
+PASS  customer 1440: troubles check the exact username
+PASS  customer 1440: the host key step asks the host by name, mid-sentence
+PASS  customer 1440: a refused connection: ask the host which port
+PASS  customer 1440: the address is the domain, so DNS is named
+PASS  customer 1440: the host key question is explained without a made-up fingerprint
+PASS  customer 1440: where files go names public_html
+PASS  customer 1440: the customer's troubles name no server internals
+PASS  customer 1440: no horizontal scroll with troubles open
+PASS  customer 1440: Tab lands on the chosen tab
+PASS  customer 1440: ArrowRight moves focus to Cyberduck
+PASS  customer 1440: the focused tab shows the focus outline  [solid 2px]
+PASS  customer 1440: Enter shows Cyberduck's steps
+PASS  customer 1440: arrows wrap round to FileZilla
+PASS  customer 1440: Space picks FileZilla
+PASS  admin 1440: the key list shows the example key
+PASS  admin 1440: with one key, the add step says it may be skipped  [Press Add SSH key above and paste it there. It can sign in as soon as it is added. This website already has 1 SSH key; if it is the key on your computer, skip this step.]
+PASS  admin 1440: the admin's port line names its own step
+PASS  admin 1440: FileZilla shows the server panel.example.com and the username sitea
+PASS  admin 1440: FileZilla says which file is the public half
+PASS  admin 1440: FileZilla never asks for a server password
+PASS  admin 1440: FileZilla says to use the key you have and make no new one
+PASS  admin 1440: FileZilla looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  admin 1440: FileZilla sends a reader with a key on to the add section by its name
+PASS  admin 1440: FileZilla never advises an empty passphrase
+PASS  admin 1440: FileZilla's connect step explains the host key question
+PASS  admin 1440: WinSCP shows the server panel.example.com and the username sitea
+PASS  admin 1440: WinSCP says which file is the public half
+PASS  admin 1440: WinSCP never asks for a server password
+PASS  admin 1440: WinSCP says to use the key you have and make no new one
+PASS  admin 1440: WinSCP never advises an empty passphrase
+PASS  admin 1440: WinSCP's connect step explains the host key question
+PASS  admin 1440: Cyberduck shows the server panel.example.com and the username sitea
+PASS  admin 1440: Cyberduck says which file is the public half
+PASS  admin 1440: Cyberduck never asks for a server password
+PASS  admin 1440: Cyberduck says to use the key you have and make no new one
+PASS  admin 1440: Cyberduck looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  admin 1440: Cyberduck sends a reader with a key on to the add section by its name
+PASS  admin 1440: Cyberduck never advises an empty passphrase
+PASS  admin 1440: Cyberduck's connect step explains the host key question
+PASS  admin 1440: Terminal shows the website's own sftp command  [Run ]
+PASS  admin 1440: Terminal says which file is the public half
+PASS  admin 1440: Terminal never asks for a server password
+PASS  admin 1440: Terminal says to use the key you have and make no new one
+PASS  admin 1440: Terminal looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  admin 1440: Terminal sends a reader with a key on to the add section by its name
+PASS  admin 1440: Terminal never advises an empty passphrase
+PASS  admin 1440: Terminal's connect step explains the host key question
+PASS  admin 1440: the admin is told to check sshd's port and the firewall
+PASS  admin 1440: the admin reads the host key on the server
+PASS  admin 1440: no DNS note when the address is the panel's own name
+PASS  admin 1440: the admin is never told to ask the host
+PASS  admin 1440: no horizontal scroll
+PASS  admin 390: the key list shows the example key
+PASS  admin 390: with one key, the add step says it may be skipped  [Press Add SSH key above and paste it there. It can sign in as soon as it is added. This website already has 1 SSH key; if it is the key on your computer, skip this step.]
+PASS  admin 390: the admin's port line names its own step
+PASS  admin 390: FileZilla shows the server panel.example.com and the username sitea
+PASS  admin 390: FileZilla says which file is the public half
+PASS  admin 390: FileZilla never asks for a server password
+PASS  admin 390: FileZilla says to use the key you have and make no new one
+PASS  admin 390: FileZilla looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  admin 390: FileZilla sends a reader with a key on to the add section by its name
+PASS  admin 390: FileZilla never advises an empty passphrase
+PASS  admin 390: FileZilla's connect step explains the host key question
+PASS  admin 390: WinSCP shows the server panel.example.com and the username sitea
+PASS  admin 390: WinSCP says which file is the public half
+PASS  admin 390: WinSCP never asks for a server password
+PASS  admin 390: WinSCP says to use the key you have and make no new one
+PASS  admin 390: WinSCP never advises an empty passphrase
+PASS  admin 390: WinSCP's connect step explains the host key question
+PASS  admin 390: Cyberduck shows the server panel.example.com and the username sitea
+PASS  admin 390: Cyberduck says which file is the public half
+PASS  admin 390: Cyberduck never asks for a server password
+PASS  admin 390: Cyberduck says to use the key you have and make no new one
+PASS  admin 390: Cyberduck looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  admin 390: Cyberduck sends a reader with a key on to the add section by its name
+PASS  admin 390: Cyberduck never advises an empty passphrase
+PASS  admin 390: Cyberduck's connect step explains the host key question
+PASS  admin 390: Terminal shows the website's own sftp command  [Run ]
+PASS  admin 390: Terminal says which file is the public half
+PASS  admin 390: Terminal never asks for a server password
+PASS  admin 390: Terminal says to use the key you have and make no new one
+PASS  admin 390: Terminal looks for a key before ssh-keygen and says to answer n to an overwrite
+PASS  admin 390: Terminal sends a reader with a key on to the add section by its name
+PASS  admin 390: Terminal never advises an empty passphrase
+PASS  admin 390: Terminal's connect step explains the host key question
+PASS  admin 390: the admin is told to check sshd's port and the firewall
+PASS  admin 390: the admin reads the host key on the server
+PASS  admin 390: no DNS note when the address is the panel's own name
+PASS  admin 390: the admin is never told to ask the host
+PASS  admin 390: no horizontal scroll
+PASS  api failing 390: the section's alert says what happened
+PASS  api failing 390: the guide says why its values are missing and what to do  [The panel could not read this website's SFTP details, so the steps below name the values instead of showing them. The alert above says why and what to do; the values appear here once the panel can read them.]
+PASS  api failing 390: steps name the values instead of showing them
+PASS  api failing 390: no Copy for a value the panel does not have
+PASS  api failing 390: the add step waits for the section
+PASS  api failing 390: the port is still "usually 22"
+PASS  api failing 390: the command uses placeholders
+PASS  api failing 390: no horizontal scroll
+PASS  api failing 1440: the section's alert says what happened
+PASS  api failing 1440: the guide says why its values are missing and what to do  [The panel could not read this website's SFTP details, so the steps below name the values instead of showing them. The alert above says why and what to do; the values appear here once the panel can read them.]
+PASS  api failing 1440: steps name the values instead of showing them
+PASS  api failing 1440: no Copy for a value the panel does not have
+PASS  api failing 1440: the add step waits for the section
+PASS  api failing 1440: the port is still "usually 22"
+PASS  api failing 1440: the command uses placeholders
+PASS  api failing 1440: no horizontal scroll
+PASS  suspended admin 1440: the guide says SFTP cannot sign in while suspended
+PASS  suspended admin 1440: Add SSH key is still offered
+PASS  suspended admin 1440: the add step says the key signs in once the website is resumed  [Press Add SSH key above and paste it there. It can sign in once the website is resumed. This website already has 1 SSH key; if it is the key on your computer, skip this step.]
+PASS  suspended admin 1440: no horizontal scroll
+PASS  suspended customer 390: the guide says SFTP cannot sign in while suspended
+PASS  suspended customer 390: Add SSH key is still offered
+PASS  suspended customer 390: the add step says the key signs in once the website is resumed  [Press Add SSH key above and paste it there. It can sign in once the website is resumed. This website already has 1 SSH key; if it is the key on your computer, skip this step.]
+PASS  suspended customer 390: no horizontal scroll
+PASS  ten keys customer 1440: the list shows ten keys
+PASS  ten keys customer 1440: Add SSH key is not offered
+PASS  ten keys customer 1440: the add step says to remove a key first, never just "press Add"  [This website has 10 SSH keys, the most it can have, so Add SSH key is not offered. If one of them is the key on your computer, skip this step; otherwise remove a key you no longer use above, then press Add SSH key and paste the line there. It can sign in as soon as it is added.]
+PASS  clipboard refused 390: a refused copy says so in visible text
+PASS  clipboard refused 390: the failure sits in a status role
+PASS  clipboard refused 390: no horizontal scroll with the failure shown
+PASS  clipboard refused 1440: a refused copy says so in visible text
+PASS  clipboard refused 1440: the failure sits in a status role
+PASS  clipboard refused 1440: no horizontal scroll with the failure shown
+PASS  ipv6 host admin 1440: the command puts an IPv6 address in brackets
+PASS  ipv6 host admin 1440: Copy puts the bracketed command on the clipboard
+PASS  ipv6 host admin 1440: FileZilla's Host field gets the address as it is
+PASS  odd host admin 390: a host that cannot go in a command line becomes SERVER  ["sftp sitea@SERVER"]
+PASS  odd host admin 390: a command with a placeholder has no Copy button
+PASS  odd host admin 390: no horizontal scroll
+PASS  zero page errors and no unexpected console errors
+## 242 passed, 0 failed

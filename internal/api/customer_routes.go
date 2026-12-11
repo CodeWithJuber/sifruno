@@ -20,14 +20,15 @@ import (
 // A customer may list and open its websites, change their domains,
 // redirects and Always use HTTPS, databases (phpMyAdmin included), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
-// their logs and usage, see their backups, and download their website as a
-// cPanel backup file, and read the host's name and contact. It may not
-// change the host's contact, create, suspend,
-// resume or delete a website, change its PHP version, folder, plan or
-// limits, take or restore a backup, set up backup storage, see the server,
-// use API tokens, see other customers, run the New website wizard, move a
-// website here from another server, or use the older static sites.
-// (PHP version and the folder repair stay admin-only: Jev, 0.82.)
+// their PHP settings, logs and usage, see their backups, and download their
+// website as a cPanel backup file, and read the host's name and contact. It
+// may not change the host's contact, create, suspend,
+// resume or delete a website, change its PHP version, PHP settings, folder,
+// plan or limits, take or restore a backup, set up backup storage, see the
+// server, use API tokens, see other customers, run the New website wizard,
+// move a website here from another server, or use the older static sites.
+// (PHP version and the folder repair stay admin-only: Jev, 0.82. PHP
+// settings are the admin's to change for now: D-0001.)
 
 type customerAccess int
 
@@ -108,6 +109,8 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/redirect-remove":                 ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/always-https":                    ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/php":                             adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/php-settings":                     ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/php-settings":                    adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/state":                           adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/folder":                          adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/delete":                          adminOnly,

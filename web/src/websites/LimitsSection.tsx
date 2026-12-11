@@ -1,0 +1,184 @@
+import { useEffect, useId, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { useLocation } from "@tanstack/react-router";
+import { CircleCheck, LoaderCircle, RotateCcw } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
+import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  changedSentence, changeSiteLimits, defaultLimits, defaultReason, draftOf, limitsAnchor, limitsChange, limitsEffect, limitsInForce, limitsPreview,
+  noteLimit, noteProblem, readAccountPlan, readDraft, sameLimits,
+} from "@/lib/site-limits";
+import type { LimitField, LimitsDraft } from "@/lib/site-limits";
+import type { WebsiteDetail } from "@/lib/websites-api";
+import type { Announcer } from "./state";
+import { useChange, useRead } from "./state";
+
+// The Settings tab's Limits: how many processes, how much memory and how
+// much CPU a website may use at one time, with the form that changes them.
+// The website page shows it to a viewer who may change an account's plan
+// (the server's admin). What the form checks, sends and says is in
+// lib/site-limits.ts; this file is the layout. The section's id, limitsAnchor,
+// is the target of the Overview's link to it.
+export interface LimitsSectionProps {
+  site: WebsiteDetail;
+  // The website as the server now has it, after a change.
+  onChanged: (site: WebsiteDetail) => void;
+  // Read the website again: after a change whose answer is not a website.
+  onReload: () => void;
+  announcer: Announcer;
+}
+
+// The same panel as the other Settings sections (WebsitesPage.tsx, panel).
+const sectionClass = "rounded-lg border border-border bg-card flex scroll-mt-20 flex-col gap-4 p-4 md:p-6";
+
+const fields: { name: LimitField; label: string; hint?: string; mode: "numeric" | "decimal" }[] = [
+  { name: "processes", label: "Processes", mode: "numeric" },
+  { name: "memory", label: "Memory, in GB", mode: "decimal" },
+  { name: "cpu", label: "CPUs", hint: "1 is one CPU's full time; 0.5 is half of it.", mode: "decimal" },
+];
+const order: LimitField[] = ["processes", "memory", "cpu"];
+
+export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSectionProps) {
+  const ids = useId();
+  const change = limitsChange(site);
+  const start = site.limits ?? defaultLimits;
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<LimitsDraft>(() => draftOf(start));
+  const [note, setNote] = useState("");
+  const [touched, setTouched] = useState<Partial<Record<LimitField, boolean>>>({});
+  const [tried, setTried] = useState(false);
+  const [unchanged, setUnchanged] = useState(false);
+  // The plan name is read when the form opens and sent back unchanged.
+  const plan = useRead(undefined, (signal) => readAccountPlan(site.account_id, { signal }), "The website's plan could not be read.", open);
+  const c = useChange<"limits">(announcer);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const openRef = useRef<HTMLButtonElement>(null);
+  const inputs = useRef<Partial<Record<LimitField | "note", HTMLInputElement | null>>>({});
+  // Where focus goes once the form closes: the heading after a change, the
+  // button that opened it after Cancel.
+  const after = useRef<"heading" | "button" | undefined>(undefined);
+
+  // Arriving from a link to this section: bring it into view.
+  const hash = useLocation({ select: (location) => location.hash });
+  useEffect(() => { if (hash === limitsAnchor) headingRef.current?.focus(); }, [hash]);
+
+  useEffect(() => {
+    if (open) { inputs.current.processes?.focus(); return; }
+    if (!after.current) return;
+    (after.current === "heading" ? headingRef : openRef).current?.focus();
+    after.current = undefined;
+  }, [open]);
+
+  const read = readDraft(draft, start);
+  const noteError = noteProblem(note);
+  const busy = c.busy === "limits";
+  const shown = (name: LimitField) => (touched[name] || tried) ? read.errors[name] : undefined;
+
+  const begin = () => {
+    c.reset();
+    setDraft(draftOf(site.limits ?? defaultLimits)); setNote(""); setTouched({}); setTried(false); setUnchanged(false);
+    setOpen(true);
+  };
+  const cancel = () => { c.reset(); after.current = "button"; setOpen(false); };
+  const edit = (name: LimitField, value: string) => { setDraft((d) => ({ ...d, [name]: value })); setUnchanged(false); };
+  const toDefaults = () => { setDraft(draftOf(defaultLimits)); setUnchanged(false); setTouched({ processes: true, memory: true, cpu: true }); };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setTried(true);
+    const wrong = order.find((name) => read.errors[name]);
+    if (wrong || noteError) { inputs.current[wrong ?? "note"]?.focus(); return; }
+    if (!read.limits || !plan.data) return;
+    if (sameLimits(read.limits, site.limits)) { setUnchanged(true); return; }
+    const limits = read.limits;
+    const name = plan.data.plan;
+    let next: WebsiteDetail | undefined;
+    const ok = await c.run("limits", "The limits were not changed.",
+      async () => { next = await changeSiteLimits(site, name, limits, note); return next; },
+      (value) => value?.limits ? changedSentence(site.domain, value.limits) : `The limits of ${site.domain} changed. The page is reading the website again to show them.`);
+    if (!ok) return;
+    after.current = "heading";
+    setOpen(false);
+    if (next) onChanged(next); else onReload();
+  };
+
+  const failed = c.failed("limits");
+  // A refusal whose cause is a page out of date, or an answer that never
+  // came, offers a fresh read of the website.
+  const reloadable = Boolean(failed && (failed.status === 409 || failed.status === 0 || failed.status >= 500));
+  const notice = c.said("limits");
+
+  return <section id={limitsAnchor} className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="site-limits" data-open={String(open)} data-busy={busy ? "limits" : ""}>
+    <h2 id={`${ids}-heading`} ref={headingRef} tabIndex={-1} className="sr-only scroll-mt-24 outline-none">Limits</h2>
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+      <div className="flex min-w-0 grow basis-64 flex-col gap-1">
+        <h3>Limits</h3>
+        <div className="text-sm text-muted-foreground" data-testid="site-limits-state">
+          {limitsInForce(site.limits)}{site.limits ? " Shared by its PHP, SFTP sessions and cron jobs." : ""}
+          {change.kind === "blocked" && <> <span data-testid="site-limits-blocked">{change.why}</span></>}
+        </div>
+      </div>
+      {change.kind === "ready" && !open && <Button ref={openRef} variant="outline" onClick={begin} data-testid="change-limits">Change limits</Button>}
+    </div>
+
+    {notice && !open && <div className="flex items-start gap-2 text-sm text-foreground" data-testid="site-limits-outcome">
+      <CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />{notice}
+    </div>}
+
+    {open && <form className="flex flex-col gap-4 border-t border-border pt-4" onSubmit={save} noValidate aria-label={`Change the limits of ${site.domain}`} data-testid="site-limits-form">
+      <div className="grid gap-4 sm:grid-cols-3">
+        {fields.map((f) => {
+          const error = shown(f.name);
+          const describedBy = [f.hint ? `${ids}-${f.name}-hint` : "", error ? `${ids}-${f.name}-error` : ""].filter(Boolean).join(" ") || undefined;
+          return <Field key={f.name} data-invalid={error ? "true" : undefined}>
+            <FieldLabel htmlFor={`${ids}-${f.name}`}>{f.label}</FieldLabel>
+            <Input id={`${ids}-${f.name}`} ref={(el) => { inputs.current[f.name] = el; }}
+              type="text" inputMode={f.mode} autoComplete="off" spellCheck={false} maxLength={12}
+              value={draft[f.name]} readOnly={busy} aria-invalid={error ? true : undefined} aria-describedby={describedBy}
+              onChange={(event) => edit(f.name, event.target.value)} onBlur={() => setTouched((t) => ({ ...t, [f.name]: true }))}
+              data-testid={`limits-${f.name}`} />
+            {f.hint && <FieldDescription id={`${ids}-${f.name}-hint`}>{f.hint}</FieldDescription>}
+            {error && <FieldError id={`${ids}-${f.name}-error`} data-testid={`limits-${f.name}-error`}>{error}</FieldError>}
+          </Field>;
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <output htmlFor={`${ids}-processes ${ids}-memory ${ids}-cpu`} aria-live="off" className="min-w-0 grow basis-64 text-sm font-medium text-foreground" data-testid="limits-preview">
+          {limitsPreview(read.limits)}
+        </output>
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={toDefaults} data-testid="limits-defaults">
+          <RotateCcw aria-hidden="true" />Use the defaults
+        </Button>
+      </div>
+      <div className="-mt-2 text-sm text-muted-foreground">The defaults are 100 processes, 1 GB of memory and 1 CPU.</div>
+
+      <Field data-invalid={noteError ? "true" : undefined}>
+        <FieldLabel htmlFor={`${ids}-note`}>Why, for the server's history (optional)</FieldLabel>
+        <Input id={`${ids}-note`} ref={(el) => { inputs.current.note = el; }} type="text" autoComplete="off" maxLength={noteLimit}
+          value={note} readOnly={busy} aria-invalid={noteError ? true : undefined}
+          aria-describedby={`${ids}-note-hint${noteError ? ` ${ids}-note-error` : ""}`}
+          onChange={(event) => setNote(event.target.value)} data-testid="limits-note" />
+        <FieldDescription id={`${ids}-note-hint`}>Left empty, the history says “{defaultReason}”.</FieldDescription>
+        {noteError && <FieldError id={`${ids}-note-error`}>{noteError}</FieldError>}
+      </Field>
+
+      <div className="text-sm text-foreground" data-testid="limits-effect">{limitsEffect(site)}</div>
+
+      {plan.loading && !plan.data && <div className="text-sm text-muted-foreground" aria-busy="true" data-testid="limits-plan-reading">Reading the website's plan…</div>}
+      {plan.problem && !plan.data && <ProblemAlert problem={plan.problem} testId="limits-plan-problem" onRetry={plan.retry} />}
+      {unchanged && <div role="status" className="text-sm text-foreground" data-testid="limits-unchanged">These are the limits in force already. Change a field, or cancel.</div>}
+      {failed && <ProblemAlert problem={failed} testId="limits-problem" {...(reloadable ? { retryLabel: "Reload this website", onRetry: () => { c.reset(); after.current = "heading"; setOpen(false); onReload(); } } : {})} />}
+
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={busy || !plan.data} focusableWhenDisabled={busy} data-testid="save-limits">
+          {busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}{busy ? "Saving limits…" : "Save limits"}
+        </Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={cancel} data-testid="cancel-limits">Cancel</Button>
+      </div>
+    </form>}
+  </section>;
+}

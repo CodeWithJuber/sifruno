@@ -4,10 +4,12 @@ import type { Tool } from "./tools";
 import type { SiteTabId } from "../lib/site-page";
 
 // Search, in two places: Ctrl+K's lists (the actions people come to do,
-// each website by its domain, a customer's tools, every page under its
-// sidebar heading, the server's services) and the filter at the top of the
-// sidebar. Pure, so the lists and their search words are tested without a
-// browser (home-model.test.mjs, admin-nav.test.mjs). Both match what is
+// each website by its domain, for the admin each customer login by its
+// username and its websites' domains, a customer's tools, every page under
+// its sidebar heading, the server's services) and the filter at the top of
+// the sidebar. Pure, so the lists and their search words are tested without
+// a browser (home-model.test.mjs, admin-nav.test.mjs, website-rows.test.mjs).
+// Both match what is
 // typed against `search` with paletteMatch.
 
 export interface PaletteCommand {
@@ -18,6 +20,8 @@ export interface PaletteCommand {
   // Where it goes in the panel, an address outside it (a website itself,
   // WordPress's admin: opened in a new tab), or a verb the shell runs.
   to?: string;
+  // The search part of to's address (Customers filtered: { q: "alice" }).
+  toSearch?: Record<string, string>;
   href?: string;
   run?: "theme" | "refresh" | "sign-out";
 }
@@ -33,6 +37,13 @@ export interface PaletteWebsite {
   state?: string;
   url?: string;
   admin_url?: string;
+}
+
+// A customer login as the admin's search knows it: its username and the
+// websites it can open, by account ID (their domains come from websites).
+export interface PaletteCustomer {
+  username: string;
+  websites: readonly string[];
 }
 
 // For a restricted session (a customer, or an admin viewing as one): how a
@@ -57,9 +68,53 @@ export interface PaletteInput {
   query?: string;
   // A restricted session's tools; left out for an admin.
   tools?: ToolAccess;
+  // The customer logins, for an admin who may list them; left out
+  // otherwise, and while they are not read (search works without them).
+  customers?: readonly PaletteCustomer[];
 }
 
 export const siteLimit = 8;
+export const customerLimit = 8;
+
+// The words that name what is looked for rather than who: "alice customer"
+// finds alice.
+const customerWords = new Set(["customer", "customers", "login", "logins"]);
+
+// The entry's name: the username and the websites it can open, so the admin
+// sees why it matched ("alice · bakery.example.com and 2 more").
+export function customerCommandLabel(username: string, domains: readonly string[]): string {
+  if (domains.length === 0) return username;
+  if (domains.length === 1) return `${username} · ${domains[0]}`;
+  return `${username} · ${domains[0]} and ${domains.length - 1} more`;
+}
+
+// The admin's search finds a customer login by its username and by the
+// domains (and aliases) of the websites it can open, as Customers' own
+// search does, once something is typed: every typed word is in the
+// username or in one of those names. At most customerLimit, by username.
+// Choosing one opens Customers filtered on that login.
+export function customerCommands(customers: readonly PaletteCustomer[], websites: readonly PaletteWebsite[], query: string): PaletteCommand[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter((word) => word && !customerWords.has(word));
+  if (words.length === 0) return [];
+  const byId = new Map(websites.map((site) => [site.account_id, site]));
+  const sitesOf = (login: PaletteCustomer) => login.websites.flatMap((id) => byId.get(id) ?? []).sort((a, b) => a.domain.localeCompare(b.domain));
+  const namesOf = (login: PaletteCustomer) => sitesOf(login).flatMap((site) => [site.domain, ...(site.aliases ?? []).map((a) => a.name)]);
+  return customers
+    .filter((login) => {
+      const fields = [login.username, ...namesOf(login)].map((value) => value.toLowerCase());
+      return words.every((word) => fields.some((field) => field.includes(word)));
+    })
+    .sort((a, b) => a.username.localeCompare(b.username))
+    .slice(0, customerLimit)
+    .map((login) => ({
+      id: `customer-${login.username}`,
+      label: customerCommandLabel(login.username, sitesOf(login).map((site) => site.domain)),
+      hint: "Customer",
+      search: `${login.username} ${namesOf(login).join(" ")} customer login`,
+      to: "/customers",
+      toSearch: { q: login.username },
+    }));
+}
 
 // Whether a command matches what is typed: every typed word appears in its
 // search words, a plural also as its singular ("logins" finds "login"), in
@@ -120,6 +175,7 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     ];
   });
   const tools = input.tools ? toolCommands(input.websites, input.tools) : [];
+  const customers = input.admin && input.customers ? customerCommands(input.customers, input.websites, input.query ?? "") : [];
   const pageCommands = input.pages.map((p) => {
     const place = input.placeLabel(p);
     const label = place ? `${place} › ${p.label}` : p.label;
@@ -131,6 +187,7 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     ...(tools.length ? [{ value: "Tools", items: tools }] : []),
     { value: "Actions", items: actions },
     ...(sites.length ? [{ value: "Websites", items: sites }] : []),
+    ...(customers.length ? [{ value: "Customers", items: customers }] : []),
     { value: "Pages", items: pageCommands },
     ...(services.length ? [{ value: "Services", items: services }] : []),
   ];

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { FormEvent } from "react";
-import { Link } from "@tanstack/react-router";
+import type { FormEvent, ReactNode } from "react";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Menu } from "@base-ui/react/menu";
-import { Check, CircleCheck, Copy, Ellipsis, Eye, Globe, Info, Link2, LoaderCircle, Plus, Power, Search, SearchX, Trash2, UserRound, Users } from "lucide-react";
+import { Check, CircleCheck, Copy, Ellipsis, Eye, Globe, Info, Link2, LoaderCircle, Plus, Power, RefreshCw, Search, SearchX, Trash2, UserRound, Users } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -19,6 +19,8 @@ import type { Problem } from "@/components/problem-alert";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { checkUsername, checkWebsites, createCustomer, CustomersApiError, listCustomers, loginState, newSetupLink, removeCustomer, setCustomerDisabled, setCustomerWebsites, setupLinkURL } from "@/lib/customers-api";
+import { choiceNote, createFailure, deadEndWords, givenMeanwhile, madeByThisRequest, newCustomerFromAddress, noFreeWebsite, setupLinkWords, websiteChoices, withoutNewCustomer } from "@/lib/new-customer";
+import type { WebsiteChoice } from "@/lib/new-customer";
 import type { CustomerList, CustomerLogin, CustomerSetupLink } from "@/lib/customers-api";
 import { customerFieldFor, filterLogins, loginDisk, loginWebsites, onlyLoginOf, searchFromAddress, unownedWords, websitesCount, websitesSummary } from "@/lib/people";
 import type { LoginWebsites } from "@/lib/people";
@@ -125,6 +127,19 @@ function useCustomers() {
       return { ok: false, problem: next, field: customerFieldFor(next.status, next.technical) };
     }
   };
+  // The logins as they are now, read again just before a create (to see what
+  // changed while the form was open) and after an unconfirmed one. The page's
+  // list takes the answer too.
+  const fresh = async (): Promise<CustomerLogin[] | undefined> => {
+    try { const next = await listCustomers(); setList(next); setLoadedAt(new Date()); return next.items; }
+    catch { return undefined; }
+  };
+  // A new setup link for a login this job has just made, whose first link
+  // was lost on the way.
+  const relink = async (username: string): Promise<Outcome<CustomerSetupLink>> => {
+    try { const link = await newSetupLink(username); setNotice(""); reload(); return { ok: true, value: link }; }
+    catch (error) { return { ok: false, problem: problemFrom(error, "No setup link was made.") }; }
+  };
   const apply = async ({ kind, login }: Change, websites: string[]): Promise<Outcome<CustomerLogin | CustomerSetupLink>> => {
     try {
       let value: CustomerLogin | CustomerSetupLink;
@@ -147,41 +162,72 @@ function useCustomers() {
   };
 
   const full = list ? list.items.length >= list.capacity : false;
-  return { list, sites, sitesRead, loading, problem, sitesProblem, notice: said, busy, full, siteOf, domainOf, unownedAfter, reload, viewAs, turnOn, create, apply };
+  return { list, sites, sitesRead, loading, problem, sitesProblem, notice: said, busy, full, siteOf, domainOf, unownedAfter, reload, viewAs, turnOn, create, fresh, relink, apply };
 }
 
 // ---- Pieces -----------------------------------------------------------------
 
-// The websites a login may reach, as checkboxes.
-function WebsitePicker({ sites, selected, onChange, error }: { sites: readonly Website[]; selected: readonly string[]; onChange: (next: string[]) => void; error?: string }) {
+// The websites a login may reach, as checkboxes. In the New customer job
+// each line also says who the website already opens for (noteOf).
+function WebsitePicker({ sites, selected, onChange, error, noteOf, legend = "Websites" }: { sites: readonly Website[]; selected: readonly string[]; onChange: (next: string[]) => void; error?: string; noteOf?: (id: string) => string; legend?: string }) {
   const id = useId();
   if (sites.length === 0) return <div className="flex flex-col items-start gap-2 text-sm text-foreground">
     <span>Create the customer's website first, then give this login access to it.</span>
     <Link to="/websites/new" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}><Plus aria-hidden="true" data-icon="inline-start" />New website</Link>
   </div>;
   return <FieldSet className="gap-2" aria-describedby={error ? `${id}-error` : undefined} aria-invalid={error ? true : undefined} data-invalid={error ? true : undefined}>
-    <FieldLegend variant="label">Websites</FieldLegend>
+    <FieldLegend variant="label" className={legend === "Websites" ? undefined : "sr-only"}>{legend}</FieldLegend>
     <div className="grid max-h-64 gap-1 overflow-y-auto rounded-lg border border-border p-2 sm:grid-cols-2">
       {sites.map((site) => <label key={site.account_id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-sm text-foreground hover:bg-muted pointer-coarse:min-h-11">
         <Checkbox name="websites" value={site.account_id} checked={selected.includes(site.account_id)} data-testid="pick-website" data-domain={site.domain}
           onCheckedChange={(checked) => onChange(checked ? [...selected, site.account_id] : selected.filter((value) => value !== site.account_id))} />
-        <bdi className="wrap-anywhere" translate="no">{site.domain}</bdi>
+        <span className="flex min-w-0 flex-col">
+          <bdi className="wrap-anywhere" translate="no">{site.domain}</bdi>
+          {noteOf && <span className="text-xs text-muted-foreground wrap-anywhere" data-testid="pick-website-note">{noteOf(site.account_id)}</span>}
+        </span>
       </label>)}
     </div>
     {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
   </FieldSet>;
 }
 
+// The New customer job's three steps, named at the top of each view: the
+// username and the websites on the form, then the setup link.
+const jobSteps = ["Username", "Websites", "Setup link"] as const;
+function JobSteps({ at }: { at: "form" | "link" }) {
+  return <ol role="list" aria-label="Steps of New customer" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs" data-testid="new-customer-steps">
+    {jobSteps.map((name, index) => {
+      const done = at === "link" && index < 2;
+      const now = at === "form" ? index < 2 : index === 2;
+      return <li key={name} aria-current={now ? "step" : undefined} className={`flex items-center gap-1.5 ${now ? "font-medium text-foreground" : "text-muted-foreground"}`} data-state={done ? "done" : now ? "now" : "next"}>
+        <span className={`flex size-5 items-center justify-center rounded-full border text-[0.6875rem] tabular-nums ${now ? "border-primary bg-primary text-primary-foreground" : done ? "border-success text-success" : "border-border"}`} aria-hidden="true">{done ? <Check className="size-3" /> : index + 1}</span>
+        {name}{done && <span className="sr-only"> (done)</span>}
+      </li>;
+    })}
+  </ol>;
+}
+
+// A step's heading on the form, with one line on what it is for.
+function StepHeading({ n, title, id, children }: { n: number; title: string; id: string; children: ReactNode }) {
+  return <div className="flex flex-col gap-0.5">
+    <h3 id={id} className="text-sm font-medium text-foreground"><span className="text-muted-foreground tabular-nums">{n}.</span> {title}</h3>
+    <div className="text-sm text-muted-foreground">{children}</div>
+  </div>;
+}
+
 // The link, shown once, inside the dialog that made it. The copy result goes
 // to one role="status" region beside the button, which stays enabled so a
 // failed copy can be retried; if the clipboard is refused, the link is
-// selected for the keyboard.
-function SetupLinkView({ link, onDone }: { link: CustomerSetupLink; onDone: () => void }) {
+// selected for the keyboard. Copy is the only way it leaves the panel: it is
+// never put in a mailto: or any other address, since it is a credential
+// until used. job: the last step of New customer.
+function SetupLinkView({ link, onDone, job = false }: { link: CustomerSetupLink; onDone: () => void; job?: boolean }) {
   const url = setupLinkURL(link.setup_link, window.location.origin);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const last = useRef("");
+  const words = setupLinkWords(link.username, link.setup_expires_at, formatDateTime);
   const copy = async () => {
     let next: string;
     try { await navigator.clipboard.writeText(url); next = "Copied"; setFailed(false); }
@@ -193,17 +239,25 @@ function SetupLinkView({ link, onDone }: { link: CustomerSetupLink; onDone: () =
   };
   return <div className="grid gap-4" data-testid="setup-link-panel">
     <DialogHeader>
-      <DialogTitle className="leading-snug wrap-anywhere">Send this link to <bdi translate="no">{link.username}</bdi></DialogTitle>
-      <DialogDescription className="text-start">It works once, until {link.setup_expires_at ? formatDateTime(link.setup_expires_at) : "tomorrow"}. Send it privately.</DialogDescription>
+      {job && <JobSteps at="link" />}
+      <DialogTitle className="leading-snug wrap-anywhere">{job ? <>3. Send <bdi translate="no">{link.username}</bdi> their setup link</> : <>Send this link to <bdi translate="no">{link.username}</bdi></>}</DialogTitle>
+      <DialogDescription className="text-start" data-testid="setup-link-purpose">{job ? `The login ${link.username} is made. ` : ""}{words.purpose}</DialogDescription>
     </DialogHeader>
     <Field>
       <FieldLabel htmlFor="setup-link-value">Setup link</FieldLabel>
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Input id="setup-link-value" ref={field} readOnly value={url} className="min-w-0 flex-1 font-mono" translate="no" spellCheck={false} autoComplete="off" onFocus={(event) => event.currentTarget.select()} data-testid="setup-link-value" />
+        <Input id="setup-link-value" ref={field} readOnly value={url} className="min-w-0 flex-1 font-mono" translate="no" spellCheck={false} autoComplete="off" onFocus={(event) => event.currentTarget.select()} aria-describedby="setup-link-lifetime" data-testid="setup-link-value" />
         <Button type="button" variant="outline" className="min-w-24" onClick={() => void copy()} data-testid="copy-setup-link">{message.startsWith("Copied") ? <Check aria-hidden="true" data-icon="inline-start" /> : <Copy aria-hidden="true" data-icon="inline-start" />}Copy link</Button>
       </div>
+      <FieldDescription id="setup-link-lifetime" className="text-start" data-testid="setup-link-lifetime">{words.lifetime}</FieldDescription>
       <span role="status" className={`min-h-5 text-sm ${failed ? "text-destructive" : "text-muted-foreground"}`}>{message}</span>
     </Field>
+    <div className="flex flex-col gap-1 text-sm" data-testid="setup-link-tell">
+      <h3 className="text-sm font-medium text-foreground">What to tell <bdi translate="no">{link.username}</bdi></h3>
+      <ul className="m-0 flex list-disc flex-col gap-1 ps-5 text-muted-foreground">
+        {words.tell.map((line) => <li key={line}>{line}</li>)}
+      </ul>
+    </div>
     <PanelTrustNote place="setup-link" admin testId="setup-link-trust" />
     <DialogFooter>
       <Button type="button" autoFocus onClick={onDone} data-testid="hide-setup-link">Done</Button>
@@ -211,59 +265,161 @@ function SetupLinkView({ link, onDone }: { link: CustomerSetupLink; onDone: () =
   </div>;
 }
 
-// A new login: username and websites. The submit button stays enabled; the
-// checks run on submit and after a field is left, and focus goes to the
-// first field with a problem.
-function NewLoginForm({ sites, taken, create, onCreated, onCancel }: {
-  sites: readonly Website[]; taken: readonly string[];
+type Preset = { website?: string; username?: string };
+// A stop on the form: a dead end with what happened, why and the next step.
+// made: the login was made but its link was lost, so the next step is
+// "Make the link again".
+type Stop = { problem: Problem; testId: string; made?: string };
+
+// New customer: the username, the websites, then (in SetupLinkView) the
+// setup link. The submit button stays enabled; the checks run on submit and
+// after a field is left, and focus goes to the first field with a problem.
+// Just before the create the logins are read again, so a username taken or
+// a website given to someone else meanwhile is said before anything is
+// made. With no website free to give, the form offers to make one; New
+// website then brings the admin back here with it picked and the username
+// kept (preset, from the address).
+function NewLoginForm({ sites, sitesRead, logins, capacity, preset, create, fresh, relink, onCreated, onCancel, onMakeWebsite, onWebsitesChanged }: {
+  sites: readonly Website[]; sitesRead: boolean; logins: readonly CustomerLogin[]; capacity: number | undefined; preset: Preset;
   create: (username: string, websites: string[]) => Promise<Outcome<CustomerSetupLink>>;
-  onCreated: (link: CustomerSetupLink) => void; onCancel: () => void;
+  fresh: () => Promise<CustomerLogin[] | undefined>;
+  relink: (username: string) => Promise<Outcome<CustomerSetupLink>>;
+  onCreated: (link: CustomerSetupLink) => void; onCancel: () => void; onMakeWebsite: (username: string) => void; onWebsitesChanged: () => void;
 }) {
-  const [username, setUsername] = useState("");
-  // With one website on the server, it is the one to give.
-  const [picked, setPicked] = useState<string[]>(() => sites.length === 1 ? [sites[0].account_id] : []);
+  const [username, setUsername] = useState(preset.username ?? "");
+  // With one website on the server, it is the one to give; a website named
+  // in the address is picked once the list has it.
+  const [picked, setPicked] = useState<string[]>(() => preset.website && sites.some((site) => site.account_id === preset.website) ? [preset.website] : sites.length === 1 ? [sites[0].account_id] : []);
+  const presetApplied = useRef(Boolean(preset.website && sites.some((site) => site.account_id === preset.website)));
+  useEffect(() => {
+    if (presetApplied.current || !preset.website || !sites.some((site) => site.account_id === preset.website)) return;
+    presetApplied.current = true;
+    setPicked((current) => current.includes(preset.website as string) ? current : [...current, preset.website as string]);
+  }, [sites, preset.website]);
   const [nameError, setNameError] = useState<string>();
   const [sitesError, setSitesError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<Problem>();
+  const [stop, setStop] = useState<Stop>();
+  // The given-meanwhile warning was shown for these websites: a second press
+  // shares them.
+  const acknowledged = useRef<string>("");
   const nameField = useRef<HTMLInputElement>(null);
+  const choices = useMemo(() => websiteChoices(sites, logins), [sites, logins]);
+  const ordered = useMemo(() => { const byId = new Map(sites.map((site) => [site.account_id, site])); return choices.map((choice) => byId.get(choice.id)).filter((site): site is Website => Boolean(site)); }, [choices, sites]);
+  const noteOf = useCallback((id: string) => { const choice = choices.find((c) => c.id === id); return choice ? choiceNote(choice) : ""; }, [choices]);
+  // Once the login is made (its link lost), the job no longer offers to
+  // make a website for it: the list now shows this login on its websites.
+  const nothingFree = sitesRead && noFreeWebsite(choices) && !stop?.made;
+  const full = capacity !== undefined && logins.length >= capacity;
   // The rule is in the hint above the field; an error says only what is wrong.
-  const checkName = (value: string) => !value ? "Enter a username." : checkUsername(value) ? "This username does not fit the rule above." : taken.includes(value) ? "Another login has this username. Choose another." : undefined;
+  const checkName = (value: string, taken = logins.map((login) => login.username)) => !value ? "Enter a username." : checkUsername(value) ? "This username does not fit the rule above." : taken.includes(value) ? "Another login has this username. Choose another." : undefined;
+  const focusName = () => nameField.current?.focus();
+  const focusSites = () => document.querySelector<HTMLElement>("[data-testid=pick-website]")?.focus();
+  const makeWebsite = () => {
+    const problem = checkName(username);
+    setNameError(problem);
+    if (problem) { focusName(); return; }
+    onMakeWebsite(username);
+  };
+  const shownChoices = useRef<WebsiteChoice[]>(choices);
+  shownChoices.current = choices;
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
     const nameProblem = checkName(username);
     const sitesProblem = checkWebsites(picked);
     setNameError(nameProblem); setSitesError(sitesProblem);
-    if (nameProblem) { nameField.current?.focus(); return; }
-    if (sitesProblem) { document.querySelector<HTMLInputElement>("[data-testid=pick-website]")?.focus(); return; }
-    setBusy(true); setProblem(undefined);
+    if (nameProblem) { focusName(); return; }
+    if (sitesProblem) { focusSites(); return; }
+    setBusy(true); setStop(undefined);
+    const shown = shownChoices.current;
+    // What changed while the form was open. If the read fails, the server
+    // still decides.
+    const before = await fresh();
+    if (before) {
+      const taken = checkName(username, before.map((login) => login.username));
+      if (taken) { setNameError(taken); setBusy(false); focusName(); return; }
+      const meanwhile = givenMeanwhile(picked, shown, before);
+      const key = meanwhile.map((item) => item.id).sort().join(",");
+      if (meanwhile.length > 0 && acknowledged.current !== key) {
+        acknowledged.current = key;
+        const words = deadEndWords("given-meanwhile", { username, domains: meanwhile.map((item) => item.domain), customers: [...new Set(meanwhile.flatMap((item) => item.customers))] });
+        setStop({ problem: { ...words, technical: "GET /api/v1/session/customers, read again before the create, shows the website on another login; nothing was sent", status: 409 }, testId: "given-meanwhile" });
+        setBusy(false);
+        return;
+      }
+    }
     const outcome = await create(username, picked);
     if (outcome.ok) { onCreated(outcome.value); return; }
-    if (outcome.field === "username") { setNameError(outcome.problem.why); nameField.current?.focus(); }
-    else if (outcome.field === "websites") setSitesError(outcome.problem.why);
-    else setProblem(outcome.problem);
+    const { problem } = outcome;
+    const kind = createFailure(problem.status, problem.technical);
+    if (kind === "taken") {
+      const words = deadEndWords("taken", { username });
+      setNameError(`${words.why} ${words.next}`); focusName();
+    } else if (kind === "limit") {
+      setStop({ problem: { ...problem, ...deadEndWords("limit", { username, capacity }) }, testId: "create-login-problem" });
+    } else if (kind === "website-gone") {
+      const words = deadEndWords("website-gone", { username });
+      setSitesError(`${words.why} ${words.next}`); onWebsitesChanged(); focusSites();
+    } else if (kind === "unconfirmed" && before) {
+      const after = await fresh();
+      if (after && madeByThisRequest(before, after, username, picked)) {
+        setStop({ problem: { ...problem, ...deadEndWords("made-no-link", { username, why: problem.why }) }, testId: "made-no-link", made: username });
+      } else setStop({ problem, testId: "create-login-problem" });
+    } else if (outcome.field === "websites") setSitesError(problem.why);
+    else setStop({ problem, testId: "create-login-problem" });
     setBusy(false);
   };
-  return <form method="post" noValidate onSubmit={(event) => void submit(event)} className="grid gap-4" aria-labelledby="new-login-title" data-testid="create-login">
+  const linkAgain = async () => {
+    if (!stop?.made) return;
+    const made = stop.made;
+    const outcome = await relink(made);
+    if (outcome.ok) { onCreated(outcome.value); return; }
+    // The login is still there: say so with the failure, and keep the button.
+    setStop({ problem: { ...outcome.problem, what: `The login ${made} is made, but no setup link was made.` }, testId: "made-no-link", made });
+  };
+
+  return <form method="post" noValidate onSubmit={(event) => void submit(event)} className="grid grid-cols-[minmax(0,1fr)] gap-5" aria-labelledby="new-login-title" data-testid="create-login">
     <DialogHeader>
-      <DialogTitle id="new-login-title">New customer login</DialogTitle>
-      <DialogDescription className="text-start">The customer manages these websites, never the server.</DialogDescription>
+      <JobSteps at="form" />
+      <DialogTitle id="new-login-title">New customer</DialogTitle>
+      <DialogDescription className="text-start">A login of their own to this panel, for the websites you choose. The customer manages those websites, never the server.</DialogDescription>
     </DialogHeader>
-    <Field data-invalid={nameError ? true : undefined}>
-      <FieldLabel htmlFor="login-username">Username</FieldLabel>
-      <FieldDescription id="login-username-hint" className="text-start">Lowercase, 3–32 characters, starting with a letter.</FieldDescription>
-      <Input id="login-username" name="username" ref={nameField} value={username} required autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={32} translate="no"
-        aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? "login-username-hint login-username-error" : "login-username-hint"}
-        onBlur={() => { if (username) setNameError(checkName(username)); }}
-        onChange={(event) => { const value = event.target.value.toLowerCase(); setUsername(value); if (nameError) setNameError(checkName(value)); }} data-testid="login-username" />
-      {nameError && <FieldError id="login-username-error" data-testid="login-username-error">{nameError}</FieldError>}
-    </Field>
-    <WebsitePicker sites={sites} selected={picked} onChange={(next) => { setPicked(next); if (sitesError) setSitesError(checkWebsites(next)); }} error={sitesError} />
-    {problem && <ProblemAlert problem={problem} testId="create-login-problem" />}
+    {full && <ProblemAlert problem={{ ...deadEndWords("limit", { username, capacity }), technical: `GET /api/v1/session/customers: ${logins.length} of at most ${capacity} logins`, status: 409 }} testId="customer-limit" />}
+    <section className="grid gap-3" aria-labelledby="step-username">
+      <StepHeading n={1} title="Username" id="step-username">What the customer types to sign in.</StepHeading>
+      <Field data-invalid={nameError ? true : undefined}>
+        {/* The step's heading above names the field on screen. */}
+        <FieldLabel htmlFor="login-username" className="sr-only">Username</FieldLabel>
+        <FieldDescription id="login-username-hint" className="text-start">Lowercase, 3–32 characters, starting with a letter.</FieldDescription>
+        <Input id="login-username" name="username" ref={nameField} value={username} required autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={32} translate="no"
+          aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? "login-username-hint login-username-error" : "login-username-hint"}
+          onBlur={() => { if (username) setNameError(checkName(username)); }}
+          onChange={(event) => { const value = event.target.value.toLowerCase(); setUsername(value); if (nameError) setNameError(checkName(value)); }} data-testid="login-username" />
+        {nameError && <FieldError id="login-username-error" data-testid="login-username-error">{nameError}</FieldError>}
+      </Field>
+    </section>
+    <section className="grid gap-3" aria-labelledby="step-websites">
+      <StepHeading n={2} title="Websites" id="step-websites">The websites this customer may open and manage. They never see the others.</StepHeading>
+      {nothingFree && <Alert variant="info" data-testid="no-free-website">
+        <Info aria-hidden="true" />
+        <AlertTitle>{sites.length === 0 ? "There is no website to give yet" : "Every website already has a customer"}</AlertTitle>
+        <AlertDescription className="flex flex-col items-start gap-2">
+          <div>{sites.length === 0 ? "Make this customer's website first." : "You can share one of them below, or make this customer a website of their own."} You come back here with it picked and the username kept.</div>
+          <Button type="button" variant="outline" size="sm" className="h-auto max-w-full shrink py-1.5 text-start whitespace-normal" onClick={makeWebsite} data-testid="make-website-for-customer"><Plus aria-hidden="true" data-icon="inline-start" />Make a new website for this customer</Button>
+        </AlertDescription>
+      </Alert>}
+      {ordered.length > 0 && <WebsitePicker sites={ordered} selected={picked} noteOf={noteOf} legend="Websites for this customer" onChange={(next) => { setPicked(next); if (sitesError) setSitesError(checkWebsites(next)); }} error={sitesError} />}
+      {sites.length === 0 && sitesError && <FieldError data-testid="no-website-error">{sitesError}</FieldError>}
+      {!nothingFree && sitesRead && !stop?.made && <Button type="button" variant="link" size="sm" className="h-auto w-fit max-w-full shrink justify-start px-0 text-start whitespace-normal" onClick={makeWebsite} data-testid="make-website-for-customer">Or make a new website for this customer</Button>}
+    </section>
+    {stop && <ProblemAlert problem={stop.problem} testId={stop.testId}>
+      {stop.made && <Button type="button" variant="outline" size="sm" onClick={() => void linkAgain()} data-testid="make-link-again"><RefreshCw aria-hidden="true" data-icon="inline-start" />Make the link again</Button>}
+    </ProblemAlert>}
     <DialogFooter>
-      <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
-      <Button type="submit" disabled={busy || sites.length === 0} data-testid="create-login-submit">
+      <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>{stop?.made ? "Close" : "Cancel"}</Button>
+      <Button type="submit" disabled={busy || sites.length === 0 || full || Boolean(stop?.made)} data-testid="create-login-submit">
         {busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <Plus aria-hidden="true" data-icon="inline-start" />}{busy ? "Creating…" : "Create login"}
       </Button>
     </DialogFooter>
@@ -459,7 +615,11 @@ function LoginTable({ rows, sitesRead, busy, onViewAs, onTurnOn, onChange }: {
 
 // ---- The screen -------------------------------------------------------------
 
-type DialogState = { view: "new" } | { view: "change"; change: Change } | { view: "link"; link: CustomerSetupLink };
+type DialogState = { view: "new"; preset: Preset } | { view: "change"; change: Change } | { view: "link"; link: CustomerSetupLink; job: boolean };
+
+// The route that makes a customer login; the job is offered only to a viewer
+// who may use it.
+const createRoute = "POST /api/v1/session/customers";
 
 export function Customers() {
   const model = useCustomers();
@@ -476,9 +636,33 @@ export function Customers() {
   const listHeading = useRef<HTMLHeadingElement>(null);
   const open = (next: DialogState) => { setDialog(next); setRound((value) => value + 1); setDialogOpen(true); };
   const close = () => setDialogOpen(false);
-  const showLink = (link: CustomerSetupLink) => { setDialog({ view: "link", link }); setRound((value) => value + 1); };
+  const showLink = (link: CustomerSetupLink, job = false) => { setDialog({ view: "link", link, job }); setRound((value) => value + 1); };
+  const { viewer } = useShell();
+  const canCreate = viewer.can(createRoute);
+  const navigate = useNavigate();
+  // /customers?new=1&website=<id>&username=<name> opens the job, from New
+  // website or its ready page. The values leave the address once the job is
+  // open, so a reload or Back does not open it again; a value that is not a
+  // valid website id or username was already left out.
+  const search = useRouterState({ select: (s) => s.location.search as Record<string, unknown> });
+  const asked = newCustomerFromAddress(search);
+  const askedKey = asked.open ? JSON.stringify(asked) : "";
+  useEffect(() => {
+    if (!askedKey) return;
+    const preset = JSON.parse(askedKey) as Preset & { open: boolean };
+    if (canCreate) open({ view: "new", preset: { website: preset.website, username: preset.username } });
+    void navigate({ to: "/customers", search: (prev: Record<string, unknown>) => withoutNewCustomer(prev), replace: true, resetScroll: false });
+    // open is a fresh function each render; the address alone decides.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedKey, canCreate, navigate]);
+  // "Make a new website for this customer": New website, which carries the
+  // username through its setup and back to this job.
+  const makeWebsite = (username: string) => {
+    close();
+    void navigate({ to: "/websites/new", search: { customer: username } });
+  };
 
-  const newButton = <Button onClick={() => open({ view: "new" })} disabled={full} data-testid="new-login"><Plus aria-hidden="true" data-icon="inline-start" />New customer login</Button>;
+  const newButton = canCreate && <Button onClick={() => open({ view: "new", preset: {} })} disabled={full} data-testid="new-login"><Plus aria-hidden="true" data-icon="inline-start" />New customer</Button>;
   // The setup link shows once; leaving while it is on screen loses it.
   useLeaveGuard(dialogOpen && dialog?.view === "link", "Leave this page? The setup link is shown only once.");
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="customers">
@@ -533,11 +717,12 @@ export function Customers() {
     {/* The link view keeps the dialog open against a stray click outside. */}
     <Dialog open={dialogOpen} disablePointerDismissal={dialog?.view === "link"} onOpenChange={(next) => { if (!next) close(); }} onOpenChangeComplete={(next) => { if (!next) setDialog(undefined); }}>
       <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="customer-dialog" finalFocus={() => dialog?.view === "link" ? listHeading.current ?? true : true}>
-        {dialog?.view === "new" && <NewLoginForm key={round} sites={sites} taken={list?.items.map((item) => item.username) ?? []} create={model.create} onCreated={showLink} onCancel={close} />}
+        {dialog?.view === "new" && <NewLoginForm key={round} sites={sites} sitesRead={sitesRead} logins={list?.items ?? []} capacity={list?.capacity} preset={dialog.preset}
+          create={model.create} fresh={model.fresh} relink={model.relink} onCreated={(link) => showLink(link, true)} onCancel={close} onMakeWebsite={makeWebsite} onWebsitesChanged={model.reload} />}
         {dialog?.view === "change" && <ChangeForm key={round} change={dialog.change} sites={sites} apply={model.apply} onCancel={close}
           info={loginWebsites(dialog.change.login.websites, model.siteOf)} sitesRead={sitesRead} unowned={model.unownedAfter(dialog.change.login)}
           onDone={(result) => { if ("setup_link" in result) showLink(result); else close(); }} />}
-        {dialog?.view === "link" && <SetupLinkView key={round} link={dialog.link} onDone={close} />}
+        {dialog?.view === "link" && <SetupLinkView key={round} link={dialog.link} job={dialog.job} onDone={close} />}
       </DialogContent>
     </Dialog>
   </div>;

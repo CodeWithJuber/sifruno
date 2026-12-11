@@ -1,0 +1,142 @@
+PASS  (a) free website 1440: Customers has New customer  [New customer]
+PASS  (a) free website 1440: the form names its steps 1. Username and 2. Websites  [1. Username | 2. Websites]
+PASS  (a) free website 1440: each step says what it is for
+PASS  (a) free website 1440: the free website comes first and each says who it opens for  [studio.example.com,bakery.example.com / No customer yet,Opens for alice]
+PASS  (a) free website 1440: with a free website the big "Make a new website" notice is not shown
+PASS  (a) free website 1440: no horizontal overflow on the form
+PASS  (a) free website 1440: the last step shows the setup link
+PASS  (a) free website 1440: the steps read Username and Websites done, Setup link now  [Username (done):done|Websites (done):done|3Setup link:now]
+PASS  (a) free website 1440: it says how long the link works (24 hours, from setupLinkLifetime)  [It works once, for 24 hours, until Dec 10, 2026, 10:00 AM. If it runs out, make a new one from the customer's row.]
+PASS  (a) free website 1440: it says what the link is for  [The login dana is made. dana opens this link once to choose a password and connect an authenticator app. After that they sign in with dana and that password.]
+PASS  (a) free website 1440: it says what to tell the customer  [What to tell danaSend it in a private message, not in a group or a public place: whoever opens it first gets the login.Tell them to open it within 24 hours and to have an authenticator app on their phone ready.Tell them their username is dana.]
+PASS  (a) free website 1440: Copy is the way to hand it over
+PASS  (a) free website 1440: the setup link is in no href, src or action, and there is no mailto
+PASS  (a) free website 1440: no horizontal overflow on the link step
+PASS  (a) free website 1440: one create was sent, POST /api/v1/session/customers with exactly {username, websites} as createCustomer in customer_admin.go:184-187 reads  [[{"username":"dana","websites":["cccccccccccccccccccccccccccccccc"]}]]
+PASS  (a) free website 1440: the logins were read again just before the create  [GET customers 3 times]
+PASS  (b) no free website 1440: the websites step says every website has a customer and offers to make one
+PASS  (b) no free website 1440: without a username it asks for one before leaving
+PASS  (b) no free website 1440: it opens New website for dana  [/websites/new?customer=dana]
+PASS  (b) no free website 1440: New website says who it is for
+PASS  (b) no free website 1440: no horizontal overflow on New website
+PASS  (b) no free website 1440: the setup's page keeps the customer in its address  [/websites/jobs/ffffffffffffffffffffffffffffffff?customer=dana]
+PASS  (b) no free website 1440: the ready page leads on to dana's login
+PASS  (b) no free website 1440: the general "Give a customer a login" is not shown beside it
+PASS  (b) no free website 1440: Open site is still there
+PASS  (b) no free website 1440: no horizontal overflow on the ready page
+PASS  (b) no free website 1440: back in the job, the username dana is kept
+PASS  (b) no free website 1440: back in the job, the new website is picked and only it  [["newshop.example.com"]]
+PASS  (b) no free website 1440: the job's values left the address once it opened  [/customers]
+PASS  (b) no free website 1440: the last step shows the setup link
+PASS  (b) no free website 1440: the steps read Username and Websites done, Setup link now  [Username (done):done|Websites (done):done|3Setup link:now]
+PASS  (b) no free website 1440: it says how long the link works (24 hours, from setupLinkLifetime)  [It works once, for 24 hours, until Dec 10, 2026, 10:00 AM. If it runs out, make a new one from the customer's row.]
+PASS  (b) no free website 1440: it says what the link is for  [The login dana is made. dana opens this link once to choose a password and connect an authenticator app. After that they sign in with dana and that password.]
+PASS  (b) no free website 1440: it says what to tell the customer  [What to tell danaSend it in a private message, not in a group or a public place: whoever opens it first gets the login.Tell them to open it within 24 hours and to have an authenticator app on their phone ready.Tell them their username is dana.]
+PASS  (b) no free website 1440: Copy is the way to hand it over
+PASS  (b) no free website 1440: the setup link is in no href, src or action, and there is no mailto
+PASS  (b) no free website 1440: no horizontal overflow on the link step
+PASS  (b) no free website 1440: the create sent dana with the new website  [[{"username":"dana","websites":["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"]}]]
+INFO  (b) no free website 1440: clicks for a new website plus its customer login, from Customers: 6 (typing not counted)
+PASS  (c) from the ready page 1440: the ready page offers "Give a customer a login to it"
+PASS  (c) from the ready page 1440: its address carries the website, never a secret  [/customers?new=1&website=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee]
+PASS  (c) from the ready page 1440: no horizontal overflow
+PASS  (c) from the ready page 1440: the job opens with that website picked  [["newshop.example.com"]]
+PASS  (c) from the ready page 1440: and an empty username
+PASS  (d) username taken 1440: says who has it and what to do  [Someone already signs in with the username dana: another customer or an admin. Choose another username, then press Create login again.]
+PASS  (d) username taken 1440: focus is on the username
+PASS  (d) username taken meanwhile 1440: found on the fresh read, nothing sent
+PASS  (d) website given meanwhile 1440: says what happened, why and the next step  [studio.example.com was given to another customer a moment ago.It now opens for bob. Another admin changed it while this form was open. A website can open for more than one customer.Next step: Press Create login again to share it, or untick it and choose another website.Technical detailsGET /api/v1/session/customers, read again before the create, shows the website on another login; nothing was sent]
+PASS  (d) website given meanwhile 1440: nothing was sent yet
+PASS  (d) website given meanwhile 1440: the list now says studio opens for bob
+PASS  (d) website given meanwhile 1440: a second press shares it and makes the login
+PASS  (d) customer limit at create 1440: says the panel keeps at most 500 and what to remove  [The login was not made.This panel already has 500 customer logins, the most it keeps.Next step: Close this, remove a login that is no longer used (its row's menu, Remove login), then make this one again.Technical detailsPOST /api/v1/session/customers returned HTTP 409 (customer_limit)]
+PASS  (d) customer limit at create 1440: the server's code is under Technical details
+PASS  (d) list already full 1440: the job says so before anything is typed, and Create login is off
+PASS  (d) website removed meanwhile 1440: says it and that the list was read again
+PASS  (d) link lost after the login was made 1440: says the login exists and the link did not arrive  [The login dana was made, but its setup link did not reach this page.The server's answer was not in the form the panel expects. The login is on the list now.Next step: Make the link again. Only the new link works; nobody has seen the first one.Technical detailsPOST /api/v1/session/customers: response did not match the customer logins contractMake the link again]
+PASS  (d) link lost after the login was made 1440: Create login is off, so it is not made twice
+PASS  (d) link lost after the login was made 1440: Make the link again sent POST .../dana/setup-link with exactly {} (customer_admin.go:298-301)  [[{}]]
+PASS  (d) link lost after the login was made 1440: and shows the new link
+PASS  (d) link lost after the login was made 1440: the setup link is in no href
+PASS  (e) address bad-both 1440: the job opens without the bad values
+PASS  (e) address unknown-id 1440: the job opens without the bad values
+PASS  (g) keyboard only 1440: New customer, username, website and Create login all by Tab, Enter and Space
+PASS  (g) keyboard only 1440: focus lands on Done in the link step
+PASS  (g) keyboard only 1440: Done closes the job by keyboard
+PASS  customer 1440: /customers?new=1 opens no New customer job
+PASS  customer 1440: there is no New customer button
+PASS  customer 1440: no customer-login request was sent
+PASS  customer 1440: a setup's page offers no customer login
+PASS  customer 1440: New website does not say it leads to a customer login
+PASS  (a) free website 390: Customers has New customer  [New customer]
+PASS  (a) free website 390: the form names its steps 1. Username and 2. Websites  [1. Username | 2. Websites]
+PASS  (a) free website 390: each step says what it is for
+PASS  (a) free website 390: the free website comes first and each says who it opens for  [studio.example.com,bakery.example.com / No customer yet,Opens for alice]
+PASS  (a) free website 390: with a free website the big "Make a new website" notice is not shown
+PASS  (a) free website 390: no horizontal overflow on the form
+PASS  (a) free website 390: the last step shows the setup link
+PASS  (a) free website 390: the steps read Username and Websites done, Setup link now  [Username (done):done|Websites (done):done|3Setup link:now]
+PASS  (a) free website 390: it says how long the link works (24 hours, from setupLinkLifetime)  [It works once, for 24 hours, until Dec 10, 2026, 10:00 AM. If it runs out, make a new one from the customer's row.]
+PASS  (a) free website 390: it says what the link is for  [The login dana is made. dana opens this link once to choose a password and connect an authenticator app. After that they sign in with dana and that password.]
+PASS  (a) free website 390: it says what to tell the customer  [What to tell danaSend it in a private message, not in a group or a public place: whoever opens it first gets the login.Tell them to open it within 24 hours and to have an authenticator app on their phone ready.Tell them their username is dana.]
+PASS  (a) free website 390: Copy is the way to hand it over
+PASS  (a) free website 390: the setup link is in no href, src or action, and there is no mailto
+PASS  (a) free website 390: no horizontal overflow on the link step
+PASS  (a) free website 390: one create was sent, POST /api/v1/session/customers with exactly {username, websites} as createCustomer in customer_admin.go:184-187 reads  [[{"username":"dana","websites":["cccccccccccccccccccccccccccccccc"]}]]
+PASS  (a) free website 390: the logins were read again just before the create  [GET customers 3 times]
+PASS  (b) no free website 390: the websites step says every website has a customer and offers to make one
+PASS  (b) no free website 390: without a username it asks for one before leaving
+PASS  (b) no free website 390: it opens New website for dana  [/websites/new?customer=dana]
+PASS  (b) no free website 390: New website says who it is for
+PASS  (b) no free website 390: no horizontal overflow on New website
+PASS  (b) no free website 390: the setup's page keeps the customer in its address  [/websites/jobs/ffffffffffffffffffffffffffffffff?customer=dana]
+PASS  (b) no free website 390: the ready page leads on to dana's login
+PASS  (b) no free website 390: the general "Give a customer a login" is not shown beside it
+PASS  (b) no free website 390: Open site is still there
+PASS  (b) no free website 390: no horizontal overflow on the ready page
+PASS  (b) no free website 390: back in the job, the username dana is kept
+PASS  (b) no free website 390: back in the job, the new website is picked and only it  [["newshop.example.com"]]
+PASS  (b) no free website 390: the job's values left the address once it opened  [/customers]
+PASS  (b) no free website 390: the last step shows the setup link
+PASS  (b) no free website 390: the steps read Username and Websites done, Setup link now  [Username (done):done|Websites (done):done|3Setup link:now]
+PASS  (b) no free website 390: it says how long the link works (24 hours, from setupLinkLifetime)  [It works once, for 24 hours, until Dec 10, 2026, 10:00 AM. If it runs out, make a new one from the customer's row.]
+PASS  (b) no free website 390: it says what the link is for  [The login dana is made. dana opens this link once to choose a password and connect an authenticator app. After that they sign in with dana and that password.]
+PASS  (b) no free website 390: it says what to tell the customer  [What to tell danaSend it in a private message, not in a group or a public place: whoever opens it first gets the login.Tell them to open it within 24 hours and to have an authenticator app on their phone ready.Tell them their username is dana.]
+PASS  (b) no free website 390: Copy is the way to hand it over
+PASS  (b) no free website 390: the setup link is in no href, src or action, and there is no mailto
+PASS  (b) no free website 390: no horizontal overflow on the link step
+PASS  (b) no free website 390: the create sent dana with the new website  [[{"username":"dana","websites":["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"]}]]
+INFO  (b) no free website 390: clicks for a new website plus its customer login, from Customers: 6 (typing not counted)
+PASS  (c) from the ready page 390: the ready page offers "Give a customer a login to it"
+PASS  (c) from the ready page 390: its address carries the website, never a secret  [/customers?new=1&website=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee]
+PASS  (c) from the ready page 390: no horizontal overflow
+PASS  (c) from the ready page 390: the job opens with that website picked  [["newshop.example.com"]]
+PASS  (c) from the ready page 390: and an empty username
+PASS  (d) username taken 390: says who has it and what to do  [Someone already signs in with the username dana: another customer or an admin. Choose another username, then press Create login again.]
+PASS  (d) username taken 390: focus is on the username
+PASS  (d) username taken meanwhile 390: found on the fresh read, nothing sent
+PASS  (d) website given meanwhile 390: says what happened, why and the next step  [studio.example.com was given to another customer a moment ago.It now opens for bob. Another admin changed it while this form was open. A website can open for more than one customer.Next step: Press Create login again to share it, or untick it and choose another website.Technical detailsGET /api/v1/session/customers, read again before the create, shows the website on another login; nothing was sent]
+PASS  (d) website given meanwhile 390: nothing was sent yet
+PASS  (d) website given meanwhile 390: the list now says studio opens for bob
+PASS  (d) website given meanwhile 390: a second press shares it and makes the login
+PASS  (d) customer limit at create 390: says the panel keeps at most 500 and what to remove  [The login was not made.This panel already has 500 customer logins, the most it keeps.Next step: Close this, remove a login that is no longer used (its row's menu, Remove login), then make this one again.Technical detailsPOST /api/v1/session/customers returned HTTP 409 (customer_limit)]
+PASS  (d) customer limit at create 390: the server's code is under Technical details
+PASS  (d) list already full 390: the job says so before anything is typed, and Create login is off
+PASS  (d) website removed meanwhile 390: says it and that the list was read again
+PASS  (d) link lost after the login was made 390: says the login exists and the link did not arrive  [The login dana was made, but its setup link did not reach this page.The server's answer was not in the form the panel expects. The login is on the list now.Next step: Make the link again. Only the new link works; nobody has seen the first one.Technical detailsPOST /api/v1/session/customers: response did not match the customer logins contractMake the link again]
+PASS  (d) link lost after the login was made 390: Create login is off, so it is not made twice
+PASS  (d) link lost after the login was made 390: Make the link again sent POST .../dana/setup-link with exactly {} (customer_admin.go:298-301)  [[{}]]
+PASS  (d) link lost after the login was made 390: and shows the new link
+PASS  (d) link lost after the login was made 390: the setup link is in no href
+PASS  (e) address bad-both 390: the job opens without the bad values
+PASS  (e) address unknown-id 390: the job opens without the bad values
+PASS  (g) keyboard only 390: New customer, username, website and Create login all by Tab, Enter and Space
+PASS  (g) keyboard only 390: focus lands on Done in the link step
+PASS  (g) keyboard only 390: Done closes the job by keyboard
+PASS  customer 390: /customers?new=1 opens no New customer job
+PASS  customer 390: there is no New customer button
+PASS  customer 390: no customer-login request was sent
+PASS  customer 390: a setup's page offers no customer login
+PASS  customer 390: New website does not say it leads to a customer login
+PASS  no unexpected browser errors
+139 passed, 0 failed

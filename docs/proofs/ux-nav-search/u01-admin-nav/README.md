@@ -32,6 +32,14 @@ an admin viewing as a customer:
 
 Result: `integrated-transcript.txt`, 96 PASS, 0 FAIL, 0 page errors.
 
+Changed with the next batch (ux-admin-jobs): on that build the script
+reported a console error ("Failed to load resource") in 3 runs of 6, all
+passing their checks. The failed requests were the website page's own code
+files: the script ended its stand-in answers while the Files tab's code was
+still loading, so the request went to the real network, where the stand-in
+host name does not resolve. The script now waits for the Files tab first;
+5 runs in a row then gave 96 PASS, 0 FAIL, 0 page errors.
+
 Screenshots (deviceScaleFactor 2):
 
 - `admin-sidebar-1440.png`: the admin's sidebar under its three headings.

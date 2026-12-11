@@ -332,6 +332,11 @@ for (const width of [1440, 390]) {
     await shot(page, `customer-palette-ftp-${width}`);
     await page.keyboard.press("Enter");
     await page.waitForURL(`**/websites/sites/${id("c")}/files**`, { timeout: 10000 }).catch(() => {});
+    // Wait for the Files tab itself: its code is loaded on arrival, and
+    // "networkidle" was already reached by this document. Ending the
+    // stand-in answers before that left the tab's files to the real network,
+    // where the stand-in host name does not resolve (one run in three).
+    await page.locator('[data-testid="site-files"]').waitFor({ timeout: 10000 }).catch(() => {});
     await page.waitForLoadState("networkidle").catch(() => {});
     check(`${tag}: choosing it opens the website's Files tab`, new URL(page.url()).pathname === `/websites/sites/${id("c")}/files`, new URL(page.url()).pathname);
     await context.unrouteAll({ behavior: "ignoreErrors" });

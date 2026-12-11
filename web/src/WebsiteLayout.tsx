@@ -9,6 +9,7 @@ import { dateLabel } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { formatWhen } from "@/lib/site-backups-api";
 import type { SiteBackups } from "@/lib/site-backups-api";
+import { limitsAnchor } from "@/lib/site-limits";
 import { healthChecklist, recentActivity, siteTab, tabFromPath, tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import { diskUse } from "@/lib/site-tools-api";
@@ -262,7 +263,16 @@ function Gone({ tab }: { tab: SiteTabId }) {
 function TabBody({ testId, children }: { testId: string; children: ReactNode }) {
   const { navigated } = useWebsiteContext();
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (navigated) ref.current?.querySelector<HTMLElement>("h2[tabindex]")?.focus(); }, [navigated]);
+  const anchor = useRouterState({ select: (s) => s.location.hash });
+  useEffect(() => {
+    if (!navigated) return;
+    // An address that names a section of this tab (#limits) leaves focus to
+    // that section, which takes it itself.
+    if (anchor && ref.current?.querySelector(`#${CSS.escape(anchor)}`)) return;
+    ref.current?.querySelector<HTMLElement>("h2[tabindex]")?.focus();
+    // On arrival at the tab only; a later change of the address is the section's concern.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigated]);
   return <div ref={ref} className="flex w-full flex-col gap-4" data-testid={testId}>{children}</div>;
 }
 
@@ -279,6 +289,8 @@ export function WebsiteOverviewTab() {
   const partly = site.state === "partly_deleted";
   const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted), site.created_at);
   const disk = usage ? diskUse(usage) : undefined;
+  // Whoever may change the limits gets a link from the line that states them.
+  const canLimits = viewer.can("POST /api/v1/accounts/{id}/plan");
   return <TabBody testId="website-overview">
     <h2 id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">Overview</h2>
     {attention.length > 0 && <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-attention`} data-testid="site-health">
@@ -317,7 +329,10 @@ export function WebsiteOverviewTab() {
           <dd className="text-foreground tabular-nums" data-testid="usage-traffic">{trafficText(usage)}</dd>
           {site.limits && <>
             <dt className="text-muted-foreground">Limits</dt>
-            <dd className="text-foreground" data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs</dd>
+            <dd className="text-foreground">
+              <span data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs</span>
+              {canLimits && <>. <Link to={tabRoute("settings")} params={{ accountId: site.account_id }} hash={limitsAnchor} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="usage-change-limits">Change limits</Link></>}
+            </dd>
           </>}
         </dl> : <div className="text-sm text-muted-foreground" aria-busy={!usageFailed}>{usageFailed ? "The usage could not be read." : "Reading the usage…"}</div>}
       </section>}

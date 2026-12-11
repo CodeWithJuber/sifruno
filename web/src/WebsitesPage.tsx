@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Menu } from "@base-ui/react/menu";
@@ -17,18 +17,21 @@ import type { StatusTone } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listCustomers } from "@/lib/customers-api";
 import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
-import { listWebsites } from "@/lib/websites-api";
+import { listWebsites, setWebsiteState } from "@/lib/websites-api";
 import type { Website, WebsiteDeleted, WebsiteDetail } from "@/lib/websites-api";
 import {
   certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, stateFact, websiteFilterActive, websiteFilterWords,
   websiteListFilter, websiteListSearch, websitesCountText, websiteStatusOptions,
 } from "@/lib/website-view";
 import type { Fact, Tone, WebsiteCustomerFilter, WebsiteListFilter, WebsiteStatusFilter } from "@/lib/website-view";
+import { replaceRow, rowEntries, rowProblemWhat, stateDone, stateFailed, viewAsFailed } from "@/lib/website-rows";
+import type { RowAccess, RowCustomers, RowEntry } from "@/lib/website-rows";
 import { contactYourHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
+import { LimitsSection } from "@/websites/LimitsSection";
 import { useSiteActions } from "@/websites/use-site-actions";
 import type { SiteAction } from "@/websites/use-site-actions";
-import { problemFrom, useRead } from "@/websites/state";
+import { problemFrom, useAnnouncer, useChange, useRead } from "@/websites/state";
 import type { Announcer, Problem } from "@/websites/state";
 import { DiskMeter, trafficText } from "./SiteTools";
 // The busy ring a working button shows, as on the wizard's screens.
@@ -109,11 +112,29 @@ export function SiteLink({ href, label, domain, variant, testId, size = "default
 // One row's actions behind one button, so a list shows one control a row.
 // An item opens a page of the panel (to, with params), opens an address in a
 // new tab (href) or runs an action (onClick).
-export interface MenuAction { label: string; to?: string; params?: Record<string, string>; search?: Record<string, string>; href?: string; onClick?: () => void; danger?: boolean; testId?: string }
+// group: the heading an item sits under; consecutive items of a group are
+// drawn together, and a menu of more than one group names each and puts a
+// line between them. disabled: shown, but cannot be chosen (a change on
+// its way).
+export interface MenuAction { label: string; to?: string; params?: Record<string, string>; search?: Record<string, string | number>; href?: string; onClick?: () => void; danger?: boolean; testId?: string; group?: string; disabled?: boolean }
 
 export function ActionMenu({ label, actions, testId }: { label: string; actions: MenuAction[]; testId?: string }) {
   const navigate = useNavigate();
-  const item = "flex min-h-9 cursor-default items-center gap-2 rounded-lg px-3 text-sm outline-none select-none data-[highlighted]:bg-muted pointer-coarse:min-h-11";
+  const item = "flex min-h-9 cursor-default items-center gap-2 rounded-lg px-3 text-sm outline-none select-none data-[highlighted]:bg-muted data-disabled:opacity-60 pointer-coarse:min-h-11";
+  const groups: { label?: string; actions: MenuAction[] }[] = [];
+  for (const action of actions) {
+    const last = groups[groups.length - 1];
+    if (last && last.label === action.group) last.actions.push(action); else groups.push({ label: action.group, actions: [action] });
+  }
+  const named = groups.length > 1;
+  const items = (list: MenuAction[]) => list.map((action) => action.href
+    ? <Menu.LinkItem key={action.label} href={action.href} target="_blank" rel="noopener noreferrer" className={item} data-testid={action.testId}>
+      {action.label}<span className="sr-only"> (opens in a new tab)</span><ExternalLink className="ms-auto size-4 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
+    </Menu.LinkItem>
+    : <Menu.Item key={action.label} className={cn(item, action.danger && "text-destructive")} data-testid={action.testId} disabled={action.disabled}
+      onClick={() => { if (action.to) void navigate({ to: action.to, params: action.params, search: action.search }); else action.onClick?.(); }}>
+      {action.label}
+    </Menu.Item>);
   return <Menu.Root>
     <Menu.Trigger render={<Button variant="ghost" size="icon-sm" />} data-testid={testId}>
       <MoreHorizontal aria-hidden="true" /><span className="sr-only">{label}</span>
@@ -121,14 +142,13 @@ export function ActionMenu({ label, actions, testId }: { label: string; actions:
     <Menu.Portal>
       <Menu.Positioner className="isolate z-50 outline-none" align="end" sideOffset={4}>
         <Menu.Popup className="min-w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none">
-          {actions.map((action) => action.href
-            ? <Menu.LinkItem key={action.label} href={action.href} target="_blank" rel="noopener noreferrer" className={item} data-testid={action.testId}>
-              {action.label}<span className="sr-only"> (opens in a new tab)</span><ExternalLink className="ms-auto size-4 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
-            </Menu.LinkItem>
-            : <Menu.Item key={action.label} className={cn(item, action.danger && "text-destructive")} data-testid={action.testId}
-              onClick={() => { if (action.to) void navigate({ to: action.to, params: action.params, search: action.search }); else action.onClick?.(); }}>
-              {action.label}
-            </Menu.Item>)}
+          {named ? groups.map((group, index) => <Fragment key={`${index}-${group.label ?? ""}`}>
+            {index > 0 && <Menu.Separator className="-mx-1 my-1 h-px bg-border" />}
+            <Menu.Group data-testid="menu-group" data-group={group.label ?? ""}>
+              {group.label && <Menu.GroupLabel className="px-3 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">{group.label}</Menu.GroupLabel>}
+              {items(group.actions)}
+            </Menu.Group>
+          </Fragment>) : items(actions)}
         </Menu.Popup>
       </Menu.Positioner>
     </Menu.Portal>
@@ -193,7 +213,7 @@ const customersRoute = "GET /api/v1/session/customers";
 
 export function WebsitesList() {
   const { viewer } = useShell();
-  const { data: sites, problem, loading, retry } = useRead("websites", (signal) => listWebsites({ signal }), "Your websites could not be loaded.");
+  const { data: sites, problem, loading, retry, replace } = useRead("websites", (signal) => listWebsites({ signal }), "Your websites could not be loaded.");
   // A customer's login cannot make websites or reach the old static sites,
   // so it is not offered either.
   const canCreate = viewer.can("POST /api/v1/websites/wordpress");
@@ -206,6 +226,7 @@ export function WebsitesList() {
   const customers = useRead(undefined, (signal) => listCustomers({ signal }), "The customer logins could not be loaded.", showCustomers);
   const whose = useMemo(() => customers.data ? loginsByWebsite(customers.data.items) : undefined, [customers.data]);
   const column: CustomerColumn | undefined = !showCustomers ? undefined : whose ? { state: "ready", whose } : customers.problem ? { state: "failed" } : { state: "reading" };
+  const rows = useRowActions(sites, replace, retry, showCustomers ? whose : undefined);
 
   const [asked, setFilter] = useAddressFilter(websiteListFilter, websiteListSearch);
   // A filter the viewer has no control for, or that cannot be answered
@@ -242,7 +263,9 @@ export function WebsitesList() {
     {(!sites && loading || sites && waiting) && <ListLoading />}
     {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} restricted={viewer.restricted} />}
     {sites && sites.length > 0 && !waiting && shown.length === 0 && <NoMatch filter={filter} total={sites.length} onClear={clear} />}
-    {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} column={column} />}
+    {rows.notice}
+    {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} column={column} actionsOf={rows.actionsOf} busyId={rows.busyId} />}
+    {rows.dialog}
     {canStatic && <div className="text-sm text-muted-foreground">
       Older static sites: <Link to="/websites/static" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="static-sites-link">Static sites (old)</Link>
     </div>}
@@ -336,13 +359,72 @@ function OtherDomains({ site }: { site: Website }) {
   return <span className="mt-1 block text-xs font-normal wrap-anywhere text-muted-foreground" data-testid="website-other-domains">{parts.join(" · ")}</span>;
 }
 
+// The admin's row actions (lib/website-rows.ts): view as the website's
+// customer, give it a login, suspend after the Settings tab's own question,
+// resume. A change sends the row's revision; the server's answer becomes
+// the row, and the outcome or the problem shows above the list, with a way
+// to read the list again. A customer, and an admin viewing as one, gets
+// only the entries that open pages.
+function useRowActions(sites: Website[] | undefined, replace: (sites: Website[]) => void, reread: () => void, customers: RowCustomers) {
+  const shell = useShell();
+  const { viewer } = shell;
+  const { text: said, announcer } = useAnnouncer();
+  const change = useChange<"state" | "view-as">(announcer);
+  // The website the suspend question is about; it stays while the dialog closes.
+  const [suspending, setSuspending] = useState<Website>();
+  const [asking, setAsking] = useState(false);
+  // Which row the last change was for, so the problem can name it.
+  const [target, setTarget] = useState<{ id: string; domain: string; state: "suspended" | "active" }>();
+  const latest = useRef(sites);
+  latest.current = sites;
+  const access: RowAccess = {
+    restricted: viewer.restricted,
+    // Viewing as a customer needs the logins, to know whose website it is.
+    viewAs: viewer.can("POST /api/v1/session/view-as") && viewer.can(customersRoute),
+    giveLogin: viewer.can("POST /api/v1/session/customers") && viewer.can(customersRoute),
+    changeState: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
+  };
+  const setState = (site: Website, state: "suspended" | "active") => {
+    setTarget({ id: site.account_id, domain: site.domain, state });
+    void change.run("state", stateFailed(state), () => setWebsiteState(site, state), (next) => {
+      replace(replaceRow(latest.current ?? [], next));
+      return stateDone(next.domain, next.state);
+    });
+  };
+  const viewAs = (username: string) => void change.run("view-as", viewAsFailed(username), () => shell.viewAs(username), () => "");
+  const busyId = change.busy === "state" ? target?.id : undefined;
+  const toAction = (site: Website, entry: RowEntry): MenuAction => {
+    const base = { label: entry.label, group: entry.group, testId: entry.testId };
+    if (entry.href) return { ...base, href: entry.href };
+    if (entry.to) return { ...base, to: entry.to, params: entry.params, search: entry.search };
+    if (entry.viewAs) { const username = entry.viewAs; return { ...base, disabled: Boolean(change.busy), onClick: () => viewAs(username) }; }
+    const state = entry.state ?? "active";
+    const busy = busyId === site.account_id;
+    return { ...base, label: busy ? (state === "suspended" ? "Suspending…" : "Resuming…") : entry.label, disabled: Boolean(change.busy),
+      onClick: () => { if (state === "suspended") { setSuspending(site); setAsking(true); } else setState(site, state); } };
+  };
+  const actionsOf = (site: Website) => rowEntries(site, access, customers).map((entry) => toAction(site, entry));
+  const failure = change.failed("state");
+  const viewAsProblem = change.failed("view-as");
+  const notice = <>
+    <div className="sr-only" role="status" aria-live="polite" data-testid="row-action-announcer">{said}</div>
+    {change.busy === "state" && target && <div className="text-sm text-muted-foreground" role="status" data-testid="row-action-busy">{target.state === "suspended" ? `Suspending ${target.domain}…` : `Resuming ${target.domain}…`}</div>}
+    <Outcome text={change.said("state")} testId="row-action-outcome" />
+    {failure && target && <ProblemAlert testId="row-action-problem" problem={{ ...failure, what: rowProblemWhat(failure.what, target.domain, target.state) }}
+      retryLabel="Read the list again" onRetry={() => { change.reset(); reread(); }} />}
+    {viewAsProblem && <ProblemAlert testId="row-action-problem" problem={viewAsProblem} />}
+  </>;
+  const dialog = suspending ? <SuspendDialog open={asking} onOpenChange={setAsking} domain={suspending.domain} onConfirm={() => setState(suspending, "suspended")} /> : null;
+  return { actionsOf, notice, dialog, busyId };
+}
+
 // A table while there is room for its columns. In a narrower container each
 // row becomes a card: the header row is hidden and each cell shows its column
 // name from data-label.
 const stacked = "@max-[62rem]:block";
 const stackedCell = `${stacked} @max-[62rem]:grid @max-[62rem]:grid-cols-[6rem_minmax(0,1fr)] @max-[62rem]:items-center @max-[62rem]:gap-x-3 @max-[62rem]:px-0 @max-[62rem]:py-1 @max-[62rem]:before:content-[attr(data-label)] @max-[62rem]:before:text-muted-foreground`;
 
-function SiteTable({ sites, column }: { sites: Website[]; column: CustomerColumn | undefined }) {
+function SiteTable({ sites, column, actionsOf, busyId }: { sites: Website[]; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string }) {
   return <div className={`${panel} @container`}>
     {/* Focusable so a keyboard can scroll it if the table is ever wider than the panel. */}
     <div className="overflow-x-auto p-2 @max-[62rem]:p-3" role="region" aria-label="Your websites" tabIndex={0}>
@@ -361,7 +443,7 @@ function SiteTable({ sites, column }: { sites: Website[]; column: CustomerColumn
           </TableRow>
         </TableHeader>
         <tbody className={`${stacked} @max-[62rem]:flex @max-[62rem]:flex-col @max-[62rem]:gap-3`}>
-          {sites.map((site) => <TableRow key={site.account_id} data-testid="website-row" data-domain={site.domain} data-account-id={site.account_id}
+          {sites.map((site) => <TableRow key={site.account_id} data-testid="website-row" data-domain={site.domain} data-account-id={site.account_id} aria-busy={busyId === site.account_id || undefined}
             className={`${stacked} @max-[62rem]:relative @max-[62rem]:rounded-lg @max-[62rem]:border @max-[62rem]:border-border @max-[62rem]:p-3 @max-[62rem]:hover:bg-transparent`}>
             {/* In the table the name keeps room for about 18 letters (24 once the panel is wider), so the
                 Customer column does not squeeze a short domain onto two lines. */}
@@ -383,12 +465,7 @@ function SiteTable({ sites, column }: { sites: Website[]; column: CustomerColumn
               ? <span className="flex flex-col gap-1" title={`Traffic: ${trafficText(site.usage)}`}><DiskMeter usage={site.usage} /></span>
               : <span className="text-muted-foreground">Not reported</span>}</TableCell>
             <TableCell className={`text-end ${stacked} @max-[62rem]:absolute @max-[62rem]:end-2 @max-[62rem]:top-2 @max-[62rem]:p-0`}>
-              <ActionMenu label={`Actions for ${site.domain}`} testId="website-actions" actions={[
-                { label: "Manage website", to: "/websites/sites/$accountId", params: { accountId: site.account_id }, testId: "website-details-link" },
-                ...(site.state !== "partly_deleted" ? [{ label: "Open site", href: site.url, testId: "open-site" }] : []),
-                ...(site.state !== "partly_deleted" && site.kind === "wordpress" ? [{ label: "WordPress admin", href: site.admin_url, testId: "open-admin" }] : []),
-                ...(site.state !== "partly_deleted" ? [{ label: "Files", to: "/websites/sites/$accountId/files", params: { accountId: site.account_id } }, { label: "Backups", to: "/websites/sites/$accountId/backups", params: { accountId: site.account_id } }] : []),
-              ]} />
+              <ActionMenu label={`Actions for ${site.domain}`} testId="website-actions" actions={actionsOf(site)} />
             </TableCell>
           </TableRow>)}
         </tbody>
@@ -398,6 +475,30 @@ function SiteTable({ sites, column }: { sites: Website[]; column: CustomerColumn
 }
 
 // ---- The website's Settings ---------------------------------------------------
+
+// Suspending takes the website offline at once, so it asks first; Resume
+// undoes it. It is not the same as turning a customer's sign-in off, and
+// the dialog says which this is. The website's Settings and the Websites
+// list's row menu ask the same question with this one dialog.
+export function SuspendDialog({ open, onOpenChange, domain, onConfirm }: { open: boolean; onOpenChange: (open: boolean) => void; domain: string; onConfirm: () => void }) {
+  const { viewer } = useShell();
+  return <Dialog open={open} onOpenChange={onOpenChange}>
+    <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="suspend-website-dialog">
+      <DialogHeader>
+        <DialogTitle className="wrap-anywhere leading-snug">Suspend <bdi translate="no">{domain}</bdi>?</DialogTitle>
+        <DialogDescription className="text-start">Visitors see an error page at once. Its PHP, cron jobs and open SFTP sessions stop, and its hosting account cannot sign in. Nothing is deleted; Resume brings it back.</DialogDescription>
+      </DialogHeader>
+      <div className="text-sm text-muted-foreground" data-testid="suspend-login-note">
+        A customer login that can open this website keeps working: the customer can still sign in to the panel and read or download the files, but not change them.
+        {!viewer.restricted && viewer.can(customersRoute) && <> To stop the sign-in too, turn it off on <Link to="/customers" search={{ q: domain }} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="suspend-customers-link">Customers</Link>.</>}
+      </div>
+      <DialogFooter>
+        <DialogClose render={<Button type="button" variant="outline" />} data-testid="cancel-suspend">Keep it live</DialogClose>
+        <Button type="button" variant="destructive" onClick={() => { onOpenChange(false); onConfirm(); }} data-testid="confirm-suspend">Suspend website</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
+}
 
 // A button that says it is working and cannot be pressed twice. It stays
 // focusable while busy, so focus is not lost.
@@ -420,7 +521,7 @@ function SettingRow({ title, state, children, testId }: { title: string; state: 
   </div>;
 }
 
-// The Settings tab: PHP version, then Suspend and Delete. The folder notice
+// The Settings tab: PHP version, Limits, then Suspend and Delete. The folder notice
 // shows only when the website's folder was changed from inside the hosting
 // account.
 export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }: {
@@ -434,6 +535,8 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
     php: viewer.can("POST /api/v1/websites/sites/{account_id}/php"),
     // Installing a PHP version changes the server: admins only.
     install: viewer.can("POST /api/v1/websites/php-versions"),
+    // Limits are part of the hosting account's plan: admins only.
+    limits: viewer.can("POST /api/v1/accounts/{id}/plan"),
     state: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
     delete: viewer.can("POST /api/v1/websites/sites/{account_id}/delete"),
   };
@@ -504,6 +607,8 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
       </details>}
     </section>}
 
+    {can.limits && <LimitsSection site={site} onChanged={onChanged} onReload={onReload} announcer={announcer} />}
+
     {(can.state || can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
       {can.state && <div data-testid="site-action-state">
         <SettingRow title={s.suspended ? "Resume website" : "Suspend website"} state={s.suspended ? "Suspended: visitors see an error page."
@@ -531,24 +636,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
         </SettingRow>
       </div>}
 
-      {/* Suspending takes the website offline at once, so it asks first; Resume undoes it.
-          It is not the same as turning a customer's sign-in off, and the dialog says which this is. */}
-      <Dialog open={suspending} onOpenChange={setSuspending}>
-        <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="suspend-website-dialog">
-          <DialogHeader>
-            <DialogTitle className="wrap-anywhere leading-snug">Suspend <bdi translate="no">{site.domain}</bdi>?</DialogTitle>
-            <DialogDescription className="text-start">Visitors see an error page at once. Its PHP, cron jobs and open SFTP sessions stop, and its hosting account cannot sign in. Nothing is deleted; Resume brings it back.</DialogDescription>
-          </DialogHeader>
-          <div className="text-sm text-muted-foreground" data-testid="suspend-login-note">
-            A customer login that can open this website keeps working: the customer can still sign in to the panel and read or download the files, but not change them.
-            {!viewer.restricted && viewer.can(customersRoute) && <> To stop the sign-in too, turn it off on <Link to="/customers" search={{ q: site.domain }} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="suspend-customers-link">Customers</Link>.</>}
-          </div>
-          <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" />} data-testid="cancel-suspend">Keep it live</DialogClose>
-            <Button type="button" variant="destructive" onClick={() => { setSuspending(false); s.toggleState(); }} data-testid="confirm-suspend">Suspend website</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <SuspendDialog open={suspending} onOpenChange={setSuspending} domain={site.domain} onConfirm={s.toggleState} />
 
       <Dialog open={s.confirming} onOpenChange={s.setDialog}>
         <DialogContent className="sm:max-w-md" showCloseButton={false} initialFocus={confirmRef} data-testid="delete-website-dialog">

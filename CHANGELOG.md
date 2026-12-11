@@ -676,6 +676,11 @@
 
 ### Fixed
 
+- Restoring a backup, or moving a website here, no longer fails on a
+  database dump that has no `SET NAMES` line and holds a 4-byte character
+  such as an emoji (`ERROR 1366 Incorrect string value`). The dump is now
+  read as utf8mb4, the character set Sifruno writes its own dumps in. A
+  dump that names its own character set is read as before.
 - On a phone, an error's Technical details no longer run past the error
   box and widen the page when they hold a long URL or path: the text now
   wraps inside the box, on every page.

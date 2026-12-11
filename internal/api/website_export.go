@@ -61,16 +61,28 @@ type siteExportStartInput struct {
 }
 type siteExportOutput struct{ Body SiteExport }
 
+// What the export routes say. A website's customer reads them first as well
+// as an admin, so each says what happened in plain words (GLOSSARY: a cPanel
+// backup file, not an export); the part of the panel that answered and the
+// admin's step go under Technical details.
 const (
-	exportNotSetUp  = "Exports are not set up on this server. The panel needs the account service and the database service for them."
-	exportNoAnswer  = "The account service did not answer, so the panel cannot show the export. Reload the page to try again."
-	exportBusy      = "Another website's export is running on this server, so this one did not start. Wait for it to finish, then try again."
+	exportNotSetUp  = "Making a cPanel backup file is not set up on this server, so the panel cannot show or make one."
+	exportNoAnswer  = "The server did not answer, so the panel cannot show the cPanel backup file's state. Reload the page to try again."
+	exportBusy      = "Another website's cPanel backup file is being made on this server, so this one did not start. Wait for it to finish, then try again."
+	exportRunning   = "This website's cPanel backup file is already being made. Wait for it to finish."
 	exportNoFile    = "There is no finished file to download. It is removed after one complete download, or 24 hours after it was made. Make it again."
+	exportNoDBList  = "The panel could not read this website's list of databases, so the cPanel backup file was not started. Try again in a minute; if it keeps failing, ask whoever runs this server to check that the database server is running."
+	exportUnread    = "The server could not read the file, so the download did not start. Try the download again."
+	exportDatabase  = "A database of this website could not be read, so the cPanel backup file was not made. Try again; if it fails again, Technical details say what the database server answered."
+	exportRefused   = "The server refused to make the file because a database it was given is not this website's, so there is no file. Reload the page and try again."
+	exportUnfinish  = "The server did not finish the cPanel backup file, so there is no file. Try again in a few minutes."
 	exportFailed    = "The export did not finish."
 	exportRunWait   = 2*time.Hour + 5*time.Minute // the broker allows two hours
 	exportFileWait  = 2 * time.Hour
 	exportDoneDelay = time.Minute
 )
+
+var exportNotSetUpNote = errors.New("the panel runs without the account service's export operations or the database service, which a cPanel backup file needs")
 
 // siteExports keeps, in the panel's memory, which websites' exports this
 // panel started and how the last one ended; the broker keeps the file and
@@ -91,19 +103,19 @@ func exportProblem(err error) Problem {
 		// Technical details.
 		message := failed.Detail
 		if (failed.Step == "database" || failed.Step == "dump") && !strings.HasPrefix(message, "The d") || message == "" {
-			message = "A database of this website could not be read or dumped, so the export stopped and there is no file. Try again; if it fails again, the technical details say what MariaDB answered."
+			message = exportDatabase
 		}
 		return Problem{Message: message, Step: failed.Step, Detail: failed.Detail}
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return Problem{Message: exportBusy}
 	case errors.Is(err, hostaccounts.ErrRecovery):
-		return Problem{Message: websiteRecovery}
+		return Problem{Message: websiteRecovery, Detail: websiteRecoveryNote.Error()}
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return Problem{Message: websiteNotFound}
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return Problem{Message: "The account service refused the export's request: a database name is not this website's. Reload the page and try again.", Detail: err.Error()}
+		return Problem{Message: exportRefused, Detail: "account service: " + err.Error()}
 	default:
-		return Problem{Message: "The account service did not finish the export, so there is no file. Try again in a few minutes.", Detail: err.Error()}
+		return Problem{Message: exportUnfinish, Detail: "account service: " + err.Error()}
 	}
 }
 
@@ -131,7 +143,7 @@ func exportStartError(err error) error {
 func exportSite(ctx context.Context, o Options, id string) (Website, hostaccounts.Account, hostaccounts.ExportService, error) {
 	exports, ok := o.Accounts.(hostaccounts.ExportService)
 	if !ok || o.Databases == nil {
-		return Website{}, hostaccounts.Account{}, nil, huma.Error503ServiceUnavailable(exportNotSetUp)
+		return Website{}, hostaccounts.Account{}, nil, huma.Error503ServiceUnavailable(exportNotSetUp, exportNotSetUpNote)
 	}
 	site, account, err := findWebsite(ctx, o, id)
 	if err != nil {
@@ -202,23 +214,23 @@ func registerSiteExport(mux *routeMux, a huma.API, o Options) {
 			return nil, err
 		}
 		if account.State == "recovery_required" {
-			return nil, huma.Error503ServiceUnavailable(websiteRecovery)
+			return nil, huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 		}
 		status, err := exports.ExportStatus(ctx, account.ID)
 		if err != nil {
 			return nil, huma.Error503ServiceUnavailable(exportNoAnswer, errors.New("account service: "+err.Error()))
 		}
 		if status.State == hostaccounts.ExportRunning {
-			return nil, huma.Error409Conflict("This website's export is already being made. Wait for it to finish.")
+			return nil, huma.Error409Conflict(exportRunning)
 		}
 		dbs, err := siteDatabaseNames(ctx, o, account.Username)
 		if err != nil {
-			return nil, huma.Error503ServiceUnavailable("The panel could not read this website's databases from its registry, so the export did not start. Check that MariaDB is running, then try again.", err)
+			return nil, huma.Error503ServiceUnavailable(exportNoDBList, errors.New("database registry: "+err.Error()))
 		}
 		jobs.mu.Lock()
 		if _, busy := jobs.running[account.ID]; busy {
 			jobs.mu.Unlock()
-			return nil, huma.Error409Conflict("This website's export is already being made. Wait for it to finish.")
+			return nil, huma.Error409Conflict(exportRunning)
 		}
 		started := time.Now().UTC()
 		jobs.running[account.ID] = started
@@ -260,7 +272,7 @@ func registerSiteExport(mux *routeMux, a huma.API, o Options) {
 			return
 		}
 		if err != nil {
-			writeFileProblem(w, huma.Error503ServiceUnavailable("The file could not be read from the account service. Try the download again.", err))
+			writeFileProblem(w, huma.Error503ServiceUnavailable(exportUnread, errors.New("account service: "+err.Error())))
 			return
 		}
 		defer body.Close()

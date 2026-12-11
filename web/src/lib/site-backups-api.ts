@@ -29,10 +29,14 @@ export interface JobResult {
   snapshot?: string; what?: RestoreWhat; message: string; step?: string; detail?: string;
 }
 export interface Snapshot { id: string; time: string; bytes: number; files: number; databases: string[] }
+// snapshots_error is why the backups could not be listed, in plain words
+// for both readers, or empty. snapshots_error_technical, from a server that
+// sends it, is what that reason leaves out (the step, the admin's step, the
+// internal names), for Technical details.
 export interface SiteBackups {
   configured: boolean; ready: boolean; domain: string; revision: number; nightly_at: string; timezone: string;
   running: RunningJob | null; last_backup: JobResult | null; last_restore: JobResult | null; last_drill: DrillRecord | null;
-  snapshots: Snapshot[]; snapshots_error: string;
+  snapshots: Snapshot[]; snapshots_error: string; snapshots_error_technical?: string;
 }
 export interface TargetForm { host: string; port: string; user: string; path: string; known_hosts: string }
 
@@ -268,7 +272,7 @@ function parseSnapshot(v: unknown): Snapshot | undefined {
 }
 
 export function parseSiteBackups(v: unknown): SiteBackups | undefined {
-  if (!object(v) || !bool(v.configured) || !bool(v.ready) || !text(v.domain) || !count(v.revision) || !text(v.nightly_at) || !text(v.timezone) || !text(v.snapshots_error)) return undefined;
+  if (!object(v) || !bool(v.configured) || !bool(v.ready) || !text(v.domain) || !count(v.revision) || !text(v.nightly_at) || !text(v.timezone) || !text(v.snapshots_error) || !optionalText(v.snapshots_error_technical)) return undefined;
   if (!Array.isArray(v.snapshots) || v.snapshots.length > 1000) return undefined;
   const snapshots = (v.snapshots as unknown[]).map(parseSnapshot);
   if (snapshots.some((s) => s === undefined)) return undefined;
@@ -277,7 +281,23 @@ export function parseSiteBackups(v: unknown): SiteBackups | undefined {
   const lastRestore = parseResult(v.last_restore);
   const drill = parseDrill(v.last_drill);
   if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined) return undefined;
-  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error };
+  // The technical part goes with a reason only; an older server sends none.
+  const technical = v.snapshots_error && text(v.snapshots_error_technical) ? v.snapshots_error_technical : "";
+  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
+}
+
+// Why the backups could not be listed, for the Backups tab: the server's
+// reason (true for both readers; a customer's screen names its host where
+// the server hands a step to whoever runs it), the admin's next step, and
+// what goes under Technical details. Technical details hold the admin's own
+// step when the server sent it, so the admin's step points there; a
+// customer's step, who to ask, is the screen's (lib/your-host.ts).
+export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapshots_error_technical">): { why: string; adminNext: string; technical: string } {
+  const technical = data.snapshots_error_technical ?? "";
+  return {
+    why: data.snapshots_error, technical,
+    adminNext: technical ? "Open Technical details to see what to check, then try again." : "Check that the backup storage answers, then try again.",
+  };
 }
 
 export function parseStarted(v: unknown): RunningJob | undefined {
@@ -571,7 +591,7 @@ export function exportHolds(e: Pick<SiteExport, "has_certificate">, includeKey: 
 }
 export const exportLeaves = [
   "Email accounts and mail, and the DNS zone: Sifruno does not host them, so manage them where they are now.",
-  "This server's SFTP keys, backups and logs.",
+  "Its SSH keys, backups and logs on this server.",
 ];
 
 export function exportExpiryLine(expiresAt: string | undefined, timeZone: string): string {

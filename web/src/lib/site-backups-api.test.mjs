@@ -252,6 +252,8 @@ test("the cPanel backup file's state is read strictly", () => {
   assert.match(api.exportHolds({ has_certificate: true }, true)[3], /private key/);
   assert.match(api.exportHolds({ has_certificate: true }, false)[3], /No HTTPS certificate/);
   assert.ok(api.exportLeaves.some((line) => /Email/.test(line) && /DNS/.test(line)));
+  // GLOSSARY: SSH key, not SFTP key.
+  assert.ok(api.exportLeaves.some((line) => /SSH keys/.test(line)) && !api.exportLeaves.some((line) => /SFTP keys?/i.test(line)));
   assert.equal(api.exportDownloadURL(accountId), `/api/v1/websites/sites/${accountId}/backups/export/download`);
 });
 
@@ -318,4 +320,27 @@ test("a step that suits both readers has no separate customer step, and the word
   await withFetch(server(() => problem(404, "")).mock, async () => {
     await assert.rejects(api.getSiteBackups(accountId), (error) => error.why === "The website or backup was not found.");
   });
+});
+
+test("why the backups could not be listed: the reason for both readers, the rest under Technical details", () => {
+  const reason = "The backup storage server could not be reached, so the backups cannot be listed.";
+  const technical = "step: connect\ncheck the storage server's address, user and host key under Backups\nssh: connect to host backup.example.test port 22: Connection refused";
+  // A server that sends the technical part.
+  const read = api.parseSiteBackups(site({ snapshots: [], snapshots_error: reason, snapshots_error_technical: technical }));
+  assert.equal(read.snapshots_error, reason);
+  assert.equal(read.snapshots_error_technical, technical);
+  assert.deepEqual(api.listFailure(read), { why: reason, technical, adminNext: "Open Technical details to see what to check, then try again." });
+  // An older server sends the reason alone; it reads as before, with nothing
+  // under Technical details and the admin's step as it was.
+  const old = api.parseSiteBackups(site({ snapshots: [], snapshots_error: "The storage did not answer." }));
+  assert.equal(old.snapshots_error, "The storage did not answer.");
+  assert.equal("snapshots_error_technical" in old, false);
+  assert.deepEqual(api.listFailure(old), { why: "The storage did not answer.", technical: "", adminNext: "Check that the backup storage answers, then try again." });
+  // With no reason there is nothing to explain: a stray technical part is dropped.
+  assert.equal("snapshots_error_technical" in api.parseSiteBackups(site({ snapshots_error_technical: "step: connect" })), false);
+  assert.equal("snapshots_error_technical" in api.parseSiteBackups(site({ snapshots_error: reason, snapshots_error_technical: "" })), false);
+  // Read strictly, as the other fields are.
+  for (const bad of [42, null, ["step: connect"], "x".repeat(2001)]) assert.equal(api.parseSiteBackups(site({ snapshots_error: reason, snapshots_error_technical: bad })), undefined, JSON.stringify(bad).slice(0, 40));
+  // The reason a person reads first names no internal part; those are in the technical part.
+  assert.doesNotMatch(api.listFailure(read).why, /restic|broker|account service|journalctl|installer/i);
 });

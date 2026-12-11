@@ -54,5 +54,15 @@ Known edges, left as they are:
   waits until that website's page next loads.
 - At 390 px the button sits on its own row under the name.
 
+Changed by the next batch (ux-alerts): before typing in the filter, the
+script now waits until the filter has focus. It used to type as soon as
+the list was visible, and on a busy machine the letters went to the
+switcher's button, the filter stayed empty and the script opened the
+first website in the list. The page did what it was asked; one run in
+three stopped there. With the wait, five runs in a row passed (PASS 125,
+FAIL 0 each); one is kept in
+`../../ux-alerts/regressions/website-switcher-transcript.txt`. The
+transcripts here are from before that change.
+
 Not run: the dev VM and its QA scripts, a real panel server or broker,
 dark theme, right-to-left layout and a screen reader.

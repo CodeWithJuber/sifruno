@@ -1,0 +1,170 @@
+
+== Admin with 4 websites, 390 px ==
+PASS  390: on alpha's Files in a sub-folder
+PASS  390: "Switch website" is in the header beside the name
+PASS  390: back-to-websites is kept
+OBSERVED  390: heading box / switcher box: {"h":[33,252.015625,145,177],"s":[33,180.21875,185,217],"w":390}
+PASS  390: the name is fully on screen
+PASS  390: the switcher is fully on screen
+PASS  390: no page overflow, switcher closed
+PASS  390: opening puts focus in the filter
+PASS  390: the other 3 websites are listed, alpha (current) is not (bakery.example.com | craft.example.orgSuspended | old.example.netPartly deleted)
+PASS  390: a suspended website shows its state (bakery.example.com | craft.example.orgSuspended | old.example.netPartly deleted)
+PASS  390: a partly deleted website shows its state
+PASS  390: a live website shows no state word
+PASS  390: the count line
+PASS  390: nothing sticks out of the popover ( box 30..382 of 390)
+PASS  390: no page overflow, switcher open
+PASS  390: typing "bak" leaves bakery only (bakery.example.com)
+PASS  390: the count follows
+PASS  390: typing another domain ("shop") finds bakery and says which (bakery.example.comAlso bakery-shop.example.net)
+PASS  390: nothing sticks out of the popover, filtered ( box 30..382 of 390)
+PASS  390: bakery opens on its Files tab (/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/files)
+PASS  390: the folder and the # of alpha are dropped (search "" hash "")
+PASS  390: bakery's Files reads its top folder
+PASS  390: Files shows the top folder (Home folder)
+PASS  390: the heading names bakery
+PASS  390: the tab title names bakery (Files · bakery.example.com · Sifruno)
+OBSERVED  390: breadcrumb: hidden below 1024 px by the shell (lg:block); not checked here
+PASS  390: no "gone" message
+OBSERVED  390: focus after the switch: files-heading
+PASS  390: focus is on the new page's heading (name or Files), not the body (files-heading)
+PASS  390: the live region says the new website's name (Switched to bakery.example.com, Files.)
+PASS  390: switching did not read the list again (1 -> 1)
+PASS  390: the page sent nothing but reads ([])
+PASS  390: no page overflow after the switch
+PASS  390: a website without Files opens on its Overview (http://panel.example.test:4165/websites/sites/dddddddddddddddddddddddddddddddd)
+PASS  390: no "gone" message flashed
+PASS  390: the heading names old.example.net
+PASS  390: the live region names it and the tab
+OBSERVED  390: list reads in this session: 1
+
+== Admin, keyboard only, 390 px ==
+PASS  390: Tab reaches "Switch website"
+PASS  390: Enter opens it with focus in the filter
+PASS  390: arrows move the highlight (bakery.example.com -> craft.example.orgSuspended -> bakery.example.com)
+PASS  390: Escape closes it
+PASS  390: Escape returns focus to the control (website-switcher)
+PASS  390: Space opens it too
+PASS  390: Enter chooses: craft's Files opens
+OBSERVED  390: focus after the keyboard switch: files-heading
+PASS  390: the live region names craft
+
+== Customer with 2 websites, 390 px ==
+PASS  390: the switcher shows for a customer with 2 websites
+PASS  390: the customer logins were not read
+PASS  390: only its other website is listed (craft.example.orgSuspended)
+PASS  390: nothing sticks out of the popover (customer) ( box 30..382 of 390)
+PASS  390: Databases stays Databases
+
+== Customer with 1 website, 390 px ==
+PASS  390: the list was read
+PASS  390: no switcher with one website
+
+== 200 websites, 390 px ==
+OBSERVED  390: open to first row (ms, includes Playwright round trips): 88
+OBSERVED  390: typing "site19" to drawn (ms, in the page, two frames): 37.0
+PASS  390: 50 rows are drawn of 199 (50)
+PASS  390: filtering leaves 10 (10)
+PASS  390: opening took under 1 s (88 ms)
+PASS  390: nothing sticks out of the popover (200) ( box 30..382 of 390)
+PASS  390: the count says how many are drawn
+
+== The list cannot be read, 390 px ==
+PASS  390: the switcher shows so it can say what happened
+OBSERVED  390: the popover says: Your websites could not be loaded. Try again in a minute. If it keeps failing, check the Sifruno services on this server. This website's page is not affected.
+PASS  390: it says what happened and what to do
+PASS  390: Try again is there
+PASS  390: the internal request is under Technical details
+PASS  390: nothing sticks out of the popover (failed) ( box 30..382 of 390)
+PASS  390: the page still works: its Files list is there
+PASS  390: no page overflow (failed)
+
+== Admin with 4 websites, 1440 px ==
+PASS  1440: on alpha's Files in a sub-folder
+PASS  1440: "Switch website" is in the header beside the name
+PASS  1440: back-to-websites is kept
+OBSERVED  1440: heading box / switcher box: {"h":[301,520.015625,149,181],"s":[532.015625,679.234375,149,181],"w":1440}
+PASS  1440: the name is fully on screen
+PASS  1440: the switcher is fully on screen
+PASS  1440: no page overflow, switcher closed
+PASS  1440: opening puts focus in the filter
+PASS  1440: the other 3 websites are listed, alpha (current) is not (bakery.example.com | craft.example.orgSuspended | old.example.netPartly deleted)
+PASS  1440: a suspended website shows its state (bakery.example.com | craft.example.orgSuspended | old.example.netPartly deleted)
+PASS  1440: a partly deleted website shows its state
+PASS  1440: a live website shows no state word
+PASS  1440: the count line
+PASS  1440: nothing sticks out of the popover ( box 532..884 of 1440)
+PASS  1440: no page overflow, switcher open
+PASS  1440: typing "bak" leaves bakery only (bakery.example.com)
+PASS  1440: the count follows
+PASS  1440: typing another domain ("shop") finds bakery and says which (bakery.example.comAlso bakery-shop.example.net)
+PASS  1440: nothing sticks out of the popover, filtered ( box 532..884 of 1440)
+PASS  1440: bakery opens on its Files tab (/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/files)
+PASS  1440: the folder and the # of alpha are dropped (search "" hash "")
+PASS  1440: bakery's Files reads its top folder
+PASS  1440: Files shows the top folder (Home folder)
+PASS  1440: the heading names bakery
+PASS  1440: the tab title names bakery (Files · bakery.example.com · Sifruno)
+PASS  1440: the breadcrumb names bakery
+PASS  1440: no "gone" message
+OBSERVED  1440: focus after the switch: files-heading
+PASS  1440: focus is on the new page's heading (name or Files), not the body (files-heading)
+PASS  1440: the live region says the new website's name (Switched to bakery.example.com, Files.)
+PASS  1440: switching did not read the list again (1 -> 1)
+PASS  1440: the page sent nothing but reads ([])
+PASS  1440: no page overflow after the switch
+PASS  1440: a website without Files opens on its Overview (http://panel.example.test:4165/websites/sites/dddddddddddddddddddddddddddddddd)
+PASS  1440: no "gone" message flashed
+PASS  1440: the heading names old.example.net
+PASS  1440: the live region names it and the tab
+OBSERVED  1440: list reads in this session: 1
+
+== Admin, keyboard only, 1440 px ==
+PASS  1440: Tab reaches "Switch website"
+PASS  1440: Enter opens it with focus in the filter
+PASS  1440: arrows move the highlight (bakery.example.com -> craft.example.orgSuspended -> bakery.example.com)
+PASS  1440: Escape closes it
+PASS  1440: Escape returns focus to the control (website-switcher)
+PASS  1440: Space opens it too
+PASS  1440: Enter chooses: craft's Files opens
+OBSERVED  1440: focus after the keyboard switch: files-heading
+PASS  1440: the live region names craft
+
+== Customer with 2 websites, 1440 px ==
+PASS  1440: the switcher shows for a customer with 2 websites
+PASS  1440: the customer logins were not read
+PASS  1440: only its other website is listed (craft.example.orgSuspended)
+PASS  1440: nothing sticks out of the popover (customer) ( box 548..900 of 1440)
+PASS  1440: Databases stays Databases
+
+== Customer with 1 website, 1440 px ==
+PASS  1440: the list was read
+PASS  1440: no switcher with one website
+
+== 200 websites, 1440 px ==
+OBSERVED  1440: open to first row (ms, includes Playwright round trips): 73
+OBSERVED  1440: typing "site19" to drawn (ms, in the page, two frames): 29.0
+PASS  1440: 50 rows are drawn of 199 (50)
+PASS  1440: filtering leaves 10 (10)
+PASS  1440: opening took under 1 s (73 ms)
+PASS  1440: nothing sticks out of the popover (200) ( box 557..909 of 1440)
+PASS  1440: the count says how many are drawn
+
+== The list cannot be read, 1440 px ==
+PASS  1440: the switcher shows so it can say what happened
+OBSERVED  1440: the popover says: Your websites could not be loaded. Try again in a minute. If it keeps failing, check the Sifruno services on this server. This website's page is not affected.
+PASS  1440: it says what happened and what to do
+PASS  1440: Try again is there
+PASS  1440: the internal request is under Technical details
+PASS  1440: nothing sticks out of the popover (failed) ( box 532..884 of 1440)
+PASS  1440: the page still works: its Files list is there
+PASS  1440: no page overflow (failed)
+
+== Admin viewing as a customer, 1440 px ==
+PASS  viewAs: the customer's other website is listed (craft.example.orgSuspended)
+PASS  viewAs: the customer logins were not read
+
+Errors in the page: none
+
+TOTAL  PASS 125  FAIL 0

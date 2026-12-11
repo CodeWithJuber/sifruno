@@ -223,6 +223,8 @@ for (const width of [390, 1440]) {
     // From Files to a website without Files (partly deleted): its Overview.
     await page.click(switcher);
     await page.locator(popup).waitFor();
+    // The filter takes focus a moment after the list opens; keys typed before that are lost.
+    await page.waitForFunction(() => document.activeElement?.getAttribute("data-testid") === "website-switcher-filter", undefined, { timeout: 5000 });
     await page.keyboard.type("old");
     await page.waitForTimeout(200);
     await page.locator('[data-testid="website-switcher-option"]').first().click();

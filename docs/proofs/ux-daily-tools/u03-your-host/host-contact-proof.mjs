@@ -307,7 +307,8 @@ for (const width of [390, 1440]) {
   const { context, page } = await open(s, width, "/", "customer-host");
   check(`${tag}: Home shows the host under "Your host" without a click`, await page.getByTestId("customer-host").isVisible());
   await customerLinks(page, tag, "customer-host");
-  check(`${tag}: the help line keeps its words`, (await page.getByTestId("customer-home-help").textContent()).includes("Contact your host."));
+  // Since ux-alerts a customer's sentences name the host; before, this line said "Contact your host."
+  check(`${tag}: the help line names the host`, (await page.getByTestId("customer-home-help").textContent()).includes("Contact HostLelo (your host)."), await page.getByTestId("customer-home-help").textContent());
   check(`${tag}: the host was read once`, s.reads === 1, String(s.reads));
   check(`${tag}: no page overflow (Home)`, await noOverflow(page));
   await inside(page, tag, "[data-testid=customer-account]", "the At a glance column");

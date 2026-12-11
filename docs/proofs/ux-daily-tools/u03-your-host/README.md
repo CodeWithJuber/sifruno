@@ -78,6 +78,11 @@ Changed at integration: the hint under Business name gives the length in
 letters ("Up to 80 letters; fewer in scripts such as Arabic or Hindi"),
 not bytes.
 
+Changed by the next batch (ux-alerts): a customer's sentences name the
+host, so the script's check of Home's help line now expects "Contact
+HostLelo (your host)." where it expected "Contact your host." The
+transcripts here are from before that change.
+
 Not run: the dev VM and its QA scripts, the real `sifruno` binary on a
 state folder (who may call what rests on the handler tests above), dark
 theme, right-to-left layout and a screen reader.

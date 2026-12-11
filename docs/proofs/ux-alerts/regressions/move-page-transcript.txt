@@ -1,0 +1,243 @@
+# u03-move-page browser proof (integrated), http://127.0.0.1:4165, 2026-12-11T14:07:14.479Z
+# Stand-in API answers in the browser; no panel server, no broker, no dev VM.
+
+## Admin, move page, running, 390 px
+MEASURE  page height 844 px
+PASS  no horizontal overflow (running, 390 px)
+MEASURE  host name in the route: 1 line(s), 16 px high, title "srv1.my-cloud-server.example.com", cut true
+PASS  the old server's name sits on one line in the route (running, 390 px)  [1 lines]
+PASS  the route keeps the whole name in a title (running, 390 px)
+PASS  the page still names the whole old server (running, 390 px)
+PASS  Steps shows only the current step at first (running, 390 px)  [1 shown]
+PASS  that step is the running one (running, 390 px)  [running]
+PASS  "Show all 10 steps" is offered and closed (running, 390 px)
+PASS  Show all opens the 10 steps (running, 390 px)  [10 shown]
+PASS  no horizontal overflow with all steps open (running, 390 px)
+NOTE  unanswered: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services, GET /api/v1/host-contact
+PASS  nothing was sent but reads (running, 390 px)
+
+## Admin, move page, failed-source, 390 px
+MEASURE  page height 988 px
+PASS  no horizontal overflow (failed-source, 390 px)
+MEASURE  host name in the route: 1 line(s), 16 px high, title "srv1.my-cloud-server.example.com", cut true
+PASS  the old server's name sits on one line in the route (failed-source, 390 px)  [1 lines]
+PASS  the route keeps the whole name in a title (failed-source, 390 px)
+PASS  the page still names the whole old server (failed-source, 390 px)
+PASS  Steps shows only the failed step at first (failed-source, 390 px)  [1 shown]
+PASS  that step is the failed one (failed-source, 390 px)  [failed]
+PASS  "Show all 10 steps" is offered and closed (failed-source, 390 px)
+PASS  Show all opens the 10 steps (failed-source, 390 px)  [10 shown]
+PASS  no horizontal overflow with all steps open (failed-source, 390 px)
+PASS  the error's heading appears once on the page (failed-source, 390 px)  [1 times]
+PASS  the body does not repeat the heading in other words (390 px)
+PASS  the broker's detail is the body, from its own first word (390 px)
+PASS  "Next step" is kept (failed-source, 390 px)
+PASS  the failed step's message is not printed a second time (failed-source, 390 px)
+MEASURE  Start a new move ends at 691 px (viewport 844); the error card ends at 708 px
+PASS  the action sits in or right under the error, not above it (failed-source, 390 px)  [card 350-708, action at 659]
+PASS  the action is within the first screen (failed-source, 390 px)  [691 px]
+PASS  Technical details is closed and holds the step and job (failed-source, 390 px)
+PASS  Technical details shows the job id when opened (failed-source, 390 px)
+PASS  Technical details names the step once (failed-source, 390 px)  [0+1]
+NOTE  unanswered: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services, GET /api/v1/host-contact
+PASS  nothing was sent but reads (failed-source, 390 px)
+
+## Admin, move page, failed-database, 390 px
+MEASURE  page height 988 px
+PASS  no horizontal overflow (failed-database, 390 px)
+MEASURE  host name in the route: 1 line(s), 16 px high, title "srv1.my-cloud-server.example.com", cut true
+PASS  the old server's name sits on one line in the route (failed-database, 390 px)  [1 lines]
+PASS  the route keeps the whole name in a title (failed-database, 390 px)
+PASS  the page still names the whole old server (failed-database, 390 px)
+PASS  Steps shows only the failed step at first (failed-database, 390 px)  [1 shown]
+PASS  that step is the failed one (failed-database, 390 px)  [failed]
+PASS  "Show all 10 steps" is offered and closed (failed-database, 390 px)
+PASS  Show all opens the 10 steps (failed-database, 390 px)  [10 shown]
+PASS  no horizontal overflow with all steps open (failed-database, 390 px)
+PASS  the error's heading appears once on the page (failed-database, 390 px)  [1 times]
+PASS  the body does not repeat the heading in other words (390 px)
+PASS  the broker's detail is the body (390 px)
+PASS  "Next step" is kept (failed-database, 390 px)
+PASS  the failed step's message is not printed a second time (failed-database, 390 px)
+MEASURE  Start a new move ends at 691 px (viewport 844); the error card ends at 708 px
+PASS  the action sits in or right under the error, not above it (failed-database, 390 px)  [card 410-708, action at 659]
+PASS  the action is within the first screen (failed-database, 390 px)  [691 px]
+PASS  Technical details is closed and holds the step and job (failed-database, 390 px)
+PASS  Technical details shows the job id when opened (failed-database, 390 px)
+PASS  Technical details names the step once (failed-database, 390 px)  [0+1]
+NOTE  unanswered: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services, GET /api/v1/host-contact
+PASS  nothing was sent but reads (failed-database, 390 px)
+
+## Admin, move page, finished-notes, 390 px
+MEASURE  page height 1700 px
+PASS  no horizontal overflow (finished-notes, 390 px)
+MEASURE  host name in the route: 1 line(s), 16 px high, title "srv1.my-cloud-server.example.com", cut true
+PASS  the old server's name sits on one line in the route (finished-notes, 390 px)  [1 lines]
+PASS  the route keeps the whole name in a title (finished-notes, 390 px)
+PASS  the page still names the whole old server (finished-notes, 390 px)
+PASS  Steps shows no step list at first on a copied move (finished-notes, 390 px)  [0 shown]
+PASS  "Show all 10 steps" is offered and closed (finished-notes, 390 px)
+PASS  Show all opens the 10 steps (finished-notes, 390 px)  [10 shown]
+PASS  no horizontal overflow with all steps open (finished-notes, 390 px)
+MEASURE  note groups: [{"part":"database","open":true,"summary":"Databases (3)","items":3},{"part":"domain","open":false,"summary":"Domains (1)","items":1},{"part":"rule","open":false,"summary":"Web server rules (1)","items":1},{"part":"php","open":false,"summary":"PHP (1)","items":1},{"part":"cron","open":false,"summary":"Cron jobs (2)","items":2},{"part":"link","open":false,"summary":"Files and links (1)","items":1}]
+PASS  notes are grouped by part (390 px)  [database,domain,rule,php,cron,link]
+PASS  each group says its count (390 px)
+PASS  database notes are open, with the left-out database and the table (390 px)
+PASS  every other group is closed until opened (390 px)
+PASS  every note is in a group, once (390 px)
+PASS  a closed group opens (390 px)
+PASS  no horizontal overflow with a group open (390 px)
+NOTE  unanswered: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services, GET /api/v1/host-contact
+PASS  nothing was sent but reads (finished-notes, 390 px)
+
+## Admin, move page, waiting-cutover, 390 px
+MEASURE  page height 1658 px
+PASS  no horizontal overflow (waiting-cutover, 390 px)
+MEASURE  host name in the route: 1 line(s), 16 px high, title "srv1.my-cloud-server.example.com", cut true
+PASS  the old server's name sits on one line in the route (waiting-cutover, 390 px)  [1 lines]
+PASS  the route keeps the whole name in a title (waiting-cutover, 390 px)
+PASS  the page still names the whole old server (waiting-cutover, 390 px)
+PASS  Steps shows no step list at first on a copied move (waiting-cutover, 390 px)  [0 shown]
+PASS  "Show all 10 steps" is offered and closed (waiting-cutover, 390 px)
+PASS  Show all opens the 10 steps (waiting-cutover, 390 px)  [10 shown]
+PASS  no horizontal overflow with all steps open (waiting-cutover, 390 px)
+PASS  the DNS records come first (390 px)
+NOTE  unanswered: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services, GET /api/v1/host-contact
+PASS  nothing was sent but reads (waiting-cutover, 390 px)
+
+## Admin, Move a website here: another Linux server, choose, 390 px
+PASS  no horizontal overflow (server, add the key, 390 px)
+MEASURE  add the key: height 894 px, Continue ends at 801 px
+MEASURE  choose: height 1506 px
+PASS  no horizontal overflow (server, choose, 390 px)
+PASS  Move this website is still offered (390 px)
+PASS  nothing was sent but reads (server, 390 px)
+
+## Admin, Move a website here: cPanel backup file, check, 390 px
+MEASURE  backup check: height 908 px, Move this website ends at 771 px
+PASS  no horizontal overflow (backup check, 390 px)
+PASS  Move this website is within the first screen (backup check, 390 px)  [771 px]
+PASS  only the upload was sent (backup, 390 px)  [POST /api/v1/websites/migrations/archive]
+
+## Admin, move page, running, 1440 px
+MEASURE  page height 900 px
+PASS  no horizontal overflow (running, 1440 px)
+MEASURE  host name in the route: 1 line(s), 16 px high, title "srv1.my-cloud-server.example.com", cut true
+PASS  the old server's name sits on one line in the route (running, 1440 px)  [1 lines]
+PASS  the route keeps the whole name in a title (running, 1440 px)
+PASS  the page still names the whole old server (running, 1440 px)
+PASS  Steps shows only the current step at first (running, 1440 px)  [1 shown]
+PASS  that step is the running one (running, 1440 px)  [running]
+PASS  "Show all 10 steps" is offered and closed (running, 1440 px)
+PASS  Show all opens the 10 steps (running, 1440 px)  [10 shown]
+PASS  no horizontal overflow with all steps open (running, 1440 px)
+NOTE  unanswered: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services, GET /api/v1/host-contact
+PASS  nothing was sent but reads (running, 1440 px)
+
+## Admin, move page, failed-source, 1440 px
+MEASURE  page height 900 px
+PASS  no horizontal overflow (failed-source, 1440 px)
+MEASURE  host name in the route: 1 line(s), 16 px high, title "srv1.my-cloud-server.example.com", cut true
+PASS  the old server's name sits on one line in the route (failed-source, 1440 px)  [1 lines]
+PASS  the route keeps the whole name in a title (failed-source, 1440 px)
+PASS  the page still names the whole old server (failed-source, 1440 px)
+PASS  Steps shows only the failed step at first (failed-source, 1440 px)  [1 shown]
+PASS  that step is the failed one (failed-source, 1440 px)  [failed]
+PASS  "Show all 10 steps" is offered and closed (failed-source, 1440 px)
+PASS  Show all opens the 10 steps (failed-source, 1440 px)  [10 shown]
+PASS  no horizontal overflow with all steps open (failed-source, 1440 px)
+PASS  the error's heading appears once on the page (failed-source, 1440 px)  [1 times]
+PASS  the body does not repeat the heading in other words (1440 px)
+PASS  the broker's detail is the body, from its own first word (1440 px)
+PASS  "Next step" is kept (failed-source, 1440 px)
+PASS  the failed step's message is not printed a second time (failed-source, 1440 px)
+MEASURE  Start a new move ends at 559 px (viewport 900); the error card ends at 576 px
+PASS  the action sits in or right under the error, not above it (failed-source, 1440 px)  [card 358-576, action at 527]
+PASS  the action is within the first screen (failed-source, 1440 px)  [559 px]
+PASS  Technical details is closed and holds the step and job (failed-source, 1440 px)
+PASS  Technical details shows the job id when opened (failed-source, 1440 px)
+PASS  Technical details names the step once (failed-source, 1440 px)  [0+1]
+NOTE  unanswered: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services, GET /api/v1/host-contact
+PASS  nothing was sent but reads (failed-source, 1440 px)
+
+## Admin, move page, failed-database, 1440 px
+MEASURE  page height 900 px
+PASS  no horizontal overflow (failed-database, 1440 px)
+MEASURE  host name in the route: 1 line(s), 16 px high, title "srv1.my-cloud-server.example.com", cut true
+PASS  the old server's name sits on one line in the route (failed-database, 1440 px)  [1 lines]
+PASS  the route keeps the whole name in a title (failed-database, 1440 px)
+PASS  the page still names the whole old server (failed-database, 1440 px)
+PASS  Steps shows only the failed step at first (failed-database, 1440 px)  [1 shown]
+PASS  that step is the failed one (failed-database, 1440 px)  [failed]
+PASS  "Show all 10 steps" is offered and closed (failed-database, 1440 px)
+PASS  Show all opens the 10 steps (failed-database, 1440 px)  [10 shown]
+PASS  no horizontal overflow with all steps open (failed-database, 1440 px)
+PASS  the error's heading appears once on the page (failed-database, 1440 px)  [1 times]
+PASS  the body does not repeat the heading in other words (1440 px)
+PASS  the broker's detail is the body (1440 px)
+PASS  "Next step" is kept (failed-database, 1440 px)
+PASS  the failed step's message is not printed a second time (failed-database, 1440 px)
+MEASURE  Start a new move ends at 559 px (viewport 900); the error card ends at 576 px
+PASS  the action sits in or right under the error, not above it (failed-database, 1440 px)  [card 358-576, action at 527]
+PASS  the action is within the first screen (failed-database, 1440 px)  [559 px]
+PASS  Technical details is closed and holds the step and job (failed-database, 1440 px)
+PASS  Technical details shows the job id when opened (failed-database, 1440 px)
+PASS  Technical details names the step once (failed-database, 1440 px)  [0+1]
+NOTE  unanswered: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services, GET /api/v1/host-contact
+PASS  nothing was sent but reads (failed-database, 1440 px)
+
+## Admin, move page, finished-notes, 1440 px
+MEASURE  page height 1214 px
+PASS  no horizontal overflow (finished-notes, 1440 px)
+MEASURE  host name in the route: 1 line(s), 16 px high, title "srv1.my-cloud-server.example.com", cut true
+PASS  the old server's name sits on one line in the route (finished-notes, 1440 px)  [1 lines]
+PASS  the route keeps the whole name in a title (finished-notes, 1440 px)
+PASS  the page still names the whole old server (finished-notes, 1440 px)
+PASS  Steps shows no step list at first on a copied move (finished-notes, 1440 px)  [0 shown]
+PASS  "Show all 10 steps" is offered and closed (finished-notes, 1440 px)
+PASS  Show all opens the 10 steps (finished-notes, 1440 px)  [10 shown]
+PASS  no horizontal overflow with all steps open (finished-notes, 1440 px)
+MEASURE  note groups: [{"part":"database","open":true,"summary":"Databases (3)","items":3},{"part":"domain","open":false,"summary":"Domains (1)","items":1},{"part":"rule","open":false,"summary":"Web server rules (1)","items":1},{"part":"php","open":false,"summary":"PHP (1)","items":1},{"part":"cron","open":false,"summary":"Cron jobs (2)","items":2},{"part":"link","open":false,"summary":"Files and links (1)","items":1}]
+PASS  notes are grouped by part (1440 px)  [database,domain,rule,php,cron,link]
+PASS  each group says its count (1440 px)
+PASS  database notes are open, with the left-out database and the table (1440 px)
+PASS  every other group is closed until opened (1440 px)
+PASS  every note is in a group, once (1440 px)
+PASS  a closed group opens (1440 px)
+PASS  no horizontal overflow with a group open (1440 px)
+NOTE  unanswered: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services, GET /api/v1/host-contact
+PASS  nothing was sent but reads (finished-notes, 1440 px)
+
+## Admin, move page, waiting-cutover, 1440 px
+MEASURE  page height 1209 px
+PASS  no horizontal overflow (waiting-cutover, 1440 px)
+MEASURE  host name in the route: 1 line(s), 16 px high, title "srv1.my-cloud-server.example.com", cut true
+PASS  the old server's name sits on one line in the route (waiting-cutover, 1440 px)  [1 lines]
+PASS  the route keeps the whole name in a title (waiting-cutover, 1440 px)
+PASS  the page still names the whole old server (waiting-cutover, 1440 px)
+PASS  Steps shows no step list at first on a copied move (waiting-cutover, 1440 px)  [0 shown]
+PASS  "Show all 10 steps" is offered and closed (waiting-cutover, 1440 px)
+PASS  Show all opens the 10 steps (waiting-cutover, 1440 px)  [10 shown]
+PASS  no horizontal overflow with all steps open (waiting-cutover, 1440 px)
+PASS  the DNS records come first (1440 px)
+NOTE  unanswered: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services, GET /api/v1/host-contact
+PASS  nothing was sent but reads (waiting-cutover, 1440 px)
+
+## Admin, Move a website here: another Linux server, choose, 1440 px
+PASS  no horizontal overflow (server, add the key, 1440 px)
+MEASURE  add the key: height 900 px, Continue ends at 645 px
+MEASURE  choose: height 1055 px
+PASS  no horizontal overflow (server, choose, 1440 px)
+PASS  Move this website is still offered (1440 px)
+PASS  nothing was sent but reads (server, 1440 px)
+
+## Admin, Move a website here: cPanel backup file, check, 1440 px
+MEASURE  backup check: height 900 px, Move this website ends at 571 px
+PASS  no horizontal overflow (backup check, 1440 px)
+PASS  Move this website is within the first screen (backup check, 1440 px)  [571 px]
+PASS  only the upload was sent (backup, 1440 px)  [POST /api/v1/websites/migrations/archive]
+
+## Customer, a move's page (the move page is the admin's)
+PASS  a customer is not shown a move's page
+
+167 PASS, 0 FAIL

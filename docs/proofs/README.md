@@ -675,3 +675,7 @@ What these runs do not show:
 - a variable set in Apache's environment (`envvars`, `/etc/sysconfig/httpd`, `-D`), in a `<Macro>`, or in a file the move does not read: unit tests cover the notes, and no live Apache ran them;
 - a website whose document root depends on a variable the move cannot know: unit tests check that it does not move and that the note names the line;
 - the panel's screens for these notes.
+
+## A database dump is loaded as utf8mb4
+
+A throwaway MariaDB 10.11.14 on a private socket, 2026-12-11, no broker and no dev VM: three small dumps loaded with the broker's import arguments before and after `--default-character-set=utf8mb4` was added. A dump with no `SET NAMES` line and an emoji stopped with `ERROR 1366 Incorrect string value` before and loads after; a dump that names utf8mb4 or latin1 stores the same bytes both times. 6 PASS, 0 FAIL. Not run: AlmaLinux 9's MariaDB, and a restore or a move through the broker. The script, its transcript and the notes: [import-charset/](import-charset/).

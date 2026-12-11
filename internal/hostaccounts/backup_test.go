@@ -186,7 +186,9 @@ func TestDatabaseToolArguments(t *testing.T) {
 		}
 	}
 	imp := importArgs("/var/lib/sifruno-restore/op/client-fixtureacct_wp.cnf", "fixtureacct_wp")
-	if !slices.Equal(imp, []string{"--defaults-file=/var/lib/sifruno-restore/op/client-fixtureacct_wp.cnf", "--binary-mode", "--batch", "--one-database", "fixtureacct_wp"}) {
+	// --defaults-file must stay first: the client reads it only there. The
+	// character set follows it, so the command line wins over the file.
+	if !slices.Equal(imp, []string{"--defaults-file=/var/lib/sifruno-restore/op/client-fixtureacct_wp.cnf", "--default-character-set=utf8mb4", "--binary-mode", "--batch", "--one-database", "fixtureacct_wp"}) {
 		t.Fatalf("import arguments %q", imp)
 	}
 	if root := rootSQLArgs(); root[0] != "--no-defaults" || !slices.Contains(root, "--user=root") {

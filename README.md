@@ -25,7 +25,7 @@ Sifruno is written in Go, with a React web panel. The goal:
 The first customer is HostLelo itself.
 
 > [!IMPORTANT]
-> **Status: Phase 1, not yet for paying customers.** Sifruno installs on a fresh AlmaLinux 9 server and hosts WordPress and PHP sites. There is no published release yet.
+> **Status: Phase 1, not yet for paying customers.** Sifruno installs on a fresh AlmaLinux 9 server and hosts WordPress and PHP sites. Each [published release](https://github.com/CodeWithJuber/sifruno/releases) is a Phase 1 test release.
 >
 > Two things come before a paying customer:
 >

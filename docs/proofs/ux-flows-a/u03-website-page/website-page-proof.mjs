@@ -219,7 +219,8 @@ function customerCanOpen(href) {
   if (url.origin !== origin) return url.protocol === "https:" || url.protocol === "http:" || url.protocol === "mailto:";
   const p = url.pathname.replace(/\/+$/, "") || "/";
   if (p.startsWith("/api/")) return customerMay(table[routeOf("GET", p)]);
-  if (p === "/" || p === "/websites" || p === "/websites/files" || p === "/account") return true;
+  // /email: the Email page, in a customer's menu since ux-customer-help.
+  if (p === "/" || p === "/websites" || p === "/websites/files" || p === "/account" || p === "/email") return true;
   return /^\/websites\/sites\/[0-9a-f]{32}(\/(domains|files|databases|backups|cron|logs))?$/.test(p);
 }
 const anchors = (page) => page.evaluate(() => Array.from(document.querySelectorAll("a[href]"), (a) => a.getAttribute("href")));

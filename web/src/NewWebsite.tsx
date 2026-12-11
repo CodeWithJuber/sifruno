@@ -134,7 +134,7 @@ type Control = HTMLInputElement | HTMLSelectElement;
 
 const kindChoices: { value: WebsiteKind; title: string; description: string }[] = [
   { value: "wordpress", title: "WordPress", description: "Installed and ready to sign in to" },
-  { value: "php", title: "PHP site", description: "Empty, for your own code" },
+  { value: "php", title: "PHP website", description: "Empty, for your own code" },
 ];
 const databaseChoices: { value: FormValues["database"]; title: string; description: string }[] = [
   { value: "none", title: "No database", description: "You can add one later" },
@@ -353,7 +353,7 @@ export function NewWebsite() {
             </Field>
             {wordpress && <Field data-invalid={errors.title ? true : undefined}>
               <FieldLabel htmlFor={fieldId("title")}>{labels.title}</FieldLabel>
-              <Hint name="title">Shown at the top of the site; change it later in WordPress</Hint>
+              <Hint name="title">Shown at the top of the website; change it later in WordPress</Hint>
               <Input {...bind("title")} className="user-invalid:border-destructive" type="text" autoComplete="off" required
                 value={values.title} onChange={(e) => change("title", e.target.value)} />
               <FieldProblem name="title" message={errors.title} />
@@ -492,7 +492,7 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
   const fact = "text-muted-foreground", value = "text-foreground";
   return <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="job-facts">
     <dt className={fact}>Domain</dt><dd className={`break-words ${value}`}>{job.domain}</dd>
-    <dt className={fact}>Website type</dt><dd className={value} data-testid="job-kind">{job.kind === "php" ? "PHP site" : "WordPress"}</dd>
+    <dt className={fact}>Website type</dt><dd className={value} data-testid="job-kind">{job.kind === "php" ? "PHP website" : "WordPress"}</dd>
     <dt className={fact}>Hosting account</dt><dd className={value} data-testid="job-username">{job.username ? <code>{job.username}</code> : "Chosen in the first step"}</dd>
     {!result && <><dt className={fact}>Started</dt><dd className={value}>{dateLabel(job.created_at)}</dd></>}
     {result && job.kind === "wordpress" && <><dt className={fact}>WordPress version</dt><dd className={value} data-testid="job-wordpress-version">{result.wordpress_version}</dd></>}
@@ -660,7 +660,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         <CircleCheck className="size-6 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />
         <div className="flex min-w-0 flex-col gap-1">
           {heading(<><bdi translate="no">{job.domain}</bdi> is ready</>)}
-          <p className="text-sm" data-testid="site-protocol">{php ? "The PHP site is live" : "WordPress is installed"}, {secure ? "with HTTPS." : "on http for now."}</p>
+          <p className="text-sm" data-testid="site-protocol">{php ? "The PHP website is live" : "WordPress is installed"}, {secure ? "with HTTPS." : "on http for now."}</p>
           {reason && <p className="text-sm text-muted-foreground" data-testid="http-reason">{reason}</p>}
           {reasonDetail && <TechnicalDetails className="mt-1">{reasonDetail}</TechnicalDetails>}
         </div>
@@ -678,7 +678,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
           ? <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton(customer ? "outline" : "default")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
           : <Link to="/websites" className={linkButton("default")} data-testid="go-to-websites">Go to Websites<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>}
         <a href={result.url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-site">
-          Open site<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
+          Open website<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>
         {!php && <a href={result.admin_url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-admin">
           WordPress admin<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>

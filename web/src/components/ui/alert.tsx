@@ -7,7 +7,7 @@ import { cn } from "cn"
 // tones colour the title and icon and keep the description in the text
 // colour; neutral ones keep a muted description.
 const alertVariants = cva(
-  "group/alert relative grid w-full gap-1 rounded-lg border p-4 text-start text-sm has-data-[slot=alert-action]:pe-16 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-3 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg:not([class*='size-'])]:size-4",
+  "group/alert relative grid w-full grid-cols-[minmax(0,1fr)] gap-1 rounded-lg border p-4 text-start text-sm has-data-[slot=alert-action]:pe-16 has-[>svg]:grid-cols-[auto_minmax(0,1fr)] has-[>svg]:gap-x-3 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

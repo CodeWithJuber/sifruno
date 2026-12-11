@@ -118,7 +118,7 @@ const (
 // What the file routes say. Each says what happened, why, and what to do.
 const (
 	filesNotSetUp      = "The file manager is not set up on this server, so nothing was changed."
-	filesSuspended     = "This website is suspended, so its files can be looked at and downloaded but not changed. Whoever runs this server can resume it."
+	filesSuspended     = "This website is suspended, so its files can be looked at and downloaded but not changed. They can be changed again once whoever runs this server resumes it."
 	filesBadPath       = "That path cannot be used. A path is relative to the website's home folder; it cannot start with / or hold .., an empty name, or a control character, and each name is at most 255 bytes. Choose another name."
 	filesSiteFolder    = "public_html is the folder the website serves, so the file manager does not delete, rename or change the permissions of it. Change what is inside it instead."
 	filesLsns          = ".lsns is OpenLiteSpeed's working folder for this website: the website's PHP keeps its temporary files in .lsns/tmp, and the web server makes the folder again whenever it is gone. So the file manager does not rename, move, delete or change it, or anything in it. Nothing was changed. Your website's files are in public_html."

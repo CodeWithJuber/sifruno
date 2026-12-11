@@ -464,6 +464,8 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
   const dns = m.gate === "ready" && <section className="flex flex-col gap-4 rounded-lg border border-border bg-muted p-4" aria-labelledby="move-dns-heading" data-testid="move-dns">
     <h3 id="move-dns-heading">Point <bdi translate="no">{job.domain}</bdi> at this server</h3>
     <ol className="flex list-decimal flex-col gap-4 ps-6 text-sm text-foreground">
+      {/* Email stays on the old server, but an MX record that names the domain itself (a cPanel zone's default) would follow the records below to this server, which receives no email. */}
+      <li data-testid="move-dns-mail">Before you change the domain's records, look at its MX record. If it names <bdi translate="no">{job.domain}</bdi> itself, or an alias of it, email would follow the domain here, and this server receives none. First point the MX record at a name of its own, such as <bdi translate="no">mail.{job.domain}</bdi> with an A record holding the address of the server the email is on now, and check any SPF record that says a or mx. A name that email programs use, such as <bdi translate="no">mail.{job.domain}</bdi> or <bdi translate="no">webmail.{job.domain}</bdi>, follows the domain here as well when it is an alias (CNAME) of it: give it an A record with that address instead. Leave the other email records as they are.</li>
       <li><div className="flex flex-col gap-2">
         <span>Where the domain's DNS is managed, change these records:</span>
         <ul role="list" className="flex flex-col gap-2 sm:hidden" data-testid="move-dns-records">
@@ -480,7 +482,6 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
         </div>
         <CopyBlock id="move-dns-address" label="The address they point to" value={m.address} />
       </div></li>
-      <li>Leave the MX and other email records as they are: email stays on the old server.</li>
       <li>Keep the old server running for 14 days, so you can switch back.</li>
     </ol>
     <p className="text-sm">DNS changes can take a few hours to reach everyone. <span data-testid="move-certificate">{certificateNote(m)}</span></p>

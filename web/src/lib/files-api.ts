@@ -185,9 +185,62 @@ export function actionsFor(entry: FileEntry, path: string, writable: boolean) {
     edit: entry.type === "file" && entry.size <= maxTextBytes,
     download: entry.type === "file",
     rename: writable && !own,
+    // A move is the same route as a rename, with the same rules.
+    move: writable && !own,
     permissions: writable && !own && (entry.type === "file" || entry.type === "folder"),
     remove: writable && !own,
   };
+}
+
+// ---- Moving to another folder -----------------------------------------------------
+
+// The server's rename takes a new path anywhere in the home (internal/api/
+// website_files.go, rename-website-file; the file helper's rename in
+// internal/sitefiles), so a move is a rename that keeps the name and changes
+// the folder. The server never replaces a name, refuses a place inside the
+// moved folder itself, and refuses OpenLiteSpeed's folder as a destination.
+
+// OpenLiteSpeed's working folder: nothing moves into it (the server refuses).
+export const lsnsFolder = ".lsns";
+
+// A folder path as a person may type it: "/public_html/images/" becomes
+// "public_html/images"; "/" and "" are the home folder. undefined when the
+// server would refuse the path.
+export function typedFolder(value: string): string | undefined {
+  const path = value.trim().replace(/^\/+/, "").replace(/\/+$/, "");
+  return validPath(path) ? path : undefined;
+}
+
+// How a folder is named on screen: "/public_html/images", or "the home folder".
+export const folderLabel = (path: string) => path ? `/${path}` : "the home folder";
+
+export const inSiteFolder = (path: string) => path === siteFolder || path.startsWith(`${siteFolder}/`);
+
+// What the move of from into folder would be refused for before anything is
+// sent, or undefined. taken: the names already in folder, when it was read.
+// lockedFolder: the folder's own lock note from its listing.
+export interface MoveCheck { why: string; next: string }
+export function checkMove(from: string, folder: string, taken?: ReadonlySet<string>, lockedFolder?: string): MoveCheck | undefined {
+  const name = baseName(from);
+  const to = joinPath(folder, name);
+  if (folder === parentPath(from)) return { why: `${name} is already in ${folderLabel(folder)}.`, next: "Choose another folder." };
+  if (folder === from || folder.startsWith(`${from}/`)) return { why: `${folderLabel(folder)} is inside ${name} itself, and a folder cannot be moved into itself.`, next: "Choose a folder outside it." };
+  if (folder === lsnsFolder || folder.startsWith(`${lsnsFolder}/`) || lockedFolder) return { why: `${folderLabel(folder)} is locked: ${lockedFolder || "the web server keeps its own files there"}`, next: "Choose another folder." };
+  if (!validPath(to)) return { why: `The new path would be too long or too deep for the server (at most ${maxPathBytes} bytes and ${maxDepth} folders).`, next: "Choose a folder nearer the home folder." };
+  if (taken?.has(name)) return { why: `${folderLabel(folder)} already has a file or folder named ${name}, and a move never replaces one.`, next: "Choose another folder, or rename one of the two first." };
+  return undefined;
+}
+
+// The sentence the Move dialog says before sending, and what it changes.
+export function moveSummary(name: string, folder: string): string {
+  return `Move ${name} to ${folderLabel(folder)}.`;
+}
+export function moveEffects(entry: Pick<FileEntry, "type">, from: string, folder: string): string[] {
+  const effects = [entry.type === "link" ? "The link itself moves; what it points to does not." : "Links to it by its old address, in pages or code, stop working."];
+  const to = joinPath(folder, baseName(from));
+  if (inSiteFolder(from) && !inSiteFolder(to)) effects.push(`It leaves ${siteFolder}, so the website no longer serves it.`);
+  if (!inSiteFolder(from) && inSiteFolder(to)) effects.push(`It goes into ${siteFolder}, so anyone may be able to open it at the website's address.`);
+  return effects;
 }
 
 // ---- Reading the server's answers -------------------------------------------------
@@ -231,8 +284,8 @@ export function parseFileText(v: unknown, path: string): FileText | undefined {
 
 // ---- Errors ---------------------------------------------------------------------------
 
-export type Operation = "list" | "read" | "save" | "upload" | "folder" | "rename" | "delete" | "mode";
-const changes: readonly Operation[] = ["save", "upload", "folder", "rename", "delete", "mode"];
+export type Operation = "list" | "read" | "save" | "upload" | "folder" | "rename" | "move" | "delete" | "mode";
+const changes: readonly Operation[] = ["save", "upload", "folder", "rename", "move", "delete", "mode"];
 
 export const whatFailed: Record<Operation, string> = {
   list: "The folder could not be opened.",
@@ -241,6 +294,7 @@ export const whatFailed: Record<Operation, string> = {
   upload: "The file was not uploaded.",
   folder: "The folder was not made.",
   rename: "The name was not changed.",
+  move: "Nothing was moved.",
   delete: "Nothing was deleted.",
   mode: "The permissions were not changed.",
 };
@@ -409,6 +463,19 @@ export async function makeFolder(accountId: string, path: string, options: { sig
 export async function renameEntry(accountId: string, from: string, to: string, options: { signal?: AbortSignal } = {}): Promise<FileEntry> {
   checkRequest("rename", accountId, [from, to]);
   return change("rename", accountId, "rename", { path: from, to }, options.signal);
+}
+
+// Moves from into folder under the same name, with the rename route. The
+// checks the panel can make (checkMove) are made first; nothing is sent
+// when one fails.
+export async function moveEntry(accountId: string, from: string, folder: string, options: { signal?: AbortSignal; taken?: ReadonlySet<string>; lockedFolder?: string } = {}): Promise<FileEntry> {
+  const to = joinPath(folder, baseName(from));
+  checkRequest("move", accountId, [from]);
+  const wrong = checkMove(from, folder, options.taken, options.lockedFolder);
+  if (wrong) throw new FilesApiError(0, whatFailed.move, wrong.why, wrong.next, "move refused by the panel's own check; nothing was sent");
+  const entry = await change("move", accountId, "rename", { path: from, to }, options.signal);
+  if (entry.name !== baseName(from)) throw unexpected("move", `POST ${base(accountId)}/rename`);
+  return entry;
 }
 
 export async function deleteEntry(accountId: string, path: string, options: { signal?: AbortSignal } = {}): Promise<FileEntry> {

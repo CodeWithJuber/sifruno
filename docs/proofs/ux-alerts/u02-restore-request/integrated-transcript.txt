@@ -1,0 +1,278 @@
+PASS  customer 390, contact all: every backup has the ask (2 backups)
+PASS  customer 390, contact all: no Restore button for a customer
+PASS  customer 390, contact all: the ask reads "Ask HostLelo to restore this"
+PASS  customer 390, contact all: the line names who can restore
+PASS  customer 390, contact all: the dialog's title names the host
+PASS  customer 390, contact all: it says it restores nothing by itself
+PASS  customer 390, contact all: it says a restore replaces the current files and databases, and the host may ask to confirm
+PASS  customer 390, contact all: it shows the website
+PASS  customer 390, contact all: it shows the backup's time as the list shows it
+PASS  customer 390, contact all: the backup's id is under Technical details
+PASS  customer 390, contact all: the request has the website, the time, the login and the id
+PASS  customer 390, contact all: the request greets the host by name when set
+PASS  customer 390, contact all: "Open in your email program" is there
+PASS  customer 390, contact all: the email goes to the support address, subject names the website
+PASS  customer 390, contact all: the email's body is the request
+PASS  customer 390, contact all: support page link is there, new tab, noopener noreferrer
+PASS  customer 390, contact all: phone is a tel: link
+PASS  customer 390, contact all: Copy the request is always there
+PASS  customer 390, contact all: no line about sending it to whoever gave the login
+PASS  customer 390, contact all: no page overflow
+PASS  customer 390, contact all: nothing sticks out of the dialog sideways
+PASS  customer 390, contact all: nothing sticks out of the dialog with the whole request open sideways
+PASS  customer 390, contact all: nothing but reads was sent
+PASS  customer 390, contact all: every request had a stand-in answer
+PASS  customer 390, contact email-only: every backup has the ask (2 backups)
+PASS  customer 390, contact email-only: no Restore button for a customer
+PASS  customer 390, contact email-only: the ask reads "Ask your host to restore this"
+PASS  customer 390, contact email-only: the line names who can restore
+PASS  customer 390, contact email-only: the dialog's title names the host
+PASS  customer 390, contact email-only: it says it restores nothing by itself
+PASS  customer 390, contact email-only: it says a restore replaces the current files and databases, and the host may ask to confirm
+PASS  customer 390, contact email-only: it shows the website
+PASS  customer 390, contact email-only: it shows the backup's time as the list shows it
+PASS  customer 390, contact email-only: the backup's id is under Technical details
+PASS  customer 390, contact email-only: the request has the website, the time, the login and the id
+PASS  customer 390, contact email-only: the request greets the host by name when set
+PASS  customer 390, contact email-only: "Open in your email program" is there
+PASS  customer 390, contact email-only: the email goes to the support address, subject names the website
+PASS  customer 390, contact email-only: the email's body is the request
+PASS  customer 390, contact email-only: support page link is not there
+PASS  customer 390, contact email-only: phone is not there
+PASS  customer 390, contact email-only: Copy the request is always there
+PASS  customer 390, contact email-only: no line about sending it to whoever gave the login
+PASS  customer 390, contact email-only: no page overflow
+PASS  customer 390, contact email-only: nothing sticks out of the dialog sideways
+PASS  customer 390, contact email-only: nothing sticks out of the dialog with the whole request open sideways
+PASS  customer 390, contact email-only: nothing but reads was sent
+PASS  customer 390, contact email-only: every request had a stand-in answer
+PASS  customer 390, contact page-only: every backup has the ask (2 backups)
+PASS  customer 390, contact page-only: no Restore button for a customer
+PASS  customer 390, contact page-only: the ask reads "Ask your host to restore this"
+PASS  customer 390, contact page-only: the line names who can restore
+PASS  customer 390, contact page-only: the dialog's title names the host
+PASS  customer 390, contact page-only: it says it restores nothing by itself
+PASS  customer 390, contact page-only: it says a restore replaces the current files and databases, and the host may ask to confirm
+PASS  customer 390, contact page-only: it shows the website
+PASS  customer 390, contact page-only: it shows the backup's time as the list shows it
+PASS  customer 390, contact page-only: the backup's id is under Technical details
+PASS  customer 390, contact page-only: the request has the website, the time, the login and the id
+PASS  customer 390, contact page-only: the request greets the host by name when set
+PASS  customer 390, contact page-only: "Open in your email program" is not there
+PASS  customer 390, contact page-only: support page link is there, new tab, noopener noreferrer
+PASS  customer 390, contact page-only: phone is not there
+PASS  customer 390, contact page-only: Copy the request is always there
+PASS  customer 390, contact page-only: no line about sending it to whoever gave the login
+PASS  customer 390, contact page-only: no page overflow
+PASS  customer 390, contact page-only: nothing sticks out of the dialog sideways
+PASS  customer 390, contact page-only: nothing sticks out of the dialog with the whole request open sideways
+PASS  customer 390, contact page-only: nothing but reads was sent
+PASS  customer 390, contact page-only: every request had a stand-in answer
+PASS  customer 390, contact phone-only: every backup has the ask (2 backups)
+PASS  customer 390, contact phone-only: no Restore button for a customer
+PASS  customer 390, contact phone-only: the ask reads "Ask your host to restore this"
+PASS  customer 390, contact phone-only: the line names who can restore
+PASS  customer 390, contact phone-only: the dialog's title names the host
+PASS  customer 390, contact phone-only: it says it restores nothing by itself
+PASS  customer 390, contact phone-only: it says a restore replaces the current files and databases, and the host may ask to confirm
+PASS  customer 390, contact phone-only: it shows the website
+PASS  customer 390, contact phone-only: it shows the backup's time as the list shows it
+PASS  customer 390, contact phone-only: the backup's id is under Technical details
+PASS  customer 390, contact phone-only: the request has the website, the time, the login and the id
+PASS  customer 390, contact phone-only: the request greets the host by name when set
+PASS  customer 390, contact phone-only: "Open in your email program" is not there
+PASS  customer 390, contact phone-only: support page link is not there
+PASS  customer 390, contact phone-only: phone is a tel: link
+PASS  customer 390, contact phone-only: Copy the request is always there
+PASS  customer 390, contact phone-only: no line about sending it to whoever gave the login
+PASS  customer 390, contact phone-only: no page overflow
+PASS  customer 390, contact phone-only: nothing sticks out of the dialog sideways
+PASS  customer 390, contact phone-only: nothing sticks out of the dialog with the whole request open sideways
+PASS  customer 390, contact phone-only: nothing but reads was sent
+PASS  customer 390, contact phone-only: every request had a stand-in answer
+PASS  customer 390, contact name-only: every backup has the ask (2 backups)
+PASS  customer 390, contact name-only: no Restore button for a customer
+PASS  customer 390, contact name-only: the ask reads "Ask HostLelo to restore this"
+PASS  customer 390, contact name-only: the line names who can restore
+PASS  customer 390, contact name-only: the dialog's title names the host
+PASS  customer 390, contact name-only: it says it restores nothing by itself
+PASS  customer 390, contact name-only: it says a restore replaces the current files and databases, and the host may ask to confirm
+PASS  customer 390, contact name-only: it shows the website
+PASS  customer 390, contact name-only: it shows the backup's time as the list shows it
+PASS  customer 390, contact name-only: the backup's id is under Technical details
+PASS  customer 390, contact name-only: the request has the website, the time, the login and the id
+PASS  customer 390, contact name-only: the request greets the host by name when set
+PASS  customer 390, contact name-only: "Open in your email program" is not there
+PASS  customer 390, contact name-only: support page link is not there
+PASS  customer 390, contact name-only: phone is not there
+PASS  customer 390, contact name-only: Copy the request is always there
+PASS  customer 390, contact name-only: a line about sending it to whoever gave the login
+PASS  customer 390, contact name-only: it says to copy it and send it to the person or company that gave this login
+PASS  customer 390, contact name-only: no page overflow
+PASS  customer 390, contact name-only: nothing sticks out of the dialog sideways
+PASS  customer 390, contact name-only: nothing sticks out of the dialog with the whole request open sideways
+PASS  customer 390, contact name-only: nothing but reads was sent
+PASS  customer 390, contact name-only: every request had a stand-in answer
+PASS  customer 390, contact nothing: every backup has the ask (2 backups)
+PASS  customer 390, contact nothing: no Restore button for a customer
+PASS  customer 390, contact nothing: the ask reads "Ask your host to restore this"
+PASS  customer 390, contact nothing: the line names who can restore
+PASS  customer 390, contact nothing: the dialog's title names the host
+PASS  customer 390, contact nothing: it says it restores nothing by itself
+PASS  customer 390, contact nothing: it says a restore replaces the current files and databases, and the host may ask to confirm
+PASS  customer 390, contact nothing: it shows the website
+PASS  customer 390, contact nothing: it shows the backup's time as the list shows it
+PASS  customer 390, contact nothing: the backup's id is under Technical details
+PASS  customer 390, contact nothing: the request has the website, the time, the login and the id
+PASS  customer 390, contact nothing: the request greets the host by name when set
+PASS  customer 390, contact nothing: "Open in your email program" is not there
+PASS  customer 390, contact nothing: support page link is not there
+PASS  customer 390, contact nothing: phone is not there
+PASS  customer 390, contact nothing: Copy the request is always there
+PASS  customer 390, contact nothing: a line about sending it to whoever gave the login
+PASS  customer 390, contact nothing: it says to copy it and send it to the person or company that gave this login
+PASS  customer 390, contact nothing: no page overflow
+PASS  customer 390, contact nothing: nothing sticks out of the dialog sideways
+PASS  customer 390, contact nothing: nothing sticks out of the dialog with the whole request open sideways
+PASS  customer 390, contact nothing: nothing but reads was sent
+PASS  customer 390, contact nothing: every request had a stand-in answer
+PASS  customer 390, contact read-failed: every backup has the ask (2 backups)
+PASS  customer 390, contact read-failed: no Restore button for a customer
+PASS  customer 390, contact read-failed: the ask reads "Ask your host to restore this"
+PASS  customer 390, contact read-failed: the line names who can restore
+PASS  customer 390, contact read-failed: the dialog's title names the host
+PASS  customer 390, contact read-failed: it says it restores nothing by itself
+PASS  customer 390, contact read-failed: it says a restore replaces the current files and databases, and the host may ask to confirm
+PASS  customer 390, contact read-failed: it shows the website
+PASS  customer 390, contact read-failed: it shows the backup's time as the list shows it
+PASS  customer 390, contact read-failed: the backup's id is under Technical details
+PASS  customer 390, contact read-failed: the request has the website, the time, the login and the id
+PASS  customer 390, contact read-failed: the request greets the host by name when set
+PASS  customer 390, contact read-failed: "Open in your email program" is not there
+PASS  customer 390, contact read-failed: support page link is not there
+PASS  customer 390, contact read-failed: phone is not there
+PASS  customer 390, contact read-failed: Copy the request is always there
+PASS  customer 390, contact read-failed: a line about sending it to whoever gave the login
+PASS  customer 390, contact read-failed: it says to copy it and send it to the person or company that gave this login
+PASS  customer 390, contact read-failed: no page overflow
+PASS  customer 390, contact read-failed: nothing sticks out of the dialog sideways
+PASS  customer 390, contact read-failed: nothing sticks out of the dialog with the whole request open sideways
+PASS  customer 390, contact read-failed: nothing but reads was sent
+PASS  customer 390, contact read-failed: every request had a stand-in answer
+PASS  customer 390, note and copy: the note with & ? # a line break and non-Latin text survives in the email
+PASS  customer 390, note and copy: the link has one ? and one & (the note's are escaped)
+PASS  customer 390, note and copy: the link is well under 2,000 characters
+PASS  customer 390, note and copy: no cut notice for a short note
+PASS  customer 390, note and copy: Copy puts the same request on the clipboard
+PASS  customer 390, note and copy: Copy is announced in a status region
+PASS  customer 390, note and copy: a very long note is cut and the dialog says so
+PASS  customer 390, note and copy: with the long note the link still stays under 1,800 characters
+PASS  customer 390, note and copy: the request keeps 1,000 letters of the note
+PASS  customer 390, note and copy: the note's hint and the cut notice describe the field
+PASS  customer 390, note and copy: no page overflow
+PASS  customer 390, note and copy: nothing sticks out of the dialog sideways
+PASS  customer 390, note and copy: nothing but reads was sent
+PASS  customer 1440, note and copy: the note with & ? # a line break and non-Latin text survives in the email
+PASS  customer 1440, note and copy: the link has one ? and one & (the note's are escaped)
+PASS  customer 1440, note and copy: the link is well under 2,000 characters
+PASS  customer 1440, note and copy: no cut notice for a short note
+PASS  customer 1440, note and copy: Copy puts the same request on the clipboard
+PASS  customer 1440, note and copy: Copy is announced in a status region
+PASS  customer 1440, note and copy: a very long note is cut and the dialog says so
+PASS  customer 1440, note and copy: with the long note the link still stays under 1,800 characters
+PASS  customer 1440, note and copy: the request keeps 1,000 letters of the note
+PASS  customer 1440, note and copy: the note's hint and the cut notice describe the field
+PASS  customer 1440, note and copy: no page overflow
+PASS  customer 1440, note and copy: nothing sticks out of the dialog sideways
+PASS  customer 1440, note and copy: nothing but reads was sent
+PASS  customer 390, keyboard only: Tab reaches the first ask (2 presses)
+PASS  customer 390, keyboard only: focus moves into the dialog
+PASS  customer 390, keyboard only: focus starts in the note, the first field (ask-restore-note)
+PASS  customer 390, keyboard only: Tab reaches "Open in your email program"
+PASS  customer 390, keyboard only: then Copy the request
+PASS  customer 390, keyboard only: Enter on Copy copies the request with the typed note
+PASS  customer 390, keyboard only: Tab reaches the support page and the phone
+PASS  customer 390, keyboard only: Escape closes the dialog
+PASS  customer 390, keyboard only: focus returns to the ask
+PASS  customer 390, keyboard only: nothing but reads was sent
+PASS  customer 1440, keyboard only: Tab reaches the first ask (2 presses)
+PASS  customer 1440, keyboard only: focus moves into the dialog
+PASS  customer 1440, keyboard only: focus starts in the note, the first field (ask-restore-note)
+PASS  customer 1440, keyboard only: Tab reaches "Open in your email program"
+PASS  customer 1440, keyboard only: then Copy the request
+PASS  customer 1440, keyboard only: Enter on Copy copies the request with the typed note
+PASS  customer 1440, keyboard only: Tab reaches the support page and the phone
+PASS  customer 1440, keyboard only: Escape closes the dialog
+PASS  customer 1440, keyboard only: focus returns to the ask
+PASS  customer 1440, keyboard only: nothing but reads was sent
+PASS  admin 390: Restore on each backup
+PASS  admin 390: no ask
+PASS  admin 390: no "only your host" line
+PASS  admin 390: no page overflow
+PASS  viewing as 390: the ask on each backup
+PASS  viewing as 390: no Restore
+PASS  viewing as 390: the request names the customer's login, not the admin's
+PASS  viewing as 390: nothing but reads was sent
+PASS  admin 1440: Restore on each backup
+PASS  admin 1440: no ask
+PASS  admin 1440: no "only your host" line
+PASS  admin 1440: no page overflow
+PASS  viewing as 1440: the ask on each backup
+PASS  viewing as 1440: no Restore
+PASS  viewing as 1440: the request names the customer's login, not the admin's
+PASS  viewing as 1440: nothing but reads was sent
+PASS  customer 390, name set: Backups not set up: "Only HostLelo (your host) can set up backup storage."
+PASS  customer 390, name set: Domains of a suspended website name HostLelo (your host)
+PASS  customer 390, name set: Always use HTTPS is shown and says the same
+PASS  customer 390, name set: no page overflow (Domains)
+PASS  customer 390, name set: Cron jobs of a suspended website: "Only HostLelo (your host) can resume it."
+PASS  customer 390, name set: no websites: "Only HostLelo (your host) can add a website to your login. Contact HostLelo (your host)."
+PASS  customer 390, no name: Backups not set up: "Only your host can set up backup storage."
+PASS  customer 390, no name: Domains of a suspended website name your host
+PASS  customer 390, no name: Always use HTTPS is shown and says the same
+PASS  customer 390, no name: no page overflow (Domains)
+PASS  customer 390, no name: Cron jobs of a suspended website: "Only your host can resume it."
+PASS  customer 390, no name: no websites: "Only your host can add a website to your login. Contact your host."
+PASS  customer 390, read failed: Backups not set up: "Only your host can set up backup storage."
+PASS  customer 390, read failed: Domains of a suspended website name your host
+PASS  customer 390, read failed: Always use HTTPS is shown and says the same
+PASS  customer 390, read failed: no page overflow (Domains)
+PASS  customer 390, read failed: Cron jobs of a suspended website: "Only your host can resume it."
+PASS  customer 390, read failed: no websites: "Only your host can add a website to your login. Contact your host."
+PASS  customer 390, name set: Home with no websites: "HostLelo (your host) has not given this login a website yet."
+PASS  customer 390, name set: Home's help line: "Expecting a website here? Contact HostLelo (your host)."
+PASS  customer 390, name set: no page overflow (Home, no websites)
+PASS  customer 390, name set: Home, a suspended website: "Only HostLelo (your host) can resume this website."
+PASS  customer 390, name set: no page overflow (Home)
+PASS  customer 390, name set: the website's Overview: "Only HostLelo (your host) can resume it."
+PASS  customer 390, name set: no page overflow (Overview)
+PASS  customer 390, name set: the website's Settings by its address: "Only HostLelo (your host) can change the PHP version, suspend or delete this website."
+PASS  customer 390, name set: the phpMyAdmin note: "Ask HostLelo (your host) to give the panel a certificate browsers trust."
+PASS  customer 390, name set: the note sends a customer to no admin page
+PASS  customer 390, name set: no page overflow (Databases)
+PASS  customer 390, no name: Home with no websites: "Your host has not given this login a website yet."
+PASS  customer 390, no name: Home's help line: "Expecting a website here? Contact your host."
+PASS  customer 390, no name: no page overflow (Home, no websites)
+PASS  customer 390, no name: Home, a suspended website: "Only your host can resume this website."
+PASS  customer 390, no name: no page overflow (Home)
+PASS  customer 390, no name: the website's Overview: "Only your host can resume it."
+PASS  customer 390, no name: no page overflow (Overview)
+PASS  customer 390, no name: the website's Settings by its address: "Only your host can change the PHP version, suspend or delete this website."
+PASS  customer 390, no name: the phpMyAdmin note: "Ask your host to give the panel a certificate browsers trust."
+PASS  customer 390, no name: the note sends a customer to no admin page
+PASS  customer 390, no name: no page overflow (Databases)
+PASS  customer 390, read failed: Home with no websites: "Your host has not given this login a website yet."
+PASS  customer 390, read failed: Home's help line: "Expecting a website here? Contact your host."
+PASS  customer 390, read failed: no page overflow (Home, no websites)
+PASS  customer 390, read failed: Home, a suspended website: "Only your host can resume this website."
+PASS  customer 390, read failed: no page overflow (Home)
+PASS  customer 390, read failed: the website's Overview: "Only your host can resume it."
+PASS  customer 390, read failed: no page overflow (Overview)
+PASS  customer 390, read failed: the website's Settings by its address: "Only your host can change the PHP version, suspend or delete this website."
+PASS  customer 390, read failed: the phpMyAdmin note: "Ask your host to give the panel a certificate browsers trust."
+PASS  customer 390, read failed: the note sends a customer to no admin page
+PASS  customer 390, read failed: no page overflow (Databases)
+PASS  admin 1440: the phpMyAdmin note keeps the admin's step and names no host
+PASS  no page errors or unexpected console errors
+
+276 PASS, 0 FAIL

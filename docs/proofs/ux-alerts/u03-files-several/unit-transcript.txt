@@ -1,0 +1,353 @@
+PASS  admin 1440: the bar is there with "Select all 340"  [Select all 340]
+PASS  admin 1440: every row has a tick box
+PASS  admin 1440: no limits line for this login
+PASS  admin 1440: no Move or Delete before anything is ticked
+PASS  admin 1440: three ticked: the bar says "3 selected"  [3 selected]
+PASS  admin 1440: the box for all shown shows some ticked
+PASS  admin 1440: the ticked rows are marked
+PASS  admin 1440: the selection is announced  [3 selected.]
+PASS  admin 1440: Move, Delete and Clear are offered
+PASS  admin 1440: no overflow with the bar
+PASS  admin 1440: nothing sticks out of the bar
+PASS  admin 1440: the Move dialog names how many  [Move 3 files]
+PASS  admin 1440: it starts in their folder and says they are already there
+PASS  admin 1440: before sending it says what will happen  [Move 3 entries to /public_html/images/2025.Links to them by their old addresses, in pages or code, stop working.]
+PASS  admin 1440: nothing sticks out of the Move dialog
+PASS  admin 1440: progress says "N of 3" and names the entry  [Moving 2 of 3photo.jpg]
+PASS  admin 1440: Stop is offered while it runs
+PASS  admin 1440: nothing sticks out of the progress
+PASS  admin 1440: three requests, one per entry, in the list's order, as the rename handler takes them  [[{"path":"rename","body":{"path":"public_html/License.TXT","to":"public_html/images/2025/License.TXT"}},{"path":"rename","body":{"path":"public_html/photo.jpg","to":"public_html/images/2025/photo.jpg"}},{"path":"rename","body":{"path":"public_html/wp-login.php","to":"public_html/images/2025/wp-login.php"}}]]
+PASS  admin 1440: one after another, not at once  [513 ms, 532 ms]
+PASS  admin 1440: the report says all three moved, and where  [Moved all 3 to /public_html/images/2025.]
+PASS  admin 1440: focus is on Close at the end  [files-run-close]
+PASS  admin 1440: they are gone from the list and nothing is ticked  [Select all 337]
+PASS  admin 1440: the status line keeps the report's first line
+PASS  admin 1440: focus returns to the bar  [files-select-all]
+PASS  admin 1440: one refused: the report says 2 of 3 moved and 1 could not be  [Moved 2 of 3 to /public_html/images. 1 could not be moved; it is listed below with why.]
+PASS  admin 1440: the failure names the entry and why, with the next step  [wp-config.php: Nothing was moved.The website's own permissions do not allow this: the file or folder is not readable or writable by the website's user. Change i]
+PASS  admin 1440: the hash-like details sit under Technical details
+PASS  admin 1440: the others were still tried
+PASS  admin 1440: nothing sticks out of the report
+PASS  admin 1440: "Select the 1 not moved" ticks just the failed one  [1 selected]
+PASS  admin 1440: Clear empties the selection
+PASS  admin 1440: a name already there is named before anything is sent  [1 of them cannot go there, so nothing is sent yet. Leave it out, or choose another folder./public_html/images already has a file or folder named readme.html, and a move never replaces one.Leave it out]
+PASS  admin 1440: and Move here is not offered
+PASS  admin 1440: "Leave it out" keeps the rest
+PASS  admin 1440: a clash only the server knew is reported, nothing replaced
+PASS  admin 1440: the clash sent exactly one request, nothing for the one left out
+PASS  admin 1440: Stop says it finishes the one being moved
+PASS  admin 1440: after Stop only the first was sent  [[{"path":"rename","body":{"path":"public_html/cache-004.html","to":"public_html/images/2026/cache-004.html"}}]]
+PASS  admin 1440: the report says 1 moved and 2 not tried because of Stop  [Moved 1 of 3 to /public_html/images/2026. 2 were not tried because you pressed Stop.]
+PASS  admin 1440: the ones not tried are named
+PASS  admin 1440: and they can be ticked again  [2 selected]
+PASS  admin 1440: a lost connection stops the rest and says so  [Moved 1 of 3 to /public_html/wp-content/uploads. 1 could not be moved; it is listed below with why. 1 was not tried because the panel lost its connection to the server.]
+PASS  admin 1440: the lost one says the change may still finish and to reload  [cache-008.json: The panel could not confirm the change.The panel lost its connection to the server before it answered. The change may still finish.Next step: Reload the folder to see it as it is now, ]
+PASS  admin 1440: nothing was sent after the lost one
+PASS  admin 1440: with a search the box offers to tick only the matches  [Select the 109 that match]
+PASS  admin 1440: "all shown" ticked exactly the matches  [109 matches]
+PASS  admin 1440: the box for all shown is ticked
+PASS  admin 1440: the question names how many files  [Delete 109 files?]
+PASS  admin 1440: it lists the first five names and how many more  [cache-002.json | cache-005.json | cache-008.json | cache-011.json | cache-014.json | and 104 more]
+PASS  admin 1440: it says it cannot be undone here
+PASS  admin 1440: Cancel has focus
+PASS  admin 1440: nothing sticks out of the delete question
+PASS  admin 1440: one delete request per match, in order, exactly {path}  [109 sent]
+PASS  admin 1440: the report says all deleted
+PASS  admin 1440: nothing matches any more
+PASS  admin 1440: only the matches were deleted; the rest are still there  [0 of 224 match]
+PASS  admin 1440: what is typed goes into the address beside the folder  [http://panel.example.test:4162/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files?path=public_html&find=wp]
+PASS  admin 1440: after a reload the same search and count  [wp / 4 of 224 match]
+PASS  admin 1440: opening another folder empties it, also in the address  [http://panel.example.test:4162/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files?path=public_html%2Fwp-content]
+PASS  admin 1440: Back returns to the folder with its search
+PASS  admin 1440: the website switcher opens the other website without the search or folder  [http://panel.example.test:4162/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/files]
+PASS  admin 1440: and its find field is empty
+PASS  admin 1440: "all shown" on 3,000 entries: the bar answers at once  [6 ms]
+PASS  admin 1440: and every drawn row (500) shows its tick within a second  [582 ms]
+PASS  admin 1440: clearing 3,000: the bar answers at once  [175 ms]
+PASS  admin 1440: and every drawn row shows it unticked within a second  [616 ms]
+PASS  admin 1440: no overflow with long names ticked
+PASS  admin 1440: nothing sticks out of the bar with long names
+PASS  admin 1440: nothing sticks out of the delete question with long names
+PASS  admin 1440: nothing sticks out of the refusal with a long name
+PASS  admin 1440: nothing sticks out of the report with a long name
+PASS  admin 1440: no page overflow at the end
+PASS  customer 1440: the bar is there with "Select all 340"  [Select all 340]
+PASS  customer 1440: every row has a tick box
+PASS  customer 1440: no limits line for this login
+PASS  customer 1440: no Move or Delete before anything is ticked
+PASS  customer 1440: three ticked: the bar says "3 selected"  [3 selected]
+PASS  customer 1440: the box for all shown shows some ticked
+PASS  customer 1440: the ticked rows are marked
+PASS  customer 1440: the selection is announced  [3 selected.]
+PASS  customer 1440: Move, Delete and Clear are offered
+PASS  customer 1440: no overflow with the bar
+PASS  customer 1440: nothing sticks out of the bar
+PASS  customer 1440: the Move dialog names how many  [Move 3 files]
+PASS  customer 1440: it starts in their folder and says they are already there
+PASS  customer 1440: before sending it says what will happen  [Move 3 entries to /public_html/images/2025.Links to them by their old addresses, in pages or code, stop working.]
+PASS  customer 1440: nothing sticks out of the Move dialog
+PASS  customer 1440: progress says "N of 3" and names the entry  [Moving 2 of 3photo.jpg]
+PASS  customer 1440: Stop is offered while it runs
+PASS  customer 1440: nothing sticks out of the progress
+PASS  customer 1440: three requests, one per entry, in the list's order, as the rename handler takes them  [[{"path":"rename","body":{"path":"public_html/License.TXT","to":"public_html/images/2025/License.TXT"}},{"path":"rename","body":{"path":"public_html/photo.jpg","to":"public_html/images/2025/photo.jpg"}},{"path":"rename","body":{"path":"public_html/wp-login.php","to":"public_html/images/2025/wp-login.php"}}]]
+PASS  customer 1440: one after another, not at once  [539 ms, 523 ms]
+PASS  customer 1440: the report says all three moved, and where  [Moved all 3 to /public_html/images/2025.]
+PASS  customer 1440: focus is on Close at the end  [files-run-close]
+PASS  customer 1440: they are gone from the list and nothing is ticked  [Select all 337]
+PASS  customer 1440: the status line keeps the report's first line
+PASS  customer 1440: focus returns to the bar  [files-select-all]
+PASS  customer 1440: one refused: the report says 2 of 3 moved and 1 could not be  [Moved 2 of 3 to /public_html/images. 1 could not be moved; it is listed below with why.]
+PASS  customer 1440: the failure names the entry and why, with the next step  [wp-config.php: Nothing was moved.The website's own permissions do not allow this: the file or folder is not readable or writable by the website's user. Change i]
+PASS  customer 1440: the hash-like details sit under Technical details
+PASS  customer 1440: the others were still tried
+PASS  customer 1440: nothing sticks out of the report
+PASS  customer 1440: "Select the 1 not moved" ticks just the failed one  [1 selected]
+PASS  customer 1440: Clear empties the selection
+PASS  customer 1440: a name already there is named before anything is sent  [1 of them cannot go there, so nothing is sent yet. Leave it out, or choose another folder./public_html/images already has a file or folder named readme.html, and a move never replaces one.Leave it out]
+PASS  customer 1440: and Move here is not offered
+PASS  customer 1440: "Leave it out" keeps the rest
+PASS  customer 1440: a clash only the server knew is reported, nothing replaced
+PASS  customer 1440: the clash sent exactly one request, nothing for the one left out
+PASS  customer 1440: Stop says it finishes the one being moved
+PASS  customer 1440: after Stop only the first was sent  [[{"path":"rename","body":{"path":"public_html/cache-004.html","to":"public_html/images/2026/cache-004.html"}}]]
+PASS  customer 1440: the report says 1 moved and 2 not tried because of Stop  [Moved 1 of 3 to /public_html/images/2026. 2 were not tried because you pressed Stop.]
+PASS  customer 1440: the ones not tried are named
+PASS  customer 1440: and they can be ticked again  [2 selected]
+PASS  customer 1440: a lost connection stops the rest and says so  [Moved 1 of 3 to /public_html/wp-content/uploads. 1 could not be moved; it is listed below with why. 1 was not tried because the panel lost its connection to the server.]
+PASS  customer 1440: the lost one says the change may still finish and to reload  [cache-008.json: The panel could not confirm the change.The panel lost its connection to the server before it answered. The change may still finish.Next step: Reload the folder to see it as it is now, ]
+PASS  customer 1440: nothing was sent after the lost one
+PASS  customer 1440: with a search the box offers to tick only the matches  [Select the 109 that match]
+PASS  customer 1440: "all shown" ticked exactly the matches  [109 matches]
+PASS  customer 1440: the box for all shown is ticked
+PASS  customer 1440: the question names how many files  [Delete 109 files?]
+PASS  customer 1440: it lists the first five names and how many more  [cache-002.json | cache-005.json | cache-008.json | cache-011.json | cache-014.json | and 104 more]
+PASS  customer 1440: it says it cannot be undone here
+PASS  customer 1440: Cancel has focus
+PASS  customer 1440: nothing sticks out of the delete question
+PASS  customer 1440: one delete request per match, in order, exactly {path}  [109 sent]
+PASS  customer 1440: the report says all deleted
+PASS  customer 1440: nothing matches any more
+PASS  customer 1440: only the matches were deleted; the rest are still there  [0 of 224 match]
+PASS  customer 1440: what is typed goes into the address beside the folder  [http://panel.example.test:4162/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files?path=public_html&find=wp]
+PASS  customer 1440: after a reload the same search and count  [wp / 4 of 224 match]
+PASS  customer 1440: opening another folder empties it, also in the address  [http://panel.example.test:4162/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files?path=public_html%2Fwp-content]
+PASS  customer 1440: Back returns to the folder with its search
+PASS  customer 1440: the website switcher opens the other website without the search or folder  [http://panel.example.test:4162/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/files]
+PASS  customer 1440: and its find field is empty
+PASS  customer 1440: "all shown" on 3,000 entries: the bar answers at once  [12 ms]
+PASS  customer 1440: and every drawn row (500) shows its tick within a second  [335 ms]
+PASS  customer 1440: clearing 3,000: the bar answers at once  [177 ms]
+PASS  customer 1440: and every drawn row shows it unticked within a second  [481 ms]
+PASS  customer 1440: no overflow with long names ticked
+PASS  customer 1440: nothing sticks out of the bar with long names
+PASS  customer 1440: nothing sticks out of the delete question with long names
+PASS  customer 1440: nothing sticks out of the refusal with a long name
+PASS  customer 1440: nothing sticks out of the report with a long name
+PASS  customer 1440: no page overflow at the end
+PASS  customer without delete 1440: one line says what the login cannot do and who can  [Your login cannot delete here. Only your host can change what your login may do.]
+PASS  customer without delete 1440: it never sends a customer to a screen it cannot open
+PASS  customer without delete 1440: no Delete in the entry's menu  [Rename | Move… | Permissions]
+PASS  customer without delete 1440: no Delete in the bar, Move still there
+PASS  customer without delete 1440: upload is still there
+PASS  customer without upload 1440: one line says what the login cannot do and who can  [Your login cannot upload files here. Only your host can change what your login may do.]
+PASS  customer without upload 1440: it never sends a customer to a screen it cannot open
+PASS  customer without upload 1440: no Upload files
+PASS  customer without upload 1440: New folder and Delete are still there  [Rename | Move… | Permissions | Delete]
+PASS  customer read-only 1440: one line says what the login cannot do and who can  [Your login can open and download these files, but not change them. Only your host can change what your login may do.]
+PASS  customer read-only 1440: it never sends a customer to a screen it cannot open
+PASS  customer read-only 1440: no Upload, New folder or New file
+PASS  customer read-only 1440: no tick boxes and no bar
+PASS  customer read-only 1440: no actions menu on any entry
+PASS  customer read-only 1440: Find, open (Read) and download are still there
+PASS  customer read-only 1440: no overflow
+PASS  keyboard 1440: Tab reaches the find field
+PASS  keyboard 1440: Tab reaches the bar's box
+PASS  keyboard 1440: Tab reaches the tick box of cache-010.html
+PASS  keyboard 1440: Tab reaches the tick box of cache-011.json
+PASS  keyboard 1440: Tab reaches the tick box of cache-012.php
+PASS  keyboard 1440: Space ticked three  [3 selected]
+PASS  keyboard 1440: and it was announced
+PASS  keyboard 1440: Shift+Tab reaches Move in the bar
+PASS  keyboard 1440: Tab reaches the folder images
+PASS  keyboard 1440: Tab reaches Move here
+PASS  keyboard 1440: three requests by keyboard
+PASS  keyboard 1440: focus is on Close  [files-run-close]
+PASS  keyboard 1440: focus is back on the bar after closing  [files-select-all]
+PASS  admin 390: the bar is there with "Select all 340"  [Select all 340]
+PASS  admin 390: every row has a tick box
+PASS  admin 390: no limits line for this login
+PASS  admin 390: no Move or Delete before anything is ticked
+PASS  admin 390: three ticked: the bar says "3 selected"  [3 selected]
+PASS  admin 390: the box for all shown shows some ticked
+PASS  admin 390: the ticked rows are marked
+PASS  admin 390: the selection is announced  [3 selected.]
+PASS  admin 390: Move, Delete and Clear are offered
+PASS  admin 390: no overflow with the bar
+PASS  admin 390: nothing sticks out of the bar
+PASS  admin 390: the Move dialog names how many  [Move 3 files]
+PASS  admin 390: it starts in their folder and says they are already there
+PASS  admin 390: before sending it says what will happen  [Move 3 entries to /public_html/images/2025.Links to them by their old addresses, in pages or code, stop working.]
+PASS  admin 390: nothing sticks out of the Move dialog
+PASS  admin 390: progress says "N of 3" and names the entry  [Moving 2 of 3photo.jpg]
+PASS  admin 390: Stop is offered while it runs
+PASS  admin 390: nothing sticks out of the progress
+PASS  admin 390: three requests, one per entry, in the list's order, as the rename handler takes them  [[{"path":"rename","body":{"path":"public_html/License.TXT","to":"public_html/images/2025/License.TXT"}},{"path":"rename","body":{"path":"public_html/photo.jpg","to":"public_html/images/2025/photo.jpg"}},{"path":"rename","body":{"path":"public_html/wp-login.php","to":"public_html/images/2025/wp-login.php"}}]]
+PASS  admin 390: one after another, not at once  [510 ms, 516 ms]
+PASS  admin 390: the report says all three moved, and where  [Moved all 3 to /public_html/images/2025.]
+PASS  admin 390: focus is on Close at the end  [files-run-close]
+PASS  admin 390: they are gone from the list and nothing is ticked  [Select all 337]
+PASS  admin 390: the status line keeps the report's first line
+PASS  admin 390: focus returns to the bar  [files-select-all]
+PASS  admin 390: one refused: the report says 2 of 3 moved and 1 could not be  [Moved 2 of 3 to /public_html/images. 1 could not be moved; it is listed below with why.]
+PASS  admin 390: the failure names the entry and why, with the next step  [wp-config.php: Nothing was moved.The website's own permissions do not allow this: the file or folder is not readable or writable by the website's user. Change i]
+PASS  admin 390: the hash-like details sit under Technical details
+PASS  admin 390: the others were still tried
+PASS  admin 390: nothing sticks out of the report
+PASS  admin 390: "Select the 1 not moved" ticks just the failed one  [1 selected]
+PASS  admin 390: Clear empties the selection
+PASS  admin 390: a name already there is named before anything is sent  [1 of them cannot go there, so nothing is sent yet. Leave it out, or choose another folder./public_html/images already has a file or folder named readme.html, and a move never replaces one.Leave it out]
+PASS  admin 390: and Move here is not offered
+PASS  admin 390: "Leave it out" keeps the rest
+PASS  admin 390: a clash only the server knew is reported, nothing replaced
+PASS  admin 390: the clash sent exactly one request, nothing for the one left out
+PASS  admin 390: Stop says it finishes the one being moved
+PASS  admin 390: after Stop only the first was sent  [[{"path":"rename","body":{"path":"public_html/cache-004.html","to":"public_html/images/2026/cache-004.html"}}]]
+PASS  admin 390: the report says 1 moved and 2 not tried because of Stop  [Moved 1 of 3 to /public_html/images/2026. 2 were not tried because you pressed Stop.]
+PASS  admin 390: the ones not tried are named
+PASS  admin 390: and they can be ticked again  [2 selected]
+PASS  admin 390: a lost connection stops the rest and says so  [Moved 1 of 3 to /public_html/wp-content/uploads. 1 could not be moved; it is listed below with why. 1 was not tried because the panel lost its connection to the server.]
+PASS  admin 390: the lost one says the change may still finish and to reload  [cache-008.json: The panel could not confirm the change.The panel lost its connection to the server before it answered. The change may still finish.Next step: Reload the folder to see it as it is now, ]
+PASS  admin 390: nothing was sent after the lost one
+PASS  admin 390: with a search the box offers to tick only the matches  [Select the 109 that match]
+PASS  admin 390: "all shown" ticked exactly the matches  [109 matches]
+PASS  admin 390: the box for all shown is ticked
+PASS  admin 390: the question names how many files  [Delete 109 files?]
+PASS  admin 390: it lists the first five names and how many more  [cache-002.json | cache-005.json | cache-008.json | cache-011.json | cache-014.json | and 104 more]
+PASS  admin 390: it says it cannot be undone here
+PASS  admin 390: Cancel has focus
+PASS  admin 390: nothing sticks out of the delete question
+PASS  admin 390: one delete request per match, in order, exactly {path}  [109 sent]
+PASS  admin 390: the report says all deleted
+PASS  admin 390: nothing matches any more
+PASS  admin 390: only the matches were deleted; the rest are still there  [0 of 224 match]
+PASS  admin 390: what is typed goes into the address beside the folder  [http://panel.example.test:4162/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files?path=public_html&find=wp]
+PASS  admin 390: after a reload the same search and count  [wp / 4 of 224 match]
+PASS  admin 390: opening another folder empties it, also in the address  [http://panel.example.test:4162/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files?path=public_html%2Fwp-content]
+PASS  admin 390: Back returns to the folder with its search
+PASS  admin 390: the website switcher opens the other website without the search or folder  [http://panel.example.test:4162/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/files]
+PASS  admin 390: and its find field is empty
+PASS  admin 390: "all shown" on 3,000 entries: the bar answers at once  [7 ms]
+PASS  admin 390: and every drawn row (500) shows its tick within a second  [165 ms]
+PASS  admin 390: clearing 3,000: the bar answers at once  [65 ms]
+PASS  admin 390: and every drawn row shows it unticked within a second  [267 ms]
+PASS  admin 390: no overflow with long names ticked
+PASS  admin 390: nothing sticks out of the bar with long names
+PASS  admin 390: nothing sticks out of the delete question with long names
+PASS  admin 390: nothing sticks out of the refusal with a long name
+PASS  admin 390: nothing sticks out of the report with a long name
+PASS  admin 390: no page overflow at the end
+PASS  customer 390: the bar is there with "Select all 340"  [Select all 340]
+PASS  customer 390: every row has a tick box
+PASS  customer 390: no limits line for this login
+PASS  customer 390: no Move or Delete before anything is ticked
+PASS  customer 390: three ticked: the bar says "3 selected"  [3 selected]
+PASS  customer 390: the box for all shown shows some ticked
+PASS  customer 390: the ticked rows are marked
+PASS  customer 390: the selection is announced  [3 selected.]
+PASS  customer 390: Move, Delete and Clear are offered
+PASS  customer 390: no overflow with the bar
+PASS  customer 390: nothing sticks out of the bar
+PASS  customer 390: the Move dialog names how many  [Move 3 files]
+PASS  customer 390: it starts in their folder and says they are already there
+PASS  customer 390: before sending it says what will happen  [Move 3 entries to /public_html/images/2025.Links to them by their old addresses, in pages or code, stop working.]
+PASS  customer 390: nothing sticks out of the Move dialog
+PASS  customer 390: progress says "N of 3" and names the entry  [Moving 2 of 3photo.jpg]
+PASS  customer 390: Stop is offered while it runs
+PASS  customer 390: nothing sticks out of the progress
+PASS  customer 390: three requests, one per entry, in the list's order, as the rename handler takes them  [[{"path":"rename","body":{"path":"public_html/License.TXT","to":"public_html/images/2025/License.TXT"}},{"path":"rename","body":{"path":"public_html/photo.jpg","to":"public_html/images/2025/photo.jpg"}},{"path":"rename","body":{"path":"public_html/wp-login.php","to":"public_html/images/2025/wp-login.php"}}]]
+PASS  customer 390: one after another, not at once  [513 ms, 517 ms]
+PASS  customer 390: the report says all three moved, and where  [Moved all 3 to /public_html/images/2025.]
+PASS  customer 390: focus is on Close at the end  [files-run-close]
+PASS  customer 390: they are gone from the list and nothing is ticked  [Select all 337]
+PASS  customer 390: the status line keeps the report's first line
+PASS  customer 390: focus returns to the bar  [files-select-all]
+PASS  customer 390: one refused: the report says 2 of 3 moved and 1 could not be  [Moved 2 of 3 to /public_html/images. 1 could not be moved; it is listed below with why.]
+PASS  customer 390: the failure names the entry and why, with the next step  [wp-config.php: Nothing was moved.The website's own permissions do not allow this: the file or folder is not readable or writable by the website's user. Change i]
+PASS  customer 390: the hash-like details sit under Technical details
+PASS  customer 390: the others were still tried
+PASS  customer 390: nothing sticks out of the report
+PASS  customer 390: "Select the 1 not moved" ticks just the failed one  [1 selected]
+PASS  customer 390: Clear empties the selection
+PASS  customer 390: a name already there is named before anything is sent  [1 of them cannot go there, so nothing is sent yet. Leave it out, or choose another folder./public_html/images already has a file or folder named readme.html, and a move never replaces one.Leave it out]
+PASS  customer 390: and Move here is not offered
+PASS  customer 390: "Leave it out" keeps the rest
+PASS  customer 390: a clash only the server knew is reported, nothing replaced
+PASS  customer 390: the clash sent exactly one request, nothing for the one left out
+PASS  customer 390: Stop says it finishes the one being moved
+PASS  customer 390: after Stop only the first was sent  [[{"path":"rename","body":{"path":"public_html/cache-004.html","to":"public_html/images/2026/cache-004.html"}}]]
+PASS  customer 390: the report says 1 moved and 2 not tried because of Stop  [Moved 1 of 3 to /public_html/images/2026. 2 were not tried because you pressed Stop.]
+PASS  customer 390: the ones not tried are named
+PASS  customer 390: and they can be ticked again  [2 selected]
+PASS  customer 390: a lost connection stops the rest and says so  [Moved 1 of 3 to /public_html/wp-content/uploads. 1 could not be moved; it is listed below with why. 1 was not tried because the panel lost its connection to the server.]
+PASS  customer 390: the lost one says the change may still finish and to reload  [cache-008.json: The panel could not confirm the change.The panel lost its connection to the server before it answered. The change may still finish.Next step: Reload the folder to see it as it is now, ]
+PASS  customer 390: nothing was sent after the lost one
+PASS  customer 390: with a search the box offers to tick only the matches  [Select the 109 that match]
+PASS  customer 390: "all shown" ticked exactly the matches  [109 matches]
+PASS  customer 390: the box for all shown is ticked
+PASS  customer 390: the question names how many files  [Delete 109 files?]
+PASS  customer 390: it lists the first five names and how many more  [cache-002.json | cache-005.json | cache-008.json | cache-011.json | cache-014.json | and 104 more]
+PASS  customer 390: it says it cannot be undone here
+PASS  customer 390: Cancel has focus
+PASS  customer 390: nothing sticks out of the delete question
+PASS  customer 390: one delete request per match, in order, exactly {path}  [109 sent]
+PASS  customer 390: the report says all deleted
+PASS  customer 390: nothing matches any more
+PASS  customer 390: only the matches were deleted; the rest are still there  [0 of 224 match]
+PASS  customer 390: what is typed goes into the address beside the folder  [http://panel.example.test:4162/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files?path=public_html&find=wp]
+PASS  customer 390: after a reload the same search and count  [wp / 4 of 224 match]
+PASS  customer 390: opening another folder empties it, also in the address  [http://panel.example.test:4162/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files?path=public_html%2Fwp-content]
+PASS  customer 390: Back returns to the folder with its search
+PASS  customer 390: the website switcher opens the other website without the search or folder  [http://panel.example.test:4162/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/files]
+PASS  customer 390: and its find field is empty
+PASS  customer 390: "all shown" on 3,000 entries: the bar answers at once  [46 ms]
+PASS  customer 390: and every drawn row (500) shows its tick within a second  [380 ms]
+PASS  customer 390: clearing 3,000: the bar answers at once  [67 ms]
+PASS  customer 390: and every drawn row shows it unticked within a second  [195 ms]
+PASS  customer 390: no overflow with long names ticked
+PASS  customer 390: nothing sticks out of the bar with long names
+PASS  customer 390: nothing sticks out of the delete question with long names
+PASS  customer 390: nothing sticks out of the refusal with a long name
+PASS  customer 390: nothing sticks out of the report with a long name
+PASS  customer 390: no page overflow at the end
+PASS  customer without delete 390: one line says what the login cannot do and who can  [Your login cannot delete here. Only your host can change what your login may do.]
+PASS  customer without delete 390: it never sends a customer to a screen it cannot open
+PASS  customer without delete 390: no Delete in the entry's menu  [Rename | Move… | Permissions]
+PASS  customer without delete 390: no Delete in the bar, Move still there
+PASS  customer without delete 390: upload is still there
+PASS  customer without upload 390: one line says what the login cannot do and who can  [Your login cannot upload files here. Only your host can change what your login may do.]
+PASS  customer without upload 390: it never sends a customer to a screen it cannot open
+PASS  customer without upload 390: no Upload files
+PASS  customer without upload 390: New folder and Delete are still there  [Rename | Move… | Permissions | Delete]
+PASS  customer read-only 390: one line says what the login cannot do and who can  [Your login can open and download these files, but not change them. Only your host can change what your login may do.]
+PASS  customer read-only 390: it never sends a customer to a screen it cannot open
+PASS  customer read-only 390: no Upload, New folder or New file
+PASS  customer read-only 390: no tick boxes and no bar
+PASS  customer read-only 390: no actions menu on any entry
+PASS  customer read-only 390: Find, open (Read) and download are still there
+PASS  customer read-only 390: no overflow
+PASS  keyboard 390: Tab reaches the find field
+PASS  keyboard 390: Tab reaches the bar's box
+PASS  keyboard 390: Tab reaches the tick box of cache-010.html
+PASS  keyboard 390: Tab reaches the tick box of cache-011.json
+PASS  keyboard 390: Tab reaches the tick box of cache-012.php
+PASS  keyboard 390: Space ticked three  [3 selected]
+PASS  keyboard 390: and it was announced
+PASS  keyboard 390: Shift+Tab reaches Move in the bar
+PASS  keyboard 390: Tab reaches the folder images
+PASS  keyboard 390: Tab reaches Move here
+PASS  keyboard 390: three requests by keyboard
+PASS  keyboard 390: focus is on Close  [files-run-close]
+PASS  keyboard 390: focus is back on the bar after closing  [files-select-all]
+PASS  no page errors or unexpected console errors
+
+351 passed, 0 failed

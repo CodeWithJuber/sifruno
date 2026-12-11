@@ -10,8 +10,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
 import { siteTab } from "@/lib/site-page";
 import type { SiteTabId } from "@/lib/site-page";
+import { hostNameOf } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
-import { customerNoWebsites, quotaBadPercent, quotaWarnPercent } from "@/shell/home-model";
+import { HomeHostContact } from "@/shell/HostContact";
+import { customerNoWebsitesFor, quotaBadPercent, quotaWarnPercent } from "@/shell/home-model";
 import type { CustomerAttention, CustomerSite, CustomerUsage } from "@/shell/home-model";
 import { pageById } from "@/shell/pages";
 import { roleLabel } from "@/shell/roles";
@@ -240,6 +242,7 @@ function AtAGlance({ username, sites, usage, help }: { username?: string; sites:
     {sites.length > listed.length && <div className="border-t border-border px-4 py-3"><Link to="/websites" className="text-sm font-medium text-primary underline-offset-4 hover:underline">All websites ({sites.length.toLocaleString()})</Link></div>}
     <div className="border-t border-border px-4 py-3" data-testid="customer-home-help">
       <h3 className="flex items-center gap-2 text-sm font-medium text-foreground"><LifeBuoy className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />Your host</h3>
+      <HomeHostContact className="mt-2" />
       <div className="mt-1 text-sm wrap-anywhere text-muted-foreground">{help}</div>
     </div>
   </aside>;
@@ -248,7 +251,7 @@ function AtAGlance({ username, sites, usage, help }: { username?: string; sites:
 function Help({ text }: { text: string }) {
   return <div className="flex items-start gap-3 text-sm text-muted-foreground" data-testid="customer-home-help">
     <LifeBuoy className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-    <span className="min-w-0 wrap-anywhere">{text}</span>
+    <div className="flex min-w-0 flex-col gap-2"><span className="min-w-0 wrap-anywhere">{text}</span><HomeHostContact /></div>
   </div>;
 }
 
@@ -257,6 +260,9 @@ export function CustomerHome() {
   const ids = useMemo(() => home.sites.map((site) => site.id), [home.sites]);
   const { picked, pick } = useWorkingSite(home.username, ids);
   const working = home.sites.find((site) => site.id === picked);
+  // The host by its name, when the admin set one (Settings, Your business).
+  const { hostContact } = useShell();
+  const noWebsites = customerNoWebsitesFor(hostNameOf(hostContact));
   const quiet = home.attention.length === 0;
   const lead = home.primary?.source === "attention" ? home.attention.find((item) => item.action)?.id : undefined;
   return <div className="flex min-w-0 flex-col gap-6" data-testid="customer-home" data-view={home.view}>
@@ -267,8 +273,8 @@ export function CustomerHome() {
     {home.view === "none" && <Empty className={`${panel} border-dashed py-12`} data-testid="customer-no-websites">
       <EmptyHeader>
         <EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia>
-        <EmptyTitle level={2}>{customerNoWebsites.title}</EmptyTitle>
-        <EmptyDescription>{customerNoWebsites.detail}</EmptyDescription>
+        <EmptyTitle level={2}>{noWebsites.title}</EmptyTitle>
+        <EmptyDescription className="wrap-anywhere">{noWebsites.detail}</EmptyDescription>
       </EmptyHeader>
     </Empty>}
     {!quiet && <AttentionList items={home.attention} lead={lead} />}

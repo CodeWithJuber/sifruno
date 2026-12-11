@@ -6,7 +6,7 @@ import { diskUse, monthLabel } from "../lib/site-tools-api";
 import { limitsSummary } from "../lib/websites-api";
 import type { Website, WebsiteUsage } from "../lib/websites-api";
 import type { WebsiteJob } from "../lib/wordpress-api";
-import { contactYourHost, onlyYourHostCan, yourHost } from "../lib/your-host";
+import { contactHost, hostLabel, hostLabelStart, onlyYourHostCan } from "../lib/your-host";
 import type { Problem } from "../components/problem-alert";
 import type { StatusTone } from "../components/ui/status-light";
 import type { ToolGridSite } from "./tools";
@@ -330,6 +330,9 @@ export interface CustomerHomeInput {
   can: (route: string) => boolean;
   // The customer login's name, for the help line.
   username?: string;
+  // The host's name (Settings, Your business), checked by contactView; the
+  // sentences say "your host" without it.
+  hostName?: string;
   now?: Date;
 }
 
@@ -351,7 +354,10 @@ export interface CustomerHomeModel {
 }
 
 // The empty state: said as it is, with no "New website" (only the host makes one).
-export const customerNoWebsites = { title: "No websites yet", detail: `${yourHost[0].toUpperCase()}${yourHost.slice(1)} has not given this login a website yet.` } as const;
+export function customerNoWebsitesFor(hostName?: string) {
+  return { title: "No websites yet", detail: `${hostLabelStart(hostName)} has not given this login a website yet.` } as const;
+}
+export const customerNoWebsites = customerNoWebsitesFor();
 
 // From this share of its disk space a website needs a look, and from this
 // one it is about to fill up: the marks of the gauge beside the words, the
@@ -372,7 +378,7 @@ export function customerSiteState(state: string): { tone: Tone; word: string } {
 // step can name the server's services and logs, which a customer cannot
 // reach, and its reason can name the panel's internals: those go under
 // Technical details. A sign-in that ended keeps its own step.
-export function customerProblem(problem: Problem): Problem {
+export function customerProblem(problem: Problem, hostName?: string): Problem {
   if (problem.status === 401) return problem;
   const internal = /account service|setup service|broker|Sifruno|whoever runs this server/i.test(problem.why);
   const why = internal ? "The panel cannot read your websites right now." : problem.why;
@@ -382,7 +388,7 @@ export function customerProblem(problem: Problem): Problem {
   const first = problem.status === 503 || problem.status === 429 ? "Try again in a minute."
     : noAnswer ? "Check that this computer is online, then try again."
     : "Reload the page and try again.";
-  return { ...problem, why, technical, next: `${first} If it keeps failing, contact ${yourHost}.` };
+  return { ...problem, why, technical, next: `${first} If it keeps failing, contact ${hostLabel(hostName)}.` };
 }
 
 // Percent of the disk limit in use, not rounded: 79.6% is not yet 80%.
@@ -407,7 +413,10 @@ function customerUsage(site: Website): CustomerUsage {
 export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   const now = input.now ?? new Date();
   const websites = input.websites;
-  const problem = input.problem ? customerProblem(input.problem) : undefined;
+  const host = input.hostName;
+  const contactYourHost = contactHost(host);
+  const yourHost = hostLabel(host);
+  const problem = input.problem ? customerProblem(input.problem, host) : undefined;
   const who = input.username ? ` Your username is ${input.username}.` : "";
   if (!websites) {
     return { view: problem ? "unread" : "loading", ...(problem ? { problem } : {}), stale: false, sites: [], attention: [], usage: [], help: `Need help? ${contactYourHost}${who}` };
@@ -445,11 +454,11 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   for (const site of sorted) {
     const name = site.domain;
     if (site.state === "suspended") {
-      add(0, { id: `suspended-${site.account_id}`, tone: "warning", title: `${name} is suspended`, detail: "Visitors see an error page instead of the website.", next: onlyYourHostCan("resume this website") });
+      add(0, { id: `suspended-${site.account_id}`, tone: "warning", title: `${name} is suspended`, detail: "Visitors see an error page instead of the website.", next: onlyYourHostCan("resume this website", host) });
     } else if (site.state === "recovery_required") {
-      add(0, { id: `check-${site.account_id}`, tone: "danger", title: `${name} needs a check`, detail: "The panel found a change to its hosting account that it did not make or did not finish, and refuses changes to the hosting account until it is checked.", next: `${onlyYourHostCan("check this website")} ${contactYourHost}` });
+      add(0, { id: `check-${site.account_id}`, tone: "danger", title: `${name} needs a check`, detail: "The panel found a change to its hosting account that it did not make or did not finish, and refuses changes to the hosting account until it is checked.", next: `${onlyYourHostCan("check this website", host)} ${contactYourHost}` });
     } else if (site.state === "partly_deleted") {
-      add(0, { id: `deleted-${site.account_id}`, tone: "danger", title: `${name} is partly deleted`, detail: "Its hosting account is gone, and its database is still there.", next: onlyYourHostCan("finish deleting this website") });
+      add(0, { id: `deleted-${site.account_id}`, tone: "danger", title: `${name} is partly deleted`, detail: "Its hosting account is gone, and its database is still there.", next: onlyYourHostCan("finish deleting this website", host) });
       continue;
     } else if (site.state !== "active") {
       add(0, { id: `state-${site.account_id}`, tone: "warning", title: `${name} has a state the panel does not know`, detail: "The panel cannot tell whether visitors reach the website.", next: contactYourHost });
@@ -475,7 +484,7 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
     if (site.usage && site.usage.disk_limit_bytes > 0 && quotaShare(site.usage) >= quotaWarnPercent) {
       const disk = diskUse(site.usage);
       const bad = disk.full || quotaShare(site.usage) >= quotaBadPercent;
-      const more = onlyYourHostCan("give this website more disk space");
+      const more = onlyYourHostCan("give this website more disk space", host);
       add(bad ? 1 : 2, { id: `disk-${site.account_id}`, tone: bad ? "danger" : "warning",
         title: disk.full ? `${name} has used all of its disk space` : `${name} has used ${disk.percent}% of its disk space`,
         detail: `${disk.used} of ${disk.limit}. ${disk.full ? "Uploads and updates of the website can fail until there is room." : "When it is full, uploads and updates of the website can fail."}`,

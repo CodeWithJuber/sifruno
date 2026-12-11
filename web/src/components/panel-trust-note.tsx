@@ -4,8 +4,11 @@ import { ExternalLink, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { passkeyLoginStatus } from "@/lib/auth-api";
+import type { PasskeyStatus } from "@/lib/auth-api";
 import { panelTrustNote } from "@/lib/get-started";
 import type { TrustNote, TrustPlace } from "@/lib/get-started";
+import { hostNameOf } from "@/lib/your-host";
+import { useShell } from "@/shell/context";
 
 // A short warning beside a link that opens at the panel's name (a
 // customer's setup link, "Open phpMyAdmin") while browsers do not trust
@@ -14,14 +17,20 @@ import type { TrustNote, TrustPlace } from "@/lib/get-started";
 // be read, it says nothing rather than guess. It is a warning, not an
 // error: nothing failed, the next click needs care.
 export function PanelTrustNote({ place, admin, testId }: { place: TrustPlace; admin: boolean; testId: string }) {
-  const [note, setNote] = useState<TrustNote>();
+  const [status, setStatus] = useState<PasskeyStatus>();
+  // A customer's step names its host when the admin set a name (Settings,
+  // Your business). The name can arrive after the status, so the note is
+  // written from both each time, with one read of the status.
+  const { hostContact } = useShell();
+  const hostName = hostNameOf(hostContact);
   useEffect(() => {
     let live = true;
     passkeyLoginStatus()
-      .then((status) => { if (live) setNote(panelTrustNote(status, window.location.origin, place, admin)); })
-      .catch(() => { if (live) setNote(undefined); });
+      .then((read) => { if (live) setStatus(read); })
+      .catch(() => { if (live) setStatus(undefined); });
     return () => { live = false; };
-  }, [place, admin]);
+  }, []);
+  const note: TrustNote | undefined = status ? panelTrustNote(status, window.location.origin, place, admin, hostName) : undefined;
   if (!note) return null;
   const control = buttonVariants({ variant: "outline", size: "sm" });
   return <Alert variant="warning" data-testid={testId} data-state={note.state}>

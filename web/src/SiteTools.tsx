@@ -16,7 +16,7 @@ import type { CronJob, LogKind, WebsiteCron, WebsiteLog } from "@/lib/site-tools
 import type { Website, WebsiteUsage } from "@/lib/websites-api";
 import { onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
-import { useRead } from "@/websites/state";
+import { useHostName, useRead } from "@/websites/state";
 import { useSiteCron } from "@/websites/use-site-cron";
 import { BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
 // The disk gauge's look (site-meter) lives with the wizard's progress styles.
@@ -51,6 +51,7 @@ export function trafficText(usage: WebsiteUsage): string {
 
 export function SiteCronSection({ site, onRevision }: { site: Website; onRevision: (revision: number) => void }) {
   const { viewer } = useShell();
+  const hostName = useHostName();
   const ids = useId();
   const cron = useSiteCron(site, onRevision);
   const [adding, setAdding] = useState(false);
@@ -73,7 +74,7 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
       </div>
       {cron.cron && !cron.full && <Button onClick={() => { cron.reset(); setAdding(true); }} data-testid="cron-open-add"><Plus data-icon="inline-start" aria-hidden="true" />Add cron job</Button>}
     </div>
-    {site.state === "suspended" && <div className="flex items-center gap-2 text-sm text-foreground" data-testid="cron-suspended"><Clock className="size-4 text-muted-foreground" aria-hidden="true" />Suspended: its cron jobs do not run until it is resumed.{viewer.restricted ? ` ${onlyYourHostCan("resume it")}` : ""}</div>}
+    {site.state === "suspended" && <div className="flex items-center gap-2 text-sm text-foreground" data-testid="cron-suspended"><Clock className="size-4 text-muted-foreground" aria-hidden="true" />Suspended: its cron jobs do not run until it is resumed.{viewer.restricted ? ` ${onlyYourHostCan("resume it", hostName)}` : ""}</div>}
     {cron.problem && <ProblemAlert problem={cron.problem} onRetry={cron.retry} testId="cron-problem" />}
     {!cron.cron && cron.loading && <div aria-busy="true"><span className="sr-only">Loading cron jobs</span><Skeleton className="h-16 w-full" /></div>}
     {cron.cron && (cron.jobs.length === 0

@@ -21,6 +21,7 @@ import (
 
 	"sifruno/config"
 	"sifruno/internal/acme"
+	"sifruno/internal/alerts"
 	"sifruno/internal/api"
 	"sifruno/internal/backuphost"
 	"sifruno/internal/budget"
@@ -28,6 +29,7 @@ import (
 	"sifruno/internal/dbhost"
 	"sifruno/internal/dnshost"
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/hostcontact"
 	"sifruno/internal/hostpkgs"
 	"sifruno/internal/mailhost"
 	"sifruno/internal/migrateverify"
@@ -139,6 +141,12 @@ func run() error {
 		return err
 	}
 	access, err := operator.Open(filepath.Join(dir, "operator"))
+	if err != nil {
+		return err
+	}
+	// The host's name and support contact, set on Settings and shown to
+	// customers.
+	hostContact, err := hostcontact.Open(filepath.Join(dir, "host-contact"))
 	if err != nil {
 		return err
 	}
@@ -471,7 +479,27 @@ func run() error {
 	if certificates != nil {
 		siteCertificates = certificates
 	}
-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil)})
+	// Alerts: the checks run every 5 minutes; what needs attention shows on
+	// Settings and goes to the admin's webhook. A source this panel does not
+	// have stays nil, and its check reports nothing.
+	alertStore, err := alerts.Open(filepath.Join(dir, "alerts"))
+	if err != nil {
+		return err
+	}
+	var alertWebsites alerts.Websites
+	var alertBackups alerts.Backups
+	if websiteJobs != nil {
+		alertWebsites = alerts.AccountWebsites{Accounts: hostaccounts.NewClient(*accountsSocket), Jobs: websiteJobs}
+	}
+	if siteBackups != nil {
+		alertBackups = siteBackups
+	}
+	serverName, _ := os.Hostname()
+	if serverName == "" {
+		serverName = "this server"
+	}
+	alertEvaluator := alerts.NewEvaluator(alertStore, []alerts.Check{alerts.DiskCheck{Monitor: monitor}, alerts.CertificateCheck{Websites: alertWebsites}, alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups}}, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
+	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -522,6 +550,9 @@ func run() error {
 		go func() { defer close(backupsDone); siteBackups.Run(ctx) }()
 		defer func() { stop(); <-backupsDone }()
 	}
+	alertsDone := make(chan struct{})
+	go func() { defer close(alertsDone); alertEvaluator.Run(ctx) }()
+	defer func() { stop(); <-alertsDone }()
 	done := make(chan error, len(servers))
 	for i, running := range servers {
 		go func(s *http.Server, l net.Listener) { done <- s.Serve(l) }(running, listeners[i])

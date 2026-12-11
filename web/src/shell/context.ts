@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { PlatformReport, Resource, ServerReport, ServicesReport } from "@/lib/api";
 import type { AuthSession } from "@/lib/auth-api";
+import type { HostContact } from "@/lib/host-contact";
 import type { RestoreHandoff } from "@/lib/restoreHandoff";
 import type { PageId } from "@/shell/pages";
 
@@ -41,6 +42,11 @@ export interface Shell {
   // Shows the sign-in form in place of the page, for a page that opens
   // without a session (Home on the server itself).
   askSignIn: () => void;
+  // The host's name and support contact (Settings, Your business), read
+  // once per session; undefined until read, or when it could not be. An
+  // admin's save hands the saved record here.
+  hostContact: HostContact | undefined;
+  setHostContact: (contact: HostContact) => void;
 }
 
 export const ShellContext = createContext<Shell | null>(null);

@@ -1,0 +1,219 @@
+PASS  admin 1440: no horizontal overflow on Files
+PASS  admin 1440: the field is labelled "Find in this folder"
+PASS  admin 1440: the hint says it searches this folder only
+PASS  admin 1440: before typing the count is the folder's size  [340 entries]
+PASS  admin 1440: typing "wp" filters as typed with a count  [5 of 340 match]
+PASS  admin 1440: every row shown matches and none is missing  [5 rows]
+PASS  admin 1440: a screen reader hears the count once typing pauses  [5 of 340 match wp.]
+PASS  admin 1440: no overflow with the filter applied
+PASS  admin 1440: case and accents are ignored ("CAFE" finds café-menu.txt)
+PASS  admin 1440: "*.php" matches whole names ending in .php  [112 of 340 match]
+PASS  admin 1440: an empty result says so
+PASS  admin 1440: the empty result's count reads 0 of 340
+PASS  admin 1440: no overflow on the empty result
+PASS  admin 1440: "Clear the search" brings every entry back
+PASS  admin 1440: focus returns to the field after clearing
+PASS  admin 1440: Escape clears the field
+PASS  admin 1440: opening another folder empties the field  [4 entries]
+PASS  admin 1440: in a cut-short folder the hint says only the names listed are searched
+PASS  admin 1440: and the note under the list says so too
+PASS  admin 1440: count in the cut-short folder  [15 of 30 match]
+PASS  admin 1440: the entry's menu offers Move… next to Rename  [Rename | Move… | Permissions | Delete]
+PASS  admin 1440: nothing sticks out of the menu
+PASS  admin 1440: the dialog starts at the entry's own folder
+PASS  admin 1440: there it says the entry is already here and does not offer to send
+PASS  admin 1440: browsing two folders down shows the path being chosen
+PASS  admin 1440: before sending it says what will happen and what breaks  [Move photo.jpg to /public_html/images/2026.Links to it by its old address, in pages or code, stop working.]
+PASS  admin 1440: nothing sticks out of the Move dialog
+PASS  admin 1440: no page overflow with the dialog open
+PASS  admin 1440: the request is the rename route's, as the Go handler takes it  [{"method":"POST","path":"/api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/rename","body":{"path":"public_html/photo.jpg","to":"public_html/images/2026/photo.jpg"},"csrf":true,"json":true}]
+PASS  admin 1440: one request for one move
+PASS  admin 1440: the status line says where it went
+PASS  admin 1440: the list no longer shows it
+PASS  admin 1440: focus lands on the link to where it went  [files-moved-open]
+PASS  admin 1440: no overflow after the move
+PASS  admin 1440: the link opens the destination, which holds it
+PASS  admin 1440: a name already in the destination is shown before sending  [/public_html/images already has a file or folder named readme.html, and a move never replaces one. Choose another folder, or rename one of the two first.]
+PASS  admin 1440: and Move here is not offered
+PASS  admin 1440: nothing was sent for the clash
+PASS  admin 1440: a typed path opens that folder
+PASS  admin 1440: moving out of public_html says the website no longer serves it
+PASS  admin 1440: a server refusal says what happened, why and what to do  [Nothing was moved.The website's own permissions do not allow this: the file or folder is not readable or writable by the website's user. Change its permissions ]
+PASS  admin 1440: the refused request was sent as the Go handler takes it
+PASS  admin 1440: nothing sticks out of the dialog with the refusal
+PASS  admin 1440: a typed path the server would refuse is caught
+PASS  admin 1440: the entry is still listed after the refusal
+PASS  admin 1440: the folder being moved cannot be opened as its own destination
+PASS  admin 1440: a destination inside the moved folder is refused before sending
+PASS  admin 1440: still one successful and one refused request only
+PASS  customer 1440: no horizontal overflow on Files
+PASS  customer 1440: the field is labelled "Find in this folder"
+PASS  customer 1440: the hint says it searches this folder only
+PASS  customer 1440: before typing the count is the folder's size  [340 entries]
+PASS  customer 1440: typing "wp" filters as typed with a count  [5 of 340 match]
+PASS  customer 1440: every row shown matches and none is missing  [5 rows]
+PASS  customer 1440: a screen reader hears the count once typing pauses  [5 of 340 match wp.]
+PASS  customer 1440: no overflow with the filter applied
+PASS  customer 1440: case and accents are ignored ("CAFE" finds café-menu.txt)
+PASS  customer 1440: "*.php" matches whole names ending in .php  [112 of 340 match]
+PASS  customer 1440: an empty result says so
+PASS  customer 1440: the empty result's count reads 0 of 340
+PASS  customer 1440: no overflow on the empty result
+PASS  customer 1440: "Clear the search" brings every entry back
+PASS  customer 1440: focus returns to the field after clearing
+PASS  customer 1440: Escape clears the field
+PASS  customer 1440: opening another folder empties the field  [4 entries]
+PASS  customer 1440: in a cut-short folder the hint says only the names listed are searched
+PASS  customer 1440: and the note under the list says so too
+PASS  customer 1440: count in the cut-short folder  [15 of 30 match]
+PASS  customer 1440: the entry's menu offers Move… next to Rename  [Rename | Move… | Permissions | Delete]
+PASS  customer 1440: nothing sticks out of the menu
+PASS  customer 1440: the dialog starts at the entry's own folder
+PASS  customer 1440: there it says the entry is already here and does not offer to send
+PASS  customer 1440: browsing two folders down shows the path being chosen
+PASS  customer 1440: before sending it says what will happen and what breaks  [Move photo.jpg to /public_html/images/2026.Links to it by its old address, in pages or code, stop working.]
+PASS  customer 1440: nothing sticks out of the Move dialog
+PASS  customer 1440: no page overflow with the dialog open
+PASS  customer 1440: the request is the rename route's, as the Go handler takes it  [{"method":"POST","path":"/api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/rename","body":{"path":"public_html/photo.jpg","to":"public_html/images/2026/photo.jpg"},"csrf":true,"json":true}]
+PASS  customer 1440: one request for one move
+PASS  customer 1440: the status line says where it went
+PASS  customer 1440: the list no longer shows it
+PASS  customer 1440: focus lands on the link to where it went  [files-moved-open]
+PASS  customer 1440: no overflow after the move
+PASS  customer 1440: the link opens the destination, which holds it
+PASS  customer 1440: a name already in the destination is shown before sending  [/public_html/images already has a file or folder named readme.html, and a move never replaces one. Choose another folder, or rename one of the two first.]
+PASS  customer 1440: and Move here is not offered
+PASS  customer 1440: nothing was sent for the clash
+PASS  customer 1440: a typed path opens that folder
+PASS  customer 1440: moving out of public_html says the website no longer serves it
+PASS  customer 1440: a server refusal says what happened, why and what to do  [Nothing was moved.The website's own permissions do not allow this: the file or folder is not readable or writable by the website's user. Change its permissions ]
+PASS  customer 1440: the refused request was sent as the Go handler takes it
+PASS  customer 1440: nothing sticks out of the dialog with the refusal
+PASS  customer 1440: a typed path the server would refuse is caught
+PASS  customer 1440: the entry is still listed after the refusal
+PASS  customer 1440: the folder being moved cannot be opened as its own destination
+PASS  customer 1440: a destination inside the moved folder is refused before sending
+PASS  customer 1440: still one successful and one refused request only
+PASS  customer without rename 1440: no Move… (nor Rename) in the menu  [Permissions | Delete]
+PASS  customer without rename 1440: Find is still there
+PASS  keyboard 1440: Tab reaches the field
+PASS  keyboard 1440: Tab reaches the entry's menu
+PASS  keyboard 1440: arrow keys reach Move…  [Move…]
+PASS  keyboard 1440: Tab reaches the folder images
+PASS  keyboard 1440: after opening a folder focus is on its first folder  [move-folder]
+PASS  keyboard 1440: Tab reaches the folder 2025
+PASS  keyboard 1440: Tab reaches Move here
+PASS  keyboard 1440: the keyboard move sent the right request
+PASS  keyboard 1440: focus lands on the link to the destination  [files-moved-open]
+PASS  keyboard 1440: Enter on the link opens the destination
+PASS  admin 390: no horizontal overflow on Files
+PASS  admin 390: the field is labelled "Find in this folder"
+PASS  admin 390: the hint says it searches this folder only
+PASS  admin 390: before typing the count is the folder's size  [340 entries]
+PASS  admin 390: typing "wp" filters as typed with a count  [5 of 340 match]
+PASS  admin 390: every row shown matches and none is missing  [5 rows]
+PASS  admin 390: a screen reader hears the count once typing pauses  [5 of 340 match wp.]
+PASS  admin 390: no overflow with the filter applied
+PASS  admin 390: case and accents are ignored ("CAFE" finds café-menu.txt)
+PASS  admin 390: "*.php" matches whole names ending in .php  [112 of 340 match]
+PASS  admin 390: an empty result says so
+PASS  admin 390: the empty result's count reads 0 of 340
+PASS  admin 390: no overflow on the empty result
+PASS  admin 390: "Clear the search" brings every entry back
+PASS  admin 390: focus returns to the field after clearing
+PASS  admin 390: Escape clears the field
+PASS  admin 390: opening another folder empties the field  [4 entries]
+PASS  admin 390: in a cut-short folder the hint says only the names listed are searched
+PASS  admin 390: and the note under the list says so too
+PASS  admin 390: count in the cut-short folder  [15 of 30 match]
+PASS  admin 390: the entry's menu offers Move… next to Rename  [Rename | Move… | Permissions | Delete]
+PASS  admin 390: nothing sticks out of the menu
+PASS  admin 390: the dialog starts at the entry's own folder
+PASS  admin 390: there it says the entry is already here and does not offer to send
+PASS  admin 390: browsing two folders down shows the path being chosen
+PASS  admin 390: before sending it says what will happen and what breaks  [Move photo.jpg to /public_html/images/2026.Links to it by its old address, in pages or code, stop working.]
+PASS  admin 390: nothing sticks out of the Move dialog
+PASS  admin 390: no page overflow with the dialog open
+PASS  admin 390: the request is the rename route's, as the Go handler takes it  [{"method":"POST","path":"/api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/rename","body":{"path":"public_html/photo.jpg","to":"public_html/images/2026/photo.jpg"},"csrf":true,"json":true}]
+PASS  admin 390: one request for one move
+PASS  admin 390: the status line says where it went
+PASS  admin 390: the list no longer shows it
+PASS  admin 390: focus lands on the link to where it went  [files-moved-open]
+PASS  admin 390: no overflow after the move
+PASS  admin 390: the link opens the destination, which holds it
+PASS  admin 390: a name already in the destination is shown before sending  [/public_html/images already has a file or folder named readme.html, and a move never replaces one. Choose another folder, or rename one of the two first.]
+PASS  admin 390: and Move here is not offered
+PASS  admin 390: nothing was sent for the clash
+PASS  admin 390: a typed path opens that folder
+PASS  admin 390: moving out of public_html says the website no longer serves it
+PASS  admin 390: a server refusal says what happened, why and what to do  [Nothing was moved.The website's own permissions do not allow this: the file or folder is not readable or writable by the website's user. Change its permissions ]
+PASS  admin 390: the refused request was sent as the Go handler takes it
+PASS  admin 390: nothing sticks out of the dialog with the refusal
+PASS  admin 390: a typed path the server would refuse is caught
+PASS  admin 390: the entry is still listed after the refusal
+PASS  admin 390: the folder being moved cannot be opened as its own destination
+PASS  admin 390: a destination inside the moved folder is refused before sending
+PASS  admin 390: still one successful and one refused request only
+PASS  customer 390: no horizontal overflow on Files
+PASS  customer 390: the field is labelled "Find in this folder"
+PASS  customer 390: the hint says it searches this folder only
+PASS  customer 390: before typing the count is the folder's size  [340 entries]
+PASS  customer 390: typing "wp" filters as typed with a count  [5 of 340 match]
+PASS  customer 390: every row shown matches and none is missing  [5 rows]
+PASS  customer 390: a screen reader hears the count once typing pauses  [5 of 340 match wp.]
+PASS  customer 390: no overflow with the filter applied
+PASS  customer 390: case and accents are ignored ("CAFE" finds café-menu.txt)
+PASS  customer 390: "*.php" matches whole names ending in .php  [112 of 340 match]
+PASS  customer 390: an empty result says so
+PASS  customer 390: the empty result's count reads 0 of 340
+PASS  customer 390: no overflow on the empty result
+PASS  customer 390: "Clear the search" brings every entry back
+PASS  customer 390: focus returns to the field after clearing
+PASS  customer 390: Escape clears the field
+PASS  customer 390: opening another folder empties the field  [4 entries]
+PASS  customer 390: in a cut-short folder the hint says only the names listed are searched
+PASS  customer 390: and the note under the list says so too
+PASS  customer 390: count in the cut-short folder  [15 of 30 match]
+PASS  customer 390: the entry's menu offers Move… next to Rename  [Rename | Move… | Permissions | Delete]
+PASS  customer 390: nothing sticks out of the menu
+PASS  customer 390: the dialog starts at the entry's own folder
+PASS  customer 390: there it says the entry is already here and does not offer to send
+PASS  customer 390: browsing two folders down shows the path being chosen
+PASS  customer 390: before sending it says what will happen and what breaks  [Move photo.jpg to /public_html/images/2026.Links to it by its old address, in pages or code, stop working.]
+PASS  customer 390: nothing sticks out of the Move dialog
+PASS  customer 390: no page overflow with the dialog open
+PASS  customer 390: the request is the rename route's, as the Go handler takes it  [{"method":"POST","path":"/api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/rename","body":{"path":"public_html/photo.jpg","to":"public_html/images/2026/photo.jpg"},"csrf":true,"json":true}]
+PASS  customer 390: one request for one move
+PASS  customer 390: the status line says where it went
+PASS  customer 390: the list no longer shows it
+PASS  customer 390: focus lands on the link to where it went  [files-moved-open]
+PASS  customer 390: no overflow after the move
+PASS  customer 390: the link opens the destination, which holds it
+PASS  customer 390: a name already in the destination is shown before sending  [/public_html/images already has a file or folder named readme.html, and a move never replaces one. Choose another folder, or rename one of the two first.]
+PASS  customer 390: and Move here is not offered
+PASS  customer 390: nothing was sent for the clash
+PASS  customer 390: a typed path opens that folder
+PASS  customer 390: moving out of public_html says the website no longer serves it
+PASS  customer 390: a server refusal says what happened, why and what to do  [Nothing was moved.The website's own permissions do not allow this: the file or folder is not readable or writable by the website's user. Change its permissions ]
+PASS  customer 390: the refused request was sent as the Go handler takes it
+PASS  customer 390: nothing sticks out of the dialog with the refusal
+PASS  customer 390: a typed path the server would refuse is caught
+PASS  customer 390: the entry is still listed after the refusal
+PASS  customer 390: the folder being moved cannot be opened as its own destination
+PASS  customer 390: a destination inside the moved folder is refused before sending
+PASS  customer 390: still one successful and one refused request only
+PASS  customer without rename 390: no Move… (nor Rename) in the menu  [Permissions | Delete]
+PASS  customer without rename 390: Find is still there
+PASS  keyboard 390: Tab reaches the field
+PASS  keyboard 390: Tab reaches the entry's menu
+PASS  keyboard 390: arrow keys reach Move…  [Move…]
+PASS  keyboard 390: Tab reaches the folder images
+PASS  keyboard 390: after opening a folder focus is on its first folder  [move-folder]
+PASS  keyboard 390: Tab reaches the folder 2025
+PASS  keyboard 390: Tab reaches Move here
+PASS  keyboard 390: the keyboard move sent the right request
+PASS  keyboard 390: focus lands on the link to the destination  [files-moved-open]
+PASS  keyboard 390: Enter on the link opens the destination
+PASS  no page errors or unexpected console errors
+
+217 passed, 0 failed

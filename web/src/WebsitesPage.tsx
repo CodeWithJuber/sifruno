@@ -26,12 +26,12 @@ import {
 import type { Fact, Tone, WebsiteCustomerFilter, WebsiteListFilter, WebsiteStatusFilter } from "@/lib/website-view";
 import { replaceRow, rowEntries, rowProblemWhat, stateDone, stateFailed, viewAsFailed } from "@/lib/website-rows";
 import type { RowAccess, RowCustomers, RowEntry } from "@/lib/website-rows";
-import { contactYourHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
+import { contactHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { LimitsSection } from "@/websites/LimitsSection";
 import { useSiteActions } from "@/websites/use-site-actions";
 import type { SiteAction } from "@/websites/use-site-actions";
-import { problemFrom, useAnnouncer, useChange, useRead } from "@/websites/state";
+import { problemFrom, useAnnouncer, useChange, useHostName, useRead } from "@/websites/state";
 import type { Announcer, Problem } from "@/websites/state";
 import { DiskMeter, trafficText } from "./SiteTools";
 // The busy ring a working button shows, as on the wizard's screens.
@@ -304,12 +304,13 @@ function ListLoading() {
 }
 
 function NoWebsites({ canCreate, canMove, restricted }: { canCreate: boolean; canMove: boolean; restricted: boolean }) {
+  const hostName = useHostName();
   return <Empty className={`${panel} border-dashed py-12`} data-testid="websites-empty">
     <EmptyHeader>
       <EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia>
       <EmptyTitle><h2 className="text-sm font-medium">No websites yet</h2></EmptyTitle>
       <EmptyDescription>{canCreate ? "Create a WordPress or PHP website, or move one here."
-        : nextStepFor(restricted, "This sign-in cannot create websites.", `${onlyYourHostCan("add a website to your login")} ${contactYourHost}`)}</EmptyDescription>
+        : nextStepFor(restricted, "This sign-in cannot create websites.", `${onlyYourHostCan("add a website to your login", hostName)} ${contactHost(hostName)}`)}</EmptyDescription>
     </EmptyHeader>
     {(canCreate || canMove) && <EmptyContent className="flex-row flex-wrap justify-center gap-2">
       {canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>}
@@ -529,6 +530,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
 }) {
   const s = useSiteActions({ site, onChanged, onDeleted, onReload, announcer });
   const { viewer } = useShell();
+  const hostName = useHostName();
   // Each part shows only when the viewer may use its route.
   const can = {
     folder: viewer.can("POST /api/v1/websites/sites/{account_id}/folder"),
@@ -614,7 +616,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
         <SettingRow title={s.suspended ? "Resume website" : "Suspend website"} state={s.suspended ? "Suspended: visitors see an error page."
           : canChangeState ? "Visitors see an error page. Nothing is deleted."
           : s.partly ? "The hosting account is already deleted."
-          : viewer.restricted ? `The hosting account needs a check first. ${onlyYourHostCan("check it")}`
+          : viewer.restricted ? `The hosting account needs a check first. ${onlyYourHostCan("check it", hostName)}`
           : <span className="flex flex-col gap-1" data-testid="state-needs-check">
             <span>The hosting account needs a check first. Until then it cannot be suspended or resumed.</span>
             {/* The service's name and its log stay under Technical details. */}

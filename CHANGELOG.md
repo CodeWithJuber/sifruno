@@ -4,6 +4,20 @@
 
 ### Changed
 
+- A customer's sentences name its host once the admin has entered a
+  business name (Settings, Your business): "Only HostLelo (your host) can
+  resume this website" where the panel said "Only your host can …", on
+  Home, a website's Overview, Settings, Domains and SSL, Backups, Cron
+  jobs, Files, the Websites list, the phpMyAdmin security note and each
+  "If it keeps failing, contact …" step. Without a name, or when it
+  cannot be read, the words are as before.
+- Files offers only what the login may do. Upload, New folder, New file,
+  Rename, Move, Permissions, Delete, Save and the SFTP keys' Add and
+  Remove are shown only when the login may call them, and a login that
+  lacks some of them is told so in one line, with who can change it. A
+  file opened where it cannot be saved has no Save and says it is read
+  only. "Find in this folder" is kept in the address (`?find=`), so a
+  reload or a shared link shows the same list.
 - **New customer** is one job. Customers' "New customer login" button is
   now "New customer", with its three steps named: Username, Websites,
   Setup link. The websites that have no customer come first, and each
@@ -278,6 +292,72 @@
 - The Ghidra and REA analysis tooling and the `rea-agents` dev dependency.
 
 ### Added
+
+- Alerts, on Settings: the panel checks the server every 5 minutes and
+  lists what needs attention, each with a link to the screen that fixes
+  it: a disk volume 85% full or more, a website's certificate that ends
+  within 14 days or has ended, and a website whose last backup failed. An
+  admin can save one webhook address (a chat channel's incoming webhook,
+  an automation or on-call tool) and turn "Send alerts" on: the panel
+  then sends one message when something starts needing attention and one
+  when it is resolved. "Send a test alert" says in words whether the
+  message arrived. Once saved, the address is never shown again, only its
+  host name, with Replace and Remove; a replaced address is told what
+  needs attention now. Customers get neither the section nor its API.
+
+  The settings, the findings and the last delivery are one private file
+  in the panel's state folder (`alerts/alerts.json`). `GET /api/v1/alerts`,
+  `POST /api/v1/alerts` and `POST /api/v1/alerts/test` take an admin's own
+  session only; an API token is refused on all three. A message goes out
+  as an HTTPS POST of JSON with a 10-second limit and no redirects, never
+  through a proxy, and never to this server itself, a link-local
+  address, a cloud metadata service or a multicast address; private
+  network addresses are allowed, for a chat server the host runs itself.
+- Ask your host to restore a backup. On a website's Backups tab a
+  customer, who cannot restore a backup itself, gets "Ask … to restore
+  this" on each backup. It writes the request (the website, the backup's
+  time, the backup's id under Technical details and an optional note of
+  what went wrong) and offers the ways to send it that the host entered
+  under Your business: an email with the subject and text filled in, the
+  support page, the phone number, and always "Copy the request". It says
+  that it restores nothing by itself. Nothing is sent to the server, and
+  who may restore does not change.
+- Several files at once. On a website's Files page every entry has a tick
+  box, and one box above the list ticks everything shown (only the
+  matches while a search is typed). With a selection the page says how
+  many are selected and offers Move, Delete and Clear. Move asks for the
+  destination once and says, by name and before anything is sent, which
+  entries cannot go there; Delete asks once, with how many files and
+  folders and the first five names. The work is one request per entry,
+  one after another, with its progress and a Stop. The report says how
+  many were done and, for each one that was not, its name, why and what
+  to do next, with a button that ticks just those again. Nothing is
+  overwritten, and a lost connection or an ended sign-in stops the rest.
+
+- Your business, on Settings: an admin enters the business name, a
+  support email, a support phone and an https:// support page, and sees
+  what customers will see while typing. Every customer then sees "Your
+  host" with that name and working links (email, phone, support page) on
+  Home and at the foot of the menu on every page. A field the server
+  refuses is named under the field; a save over someone else's newer
+  save changes nothing and offers "Load what is saved now". With nothing
+  set, customers see what they saw before. The record is one private
+  file in the panel's state folder (`host-contact/contact.json`), read
+  with `GET /api/v1/host-contact` by any signed-in session and saved
+  with `POST /api/v1/host-contact` by an admin's own session only; an
+  API token is refused on both.
+- Switch website, in a website's header: opens a list of the other
+  websites with a filter (by name or by another domain of the website)
+  and their state, and opens the chosen one on the same tab (Files,
+  Databases, Backups and so on), or on its Overview when it has no such
+  tab. It shows for anyone with two or more websites.
+- Find and Move in the file manager. "Find in this folder" filters the
+  open folder's list as you type, with `*` and `?` as wildcards, and
+  says how many of the entries match; a folder too large to list in
+  full says the search covers only the entries shown. "Move" sends a
+  file or folder to another folder of the same website, chosen by
+  browsing or by typing the path, never over an existing name, and
+  links to the folder it went to.
 
 - Limits on a website's Settings: an admin changes how many processes,
   how much memory (in GB) and how many CPUs a website may use at one

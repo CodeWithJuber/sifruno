@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArchiveRestore, DatabaseBackup, FileArchive, HardDrive, LoaderCircle, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArchiveRestore, Check, Copy, DatabaseBackup, ExternalLink, FileArchive, HardDrive, LoaderCircle, Mail, MessageSquare, Phone, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,10 +12,13 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { contactView, hasWayToReach } from "@/lib/host-contact";
+import { capNotice, copiedText, prepareRequest, utcTime } from "@/lib/restore-request";
 import { formatBytes } from "@/lib/format";
 import { checkConfirmDomain, formatWhen, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
-import { nextStepFor, onlyYourHostCan, yourHost } from "@/lib/your-host";
+import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { TechnicalDetails } from "@/BackupParts";
 import type { Problem } from "@/websites/state";
 import { useShell } from "@/shell/context";
@@ -29,7 +32,8 @@ import { BusyButton, linkButton, Outcome, ProblemAlert, StatusLight } from "./We
 // confirmation. Backup ids appear only under Technical details. A
 // customer's login reads the backups and downloads the cPanel backup; where
 // only an admin can act (storage, a backup now, a restore), the page says
-// that its host can.
+// that its host can, by name when the admin set one, and each backup offers
+// to write the customer's request for a restore (AskRestoreDialog).
 
 const panel = "rounded-lg border border-border bg-card";
 const whats: RestoreWhat[] = ["files", "database", "both"];
@@ -95,6 +99,94 @@ function RestoreDialog({ data, snapshot, onClose, busy, problem, onRestore }: { 
   </Dialog>;
 }
 
+// A customer's request to its host to restore one backup: the website, the
+// backup's time and id, and the customer's own note, ready to send by email,
+// to copy into a support page or chat, or to read out on the phone. It
+// sends nothing to the panel: restoring stays the host's job. The words and
+// the link are lib/restore-request.ts; this is layout.
+function AskRestoreDialog({ data, snapshot, login, onClose }: { data: Backups; snapshot?: Snapshot; login?: string; onClose: () => void }) {
+  const ids = useId();
+  const { hostContact } = useShell();
+  const view = contactView(hostContact);
+  const name = view.name;
+  const [note, setNote] = useState("");
+  const [copied, setCopied] = useState<"" | "done" | "failed">("");
+  const [showWhole, setShowWhole] = useState(false);
+  useEffect(() => { if (snapshot) { setNote(""); setCopied(""); setShowWhole(false); } }, [snapshot]);
+  const when = snapshot ? formatWhen(snapshot.time, data.timezone) : "";
+  const prepared = useMemo(() => snapshot
+    ? prepareRequest({ domain: data.domain, when, time: snapshot.time, backupId: snapshot.id, note, login, hostName: name }, view.email?.href)
+    : undefined, [data.domain, when, snapshot, note, login, name, view.email?.href]);
+  const notice = prepared ? capNotice(prepared) : "";
+  const who = name ? <bdi translate="no">{name}</bdi> : "your host";
+  const label = name ? <><bdi translate="no">{name}</bdi> (your host)</> : "your host";
+  const copy = async () => {
+    if (!prepared) return;
+    setCopied("");
+    let ok = false;
+    try { await navigator.clipboard.writeText(prepared.text); ok = true; } catch { ok = false; /* Clipboard access can be denied: the text is shown to copy by hand. */ }
+    setCopied(ok ? "done" : "failed");
+    if (!ok) setShowWhole(true);
+  };
+  const link = "h-auto min-h-9 max-w-full whitespace-normal text-start wrap-anywhere";
+  return <Dialog open={snapshot !== undefined} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <DialogContent className="sm:max-w-lg" data-testid="ask-restore-dialog">
+      {snapshot && prepared && <div className="grid min-w-0 gap-4">
+        <DialogHeader>
+          <DialogTitle className="pe-8 leading-snug wrap-anywhere">Ask {who} to restore this backup</DialogTitle>
+          <DialogDescription data-testid="ask-restore-intro">
+            This does not restore anything by itself. It writes a message for you to send to {label}. A restore replaces the website's current files and databases with the ones in the backup, so {name ? who : "your host"} may ask you to confirm first.
+          </DialogDescription>
+        </DialogHeader>
+        <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm" data-testid="ask-restore-summary">
+          <dt className="text-muted-foreground">Website</dt><dd className="min-w-0 wrap-anywhere" translate="no" data-testid="ask-restore-domain">{data.domain}</dd>
+          <dt className="text-muted-foreground">Backup</dt><dd className="min-w-0 tabular-nums" data-testid="ask-restore-when">{when}</dd>
+        </dl>
+        <Field>
+          <FieldLabel htmlFor={`${ids}-note`}>What went wrong (optional)</FieldLabel>
+          <Textarea id={`${ids}-note`} value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="max-h-48" dir="auto"
+            aria-describedby={[`${ids}-note-hint`, notice ? `${ids}-note-cut` : ""].filter(Boolean).join(" ")} data-testid="ask-restore-note" />
+          <FieldDescription id={`${ids}-note-hint`}>For example: the shop page is blank since yesterday's update. It goes into the message.</FieldDescription>
+          {notice && <p id={`${ids}-note-cut`} className="text-sm text-foreground" data-testid="ask-restore-cut">{notice}</p>}
+        </Field>
+        <details open={showWhole} onToggle={(e) => setShowWhole(e.currentTarget.open)} className="min-w-0 text-sm" data-testid="ask-restore-whole">
+          <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">The whole request</summary>
+          <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-border bg-muted p-3 text-xs whitespace-pre-wrap wrap-anywhere text-foreground" dir="auto" data-testid="ask-restore-text">{prepared.text}</div>
+        </details>
+        <TechnicalDetails>{`backup id: ${snapshot.id}\nbackup time (UTC): ${utcTime(snapshot.time)}`}</TechnicalDetails>
+        <section aria-labelledby={`${ids}-send`} className="flex min-w-0 flex-col gap-2" data-testid="ask-restore-send">
+          <h3 id={`${ids}-send`} className="text-sm font-medium">Send it</h3>
+          {!hasWayToReach(view) && <p className="text-sm text-foreground" data-testid="ask-restore-no-contact">
+            {name ? <><bdi translate="no">{name}</bdi> has not put an email address, phone number or support page in the panel.</> : "The panel has no email address, phone number or support page for your host."}{" "}
+            Copy the request and send it to {label}: the person or company that gave you this login.
+          </p>}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {prepared.mail && <a href={prepared.mail.href} className={linkButton("default", link)} data-testid="ask-restore-email">
+              <Mail aria-hidden="true" />Open in your email program</a>}
+            <Button type="button" variant={prepared.mail ? "outline" : "default"} className={link} onClick={() => void copy()} data-testid="ask-restore-copy">
+              {copied === "done" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}Copy the request
+            </Button>
+          </div>
+          {(view.email || view.url || view.phone) && <ul role="list" className="flex min-w-0 flex-col gap-1 text-sm">
+            {view.email && <li className="flex min-w-0 items-start gap-2 text-muted-foreground" data-testid="ask-restore-to"><Mail className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 wrap-anywhere">To <bdi translate="no">{view.email.text}</bdi></span></li>}
+            {view.url && <li className="flex min-w-0 items-start gap-2"><ExternalLink className="mt-0.5 size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
+              <a href={view.url.href} target="_blank" rel="noopener noreferrer" className="min-w-0 wrap-anywhere text-primary underline-offset-4 hover:underline" data-testid="ask-restore-url">
+                Open the support page and paste the request<span className="sr-only"> (opens in a new tab)</span></a></li>}
+            {view.phone && <li className="flex min-w-0 items-start gap-2"><Phone className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <a href={view.phone.href} className="min-w-0 wrap-anywhere text-primary underline-offset-4 hover:underline" data-testid="ask-restore-phone">
+                Call <bdi translate="no" dir="ltr" className="tabular-nums">{view.phone.text}</bdi></a></li>}
+          </ul>}
+          <p role="status" className={`min-h-5 text-sm ${copied === "failed" ? "text-destructive" : "text-muted-foreground"}`} data-testid="ask-restore-copied">{copied ? copiedText[copied] : ""}</p>
+        </section>
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />} data-testid="ask-restore-close">Close</DialogClose>
+        </DialogFooter>
+      </div>}
+    </DialogContent>
+  </Dialog>;
+}
+
 // The outcome of the last job of a kind, as a status light with its time.
 function JobLight({ label, result, timezone, testId }: { label: string; result: JobResult | null; timezone: string; testId: string }) {
   if (!result) return null;
@@ -107,7 +199,8 @@ function JobLight({ label, result, timezone, testId }: { label: string; result: 
 
 export function SiteBackups({ accountId }: { accountId: string }) {
   const b = useSiteBackups(accountId);
-  const { viewer } = useShell();
+  const { viewer, hostContact } = useShell();
+  const hostName = contactView(hostContact).name;
   // A customer's login sees its backups but takes, restores and tests none.
   const can = {
     backUp: viewer.can("POST /api/v1/websites/sites/{account_id}/backups"),
@@ -118,6 +211,10 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   };
   const exp = useSiteExport(accountId);
   const [restoreFrom, setRestoreFrom] = useState<Snapshot>();
+  // Who cannot restore asks its host to (a customer, or an admin viewing as one).
+  const ask = viewer.restricted && !can.restore;
+  const [askFor, setAskFor] = useState<Snapshot>();
+  const login = viewer.session?.view_as ?? viewer.session?.username;
   const [exporting, setExporting] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
@@ -147,7 +244,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
         <EmptyHeader>
           <EmptyMedia variant="icon"><HardDrive aria-hidden="true" /></EmptyMedia>
           <EmptyTitle>Backup storage is not set up</EmptyTitle>
-          <EmptyDescription data-testid="backups-not-configured-next">{can.setUpStorage ? "Choose where backups are kept; then every website is backed up each night." : `This website is not backed up until it is. ${onlyYourHostCan("set up backup storage")}`}</EmptyDescription>
+          <EmptyDescription data-testid="backups-not-configured-next">{can.setUpStorage ? "Choose where backups are kept; then every website is backed up each night." : `This website is not backed up until it is. ${onlyYourHostCan("set up backup storage", hostName)}`}</EmptyDescription>
         </EmptyHeader>
         {can.setUpStorage && <Link to="/server/backups" className={linkButton("default")} data-testid="go-backup-storage">Set up backup storage</Link>}
       </Empty>
@@ -167,7 +264,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>Backups cannot run on this server</AlertTitle>
           <AlertDescription className="flex flex-col gap-2" data-testid="backups-not-ready">
-            <span>The backup program is missing or is not the expected version. {can.backUp ? "Run the installer again on the server, then reload this page." : onlyYourHostCan("repair backups on this server")}</span>
+            <span>The backup program is missing or is not the expected version. {can.backUp ? "Run the installer again on the server, then reload this page." : onlyYourHostCan("repair backups on this server", hostName)}</span>
             <TechnicalDetails>restic is missing or is not the expected version</TechnicalDetails>
           </AlertDescription>
         </Alert>}
@@ -193,9 +290,9 @@ export function SiteBackups({ accountId }: { accountId: string }) {
             <span className="text-sm text-muted-foreground tabular-nums" data-testid="snapshots-count">Every night at {data.nightly_at || "02:30"} ({data.timezone || "server time"}); keeps 7 daily, 4 weekly</span>
           </div>
           {/* A customer sees its backups but cannot use them itself: say who can. */}
-          {viewer.restricted && !can.restore && <div className="text-sm text-foreground" data-testid="backups-host-only">{onlyYourHostCan("restore a backup or run one now")}</div>}
+          {viewer.restricted && !can.restore && <div className="text-sm text-foreground wrap-anywhere" data-testid="backups-host-only">{onlyYourHostCan("restore a backup or run one now", hostName)}</div>}
           {data.snapshots_error
-            ? <ProblemAlert problem={{ what: "The backups could not be listed", why: data.snapshots_error, next: nextStepFor(viewer.restricted, "Check that the backup storage answers, then try again.", `Try again. If it keeps failing, contact ${yourHost}.`), technical: "", status: 0 }} onRetry={b.reload} testId="snapshots-error" />
+            ? <ProblemAlert problem={{ what: "The backups could not be listed", why: data.snapshots_error, next: nextStepFor(viewer.restricted, "Check that the backup storage answers, then try again.", `Try again. If it keeps failing, contact ${hostLabel(hostName)}.`), technical: "", status: 0 }} onRetry={b.reload} testId="snapshots-error" />
             : data.snapshots.length === 0
               ? <div className="text-sm text-muted-foreground" data-testid="snapshots-empty">No backups yet. The first runs tonight{can.backUp ? ", or choose Back up now" : ""}.</div>
               : <Table aria-labelledby="backups-list-heading" data-testid="snapshots-table">
@@ -205,6 +302,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
                     <TableHead scope="col" className="hidden text-end sm:table-cell">Size</TableHead>
                     <TableHead scope="col" className="hidden md:table-cell">Databases</TableHead>
                     {can.restore && <TableHead scope="col"><span className="sr-only">Restore</span></TableHead>}
+                    {ask && <TableHead scope="col"><span className="sr-only">Ask for a restore</span></TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -223,6 +321,11 @@ export function SiteBackups({ accountId }: { accountId: string }) {
                           <ArchiveRestore aria-hidden="true" />Restore<span className="sr-only"> from the backup of {when}</span>
                         </Button>
                       </TableCell>}
+                      {ask && <TableCell className="text-end whitespace-normal">
+                        <Button variant="outline" size="sm" className="relative h-auto min-h-8 max-w-56 whitespace-normal text-start wrap-anywhere sm:max-w-72" onClick={() => setAskFor(snapshot)} data-testid="ask-restore">
+                          <MessageSquare aria-hidden="true" /><span>Ask {hostName ? <bdi translate="no">{hostName}</bdi> : "your host"} to restore this<span className="sr-only"> (the backup of {when})</span></span>
+                        </Button>
+                      </TableCell>}
                     </TableRow>;
                   })}
                 </TableBody>
@@ -232,6 +335,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
 
     <RestoreDialog data={data} snapshot={restoreFrom} onClose={() => setRestoreFrom(undefined)} busy={b.busy === "restore"} problem={b.failed("restore")}
       onRestore={(snapshot, what, typed) => void b.restore(snapshot, what, typed).then((ok) => { if (ok) { setRestoreFrom(undefined); focusStatus(true); } })} />
+    {ask && <AskRestoreDialog data={data} snapshot={askFor} login={login} onClose={() => setAskFor(undefined)} />}
     {can.export && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
     <div aria-live="polite" className="sr-only" data-testid="backups-announcer">{b.announcement}</div>
     <div aria-live="polite" className="sr-only" data-testid="export-announcer">{exp.announcement}</div>

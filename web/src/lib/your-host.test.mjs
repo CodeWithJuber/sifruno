@@ -22,3 +22,38 @@ test("a customer's step never names an admin screen by default", () => {
   for (const screen of ["Settings", "Server", "Customers", "Security"]) assert.ok(!words.contactYourHost.includes(screen));
   assert.ok(words.contactYourHost.includes(words.yourHost));
 });
+
+test("names the host when the admin set a name, and keeps the words otherwise", () => {
+  assert.equal(words.hostLabel("HostLelo"), "HostLelo (your host)");
+  assert.equal(words.hostLabel(""), "your host");
+  assert.equal(words.hostLabel(undefined), "your host");
+  assert.equal(words.hostLabel("   "), "your host");
+  // The fixed words keep their meaning for the screens that use them.
+  assert.equal(words.yourHost, "your host");
+  assert.equal(words.contactYourHost, "Contact your host.");
+});
+
+test("each sentence names the host when a name is given, and keeps today's words without one", () => {
+  assert.equal(words.onlyYourHostCan("resume it", "HostLelo"), "Only HostLelo (your host) can resume it.");
+  assert.equal(words.onlyYourHostCan("resume it", ""), "Only your host can resume it.");
+  assert.equal(words.onlyYourHostCan("resume it", undefined), "Only your host can resume it.");
+  assert.equal(words.contactHost("HostLelo"), "Contact HostLelo (your host).");
+  assert.equal(words.contactHost(), words.contactYourHost);
+  assert.equal(words.contactHost("  "), words.contactYourHost);
+  assert.equal(words.hostLabelStart("HostLelo"), "HostLelo (your host)");
+  assert.equal(words.hostLabelStart(), "Your host");
+  // A name in another script keeps its letters and its place.
+  assert.equal(words.onlyYourHostCan("check it", "होस्टलेलो"), "Only होस्टलेलो (your host) can check it.");
+});
+
+test("the name in use is the one the host's card shows: the same check as contactView", async () => {
+  const contactSource = readFileSync(new URL("./host-contact.ts", import.meta.url), "utf8");
+  const contact = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(contactSource, { mode: "transform" })).toString("base64")}`);
+  const names = ["HostLelo", "", " HostLelo", "HostLelo ", "Host\nLelo", "Host\u0085Lelo", " Host", "Host　", "a".repeat(80), "a".repeat(81),
+    "ह".repeat(26), "ह".repeat(27), "Café & Co.", "مضيف", "🙂".repeat(20), "🙂".repeat(21), " ".repeat(4000) + "x"];
+  for (const name of names) {
+    assert.equal(words.hostNameOf({ name }), contact.contactView({ name, email: "", phone: "", url: "" }).name, JSON.stringify(name.slice(0, 20)));
+  }
+  assert.equal(words.hostNameOf(undefined), undefined);
+  assert.equal(words.hostNameOf({ name: 7 }), undefined);
+});

@@ -21,7 +21,8 @@ import (
 // redirects and Always use HTTPS, databases (phpMyAdmin included), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
 // their logs and usage, see their backups, and download their website as a
-// cPanel backup file. It may not create, suspend,
+// cPanel backup file, and read the host's name and contact. It may not
+// change the host's contact, create, suspend,
 // resume or delete a website, change its PHP version, folder, plan or
 // limits, take or restore a backup, set up backup storage, see the server,
 // use API tokens, see other customers, run the New website wizard, move a
@@ -155,6 +156,19 @@ var customerRoutes = map[string]customerAccess{
 	// Updating Sifruno on the server (updates.go).
 	"GET /api/v1/updates":  adminOnly,
 	"POST /api/v1/updates": adminOnly,
+
+	// The host's name and support contact (host_contact.go): every customer
+	// reads it, since it names who runs the server and how to reach them;
+	// nothing in it is about one customer. Only an admin saves it.
+	"GET /api/v1/host-contact":  customerOpen,
+	"POST /api/v1/host-contact": adminOnly,
+
+	// Alerts (alerts.go): what needs attention names every website on the
+	// server, and the settings hold the webhook address, a secret. Admin
+	// only, reading included.
+	"GET /api/v1/alerts":       adminOnly,
+	"POST /api/v1/alerts":      adminOnly,
+	"POST /api/v1/alerts/test": adminOnly,
 
 	// Hosting accounts: create, suspend, plans, delete, previews.
 	"GET /api/v1/accounts":              adminOnly,

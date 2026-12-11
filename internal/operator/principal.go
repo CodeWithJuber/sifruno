@@ -85,7 +85,7 @@ func (m *Manager) sessionPrincipal(w http.ResponseWriter, id string, a activeSes
 	}
 	m.mu.Unlock()
 	if a.customer {
-		WriteError(w, 401, "login_disabled", "Your panel login was turned off or removed, so you were signed out. Ask whoever gave you the login to turn it on again or send you a new setup link.")
+		WriteError(w, 401, "login_disabled", "Your panel login was turned off or removed, so you were signed out. Ask your host to turn it on again or to send you a new setup link.")
 	} else {
 		WriteError(w, 409, "view_as_ended", "The customer you were viewing was removed, so the panel went back to your admin view and did nothing. Reload the page.")
 	}

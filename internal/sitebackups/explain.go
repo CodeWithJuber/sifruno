@@ -17,8 +17,12 @@ func (e *registryError) Unwrap() error { return e.err }
 // Explain turns a failed backup, restore, drill or prune into a message that
 // says what happened, why and what to do next, with the step and the
 // broker's own words for "Technical details". kind is backup, restore,
-// drill or prune.
+// drill, prune or list. A list's message is the reason a website's Backups
+// tab shows to its customer as well as to an admin (ExplainList).
 func Explain(err error, kind string) (message, step, detail string) {
+	if kind == "list" {
+		return explainList(err)
+	}
 	var failed *hostaccounts.BackupError
 	var registry *registryError
 	switch {
@@ -38,6 +42,70 @@ func Explain(err error, kind string) (message, step, detail string) {
 		return "The account service could not run the backup tools, so nothing changed. restic, ssh or the MariaDB tools may be missing, or restic is not the version the panel was built for. Run the installer again, then try again.", "", "account service: " + err.Error()
 	default:
 		return "The account service did not answer, so the panel cannot tell how this ended. Reload the page to see the backups as they are now.", "", technical(err.Error())
+	}
+}
+
+// ExplainList says why a website's backups could not be listed. reason is
+// read first by the website's customer as well as by an admin, so it says
+// what happened in plain words that are true for both, and no step: the
+// panel adds the step that fits its reader. details holds what reason
+// leaves out, for Technical details: the step, the admin's step and the
+// internal names, then the broker's own words.
+func ExplainList(err error) (reason, details string) {
+	reason, step, details := explainList(err)
+	if step != "" {
+		details = strings.TrimSpace("step: " + step + "\n" + details)
+	}
+	return reason, details
+}
+
+// explainList is ExplainList as Explain answers it: the reason, the step,
+// and the admin's step with the internal names and the broker's words.
+func explainList(err error) (reason, step, detail string) {
+	const cannot = ", so the backups cannot be listed."
+	lines := func(parts ...string) string {
+		kept := make([]string, 0, len(parts))
+		for _, p := range parts {
+			if p != "" {
+				kept = append(kept, p)
+			}
+		}
+		return strings.Join(kept, "\n")
+	}
+	var failed *hostaccounts.BackupError
+	var registry *registryError
+	switch {
+	case errors.As(err, &failed):
+		said := technical(failed.Detail)
+		switch failed.Step {
+		case "target":
+			return "Backup storage is not set up" + cannot, failed.Step, lines("set up backup storage under Backups, then try again", said)
+		case "connect":
+			return "The backup storage server could not be reached" + cannot, failed.Step, lines("check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user", said)
+		case "password":
+			return "The backups in the backup storage were made with another password, so this server cannot read them.", failed.Step, lines("the storage folder holds a restic repository this server's password does not open: choose an empty folder under Backups, or the folder this server's own backups are in", said)
+		case "repository":
+			return "The backup storage server answered, but the backups there could not be opened" + cannot, failed.Step, lines("restic could not open the repository in the storage folder; restic's message:", said)
+		case "space":
+			return "There is not enough free disk space on this server" + cannot, failed.Step, lines("free up disk space on the server, then try again", said)
+		case "snapshot":
+			return "The list of backups could not be read from the backup storage server.", failed.Step, lines("try again; if it keeps failing, check the storage server", said)
+		}
+		return "A backup step failed" + cannot, failed.Step, lines("the account service's backup step failed", said)
+	case errors.As(err, &registry):
+		return "The panel could not read this website's databases" + cannot, "registry", lines("check that MariaDB is running", technical(registry.Error()))
+	case errors.Is(err, hostaccounts.ErrConflict):
+		return "This website was busy with another change" + cannot, "", "account service: " + technical(err.Error())
+	case errors.Is(err, hostaccounts.ErrInvalid):
+		return "The server refused the request as invalid" + cannot, "", lines("account service: "+technical(err.Error()), "the panel and the account service may be different versions")
+	case errors.Is(err, hostaccounts.ErrNotFound):
+		return "This website's hosting account was not found, so its backups cannot be listed. It may have been deleted.", "", "account service: " + technical(err.Error())
+	case errors.Is(err, hostaccounts.ErrRecovery):
+		return "This website's hosting account has an unfinished change that must be checked first" + cannot, "", lines("account service: "+technical(err.Error()), "it refuses changes until it is checked: check its log (journalctl -u sifruno-broker), put it right, then try again")
+	case errors.Is(err, hostaccounts.ErrUnavailable):
+		return "The server's backup tools could not run" + cannot, "", lines("account service: "+technical(err.Error()), "restic, ssh or the MariaDB tools may be missing, or restic is not the version the panel was built for: run the installer again, then try again")
+	default:
+		return "The server did not answer" + cannot, "", technical(err.Error())
 	}
 }
 

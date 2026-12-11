@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import { Link } from "@tanstack/react-router";
 import { CircleCheck, LoaderCircle, TriangleAlert } from "lucide-react";
@@ -79,7 +79,7 @@ export function DeleteWebsite({ site, s, confirmRef }: { site: WebsiteDetail; s:
   const backup = useLastBackup(id, open && whole, can.backups);
   const backups = backup.read.data;
 
-  const lists = deleteLists(site, { logins: logins.data, backups: backups?.configured });
+  const lists = deleteLists(site, { logins: logins.data, backups: backups?.configured, snapshots: backups && !backups.snapshots_error ? backups.snapshots.length : undefined });
   const offer = backupOffer(backups, Boolean(backup.read.problem), can.backups && can.backUp);
   const waits = whole && deleteWaits(backup.progress);
   const progress = progressText(backup.progress);
@@ -93,12 +93,18 @@ export function DeleteWebsite({ site, s, confirmRef }: { site: WebsiteDetail; s:
   // Enter in the field submits too: while a job runs it does nothing.
   const submit = (event: FormEvent) => { if (waits) { event.preventDefault(); return; } s.removeSite(event); };
   const list = "flex list-disc flex-col gap-1 ps-5 marker:text-muted-foreground";
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
+  // The whole dialog is longer than a phone's screen. Focus starts on its
+  // title, so it opens at the top, with what is deleted in view, and a
+  // screen reader starts there too. Focus in the field at the bottom would
+  // scroll past the lists. The short dialog of a partly deleted website
+  // keeps focus in the field.
   return <Dialog open={open} onOpenChange={s.setDialog}>
-    <DialogContent className="sm:max-w-lg" showCloseButton={false} initialFocus={confirmRef} data-testid="delete-website-dialog" data-waits={waits ? "true" : "false"}>
+    <DialogContent className="sm:max-w-lg" showCloseButton={false} initialFocus={whole ? titleRef : confirmRef} data-testid="delete-website-dialog" data-waits={waits ? "true" : "false"}>
       <form className="contents" onSubmit={submit} noValidate>
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere leading-snug">Delete <bdi translate="no">{site.domain}</bdi>?</DialogTitle>
+          <DialogTitle ref={titleRef} tabIndex={-1} className="wrap-anywhere leading-snug outline-none" data-testid="delete-website-title">Delete <bdi translate="no">{site.domain}</bdi>?</DialogTitle>
           <DialogDescription className="text-start">
             {s.partly ? "This removes its database. It cannot be undone."
               : <>This removes the website and its hosting account <code className="wrap-anywhere">{site.username}</code> from this server. It cannot be undone.</>}

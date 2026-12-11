@@ -6,7 +6,7 @@ import { formatBytes, formatRelative } from "./format";
 // websites/DeleteWebsite.tsx draws them.
 //
 // Each line is what the server's code does, read in the code, not guessed
-// (the report of batch ux-customer-jobs, unit u01, lists file and line):
+// (docs/proofs/ux-customer-jobs/u01-delete-website/README.md lists the files):
 //
 // - internal/wizard/remove.go RemoveSite: the hosting account goes first
 //   (its files, its site on the web server), then the database user and
@@ -55,6 +55,9 @@ export interface DeleteKnown {
   logins?: readonly string[];
   // Whether backup storage is set up on this server.
   backups?: boolean;
+  // How many backups of this website the storage lists. Undefined while
+  // that is not known: still being read, or the list could not be read.
+  snapshots?: number;
 }
 
 export interface DeleteLists { gone: string[]; stays: string[] }
@@ -63,14 +66,15 @@ export function deleteLists(site: DeleteSite, known: DeleteKnown): DeleteLists {
   const others = site.aliases.length, redirects = site.redirect_count;
   const gone = [
     `Its files and the hosting account ${site.username}`,
-    "The database made with the website, or copied in when it was moved here, and its database user",
+    "The database made with the website, or the databases copied in when it was moved here, with their database users",
     ...(others || redirects ? [`Its ${[others ? plural(others, "other domain", "other domains") : "", redirects ? plural(redirects, "redirect", "redirects") : ""].filter(Boolean).join(" and ")}`] : []),
     "Its certificate, cron jobs and SSH keys for SFTP access",
     ...(site.state === "suspended" ? ["The reason it is suspended"] : []),
     "Its cPanel backup file, if one is waiting to be downloaded",
   ];
   const stays = [
-    ...(known.backups ? ["Its backups on your backup storage. The panel no longer lists or restores them."] : []),
+    // No line for a website the storage lists no backup of: nothing stays.
+    ...(known.backups && known.snapshots !== 0 ? [`${known.snapshots === undefined ? "Any backups of it" : "Its backups"} on your backup storage. The panel no longer lists or restores them.`] : []),
     known.logins === undefined ? "Any customer login that opens it, without this website"
       : known.logins.length === 0 ? "" : `${known.logins.length === 1 ? "The customer login" : "The customer logins"} ${nameList(known.logins)}, without this website`,
     "Its entries in Activity",
@@ -193,8 +197,9 @@ export function backupFailedProblem(result: ResultSeen): { what: string; why: st
 
 // Where the backups of a deleted website are found: the panel cannot list
 // them once the website is gone, so the admin reads them from the storage.
+// The page no longer knows whether the website had any, so it says "if".
 export function afterDeleteBackups(configured: boolean | undefined): string {
-  return configured ? "Its backups stay on your backup storage. The panel no longer lists them; restoring one needs the backup password you saved." : "";
+  return configured ? "If this website had backups, they are still on your backup storage. The panel no longer lists them; restoring one needs the backup password you saved." : "";
 }
 // Technical details for that line: the repository's own words.
 export const afterDeleteTechnical = (accountId: string) => `restic snapshots tagged acct-${accountId}, host sifruno`;

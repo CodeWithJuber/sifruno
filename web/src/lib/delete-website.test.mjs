@@ -29,10 +29,10 @@ test("names are listed in words, and many are counted", () => {
 });
 
 test("the lists with everything known: other domains, a customer, backups set up", () => {
-  const lists = d.deleteLists(site({ aliases: [{}, {}], redirect_count: 1, state: "suspended" }), { logins: ["alice"], backups: true });
+  const lists = d.deleteLists(site({ aliases: [{}, {}], redirect_count: 1, state: "suspended" }), { logins: ["alice"], backups: true, snapshots: 3 });
   assert.deepEqual(lists.gone, [
     "Its files and the hosting account shop",
-    "The database made with the website, or copied in when it was moved here, and its database user",
+    "The database made with the website, or the databases copied in when it was moved here, with their database users",
     "Its 2 other domains and 1 redirect",
     "Its certificate, cron jobs and SSH keys for SFTP access",
     "The reason it is suspended",
@@ -48,9 +48,13 @@ test("the lists with everything known: other domains, a customer, backups set up
 
 test("the lists say less, never more, when a part is not known", () => {
   const lists = d.deleteLists(site(), {});
-  assert.equal(lists.gone[1], "The database made with the website, or copied in when it was moved here, and its database user");
+  assert.equal(lists.gone[1], "The database made with the website, or the databases copied in when it was moved here, with their database users");
   assert.ok(!lists.gone.some((line) => line.includes("other domain") || line.includes("suspended")));
   assert.ok(!lists.stays.some((line) => line.includes("backup storage")), "no backups line without knowing backups are set up");
+  // Backups set up, and the storage lists none of this website: nothing stays, so no line.
+  assert.ok(!d.deleteLists(site(), { backups: true, snapshots: 0 }).stays.some((line) => line.includes("backup")));
+  // Backups set up, but the list could not be read: the line says "any".
+  assert.equal(d.deleteLists(site(), { backups: true }).stays[0], "Any backups of it on your backup storage. The panel no longer lists or restores them.");
   assert.ok(lists.stays.includes("Any customer login that opens it, without this website"));
   // No customer login opens it: no line about one.
   const moved = d.deleteLists(site(), { logins: [], backups: false });
@@ -147,7 +151,8 @@ test("a failed backup says what, why (the server's words), next, and keeps the s
 test("after the delete: where the backups are, with the repository's words kept for Technical details", () => {
   assert.equal(d.afterDeleteBackups(false), "");
   assert.equal(d.afterDeleteBackups(undefined), "");
-  assert.match(d.afterDeleteBackups(true), /stay on your backup storage/);
+  // The page no longer knows whether the website had backups, so it says "if".
+  assert.equal(d.afterDeleteBackups(true), "If this website had backups, they are still on your backup storage. The panel no longer lists them; restoring one needs the backup password you saved.");
   assert.ok(!/restic/.test(d.afterDeleteBackups(true)));
   assert.equal(d.afterDeleteTechnical("a".repeat(32)), `restic snapshots tagged acct-${"a".repeat(32)}, host sifruno`);
 });

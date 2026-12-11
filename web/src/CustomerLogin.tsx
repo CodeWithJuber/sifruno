@@ -37,11 +37,11 @@ function setupProblem(error: unknown): Problem {
   if (!(error instanceof AuthError)) return { what: "Setup stopped", why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
   const technical = `HTTP ${error.status || "none"}${error.code ? ` (${error.code})` : ""}`;
   switch (error.code) {
-    case "setup_link_invalid": return { what: "This setup link does not work", why: error.message, next: "Ask whoever sent it for a new link, then open the new one.", technical, status: error.status };
+    case "setup_link_invalid": return { what: "This setup link does not work", why: error.message, next: "Ask your host for a new link, then open the new one.", technical, status: error.status };
     case "rate_limited": return { what: "Too many tries", why: error.message, next: "Wait a minute, then open the link again.", technical, status: error.status };
     case "origin_not_allowed": return { what: "Setup was refused", why: error.message, next: "Open the link exactly as you got it, in the browser's address bar.", technical, status: error.status };
     case "connection_failed": return { what: "Setup stopped", why: error.message, next: "Check that this device is online, then try again.", technical, status: 0 };
-    default: return { what: "Setup stopped", why: error.message, next: "Try again in a minute. If it keeps failing, tell whoever sent you the link.", technical, status: error.status };
+    default: return { what: "Setup stopped", why: error.message, next: "Try again in a minute. If it keeps failing, tell your host.", technical, status: error.status };
   }
 }
 
@@ -153,7 +153,7 @@ export function CustomerSetup() {
       <AlertTitle id="setup-missing">This page needs the whole setup link</AlertTitle>
       <AlertDescription className="flex flex-col gap-1">
         <span>The address has no setup code after the # sign. It may have been cut short when it was copied.</span>
-        <span><span className="font-medium">Next step:</span> open the link again from the message you got, or ask whoever sent it for a new one.</span>
+        <span><span className="font-medium">Next step:</span> open the link again from the message you got, or ask your host for a new one.</span>
       </AlertDescription>
     </Alert>
   </section>;
@@ -518,7 +518,7 @@ export function CustomerAccount() {
         <h2 id="account-login" className="min-w-0 wrap-anywhere" data-testid="account-username">{name ? <bdi translate="no">{name}</bdi> : "Signed in with the access key"}</h2>
         {customer && <Badge variant="outline">Customer</Badge>}
       </div>
-      {customer && <div className="text-sm text-muted-foreground">Lost your phone or password? Ask whoever gave you this login for a new setup link.</div>}
+      {customer && <div className="text-sm text-muted-foreground">Lost your phone or password? Ask your host for a new setup link.</div>}
       {session.view_as && <div className="text-sm text-muted-foreground" data-testid="account-view-as-note">Its password and authenticator app belong to <bdi translate="no">{session.view_as}</bdi>. Go back to your admin view to change yours.</div>}
       {!session.username && <div className="text-sm text-muted-foreground" data-testid="account-key-note">The access key has no password or authenticator app. Sign in with your admin username to change those.</div>}
     </section>
@@ -562,7 +562,7 @@ export function CustomerAccount() {
       {sitesProblem && <ProblemAlert problem={sitesProblem} onRetry={() => setAttempt((value) => value + 1)} testId="account-websites-problem" />}
       {!sites && !sitesProblem && <div aria-busy="true"><span className="sr-only">Loading your websites…</span><Skeleton className="h-10 w-full" /></div>}
       {sites && (sites.length === 0
-        ? <div className="text-sm text-muted-foreground">No websites yet. Ask whoever gave you this login to add yours.</div>
+        ? <div className="text-sm text-muted-foreground">No websites yet. Ask your host to add yours.</div>
         : <ul role="list" className="flex flex-col gap-2" data-testid="account-websites-list">
           {sites.map((site) => <li key={site.account_id}>
             <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="inline-flex items-center gap-2 text-sm font-medium text-primary underline-offset-4 hover:underline">

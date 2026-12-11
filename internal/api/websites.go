@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/olsweb"
+	"sifruno/internal/suspendnote"
 	"sifruno/internal/wizard"
 )
 
@@ -47,6 +49,17 @@ type Website struct {
 	// Aliases and RedirectCount come from the broker's account list.
 	Aliases       []WebsiteDomain `json:"aliases" doc:"The website's other domains, which serve the same site, each with what its HTTPS is."`
 	RedirectCount int             `json:"redirect_count" doc:"How many redirects the website has; its own page lists them."`
+	// Suspension comes from the panel's own record (internal/suspendnote).
+	Suspension *WebsiteSuspension `json:"suspension,omitempty" doc:"Why and since when the website is suspended, when it was suspended on its page or through the state action. Only while state is suspended; left out otherwise."`
+}
+
+// WebsiteSuspension is what the panel kept when the website was suspended.
+// The reason is the admin's own words for the website's customer: text,
+// never markup.
+type WebsiteSuspension struct {
+	Reason      string `json:"reason" doc:"The reason the admin gave, shown to the website's customer. Empty when none was given. At most 200 letters, one line, no control characters."`
+	SuspendedAt string `json:"suspended_at" doc:"When the website was suspended, RFC 3339."`
+	SuspendedBy string `json:"suspended_by,omitempty" doc:"Who suspended it or last changed the reason, as the panel's journal names them. Left out for a customer's session."`
 }
 
 // WebsiteLimits are the hosting account's limits, read only here: the
@@ -73,6 +86,8 @@ type WebsiteDetail struct {
 	Redirects      []WebsiteRedirect `json:"redirects" doc:"The website's redirects: whole domains first, then paths. Empty when the account service did not answer for them; redirect_count still says how many there are."`
 	// AccessRules come from the broker's access-rules read (access.go).
 	AccessRules *WebsiteAccessRules `json:"access_rules,omitempty" doc:"The access rules the website applies from the .htaccess files its plugins ship, and the files whose access rules it does not apply. Left out until the account service has checked the site's current public_html, or when it did not answer."`
+	// SuspensionWarning is set by the state action only.
+	SuspensionWarning string `json:"suspension_warning,omitempty" doc:"In the state action's answer only: the website is suspended, but the reason given could not be kept. Says what the customer sees now and what to do."`
 }
 
 // WebsiteAccessRules is what a website's .htaccess files give it: the
@@ -109,6 +124,8 @@ type WebsitePHPBody struct {
 type WebsiteStateBody struct {
 	State            string `json:"state" enum:"active,suspended" doc:"suspended stops the site from serving; active serves it again."`
 	ExpectedRevision uint64 `json:"expected_revision" minimum:"1" doc:"The revision the site entry had."`
+	// Reason is a pointer: left out keeps the reason a suspended site has.
+	Reason *string `json:"reason,omitempty" doc:"With state suspended only: the reason the website's customer is shown, such as Invoice 1042 is unpaid. Visitors of the website do not see it. Trimmed; at most 200 letters on one line, no control characters. Left out, a suspended site keeps the reason it has; empty removes it. Resuming removes it."`
 }
 type WebsiteDeleteBody struct {
 	ConfirmDomain    string `json:"confirm_domain" maxLength:"253" doc:"The site's domain, typed by the person to confirm."`
@@ -180,6 +197,10 @@ const (
 	websiteResuspended = "Suspension applied again on the website's page"
 	websiteResumed     = "Resumed on the website's page"
 	websiteFolderUsed  = "Current public_html used on the website's page"
+
+	websiteReasonOnResume = "A reason goes with a suspension only; resuming removes it. Send the resume without a reason. Nothing changed."
+	websiteReasonNoStore  = "This panel cannot keep a suspension's reason, so nothing changed. Suspend without a reason, or ask whoever runs this server to check the panel's state folder (suspend-notes)."
+
 	websiteChangeLimit = 6 * time.Minute  // the least a broker web change gets: its apply alone may take 4
 	websiteActionWait  = 11 * time.Minute // the response deadline of a site action: a delete may take 10
 )
@@ -350,6 +371,23 @@ func registerWebsites(a huma.API, o Options) {
 			// settings again, journaled like any change.
 			reason, rejected = websiteResuspended, "The web server's configuration test failed, so the suspension was not applied again and nothing changed. The site stays suspended. Ask whoever runs this server to check the web server."
 		}
+		// The customer's reason is checked before anything changes. It is
+		// never the account service's Reason, which stays the journal's own
+		// internal text.
+		var given *string
+		if in.Body.Reason != nil {
+			switch {
+			case in.Body.State == "active":
+				return nil, huma.Error422UnprocessableEntity(websiteReasonOnResume)
+			case o.SuspendNotes == nil:
+				return nil, huma.Error503ServiceUnavailable(websiteReasonNoStore)
+			}
+			clean, err := suspendnote.CleanReason(*in.Body.Reason)
+			if err != nil {
+				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+			given = &clean
+		}
 		switch {
 		case in.Body.ExpectedRevision == 0:
 			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
@@ -363,7 +401,13 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, websiteChangeError(err, rejected)
 		}
 		site.State, site.Revision = changed.State, changed.Revision
-		return detail(ctx, site), nil
+		// The state changed; from here the answer says so whatever happens
+		// to the note.
+		warning := keepSuspension(ctx, o, site, account.State == "suspended", given)
+		site.Suspension = websiteSuspension(ctx, o, site)
+		out := detail(ctx, site)
+		out.Body.SuspensionWarning = warning
+		return out, nil
 	})
 	huma.Register(a, change("use-website-folder", "folder"), func(ctx context.Context, in *websiteFolderInput) (*websiteOutput, error) {
 		site, account, err := findWebsite(ctx, o, in.AccountID)
@@ -414,6 +458,7 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, websiteRemoveError(err)
 		}
 		forgetWebsite(o, in.AccountID)
+		forgetSuspension(o, in.AccountID)
 		out := WebsiteDeleted{Domain: done.Domain, Removed: done.Removed, Kept: done.Kept, SuspendedFirst: done.SuspendedFirst}
 		if out.Kept == nil {
 			out.Kept = []string{}
@@ -498,6 +543,17 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 		}
 		listed[id] = true
 	}
+	var notes map[string]suspendnote.Note
+	if o.SuspendNotes != nil {
+		if notes, err = o.SuspendNotes.All(); err != nil {
+			log.Printf("suspension reasons: %v", err)
+		}
+	}
+	for i := range sites {
+		if n, ok := notes[sites[i].AccountID]; ok {
+			sites[i].Suspension = suspensionFrom(ctx, o, sites[i], n)
+		}
+	}
 	if usage := listUsage(ctx, o); usage != nil {
 		for i := range sites {
 			if sites[i].State != partlyDeleted {
@@ -527,7 +583,9 @@ func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccoun
 		}
 		for _, a := range accounts {
 			if a.ID == id {
-				return website(a, j, o.Certificates), a, nil
+				site := website(a, j, o.Certificates)
+				site.Suspension = websiteSuspension(ctx, o, site)
+				return site, a, nil
 			}
 		}
 		if j.DeleteRevision > 0 {
@@ -584,4 +642,111 @@ func websitesListFailed(err error) error {
 		return huma.Error503ServiceUnavailable(websitesListRecovery)
 	}
 	return huma.Error503ServiceUnavailable(websitesNoBroker)
+}
+
+// keepSuspension records the suspension the state action just made, or
+// forgets it after a resume. It runs only after the account service changed
+// the state, so it never undoes that: a note it cannot keep is logged, and
+// when the admin gave a reason the answer carries a warning that says the
+// website is suspended and what its customer sees. given is the cleaned
+// reason, or nil when the body had none; wasSuspended: the site was
+// suspended before (a suspend applied again).
+func keepSuspension(ctx context.Context, o Options, site Website, wasSuspended bool, given *string) string {
+	store := o.SuspendNotes
+	if store == nil {
+		return ""
+	}
+	if site.State != "suspended" {
+		if err := store.Remove(site.AccountID); err != nil {
+			log.Printf("suspension reasons: %s was resumed but its reason could not be removed (a later read removes it): %v", site.AccountID, err)
+		}
+		return ""
+	}
+	before, had, err := store.Get(site.AccountID)
+	if err != nil {
+		log.Printf("suspension reasons: %s was suspended but its reason could not be read: %v", site.AccountID, err)
+		if given != nil {
+			return websiteReasonNotKept(false)
+		}
+		return ""
+	}
+	note := suspendnote.Note{SuspendedAt: time.Now(), By: siteActor(ctx), Revision: site.Revision}
+	if had && wasSuspended {
+		// Still the same suspension: since when stays.
+		note.SuspendedAt = before.SuspendedAt
+		note.Reason = before.Reason
+		if given == nil {
+			note.By = before.By
+		}
+	}
+	if given != nil {
+		note.Reason = *given
+	}
+	if err := store.Put(site.AccountID, note); err != nil {
+		log.Printf("suspension reasons: %s was suspended but its reason could not be kept: %v", site.AccountID, err)
+		if given != nil {
+			return websiteReasonNotKept(had && wasSuspended && before.Reason != "")
+		}
+	}
+	return ""
+}
+
+// websiteReasonNotKept is the warning of a suspension whose reason could
+// not be kept: the website is suspended either way.
+func websiteReasonNotKept(oldReasonShown bool) string {
+	sees := "so its customer sees no reason"
+	if oldReasonShown {
+		sees = "so its customer still sees the reason given before"
+	}
+	return "The website is suspended, but the panel could not keep the reason you gave, " + sees + ". Use Change the reason to try again; if that fails too, ask whoever runs this server to check the panel's state folder (suspend-notes)."
+}
+
+// websiteSuspension is the site's kept suspension, or nil: no store, no
+// note, the site is not suspended, or the store could not be read.
+func websiteSuspension(ctx context.Context, o Options, site Website) *WebsiteSuspension {
+	if o.SuspendNotes == nil {
+		return nil
+	}
+	n, ok, err := o.SuspendNotes.Get(site.AccountID)
+	if err != nil {
+		log.Printf("suspension reasons: %v", err)
+		return nil
+	}
+	if !ok {
+		return nil
+	}
+	return suspensionFrom(ctx, o, site, n)
+}
+
+// suspensionFrom shows a note only while the site is still suspended. A
+// site found live at a newer revision than its note was resumed since,
+// wherever that happened, so its note goes: a later suspension must not
+// show an old reason. A read that saw an older revision leaves it alone.
+// Only an admin's own session learns who suspended it.
+func suspensionFrom(ctx context.Context, o Options, site Website, n suspendnote.Note) *WebsiteSuspension {
+	if site.State == "active" && site.Revision > n.Revision {
+		if err := o.SuspendNotes.RemoveIf(site.AccountID, n); err != nil {
+			log.Printf("suspension reasons: %s is live again but its reason could not be removed: %v", site.AccountID, err)
+		}
+		return nil
+	}
+	if site.State != "suspended" || site.Revision < n.Revision {
+		return nil
+	}
+	out := &WebsiteSuspension{Reason: n.Reason, SuspendedAt: n.SuspendedAt.UTC().Format(time.RFC3339)}
+	if mayNameOthers(ctx) {
+		out.SuspendedBy = n.By
+	}
+	return out
+}
+
+// forgetSuspension removes a deleted website's note. The delete already
+// happened; a note left behind is never shown, since no website has its id.
+func forgetSuspension(o Options, accountID string) {
+	if o.SuspendNotes == nil {
+		return
+	}
+	if err := o.SuspendNotes.Remove(accountID); err != nil {
+		log.Printf("suspension reasons: website %s was deleted but its reason could not be removed: %v", accountID, err)
+	}
 }

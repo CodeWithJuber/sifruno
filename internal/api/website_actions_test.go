@@ -459,12 +459,15 @@ func TestWebsiteActionAdmission(t *testing.T) {
 			t.Fatalf("%s cross-origin: %d", action, w.Code)
 		}
 		only := "Send only " + first[action] + " and expected_revision."
+		if action == "state" {
+			only = "Send only state, expected_revision and reason."
+		}
 		for _, tc := range []struct {
 			name, body string
 			status     int
 			detail     string
 		}{
-			{"unknown key", strings.Replace(body, `{`, `{"reason":"x",`, 1), 422, only},
+			{"unknown key", strings.Replace(body, `{`, `{"note":"x",`, 1), 422, only},
 			{"case alias", strings.Replace(body, `"expected_revision"`, `"Expected_Revision"`, 1), 422, only},
 			{"another action's key", strings.Replace(body, `{`, `{"domain":"example.com",`, 1), 422, only},
 			{"duplicate key", strings.Replace(body, `{`, `{"expected_revision":1,`, 1), 422, "expected_revision more than once"},

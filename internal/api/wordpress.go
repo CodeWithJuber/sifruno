@@ -72,7 +72,7 @@ var wizardFields = map[string][]wizardField{
 	"wordpress": {{name: "domain"}, {name: "title"}, {name: "admin_user"}, {name: "admin_email"}, {name: "admin_password"}, {name: "php_version"}},
 	"php-site":  {{name: "domain"}, {name: "php_version"}, {name: "database"}, {name: "database_password"}},
 	"php":       {{name: "php_version"}, {name: "expected_revision", whole: true}},
-	"state":     {{name: "state"}, {name: "expected_revision", whole: true}},
+	"state":     {{name: "state"}, {name: "expected_revision", whole: true}, {name: "reason"}},
 	"folder":    {{name: "expected_revision", whole: true}},
 	"delete":    {{name: "confirm_domain"}, {name: "expected_revision", whole: true}},
 	// The site page's domains and redirects.

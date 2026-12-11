@@ -1,0 +1,15 @@
+== L. Limits: a mouse press on a button while an empty field has focus (control build: the click is expected to be lost)
+      cancel-limits: while pressed, the field's message showed and the button moved 20px (1px is the pressed look); the click was lost
+PASS  L-cancel-limits admin 1440 px (control build): cancel-limits: the old build loses the click (the bug the fix is for)
+PASS  L-cancel-limits admin 1440 px (control build): no error in the page
+      limits-defaults: while pressed, the field's message showed and the button moved 20px (1px is the pressed look); the click was lost
+PASS  L-limits-defaults admin 1440 px (control build): limits-defaults: the old build loses the click (the bug the fix is for)
+PASS  L-limits-defaults admin 1440 px (control build): no error in the page
+      cancel-limits: while pressed, the field's message showed and the button moved 1px (1px is the pressed look); the click landed
+FAIL  L-cancel-limits admin 390 px (control build): cancel-limits: the old build loses the click (the bug the fix is for)
+PASS  L-cancel-limits admin 390 px (control build): no error in the page
+      limits-defaults: while pressed, the field's message showed and the button moved 49px (1px is the pressed look); the click was lost
+PASS  L-limits-defaults admin 390 px (control build): limits-defaults: the old build loses the click (the bug the fix is for)
+PASS  L-limits-defaults admin 390 px (control build): no error in the page
+
+7/8 checks passed; PASS 7, FAIL 1

@@ -1,0 +1,29 @@
+{
+  "body": {
+    "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+    "detail": "This website changed after the page loaded it, so nothing changed. Reload the page, check the website, then try again.",
+    "status": 409,
+    "title": "Conflict"
+  },
+  "headers": {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/problem+json",
+    "X-Content-Type-Options": "nosniff"
+  },
+  "provenance": "real panel handler (api.New) in a throwaway go test; account service is the unit tests' fake phpSettingsBroker",
+  "request": {
+    "body": {
+      "expected_revision": 2,
+      "settings": [
+        {
+          "name": "max_input_vars",
+          "value": "2000"
+        }
+      ]
+    },
+    "method": "POST",
+    "path": "/api/v1/websites/sites/acc00000000000000000000000000001/php-settings",
+    "who": "admin"
+  },
+  "status": 409
+}

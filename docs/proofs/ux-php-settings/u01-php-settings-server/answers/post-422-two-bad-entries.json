@@ -1,0 +1,49 @@
+{
+  "body": {
+    "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+    "detail": "The PHP settings were not saved: 2 of them are not values this website can use. Correct them, then save again.",
+    "errors": [
+      {
+        "location": "body.settings[0].value",
+        "message": "memory_limit must be from 32M to 512M (this website's memory).",
+        "value": "1G"
+      },
+      {
+        "location": "body.settings[2].value",
+        "message": "max_execution_time must be from 1 to 3600 seconds. Write it as a whole number of seconds with no leading zero, such as 120.",
+        "value": "0120"
+      }
+    ],
+    "status": 422,
+    "title": "Unprocessable Entity"
+  },
+  "headers": {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/problem+json",
+    "X-Content-Type-Options": "nosniff"
+  },
+  "provenance": "real panel handler (api.New) in a throwaway go test; account service is the unit tests' fake phpSettingsBroker",
+  "request": {
+    "body": {
+      "expected_revision": 3,
+      "settings": [
+        {
+          "name": "memory_limit",
+          "value": "1G"
+        },
+        {
+          "name": "max_input_vars",
+          "value": "3000"
+        },
+        {
+          "name": "max_execution_time",
+          "value": "0120"
+        }
+      ]
+    },
+    "method": "POST",
+    "path": "/api/v1/websites/sites/acc00000000000000000000000000001/php-settings",
+    "who": "admin"
+  },
+  "status": 422
+}

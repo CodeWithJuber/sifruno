@@ -275,7 +275,7 @@ function ReleaseAction({ report, release, checking, canStart, onCheck, onUpdate 
           <div><span className="font-medium">Next step:</span> Keep this build, or install {release.tag} instead. The panel restarts during the install; websites keep running.</div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" disabled={!canStart} onClick={onUpdate} data-testid="update-replace"><CircleArrowUp aria-hidden="true" data-icon="inline-start" />Install <span translate="no">{release.tag}</span> instead</Button>
+          <Button type="button" variant="outline" disabled={!canStart} onClick={onUpdate} data-testid="update-replace"><CircleArrowUp aria-hidden="true" data-icon="inline-start" /><span>Install <span translate="no">{release.tag}</span> instead</span></Button>
           {checkAgain}
         </div>
       </div>;

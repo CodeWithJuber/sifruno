@@ -66,6 +66,10 @@ type Options struct {
 	// PanelHosts are the panel's own --panel-host names, which no website
 	// may take as a domain.
 	PanelHosts []string
+	// ServerAddress is this server's public address (--dns-ip), which a
+	// website's domains point at. A website's page shows it only when it
+	// is one visitors can reach (websitePointTo).
+	ServerAddress string
 	// PhpMyAdmin opens phpMyAdmin for a website, on phpMyAdmin's own origin
 	// (internal/phpmyadmin): never this one. Nil answers 503 on the open
 	// route.

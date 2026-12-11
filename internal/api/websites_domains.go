@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -38,6 +39,40 @@ type SiteCertificates interface {
 type WebsiteDomain struct {
 	Name  string `json:"name"`
 	HTTPS string `json:"https" enum:"on,waiting_for_dns,pending,off" doc:"on: the site's certificate covers it. waiting_for_dns: the last certificate request left it out because it does not reach this server yet; it needs the same DNS record as the site's domain. pending: no certificate covers it yet; the panel asks for one after a change and when its renewal check runs. off: website certificates are not set up on this server."`
+}
+
+// WebsitePointTo is the DNS record a website's domains need to reach this
+// server: its public address, as the panel was given it (--dns-ip; the
+// installer passes its --public-ip), and the record type for it.
+type WebsitePointTo struct {
+	Type    string `json:"type" enum:"A,AAAA" doc:"A for an IPv4 address, AAAA for an IPv6 one."`
+	Address string `json:"address" doc:"This server's public address, the value of the record."`
+}
+
+// websitePointTo is the record a website's domains need, or nil when the
+// panel's address is not one visitors can reach: empty, not an address,
+// unspecified, loopback, private, link-local, multicast, shared
+// (100.64.0.0/10) or reserved. The rule is the installer's
+// (public_ip_literal in scripts/install/install.sh), so an address the
+// installer would refuse is never offered here either. The dev default,
+// 127.0.0.1, gives nil.
+func websitePointTo(address string) *WebsitePointTo {
+	a, err := netip.ParseAddr(strings.TrimSpace(address))
+	if err != nil || a.Zone() != "" {
+		return nil
+	}
+	a = a.Unmap()
+	if !a.IsGlobalUnicast() || a.IsPrivate() {
+		return nil
+	}
+	if a.Is4() {
+		b := a.As4()
+		if b[0] == 0 || b[0] >= 224 || (b[0] == 100 && b[1]&0xc0 == 64) {
+			return nil
+		}
+		return &WebsitePointTo{Type: "A", Address: a.String()}
+	}
+	return &WebsitePointTo{Type: "AAAA", Address: a.String()}
 }
 
 // WebsiteRedirect is one redirect of a website.

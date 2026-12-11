@@ -59,7 +59,14 @@ export interface Website {
   // redirects it has; empty and 0 from a server before domains.
   aliases: WebsiteAliasSummary[];
   redirect_count: number;
+  // Why and since when the website is suspended, while it is and the panel
+  // kept it. Left out otherwise, and by a server from before reasons.
+  suspension?: WebsiteSuspension;
 }
+// The reason is the admin's own words for the customer (at most 200
+// letters, one line; empty when none was given). suspended_by is there for
+// an admin's own session only.
+export interface WebsiteSuspension { reason: string; suspended_at: string; suspended_by?: string }
 // Disk use against the quota, and the response bytes the site served this
 // month by its access log. traffic_complete is false while older log lines
 // are still being counted, so the number can still grow.
@@ -99,6 +106,9 @@ export interface WebsiteDetail extends Website {
   php_versions: string[];
   php_installable: string[];
   access_rules?: WebsiteAccessRules;
+  // In the state change's answer only: the website is suspended, but the
+  // reason given could not be kept; says what the customer sees now.
+  suspension_warning?: string;
 }
 // A finished install: the version, and what is installed and installable
 // on the server now.
@@ -154,6 +164,8 @@ export function parseWebsite(v: unknown): Website | undefined {
   const redirectCount = v.redirect_count === undefined ? 0 : v.redirect_count;
   if (!aliases || !Number.isSafeInteger(redirectCount) || (redirectCount as number) < 0) return undefined;
   if (v.always_https !== undefined && typeof v.always_https !== "boolean") return undefined;
+  const suspension = v.suspension === undefined ? undefined : parseSuspension(v.suspension);
+  if (v.suspension !== undefined && !suspension) return undefined;
   return {
     account_id: v.account_id, username: v.username, domain: v.domain, kind: v.kind, state: v.state,
     https: { on: https.on, not_after: https.not_after as string, ...(https.source === "copied" ? { source: "copied" as const } : {}) },
@@ -163,7 +175,17 @@ export function parseWebsite(v: unknown): Website | undefined {
     ...(limits ? { limits } : {}),
     ...(usage ? { usage } : {}),
     aliases, redirect_count: redirectCount as number,
+    ...(suspension ? { suspension } : {}),
   };
+}
+
+// The server's rule for a reason (internal/suspendnote): one line, no
+// control characters, at most 200 letters. The length is bounded before
+// the letters are counted.
+function parseSuspension(v: unknown): WebsiteSuspension | undefined {
+  if (!object(v) || !shortText(v.reason, 800) || /[\p{Zl}\p{Zp}]/u.test(v.reason) || [...v.reason].length > 200 || !date(v.suspended_at)) return undefined;
+  if (v.suspended_by !== undefined && !shortText(v.suspended_by, 200)) return undefined;
+  return { reason: v.reason, suspended_at: v.suspended_at, ...(text(v.suspended_by) && v.suspended_by ? { suspended_by: v.suspended_by } : {}) };
 }
 
 // The site's other domains as the list shows them. A server before domains
@@ -201,7 +223,11 @@ export function parseWebsiteDetail(v: unknown): WebsiteDetail | undefined {
   if (!site || !object(v) || !versionList(v.php_versions) || !(v.php_installable === undefined || versionList(v.php_installable))) return undefined;
   const access = v.access_rules === undefined ? undefined : parseAccessRules(v.access_rules);
   if (v.access_rules !== undefined && !access) return undefined;
-  return { ...site, php_versions: [...v.php_versions], php_installable: [...(v.php_installable ?? [])], ...(access ? { access_rules: access } : {}) };
+  if (v.suspension_warning !== undefined && !(shortText(v.suspension_warning, 1000) && v.suspension_warning)) return undefined;
+  return {
+    ...site, php_versions: [...v.php_versions], php_installable: [...(v.php_installable ?? [])], ...(access ? { access_rules: access } : {}),
+    ...(text(v.suspension_warning) ? { suspension_warning: v.suspension_warning } : {}),
+  };
 }
 
 // The server bounds what it sends: 32 rules, and the notes of LiveRules and
@@ -332,8 +358,8 @@ export function deletedSummary(done: WebsiteDeleted): string {
 
 // ---- Errors -----------------------------------------------------------------
 
-type Operation = "list" | "read" | "php" | "install" | "suspend" | "resuspend" | "resume" | "folder" | "delete";
-const changes: readonly Operation[] = ["php", "install", "suspend", "resuspend", "resume", "folder", "delete"];
+type Operation = "list" | "read" | "php" | "install" | "suspend" | "resuspend" | "reason" | "resume" | "folder" | "delete";
+const changes: readonly Operation[] = ["php", "install", "suspend", "resuspend", "reason", "resume", "folder", "delete"];
 const isChange = (operation: Operation) => changes.includes(operation);
 
 const whatFailed: Record<Operation, string> = {
@@ -343,6 +369,7 @@ const whatFailed: Record<Operation, string> = {
   install: "The PHP version was not installed.",
   suspend: "The website was not suspended.",
   resuspend: "The suspension was not applied again.",
+  reason: "The reason was not changed.",
   resume: "The website was not resumed.",
   folder: "The current public_html was not used.",
   delete: "The website was not deleted.",
@@ -374,6 +401,7 @@ const rejectedNext: Partial<Record<Operation, string>> = {
   install: "Read Technical details, put the cause right, then reload the page and try again.",
   suspend: "Try again after the web server has been checked.",
   resuspend: "Try again after the web server has been checked.",
+  reason: "Put right what the message says, then save the reason again.",
   resume: "Try again after the web server has been checked.",
   delete: "Type the website's domain exactly as it is shown, then try again.",
 };
@@ -522,10 +550,13 @@ export async function installPhpVersion(version: string, options: { signal?: Abo
 
 // Suspended, the site answers every visitor with an error page; active, it
 // serves again. Suspending a suspended site installs its suspended web
-// server settings again.
-export async function setWebsiteState(site: Website, state: "active" | "suspended", options: { signal?: AbortSignal } = {}): Promise<WebsiteDetail> {
-  const operation = state === "active" ? "resume" : site.state === "suspended" ? "resuspend" : "suspend";
-  return changedSite(operation, site, "state", await change(operation, site, "state", { state }, options.signal));
+// server settings again. reason (suspend only, from reasonBody in
+// suspend-reason.ts): left out keeps the reason a suspended site has, ""
+// removes it.
+export async function setWebsiteState(site: Website, state: "active" | "suspended", options: { signal?: AbortSignal; reason?: string } = {}): Promise<WebsiteDetail> {
+  const operation = state === "active" ? "resume" : site.state === "suspended" ? (options.reason !== undefined ? "reason" : "resuspend") : "suspend";
+  const field: Record<string, string> = { state, ...(state === "suspended" && options.reason !== undefined ? { reason: options.reason } : {}) };
+  return changedSite(operation, site, "state", await change(operation, site, "state", field, options.signal));
 }
 
 // Records the hosting account's current public_html as the site's folder,

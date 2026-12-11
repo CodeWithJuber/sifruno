@@ -92,6 +92,13 @@
   ask for them. (Needs human review: the session routes are open to a
   customer's login, each scoped to the caller's own sessions.)
 
+### Fixed
+
+- The SFTP guide on a website's Files tab no longer tells an admin to
+  use "the port your host gave you". Its app steps now say, to every
+  reader, to type another port only if this server's SSH uses one; the
+  Port line above them still says who to ask.
+
 ## [0.2.0] - 2026-12-12
 
 ### Changed

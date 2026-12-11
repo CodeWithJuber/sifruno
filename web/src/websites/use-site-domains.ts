@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { addDomain, addRedirect, alwaysHttpsOutcome, getSiteDomains, removeDomain, removeRedirect, setAlwaysHttps } from "@/lib/site-domains-api";
 import type { SiteDomains, WebsiteRedirect } from "@/lib/site-domains-api";
+import { addressFrom } from "@/lib/dns-help";
+import type { Address } from "@/lib/dns-help";
 import { useAnnouncer, useChange, useRead } from "./state";
 
 // A website's Domains and SSL: its aliases and redirects with an add and a
@@ -54,4 +56,23 @@ export function useSiteDomains(accountId: string) {
       return ok;
     },
   };
+}
+
+// Where a just-made website's domains point, for the end of New website:
+// one read of the website (GET /api/v1/websites/sites/{account_id}), for
+// this server's address and the website's own names. Without an account
+// id there is nothing to read, and the card says it could not read it.
+export function usePointTo(accountId: string | undefined): { address: Address; names: string[] } {
+  const [state, setState] = useState<{ address: Address; names: string[] }>({ address: { state: accountId ? "loading" : "unread" }, names: [] });
+  useEffect(() => {
+    if (!accountId) return;
+    const controller = new AbortController();
+    setState({ address: { state: "loading" }, names: [] });
+    getSiteDomains(accountId, { signal: controller.signal }).then(
+      (site) => setState({ address: addressFrom(site.point_to), names: site.aliases.map((alias) => alias.name) }),
+      () => { if (!controller.signal.aborted) setState({ address: { state: "unread" }, names: [] }); },
+    );
+    return () => controller.abort();
+  }, [accountId]);
+  return state;
 }

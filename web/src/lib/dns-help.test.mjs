@@ -1,0 +1,135 @@
+// The words of "Point a domain at this server" in every state: the address
+// known (IPv4, IPv6), not known, not read, being read; a customer and an
+// admin; a host with a name and without; a domain with www and without.
+// Also holds the card to the Email page's reviewed advice and to the Go
+// rule for the address. No browser, no server.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
+const hostURL = moduleURL(read("./your-host.ts"));
+const dns = await import(moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(hostURL))));
+
+const v4 = { state: "known", pointTo: { type: "A", address: "203.0.113.10" } };
+const v6 = { state: "known", pointTo: { type: "AAAA", address: "2001:db8::10" } };
+const unknown = { state: "unknown" };
+const unread = { state: "unread" };
+const loading = { state: "loading" };
+
+const whereOne = "Set this record where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another.";
+const whereTwo = "Set these records where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another.";
+const otherAAAA = "If there is also an AAAA record (IPv6) with the same name that points at another server, remove it or point it here too. Otherwise some visitors still reach the other server.";
+const otherA = "If there is also an A record (IPv4) with the same name that points at another server, remove it or point it here too. Otherwise some visitors still reach the other server.";
+const timing = "A change can take a few hours to reach everyone.";
+const customerEmail = { text: "Check your email first. If your domain's MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends your new email to this server, which does not receive email.", link: "What to check first, on the Email page", hash: "email-dns" };
+const adminEmail = { text: "Check the domain's email first. If its MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends the domain's new email to this server, which receives none.", link: "What to check first, on the Email page", hash: "email-dns-admin" };
+
+test("www gets a record only when it is one of the website's own names", () => {
+  assert.deepEqual(dns.recordNames("example.com"), ["example.com"]);
+  assert.deepEqual(dns.recordNames("example.com", ["shop.example.net"]), ["example.com"]);
+  assert.deepEqual(dns.recordNames("example.com", ["shop.example.net", "www.example.com"]), ["example.com", "www.example.com"]);
+  // Never www.www.
+  assert.deepEqual(dns.recordNames("www.example.com", ["www.www.example.com", "example.com"]), ["www.example.com"]);
+});
+
+test("the address known, IPv4: A records with the address, for the domain and its www", () => {
+  for (const admin of [false, true]) {
+    const one = dns.dnsHelp({ domain: "example.com", names: [], address: v4, admin });
+    assert.deepEqual(one.title, ["Point ", { name: "example.com" }, " at this server"]);
+    assert.equal(dns.plain(one.title), "Point example.com at this server");
+    assert.deepEqual(one.records, [{ type: "A", name: "example.com", value: "203.0.113.10" }]);
+    assert.equal(one.where, whereOne);
+    assert.equal(one.otherType, otherAAAA);
+    assert.equal(one.timing, timing);
+    assert.equal(one.address, undefined);
+    assert.deepEqual(one.email, admin ? adminEmail : customerEmail);
+    const two = dns.dnsHelp({ domain: "example.com", names: ["www.example.com"], address: v4, admin });
+    assert.deepEqual(two.records, [{ type: "A", name: "example.com", value: "203.0.113.10" }, { type: "A", name: "www.example.com", value: "203.0.113.10" }]);
+    assert.equal(two.where, whereTwo);
+  }
+});
+
+test("the address known, IPv6: AAAA records, and the A record is the other type", () => {
+  const view = dns.dnsHelp({ domain: "example.com", names: ["www.example.com"], address: v6, admin: false });
+  assert.deepEqual(view.records, [{ type: "AAAA", name: "example.com", value: "2001:db8::10" }, { type: "AAAA", name: "www.example.com", value: "2001:db8::10" }]);
+  assert.equal(view.otherType, otherA);
+  assert.equal(view.address, undefined);
+});
+
+test("the address not known: no value, the type says what IPv6 takes, and who can fix it", () => {
+  const customer = dns.dnsHelp({ domain: "example.com", names: [], address: unknown, admin: false });
+  assert.deepEqual(customer.records, [{ type: "A", typeNote: "AAAA for an IPv6 address", name: "example.com" }]);
+  assert.equal(dns.unknownValue, "This server's public address");
+  assert.equal(customer.otherType, otherAAAA);
+  assert.deepEqual(customer.address, { why: "The panel does not know this server's public address, so it cannot show the value to enter.", next: "Ask your host for the address to use." });
+  const named = dns.dnsHelp({ domain: "example.com", names: [], address: unknown, admin: false, hostName: "HostLelo" });
+  assert.equal(named.address.next, "Ask HostLelo (your host) for the address to use.");
+  const admin = dns.dnsHelp({ domain: "example.com", names: ["www.example.com"], address: unknown, admin: true, hostName: "HostLelo" });
+  assert.equal(admin.records.length, 2);
+  assert.deepEqual(admin.address, { why: "The panel was not given this server's public address, so it cannot show the value to enter.", next: "On the server, as root, run install.sh again with --public-ip and the address visitors reach this server at, such as --public-ip 203.0.113.10." });
+  // A customer is never sent to the server or to install.sh.
+  for (const hostName of [undefined, "HostLelo"]) {
+    const text = JSON.stringify(dns.dnsHelp({ domain: "example.com", address: unknown, admin: false, hostName }));
+    assert.doesNotMatch(text, /install\.sh|--public-ip|--dns-ip|as root|whoever runs/);
+  }
+});
+
+test("the address not read, or being read", () => {
+  assert.deepEqual(dns.addressProblem(unread, true), { why: "The panel could not read this server's address just now.", next: "Open the website's Domains and SSL tab to see it there." });
+  assert.deepEqual(dns.addressProblem(unread, false), { why: "The panel could not read this server's address just now.", next: "Reload the page to try again." });
+  assert.deepEqual(dns.addressProblem(loading, true), { why: "Reading this server's address…", next: "" });
+  assert.equal(dns.addressProblem(v4, true), undefined);
+  assert.deepEqual(dns.addressFrom(undefined), unknown);
+  assert.deepEqual(dns.addressFrom({ type: "A", address: "203.0.113.10" }), v4);
+});
+
+test("the card starts open while a name does not reach this server or the website has no certificate of its own", () => {
+  const now = new Date("2026-12-11T12:00:00Z");
+  const on = { on: true, not_after: "2027-03-01T00:00:00Z" };
+  const names = ["example.com", "www.example.com"];
+  assert.equal(dns.startsOpen({ https: on, aliases: [] }, names, now), false);
+  assert.equal(dns.startsOpen({ https: { on: false, not_after: "" }, aliases: [] }, names, now), true);
+  assert.equal(dns.startsOpen({ https: { ...on, not_after: "2026-12-01T00:00:00Z" }, aliases: [] }, names, now), true, "expired");
+  assert.equal(dns.startsOpen({ https: { ...on, source: "copied" }, aliases: [] }, names, now), true, "copied from the old server");
+  assert.equal(dns.startsOpen({ https: on, aliases: [{ name: "www.example.com", https: "waiting_for_dns" }] }, names, now), true);
+  // Another domain waiting has its own card on its row.
+  assert.equal(dns.startsOpen({ https: on, aliases: [{ name: "shop.example.net", https: "waiting_for_dns" }] }, names, now), false);
+  assert.equal(dns.startsOpen({ https: on, aliases: [{ name: "www.example.com", https: "pending" }] }, names, now), false);
+});
+
+test("point_to is read only in the form the API sends", () => {
+  assert.deepEqual(dns.parsePointTo({ type: "A", address: "198.51.100.7" }), { type: "A", address: "198.51.100.7" });
+  assert.deepEqual(dns.parsePointTo({ type: "AAAA", address: "2001:db8::10" }), { type: "AAAA", address: "2001:db8::10" });
+  for (const bad of [undefined, null, [], "203.0.113.10", { type: "A" }, { type: "A", address: "1.2.3" }, { type: "A", address: "999.1.1.1" }, { type: "AAAA", address: "2001:DB8::10" }, { type: "AAAA", address: "fe80::1%eth0" }, { type: "MX", address: "203.0.113.10" }]) {
+    assert.equal(dns.parsePointTo(bad), undefined, JSON.stringify(bad));
+  }
+});
+
+test("the card agrees with the Email page and links to the section it means", () => {
+  const source = read("./email-page.ts");
+  // The sections the links name exist, under the headings the card points at.
+  assert.match(source, /id: "email-dns",\s*heading: "Before you point your domain here"/);
+  assert.match(source, /id: "email-dns-admin",\s*heading: "Before a domain points here"/);
+  // The page says the same: the MX record can name the domain or an alias
+  // (CNAME) of it, and this server does not receive email.
+  assert.match(source, /names your domain itself \(such as example\.com\), or a name that is an alias \(CNAME\) of it/);
+  assert.match(source, /This server does not receive email/);
+  // The card leaves DKIM, DMARC and SPF to the Email page.
+  for (const admin of [false, true]) assert.doesNotMatch(JSON.stringify(dns.emailCheck(admin)), /DKIM|DMARC|SPF/);
+});
+
+test("the address rule is the API's: the panel shows only what the server sent", () => {
+  const go = readFileSync(new URL("../../../internal/api/websites_domains.go", import.meta.url), "utf8");
+  assert.match(go, /json:"type" enum:"A,AAAA"/);
+  assert.match(go, /json:"address"/);
+  // dnsType in migrate.go: AAAA for an address with a colon, as the card says.
+  const migrate = readFileSync(new URL("../../../internal/wizard/migrate.go", import.meta.url), "utf8");
+  assert.match(migrate, /if strings\.Contains\(address, ":"\) \{\n\t\treturn "AAAA"/);
+  // How an admin sets it: the installer's --public-ip becomes --dns-ip.
+  const install = readFileSync(new URL("../../../scripts/install/install.sh", import.meta.url), "utf8");
+  assert.match(install, /remote="\$remote --dns-ip \$PUBLIC_IP"/);
+  assert.match(install, /run install\.sh again with --public-ip ADDR/);
+});

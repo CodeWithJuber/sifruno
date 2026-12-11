@@ -14,6 +14,7 @@ import type { BackupCopySelection, ZIPImportRequest } from "@/lib/backupCopy";
 import type { RestoreHandoff } from "@/lib/restoreHandoff";
 import { allows, currentSession, endViewAs as endViewAsRequest, onThisServer, restricted, setupStatus, signOut, viewAsCustomer } from "@/lib/auth-api";
 import type { AuthSession } from "@/lib/auth-api";
+import { listCustomers } from "@/lib/customers-api";
 import { siteTab } from "@/lib/site-page";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
@@ -25,7 +26,7 @@ import type { Crumb, Shell, SiteHandoff } from "@/shell/context";
 import { customerPage, pageById, pagePlace, pages, visiblePages } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups, toolCommands } from "@/shell/palette";
-import type { ToolAccess } from "@/shell/palette";
+import type { PaletteCustomer, ToolAccess } from "@/shell/palette";
 import { PanelSidebar, RoleChip } from "@/shell/Sidebar";
 import type { Tool } from "@/shell/tools";
 import { splitServices } from "@/shell/server-model";
@@ -94,6 +95,8 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteSites, setPaletteSites] = useState<Website[]>([]);
+  // The customer logins in the admin's search; undefined until read.
+  const [paletteCustomers, setPaletteCustomers] = useState<PaletteCustomer[]>();
   // What is typed in the sidebar's search field; Enter hands it to the palette.
   const [menuQuery, setMenuQuery] = useState("");
   const menuSearch = useRef<HTMLInputElement>(null);
@@ -177,6 +180,7 @@ export function AppShell() {
     setAuth((current) => ({ ...current, session: null }));
     setVisited(new Set());
     setPaletteSites([]);
+    setPaletteCustomers(undefined);
     setAuthEpoch((value) => value + 1);
   }, [auth.session]);
   // Viewing as a customer changes what the session may see, so the screens
@@ -185,6 +189,7 @@ export function AppShell() {
     setAuth((current) => ({ ...current, session }));
     setVisited(new Set());
     setPaletteSites([]);
+    setPaletteCustomers(undefined);
     setAuthEpoch((value) => value + 1);
     refresh();
     navigate({ to });
@@ -240,6 +245,17 @@ export function AppShell() {
     listWebsites({ signal: controller.signal }).then(setPaletteSites).catch(() => { /* Search still lists pages and actions; the websites come back on the next open. */ });
     return () => controller.abort();
   }, [sitesWanted]);
+  // The customer logins, for an admin's own session that may list them,
+  // read with the websites each time search opens. A customer, and an admin
+  // viewing as one, never asks for them.
+  const findsCustomers = !publicPreview && signedIn && !limited && allows(auth.session, "GET /api/v1/session/customers");
+  const customersWanted = findsCustomers && paletteOpen;
+  useEffect(() => {
+    if (!customersWanted) return;
+    const controller = new AbortController();
+    listCustomers({ signal: controller.signal }).then((list) => setPaletteCustomers(list.items)).catch(() => { /* Search still finds pages, actions and websites without them. */ });
+    return () => controller.abort();
+  }, [customersWanted]);
   // When the focused control goes away (a Get started link that opened a
   // new page, a row that was removed or hidden), focus would fall to nothing and the
   // next Tab would start again at the top of the page. The page's main
@@ -298,14 +314,14 @@ export function AppShell() {
       placeLabel: (p) => pagePlace(p, menuRole),
       admin: menuRole === "admin" && signedIn, signedIn, theme,
       websites: paletteSites, services: limited ? [] : splitServices(services.data?.items ?? []).hosting.map((h) => ({ id: h.item.id, name: h.item.name, display_name: `${h.title} (${h.software})` })), query: paletteQuery,
-      tools: toolAccess,
+      tools: toolAccess, customers: limited ? undefined : paletteCustomers,
     });
     const runs: Record<string, () => void> = { theme: toggleTheme, refresh, "sign-out": signOutNow };
     return groups.map((group) => ({ value: group.value, items: group.items.map((c): Command => ({
       id: c.id, label: c.label, hint: c.hint, search: c.search, external: Boolean(c.href),
-      run: c.run ? runs[c.run] : c.href ? () => { window.open(c.href, "_blank", "noopener,noreferrer"); } : () => navigate({ to: c.to ?? "/" }),
+      run: c.run ? runs[c.run] : c.href ? () => { window.open(c.href, "_blank", "noopener,noreferrer"); } : () => navigate({ to: c.to ?? "/", ...(c.toSearch ? { search: c.toSearch } : {}) }),
     })) }));
-  }, [publicPreview, menuRole, signedIn, theme, paletteSites, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate]);
+  }, [publicPreview, menuRole, signedIn, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate]);
   // Enter in the sidebar's field: the full search, with the words typed.
   const searchEverything = useCallback(() => {
     setPaletteQuery(menuQuery.trim());
@@ -429,7 +445,7 @@ export function AppShell() {
           </main>
         </div>
         <CommandPalette open={paletteOpen} onOpenChange={(open) => { setPaletteOpen(open); if (!open) setPaletteQuery(""); }} groups={commandGroups} query={paletteQuery} onQueryChange={setPaletteQuery}
-          placeholder={limited ? "Search tools, websites and pages…" : "Search websites, pages and actions…"} />
+          placeholder={limited ? "Search tools, websites and pages…" : findsCustomers ? "Search websites, customers, pages and actions…" : "Search websites, pages and actions…"} />
       </SidebarProvider>
     </TooltipProvider>
   </ShellContext.Provider>;

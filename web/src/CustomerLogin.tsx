@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -19,9 +19,10 @@ import { formatDateTime, formatRelative } from "@/lib/format";
 import { creationOptions, credentialJSON, passkeyBrowserProblem, passkeySupport, signalAccepted, signalUnknown } from "@/lib/passkey";
 import type { PasskeySupport } from "@/lib/passkey";
 import { linkSecret } from "@/lib/customers-api";
-import { listWebsites, WebsitesApiError } from "@/lib/websites-api";
-import type { Website } from "@/lib/websites-api";
+import { listWebsites } from "@/lib/websites-api";
+import { hostLabel, nextStepFor, serverWordsForCustomer } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
+import { useHostName, useRead } from "@/websites/state";
 
 // A customer's setup, which its link opens, and Account, the signed-in
 // person's own sign-in for admins and customers alike. The link's secret is
@@ -32,6 +33,7 @@ import { useShell } from "@/shell/context";
 
 const card = "mx-auto flex w-full max-w-lg flex-col gap-5 rounded-lg border border-border bg-card p-4 md:p-6";
 const section = "flex flex-col gap-4 rounded-lg border border-border bg-card p-4 md:p-6";
+const loadWebsites = (signal: AbortSignal) => listWebsites({ signal });
 
 function setupProblem(error: unknown): Problem {
   if (!(error instanceof AuthError)) return { what: "Setup stopped", why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
@@ -213,16 +215,29 @@ export function CustomerSetup() {
 // ---- Account ----------------------------------------------------------------
 
 // What went wrong with a change to the login, in the panel's three parts.
-function changeProblem(error: unknown, what: string): Problem {
+// The last step is the reader's: a customer's is its host, by its name when
+// the admin set one; an admin's is a step it can take itself. Where the
+// server's reason hands a step to whoever runs it, a customer reads its
+// host there too.
+function changeProblem(error: unknown, what: string, customer: boolean, hostName?: string): Problem {
   if (!(error instanceof AuthError)) return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
   const technical = `HTTP ${error.status || "none"}${error.code ? ` (${error.code})` : ""}`;
+  const why = customer ? serverWordsForCustomer(error.message, hostName) : error.message;
   switch (error.code) {
-    case "invalid_credentials": return { what, why: error.message, next: "Enter your current password and the newest code from your app, then try again.", technical, status: error.status };
-    case "rate_limited": return { what, why: error.message, next: "Wait a minute, then try again.", technical, status: error.status };
-    case "unauthorized": case "login_disabled": return { what, why: error.message, next: "Reload the page and sign in again.", technical, status: error.status };
-    case "connection_failed": return { what, why: error.message, next: "Check that this device is online, then try again.", technical, status: 0 };
-    default: return { what, why: error.message, next: "Reload the page and try again. If it keeps failing, tell whoever runs this server.", technical, status: error.status };
+    case "invalid_credentials": return { what, why, next: "Enter your current password and the newest code from your app, then try again.", technical, status: error.status };
+    case "rate_limited": return { what, why, next: "Wait a minute, then try again.", technical, status: error.status };
+    case "unauthorized": case "login_disabled": return { what, why, next: "Reload the page and sign in again.", technical, status: error.status };
+    case "connection_failed": return { what, why, next: "Check that this device is online, then try again.", technical, status: 0 };
+    default: return { what, why, next: `Reload the page and try again. ${nextStepFor(customer, "If it keeps failing, check the Sifruno services on this server.", `If it keeps failing, contact ${hostLabel(hostName)}.`)}`, technical, status: error.status };
   }
+}
+
+// changeProblem for whoever is signed in on this page.
+function useChangeProblem(): (error: unknown, what: string) => Problem {
+  const shell = useShell();
+  const customer = shell.viewer.session?.role === "customer";
+  const hostName = useHostName();
+  return useCallback((error: unknown, what: string) => changeProblem(error, what, customer, hostName), [customer, hostName]);
 }
 
 // The person's passkeys and whether this browser and panel can add one.
@@ -233,13 +248,17 @@ function usePasskeys() {
   const [support, setSupport] = useState<PasskeySupport>();
   const [problem, setProblem] = useState<Problem>();
   const [attempt, setAttempt] = useState(0);
+  // Read when the list fails, so a host name that arrives later is used.
+  const latest = useChangeProblem();
+  const problemOf = useRef(latest);
+  problemOf.current = latest;
   const show = (next: PasskeyList) => { setList(next); void signalAccepted(next.rp_id, next.user_id, next.items.map((p) => p.credential_id)); };
   useEffect(() => {
     let live = true;
     void passkeySupport().then((next) => { if (live) setSupport(next); });
     listPasskeys().then(
       (next) => { if (live) { show(next); setProblem(undefined); } },
-      (error: unknown) => { if (live) setProblem(changeProblem(error, "Your passkeys could not be loaded")); },
+      (error: unknown) => { if (live) setProblem(problemOf.current(error, "Your passkeys could not be loaded")); },
     );
     return () => { live = false; };
   }, [attempt]);
@@ -257,6 +276,7 @@ function AddPasskeyForm({ username, csrf, onAdded, onCancel }: { username: strin
   const [fieldError, setFieldError] = useState<{ field: "name" | "current" | "code"; text: string }>();
   const [problem, setProblem] = useState<Problem>();
   const [busy, setBusy] = useState(false);
+  const problemOf = useChangeProblem();
   const add = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
@@ -285,10 +305,10 @@ function AddPasskeyForm({ username, csrf, onAdded, onCancel }: { username: strin
         // passkey manager drop it.
         const rp = creation.options.rp as { id?: unknown };
         void signalUnknown(String(rp.id ?? ""), String(answer.id ?? ""));
-        setProblem(changeProblem(error, "No passkey was added"));
+        setProblem(problemOf(error, "No passkey was added"));
       }
     } catch (error) {
-      setProblem(changeProblem(error, "No passkey was added"));
+      setProblem(problemOf(error, "No passkey was added"));
       setCode("");
     } finally { setBusy(false); }
   };
@@ -327,6 +347,7 @@ function PasswordForm({ username, csrf, onChanged, onCancel }: { username: strin
   const [fieldError, setFieldError] = useState<{ field: "current" | "new" | "code"; text: string }>();
   const [problem, setProblem] = useState<Problem>();
   const [busy, setBusy] = useState(false);
+  const problemOf = useChangeProblem();
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
@@ -341,7 +362,7 @@ function PasswordForm({ username, csrf, onChanged, onCancel }: { username: strin
       onChanged(`Your password was changed.${ended === 0 ? "" : ended === 1 ? " 1 other session was signed out." : ` ${ended} other sessions were signed out.`}`);
     } catch (error) {
       if (error instanceof AuthError && error.code === "invalid_password") setFieldError({ field: "new", text: error.message });
-      else setProblem(changeProblem(error, "Your password was not changed"));
+      else setProblem(problemOf(error, "Your password was not changed"));
       setCode(""); setBusy(false);
     }
   };
@@ -376,6 +397,7 @@ function AuthenticatorForm({ username, csrf, onChanged, onCancel }: { username: 
   const [fieldError, setFieldError] = useState<{ field: "current" | "code" | "new"; text: string }>();
   const [problem, setProblem] = useState<Problem>();
   const [busy, setBusy] = useState(false);
+  const problemOf = useChangeProblem();
   const keyHeading = useRef<HTMLHeadingElement>(null);
   const begin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -388,7 +410,7 @@ function AuthenticatorForm({ username, csrf, onChanged, onCancel }: { username: 
       setCurrent(""); setCode(""); setSecret(next);
       window.requestAnimationFrame(() => keyHeading.current?.focus());
     } catch (error) {
-      setProblem(changeProblem(error, "No new entry was made"));
+      setProblem(problemOf(error, "No new entry was made"));
       setCode("");
     } finally { setBusy(false); }
   };
@@ -403,7 +425,7 @@ function AuthenticatorForm({ username, csrf, onChanged, onCancel }: { username: 
     } catch (error) {
       if (error instanceof AuthError && error.code === "invalid_code") setFieldError({ field: "new", text: error.message });
       else if (error instanceof AuthError && error.code === "authenticator_change_expired") { setSecret(undefined); setProblem({ what: "The new entry expired", why: error.message, next: "Enter your password and a code from the app you use now to get a new one.", technical: `HTTP ${error.status} (${error.code})`, status: error.status }); }
-      else setProblem(changeProblem(error, "The new app was not saved"));
+      else setProblem(problemOf(error, "The new app was not saved"));
       setNewCode(""); setBusy(false);
     }
   };
@@ -460,9 +482,12 @@ export function CustomerAccount() {
   const shell = useShell();
   const session = shell.viewer.session;
   const listed = shell.viewer.restricted;
-  const [sites, setSites] = useState<Website[]>();
-  const [sitesProblem, setSitesProblem] = useState<Problem>();
-  const [attempt, setAttempt] = useState(0);
+  // The same read and the same words as the Websites page: a customer's
+  // next step names its host.
+  const websites = useRead(undefined, loadWebsites, "Your websites could not be loaded.", listed);
+  const sites = websites.data;
+  const sitesProblem = websites.problem;
+  const problemOf = useChangeProblem();
   const [dialog, setDialog] = useState<AccountDialog>();
   const [open, setOpen] = useState(false);
   const [round, setRound] = useState(0);
@@ -474,19 +499,6 @@ export function CustomerAccount() {
   const passkeys = usePasskeys();
   const methodsHeading = useRef<HTMLHeadingElement>(null);
 
-  useEffect(() => {
-    if (!listed) return;
-    const controller = new AbortController();
-    let live = true;
-    listWebsites({ signal: controller.signal }).then(
-      (next) => { if (live) { setSites(next); setSitesProblem(undefined); } },
-      (error: unknown) => {
-        if (!live) return;
-        setSitesProblem(error instanceof WebsitesApiError ? { what: error.message, why: error.why, next: error.next, technical: error.technical, status: error.status } : { what: "Your websites could not be loaded.", why: "Something unexpected went wrong in the panel.", next: "Reload the page.", technical: "", status: 0 });
-      },
-    );
-    return () => { live = false; controller.abort(); };
-  }, [shell.revision, attempt, listed]);
   if (!session) return null;
   const name = session.view_as ?? session.username ?? "";
   const customer = session.role === "customer";
@@ -501,7 +513,7 @@ export function CustomerAccount() {
       setTarget(undefined);
       window.requestAnimationFrame(() => methodsHeading.current?.focus());
     } catch (error) {
-      setRemoveProblem(changeProblem(error, "The passkey was not removed"));
+      setRemoveProblem(problemOf(error, "The passkey was not removed"));
       setTarget(undefined);
     } finally { setRemoving(false); }
   };
@@ -559,7 +571,7 @@ export function CustomerAccount() {
     </section>}
     {listed && <section className={section} aria-labelledby="account-websites">
       <h2 id="account-websites">Your websites</h2>
-      {sitesProblem && <ProblemAlert problem={sitesProblem} onRetry={() => setAttempt((value) => value + 1)} testId="account-websites-problem" />}
+      {sitesProblem && <ProblemAlert problem={sitesProblem} onRetry={websites.retry} testId="account-websites-problem" />}
       {!sites && !sitesProblem && <div aria-busy="true"><span className="sr-only">Loading your websites…</span><Skeleton className="h-10 w-full" /></div>}
       {sites && (sites.length === 0
         ? <div className="text-sm text-muted-foreground">No websites yet. Ask your host to add yours.</div>

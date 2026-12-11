@@ -13,8 +13,8 @@ import { checkSourceHost, checkSourcePort } from "@/lib/migration-api";
 import type { RootLogin } from "@/lib/migration-api";
 import { checkAccountName, checkPrivateKey, checkRootPassword, checkTypedDatabase, serverName, takesTypedDatabase, typedDatabaseFields } from "@/lib/migration-server";
 import type { SiteItem, TypedDatabase } from "@/lib/migration-server";
-import { moveSteps } from "@/lib/move-page";
-import { CopyBlock, FingerprintChoice, MoveStage, PhpChoiceField, ProblemBox, StopConfirm, focusFirst } from "@/MoveParts";
+import { groupNotes, moveSteps, notePart } from "@/lib/move-page";
+import { CopyBlock, FingerprintChoice, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, StopConfirm, focusFirst } from "@/MoveParts";
 import { acts, useServerMove } from "@/move-state";
 import { TechnicalDetails } from "@/NewWebsite";
 
@@ -42,14 +42,18 @@ const how = <p>The key is removed from both servers when the move ends. Email, D
 
 // One thing that does not move, or stops the move: plain words, and the
 // file and line it came from under Technical details.
+function ItemText({ item }: { item: SiteItem }) {
+  return <span className="flex min-w-0 flex-col gap-1">
+    <span className="text-foreground">{item.text}</span>
+    {item.where && <TechnicalDetails className="text-xs">{item.where}</TechnicalDetails>}
+  </span>;
+}
+
 function ItemList({ items, testid }: { items: SiteItem[]; testid: string }) {
   return <ul role="list" className="flex flex-col gap-2 text-sm" data-testid={testid}>
     {items.map((item, i) => <li key={i} className="flex gap-2">
       <FileWarning aria-hidden="true" className="size-4 shrink-0 translate-y-0.5 text-muted-foreground" />
-      <span className="flex min-w-0 flex-col gap-1">
-        <span className="text-foreground">{item.text}</span>
-        {item.where && <TechnicalDetails className="text-xs">{item.where}</TechnicalDetails>}
-      </span>
+      <ItemText item={item} />
     </li>)}
   </ul>;
 }
@@ -261,7 +265,8 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
             </Alert>}
             {site.not_carried.length > 0 && <details className="text-sm" data-testid="move-site-not-carried">
               <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">What will not move, or moves differently ({site.not_carried.length})</summary>
-              <div className="mt-3"><ItemList items={site.not_carried} testid="move-site-not-carried-list" /></div>
+              {/* By part, databases open: a database left behind is the one to see first. */}
+              <div className="mt-2"><NoteGroups groups={groupNotes(site.not_carried, (item) => notePart(item.text, item.part))} render={(item) => <ItemText item={item} />} testId="move-site-not-carried-list" /></div>
             </details>}
             {site.movable && site.php_plan && !site.php_plan.php_installed && <PhpChoiceField id="move-site-php" plan={site.php_plan} choice={php} onChoice={move.setPhp} disabled={Boolean(busy)} />}
             {site.movable && <Field data-invalid={touched && Boolean(accountProblem)} className="max-w-sm">
@@ -273,7 +278,11 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
             </Field>}
             {typed && <FieldSet className="max-w-xl" data-testid="move-site-database">
               <FieldLegend variant="label">The website's database, if it has one</FieldLegend>
-              <FieldDescription>This website is not WordPress, so Sifruno cannot tell which database it uses. Type the ones its configuration gives: Sifruno signs in to the old server's database with them to check that the database is this website's, then copies it under the account's name. It does not change the website's configuration, so the move names what to put there. Leave all three empty to move the website without a database.</FieldDescription>
+              <FieldDescription>This website is not WordPress, so Sifruno cannot tell which database it uses. Type the ones its configuration gives, or leave all three empty to move it without a database.</FieldDescription>
+              <details className="text-sm text-muted-foreground">
+                <summary className="w-fit cursor-pointer py-1 hover:text-foreground">What Sifruno does with them</summary>
+                <p className="mt-1">Sifruno signs in to the old server's database with them to check that the database is this website's, then copies it under the account's name. It does not change the website's configuration, so the move names what to put there.</p>
+              </details>
               <FieldGroup className="sm:flex-row">
                 <Field data-invalid={touched && Boolean(dbProblems.name)} className="sm:flex-1">
                   <FieldLabel htmlFor="move-db-name">Database name</FieldLabel>

@@ -3,9 +3,10 @@ import type { LucideIcon } from "lucide-react";
 
 // One list drives the sidebar, the command palette, the breadcrumb and the
 // page heading, so a page cannot appear in one place and be missing elsewhere.
-// The sidebar names jobs: a short flat list, the older screens folded under
-// More, and the signed-in person's Account at its foot. testId keeps the ids
-// the browser QA scripts click.
+// The sidebar names jobs: an admin's under three headings (sidebarSections),
+// a customer's as a short list, the older screens folded under More, and the
+// signed-in person's Account at its foot. testId keeps the ids the browser
+// QA scripts click.
 
 export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "hosting-accounts" | "account" | "setup" | "server" | "storage" | "network" | "backup-storage" | "security" | "api-tokens" | "settings" | "updates" | "tour";
 
@@ -26,6 +27,10 @@ export interface Page {
   // away (the older screens); account, the sidebar's foot. Without it the
   // page is reached from its parent's screen and from search only.
   menu?: "main" | "more" | "account";
+  // For an admin's main-menu page: the heading it sits under in the
+  // sidebar (menuGroups), as WHM groups its tools. Home has none: it sits
+  // above the groups. A customer's short menu has no headings.
+  group?: MenuGroupId;
   // The page this one sits under, for the breadcrumb (and Server's tabs).
   parent?: PageId;
   // Other words people search for this page with (Ctrl+K).
@@ -42,12 +47,23 @@ export interface Page {
 
 const websitesRead = ["GET /api/v1/websites/sites"] as const;
 
+// The admin's sidebar headings, in order.
+export type MenuGroupId = "hosting" | "server" | "panel";
+export const menuGroups: readonly { id: MenuGroupId; label: string }[] = [
+  { id: "hosting", label: "Websites and customers" },
+  { id: "server", label: "Server" },
+  // Security, Settings and Updates are about the panel itself (who is signed
+  // in to it, what its AI may spend, which Sifruno it runs), so they share one
+  // heading rather than each sitting under a heading that repeats its own name.
+  { id: "panel", label: "This panel" },
+];
+
 // The order here is the sidebar's order.
 export const pages: readonly Page[] = [
   { id: "home", path: "/", label: "Home", title: "Home", subtitle: "", icon: Home, testId: "nav-overview", audience: "both", menu: "main", needs: websitesRead },
   { id: "tour", path: "/tour", label: "Panel tour", title: "Panel tour", subtitle: "Websites, Files and Backups with sample content.", icon: Layers, testId: "nav-panel-preview", audience: "preview", menu: "main" },
-  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "The WordPress and PHP websites on this server.", icon: Globe, testId: "nav-websites", audience: "private", menu: "main", keywords: "sites domains wordpress php", needs: websitesRead },
-  { id: "files", path: "/websites/files", label: "Files", title: "Files", subtitle: "View and edit your website's files.", icon: Folder, testId: "nav-files", audience: "private", menu: "main", parent: "websites", keywords: "file manager upload edit", needs: websitesRead },
+  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "The WordPress and PHP websites on this server.", icon: Globe, testId: "nav-websites", audience: "private", menu: "main", group: "hosting", keywords: "sites domains wordpress php", needs: websitesRead },
+  { id: "files", path: "/websites/files", label: "Files", title: "Files", subtitle: "View and edit your website's files.", icon: Folder, testId: "nav-files", audience: "private", menu: "main", group: "hosting", parent: "websites", keywords: "file manager upload edit", needs: websitesRead },
   { id: "new-website", path: "/websites/new", label: "New website", title: "New website", subtitle: "Create a WordPress or PHP website on this server.", icon: Plus, testId: "nav-new-website", audience: "private", parent: "websites", keywords: "create add site wordpress php" },
   // The job's own heading says where it stands (creating, ready, failed), so
   // the page's title stays true in every state.
@@ -64,17 +80,17 @@ export const pages: readonly Page[] = [
   { id: "site-cron", path: "/websites/sites/$accountId/cron", label: "Cron jobs", title: "", subtitle: "", icon: Clock, testId: "nav-site-cron", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/cron$/ },
   { id: "site-logs", path: "/websites/sites/$accountId/logs", label: "Logs", title: "", subtitle: "", icon: ScrollText, testId: "nav-site-logs", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/logs$/ },
   { id: "site-settings", path: "/websites/sites/$accountId/settings", label: "Settings", title: "", subtitle: "", icon: Settings, testId: "nav-site-settings", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/settings$/ },
-  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "Who can sign in to manage which websites.", icon: Users, testId: "nav-customers", audience: "private", menu: "main", keywords: "customer login logins clients setup link" },
+  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "Who can sign in to manage which websites.", icon: Users, testId: "nav-customers", audience: "private", menu: "main", group: "hosting", keywords: "customer login logins clients setup link" },
   // Backup storage is the job "Backups"; its address stays under /server.
-  { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", audience: "private", menu: "main", keywords: "backup storage restore test nightly sftp" },
-  { id: "server", path: "/server", label: "Server", title: "Server", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", keywords: "services health cpu memory uptime" },
+  { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", audience: "private", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
+  { id: "server", path: "/server", label: "Server", title: "Server", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", group: "server", keywords: "services health cpu memory uptime" },
   { id: "storage", path: "/server/storage", label: "Storage", title: "Server", subtitle: "", icon: HardDrive, testId: "nav-storage", audience: "both", parent: "server", keywords: "disk space usage volumes full" },
   { id: "network", path: "/server/network", label: "Network", title: "Server", subtitle: "", icon: Network, testId: "nav-network", audience: "both", parent: "server", keywords: "traffic bandwidth" },
-  { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", audience: "private", menu: "main", keywords: "sessions sign out passkeys" },
+  { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", audience: "private", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
   { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", audience: "private", parent: "security", keywords: "whmcs billing api key" },
-  { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", audience: "private", menu: "main", keywords: "ai spending budget limit" },
+  { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", audience: "private", menu: "main", group: "panel", keywords: "ai spending budget limit" },
   // Updating Sifruno itself: admins only (the server refuses customers).
-  { id: "updates", path: "/updates", label: "Updates", title: "Updates", subtitle: "Which Sifruno this server runs, and the latest release.", icon: CircleArrowUp, testId: "nav-updates", audience: "private", menu: "main", keywords: "update upgrade version release new sifruno" },
+  { id: "updates", path: "/updates", label: "Updates", title: "Updates", subtitle: "Which Sifruno this server runs, and the latest release.", icon: CircleArrowUp, testId: "nav-updates", audience: "private", menu: "main", group: "panel", keywords: "update upgrade version release new sifruno" },
   { id: "activity", path: "/activity", label: "Activity", title: "Activity", subtitle: "", icon: History, testId: "nav-trail", audience: "private", menu: "more", keywords: "changes history recovery" },
   // The older hosting-accounts screen; it keeps the nav id the QA scripts click.
   { id: "hosting-accounts", path: "/customers/accounts", label: "Hosting accounts", title: "Hosting accounts", subtitle: "Linux accounts on this server and their home folders.", icon: Users, testId: "nav-accounts", audience: "private", menu: "more" },
@@ -121,9 +137,56 @@ export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin"): M
   return { main: shown.filter((p) => p.menu === "main"), more: shown.filter((p) => p.menu === "more"), account: shown.find((p) => p.menu === "account") };
 }
 
+// The admin's sidebar under its headings: each group with its main-menu
+// pages, in the pages' order, empty groups left out. Pages with no group
+// (Home) come first, under no heading.
+export interface MenuSection { id: MenuGroupId | "top"; label: string; pages: Page[] }
+export function sidebarSections(publicPreview: boolean, role: MenuRole = "admin"): MenuSection[] {
+  const main = sidebarMenu(publicPreview, role).main;
+  if (role === "customer") return [{ id: "top", label: "", pages: main }];
+  const top: MenuSection = { id: "top", label: "", pages: main.filter((p) => !p.group) };
+  const grouped = menuGroups.map((g) => ({ id: g.id, label: g.label, pages: main.filter((p) => p.group === g.id) }));
+  return [top, ...grouped].filter((section) => section.pages.length > 0);
+}
+
 // The sidebar entry a page lights: its own, or the nearest one above it
 // (a website's tab lights Websites, Storage lights Server).
 export function menuEntry(page: Page | undefined): PageId | undefined {
   for (let p = page; p; p = p.parent ? pageById(p.parent) : undefined) if (p.menu) return p.id;
   return undefined;
+}
+
+// Jobs the admin's sidebar lists under the page they belong to, as WHM
+// lists "Create a New Account" among its account tools and CyberPanel
+// "Create Website" under Websites: the two ways a website gets onto the
+// server sit under Websites. They are not main-menu pages, so
+// sidebarSections keeps its meaning. A customer's menu has neither.
+export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"] };
+
+export function sidebarActions(under: Page, publicPreview: boolean, role: MenuRole = "admin"): Page[] {
+  const shown = visiblePages(publicPreview, role);
+  return (menuActions[under.id] ?? []).flatMap((id) => shown.filter((p) => p.id === id));
+}
+
+// The sidebar entry a page lights, counting those jobs: New website lights
+// itself, not Websites.
+export function litEntry(page: Page | undefined): PageId | undefined {
+  if (page && Object.values(menuActions).some((ids) => ids?.includes(page.id))) return page.id;
+  return menuEntry(page);
+}
+
+// Where a page sits in the sidebar, as search shows it ("Server › Backups"):
+// for an admin the heading of the menu entry it is under, "More" for the
+// older screens, or else the page above it; for a customer, whose menu has
+// no headings, the page above it. Undefined where it would only repeat the
+// page's own name (Server under Server) or the page is at the top (Home).
+export function pagePlace(page: Page, role: MenuRole = "admin"): string | undefined {
+  const entry = menuEntry(page);
+  const top = entry ? pageById(entry) : undefined;
+  const heading = role === "customer" ? undefined
+    : top?.menu === "more" ? "More"
+    : top?.group ? menuGroups.find((g) => g.id === top.group)?.label
+    : undefined;
+  const place = heading ?? (page.parent ? pageById(page.parent).label : undefined);
+  return place && place !== page.label ? place : undefined;
 }

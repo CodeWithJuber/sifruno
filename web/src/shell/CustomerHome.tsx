@@ -1,32 +1,49 @@
+import { useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Archive, CircleAlert, CircleCheck, Database, ExternalLink, Folder, Globe, LifeBuoy, TriangleAlert } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, ExternalLink, Globe, LifeBuoy, Search, SearchX, TriangleAlert } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
-import { buttonVariants } from "@/components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
-import { customerJobHelp, customerNoWebsites, quotaBadPercent, quotaWarnPercent } from "@/shell/home-model";
-import type { CustomerAttention, CustomerJob, CustomerSite, CustomerUsage } from "@/shell/home-model";
-import { useCustomerHome } from "@/shell/use-home";
+import { siteTab } from "@/lib/site-page";
+import type { SiteTabId } from "@/lib/site-page";
+import { useShell } from "@/shell/context";
+import { customerNoWebsites, quotaBadPercent, quotaWarnPercent } from "@/shell/home-model";
+import type { CustomerAttention, CustomerSite, CustomerUsage } from "@/shell/home-model";
+import { pageById } from "@/shell/pages";
+import { roleLabel } from "@/shell/roles";
+import { customerToolGrid, shownCards } from "@/shell/tools";
+import type { ToolGroupTiles, ToolTile } from "@/shell/tools";
+import { useCustomerHome, useWorkingSite } from "@/shell/use-home";
 // The disk gauge (meter.site-meter), as on a website's Overview.
 import "@/new-website.css";
 
-// A customer's Home, laid out: what needs attention on its websites and who
-// can act, the websites with a link straight to each job (one website is
-// the centre of the page, not a one-row list), their disk space and traffic,
-// and who to ask. No server readings, no Get started and no "New website":
-// those are the admin's. Everything it shows comes from useCustomerHome
-// (the one read) and home-model's customerHome (the rules); this file is
-// layout.
+// A customer's Home, laid out as a hosting control panel's home: what needs
+// attention on its websites and who can act; its websites as cards (with
+// several, the card picked is the website the tools open); its tools in
+// groups with a search box; and beside them (below them on a phone) its
+// account at a glance: the login, each website's state, disk space and
+// traffic, and who to ask. No server readings, no Get started and no "New
+// website": those are the admin's. Everything it shows comes from
+// useCustomerHome (the one read), home-model's customerHome and tools.ts's
+// customerToolGrid (the rules); this file is layout.
 
 const panel = "rounded-lg border border-border bg-card";
-const jobIcon: Record<CustomerJob, LucideIcon> = { files: Folder, databases: Database, backups: Archive, domains: Globe };
 
 // A website's name is not a word of the page's language: it is not
 // translated, and keeps its own direction in a right-to-left page.
 function Domain({ name }: { name: string }) {
   return <bdi translate="no">{name}</bdi>;
+}
+
+// A link that leaves the panel: a new tab, said to screen readers too.
+function ExternalButton({ href, label, testId }: { href: string; label: string; testId: string }) {
+  return <a href={href} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })} data-testid={testId}>
+    {label}<span className="sr-only"> (opens in a new tab)</span><ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" />
+  </a>;
 }
 
 function AttentionList({ items, lead }: { items: CustomerAttention[]; lead?: string }) {
@@ -50,105 +67,182 @@ function AllClear() {
   return <span className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="customer-all-clear"><CircleCheck className="size-4 shrink-0 text-success" aria-hidden="true" />Nothing needs attention</span>;
 }
 
-// The list, for a login with several websites: each with its state in words
-// and its jobs one click away.
-function WebsiteList({ sites, quiet }: { sites: CustomerSite[]; quiet: boolean }) {
-  return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="customer-websites-heading" data-testid="customer-websites">
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pt-4 pb-3 md:px-6">
-      <h2 id="customer-websites-heading">Your websites <span className="font-normal text-muted-foreground tabular-nums">{sites.length}</span></h2>
-      {quiet && <AllClear />}
+// One website as a card: its name with its kind and PHP version, its state
+// and HTTPS in words, and its quick buttons. With several websites the
+// card's body is a toggle that makes it the website the tools open, marked
+// "Working on" on the card's top edge; with one, its name opens the
+// website's page. Three short rows, so three cards and the first tools fit
+// a phone's screen.
+function WebsiteCard({ site, choosable, picked, onPick }: { site: CustomerSite; choosable: boolean; picked: boolean; onPick: (id: string) => void }) {
+  const files = site.kind === "PHP" ? site.links.find((link) => link.id === "files") : undefined;
+  const marked = choosable && picked;
+  const focusRing = "has-[button[aria-pressed]:focus-visible]:outline-2 has-[button[aria-pressed]:focus-visible]:outline-offset-2 has-[button[aria-pressed]:focus-visible]:outline-solid";
+  return <li className={`relative flex min-w-0 flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5 ${marked ? "border-primary ring-1 ring-primary" : "border-border"} ${choosable ? `transition-colors hover:bg-muted ${focusRing}` : ""}`}
+    data-testid="customer-website" data-account-id={site.id} data-working={marked ? "true" : undefined}>
+    {marked && <Badge className="absolute -top-3 end-3" data-testid="customer-working-on"><Check data-icon="inline-start" aria-hidden="true" />Working on</Badge>}
+    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
+      <h3 className="min-w-0 text-base font-semibold wrap-anywhere text-foreground">
+        {choosable
+          ? <button type="button" aria-pressed={picked} onClick={() => onPick(site.id)} className="cursor-pointer text-start after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none" data-testid="customer-website-pick"><Domain name={site.domain} /></button>
+          : site.to ? <Link to={site.to} className="text-primary underline-offset-4 hover:underline"><Domain name={site.domain} /></Link> : <Domain name={site.domain} />}
+      </h3>
+      {/* "WordPress" and "PHP 8.3"; a PHP website says its kind and version in one, "PHP 8.2". */}
+      <span className="flex gap-x-2 text-sm text-muted-foreground">{site.kind === "PHP" && site.php ? <span>PHP {site.php}</span> : <><span>{site.kind}</span>{site.php && <span>PHP {site.php}</span>}</>}</span>
     </div>
-    <ul role="list" className="border-t border-border">
-      {sites.map((site) => <li key={site.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border px-4 py-3 first:border-t-0 md:px-6" data-testid="customer-website" data-account-id={site.id}>
-        <div className="min-w-0 flex-1 basis-56">
-          <h3 className="text-sm font-medium wrap-anywhere text-foreground">
-            {site.to ? <Link to={site.to} className="text-primary underline-offset-4 hover:underline"><Domain name={site.domain} /></Link> : <Domain name={site.domain} />}
-          </h3>
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <StatusLight tone={site.state.tone} label={site.state.word} />
-            <span>{site.kind}</span>
-            {site.https && <span>{site.https.word}</span>}
-          </div>
-        </div>
-        {site.links.length > 0 && <ul role="list" className="flex min-w-0 flex-wrap gap-2" aria-label={`Jobs of ${site.domain}`}>
-          {site.links.map((link) => <li key={link.id}>
-            <Link to={link.to} className={buttonVariants({ variant: "outline", size: "sm" })}>{link.label}<span className="sr-only"> of <Domain name={site.domain} /></span></Link>
-          </li>)}
-        </ul>}
-      </li>)}
+    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+      <StatusLight tone={site.state.tone} label={site.state.word} />
+      {site.https && <StatusLight tone={site.https.tone} label={site.https.word} />}
+    </div>
+    {(site.visit || site.admin || files) && <div className="relative z-10 mt-0.5 flex min-w-0 flex-wrap gap-2">
+      {site.visit && <ExternalButton href={site.visit} label="Visit" testId="customer-website-visit" />}
+      {site.admin && <ExternalButton href={site.admin} label="WordPress admin" testId="customer-website-admin" />}
+      {files && <Link to={files.to} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="customer-website-files">Files<span className="sr-only"> of <Domain name={site.domain} /></span></Link>}
+    </div>}
+  </li>;
+}
+
+function WebsiteCards({ sites, picked, onPick, quiet }: { sites: CustomerSite[]; picked?: string; onPick: (id: string) => void; quiet: boolean }) {
+  const several = sites.length > 1;
+  const cards = shownCards(sites, picked);
+  return <section className="flex min-w-0 flex-col gap-3" aria-labelledby="customer-websites-heading" data-testid="customer-websites">
+    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      <h2 id="customer-websites-heading">{several ? <>Your websites <span className="font-normal text-muted-foreground tabular-nums">{sites.length}</span></> : "Your website"}</h2>
+      {several && <span className="text-sm text-muted-foreground" id="customer-websites-hint">Pick one for the tools below.</span>}
+      <div className="ms-auto flex flex-wrap items-center gap-x-4 gap-y-1">
+        {quiet && <AllClear />}
+        {sites.length > cards.length && <Link to="/websites" className="text-sm font-medium text-primary underline-offset-4 hover:underline" data-testid="customer-all-websites">All websites ({sites.length.toLocaleString()})</Link>}
+      </div>
+    </div>
+    {/* Room above each card for the "Working on" mark on its top edge. */}
+    <ul role="list" className={several ? "mt-1 grid min-w-0 gap-x-3 gap-y-3.5 md:grid-cols-2 xl:grid-cols-3" : "grid min-w-0"} aria-describedby={several ? "customer-websites-hint" : undefined}>
+      {cards.map((site) => <WebsiteCard key={site.id} site={site} choosable={several} picked={site.id === picked} onPick={onPick} />)}
     </ul>
   </section>;
 }
 
-// One website: the centre of the page.
-function OneWebsite({ site, quiet, filled }: { site: CustomerSite; quiet: boolean; filled: boolean }) {
-  const external = (href: string, label: string) => <a href={href} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline" })}>
-    {label}<span className="sr-only"> (opens in a new tab)</span><ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" />
-  </a>;
-  return <section className={`${panel} flex min-w-0 flex-col gap-5 p-4 md:p-6`} aria-labelledby="customer-website-heading" data-testid="customer-one-website" data-account-id={site.id}>
-    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-      <div className="min-w-0">
-        <div className="text-sm text-muted-foreground">Your website</div>
-        <h2 id="customer-website-heading" className="text-2xl wrap-anywhere"><Domain name={site.domain} /></h2>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-          <StatusLight tone={site.state.tone} label={site.state.word} />
-          <span>{site.kind}</span>
-          {site.https && <span>{site.https.word}</span>}
-        </div>
+function ToolLink({ tile }: { tile: ToolTile }) {
+  const Icon = tile.tool.icon;
+  const className = "flex min-w-0 items-start gap-3 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-muted focus-visible:-outline-offset-2";
+  const body = <>
+    <Icon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+    <span className="min-w-0 flex-1">
+      <span className="block text-sm font-medium text-foreground">{tile.tool.label}{tile.external && <span className="sr-only"> (opens in a new tab)</span>}</span>
+      <span className="block text-sm text-muted-foreground">{tile.tool.description}</span>
+    </span>
+    {tile.external && <ExternalLink className="mt-0.5 size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />}
+  </>;
+  return tile.external
+    ? <a href={tile.href} target="_blank" rel="noopener noreferrer" className={className} data-testid={`customer-tool-${tile.tool.id}`}>{body}</a>
+    : <Link to={tile.href} className={className} data-testid={`customer-tool-${tile.tool.id}`}>{body}</Link>;
+}
+
+function ToolGroup({ group }: { group: ToolGroupTiles }) {
+  return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby={`customer-tool-group-${group.id}-heading`} data-testid={`customer-tool-group-${group.id}`}>
+    <h3 id={`customer-tool-group-${group.id}-heading`} className="border-b border-border px-4 py-2 text-sm font-semibold text-foreground">{group.label}</h3>
+    <ul role="list" className="flex flex-col gap-0.5 p-1.5">
+      {group.tiles.map((tile) => <li key={tile.tool.id} className="min-w-0"><ToolLink tile={tile} /></li>)}
+    </ul>
+  </section>;
+}
+
+// Each tab's routes and address segment, and the Account page's routes: a
+// tool shows only where this login may open its place.
+const tabNeeds = (tab: SiteTabId) => siteTab(tab).needs;
+const segment = (tab: SiteTabId) => siteTab(tab).segment;
+const accountNeeds = pageById("account").needs ?? [];
+
+// The tools for one website in their groups, with the search box at their
+// top. The box filters as it is typed; Escape clears it. It has no key of
+// its own to reach it: "/" is the panel's search everywhere.
+function Tools({ site, named }: { site: CustomerSite; named: boolean }) {
+  const { viewer } = useShell();
+  const [query, setQuery] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const groups = useMemo(() => customerToolGrid({ site: site.toolSite, can: viewer.can, tabNeeds, accountNeeds, segment, query }), [site.toolSite, viewer.can, query]);
+  const count = groups.reduce((n, group) => n + group.tiles.length, 0);
+  const typed = query.trim();
+  const clear = () => { setQuery(""); field.current?.focus(); };
+  return <section className="flex min-w-0 flex-col gap-3" aria-labelledby="customer-tools-heading" data-testid="customer-tools" data-account-id={site.id}>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+      <h2 id="customer-tools-heading" className="min-w-0 wrap-anywhere">Tools{named && <span className="text-sm font-normal text-muted-foreground" data-testid="customer-tools-for"> for <Domain name={site.domain} /></span>}</h2>
+      <div className="relative w-full sm:w-72">
+        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input ref={field} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); setQuery(""); } }}
+          placeholder="Search your tools" aria-label="Search your tools" aria-controls="customer-tool-groups" autoComplete="off" spellCheck={false} enterKeyHint="search"
+          className="ps-9" data-testid="customer-tool-search" />
       </div>
-      {quiet && <AllClear />}
     </div>
-    {(site.to || site.visit || site.admin) && <div className="flex flex-wrap gap-2">
-      {site.to && <Link to={site.to} className={buttonVariants({ variant: filled ? "default" : "secondary" })} data-testid="customer-manage-website">Manage website</Link>}
-      {site.visit && external(site.visit, "Visit website")}
-      {site.admin && external(site.admin, "WordPress admin")}
+    <div role="status" className="sr-only">{typed ? count === 0 ? `No tool matches “${typed}”` : `${count} ${count === 1 ? "tool matches" : "tools match"} “${typed}”` : ""}</div>
+    <div id="customer-tool-groups" className="min-w-0">
+      {count === 0
+        ? <Empty className={`${panel} border-dashed py-8`} data-testid="customer-tools-empty">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><SearchX aria-hidden="true" /></EmptyMedia>
+            <EmptyTitle className="wrap-anywhere">No tool matches “{typed}”</EmptyTitle>
+            <EmptyDescription>Try another word, such as files, database or backup.</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent><Button variant="outline" size="sm" onClick={clear} data-testid="customer-tools-clear">Clear search</Button></EmptyContent>
+        </Empty>
+        : <div className="grid min-w-0 items-start gap-4 sm:grid-cols-2">{groups.map((group) => <ToolGroup key={group.id} group={group} />)}</div>}
+    </div>
+  </section>;
+}
+
+// Disk space against its limit in words, with a gauge that turns warning and
+// danger at the marks the words do, and this month's traffic. The plan's
+// limits stay on the website's Overview, so the column stays short.
+function UsageRows({ row }: { row: CustomerUsage }) {
+  return <dl className="mt-2 flex flex-col gap-2 text-sm">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
+      <dt className="text-muted-foreground" id={`customer-disk-${row.id}`}>Disk space</dt>
+      {row.usage ? <dd><StatusLight tone={row.tone} label={row.word} /></dd> : <dd className="sr-only">{row.word}</dd>}
+      <dd className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="tabular-nums">{row.disk}</span>
+        {row.usage && row.usage.disk_limit_bytes > 0 && <meter className="site-meter" min={0} max={row.usage.disk_limit_bytes} low={row.usage.disk_limit_bytes * quotaWarnPercent / 100} high={row.usage.disk_limit_bytes * quotaBadPercent / 100}
+          optimum={0} value={Math.min(row.usage.disk_used_bytes, row.usage.disk_limit_bytes)} aria-labelledby={`customer-glance-name-${row.id} customer-disk-${row.id}`}>{row.disk}</meter>}
+      </dd>
+    </div>
+    {row.traffic && <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+      <dt className="text-muted-foreground">Traffic</dt>
+      <dd className="min-w-0 tabular-nums">{row.traffic}</dd>
     </div>}
-    {site.links.length > 0 && <ul role="list" className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Jobs of this website">
-      {site.links.map((link) => {
-        const Icon = jobIcon[link.id];
-        return <li key={link.id} className="min-w-0">
-          <Link to={link.to} className="flex h-full min-w-0 items-start gap-3 rounded-lg border border-border p-3 transition-colors hover:bg-muted focus-visible:-outline-offset-2" data-testid={`customer-job-${link.id}`}>
-            <Icon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
-            <span className="min-w-0">
-              <span className="block text-sm font-medium text-foreground">{link.label}</span>
-              <span className="block text-sm text-muted-foreground">{customerJobHelp[link.id]}</span>
-            </span>
-          </Link>
+  </dl>;
+}
+
+// The account at a glance, as a hosting panel's side column: who is signed
+// in and in which role, each website's state with its disk space and
+// traffic, and who to ask. A long list stops at glanceLimit websites.
+const glanceLimit = 5;
+function AtAGlance({ username, sites, usage, help }: { username?: string; sites: CustomerSite[]; usage: CustomerUsage[]; help: string }) {
+  const listed = sites.slice(0, glanceLimit);
+  return <aside className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="customer-glance-heading" data-testid="customer-account">
+    <h2 id="customer-glance-heading" className="px-4 pt-4 pb-3">At a glance</h2>
+    <dl className="border-t border-border px-4 py-3 text-sm">
+      <dt className="text-muted-foreground">Signed in as</dt>
+      <dd className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
+        {username && <span className="font-medium wrap-anywhere text-foreground" translate="no" data-testid="customer-account-login">{username}</span>}
+        <Badge variant="secondary" data-testid="customer-account-role">{roleLabel.customer}</Badge>
+      </dd>
+    </dl>
+    <ul role="list" className="border-t border-border" aria-label="Your websites">
+      {listed.map((site) => {
+        const row = usage.find((u) => u.id === site.id);
+        return <li key={site.id} className="border-t border-border px-4 py-3 first:border-t-0" data-testid={`customer-usage-${site.id}`} data-tone={row?.tone}>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <h3 id={`customer-glance-name-${site.id}`} className="min-w-0 text-sm font-medium wrap-anywhere text-foreground"><Domain name={site.domain} /></h3>
+            <StatusLight tone={site.state.tone} label={site.state.word} />
+          </div>
+          {row && <UsageRows row={row} />}
         </li>;
       })}
-    </ul>}
-  </section>;
-}
-
-// Disk space against its limit as a gauge, with the same words beside it:
-// the gauge turns warning and danger at the marks the words do.
-function Usage({ rows, named }: { rows: CustomerUsage[]; named: boolean }) {
-  return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="customer-usage-heading" data-testid="customer-usage">
-    <h2 id="customer-usage-heading" className="px-4 pt-4 pb-3 md:px-6">Usage</h2>
-    <ul role="list" className="border-t border-border">
-      {rows.map((row) => <li key={row.id} className="border-t border-border px-4 py-3 first:border-t-0 md:px-6" data-testid={`customer-usage-${row.id}`} data-tone={row.tone}>
-        {named && <h3 id={`customer-usage-name-${row.id}`} className="mb-2 text-sm font-medium wrap-anywhere text-foreground"><Domain name={row.domain} /></h3>}
-        {/* On a phone a value sits under its label, so each pair keeps close and apart from the next. */}
-        <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-y-2 [&>dt:not(:first-child)]:mt-2 sm:[&>dt:not(:first-child)]:mt-0">
-          <dt className="text-muted-foreground" id={`customer-disk-${row.id}`}>Disk space</dt>
-          <dd className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            {row.usage && row.usage.disk_limit_bytes > 0 && <meter className="site-meter" min={0} max={row.usage.disk_limit_bytes} low={row.usage.disk_limit_bytes * quotaWarnPercent / 100} high={row.usage.disk_limit_bytes * quotaBadPercent / 100}
-              optimum={0} value={Math.min(row.usage.disk_used_bytes, row.usage.disk_limit_bytes)} aria-labelledby={named ? `customer-usage-name-${row.id} customer-disk-${row.id}` : `customer-disk-${row.id}`}>{row.disk}</meter>}
-            <span className="tabular-nums">{row.disk}</span>
-            {row.usage && <StatusLight tone={row.tone} label={row.word} />}
-          </dd>
-          {row.traffic && <>
-            <dt className="text-muted-foreground">Traffic</dt>
-            <dd className="min-w-0 tabular-nums">{row.traffic}</dd>
-          </>}
-          {row.limits && <>
-            <dt className="text-muted-foreground">Plan</dt>
-            <dd className="min-w-0">{row.limits}</dd>
-          </>}
-        </dl>
-      </li>)}
     </ul>
-  </section>;
+    {sites.length > listed.length && <div className="border-t border-border px-4 py-3"><Link to="/websites" className="text-sm font-medium text-primary underline-offset-4 hover:underline">All websites ({sites.length.toLocaleString()})</Link></div>}
+    <div className="border-t border-border px-4 py-3" data-testid="customer-home-help">
+      <h3 className="flex items-center gap-2 text-sm font-medium text-foreground"><LifeBuoy className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />Your host</h3>
+      <div className="mt-1 text-sm wrap-anywhere text-muted-foreground">{help}</div>
+    </div>
+  </aside>;
 }
 
 function Help({ text }: { text: string }) {
@@ -160,6 +254,9 @@ function Help({ text }: { text: string }) {
 
 export function CustomerHome() {
   const home = useCustomerHome();
+  const ids = useMemo(() => home.sites.map((site) => site.id), [home.sites]);
+  const { picked, pick } = useWorkingSite(home.username, ids);
+  const working = home.sites.find((site) => site.id === picked);
   const quiet = home.attention.length === 0;
   const lead = home.primary?.source === "attention" ? home.attention.find((item) => item.action)?.id : undefined;
   return <div className="flex min-w-0 flex-col gap-6" data-testid="customer-home" data-view={home.view}>
@@ -175,9 +272,14 @@ export function CustomerHome() {
       </EmptyHeader>
     </Empty>}
     {!quiet && <AttentionList items={home.attention} lead={lead} />}
-    {home.view === "one" && <OneWebsite site={home.sites[0]} quiet={quiet} filled={home.primary?.source === "website"} />}
-    {home.view === "many" && <WebsiteList sites={home.sites} quiet={quiet} />}
-    {home.usage.length > 0 && <Usage rows={home.usage} named={home.view === "many"} />}
-    <Help text={home.help} />
+    {home.sites.length > 0
+      ? <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_16rem]">
+        <div className="flex min-w-0 flex-col gap-5 md:gap-6">
+          <WebsiteCards sites={home.sites} picked={picked} onPick={pick} quiet={quiet} />
+          {working && <Tools site={working} named={home.sites.length > 1} />}
+        </div>
+        <AtAGlance username={home.username} sites={home.sites} usage={home.usage} help={home.help} />
+      </div>
+      : <Help text={home.help} />}
   </div>;
 }

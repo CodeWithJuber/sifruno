@@ -1,0 +1,124 @@
+# u02-customer-tools: "/" as a customer and as the admin, phase "after", build served at http://127.0.0.1:4110, opened at http://panel.example.test:4110
+# Stand-in API answers (synthetic JSON answered in the browser). No panel server, no root broker, no dev VM.
+
+## the admin, 390 px
+PASS  admin 390: the admin's Home, not the customer's
+FAIL  admin 390: the before run's files exist (run the before phase first)
+PASS  admin 390: no horizontal overflow
+
+## the admin, 1440 px
+PASS  admin 1440: the admin's Home, not the customer's
+FAIL  admin 1440: the before run's files exist (run the before phase first)
+PASS  admin 1440: no horizontal overflow
+
+## a customer with one WordPress website, 390 px
+        tiles: visit -> https://studio.example.com/, wordpress-admin -> https://studio.example.com/wp-admin/, overview -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, files -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files, databases -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/databases, domains -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains, backups -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups, cron -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cron, logs -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/logs, account -> /account
+PASS  one-wp 390: every tile in group order, each with its href, external ones in a new tab with noopener noreferrer ([["visit","https://studio.example.com/","_blank","noopener noreferrer"],["wordpress-admin","https://studio.example.com/wp-admin/","_blank","noopener noreferrer"],["overview","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","",""],["files","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files","",""],["databases","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/databases","",""],["domains","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains","",""],["backups","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups","",""],["cron","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cron","",""],["logs","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/logs","",""],["account","/account","",""]])
+PASS  one-wp 390: WordPress admin present
+PASS  one-wp 390: the groups in order (website,files,databases,domains,backups,advanced,account)
+PASS  one-wp 390: one card, no "Working on" mark, no toggle
+PASS  one-wp 390: the card shows the domain, state, kind, PHP version and HTTPS (studio.example.com WordPress PHP 8.3 Running HTTPS until Feb 20, 2027 Visit (opens in a new tab) WordPress admin (opens in a new tab))
+PASS  one-wp 390: the card's quick buttons are Visit and WordPress admin
+PASS  one-wp 390: every internal tile leads to a page a customer may open
+PASS  one-wp 390: the account column shows the login, the Customer chip, disk space and traffic (At a glance Signed in as bakery Customer studio.example.com Running Disk space Plenty of room 1.2 GiB of 5 GiB (24%) Traffic 3.4 GiB in December 2026 so far Your host Need another website, more disk space or a backup restored? Contact your host. Your username is bakery.)
+PASS  one-wp 390: the account column names the host
+PASS  one-wp 390: Home made no request the customer table refuses
+PASS  one-wp 390: no horizontal overflow
+PASS  one-wp 390: the search box and the first group are on the first screen ({"innerHeight":844,"header":{"top":0,"bottom":56},"attention":null,"websites":{"top":136,"bottom":288},"search":{"top":342,"bottom":378},"groups":[{"id":"customer-tool-group-website","top":390,"bottom":621},{"id":"customer-tool-group-files","top":637,"bottom":740}],"account":{"top":1473,"bottom":1839}})
+PASS  one-wp 390: "ftp" shows only File manager ([["files","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files","",""]])
+PASS  one-wp 390: "ssl" shows only Domains and SSL
+PASS  one-wp 390: "zzz" shows the empty state with Clear search
+PASS  one-wp 390: the result is said to screen readers
+PASS  one-wp 390: Clear search empties the field, brings every tile back and leaves the cursor in the field
+PASS  one-wp 390: Escape clears the field
+PASS  one-wp 390: no horizontal overflow after searching
+
+## a customer with one WordPress website, 1440 px
+        tiles: visit -> https://studio.example.com/, wordpress-admin -> https://studio.example.com/wp-admin/, overview -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, files -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files, databases -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/databases, domains -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains, backups -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups, cron -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cron, logs -> /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/logs, account -> /account
+PASS  one-wp 1440: every tile in group order, each with its href, external ones in a new tab with noopener noreferrer ([["visit","https://studio.example.com/","_blank","noopener noreferrer"],["wordpress-admin","https://studio.example.com/wp-admin/","_blank","noopener noreferrer"],["overview","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","",""],["files","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files","",""],["databases","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/databases","",""],["domains","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains","",""],["backups","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups","",""],["cron","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cron","",""],["logs","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/logs","",""],["account","/account","",""]])
+PASS  one-wp 1440: WordPress admin present
+PASS  one-wp 1440: the groups in order (website,files,databases,domains,backups,advanced,account)
+PASS  one-wp 1440: one card, no "Working on" mark, no toggle
+PASS  one-wp 1440: the card shows the domain, state, kind, PHP version and HTTPS (studio.example.com WordPress PHP 8.3 Running HTTPS until Feb 20, 2027 Visit (opens in a new tab) WordPress admin (opens in a new tab))
+PASS  one-wp 1440: the card's quick buttons are Visit and WordPress admin
+PASS  one-wp 1440: every internal tile leads to a page a customer may open
+PASS  one-wp 1440: the account column shows the login, the Customer chip, disk space and traffic (At a glance Signed in as bakery Customer studio.example.com Running Disk space Plenty of room 1.2 GiB of 5 GiB (24%) Traffic 3.4 GiB in December 2026 so far Your host Need another website, more disk space or a backup restored? Contact your host. Your username is bakery.)
+PASS  one-wp 1440: the account column names the host
+PASS  one-wp 1440: Home made no request the customer table refuses
+PASS  one-wp 1440: no horizontal overflow
+PASS  one-wp 1440: the card, the search box and the first two tool groups are on the first screen ({"innerHeight":900,"header":{"top":0,"bottom":56},"attention":null,"websites":{"top":136,"bottom":288},"search":{"top":312,"bottom":348},"groups":[{"id":"customer-tool-group-website","top":360,"bottom":571},{"id":"customer-tool-group-files","top":360,"bottom":463}],"account":{"top":136,"bottom":554}})
+PASS  one-wp 1440: "ftp" shows only File manager ([["files","/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files","",""]])
+PASS  one-wp 1440: "ssl" shows only Domains and SSL
+PASS  one-wp 1440: "zzz" shows the empty state with Clear search
+PASS  one-wp 1440: the result is said to screen readers
+PASS  one-wp 1440: Clear search empties the field, brings every tile back and leaves the cursor in the field
+PASS  one-wp 1440: Escape clears the field
+PASS  one-wp 1440: no horizontal overflow after searching
+PASS  one-wp 1440: /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa opens for the customer and reads only routes it may use (requests: GET /api/v1/session/setup, GET /api/v1/session, GET /api/v1/websites/sites/{account_id}, GET /api/v1/websites/sites/{account_id}/usage, GET /api/v1/websites/sites/{account_id}/backups)
+PASS  one-wp 1440: /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files opens for the customer and reads only routes it may use (requests: GET /api/v1/session/setup, GET /api/v1/session, GET /api/v1/websites/sites/{account_id}, GET /api/v1/websites/sites/{account_id}/usage, GET /api/v1/websites/sites/{account_id}/backups, GET /api/v1/websites/sites/{account_id}/files)
+PASS  one-wp 1440: /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/databases opens for the customer and reads only routes it may use (requests: GET /api/v1/session/setup, GET /api/v1/session, GET /api/v1/websites/sites/{account_id}, GET /api/v1/websites/sites/{account_id}/usage, GET /api/v1/websites/sites/{account_id}/backups, GET /api/v1/websites/sites/{account_id}/databases)
+PASS  one-wp 1440: /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains opens for the customer and reads only routes it may use (requests: GET /api/v1/session/setup, GET /api/v1/session, GET /api/v1/websites/sites/{account_id}, GET /api/v1/websites/sites/{account_id}/usage, GET /api/v1/websites/sites/{account_id}/backups)
+PASS  one-wp 1440: /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups opens for the customer and reads only routes it may use (requests: GET /api/v1/session/setup, GET /api/v1/session, GET /api/v1/websites/sites/{account_id}, GET /api/v1/websites/sites/{account_id}/usage, GET /api/v1/websites/sites/{account_id}/backups, GET /api/v1/websites/sites/{account_id}/backups/export)
+PASS  one-wp 1440: /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cron opens for the customer and reads only routes it may use (requests: GET /api/v1/session/setup, GET /api/v1/session, GET /api/v1/websites/sites/{account_id}, GET /api/v1/websites/sites/{account_id}/usage, GET /api/v1/websites/sites/{account_id}/backups, GET /api/v1/websites/sites/{account_id}/cron)
+PASS  one-wp 1440: /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/logs opens for the customer and reads only routes it may use (requests: GET /api/v1/session/setup, GET /api/v1/session, GET /api/v1/websites/sites/{account_id}, GET /api/v1/websites/sites/{account_id}/usage, GET /api/v1/websites/sites/{account_id}/backups, GET /api/v1/websites/sites/{account_id}/logs/{kind})
+PASS  one-wp 1440: /account opens for the customer and reads only routes it may use (requests: GET /api/v1/session/setup, GET /api/v1/session, GET /api/v1/session/passkeys, GET /api/v1/websites/sites)
+
+## a customer with one PHP website, 390 px
+PASS  one-php 390: WordPress admin absent, every other tile there with its href ([["visit","https://workshop.example.com/","_blank","noopener noreferrer"],["overview","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","",""],["files","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/files","",""],["databases","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/databases","",""],["domains","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains","",""],["backups","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups","",""],["cron","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cron","",""],["logs","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/logs","",""],["account","/account","",""]])
+PASS  one-php 390: the card says PHP 8.2 (kind and version in one), with Visit and Files (workshop.example.com PHP 8.2 Running HTTPS until Feb 20, 2027 Visit (opens in a new tab) Files of workshop.example.com)
+PASS  one-php 390: no horizontal overflow
+
+## a customer with one PHP website, 1440 px
+PASS  one-php 1440: WordPress admin absent, every other tile there with its href ([["visit","https://workshop.example.com/","_blank","noopener noreferrer"],["overview","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","",""],["files","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/files","",""],["databases","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/databases","",""],["domains","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/domains","",""],["backups","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups","",""],["cron","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cron","",""],["logs","/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/logs","",""],["account","/account","",""]])
+PASS  one-php 1440: the card says PHP 8.2 (kind and version in one), with Visit and Files (workshop.example.com PHP 8.2 Running HTTPS until Feb 20, 2027 Visit (opens in a new tab) Files of workshop.example.com)
+PASS  one-php 1440: no horizontal overflow
+
+## a customer with three websites, one at 88% of its disk space, 390 px
+PASS  three 390: three cards (cccccccccccccccccccccccccccccccc,eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee,dddddddddddddddddddddddddddddddd)
+PASS  three 390: the first card is marked "Working on" and pressed, and the tools are for it ({"working":["cccccccccccccccccccccccccccccccc"],"pressed":["cccccccccccccccccccccccccccccccc"],"badges":1,"tools":"cccccccccccccccccccccccccccccccc","toolsFor":" for bakery.example.com"})
+PASS  three 390: picking the second card moves the mark and aria-pressed to it ({"working":["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],"pressed":["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],"badges":1,"tools":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","toolsFor":" for garden.example.com"})
+PASS  three 390: the tiles now open the second website (["visit https://garden.example.com/","wordpress-admin https://garden.example.com/wp-admin/","overview /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","files /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/files","databases /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/databases","domains /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/domains","backups /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/backups","cron /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/cron","logs /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/logs","account /account"])
+        before: visit -> https://bakery.example.com/, wordpress-admin -> https://bakery.example.com/wp-admin/, overview -> /websites/sites/cccccccccccccccccccccccccccccccc, files -> /websites/sites/cccccccccccccccccccccccccccccccc/files, databases -> /websites/sites/cccccccccccccccccccccccccccccccc/databases, domains -> /websites/sites/cccccccccccccccccccccccccccccccc/domains, backups -> /websites/sites/cccccccccccccccccccccccccccccccc/backups, cron -> /websites/sites/cccccccccccccccccccccccccccccccc/cron, logs -> /websites/sites/cccccccccccccccccccccccccccccccc/logs, account -> /account
+        after:  visit -> https://garden.example.com/, wordpress-admin -> https://garden.example.com/wp-admin/, overview -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, files -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/files, databases -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/databases, domains -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/domains, backups -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/backups, cron -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/cron, logs -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/logs, account -> /account
+PASS  three 390: the pick is kept in this browser for the login (eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee)
+PASS  three 390: after a reload the second card is still the one "Working on" ({"working":["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],"pressed":["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],"badges":1,"tools":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","toolsFor":" for garden.example.com"})
+PASS  three 390: Enter on the third card's name picks it ({"working":["dddddddddddddddddddddddddddddddd"],"pressed":["dddddddddddddddddddddddddddddddd"],"badges":1,"tools":"dddddddddddddddddddddddddddddddd","toolsFor":" for shop.example.com"})
+PASS  three 390: a card's Visit button is clickable above the card's toggle
+PASS  three 390: each card's quick buttons sit on one row ([1,1,1])
+PASS  three 390: the attention list stays above the cards
+PASS  three 390: no horizontal overflow
+PASS  three 390: from the cards to the end of the first tool group fits in one screen below the header (after the attention items) (span 687 px, room 788 px)
+
+## a customer with three websites, one at 88% of its disk space, 1440 px
+PASS  three 1440: three cards (cccccccccccccccccccccccccccccccc,eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee,dddddddddddddddddddddddddddddddd)
+PASS  three 1440: the first card is marked "Working on" and pressed, and the tools are for it ({"working":["cccccccccccccccccccccccccccccccc"],"pressed":["cccccccccccccccccccccccccccccccc"],"badges":1,"tools":"cccccccccccccccccccccccccccccccc","toolsFor":" for bakery.example.com"})
+PASS  three 1440: picking the second card moves the mark and aria-pressed to it ({"working":["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],"pressed":["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],"badges":1,"tools":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","toolsFor":" for garden.example.com"})
+PASS  three 1440: the tiles now open the second website (["visit https://garden.example.com/","wordpress-admin https://garden.example.com/wp-admin/","overview /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","files /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/files","databases /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/databases","domains /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/domains","backups /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/backups","cron /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/cron","logs /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/logs","account /account"])
+        before: visit -> https://bakery.example.com/, wordpress-admin -> https://bakery.example.com/wp-admin/, overview -> /websites/sites/cccccccccccccccccccccccccccccccc, files -> /websites/sites/cccccccccccccccccccccccccccccccc/files, databases -> /websites/sites/cccccccccccccccccccccccccccccccc/databases, domains -> /websites/sites/cccccccccccccccccccccccccccccccc/domains, backups -> /websites/sites/cccccccccccccccccccccccccccccccc/backups, cron -> /websites/sites/cccccccccccccccccccccccccccccccc/cron, logs -> /websites/sites/cccccccccccccccccccccccccccccccc/logs, account -> /account
+        after:  visit -> https://garden.example.com/, wordpress-admin -> https://garden.example.com/wp-admin/, overview -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, files -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/files, databases -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/databases, domains -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/domains, backups -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/backups, cron -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/cron, logs -> /websites/sites/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/logs, account -> /account
+PASS  three 1440: the pick is kept in this browser for the login (eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee)
+PASS  three 1440: after a reload the second card is still the one "Working on" ({"working":["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],"pressed":["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],"badges":1,"tools":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","toolsFor":" for garden.example.com"})
+PASS  three 1440: Enter on the third card's name picks it ({"working":["dddddddddddddddddddddddddddddddd"],"pressed":["dddddddddddddddddddddddddddddddd"],"badges":1,"tools":"dddddddddddddddddddddddddddddddd","toolsFor":" for shop.example.com"})
+PASS  three 1440: a card's Visit button is clickable above the card's toggle
+PASS  three 1440: each card's quick buttons sit on one row ([1,1,1])
+PASS  three 1440: the attention list stays above the cards
+PASS  three 1440: no horizontal overflow
+PASS  three 1440: the attention list, the cards, the search box and the first two tool groups are on the first screen (no scrolling) ({"innerHeight":900,"header":{"top":0,"bottom":56},"attention":{"top":136,"bottom":283},"websites":{"top":307,"bottom":507},"search":{"top":531,"bottom":567},"groups":[{"id":"customer-tool-group-website","top":579,"bottom":736},{"id":"customer-tool-group-files","top":579,"bottom":682}],"account":{"top":307,"bottom":1065}})
+
+## a customer with three websites, one at 88% of its disk space, 390 px on a touch screen
+OBSERVED  touch phone: pointer coarse true; {"innerHeight":844,"header":{"top":0,"bottom":56},"attention":{"top":136,"bottom":395},"websites":{"top":419,"bottom":863},"search":{"top":917,"bottom":961},"groups":[{"id":"customer-tool-group-website","top":973,"bottom":1204},{"id":"customer-tool-group-files","top":1220,"bottom":1323}],"account":{"top":2056,"bottom":2674}}
+PASS  three 390 touch: from the cards to the end of the first tool group fits in one screen below the header (after the attention items) (span 785 px, room 788 px)
+PASS  three 390 touch: no horizontal overflow
+
+## a customer with five websites, 390 px
+PASS  five 390: three cards and "All websites (5)" to the websites list
+PASS  five 390: the account column lists each website with its state, disk space and traffic (At a glance Signed in as bakery Customer atelier.example.com Running Disk space Plenty of room 2 GiB of 10 GiB (20%) Traffic 1.1 GiB in December 2026 so far bakery.example.com Running Disk space Getti)
+PASS  five 390: no horizontal overflow
+
+## a customer with five websites, 1440 px
+PASS  five 1440: three cards and "All websites (5)" to the websites list
+PASS  five 1440: the account column lists each website with its state, disk space and traffic (At a glance Signed in as bakery Customer atelier.example.com Running Disk space Plenty of room 2 GiB of 10 GiB (20%) Traffic 1.1 GiB in December 2026 so far bakery.example.com Running Disk space Getti)
+PASS  five 1440: no horizontal overflow
+PASS  no page errors and no unexpected console errors
+
+# 89 PASS, 2 FAIL

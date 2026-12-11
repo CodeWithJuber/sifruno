@@ -146,3 +146,112 @@ export function stoppedMessage(result: { removed_from_source: boolean; detail: s
     ? `Stopped. ${result.detail || "The old server no longer accepts the move's key."} This server deleted its copy of the key.`
     : `Stopped. This server deleted the move's key. ${result.detail}`.trim();
 }
+
+// ---- A problem says its heading once ----------------------------------------
+
+// The server words a failed step twice: its title ("The website on the old
+// server cannot be moved as it is.") and, as the body's first sentence,
+// the same claim in other words ("The old server's account cannot be moved
+// as it is."), then the detail that names what to fix. problemBody drops
+// that first sentence when nearly every word of it is already in the
+// heading, so the card says it once and the detail leads; anything else
+// is left as the server wrote it.
+const filler = new Set(["the", "a", "an", "as", "it", "is", "be", "been", "of", "on", "to", "in", "this", "that", "its", "at", "was", "were", "are", "and", "or", "for", "with", "by", "from", "here", "there"]);
+const plain = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+function words(sentence: string): string[] {
+  return plain(sentence).replace(/['’]s\b/g, "").split(/[^a-z0-9_]+/)
+    .filter((w) => w && !filler.has(w))
+    .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
+}
+
+// Whether a sentence only says again what the heading says.
+export function repeatsHeading(sentence: string, heading: string): boolean {
+  if (plain(sentence) === plain(heading)) return true;
+  const own = words(sentence);
+  if (own.length < 3) return false;
+  const said = new Set(words(heading));
+  return own.filter((w) => said.has(w)).length / own.length >= 0.75;
+}
+
+export function problemBody(heading: string, body: string): string {
+  const text = body.trim();
+  if (!text || !heading.trim()) return text;
+  // A sentence ends at ".", "!" or "?" before a space; "my-cloud.example.com" does not end one.
+  const split = /^(.*?[.!?])\s+(\S[\s\S]*)$/.exec(text);
+  const [first, rest] = split ? [split[1], split[2]] : [text, ""];
+  if (!repeatsHeading(first, heading)) return text;
+  // The detail often starts in lower case ("a database name lacks…"): a
+  // plain word gets its capital; a name such as wp-config.php or shop_wp does not.
+  return /^[a-z]+(?=[\s,:;])/.test(rest) ? rest[0].toUpperCase() + rest.slice(1) : rest;
+}
+
+// A failed move's Technical details: the step, the job, and the tool's
+// words, naming the step once (the server's own text often starts with
+// "step source").
+export function failureTechnical(jobId: string, error: { step: string; technical: string } | null): string {
+  const step = error?.step ?? "", technical = error?.technical ?? "";
+  const named = step !== "" && technical.toLowerCase().startsWith(`step ${step.toLowerCase()}`) && !/[a-z0-9_]/i.test(technical.charAt(5 + step.length));
+  return (named ? [technical, `Job: ${jobId}`] : [step && `Step: ${step}`, `Job: ${jobId}`, technical]).filter(Boolean).join("\n");
+}
+
+// ---- The Steps panel, folded --------------------------------------------------
+
+// The step a move's page shows while its Steps are folded: the failed one,
+// else the one running now, else (a move still under way) the next; -1
+// when there is none (a copied move with nothing to point at). line is
+// what Steps says beside its heading. A move that stopped counts the steps
+// it reached, not the ones skipped after it stopped ("9 of 10 done" for a
+// move that stopped at the first step said the opposite of what happened).
+export interface StepsInView { focus: number; line: string }
+export function stepsInView(job: Pick<WebsiteJob, "state" | "steps">, ended: boolean): StepsInView {
+  const total = job.steps.length;
+  const failed = job.steps.findIndex((s) => s.state === "failed");
+  const running = ended ? -1 : job.steps.findIndex((s) => s.state === "running");
+  const next = job.state === "running" && running < 0 ? job.steps.findIndex((s) => s.state === "pending") : -1;
+  const focus = failed >= 0 ? failed : running >= 0 ? running : next;
+  if (job.state === "failed" && failed >= 0) return { focus, line: `stopped at step ${failed + 1} of ${total}` };
+  if (job.state === "running" && focus >= 0) return { focus, line: `step ${focus + 1} of ${total}` };
+  const done = job.steps.filter((s) => s.state === "done" || s.state === "skipped").length;
+  return { focus, line: `${done} of ${total} done` };
+}
+
+// ---- What the move leaves out, by part ---------------------------------------
+
+// A move's notes grouped by the part of the website they are about, in
+// this order. Databases come first and stay open: a database left on the
+// old server, or a user or table that differs, needs a person to act
+// before Cutover. The others are folded until opened.
+export type NotePart = "database" | "domain" | "rule" | "php" | "cron" | "link" | "other";
+export const noteParts: readonly { part: NotePart; label: string; open: boolean }[] = [
+  { part: "database", label: "Databases", open: true },
+  { part: "domain", label: "Domains", open: false },
+  { part: "rule", label: "Web server rules", open: false },
+  { part: "php", label: "PHP", open: false },
+  { part: "cron", label: "Cron jobs", open: false },
+  { part: "link", label: "Files and links", open: false },
+  { part: "other", label: "Other notes", open: false },
+];
+
+// The server names the part of each item the move's plan does not carry
+// (sitemodel.Item.Part); a job's notes are only their text, so the part is
+// read from the words the server uses for each kind (internal/wizard,
+// sitemodel, cpsource). Unknown parts and texts are "other".
+const serverParts: Record<string, NotePart> = { database: "database", domain: "domain", rule: "rule", php: "php", cron: "cron", link: "link", files: "link" };
+const textParts: readonly [NotePart, RegExp][] = [
+  ["other", /^Email, DNS and FTP\b/],
+  ["link", /\blinks?\(s\)|\blinks? outside\b|\bsymlinks?\b/i],
+  ["cron", /\bcron\b|\bscheduled[- ]jobs?\b|\bJobs tab\b/i],
+  ["database", /\bdatabases?\b|\btables?\b|\bgrants?\b|\bwp-config\.php\b|\bMariaDB\b|\bMySQL\b/i],
+  ["domain", /\bdomains?\b|\baliases?\b/i],
+  ["php", /\bPHP\b|\.user\.ini\b|\bfastcgi_param\b|\bLSPHP\b|\bphp_(?:value|flag|admin_value|admin_flag)\b/i],
+  ["rule", /\.htaccess\b|\brewrite\b|\bredirects?\b|\bnginx\b|\bOpenLiteSpeed\b|\bApache\b|\baccess rules?\b|\bheaders?\b|\berror pages?\b|\bAlways use HTTPS\b|\banswer(?:s|ed) 40\d\b/i],
+];
+export function notePart(text: string, part?: string): NotePart {
+  if (part !== undefined) return serverParts[part] ?? "other";
+  return textParts.find(([, words]) => words.test(text))?.[0] ?? "other";
+}
+
+export interface NoteGroup<T> { part: NotePart; label: string; open: boolean; items: T[] }
+export function groupNotes<T>(items: readonly T[], partOf: (item: T) => NotePart): NoteGroup<T>[] {
+  return noteParts.map((p) => ({ ...p, items: items.filter((item) => partOf(item) === p.part) })).filter((g) => g.items.length > 0);
+}

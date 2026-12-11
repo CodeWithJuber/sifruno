@@ -9,6 +9,7 @@ import type { WebsiteJob } from "../lib/wordpress-api";
 import { contactYourHost, onlyYourHostCan, yourHost } from "../lib/your-host";
 import type { Problem } from "../components/problem-alert";
 import type { StatusTone } from "../components/ui/status-light";
+import type { ToolGridSite } from "./tools";
 import { formatBytes, formatDateTime, formatNumber } from "../lib/format";
 
 // What Home shows, from what the API reports. The admin's Home (homeModel):
@@ -283,6 +284,12 @@ export interface CustomerSite {
   // The website itself and WordPress's own admin, in a new tab, while it runs.
   visit?: string;
   admin?: string;
+  // The PHP version the list reports ("8.3"), for the website's card. Left
+  // out when the list reports none.
+  php?: string;
+  // The website as the Home's tool tiles open it (tools.ts customerToolGrid):
+  // its id, kind, own addresses and state.
+  toolSite: ToolGridSite;
 }
 
 export interface CustomerAttention {
@@ -424,6 +431,8 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
       links: site.state === "partly_deleted" ? [] : jobs.map((job) => ({ id: job, label: siteTab(job).label, to: sitePage(site, siteTab(job).segment) })),
       ...(running && site.url ? { visit: site.url } : {}),
       ...(running && site.kind === "wordpress" && site.admin_url ? { admin: site.admin_url } : {}),
+      ...(site.php_version ? { php: site.php_version } : {}),
+      toolSite: { account_id: site.account_id, kind: site.kind, url: site.url, admin_url: site.admin_url, state: site.state },
     };
   });
 

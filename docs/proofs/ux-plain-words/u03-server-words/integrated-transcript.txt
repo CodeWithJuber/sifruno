@@ -1,0 +1,236 @@
+== A. SSH keys not offered (503)
+PASS  A admin 1440 px: the reason is the server's sentence
+PASS  A admin 1440 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  A admin 1440 px: nothing above Technical details names an internal part
+PASS  A admin 1440 px: the admin's next step is the admin's
+PASS  A admin 1440 px: the admin is not told about "your host"
+PASS  A admin 1440 px: no horizontal scroll with Technical details closed
+PASS  A admin 1440 px: Technical details open from the keyboard and hold the internal name
+PASS  A admin 1440 px: no horizontal scroll with Technical details open
+      what: The SSH keys could not be loaded.
+      why:  This server does not offer SSH keys for SFTP access, so they cannot be shown or changed.
+      next: Try again in a minute. If it keeps failing, check the Sifruno services on this server.
+      tech: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/sftp-keys returned HTTP 503; account service: no SSH key operations; update Sifruno, then restart the account service (sifruno-broker)
+      unanswered: GET /api/v1/server, GET /api/v1/services, GET /api/v1/session/customers, GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  A admin 390 px: the reason is the server's sentence
+PASS  A admin 390 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  A admin 390 px: nothing above Technical details names an internal part
+PASS  A admin 390 px: the admin's next step is the admin's
+PASS  A admin 390 px: the admin is not told about "your host"
+PASS  A admin 390 px: no horizontal scroll with Technical details closed
+PASS  A admin 390 px: Technical details open from the keyboard and hold the internal name
+PASS  A admin 390 px: no horizontal scroll with Technical details open
+      what: The SSH keys could not be loaded.
+      why:  This server does not offer SSH keys for SFTP access, so they cannot be shown or changed.
+      next: Try again in a minute. If it keeps failing, check the Sifruno services on this server.
+      tech: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/sftp-keys returned HTTP 503; account service: no SSH key operations; update Sifruno, then restart the account service (sifruno-broker)
+      unanswered: GET /api/v1/server, GET /api/v1/services, GET /api/v1/session/customers, GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  A customer 1440 px (host named): the reason is the server's sentence, with the host named for the customer
+PASS  A customer 1440 px (host named): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  A customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  A customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  A customer 1440 px (host named): no step only an admin can take
+PASS  A customer 1440 px (host named): the step or the reason names the host
+PASS  A customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  A customer 1440 px (host named): Technical details open from the keyboard and hold the internal name
+PASS  A customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  A customer 1440 px (host named): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The SSH keys could not be loaded.
+      why:  This server does not offer SSH keys for SFTP access, so they cannot be shown or changed.
+      next: Reload the page, then try again. If it keeps failing, contact Example Hosting (your host).
+      tech: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/sftp-keys returned HTTP 503; account service: no SSH key operations; update Sifruno, then restart the account service (sifruno-broker)
+      unanswered: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  A customer 390 px (no host name): the reason is the server's sentence, with the host named for the customer
+PASS  A customer 390 px (no host name): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  A customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  A customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  A customer 390 px (no host name): no step only an admin can take
+PASS  A customer 390 px (no host name): the step or the reason names the host
+PASS  A customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  A customer 390 px (no host name): Technical details open from the keyboard and hold the internal name
+PASS  A customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  A customer 390 px (no host name): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The SSH keys could not be loaded.
+      why:  This server does not offer SSH keys for SFTP access, so they cannot be shown or changed.
+      next: Reload the page, then try again. If it keeps failing, contact your host.
+      tech: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/sftp-keys returned HTTP 503; account service: no SSH key operations; update Sifruno, then restart the account service (sifruno-broker)
+      unanswered: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+== B. the server's disk is full (507)
+PASS  B admin 1440 px: the reason is the server's sentence
+PASS  B admin 1440 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  B admin 1440 px: nothing above Technical details names an internal part
+PASS  B admin 1440 px: the admin is not told about "your host"
+PASS  B admin 1440 px: no horizontal scroll with Technical details closed
+PASS  B admin 1440 px: Technical details open from the keyboard and hold the internal name
+PASS  B admin 1440 px: no horizontal scroll with Technical details open
+      what: The folder was not made.
+      why:  The server's disk is full, so nothing was written. Ask whoever runs this server to free space.
+      next:
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/folder returned HTTP 507 (Insufficient Storage); account service: file operation failed: no_space
+      unanswered: GET /api/v1/server, GET /api/v1/services, GET /api/v1/session/customers, GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  B admin 390 px: the reason is the server's sentence
+PASS  B admin 390 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  B admin 390 px: nothing above Technical details names an internal part
+PASS  B admin 390 px: the admin is not told about "your host"
+PASS  B admin 390 px: no horizontal scroll with Technical details closed
+PASS  B admin 390 px: Technical details open from the keyboard and hold the internal name
+PASS  B admin 390 px: no horizontal scroll with Technical details open
+      what: The folder was not made.
+      why:  The server's disk is full, so nothing was written. Ask whoever runs this server to free space.
+      next:
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/folder returned HTTP 507 (Insufficient Storage); account service: file operation failed: no_space
+      unanswered: GET /api/v1/server, GET /api/v1/services, GET /api/v1/session/customers, GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  B customer 1440 px (host named): the reason is the server's sentence, with the host named for the customer
+PASS  B customer 1440 px (host named): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  B customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  B customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  B customer 1440 px (host named): no step only an admin can take
+PASS  B customer 1440 px (host named): the step or the reason names the host
+PASS  B customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  B customer 1440 px (host named): Technical details open from the keyboard and hold the internal name
+PASS  B customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  B customer 1440 px (host named): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The folder was not made.
+      why:  The server's disk is full, so nothing was written. Ask Example Hosting (your host) to free space.
+      next:
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/folder returned HTTP 507 (Insufficient Storage); account service: file operation failed: no_space
+      unanswered: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  B customer 390 px (no host name): the reason is the server's sentence, with the host named for the customer
+PASS  B customer 390 px (no host name): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  B customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  B customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  B customer 390 px (no host name): no step only an admin can take
+PASS  B customer 390 px (no host name): the step or the reason names the host
+PASS  B customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  B customer 390 px (no host name): Technical details open from the keyboard and hold the internal name
+PASS  B customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  B customer 390 px (no host name): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The folder was not made.
+      why:  The server's disk is full, so nothing was written. Ask your host to free space.
+      next:
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/folder returned HTTP 507 (Insufficient Storage); account service: file operation failed: no_space
+      unanswered: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+== C. a hosting account that needs a check (503)
+PASS  C admin 1440 px: the reason is the server's sentence
+PASS  C admin 1440 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  C admin 1440 px: nothing above Technical details names an internal part
+PASS  C admin 1440 px: the admin's next step is the admin's
+PASS  C admin 1440 px: the admin is not told about "your host"
+PASS  C admin 1440 px: no horizontal scroll with Technical details closed
+PASS  C admin 1440 px: Technical details open from the keyboard and hold the internal name
+PASS  C admin 1440 px: no horizontal scroll with Technical details open
+      what: The cron jobs could not be loaded.
+      why:  This website's saved cron jobs do not check out, so none are shown. Ask whoever runs this server to check the hosting account.
+      next: Try again in a minute. If it keeps failing, check the Sifruno services on this server.
+      tech: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cron returned HTTP 503; account service: native account recovery required
+      unanswered: GET /api/v1/server, GET /api/v1/services, GET /api/v1/session/customers, GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  C admin 390 px: the reason is the server's sentence
+PASS  C admin 390 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  C admin 390 px: nothing above Technical details names an internal part
+PASS  C admin 390 px: the admin's next step is the admin's
+PASS  C admin 390 px: the admin is not told about "your host"
+PASS  C admin 390 px: no horizontal scroll with Technical details closed
+PASS  C admin 390 px: Technical details open from the keyboard and hold the internal name
+PASS  C admin 390 px: no horizontal scroll with Technical details open
+      what: The cron jobs could not be loaded.
+      why:  This website's saved cron jobs do not check out, so none are shown. Ask whoever runs this server to check the hosting account.
+      next: Try again in a minute. If it keeps failing, check the Sifruno services on this server.
+      tech: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cron returned HTTP 503; account service: native account recovery required
+      unanswered: GET /api/v1/server, GET /api/v1/services, GET /api/v1/session/customers, GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  C customer 1440 px (host named): the reason is the server's sentence, with the host named for the customer
+PASS  C customer 1440 px (host named): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  C customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  C customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  C customer 1440 px (host named): no step only an admin can take
+PASS  C customer 1440 px (host named): the step or the reason names the host
+PASS  C customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  C customer 1440 px (host named): Technical details open from the keyboard and hold the internal name
+PASS  C customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  C customer 1440 px (host named): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The cron jobs could not be loaded.
+      why:  This website's saved cron jobs do not check out, so none are shown. Ask Example Hosting (your host) to check the hosting account.
+      next: Try again in a minute. If it keeps failing, contact Example Hosting (your host).
+      tech: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cron returned HTTP 503; account service: native account recovery required
+      unanswered: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  C customer 390 px (no host name): the reason is the server's sentence, with the host named for the customer
+PASS  C customer 390 px (no host name): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  C customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  C customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  C customer 390 px (no host name): no step only an admin can take
+PASS  C customer 390 px (no host name): the step or the reason names the host
+PASS  C customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  C customer 390 px (no host name): Technical details open from the keyboard and hold the internal name
+PASS  C customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  C customer 390 px (no host name): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The cron jobs could not be loaded.
+      why:  This website's saved cron jobs do not check out, so none are shown. Ask your host to check the hosting account.
+      next: Try again in a minute. If it keeps failing, contact your host.
+      tech: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cron returned HTTP 503; account service: native account recovery required
+      unanswered: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+== D. the web server's configuration test failed (422)
+PASS  D admin 1440 px: the reason is the server's sentence
+PASS  D admin 1440 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  D admin 1440 px: nothing above Technical details names an internal part
+PASS  D admin 1440 px: the admin's next step is the admin's
+PASS  D admin 1440 px: the admin is not told about "your host"
+PASS  D admin 1440 px: no horizontal scroll with Technical details closed
+PASS  D admin 1440 px: Technical details open from the keyboard and hold the internal name
+PASS  D admin 1440 px: no horizontal scroll with Technical details open
+      what: The domain was not added.
+      why:  The web server's configuration test failed with this change, so nothing changed. Ask whoever runs this server to check the web server.
+      next: Change what you entered, then try again.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 422 (Unprocessable Entity); account service: web configuration rejected; expected revision 3
+      unanswered: GET /api/v1/server, GET /api/v1/services, GET /api/v1/session/customers, GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  D admin 390 px: the reason is the server's sentence
+PASS  D admin 390 px: the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  D admin 390 px: nothing above Technical details names an internal part
+PASS  D admin 390 px: the admin's next step is the admin's
+PASS  D admin 390 px: the admin is not told about "your host"
+PASS  D admin 390 px: no horizontal scroll with Technical details closed
+PASS  D admin 390 px: Technical details open from the keyboard and hold the internal name
+PASS  D admin 390 px: no horizontal scroll with Technical details open
+      what: The domain was not added.
+      why:  The web server's configuration test failed with this change, so nothing changed. Ask whoever runs this server to check the web server.
+      next: Change what you entered, then try again.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 422 (Unprocessable Entity); account service: web configuration rejected; expected revision 3
+      unanswered: GET /api/v1/server, GET /api/v1/services, GET /api/v1/session/customers, GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  D customer 1440 px (host named): the reason is the server's sentence, with the host named for the customer
+PASS  D customer 1440 px (host named): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  D customer 1440 px (host named): nothing above Technical details names an internal part
+PASS  D customer 1440 px (host named): the customer never reads "whoever runs this server"
+PASS  D customer 1440 px (host named): no step only an admin can take
+PASS  D customer 1440 px (host named): the step or the reason names the host
+PASS  D customer 1440 px (host named): no horizontal scroll with Technical details closed
+PASS  D customer 1440 px (host named): Technical details open from the keyboard and hold the internal name
+PASS  D customer 1440 px (host named): no horizontal scroll with Technical details open
+PASS  D customer 1440 px (host named): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The domain was not added.
+      why:  The web server's configuration test failed with this change, so nothing changed. Ask Example Hosting (your host) to check the web server.
+      next: Change what you entered, then try again.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 422 (Unprocessable Entity); account service: web configuration rejected; expected revision 3
+      unanswered: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+PASS  D customer 390 px (no host name): the reason is the server's sentence, with the host named for the customer
+PASS  D customer 390 px (no host name): the first-read sentence holds no internal name and no "whoever runs this server"
+PASS  D customer 390 px (no host name): nothing above Technical details names an internal part
+PASS  D customer 390 px (no host name): the customer never reads "whoever runs this server"
+PASS  D customer 390 px (no host name): no step only an admin can take
+PASS  D customer 390 px (no host name): the step or the reason names the host
+PASS  D customer 390 px (no host name): no horizontal scroll with Technical details closed
+PASS  D customer 390 px (no host name): Technical details open from the keyboard and hold the internal name
+PASS  D customer 390 px (no host name): no horizontal scroll with Technical details open
+PASS  D customer 390 px (no host name): the website's page made no request the route table refuses
+      OBSERVED  the shell's first readings before the session is known, refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+      what: The domain was not added.
+      why:  The web server's configuration test failed with this change, so nothing changed. Ask your host to check the web server.
+      next: Change what you entered, then try again.
+      tech: POST /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domain-add returned HTTP 422 (Unprocessable Entity); account service: web configuration rejected; expected revision 3
+      unanswered: GET /api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/backups
+
+142/142 checks passed

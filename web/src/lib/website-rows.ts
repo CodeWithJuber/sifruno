@@ -79,7 +79,7 @@ export function rowEntries(site: RowWebsite, access: RowAccess, customers: RowCu
   const gone = site.state === "partly_deleted";
   const entries: RowEntry[] = [
     { id: "manage", label: "Manage website", group: "Open", to: "/websites/sites/$accountId", params, testId: "website-details-link" },
-    ...(!gone ? [{ id: "open-site", label: "Open site", group: "Open" as const, href: site.url, testId: "open-site" }] : []),
+    ...(!gone ? [{ id: "open-site", label: "Open website", group: "Open" as const, href: site.url, testId: "open-site" }] : []),
     ...(!gone && site.kind === "wordpress" ? [{ id: "open-admin", label: "WordPress admin", group: "Open" as const, href: site.admin_url, testId: "open-admin" }] : []),
     ...(!gone ? [
       { id: "files", label: "Files", group: "Open" as const, to: "/websites/sites/$accountId/files", params },

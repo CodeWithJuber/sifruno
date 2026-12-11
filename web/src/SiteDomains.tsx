@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FocusEvent, FormEvent } from "react";
 import { ArrowRight, Info, Plus, Trash2 } from "lucide-react";
-import { DnsHelp } from "@/components/dns-help";
+import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { alwaysHttps, certificateOrigin, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
 import type { SiteDomains as Domains, WebsiteRedirect } from "@/lib/site-domains-api";
+import { addressFrom, recordNames, startsOpen } from "@/lib/dns-help";
 import { aliasFact, certificateFact } from "@/lib/website-view";
 import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
@@ -28,6 +29,20 @@ import { BusyButton, Outcome, ProblemAlert, StatusLight } from "./WebsitesPage";
 // asks first and names what goes.
 
 const panel = "rounded-lg border border-border bg-card";
+const disclosure = "w-fit max-w-full cursor-pointer wrap-anywhere text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3";
+
+// How to point the website's Main domain (and its www, when that is one of
+// its domains) at this server. It starts open while the API says one of
+// those names does not reach this server, or the website has no
+// certificate of its own yet; otherwise it is one click away.
+function PointDomain({ site, admin, hostName }: { site: Domains; admin: boolean; hostName?: string }) {
+  const names = recordNames(site.domain, site.aliases.map((alias) => alias.name));
+  const [open, setOpen] = useState(() => startsOpen(site, names));
+  return <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="text-sm" data-testid="point-domain">
+    <summary className={disclosure} data-testid="show-point-domain"><DnsWords words={dnsTitle(site.domain)} /></summary>
+    <DnsHelp id="dns-main-domain" domain={site.domain} names={names} address={addressFrom(site.point_to)} admin={admin} hostName={hostName} />
+  </details>;
+}
 
 // ---- Field feedback -----------------------------------------------------------
 
@@ -227,6 +242,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   </div>;
 
   const live = site.state === "active";
+  const mainNames = recordNames(site.domain, site.aliases.map((alias) => alias.name));
   const unread = site.redirect_count - site.redirects.length;
   const removingRedirect = removing ? site.redirects.find((r) => r.from === removing) : undefined;
   const finish = (list: HTMLElement | null) => (ok: boolean) => { if (ok) { after.current = list; setAdding(undefined); setRemoving(undefined); setRemovingRoute(undefined); window.requestAnimationFrame(() => list?.focus()); } };
@@ -278,12 +294,14 @@ export function SiteDomains({ accountId }: { accountId: string }) {
               </Button>}
             </span>
           </div>
-          {alias.https === "waiting_for_dns" && <details className="text-sm" data-testid="domain-https-note">
-            <summary className="w-fit max-w-full cursor-pointer wrap-anywhere text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="show-dns">Point <bdi translate="no">{alias.name}</bdi> here</summary>
-            <DnsHelp id={`dns-${alias.name.replace(/[^a-z0-9-]/g, "-")}`} domain={alias.name} hidden={false} />
+          {/* The Main domain's card below covers its www. */}
+          {alias.https === "waiting_for_dns" && !mainNames.includes(alias.name) && <details className="text-sm" data-testid="domain-https-note">
+            <summary className={disclosure} data-testid="show-dns"><DnsWords words={dnsTitle(alias.name)} /></summary>
+            <DnsHelp id={`dns-${alias.name.replace(/[^a-z0-9-]/g, "-")}`} domain={alias.name} address={addressFrom(site.point_to)} admin={!viewer.restricted} hostName={hostName} />
           </details>}
         </li>)}
       </ul>
+      <PointDomain site={site} admin={!viewer.restricted} hostName={hostName} />
       {d.stillPending && <div className="text-sm text-muted-foreground" data-testid="domains-still-pending">A certificate is still on its way. The server keeps asking; reload later to see it.</div>}
       {!adding && !removing && domainsSaid && <div className="wrap-anywhere"><Outcome text={domainsSaid} testId="domains-notice" /></div>}
     </section>
@@ -389,11 +407,8 @@ function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onCh
     </div>}
     {status && <div id="always-https-status"><Outcome text={status} testId="always-https-status" /></div>}
     {blocked && <div id="always-https-blocked" className="flex flex-col gap-2 text-sm wrap-anywhere" data-testid="always-https-blocked">
+      {/* "As shown below": the Main domain's card under Domains, open in these states. */}
       <span className="text-foreground">{state.why} <span className="text-muted-foreground">{state.next}</span></span>
-      {(state.kind === "no-certificate" || state.kind === "expired") && <details>
-        <summary className="w-fit max-w-full cursor-pointer wrap-anywhere text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="always-https-show-dns">Point <bdi translate="no">{site.domain}</bdi> here</summary>
-        <DnsHelp id="dns-main-domain" domain={site.domain} hidden={false} />
-      </details>}
     </div>}
     {failure && <ProblemAlert problem={failure} testId="always-https-problem" />}
   </section>;

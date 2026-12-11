@@ -8,12 +8,16 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
+	"sifruno/internal/dbhost"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/wizard"
 )
@@ -228,6 +232,15 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 			t.Fatalf("suspension.suspended_at %s", raw)
 		}
 		delete(item, "suspension")
+	}
+	// point_to is there in a site's read when the panel has a public
+	// address, with exactly its two keys.
+	if raw, ok := item["point_to"]; ok {
+		var to map[string]string
+		if json.Unmarshal(raw, &to) != nil || len(to) != 2 || (to["type"] != "A" && to["type"] != "AAAA") || to["address"] == "" {
+			t.Fatalf("point_to %s", raw)
+		}
+		delete(item, "point_to")
 	}
 	// suspension_warning is in the state action's answer only, when a
 	// reason could not be kept.
@@ -445,5 +458,81 @@ func TestWebsiteShowsAccountLimits(t *testing.T) {
 	w = websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, cookie, "")
 	if sites := decodeSites(t, w.Body.Bytes()); len(sites) != 2 {
 		t.Fatalf("list %+v", sites)
+	}
+}
+
+// The problem sentences a customer's routes can answer (the ownWebsite and
+// ownWebsites classes of customer_routes.go) are read first by a customer
+// as well as an admin. So none names the panel's internal parts (the
+// account service, the broker, a log command, an installer flag): those go
+// under Technical details, in errors[0]. None tells everyone to take a step
+// only an admin can take; such a step is handed to "whoever runs this
+// server", which the panel words as the customer's host, and never in the
+// first sentence. And the words are the glossary's: Website, Cron job, SSH
+// key.
+func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
+	detail := func(err error) string {
+		var m *huma.ErrorModel
+		if !errors.As(err, &m) {
+			t.Fatalf("not a problem: %v", err)
+		}
+		return m.Detail
+	}
+	sentences := map[string]string{
+		"websitesNotSetUp": websitesNotSetUp, "websitesNoBroker": websitesNoBroker, "websitesListRecovery": websitesListRecovery,
+		"websiteNotFound": websiteNotFound, "websiteStale": websiteStale, "websitePartly": websitePartly, "websiteRecovery": websiteRecovery,
+		"sftpKeysMissing": sftpKeysMissing, "sftpKeysDamaged": sftpKeysDamaged, "sftpKeysNotWritten": sftpKeysNotWritten, "sftpKeysLimit": sftpKeysLimit,
+		"siteToolsMissing": siteToolsMissing, "siteToolsNoAnswer": siteToolsNoAnswer, "cronDamaged": cronDamaged, "cronNotWritten": cronNotWritten,
+		"cronTooMany": cronTooMany, "siteLogKinds": siteLogKinds,
+		"filesNotSetUp": filesNotSetUp, "filesSuspended": filesSuspended, "filesBadPath": filesBadPath, "filesSiteFolder": filesSiteFolder, "filesLsns": filesLsns,
+		"filesTooLargeText": filesTooLargeText, "filesTooLargeUp": filesTooLargeUp, "filesUploadNeeds": filesUploadNeeds, "filesChanged": filesChanged,
+		"filesBusy": filesBusy, "filesNotAnswered": filesNotAnswered, "filesReadFailed": filesReadFailed, "filesNeedsCheck": filesNeedsCheck, "filesRefusedByAcct": filesRefusedByAcct,
+		"databasesNotSetUp": databasesNotSetUp, "databasesNoBroker": databasesNoBroker, "databaseSiteNotFound": databaseSiteNotFound, "databaseOwnerUnknown": databaseOwnerUnknown,
+		"databaseNotFound": databaseNotFound, "databaseUserNotFound": databaseUserNotFound, "databaseServerDown": databaseServerDown, "databaseRefused": databaseRefused,
+		"phpMyAdminNotSetUp": phpMyAdminNotSetUp, "phpMyAdminNoData": phpMyAdminNoData, "phpMyAdminTooMany": phpMyAdminTooMany, "phpMyAdminRecord": phpMyAdminRecord,
+		"phpMyAdminTooManyForSite": phpMyAdminTooManyForSite, "phpMyAdminTooManyForActor": phpMyAdminTooManyForActor,
+		"backupsNotSetUp": backupsNotSetUp, "backupsNoAnswer": backupsNoAnswer,
+	}
+	for code, known := range fileErrorText {
+		sentences["fileErrorText "+code] = known.detail
+	}
+	// What the shared mappings answer for each of the account service's errors.
+	for _, err := range []error{hostaccounts.ErrConflict, hostaccounts.ErrNotFound, hostaccounts.ErrInvalid, hostaccounts.ErrRecovery, hostaccounts.ErrUnavailable, errors.New("no answer")} {
+		sentences["websiteChangeError "+err.Error()] = detail(websiteChangeError(err, ""))
+		sentences["websiteFileError read "+err.Error()] = detail(websiteFileError(err, false))
+		sentences["websiteFileError write "+err.Error()] = detail(websiteFileError(err, true))
+		sentences["siteToolsReadError keys "+err.Error()] = detail(siteToolsReadError(err, sftpKeysDamaged))
+		sentences["siteToolsReadError cron "+err.Error()] = detail(siteToolsReadError(err, cronDamaged))
+		sentences["websitesListFailed "+err.Error()] = detail(websitesListFailed(err))
+	}
+	sentences["databaseCreateFailure removed"] = detail(databaseCreateFailure("database", "shop_db", true, dbhost.ErrNotRegistered))
+	sentences["databaseCreateFailure kept"] = detail(databaseCreateFailure("database user", "shop_u", false, dbhost.ErrNotRegistered))
+	sentences["databaseFailure down"] = detail(databaseFailure(dbhost.ErrUnavailable))
+
+	internal := regexp.MustCompile(`(?i)account service|\bbroker\b|hostbroker|journalctl|install\.sh|\binstaller\b|(^|\s)--[a-z]|\brestic\b`)
+	adminStep := regexp.MustCompile(`(?i)check its log|update and restart|resume the website|delete the website again|raise the website's quota|check the sifruno services|state (directory|folder) can be written|check that it is running`)
+	words := regexp.MustCompile(`(?i)\bsites?('s)?\b|scheduled jobs?|sftp keys?`)
+	host := regexp.MustCompile(`(?i)whoever runs this server`)
+	sentenceEnd := regexp.MustCompile(`[.!?]\s+`)
+	for name, text := range sentences {
+		if text == "" {
+			t.Errorf("%s: empty", name)
+			continue
+		}
+		if m := internal.FindString(text); m != "" {
+			t.Errorf("%s names %q, which belongs under Technical details: %q", name, m, text)
+		}
+		if m := words.FindString(text); m != "" {
+			t.Errorf("%s says %q where the glossary has another word: %q", name, m, text)
+		}
+		parts := sentenceEnd.Split(text, -1)
+		if host.MatchString(parts[0]) {
+			t.Errorf("%s hands over to the host in its first sentence: %q", name, text)
+		}
+		for _, s := range parts {
+			if m := adminStep.FindString(s); m != "" && !host.MatchString(s) {
+				t.Errorf("%s tells every reader %q, a step only an admin can take: %q", name, m, text)
+			}
+		}
 	}
 }

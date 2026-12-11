@@ -5,7 +5,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, CircleX, ExternalLink, Eye, EyeOff, Info, RefreshCw, Undo2, UserRoundPlus } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { DnsHelp } from "@/components/dns-help";
+import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
@@ -22,6 +22,8 @@ import { phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
 import { customerFromAddress, newCustomerSearch } from "@/lib/new-customer";
 import { useShell } from "@/shell/context";
 import { useNewSitePhp } from "@/websites/use-new-site-php";
+import { useHostName } from "@/websites/state";
+import { usePointTo } from "@/websites/use-site-domains";
 import "./new-website.css";
 
 // The "New website" wizard: a form for a WordPress site or a PHP site, then
@@ -132,7 +134,7 @@ type Control = HTMLInputElement | HTMLSelectElement;
 
 const kindChoices: { value: WebsiteKind; title: string; description: string }[] = [
   { value: "wordpress", title: "WordPress", description: "Installed and ready to sign in to" },
-  { value: "php", title: "PHP site", description: "Empty, for your own code" },
+  { value: "php", title: "PHP website", description: "Empty, for your own code" },
 ];
 const databaseChoices: { value: FormValues["database"]; title: string; description: string }[] = [
   { value: "none", title: "No database", description: "You can add one later" },
@@ -351,7 +353,7 @@ export function NewWebsite() {
             </Field>
             {wordpress && <Field data-invalid={errors.title ? true : undefined}>
               <FieldLabel htmlFor={fieldId("title")}>{labels.title}</FieldLabel>
-              <Hint name="title">Shown at the top of the site; change it later in WordPress</Hint>
+              <Hint name="title">Shown at the top of the website; change it later in WordPress</Hint>
               <Input {...bind("title")} className="user-invalid:border-destructive" type="text" autoComplete="off" required
                 value={values.title} onChange={(e) => change("title", e.target.value)} />
               <FieldProblem name="title" message={errors.title} />
@@ -490,7 +492,7 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
   const fact = "text-muted-foreground", value = "text-foreground";
   return <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="job-facts">
     <dt className={fact}>Domain</dt><dd className={`break-words ${value}`}>{job.domain}</dd>
-    <dt className={fact}>Website type</dt><dd className={value} data-testid="job-kind">{job.kind === "php" ? "PHP site" : "WordPress"}</dd>
+    <dt className={fact}>Website type</dt><dd className={value} data-testid="job-kind">{job.kind === "php" ? "PHP website" : "WordPress"}</dd>
     <dt className={fact}>Hosting account</dt><dd className={value} data-testid="job-username">{job.username ? <code>{job.username}</code> : "Chosen in the first step"}</dd>
     {!result && <><dt className={fact}>Started</dt><dd className={value}>{dateLabel(job.created_at)}</dd></>}
     {result && job.kind === "wordpress" && <><dt className={fact}>WordPress version</dt><dd className={value} data-testid="job-wordpress-version">{result.wordpress_version}</dd></>}
@@ -505,6 +507,20 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
 // Where a PHP site's files go and how to put them there. SFTP signs in with
 // a key only, since the account's password is locked; the key is added under
 // SFTP access on the website's Files tab.
+// The end of New website, while the website has no certificate: how to
+// point its domain here, with this server's address from the website's
+// read. A link to its Domains and SSL tab when the read failed.
+function PointNewDomain({ domain, accountId }: { domain: string; accountId?: string }) {
+  const { viewer } = useShell();
+  const hostName = useHostName();
+  const { address, names } = usePointTo(accountId);
+  return <details className="text-sm" data-testid="point-new-domain">
+    <summary className="w-fit max-w-full cursor-pointer wrap-anywhere text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3" data-testid="set-up-dns"><DnsWords words={dnsTitle(domain)} /></summary>
+    <DnsHelp id="dns-help" domain={domain} names={names} address={address} admin={!viewer.restricted} hostName={hostName} />
+    {address.state === "unread" && accountId && <Link to="/websites/sites/$accountId/domains" params={{ accountId }} className="mt-2 inline-flex text-primary underline underline-offset-4 hover:decoration-2 pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="dns-help-domains-tab">Domains and SSL</Link>}
+  </details>;
+}
+
 function UploadFiles({ job }: { job: WebsiteJob }) {
   const placeholder = job.steps.find((step) => step.name === "placeholder");
   return <div className="flex flex-col gap-2 text-sm" data-testid="upload-files">
@@ -644,7 +660,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         <CircleCheck className="size-6 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />
         <div className="flex min-w-0 flex-col gap-1">
           {heading(<><bdi translate="no">{job.domain}</bdi> is ready</>)}
-          <p className="text-sm" data-testid="site-protocol">{php ? "The PHP site is live" : "WordPress is installed"}, {secure ? "with HTTPS." : "on http for now."}</p>
+          <p className="text-sm" data-testid="site-protocol">{php ? "The PHP website is live" : "WordPress is installed"}, {secure ? "with HTTPS." : "on http for now."}</p>
           {reason && <p className="text-sm text-muted-foreground" data-testid="http-reason">{reason}</p>}
           {reasonDetail && <TechnicalDetails className="mt-1">{reasonDetail}</TechnicalDetails>}
         </div>
@@ -662,7 +678,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
           ? <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton(customer ? "outline" : "default")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
           : <Link to="/websites" className={linkButton("default")} data-testid="go-to-websites">Go to Websites<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>}
         <a href={result.url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-site">
-          Open site<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
+          Open website<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>
         {!php && <a href={result.admin_url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-admin">
           WordPress admin<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
@@ -676,10 +692,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
       <JobFacts job={job} result={result} />
       {php && <UploadFiles job={job} />}
       {/* With HTTPS working, the domain already points here. */}
-      {!secure && <details className="text-sm">
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="set-up-dns">Point <bdi translate="no">{job.domain}</bdi> at this server</summary>
-        <DnsHelp id="dns-help" domain={job.domain} hidden={false} />
-      </details>}
+      {!secure && <PointNewDomain domain={job.domain} accountId={result.account_id} />}
     </section>;
   }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Problem } from "@/components/problem-alert";
-import { hostLabel, hostNameOf } from "@/lib/your-host";
+import { hostLabel, hostNameOf, serverWordsForCustomer } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import type { PageId } from "@/shell/pages";
 
@@ -43,11 +43,15 @@ function customerStep(e: Error & { next: string; status: number }, hostName?: st
 // do next and the request; anything else is the panel's own failure.
 // restricted is the shell's viewer.restricted: a customer's session, or an
 // admin viewing as a customer. Left out, the step is the admin's. hostName
-// names the host in a customer's step (useHostName).
+// names the host in a customer's step (useHostName), and in a reason where
+// the server hands a step to whoever runs it (serverWordsForCustomer).
 export function problemFrom(error: unknown, what: string, restricted = false, hostName?: string): Problem {
   if (error instanceof Error && "why" in error && "next" in error && "technical" in error && "status" in error) {
     const e = error as Error & { why: string; next: string; technical: string; status: number };
-    return { what: e.message, why: e.why, next: restricted ? customerStep(e, hostName) : e.next, technical: e.technical, status: e.status };
+    return {
+      what: e.message, why: restricted ? serverWordsForCustomer(e.why, hostName) : e.why,
+      next: restricted ? customerStep(e, hostName) : e.next, technical: e.technical, status: e.status,
+    };
   }
   return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
 }

@@ -117,20 +117,20 @@ const (
 
 // What the file routes say. Each says what happened, why, and what to do.
 const (
-	filesNotSetUp      = "The file manager is not set up on this server: it needs the account service. Nothing was changed."
-	filesSuspended     = "This website is suspended, so its files can be looked at and downloaded but not changed. Resume the website on its page to change its files."
+	filesNotSetUp      = "The file manager is not set up on this server, so nothing was changed."
+	filesSuspended     = "This website is suspended, so its files can be looked at and downloaded but not changed. They can be changed again once whoever runs this server resumes it."
 	filesBadPath       = "That path cannot be used. A path is relative to the website's home folder; it cannot start with / or hold .., an empty name, or a control character, and each name is at most 255 bytes. Choose another name."
 	filesSiteFolder    = "public_html is the folder the website serves, so the file manager does not delete, rename or change the permissions of it. Change what is inside it instead."
-	filesLsns          = ".lsns is OpenLiteSpeed's working folder for this website: the site's PHP keeps its temporary files in .lsns/tmp, and the web server makes the folder again whenever it is gone. So the file manager does not rename, move, delete or change it, or anything in it. Nothing was changed. Your website's files are in public_html."
+	filesLsns          = ".lsns is OpenLiteSpeed's working folder for this website: the website's PHP keeps its temporary files in .lsns/tmp, and the web server makes the folder again whenever it is gone. So the file manager does not rename, move, delete or change it, or anything in it. Nothing was changed. Your website's files are in public_html."
 	filesTooLargeText  = "The file is larger than 1 MiB, the most the editor opens or saves. Download it to change it on your computer, then upload it."
 	filesTooLargeUp    = "The file is larger than 64 MiB, the most one upload can be. Use SFTP for large files."
 	filesUploadNeeds   = "The upload must be sent as the file's own bytes with its size (Content-Length), not as a form. Upload it from the Files page."
 	filesChanged       = "The file changed after you opened it, so your version was not saved and the newer one is kept. Copy your changes, open the file again, and save them there."
 	filesBusy          = "The website is busy: a WordPress install or a restore is writing its files, or four file operations are already running. Nothing was changed. Wait for them to finish, then try again."
-	filesNotAnswered   = "The account service did not answer, so the panel cannot tell whether the change was made. Reload the folder to see it as it is now."
-	filesReadFailed    = "The account service did not answer, so the folder or file could not be read. Try again in a minute; if it keeps failing, check the Sifruno services on this server."
-	filesNeedsCheck    = "The account service has an unfinished change for this website's hosting account and runs nothing as its user until someone has checked it. Nothing was changed. Ask whoever runs this server to check the hosting account."
-	filesRefusedByAcct = "The account service refused the request as invalid, so nothing was changed. Reload the page; if it happens again, the panel and the account service may be different versions."
+	filesNotAnswered   = "The server did not answer, so the panel cannot tell whether the change was made. Reload the folder to see it as it is now."
+	filesReadFailed    = "The server did not answer, so the folder or file could not be read. Try again in a minute; if it keeps failing, ask whoever runs this server to check the Sifruno services."
+	filesNeedsCheck    = "This website's hosting account has an unfinished change that must be checked first, so nothing runs as its user. Nothing was changed. Ask whoever runs this server to check the hosting account."
+	filesRefusedByAcct = "The server refused the request as invalid, so nothing was changed. Reload the page; if it happens again, the panel and the server's services may be different versions."
 )
 
 // fileErrorText explains the helper's refusal: why, and what to do next.
@@ -148,7 +148,7 @@ var fileErrorText = map[string]struct {
 	sitefiles.ErrBinary:      {422, "This file is not plain text (it is not UTF-8, or it holds NUL bytes), so the editor does not open it. Download it instead."},
 	sitefiles.ErrChanged:     {409, filesChanged},
 	sitefiles.ErrPermission:  {403, "The website's own permissions do not allow this: the file or folder is not readable or writable by the website's user. Change its permissions in the file manager, then try again."},
-	sitefiles.ErrQuota:       {507, "The website's disk quota is full, so nothing was written. Delete files the site does not need, or raise the website's quota, then try again."},
+	sitefiles.ErrQuota:       {507, "The website's disk quota is full, so nothing was written. Delete files the website does not need, then try again. If it needs more space, ask whoever runs this server to raise its quota."},
 	sitefiles.ErrNoSpace:     {507, "The server's disk is full, so nothing was written. Ask whoever runs this server to free space."},
 	sitefiles.ErrTooDeep:     {422, "The folder is nested too deeply to delete from the panel. Delete the deepest folders first, or use SFTP."},
 	sitefiles.ErrUnsupported: {422, "The server's filesystem cannot do this here (for example a move between two disks). Copy the file instead: download it and upload it in the new place."},
@@ -194,11 +194,11 @@ func filesFor(ctx context.Context, o Options, id string, write bool) (hostaccoun
 	files, ok := o.Accounts.(hostaccounts.FilesService)
 	switch {
 	case !ok:
-		return nil, hostaccounts.Account{}, huma.Error503ServiceUnavailable(filesNotSetUp)
+		return nil, hostaccounts.Account{}, huma.Error503ServiceUnavailable(filesNotSetUp, errors.New("the panel runs without the account service's file operations"))
 	case site.State == partlyDeleted:
 		return nil, hostaccounts.Account{}, huma.Error409Conflict(websitePartly)
 	case account.State == "recovery_required":
-		return nil, hostaccounts.Account{}, huma.Error503ServiceUnavailable(filesNeedsCheck)
+		return nil, hostaccounts.Account{}, huma.Error503ServiceUnavailable(filesNeedsCheck, websiteRecoveryNote)
 	case write && account.State == "suspended":
 		return nil, hostaccounts.Account{}, huma.Error409Conflict(filesSuspended)
 	}

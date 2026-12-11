@@ -449,9 +449,9 @@ if [ -n "$nocert" ]; then
   echo "  the switch: $(switch_state); the page says: $(text_of always-https-blocked)"
   check "the switch shows the setting (on) and cannot be pressed" test "$(switch_state)|$(section state)" = "true disabled|no-certificate"
   check "it says why: no certificate yet" grep -q "This website has no certificate yet" <<<"$(text_of always-https-blocked)"
-  check "and what to do next: get a certificate on this tab first" grep -q "Next step: Get a certificate on this tab first" <<<"$(text_of always-https-blocked)"
-  ab click '[data-testid="always-https-show-dns"]' >/dev/null 2>&1
-  check "Set up DNS shows the record for $nocert" test "$(js "document.getElementById('dns-main-domain')?.hidden === false && document.getElementById('dns-main-domain').innerText.includes('$nocert')")" = true
+  check "and what to do next: get a certificate on this tab first" grep -q "Get a certificate on this tab first" <<<"$(text_of always-https-blocked)"
+  # The Main domain's card under Domains starts open while the website has no certificate.
+  check "the Main domain's card is open and shows the record for $nocert" test "$(js "document.getElementById('dns-main-domain')?.closest('details')?.open === true && document.getElementById('dns-main-domain').innerText.includes('$nocert')")" = true
   check "at 390 px the page does not scroll sideways" test "$(js 'document.documentElement.scrollWidth <= window.innerWidth')" = true
   shot 390-4-no-certificate
   ab set viewport 1280 900 >/dev/null 2>&1

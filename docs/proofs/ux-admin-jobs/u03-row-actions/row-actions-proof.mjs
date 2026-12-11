@@ -80,7 +80,7 @@ const platformReport = { os: "linux", arch: "amd64", os_name: "AlmaLinux 9", mod
 const problem = (status, title, detail, error) => ({ type: "about:blank", title, status, detail, error });
 // The server's own sentences (internal/api/websites.go).
 const websiteStale = "This website changed after the page loaded it, so nothing changed. Reload the page, check the website, then try again.";
-const websiteRecovery = "The account service has an unfinished change and refuses every other change until someone has checked it. Nothing changed.";
+const websiteRecovery = "The hosting account has an unfinished change, and the server refuses every other change until someone has checked it. Nothing changed.";
 const suspendRejected = "The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed. Ask whoever runs this server to check the web server.";
 
 // ---- The stand-in server ----------------------------------------------------------
@@ -202,7 +202,7 @@ for (const width of [1440, 390]) {
     await openMenu(page, "bakery.example.com");
     const one = await menuItems(page);
     check(`${tag}: one customer, live: Open, Customer and Change groups`, JSON.stringify(await menuGroups(page)) === JSON.stringify(["Open", "Customer", "Change"]), (await menuGroups(page)).join(","));
-    check(`${tag}: one customer, live: the entries`, JSON.stringify(one) === JSON.stringify(["Manage website", "Open site", "WordPress admin", "Files", "Backups", "View as customer", "Suspend…"]), one.join(" | "));
+    check(`${tag}: one customer, live: the entries`, JSON.stringify(one) === JSON.stringify(["Manage website", "Open website", "WordPress admin", "Files", "Backups", "View as customer", "Suspend…"]), one.join(" | "));
     check(`${tag}: the existing test ids are kept`, await menu(page).getByTestId("website-details-link").count() === 1 && await menu(page).getByTestId("open-site").count() === 1 && await menu(page).getByTestId("open-admin").count() === 1);
     check(`${tag}: the menu has separators between its groups`, await menu(page).locator('[role="separator"]').count() === 2);
     check(`${tag}: no horizontal overflow with the menu open`, await noOverflow(page));
@@ -211,7 +211,7 @@ for (const width of [1440, 390]) {
 
     await openMenu(page, "shop.example.com");
     const several = await menuItems(page);
-    check(`${tag}: several customers, suspended: View as customer… and Resume`, JSON.stringify(several) === JSON.stringify(["Manage website", "Open site", "Files", "Backups", "View as customer…", "Resume"]), several.join(" | "));
+    check(`${tag}: several customers, suspended: View as customer… and Resume`, JSON.stringify(several) === JSON.stringify(["Manage website", "Open website", "Files", "Backups", "View as customer…", "Resume"]), several.join(" | "));
     await shot(page, `row-menu-several-suspended-${width}`);
     await menu(page).getByTestId("row-view-as").click();
     await page.waitForURL((url) => url.pathname === "/customers");
@@ -221,7 +221,7 @@ for (const width of [1440, 390]) {
 
     await openMenu(page, "studio.example.com");
     const none = await menuItems(page);
-    check(`${tag}: no customer: Give a customer a login`, JSON.stringify(none) === JSON.stringify(["Manage website", "Open site", "WordPress admin", "Files", "Backups", "Give a customer a login", "Suspend…"]), none.join(" | "));
+    check(`${tag}: no customer: Give a customer a login`, JSON.stringify(none) === JSON.stringify(["Manage website", "Open website", "WordPress admin", "Files", "Backups", "Give a customer a login", "Suspend…"]), none.join(" | "));
     await shot(page, `row-menu-no-customer-${width}`);
     // With the New customer unit in the same build (changed at integration):
     // the entry asks for /customers?new=1&website=<account id>, the job
@@ -412,7 +412,7 @@ for (const width of [1440, 390]) {
     await row(page, "bakery.example.com").waitFor();
     await openMenu(page, "bakery.example.com");
     const items = await menuItems(page);
-    check(`${tag}: the row menu only opens pages, as before`, JSON.stringify(items) === JSON.stringify(["Manage website", "Open site", "WordPress admin", "Files", "Backups"]), items.join(" | "));
+    check(`${tag}: the row menu only opens pages, as before`, JSON.stringify(items) === JSON.stringify(["Manage website", "Open website", "WordPress admin", "Files", "Backups"]), items.join(" | "));
     check(`${tag}: no group labels`, (await menuGroups(page)).length === 0);
     await shot(page, `row-menu-${label}-${width}`);
     await closeMenu(page);

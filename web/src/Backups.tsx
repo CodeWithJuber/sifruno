@@ -157,11 +157,11 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
     const list = await siteRequest("/api/v1/sites", validSiteList);
     if (!isLive()) return;
     const chosen = wanted === undefined ? list.items[0] : list.items.find((site) => site.id === wanted);
-    if (wanted !== undefined && !chosen) { selectedId.current = wanted; clearPrivateRecords(); setSites(list.items); throw new SiteApiError(404, "not_found", "The requested website is no longer in the inventory. Choose a website explicitly."); }
+    if (wanted !== undefined && !chosen) { selectedId.current = wanted; clearPrivateRecords(); setSites(list.items); throw new SiteApiError(404, "not_found", "The requested website is no longer in the list. Choose a website explicitly."); }
     if (!chosen) { setSites(list.items); setSelected(undefined); setBackups([]); setFresh(true); setLoadedAt(new Date()); return; }
     const [site, listBackups] = await Promise.all([siteRequest(siteURL(chosen.id), validSite), siteRequest(siteURL(chosen.id, "/backups"), validBackupList)]);
     if (!isLive()) return;
-    if (site.id !== chosen.id || listBackups.items.some((backup) => backup.site_id !== chosen.id)) throw new SiteApiError(0, "invalid_response", "The backup inventory did not match the selected website. Refresh before trying again.");
+    if (site.id !== chosen.id || listBackups.items.some((backup) => backup.site_id !== chosen.id)) throw new SiteApiError(0, "invalid_response", "The backup list did not match the selected website. Refresh before trying again.");
     if (scheduleDraft.current && selectedId.current !== site.id) throw new SiteApiError(409, "draft_kept", "Your backup schedule draft is kept. Save or discard it, then open the requested website again from Websites.");
     selectedId.current = site.id;
     setSites(list.items.map((item) => item.id === site.id ? site : item));
@@ -412,7 +412,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
         </NativeSelect></div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={Boolean(busy)} onClick={refreshRecords}><RefreshCw aria-hidden="true" />Refresh backup records</Button>
-          <Button variant="outline" disabled={!active || !fresh || Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || !session?.authenticated || Date.parse(session.expires_at) <= Date.now()} onClick={() => { if (!activeRef.current || actionPending.current || busy || restore || uploadTarget || removal || !fresh || !sessionRef.current?.authenticated || Date.parse(sessionRef.current.expires_at) <= Date.now()) return; clearRestore(); onImportZIP(); }}><Upload aria-hidden="true" />Import native ZIP</Button>
+          <Button variant="outline" disabled={!active || !fresh || Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || !session?.authenticated || Date.parse(session.expires_at) <= Date.now()} onClick={() => { if (!activeRef.current || actionPending.current || busy || restore || uploadTarget || removal || !fresh || !sessionRef.current?.authenticated || Date.parse(sessionRef.current.expires_at) <= Date.now()) return; clearRestore(); onImportZIP(); }}><Upload aria-hidden="true" />Import static site ZIP</Button>
         </div>
       </section>
       {selected ? <>
@@ -438,24 +438,24 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
               <Button variant="destructive" size="sm" data-testid="backup-remove-open" disabled={!canChange || Boolean(restore) || scheduleDirty || !canRemoveBackup(selected, backup)} onClick={event => openRemoval(backup, event.currentTarget)}>Remove ZIP<span className="sr-only"> backup {backup.id}</span></Button>
             </div>
           </li>)}</ul> : <Empty className="border-t border-border px-4 py-8"><EmptyHeader><EmptyMedia variant="icon"><Archive aria-hidden="true" /></EmptyMedia><EmptyTitle>No ZIP backups recorded</EmptyTitle><EmptyDescription>Create a snapshot of this website’s saved static files.</EmptyDescription></EmptyHeader></Empty>}
-          <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-border px-4 py-3 text-xs text-muted-foreground"><span>{backups.length} / 8 snapshots for this site</span><span>{loadedAt ? `Checked ${formatDateTime(loadedAt, "time")}` : "Waiting for backup records"}</span></div>
+          <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-border px-4 py-3 text-xs text-muted-foreground"><span>{backups.length} / 8 snapshots for this static site</span><span>{loadedAt ? `Checked ${formatDateTime(loadedAt, "time")}` : "Waiting for backup records"}</span></div>
         </section>
         <BackupSchedule key={selected.id} site={selected} session={session} active={active} fresh={fresh} busy={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal)} archives={backups.length} onRefresh={refreshRecords} onAction={run} onUnauthorized={failSchedule} onDirtyChange={onScheduleDirty} />
         <section className={`${panel} flex min-w-0 flex-col items-start gap-3 p-4`} aria-labelledby="uploaded-restore-heading">
           <h2 id="uploaded-restore-heading" className="text-base">Restore from a downloaded ZIP</h2>
-          <div className="text-sm text-muted-foreground wrap-anywhere">Replace the static files of <strong className="font-semibold text-foreground">{selected.name}</strong> · {selected.domain}. Website identity, routing, backup history and schedule are preserved. Native Sifruno ZIP files only.</div>
-          <label htmlFor="uploaded-restore-file" className="text-sm font-medium text-foreground">Choose native ZIP</label>
+          <div className="text-sm text-muted-foreground wrap-anywhere">Replace the static files of <strong className="font-semibold text-foreground">{selected.name}</strong> · {selected.domain}. Website identity, routing, backup history and schedule are preserved. Static site ZIPs made by Sifruno only.</div>
+          <label htmlFor="uploaded-restore-file" className="text-sm font-medium text-foreground">Choose static site ZIP</label>
           <Input ref={uploadInput} id="uploaded-restore-file" data-testid="uploaded-restore-file" type="file" accept=".zip,application/zip" className="max-w-md" disabled={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || scheduleDirty || selected.state === "recovery_required"} onChange={event => { ++uploadEpoch.current; setUploadFile(event.target.files?.[0]); setUploadPreview(undefined); setUploadConfirmed(false); setUploadError(undefined); }} />
           {uploadFile && <div className="text-sm text-foreground wrap-anywhere">{uploadFile.name} · {bytes(uploadFile.size)}</div>}
           <Button variant="outline" disabled={!active || !uploadFile || Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || scheduleDirty || selected.state === "recovery_required"} onClick={() => void reviewUploadedRestore()}><Upload aria-hidden="true" />Preview uploaded ZIP</Button>
           {scheduleDirty && <div className="text-xs text-muted-foreground">Save or discard your schedule draft before reviewing an uploaded ZIP.</div>}
           {!uploadFile && !scheduleDirty && <div className="text-xs text-muted-foreground">Choose a ZIP file above first.</div>}
         </section>
-      </> : <Empty className={`${panel} border-solid py-10`}><EmptyHeader><EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia><EmptyTitle>{busy ? "Loading website backups" : error ? "Website records unavailable" : "No websites available"}</EmptyTitle><EmptyDescription>{busy ? "Reading the actual website and backup inventory." : error ? "Refresh backup records to check the current inventory." : "Create a static website under Static sites (old) before creating a ZIP backup."}</EmptyDescription></EmptyHeader></Empty>}
+      </> : <Empty className={`${panel} border-solid py-10`}><EmptyHeader><EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia><EmptyTitle>{busy ? "Loading website backups" : error ? "Website records unavailable" : "No websites available"}</EmptyTitle><EmptyDescription>{busy ? "Reading the static sites and their backups." : error ? "Refresh backup records to check the current list." : "Create a static website under Static sites (old) before creating a ZIP backup."}</EmptyDescription></EmptyHeader></Empty>}
     </>}
     {busy && <div className="text-xs text-muted-foreground" role="status">{busy}…</div>}
     {removal && active && authenticated && <dialog ref={removalDialog} className={dialogClass} data-testid="backup-remove-confirm" aria-labelledby="backup-remove-title" onCancel={event => { event.preventDefault(); closeRemoval(); }}><div className="flex flex-col gap-3">
-      <h2 id="backup-remove-title" className={dialogTitle}>Remove saved native ZIP</h2>
+      <h2 id="backup-remove-title" className={dialogTitle}>Remove saved static site ZIP</h2>
       <div className="text-sm text-foreground wrap-anywhere">Permanently remove this one ZIP snapshot from <strong className="font-semibold">{removal.site.name}</strong> · {removal.site.domain}. The current saved website files, routing, other ZIPs and schedule are preserved.</div>
       <dl className="grid gap-3 sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1 sm:col-span-2"><dt className="text-xs text-muted-foreground">Backup ID</dt><dd className="text-sm wrap-anywhere text-foreground" data-testid="backup-remove-id"><code className="font-mono text-xs break-all">{removal.backup.id}</code></dd></div>

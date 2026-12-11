@@ -101,10 +101,10 @@ type websiteBackupStartedBody struct {
 type websiteBackupStartedOutput struct{ Body websiteBackupStartedBody }
 
 const (
-	backupsNotSetUp   = "Backups are not set up on this server. The panel needs the account service and the database service for them."
+	backupsNotSetUp   = "Backups are not set up on this server, so the panel cannot show or make them."
 	backupsNoStorage  = "Backup storage is not set up, so nothing was started. Set it up under Backups first."
 	backupsBusy       = "This site already has a backup, restore or drill running. Wait for it to finish, then try again."
-	backupsNoAnswer   = "The account service did not answer, so the panel cannot show the backups. Reload the page to try again."
+	backupsNoAnswer   = "The server did not answer, so the panel cannot show the backups. Reload the page to try again."
 	backupStorageBusy = "A backup, restore or drill is running, so the backup storage was not changed. Try again when it has finished."
 	backupNotFound    = "That backup was not found among this site's backups. It may have been removed by the weekly clean-up. Reload the page to see the backups there are now."
 	backupStorageRule = "Check the fields: the host is a DNS name or IP address, the port 1 to 65535, the user lowercase letters, digits, _ . or -, the folder an absolute path of letters, digits and . _ - /, and the host key one or more lines from ssh-keyscan for that host."
@@ -196,7 +196,7 @@ func registerSiteBackups(a huma.API, o Options) {
 	}
 	huma.Register(a, op("get-backup-storage", http.MethodGet, "/api/v1/websites/backup-storage", http.StatusOK), func(ctx context.Context, _ *struct{}) (*backupStorageOutput, error) {
 		if o.Backups == nil {
-			return nil, huma.Error503ServiceUnavailable(backupsNotSetUp)
+			return nil, huma.Error503ServiceUnavailable(backupsNotSetUp, errors.New("the panel runs without the account service or the database service, which backups need"))
 		}
 		out, err := storage(ctx)
 		if err != nil {
@@ -367,7 +367,7 @@ func backupReadySite(ctx context.Context, o Options, id string) (Website, hostac
 		return Website{}, hostaccounts.Account{}, err
 	}
 	if account.State == "recovery_required" {
-		return Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(websiteRecovery)
+		return Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 	}
 	status, err := o.Backups.Status(ctx)
 	if err != nil {

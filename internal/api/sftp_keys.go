@@ -62,9 +62,9 @@ type websiteSFTPInput struct {
 }
 
 const (
-	sftpKeysMissing    = "This server's account service does not offer SFTP keys. Update and restart the account service, then try again."
-	sftpKeysDamaged    = "The account service's record of this website's SFTP keys does not check out, so it shows none. Ask whoever runs this server to check the hosting account."
-	sftpKeysNotWritten = "The account service could not write the SFTP keys, or did not answer, so the panel cannot tell whether they changed. Reload the page to see the keys as they are now."
+	sftpKeysMissing    = "This server does not offer SSH keys for SFTP access, so they cannot be shown or changed."
+	sftpKeysDamaged    = "This website's saved SSH keys do not check out, so none are shown. Ask whoever runs this server to check the hosting account."
+	sftpKeysNotWritten = "The SSH keys could not be saved, or the server did not answer, so the panel cannot tell whether they changed. Reload the page to see the keys as they are now."
 	sftpKeysChanged    = "SFTP keys changed on the website's Files page"
 	sftpKeysBodyLimit  = 32 << 10
 	sftpPort           = 22
@@ -208,7 +208,7 @@ func registerSFTPKeys(a huma.API, o Options) {
 		}
 		s, ok := o.Accounts.(hostaccounts.SSHKeyService)
 		if !ok {
-			return nil, Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(sftpKeysMissing)
+			return nil, Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(sftpKeysMissing, errors.New("account service: no SSH key operations; update Sifruno, then restart the account service (sifruno-broker)"))
 		}
 		return s, site, account, nil
 	}
@@ -234,7 +234,7 @@ func registerSFTPKeys(a huma.API, o Options) {
 		case in.Body.ExpectedRevision != account.Revision:
 			return nil, huma.Error409Conflict(websiteStale)
 		case account.State == "recovery_required":
-			return nil, huma.Error503ServiceUnavailable(websiteRecovery)
+			return nil, huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 		}
 		if problem := sftpKeysProblem(in.Body.Keys); problem != "" {
 			return nil, huma.Error422UnprocessableEntity(problem)

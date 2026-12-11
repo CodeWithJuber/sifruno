@@ -86,6 +86,8 @@ type WebsiteDetail struct {
 	Redirects      []WebsiteRedirect `json:"redirects" doc:"The website's redirects: whole domains first, then paths. Empty when the account service did not answer for them; redirect_count still says how many there are."`
 	// AccessRules come from the broker's access-rules read (access.go).
 	AccessRules *WebsiteAccessRules `json:"access_rules,omitempty" doc:"The access rules the website applies from the .htaccess files its plugins ship, and the files whose access rules it does not apply. Left out until the account service has checked the site's current public_html, or when it did not answer."`
+	// PointTo comes from the panel's --dns-ip (websites_domains.go).
+	PointTo *WebsitePointTo `json:"point_to,omitempty" doc:"The DNS record the website's domains need to reach this server: its public address and the record type. Left out when the panel was not given a public address (its --dns-ip is loopback, private, unspecified or not set), so the page cannot name one."`
 	// SuspensionWarning is set by the state action only.
 	SuspensionWarning string `json:"suspension_warning,omitempty" doc:"In the state action's answer only: the website is suspended, but the reason given could not be kept. Says what the customer sees now and what to do."`
 }
@@ -176,21 +178,21 @@ type websiteFolderInput struct {
 type websiteDeletedOutput struct{ Body WebsiteDeleted }
 
 const (
-	websitesNotSetUp     = "WordPress websites are not set up on this server. The panel needs the account service and the database service for them."
-	websitesNoBroker     = "The account service did not answer, so the panel cannot show the websites."
-	websitesListRecovery = "The account service answered but refuses to list the websites until someone has checked it: it has an unfinished change, or found something on this server it did not make. Check its log (journalctl -u sifruno-broker), put it right, then reload."
+	websitesNotSetUp     = "Websites are not set up on this server, so the panel cannot show or change them."
+	websitesNoBroker     = "The server did not answer with the hosting accounts, so the panel cannot show the websites."
+	websitesListRecovery = "The hosting accounts wait for a check after an unfinished change, or a change made outside Sifruno, so the panel cannot show the websites."
 	websiteNotFound      = "That website was not found. It may have been removed, or it was not made with New website."
 	websiteAccountForm   = `^[a-f0-9]{32}$`
 
 	websiteStale       = "This website changed after the page loaded it, so nothing changed. Reload the page, check the website, then try again."
 	websiteNoRevision  = "expected_revision must be the revision the website's entry had."
-	websiteBusy        = "The hosting account was busy with another change, or its folders were changed, so the account service refused and nothing changed."
-	websiteRecovery    = "The account service has an unfinished change and refuses every other change until someone has checked it. Nothing changed."
-	websiteNoAnswer    = "The account service did not answer, so the panel cannot tell whether the change was made. Reload the page to see the website as it is now."
-	websiteRefused     = "The account service refused the request as invalid, so nothing changed."
+	websiteBusy        = "The hosting account was busy with another change, or its folders were changed, so nothing changed."
+	websiteRecovery    = "The hosting account has an unfinished change, and the server refuses every other change until someone has checked it. Nothing changed."
+	websiteNoAnswer    = "The server did not answer, so the panel cannot tell whether the change was made. Reload the page to see the website as it is now."
+	websiteRefused     = "The server refused the request as invalid, so nothing changed."
 	websiteNoQuota     = "The account service did not report this site's disk quota, so the panel cannot change PHP and keep the quota. Update and restart the account service, then try again."
 	websiteNotActive   = "Only a live website can change its PHP version. Resume the website first."
-	websitePartly      = "This website's hosting account is already deleted, so nothing else can change. Delete the website again to remove what is left."
+	websitePartly      = "This website's hosting account is already deleted, so nothing else can change. Whoever runs this server can delete the website again to remove what is left."
 	partlyDeleted      = "partly_deleted"
 	websitePHPChanged  = "PHP version changed on the website's page"
 	websiteSuspended   = "Suspended on the website's page"
@@ -203,6 +205,13 @@ const (
 
 	websiteChangeLimit = 6 * time.Minute  // the least a broker web change gets: its apply alone may take 4
 	websiteActionWait  = 11 * time.Minute // the response deadline of a site action: a delete may take 10
+)
+
+// What the sentences above leave out, for Technical details: the part of
+// the panel that answered, and the admin's step.
+var (
+	websitesNotSetUpNote = errors.New("the panel runs without the account service or the database service, which websites need")
+	websiteRecoveryNote  = errors.New("account service: recovery required; it refuses changes until it is checked (journalctl -u sifruno-broker)")
 )
 
 // What the folder action says when the account service did not use the
@@ -232,7 +241,7 @@ func websiteAction(path string) string {
 
 // websiteDetail is a site with the PHP versions installed here and those
 // this server can install.
-func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAccessRules) WebsiteDetail {
+func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAccessRules, pointTo *WebsitePointTo) WebsiteDetail {
 	installed := installedPHP()
 	installable := []string{}
 	for _, v := range websitePHP {
@@ -240,7 +249,7 @@ func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAcc
 			installable = append(installable, v)
 		}
 	}
-	return WebsiteDetail{Website: site, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects, AccessRules: access}
+	return WebsiteDetail{Website: site, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects, AccessRules: access, PointTo: pointTo}
 }
 
 // websiteAccessRules reads what the site's .htaccess files give it from
@@ -291,12 +300,12 @@ func registerWebsites(a huma.API, o Options) {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/" + action, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
 	detail := func(ctx context.Context, site Website) *websiteOutput {
-		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site))}
+		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
 	}
 	huma.Register(a, op("list-websites", "/api/v1/websites/sites"), func(ctx context.Context, _ *struct{}) (*websiteListOutput, error) {
 		p, admitted := requestPrincipal(ctx)
 		if !admitted {
-			return nil, huma.Error503ServiceUnavailable(websitesNoBroker)
+			return nil, huma.Error503ServiceUnavailable(websitesNoBroker, errors.New("the request reached the list without an admitted session"))
 		}
 		sites, err := listWebsites(ctx, o)
 		if err != nil {
@@ -326,7 +335,7 @@ func registerWebsites(a huma.API, o Options) {
 		web, ok := o.Accounts.(hostaccounts.WebService)
 		switch {
 		case !ok:
-			return nil, huma.Error503ServiceUnavailable(websitesNotSetUp)
+			return nil, huma.Error503ServiceUnavailable(websitesNotSetUp, websitesNotSetUpNote)
 		case !slices.Contains(websitePHP, version):
 			return nil, huma.Error422UnprocessableEntity("php_version must be 7.4, 8.0, 8.1, 8.2, 8.3 or 8.4.")
 		case in.Body.ExpectedRevision == 0:
@@ -334,7 +343,7 @@ func registerWebsites(a huma.API, o Options) {
 		case in.Body.ExpectedRevision != account.Revision:
 			return nil, huma.Error409Conflict(websiteStale)
 		case account.State == "recovery_required":
-			return nil, huma.Error503ServiceUnavailable(websiteRecovery)
+			return nil, huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 		case account.State != "active":
 			return nil, huma.Error409Conflict(websiteNotActive)
 		case account.Web.QuotaMiB == 0:
@@ -422,7 +431,7 @@ func registerWebsites(a huma.API, o Options) {
 		folders, ok := o.Accounts.(hostaccounts.SiteFolderService)
 		switch {
 		case !ok:
-			return nil, huma.Error503ServiceUnavailable(websitesNotSetUp)
+			return nil, huma.Error503ServiceUnavailable(websitesNotSetUp, websitesNotSetUpNote)
 		case in.Body.ExpectedRevision == 0:
 			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
 		case in.Body.ExpectedRevision != account.Revision:
@@ -449,7 +458,7 @@ func registerWebsites(a huma.API, o Options) {
 		case !websiteAccountID.MatchString(in.AccountID):
 			return nil, huma.Error404NotFound(websiteNotFound)
 		case o.Accounts == nil || o.Wizard == nil:
-			return nil, huma.Error503ServiceUnavailable(websitesNotSetUp)
+			return nil, huma.Error503ServiceUnavailable(websitesNotSetUp, websitesNotSetUpNote)
 		case in.Body.ConfirmDomain == "":
 			return nil, huma.Error422UnprocessableEntity("confirm_domain must be the website's domain.")
 		case in.Body.ExpectedRevision == 0:
@@ -519,7 +528,7 @@ func websiteRemoveError(err error) error {
 // site's database is still to go; so is one no kept job made.
 func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 	if o.Accounts == nil || o.Wizard == nil {
-		return nil, huma.Error503ServiceUnavailable(websitesNotSetUp)
+		return nil, huma.Error503ServiceUnavailable(websitesNotSetUp, websitesNotSetUpNote)
 	}
 	accounts, err := o.Accounts.List(ctx)
 	if err != nil {
@@ -573,7 +582,7 @@ func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccoun
 		return Website{}, hostaccounts.Account{}, huma.Error404NotFound(websiteNotFound)
 	}
 	if o.Accounts == nil || o.Wizard == nil {
-		return Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(websitesNotSetUp)
+		return Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(websitesNotSetUp, websitesNotSetUpNote)
 	}
 	accounts, err := o.Accounts.List(ctx)
 	if err != nil {
@@ -644,11 +653,13 @@ func websiteLimits(l hostaccounts.AccountLimits) *WebsiteLimits {
 
 // websitesListFailed tells a broker that refuses to list (it waits for a
 // check) from one that did not answer, so the admin looks in the right place.
+// The detail says it in plain words for both readers; the broker and where
+// to look go under Technical details.
 func websitesListFailed(err error) error {
 	if errors.Is(err, hostaccounts.ErrRecovery) {
-		return huma.Error503ServiceUnavailable(websitesListRecovery)
+		return huma.Error503ServiceUnavailable(websitesListRecovery, errors.New("account service: "+err.Error()+"; it refuses to list until it is checked: check its log (journalctl -u sifruno-broker), put it right, then reload"))
 	}
-	return huma.Error503ServiceUnavailable(websitesNoBroker)
+	return huma.Error503ServiceUnavailable(websitesNoBroker, errors.New("account service: "+err.Error()))
 }
 
 // keepSuspension records the suspension the state action just made, or

@@ -1,0 +1,124 @@
+PASS  websites-admin, 1440 px: shows "PHP website"
+PASS  websites-admin, 1440 px: no retired word in the visible text
+PASS  websites-admin, 1440 px: no horizontal scroll
+PASS  websites-customer, 1440 px: shows "PHP website"
+PASS  websites-customer, 1440 px: no retired word in the visible text
+PASS  websites-customer, 1440 px: no horizontal scroll
+OBSERVED  websites-customer, 1440 px: the shell also asked GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services (refused for a customer by the table; not this unit's code)
+PASS  websites-customer, 1440 px: a customer makes no request the route table refuses
+PASS  websites-503-admin, 1440 px: shows "A part of the server that this needs is not available right now."
+PASS  websites-503-admin, 1440 px: no retired word in the visible text
+PASS  websites-503-admin, 1440 px: the internal name sits under Technical details ("account service or the website setup service")
+PASS  websites-503-admin, 1440 px: no horizontal scroll
+PASS  websites-503-customer, 1440 px: shows "A part of the server that this needs is not available right now."
+PASS  websites-503-customer, 1440 px: shows "contact your host"
+PASS  websites-503-customer, 1440 px: no retired word in the visible text
+PASS  websites-503-customer, 1440 px: the internal name sits under Technical details ("account service or the website setup service")
+PASS  websites-503-customer, 1440 px: no horizontal scroll
+OBSERVED  websites-503-customer, 1440 px: the shell also asked GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services (refused for a customer by the table; not this unit's code)
+PASS  websites-503-customer, 1440 px: a customer makes no request the route table refuses
+PASS  settings-recovery-admin, 1440 px: shows "The Panel helper found a change it did not make"
+PASS  settings-recovery-admin, 1440 px: shows "Otherwise check the hosting account on the server."
+PASS  settings-recovery-admin, 1440 px: no retired word in the visible text
+PASS  settings-recovery-admin, 1440 px: no horizontal scroll
+PASS  settings-folder-admin, 1440 px: shows "The website's folder was changed from inside the hosting account."
+PASS  settings-folder-admin, 1440 px: shows "this website cannot change, and the website may not load"
+PASS  settings-folder-admin, 1440 px: shows "Ask the website's owner"
+PASS  settings-folder-admin, 1440 px: no retired word in the visible text
+PASS  settings-folder-admin, 1440 px: no horizontal scroll
+PASS  backup-storage-not-ready, 1440 px: shows "The backup program is missing, or is not the version the panel needs."
+PASS  backup-storage-not-ready, 1440 px: shows "it installs the version the panel needs"
+PASS  backup-storage-not-ready, 1440 px: no retired word in the visible text
+PASS  backup-storage-not-ready, 1440 px: the internal name sits under Technical details ("restic is missing")
+PASS  backup-storage-not-ready, 1440 px: no horizontal scroll
+PASS  updates-503, 1440 px: shows "A part of the server that this needs is not available right now."
+PASS  updates-503, 1440 px: no retired word in the visible text
+PASS  updates-503, 1440 px: the internal name sits under Technical details ("account service is not running")
+PASS  updates-503, 1440 px: no horizontal scroll
+PASS  static-sites, 1440 px: shows "Static site list"
+PASS  static-sites, 1440 px: shows "Import static site ZIP"
+PASS  static-sites, 1440 px: shows "No static sites yet. Create one or import a static site ZIP to get started."
+PASS  static-sites, 1440 px: no retired word in the visible text
+PASS  static-sites, 1440 px: no horizontal scroll
+PASS  static-sites-import, 1440 px: shows "This accepts static site ZIPs made by Sifruno only; cPanel backup files are not compatible."
+PASS  static-sites-import, 1440 px: shows "Static site ZIP"
+PASS  static-sites-import, 1440 px: no retired word in the visible text
+PASS  static-sites-import, 1440 px: no horizontal scroll
+PASS  static-backups, 1440 px: shows "Import static site ZIP"
+PASS  static-backups, 1440 px: no retired word in the visible text
+PASS  static-backups, 1440 px: no horizontal scroll
+PASS  static-files, 1440 px: shows "Create a static site in Static sites (old) to manage its files."
+PASS  static-files, 1440 px: no retired word in the visible text
+PASS  static-files, 1440 px: no horizontal scroll
+PASS  hosting-accounts-503, 1440 px: shows "The Panel helper is not available. No hosting account change was confirmed."
+PASS  hosting-accounts-503, 1440 px: no retired word in the visible text
+PASS  hosting-accounts-503, 1440 px: no horizontal scroll
+PASS  tour-backups, 1440 px: shows "In the private panel, Backups manages static site ZIPs made by Sifruno."
+PASS  tour-backups, 1440 px: no retired word in the visible text
+PASS  tour-backups, 1440 px: no horizontal scroll
+PASS  tour-websites, 1440 px: shows "In the private panel, Websites connects website records, file content and ZIP snapshots."
+PASS  tour-websites, 1440 px: no retired word in the visible text
+PASS  tour-websites, 1440 px: no horizontal scroll
+PASS  websites-admin, 390 px: shows "PHP website"
+PASS  websites-admin, 390 px: no retired word in the visible text
+PASS  websites-admin, 390 px: no horizontal scroll
+PASS  websites-customer, 390 px: shows "PHP website"
+PASS  websites-customer, 390 px: no retired word in the visible text
+PASS  websites-customer, 390 px: no horizontal scroll
+OBSERVED  websites-customer, 390 px: the shell also asked GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services (refused for a customer by the table; not this unit's code)
+PASS  websites-customer, 390 px: a customer makes no request the route table refuses
+PASS  websites-503-admin, 390 px: shows "A part of the server that this needs is not available right now."
+PASS  websites-503-admin, 390 px: no retired word in the visible text
+PASS  websites-503-admin, 390 px: the internal name sits under Technical details ("account service or the website setup service")
+PASS  websites-503-admin, 390 px: no horizontal scroll
+PASS  websites-503-customer, 390 px: shows "A part of the server that this needs is not available right now."
+PASS  websites-503-customer, 390 px: shows "contact your host"
+PASS  websites-503-customer, 390 px: no retired word in the visible text
+PASS  websites-503-customer, 390 px: the internal name sits under Technical details ("account service or the website setup service")
+PASS  websites-503-customer, 390 px: no horizontal scroll
+OBSERVED  websites-503-customer, 390 px: the shell also asked GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services (refused for a customer by the table; not this unit's code)
+PASS  websites-503-customer, 390 px: a customer makes no request the route table refuses
+PASS  settings-recovery-admin, 390 px: shows "The Panel helper found a change it did not make"
+PASS  settings-recovery-admin, 390 px: shows "Otherwise check the hosting account on the server."
+PASS  settings-recovery-admin, 390 px: no retired word in the visible text
+PASS  settings-recovery-admin, 390 px: no horizontal scroll
+PASS  settings-folder-admin, 390 px: shows "The website's folder was changed from inside the hosting account."
+PASS  settings-folder-admin, 390 px: shows "this website cannot change, and the website may not load"
+PASS  settings-folder-admin, 390 px: shows "Ask the website's owner"
+PASS  settings-folder-admin, 390 px: no retired word in the visible text
+PASS  settings-folder-admin, 390 px: no horizontal scroll
+PASS  backup-storage-not-ready, 390 px: shows "The backup program is missing, or is not the version the panel needs."
+PASS  backup-storage-not-ready, 390 px: shows "it installs the version the panel needs"
+PASS  backup-storage-not-ready, 390 px: no retired word in the visible text
+PASS  backup-storage-not-ready, 390 px: the internal name sits under Technical details ("restic is missing")
+PASS  backup-storage-not-ready, 390 px: no horizontal scroll
+PASS  updates-503, 390 px: shows "A part of the server that this needs is not available right now."
+PASS  updates-503, 390 px: no retired word in the visible text
+PASS  updates-503, 390 px: the internal name sits under Technical details ("account service is not running")
+PASS  updates-503, 390 px: no horizontal scroll
+PASS  static-sites, 390 px: shows "Static site list"
+PASS  static-sites, 390 px: shows "Import static site ZIP"
+PASS  static-sites, 390 px: shows "No static sites yet. Create one or import a static site ZIP to get started."
+PASS  static-sites, 390 px: no retired word in the visible text
+PASS  static-sites, 390 px: no horizontal scroll
+PASS  static-sites-import, 390 px: shows "This accepts static site ZIPs made by Sifruno only; cPanel backup files are not compatible."
+PASS  static-sites-import, 390 px: shows "Static site ZIP"
+PASS  static-sites-import, 390 px: no retired word in the visible text
+PASS  static-sites-import, 390 px: no horizontal scroll
+PASS  static-backups, 390 px: shows "Import static site ZIP"
+PASS  static-backups, 390 px: no retired word in the visible text
+PASS  static-backups, 390 px: no horizontal scroll
+PASS  static-files, 390 px: shows "Create a static site in Static sites (old) to manage its files."
+PASS  static-files, 390 px: no retired word in the visible text
+PASS  static-files, 390 px: no horizontal scroll
+PASS  hosting-accounts-503, 390 px: shows "The Panel helper is not available. No hosting account change was confirmed."
+PASS  hosting-accounts-503, 390 px: no retired word in the visible text
+PASS  hosting-accounts-503, 390 px: no horizontal scroll
+PASS  tour-backups, 390 px: shows "In the private panel, Backups manages static site ZIPs made by Sifruno."
+PASS  tour-backups, 390 px: no retired word in the visible text
+PASS  tour-backups, 390 px: no horizontal scroll
+PASS  tour-websites, 390 px: shows "In the private panel, Websites connects website records, file content and ZIP snapshots."
+PASS  tour-websites, 390 px: no retired word in the visible text
+PASS  tour-websites, 390 px: no horizontal scroll
+PASS  no page errors
+TOTAL 119 PASS, 0 FAIL

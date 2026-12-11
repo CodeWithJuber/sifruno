@@ -1,3 +1,5 @@
+import { parsePointTo } from "./dns-help";
+import type { PointTo } from "./dns-help";
 import { validSession } from "./sites-api";
 import { hostLabel, onlyYourHostCan } from "./your-host";
 
@@ -35,6 +37,10 @@ export interface SiteDomains {
   // it could not read them, redirects is shorter than this.
   redirect_count: number;
   redirects: WebsiteRedirect[];
+  // The record the website's domains need: this server's public address
+  // and its type. Left out when the panel was not given a public address
+  // (lib/dns-help.ts says so and what to do).
+  point_to?: PointTo;
 }
 
 export const maxAliases = 15;
@@ -204,12 +210,12 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
     // one may still not come (the certificate authority refuses or limits
     // it), so the step ends with who to ask, or for an admin where to look.
     return { kind: "no-certificate", why: "This website has no certificate yet, so visitors cannot be sent to https:// without a security warning.", next: admin
-      ? `Point ${site.domain} at this server with the DNS record below, and keep port 80 open to the internet: the certificate authority checks the domain there. The panel asks every few hours by itself. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme`
-      : `Get a certificate on this tab first: point ${site.domain} at this server with the DNS record below. The panel tries every few hours; if no certificate comes within a day, contact ${hostLabel(hostName)}.` };
+      ? `Point ${site.domain} at this server as shown below, and keep port 80 open to the internet: the certificate authority checks the domain there. The panel asks every few hours by itself. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme`
+      : `Get a certificate on this tab first: point ${site.domain} at this server as shown below. The panel tries every few hours; if no certificate comes within a day, contact ${hostLabel(hostName)}.` };
   }
   const until = site.https.not_after ? new Date(site.https.not_after) : undefined;
   if (until && !Number.isNaN(until.getTime()) && until.getTime() <= now.getTime()) {
-    return { kind: "expired", why: "This website's certificate has expired, so visitors stay on http:// until a new one is in force.", next: `Check on this tab that ${site.domain} still points at this server with the DNS record below. The panel asks for a new certificate every few hours.` };
+    return { kind: "expired", why: "This website's certificate has expired, so visitors stay on http:// until a new one is in force.", next: `Check on this tab that ${site.domain} still points at this server as shown below. The panel asks for a new certificate every few hours.` };
   }
   return { kind: "ready" };
 }
@@ -258,9 +264,12 @@ export function parseSiteDomains(v: unknown): SiteDomains | undefined {
   const count = v.redirect_count;
   if (!aliases || !redirects || !Number.isSafeInteger(count) || (count as number) < redirects.length || (count as number) > maxRedirects) return undefined;
   if (typeof v.always_https !== "boolean") return undefined;
+  const pointTo = v.point_to === undefined ? undefined : parsePointTo(v.point_to);
+  if (v.point_to !== undefined && !pointTo) return undefined;
   return {
     account_id: v.account_id, domain: v.domain, username: v.username, state: v.state, revision: v.revision as number,
     https: { on: https.on, not_after: https.not_after, ...(https.source === "copied" ? { source: "copied" as const } : {}) }, always_https: v.always_https, aliases, redirect_count: count as number, redirects,
+    ...(pointTo ? { point_to: pointTo } : {}),
   };
 }
 

@@ -169,7 +169,7 @@ export function checkDatabasePassword(value: string): string | undefined {
 export const phpSiteChecks: Record<PhpSiteField, (value: string, input: PhpSiteInput) => string | undefined> = {
   domain: checkDomain,
   php_version: checkPhpVersion,
-  database: (value) => (value === "none" || value === "create" ? undefined : "Choose whether the site gets a database."),
+  database: (value) => (value === "none" || value === "create" ? undefined : "Choose whether the website gets a database."),
   database_password: (value, input) => (input.database === "create" ? checkDatabasePassword(value) : undefined),
 };
 

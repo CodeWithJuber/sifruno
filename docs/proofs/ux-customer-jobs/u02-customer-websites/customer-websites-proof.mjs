@@ -94,9 +94,9 @@ const problem = (status, title, detail, error = "") => ({ type: "about:blank", t
 const websiteStale = "This website changed after the page loaded it, so nothing changed. Reload the page, check the website, then try again.";
 const rejectedSuspend = "The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed. Ask whoever runs this server to check the web server.";
 const reasonOnResume = "A reason goes with a suspension only; resuming removes it. Send the resume without a reason. Nothing changed.";
-const websiteNoAnswer = "The account service did not answer, so the panel cannot tell whether the change was made. Reload the page to see the website as it is now.";
+const websiteNoAnswer = "The server did not answer, so the panel cannot tell whether the change was made. Reload the page to see the website as it is now.";
 const websiteReasonNoStore = "This panel cannot keep a suspension's reason, so nothing changed. Suspend without a reason, or ask whoever runs this server to check the panel's state folder (suspend-notes).";
-const websitesNoBroker = "The account service did not answer, so the panel cannot show the websites.";
+const websitesNoBroker = "The server did not answer with the hosting accounts, so the panel cannot show the websites.";
 // A huma problem as the server writes it: detail, and the broker's own word in errors[0].message when there is one.
 const huma = (status, title, detail, technical) => ({ title, status, detail, ...(technical ? { errors: [{ message: technical }] } : {}) });
 const ws = "\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
@@ -634,7 +634,7 @@ for (const width of [390, 1440]) {
   const f = dialog.locator('[data-testid=customer-websites-failure][data-domain="c1.example.com"]');
   check(`${tag}: it is reported as refused`, (await f.getAttribute("data-result")) === "failed" && (await text(f)).startsWith("c1.example.com: The website was not suspended."));
   check(`${tag}: it says the true cause`, (await text(f.getByTestId("customer-websites-failure-why"))) === "This panel cannot keep a suspension's reason, so the server refused the suspension and nothing changed.");
-  check(`${tag}: and the next step: suspend without a reason, or have reasons kept`, (await text(f)).includes("Next step: Empty the reason and open Suspend websites… again to suspend them without one (the customer then reads no reason), or ask whoever runs this server to let the panel keep suspension reasons."), await text(f));
+  check(`${tag}: and the next step: suspend without a reason, or have reasons kept`, (await text(f)).includes("Next step: Empty the reason and open Suspend websites… again to suspend them without one (the customer then reads no reason), or check the panel's state folder on the server so it can keep suspension reasons (Technical details)."), await text(f));
   check(`${tag}: the server's own words are under Technical details`, (await f.locator("details").evaluate((d) => d.textContent)).includes(websiteReasonNoStore));
   const summary = await text(dialog.getByTestId("customer-websites-summary"));
   const want = "No website of carla was suspended. 1 was not suspended; it is listed below with why. 2 were not tried because the panel cannot keep a suspension's reason, so each website would be refused the same way.";

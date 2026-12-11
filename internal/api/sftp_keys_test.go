@@ -343,7 +343,9 @@ func TestWebsiteSFTPKeysNeedTheAccountService(t *testing.T) {
 	path := "/api/v1/websites/sites/" + site.Result.AccountID + "/sftp-keys"
 	for _, method := range []string{"GET", "PUT"} {
 		w := websiteRequest(f.handler, method, path, fmt.Sprintf(`{"keys":[],"expected_revision":%d}`, 1), cookie, csrf)
-		if w.Code != 503 || problemDetail(t, w) != sftpKeysMissing {
+		// The reason in plain words for both readers; the admin's step, to
+		// update and restart the account service, under Technical details.
+		if w.Code != 503 || problemDetail(t, w) != sftpKeysMissing || !strings.Contains(problemTechnical(t, w), "restart the account service") {
 			t.Errorf("%s: %d %s", method, w.Code, w.Body.String())
 		}
 	}

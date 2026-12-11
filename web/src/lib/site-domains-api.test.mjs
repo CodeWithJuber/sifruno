@@ -8,7 +8,8 @@ const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTy
 const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.url), "utf8"));
 const hostURL = moduleURL(readFileSync(new URL("./your-host.ts", import.meta.url), "utf8"));
 const host = await import(hostURL);
-const api = await import(moduleURL(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./your-host"', JSON.stringify(hostURL))));
+const dnsURL = moduleURL(readFileSync(new URL("./dns-help.ts", import.meta.url), "utf8").replace('"./your-host"', JSON.stringify(hostURL)));
+const api = await import(moduleURL(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8").replace('"./dns-help"', JSON.stringify(dnsURL)).replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./your-host"', JSON.stringify(hostURL))));
 
 const accountId = "0123456789abcdef0123456789abcdef";
 const detail = (change = {}) => ({
@@ -51,6 +52,23 @@ test("parsing keeps the domains contract and refuses anything else", () => {
   ]) assert.equal(api.parseSiteDomains(detail(bad)), undefined, JSON.stringify(bad));
   assert.equal(site.always_https, true);
   assert.equal(api.parseSiteDomains(detail({ always_https: false })).always_https, false);
+});
+
+test("point_to is kept when the server names this server's address, and is optional", () => {
+  assert.equal("point_to" in api.parseSiteDomains(detail()), false, "left out: the panel was not given a public address");
+  assert.deepEqual(api.parseSiteDomains(detail({ point_to: { type: "A", address: "203.0.113.10" } })).point_to, { type: "A", address: "203.0.113.10" });
+  assert.deepEqual(api.parseSiteDomains(detail({ point_to: { type: "AAAA", address: "2001:db8::10" } })).point_to, { type: "AAAA", address: "2001:db8::10" });
+  for (const bad of [
+    null, "203.0.113.10", [], {},
+    { type: "A", address: "2001:db8::10" },
+    { type: "AAAA", address: "203.0.113.10" },
+    { type: "A", address: "203.0.113.256" },
+    { type: "A", address: "203.0.113.010" },
+    { type: "A", address: "203.0.113.10", extra: true },
+    { type: "CNAME", address: "example.com" },
+    { type: "AAAA", address: "2001:db8:::10" },
+    { type: "AAAA", address: "<b>2001:db8::10</b>" },
+  ]) assert.equal(api.parseSiteDomains(detail({ point_to: bad })), undefined, JSON.stringify(bad));
 });
 
 test("a domain is checked as the server checks it", () => {

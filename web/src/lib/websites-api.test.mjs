@@ -132,6 +132,12 @@ test("errors say what happened, why and what next, with the request under techni
   await withFetch(async () => json({ sites: [site({ url: "javascript:alert(1)" })] }), async () => {
     await assert.rejects(api.listWebsites(), (error) => error.status === 0 && /not in the form the panel expects/.test(error.why) && /websites contract/.test(error.technical));
   });
+  // With no detail from the server, the sentence a person reads names no
+  // internal service; the service's name goes under technical details.
+  await withFetch(async () => json({ title: "Service Unavailable" }, 503), async () => {
+    await assert.rejects(api.listWebsites(), (error) => error.why === "A part of the server that this needs is not available right now."
+      && !/account service/.test(`${error.why} ${error.next}`) && /HTTP 503 \(Service Unavailable\); no detail from the server; .*account service/.test(error.technical));
+  });
   // A control character in the server's detail is not shown as is.
   await withFetch(async () => json({ title: "Service Unavailable", detail: "line one\nline two" }, 503), async () => {
     await assert.rejects(api.listWebsites(), (error) => error.why === "line one line two");
@@ -222,10 +228,10 @@ test("using the current folder and applying a suspension again post their own bo
 
 const removedAll = ["the database example_wp", "the hosting account example with its files and its site on the web server"];
 
-test("a delete that suspended the site first says so before what it removed", () => {
+test("a delete that suspended the website first says so before what it removed", () => {
   const done = api.parseWebsiteDeleted({ domain: "example.com", removed: removedAll, kept: [], suspended_first: true });
   assert.deepEqual(done, { domain: "example.com", removed: removedAll, kept: [], suspended_first: true });
-  assert.equal(api.deletedSummary(done), `The site's processes kept running, so the panel suspended the site first, then deleted it. Removed: ${removedAll.join(", ")}.`);
+  assert.equal(api.deletedSummary(done), `The website's processes kept running, so the panel suspended the website first, then deleted it. Removed: ${removedAll.join(", ")}.`);
   assert.deepEqual(api.parseWebsiteDeleted({ domain: "example.com", removed: removedAll, kept: [], suspended_first: false }), { domain: "example.com", removed: removedAll, kept: [] });
   for (const bad of ["true", 1, null]) {
     assert.equal(api.parseWebsiteDeleted({ domain: "example.com", removed: removedAll, kept: [], suspended_first: bad }), undefined, String(bad));

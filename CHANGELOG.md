@@ -6,6 +6,32 @@
 
 ### Changed
 
+- A website's Domains and SSL tab shows how to point a domain at this
+  server. It used to say "This server's public IP address" without the
+  address. The Main domain's card now lists the records to set (the
+  domain, and its www when the website has it), with the record type (A,
+  or AAAA for an IPv6 address) and this server's address, each with a
+  Copy button. It says where to set them, to remove or change an old
+  record of the other type, that a change takes a few hours, and to check
+  the domain's MX record first, with a link to the Email page. The card
+  starts open while the website has no certificate yet. The end of New
+  website shows the same card. The address comes from `--dns-ip`
+  (`install.sh --public-ip`); when the panel was given none, or one that
+  visitors cannot reach, the card says so and an admin is told to run
+  `install.sh` again with `--public-ip`, while a customer is told to ask
+  their host.
+- The panel's sentences no longer use the words of how it is built.
+  "Operator", "native ZIP", "inventory" and "broker" are gone from the
+  text a person reads, "site" is "website" where it means one, and an
+  internal service's name sits under Technical details. A test keeps
+  these words out of the screens.
+- When a customer's request is refused, the reason says what happened in
+  plain words. It used to name "the account service", its command-line
+  flags, `journalctl` and `install.sh`, and to tell a customer to take
+  steps only an admin can take. Those now sit under Technical details,
+  and a step only the admin can take is handed to "your host" (by name
+  when the admin has set one) for a customer. Status codes and error
+  codes are unchanged.
 - Delete website says what it does before it does it. The dialog lists
   what is deleted for good (the files and hosting account, the database
   made with the website, its other domains and redirects, its
@@ -322,6 +348,8 @@
 
 ### Fixed
 
+- On a phone, an error with a long line under Technical details no
+  longer pushes the page sideways.
 - A development build is no longer told that a release is an update.
   The Updates page offered "Update available: v0.1.0" to any server that
   runs a build made from source, even one far ahead of that release, and

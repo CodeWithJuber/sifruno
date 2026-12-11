@@ -3,11 +3,14 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/danielgtaylor/huma/v2"
 
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/wizard"
@@ -168,7 +171,7 @@ func TestWebsiteCronThroughTheHandler(t *testing.T) {
 	// A write the account service could not confirm.
 	broker.setErr = hostaccounts.ErrUnavailable
 	w = websiteRequest(f.handler, "POST", path, r(`{"jobs":[],"expected_revision":REV}`), cookie, csrf)
-	if w.Code != 503 || !strings.HasPrefix(problemDetail(t, w), "The account service could not write the scheduled jobs") {
+	if w.Code != 503 || problemDetail(t, w) != cronNotWritten || !strings.HasPrefix(problemTechnical(t, w), "account service: ") {
 		t.Fatalf("unavailable %d %s", w.Code, w.Body.String())
 	}
 	broker.setErr = nil
@@ -231,6 +234,13 @@ func TestWebsiteLogsAndUsageThroughTheHandler(t *testing.T) {
 	if w.Code != 200 || strings.Contains(w.Body.String(), `"usage"`) || len(decodeSites(t, w.Body.Bytes())) != 2 {
 		t.Fatalf("list without usage %d %s", w.Code, w.Body.String())
 	}
+	// A website's own read without an answer says so in plain words; where
+	// an admin looks, the broker's web operation and its flag, is under
+	// Technical details.
+	var m *huma.ErrorModel
+	if !errors.As(siteToolsReadError(hostaccounts.ErrUnavailable, cronDamaged), &m) || m.Status != 503 || m.Detail != siteToolsOff || len(m.Errors) != 1 || !strings.Contains(m.Errors[0].Message, "--web-user") {
+		t.Fatalf("a read without an answer: %+v", m)
+	}
 }
 
 // The sites fake alone has no such surface: the routes say the account
@@ -241,7 +251,7 @@ func TestSiteToolsNeedTheAccountService(t *testing.T) {
 	cookie, _ := websiteSignIn(t, f)
 	for _, suffix := range []string{"/cron", "/logs/access", "/usage"} {
 		w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+site.Result.AccountID+suffix, nil, cookie, "")
-		if w.Code != 503 || problemDetail(t, w) != siteToolsMissing {
+		if w.Code != 503 || problemDetail(t, w) != siteToolsMissing || !strings.Contains(problemTechnical(t, w), "restart the account service") {
 			t.Errorf("%s: %d %s", suffix, w.Code, w.Body.String())
 		}
 	}

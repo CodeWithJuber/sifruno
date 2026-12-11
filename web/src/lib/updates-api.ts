@@ -210,7 +210,7 @@ function serverText(v: unknown, limit: number): string {
 
 const lookAgain = "Reload the page to see the update as it is now.";
 
-function explain(operation: Operation, status: number, code: string, detail: string): { why: string; next: string } {
+function explain(operation: Operation, status: number, code: string, detail: string): { why: string; next: string; internal?: string } {
   const start = operation === "start";
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: start ? "Sign in again, then press Update now again." : "Sign in again to see the updates." };
@@ -220,7 +220,7 @@ function explain(operation: Operation, status: number, code: string, detail: str
     case 409: return { why: detail || "The update could not start now.", next: lookAgain };
     case 422: return { why: detail || "The server did not accept the release to install.", next: start ? `${lookAgain} If it happens again, update from the command line (${updateDocs}).` : lookAgain };
     case 429: return { why: "Too many requests in a short time.", next: "Wait a minute, then try again." };
-    case 503: return { why: detail || "The account service is not available right now.", next: start ? lookAgain : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
+    case 503: return { why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service is not running" }), next: start ? lookAgain : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
     default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: start ? lookAgain : "Try again. If it keeps failing, check the Sifruno service log." };
   }
 }
@@ -264,8 +264,8 @@ async function request(operation: Operation, url: string, options: RequestOption
       const problem = object(value) ? value : {};
       const code = text(problem.error) && /^[a-z_]+$/.test(problem.error) ? problem.error : "";
       const first = Array.isArray(problem.errors) && object(problem.errors[0]) ? serverText(problem.errors[0].message, 300) : "";
-      const { why, next } = explain(operation, response.status, code, serverText(problem.detail, 900));
-      throw new UpdatesApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${code ? ` (${code})` : ""}${first ? `; ${first}` : ""}`);
+      const { why, next, internal } = explain(operation, response.status, code, serverText(problem.detail, 900));
+      throw new UpdatesApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${code ? ` (${code})` : ""}${first ? `; ${first}` : ""}${internal ? `; ${internal}` : ""}`);
     }
     return value;
   } finally {

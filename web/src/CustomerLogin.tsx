@@ -21,8 +21,10 @@ import type { PasskeySupport } from "@/lib/passkey";
 import { linkSecret } from "@/lib/customers-api";
 import { listWebsites } from "@/lib/websites-api";
 import { hostLabel, nextStepFor, serverWordsForCustomer } from "@/lib/your-host";
+import { ownSessionsMode } from "@/lib/own-sessions";
 import { useShell } from "@/shell/context";
 import { useHostName, useRead } from "@/websites/state";
+import { OwnSessions, SessionsLine } from "@/account/own-sessions";
 
 // A customer's setup, which its link opens, and Account, the signed-in
 // person's own sign-in for admins and customers alike. The link's secret is
@@ -475,9 +477,11 @@ type AccountDialog = "passkey" | "password" | "authenticator";
 // Account: who is signed in and the login's sign-in methods (passkeys,
 // password, authenticator app), each changed in a dialog; for a customer,
 // the websites the login manages. Admins and customers use the same page.
-// An admin viewing as a customer sees the customer's websites but not its
-// login, which is the customer's own; a session opened with the server's
-// access key has no password to change.
+// A customer also sees where its login is signed in and signs other
+// browsers out; an admin's sessions are on Security. An admin viewing as a
+// customer sees the customer's websites but not its login or its sessions,
+// which are the customer's own; a session opened with the server's access
+// key has no password to change.
 export function CustomerAccount() {
   const shell = useShell();
   const session = shell.viewer.session;
@@ -502,6 +506,7 @@ export function CustomerAccount() {
   if (!session) return null;
   const name = session.view_as ?? session.username ?? "";
   const customer = session.role === "customer";
+  const sessionsMode = ownSessionsMode(session, shell.viewer.can);
   const openDialog = (next: AccountDialog) => { setDone(""); setDialog(next); setRound((value) => value + 1); setOpen(true); };
   const finished = (message: string) => { setOpen(false); setDone(message); };
   const remove = async () => {
@@ -533,6 +538,7 @@ export function CustomerAccount() {
       {customer && <div className="text-sm text-muted-foreground">Lost your phone or password? Ask your host for a new setup link.</div>}
       {session.view_as && <div className="text-sm text-muted-foreground" data-testid="account-view-as-note">Its password and authenticator app belong to <bdi translate="no">{session.view_as}</bdi>. Go back to your admin view to change yours.</div>}
       {!session.username && <div className="text-sm text-muted-foreground" data-testid="account-key-note">The access key has no password or authenticator app. Sign in with your admin username to change those.</div>}
+      {(sessionsMode === "admin" || sessionsMode === "view-as") && <SessionsLine mode={sessionsMode} customer={session.view_as} />}
     </section>
     {own && session.username && <section className={section} aria-labelledby="account-methods" data-testid="account-passkeys">
       <h2 id="account-methods" ref={methodsHeading} tabIndex={-1} className="outline-none">How you sign in</h2>
@@ -569,6 +575,7 @@ export function CustomerAccount() {
       <MethodRow testId="method-authenticator" icon={<Smartphone />} title="Authenticator app" state="Gives the 6-digit code"
         action={<Button variant="outline" onClick={() => openDialog("authenticator")} data-testid="open-new-authenticator">Move to a new phone</Button>} />
     </section>}
+    {(sessionsMode === "customer" || sessionsMode === "customer-without-list") && <OwnSessions listed={sessionsMode === "customer"} />}
     {listed && <section className={section} aria-labelledby="account-websites">
       <h2 id="account-websites">Your websites</h2>
       {sitesProblem && <ProblemAlert problem={sitesProblem} onRetry={websites.retry} testId="account-websites-problem" />}

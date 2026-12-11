@@ -113,6 +113,11 @@ func TestDefineReadOrder(t *testing.T) {
 		{name: "a Define without a value keeps the value", before: []string{"Define SITE /var/www/blog", "Define SITE"}, root: "${SITE}", want: "/var/www/blog"},
 		{name: "a Define without a value gives none", before: []string{"Define SITE"}, root: "${SITE}", variable: "SITE",
 			why: "Define SITE (" + at(1) + ") names it without a value, which gives it none" + envTailText},
+		// Apache passes an empty second word as none (TAKE12 in invoke_cmd,
+		// server/config.c): 2.4.58 printed Define EMPTY "" as "Define: EMPTY".
+		{name: "a Define with an empty value keeps the value", before: []string{"Define SITE /var/www/blog", `Define SITE ""`}, root: "${SITE}", want: "/var/www/blog"},
+		{name: "a Define with an empty value gives none", before: []string{`Define SITE ""`}, root: "${SITE}", variable: "SITE",
+			why: `Define SITE "" (` + at(1) + ") names it without a value, which gives it none" + envTailText},
 		{name: "UnDefine", before: []string{"Define SITE /var/www/blog", "UnDefine site"}, root: "${SITE}", variable: "SITE",
 			why: "UnDefine site (" + at(2) + ") took it away before the line" + envTailText},
 		{name: "a Define after UnDefine", before: []string{"Define SITE /var/www/old", "UnDefine SITE", "Define SITE /var/www/blog"}, root: "${SITE}", want: "/var/www/blog"},

@@ -1038,7 +1038,9 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   `server/util.c`): one pass from the left, the name ends at the first
   `}`, its case does not count, and `Define` and `UnDefine` run as they
   are read, so a `Define` counts only for the lines after it, wherever it
-  stands (`set_define` in `server/core.c`). The move follows the same
+  stands (`set_define` in `server/core.c`); `Define NAME ""` gives no value,
+  as `Define NAME` does (`invoke_cmd` in `server/config.c` passes an empty
+  second word as none). The move follows the same
   order through the files Apache read. Where it cannot know the value,
   the line is read as written, as before, and the note names the variable
   and the reason: used before its `Define`, taken away by `UnDefine`, set

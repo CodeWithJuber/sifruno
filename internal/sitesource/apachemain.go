@@ -2644,7 +2644,8 @@ func (w *apacheWalk) defineAt(file string, n *htaccess.Node, name string, at apa
 // define runs a Define or UnDefine line (name in lower case; l how Apache
 // read it, nil for a line without a variable) as Apache ran it where it
 // stands (apacheDefines). A line Apache refuses (a wrong number of words,
-// or a name with ":") is left out: Apache would not have started.
+// an empty name, or a name with ":") is left out: Apache would not have
+// started. An empty value is none, as Apache reads it.
 func (w *apacheWalk) define(file string, n *htaccess.Node, l *apacheVarLine, name string, at apacheAt) {
 	if at.dskip {
 		return
@@ -2654,7 +2655,13 @@ func (w *apacheWalk) define(file string, n *htaccess.Node, l *apacheVarLine, nam
 	if l != nil {
 		args, unknown = l.args[1:], l.unknown[1:]
 	}
-	from := clip(n.Name+" "+strings.Join(n.Args, " ")) + " (" + fmt.Sprintf("%s line %d", file, n.Line) + ")"
+	words := slices.Clone(n.Args)
+	for i, a := range words {
+		if a == "" {
+			words[i] = `""`
+		}
+	}
+	from := clip(n.Name+" "+strings.Join(words, " ")) + " (" + fmt.Sprintf("%s line %d", file, n.Line) + ")"
 	maybe := ""
 	if at.dcond != nil {
 		maybe = from + " stands inside " + sectionAt(at.dcond, at.dcondFile) + ", whose condition Sifruno does not decide, so whether Apache read it is not known"
@@ -2666,11 +2673,13 @@ func (w *apacheWalk) define(file string, n *htaccess.Node, l *apacheVarLine, nam
 		// The line may set or take away any variable.
 		w.defs.doubtAll(from + " sets or takes away a variable whose name takes in ${" + clip(unknown[0].name) + "}, which Sifruno did not know there, so it may be this one")
 		return
-	case strings.Contains(args[0], ":"):
+	case args[0] == "" || strings.Contains(args[0], ":"):
 		return
 	case name == "undefine":
 		w.defs.undefine(args[0], from, maybe)
-	case len(args) == 1:
+	case len(args) == 1 || args[1] == "" && unknown[1] == nil:
+		// Apache takes an empty value for none (TAKE12 in invoke_cmd,
+		// server/config.c, passes an empty second word as none).
 		w.defs.bare(args[0], from, maybe)
 	case unknown[1] != nil:
 		w.defs.set(args[0], apacheDefine{from: from, why: "its value, from " + from + ", takes in ${" + clip(unknown[1].name) + "}, which Sifruno did not know there"}, maybe)

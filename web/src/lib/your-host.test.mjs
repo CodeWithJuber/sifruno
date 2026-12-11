@@ -57,3 +57,21 @@ test("the name in use is the one the host's card shows: the same check as contac
   assert.equal(words.hostNameOf(undefined), undefined);
   assert.equal(words.hostNameOf({ name: 7 }), undefined);
 });
+
+test("a server's reason names the host where it hands a step to whoever runs the server", () => {
+  const disk = "The server's disk is full, so nothing was written. Ask whoever runs this server to free space.";
+  assert.equal(words.serverWordsForCustomer(disk), "The server's disk is full, so nothing was written. Ask your host to free space.");
+  assert.equal(words.serverWordsForCustomer(disk, "HostLelo"), "The server's disk is full, so nothing was written. Ask HostLelo (your host) to free space.");
+  // At the start of a sentence, with a capital.
+  const suspended = "This website is suspended, so its files can be looked at and downloaded but not changed. Whoever runs this server can resume it.";
+  assert.equal(words.serverWordsForCustomer(suspended), "This website is suspended, so its files can be looked at and downloaded but not changed. Your host can resume it.");
+  assert.equal(words.serverWordsForCustomer(suspended, "HostLelo"), "This website is suspended, so its files can be looked at and downloaded but not changed. HostLelo (your host) can resume it.");
+  // Every mention, and nothing else: the server's other words stay as sent.
+  const twice = "Whoever runs this server can check it. Or ask whoever runs this server again.";
+  assert.equal(words.serverWordsForCustomer(twice), "Your host can check it. Or ask your host again.");
+  const plain = "The website's disk quota is full, so nothing was written.";
+  assert.equal(words.serverWordsForCustomer(plain), plain);
+  assert.equal(words.serverWordsForCustomer(""), "");
+  // A name that looks like a replacement pattern is shown as written.
+  assert.equal(words.serverWordsForCustomer("Ask whoever runs this server.", "$& Co"), "Ask $& Co (your host).");
+});

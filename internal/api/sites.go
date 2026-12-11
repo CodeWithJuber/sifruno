@@ -220,6 +220,7 @@ func registerSites(a huma.API, o Options) {
 		if err != nil {
 			return nil, websiteError(err)
 		}
+		noteActivityID(ctx, "domain", v.Domain)
 		return &siteOutput{Body: v}, nil
 	})
 	huma.Register(a, siteOperation("get-site", "GET", "/api/v1/sites/{id}"), func(ctx context.Context, in *siteIDInput) (*siteOutput, error) {

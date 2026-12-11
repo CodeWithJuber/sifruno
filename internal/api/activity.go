@@ -27,11 +27,15 @@ import (
 // whether an API token sent it, the route's operation id (or its method
 // and pattern), the values the address held for the pattern's {names}
 // (activitylog.CleanID), and the status answered. A handler may add two
-// kinds of fixed fact: an id the address does not hold (the website a
-// create made: noteActivityID) and a variant word from activityVariants
-// (noteActivityVariant). Never a body, query string, header, cookie or
-// CSRF value; so never a password, setup link, webhook address, file
-// content or a file's path inside a website.
+// kinds of fixed fact: an id the address does not hold (noteActivityID)
+// and a variant word from activityVariants (noteActivityVariant). The ids
+// handlers add today: "domain", the website's or account's domain as the
+// server has it (findWebsite, the Hosting accounts routes) or as a create
+// accepted it, so an entry still names a website that was deleted since;
+// "account_id" for the account a create made; "name" and "user" for the
+// database or database user a create made. Never a body, query string,
+// header, cookie or CSRF value; so never a password, setup link, webhook
+// address, file content or a file's path inside a website.
 
 const activityPath = "/api/v1/activity"
 

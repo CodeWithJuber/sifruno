@@ -157,6 +157,8 @@ func registerWizard(a huma.API, o Options) {
 		if err != nil {
 			return nil, wizardError(err)
 		}
+		// The record of changes names the website this started to make.
+		noteActivityID(ctx, "domain", job.Domain)
 		return &websiteJobOutput{Body: websiteJobBody{Job: job}}, nil
 	})
 	huma.Register(a, op("create-php-website", http.MethodPost, "/api/v1/websites/php", http.StatusAccepted), func(ctx context.Context, in *phpSiteCreateInput) (*websiteJobOutput, error) {
@@ -184,6 +186,7 @@ func registerWizard(a huma.API, o Options) {
 		if err != nil {
 			return nil, wizardError(err)
 		}
+		noteActivityID(ctx, "domain", job.Domain)
 		return &websiteJobOutput{Body: websiteJobBody{Job: job}}, nil
 	})
 	huma.Register(a, op("get-website-job", http.MethodGet, "/api/v1/websites/jobs/{id}", http.StatusOK), func(ctx context.Context, in *websiteJobInput) (*websiteJobOutput, error) {

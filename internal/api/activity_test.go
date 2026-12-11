@@ -96,15 +96,18 @@ func TestActivityRecordsWhoChangedWhat(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("suspend: %d %s", w.Code, w.Body.String())
 	}
-	wantEntry(t, a.newest(t), "local-operator", false, "set-website-state", map[string]string{"account_id": site.AccountID}, 200)
-	if e := a.newest(t); e.Method != "POST" || e.Route != "/api/v1/websites/sites/{account_id}/state" {
+	// The handler adds what the address does not say: the website's domain
+	// as the server has it, and which of the two the change was.
+	named := map[string]string{"account_id": site.AccountID, "domain": "example.com"}
+	wantEntry(t, a.newest(t), "local-operator", false, "set-website-state", named, 200)
+	if e := a.newest(t); e.Method != "POST" || e.Route != "/api/v1/websites/sites/{account_id}/state" || e.Variant != "suspended" {
 		t.Fatalf("route %+v", e)
 	}
 	// A change the handler refuses (a stale revision) is recorded as such.
 	w = websiteRequest(a.handler, "POST", sitePath(site, "state"), map[string]any{"state": "active", "expected_revision": site.Revision}, cookie, csrf)
-	wantEntry(t, a.newest(t), "local-operator", false, "set-website-state", map[string]string{"account_id": site.AccountID}, w.Code)
-	if w.Code < 400 {
-		t.Fatalf("stale revision answered %d", w.Code)
+	wantEntry(t, a.newest(t), "local-operator", false, "set-website-state", named, w.Code)
+	if e := a.newest(t); w.Code < 400 || e.Variant != "active" {
+		t.Fatalf("stale revision answered %d, recorded %+v", w.Code, e)
 	}
 
 	// Creating a customer login, a session route (internal/operator).
@@ -123,7 +126,7 @@ func TestActivityRecordsWhoChangedWhat(t *testing.T) {
 	// The customer changes its own website.
 	detail := decodeDetail(t, websiteRequest(a.handler, "GET", "/api/v1/websites/sites/"+site.AccountID, nil, cookie, ""))
 	w = websiteRequest(a.handler, "POST", sitePath(site, "always-https"), map[string]any{"always_https": false, "expected_revision": detail.Revision}, customerCookie, customerCSRF)
-	wantEntry(t, a.newest(t), "customer:bakery", false, "set-website-always-https", map[string]string{"account_id": site.AccountID}, w.Code)
+	wantEntry(t, a.newest(t), "customer:bakery", false, "set-website-always-https", named, w.Code)
 	// The fixture's stand-in account service cannot make this change
 	// (503); the entry carries whatever was answered.
 	if w.Code == 401 || w.Code == 403 || w.Code == 404 {
@@ -134,7 +137,11 @@ func TestActivityRecordsWhoChangedWhat(t *testing.T) {
 	if w.Code != 403 || problem(w) != "customer_not_allowed" {
 		t.Fatalf("customer suspend: %d %s", w.Code, w.Body.String())
 	}
+	// It never reached the handler, so nothing was added to the address's id.
 	wantEntry(t, a.newest(t), "customer:bakery", false, "set-website-state", map[string]string{"account_id": site.AccountID}, 403)
+	if e := a.newest(t); e.Variant != "" {
+		t.Fatalf("a refused change has a variant: %+v", e)
+	}
 	// So is one on a website that is not the customer's (404).
 	other := strings.Repeat("b", 32)
 	w = websiteRequest(a.handler, "POST", "/api/v1/websites/sites/"+other+"/always-https", map[string]any{"always_https": true, "expected_revision": 1}, customerCookie, customerCSRF)
@@ -147,7 +154,7 @@ func TestActivityRecordsWhoChangedWhat(t *testing.T) {
 	wantEntry(t, a.newest(t), "local-operator", false, "operator-view-as", nil, 200)
 	detail = decodeDetail(t, websiteRequest(a.handler, "GET", "/api/v1/websites/sites/"+site.AccountID, nil, cookie, ""))
 	w = websiteRequest(a.handler, "POST", sitePath(site, "always-https"), map[string]any{"always_https": true, "expected_revision": detail.Revision}, cookie, csrf)
-	wantEntry(t, a.newest(t), "admin:local-operator as customer:bakery", false, "set-website-always-https", map[string]string{"account_id": site.AccountID}, w.Code)
+	wantEntry(t, a.newest(t), "admin:local-operator as customer:bakery", false, "set-website-always-https", named, w.Code)
 	if w := websiteRequest(a.handler, "POST", "/api/v1/session/view-as/end", map[string]string{}, cookie, csrf); w.Code != 200 {
 		t.Fatalf("view as end: %d", w.Code)
 	}
@@ -159,7 +166,7 @@ func TestActivityRecordsWhoChangedWhat(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("token change: %d %s", w.Code, w.Body.String())
 	}
-	wantEntry(t, a.newest(t), "local-operator", true, "create-site", nil, 200)
+	wantEntry(t, a.newest(t), "local-operator", true, "create-site", map[string]string{"domain": "token.example.com"}, 200)
 	// A wrong token is no principal: no entry.
 	before := len(a.recorded(t))
 	clientRequest(a.handler, false, "POST", "/api/v1/sites", "sfr_"+strings.Repeat("Z", 43), map[string]string{"name": "x", "domain": "x.example.com"})
@@ -546,6 +553,31 @@ func TestActivityHandlerNotes(t *testing.T) {
 	}
 }
 
+// The Hosting accounts screen's own state route says which of the two it
+// was and names the account's domain; a change that failed names nothing
+// the handler did not get from the account service.
+func TestActivityAccountStateIsNamed(t *testing.T) {
+	a := newActivityFixture(t)
+	cookie, csrf := websiteSignIn(t, a.siteFixture)
+	path := "/api/v1/accounts/" + a.site.AccountID + "/state"
+	w := websiteRequest(a.handler, "POST", path, map[string]any{"state": "suspended", "expected_revision": a.site.Revision, "reason": "billing"}, cookie, csrf)
+	if w.Code != 200 {
+		t.Fatalf("suspend: %d %s", w.Code, w.Body.String())
+	}
+	e := a.newest(t)
+	wantEntry(t, e, "local-operator", false, "set-account-state", map[string]string{"id": a.site.AccountID, "domain": "example.com"}, 200)
+	if e.Variant != "suspended" {
+		t.Fatalf("variant %+v", e)
+	}
+	// A stale revision: refused by the account service, so no domain.
+	w = websiteRequest(a.handler, "POST", path, map[string]any{"state": "active", "expected_revision": a.site.Revision, "reason": "billing"}, cookie, csrf)
+	e = a.newest(t)
+	wantEntry(t, e, "local-operator", false, "set-account-state", map[string]string{"id": a.site.AccountID}, w.Code)
+	if w.Code < 400 || e.Variant != "active" {
+		t.Fatalf("stale: %d %+v", w.Code, e)
+	}
+}
+
 // The read route answers count, since, variant and skipped, and limit.
 func TestActivityReadCountAndLimit(t *testing.T) {
 	a := newActivityFixture(t)
@@ -555,7 +587,7 @@ func TestActivityReadCountAndLimit(t *testing.T) {
 	}
 	a.store.Sync()
 	page := activityRead(t, a.handler, "", cookie)
-	if len(page.Items) != 1 || page.Items[0].Count != 4 || page.Items[0].Since.After(page.Items[0].At) || page.Items[0].Variant != "" || page.Items[0].Skipped != 0 {
+	if len(page.Items) != 1 || page.Items[0].Count != 4 || page.Items[0].Since.After(page.Items[0].At) || page.Items[0].Variant != "suspended" || page.Items[0].IDs["domain"] != "example.com" || page.Items[0].Skipped != 0 {
 		t.Fatalf("repeats: %+v", page)
 	}
 	// Different changes, to page through.

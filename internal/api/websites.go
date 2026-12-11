@@ -353,6 +353,8 @@ func registerWebsites(a huma.API, o Options) {
 		return detail(ctx, site), nil
 	})
 	huma.Register(a, change("set-website-state", "state"), func(ctx context.Context, in *websiteStateInput) (*websiteOutput, error) {
+		// The record of changes says which of the two this was.
+		noteActivityVariant(ctx, in.Body.State)
 		site, account, err := findWebsite(ctx, o, in.AccountID)
 		if err != nil {
 			return nil, err
@@ -585,10 +587,15 @@ func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccoun
 			if a.ID == id {
 				site := website(a, j, o.Certificates)
 				site.Suspension = websiteSuspension(ctx, o, site)
+				// A change to this website is recorded with its domain as it
+				// is now, so the Activity page still names it after the
+				// website is deleted (activity.go).
+				noteActivityID(ctx, "domain", site.Domain)
 				return site, a, nil
 			}
 		}
 		if j.DeleteRevision > 0 {
+			noteActivityID(ctx, "domain", j.Domain)
 			return partlyDeletedWebsite(j), hostaccounts.Account{}, nil
 		}
 		break

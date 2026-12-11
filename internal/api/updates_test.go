@@ -93,7 +93,7 @@ func TestUpdatesSaysWhatIsInstalledAndWhatIsPublished(t *testing.T) {
 		{"a newer release", "v1.2.3", githubStandIn(t, 200, "v1.3.0"), updates.Found, "v1.3.0", true},
 		{"the same release", "v1.3.0", githubStandIn(t, 200, "v1.3.0"), updates.Found, "v1.3.0", false},
 		{"an older release", "v1.4.0", githubStandIn(t, 200, "v1.3.0"), updates.Found, "v1.3.0", false},
-		{"a development build", "", githubStandIn(t, 200, "v1.3.0"), updates.Found, "v1.3.0", true},
+		{"a development build", "", githubStandIn(t, 200, "v1.3.0"), updates.Found, "v1.3.0", false},
 		{"no release published", "v1.2.3", githubStandIn(t, 404, ""), updates.None, "", false},
 		{"GitHub's hourly limit", "v1.2.3", githubStandIn(t, 403, ""), updates.Limited, "", false},
 		{"GitHub unreachable", "v1.2.3", unreachable, updates.Unreachable, "", false},
@@ -123,7 +123,7 @@ func TestUpdateNowStartsTheLatestReleaseOnly(t *testing.T) {
 		{map[string]any{"tag": "latest"}, 422, "tag must be a release tag such as v1.2.3"},
 		{map[string]any{}, 422, "tag must be a release tag"},
 		{map[string]any{"tag": "v1.2.9"}, 409, "Sifruno v1.2.9 is not the latest release the panel knows of"},
-		{map[string]any{"tag": "v1.3.0", "url": "https://evil.example/x.tar.gz"}, 422, "Send only tag."},
+		{map[string]any{"tag": "v1.3.0", "url": "https://evil.example/x.tar.gz"}, 422, "Send only tag and replace_development_build."},
 		{map[string]any{"tag": 130}, 422, ""},
 		{`{"tag":"v1.3.0","tag":"v1.3.0"}`, 422, "more than once"},
 	} {
@@ -256,5 +256,73 @@ func TestUpdatesWithAnAccountClientThatIsNotConfigured(t *testing.T) {
 	w := websiteRequest(f.handler, "POST", "/api/v1/updates", map[string]any{"tag": "v1.3.0"}, cookie, csrf)
 	if w.Code != 503 || !strings.Contains(problemDetail(t, w), "cannot update the server") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+// A development build is never told a release is an update: its commit
+// cannot be ordered against a tag offline. The release is still offered, as
+// a separate action.
+func TestADevelopmentBuildIsNotToldAReleaseIsAnUpdate(t *testing.T) {
+	for _, installed := range []string{"", "not-a-tag"} {
+		f, _, _ := updatesFixture(t, installed, githubStandIn(t, 200, "v1.3.0"))
+		cookie, _ := websiteSignIn(t, f)
+		got := readUpdates(t, websiteRequest(f.handler, "GET", "/api/v1/updates", nil, cookie, ""))
+		if got.Installed.Release || got.UpdateAvailable || !got.ReleaseInstallable || got.Latest == nil || got.Latest.Tag != "v1.3.0" {
+			t.Fatalf("%q: %+v latest %+v", installed, got, got.Latest)
+		}
+	}
+	// A release install has no such action, and no release found means none to install.
+	f, _, _ := updatesFixture(t, "v1.2.3", githubStandIn(t, 200, "v1.3.0"))
+	cookie, _ := websiteSignIn(t, f)
+	if got := readUpdates(t, websiteRequest(f.handler, "GET", "/api/v1/updates", nil, cookie, "")); got.ReleaseInstallable || !got.UpdateAvailable {
+		t.Fatalf("release install: %+v", got)
+	}
+	f, _, _ = updatesFixture(t, "", githubStandIn(t, 404, ""))
+	cookie, _ = websiteSignIn(t, f)
+	if got := readUpdates(t, websiteRequest(f.handler, "GET", "/api/v1/updates", nil, cookie, "")); got.ReleaseInstallable || got.UpdateAvailable {
+		t.Fatalf("no release: %+v", got)
+	}
+}
+
+func TestReplacingADevelopmentBuildNeedsTheExplicitField(t *testing.T) {
+	f, _, _ := updatesFixture(t, "", githubStandIn(t, 200, "v1.3.0"))
+	cookie, csrf := websiteSignIn(t, f)
+	for _, body := range []any{
+		map[string]any{"tag": "v1.3.0"},
+		map[string]any{"tag": "v1.3.0", "replace_development_build": false},
+	} {
+		w := websiteRequest(f.handler, "POST", "/api/v1/updates", body, cookie, csrf)
+		detail := problemDetail(t, w)
+		if w.Code != 409 || !strings.Contains(detail, "a development build") || !strings.Contains(detail, "cannot tell whether v1.3.0 is newer or older") ||
+			!strings.Contains(detail, "nothing was started") || !strings.Contains(detail, "Install v1.3.0 instead") || len(updateStarts) != 0 {
+			t.Fatalf("%v: %d %s %v", body, w.Code, w.Body.String(), updateStarts)
+		}
+	}
+	// A value that is not true or false is refused before anything.
+	if w := websiteRequest(f.handler, "POST", "/api/v1/updates", map[string]any{"tag": "v1.3.0", "replace_development_build": "yes"}, cookie, csrf); w.Code != 422 || len(updateStarts) != 0 {
+		t.Fatalf("not a switch: %d %s", w.Code, w.Body.String())
+	}
+	// Said explicitly, it starts, and only the latest release as before.
+	if w := websiteRequest(f.handler, "POST", "/api/v1/updates", map[string]any{"tag": "v1.2.9", "replace_development_build": true}, cookie, csrf); w.Code != 409 || len(updateStarts) != 0 {
+		t.Fatalf("not the latest: %d %s", w.Code, w.Body.String())
+	}
+	got := readUpdates(t, websiteRequest(f.handler, "POST", "/api/v1/updates", map[string]any{"tag": "v1.3.0", "replace_development_build": true}, cookie, csrf))
+	if got.Run == nil || got.Run.State != "running" || got.Run.Tag != "v1.3.0" || len(updateStarts) != 1 || !strings.HasPrefix(updateStarts[0], "v1.3.0 "+updateReason+" ") {
+		t.Fatalf("%+v %v", got.Run, updateStarts)
+	}
+}
+
+// The explicit field changes nothing for a server that runs a release.
+func TestReleaseInstallsAreUnchangedByTheDevelopmentBuildField(t *testing.T) {
+	f, _, _ := updatesFixture(t, "v1.3.0", githubStandIn(t, 200, "v1.3.0"))
+	cookie, csrf := websiteSignIn(t, f)
+	if w := websiteRequest(f.handler, "POST", "/api/v1/updates", map[string]any{"tag": "v1.3.0", "replace_development_build": true}, cookie, csrf); w.Code != 409 || !strings.Contains(problemDetail(t, w), "already runs Sifruno v1.3.0") || len(updateStarts) != 0 {
+		t.Fatalf("%d %s %v", w.Code, w.Body.String(), updateStarts)
+	}
+	f, _, _ = updatesFixture(t, "v1.2.3", githubStandIn(t, 200, "v1.3.0"))
+	cookie, csrf = websiteSignIn(t, f)
+	got := readUpdates(t, websiteRequest(f.handler, "POST", "/api/v1/updates", map[string]any{"tag": "v1.3.0"}, cookie, csrf))
+	if got.Run == nil || got.Run.State != "running" || len(updateStarts) != 1 {
+		t.Fatalf("%+v %v", got.Run, updateStarts)
 	}
 }

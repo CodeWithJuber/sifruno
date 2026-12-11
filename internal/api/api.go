@@ -462,7 +462,7 @@ func build(o Options) (http.Handler, *routeMux) {
 				return
 			}
 			if mutation {
-				if !prepareStrictJSON(w, r, []wizardField{{name: "tag"}}) {
+				if !prepareStrictJSON(w, r, []wizardField{{name: "tag"}, {name: "replace_development_build", flag: true}}) {
 					return
 				}
 				if r, ok = admit(w, r, true); !ok {

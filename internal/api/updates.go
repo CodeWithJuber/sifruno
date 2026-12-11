@@ -38,10 +38,12 @@ type UpdatesReport struct {
 	Installed version.Info `json:"installed" doc:"The Sifruno this panel is: a release tag, dev (<commit>) for a development build, or unknown."`
 	// Latest is nil when the panel has no release feed.
 	Latest          *updates.Latest `json:"latest" doc:"The latest published release, as GitHub said when the panel last asked (at most every 5 minutes; 1 minute after a problem). state is found, none (no release published yet), unreachable, limited (GitHub's hourly limit) or unreadable."`
-	UpdateAvailable bool            `json:"update_available" doc:"The latest release is one the update installs and is newer than this panel (any release, for a development build)."`
-	CanUpdate       bool            `json:"can_update" doc:"This panel can start an update: the account service runs here."`
-	Run             *UpdateRun      `json:"run" doc:"The running or last update on this server; null when none has run or the account service did not answer (run_problem says which)."`
-	RunProblem      string          `json:"run_problem,omitempty" doc:"Why the state of the update could not be read, when it could not."`
+	UpdateAvailable bool            `json:"update_available" doc:"The latest release is one the update installs and is newer than this panel. Always false for a development build or an unknown version: its commit cannot be ordered against a release tag offline, so no release is called an update for it."`
+	// ReleaseInstallable is the separate signal for a development build.
+	ReleaseInstallable bool       `json:"release_installable" doc:"A release can replace this development build: the install is a development build or unknown, and the latest release is one the update installs. This is not an update, because the release may be older than this build; installing it needs replace_development_build: true in the POST."`
+	CanUpdate          bool       `json:"can_update" doc:"This panel can start an update: the account service runs here."`
+	Run                *UpdateRun `json:"run" doc:"The running or last update on this server; null when none has run or the account service did not answer (run_problem says which)."`
+	RunProblem         string     `json:"run_problem,omitempty" doc:"Why the state of the update could not be read, when it could not."`
 }
 
 // UpdateRun is the running or last update, as the broker reads it.
@@ -60,7 +62,8 @@ type updatesInput struct {
 
 // UpdateStartBody names the release to install: the latest one.
 type UpdateStartBody struct {
-	Tag string `json:"tag" doc:"The latest release's tag, as GET /api/v1/updates named it, such as v1.2.3."`
+	Tag                     string `json:"tag" doc:"The latest release's tag, as GET /api/v1/updates named it, such as v1.2.3."`
+	ReplaceDevelopmentBuild bool   `json:"replace_development_build,omitempty" doc:"Say true to install the release over a development build (or an unknown version), knowing the release may be older than the build it replaces. Without it, a server that runs no release answers 409. Not needed on a server that runs a release."`
 }
 type updateStartInput struct{ Body UpdateStartBody }
 type updatesOutput struct{ Body UpdatesReport }
@@ -81,7 +84,7 @@ func registerUpdates(a huma.API, o Options) {
 
 	huma.Register(a, huma.Operation{OperationID: "start-update", Method: http.MethodPost, Path: updatesPath, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary:     "Update Sifruno to the latest release",
-		Description: "Admins only, with Origin and the CSRF header. Takes exactly the latest release's tag, which must be newer than this panel (409 otherwise). The account service starts the updater in a systemd unit of its own and answers once it runs; the update then downloads the release, checks it and runs its install.sh, which restarts the panel: it does not answer for a minute or two. One update runs at a time (409)."},
+		Description: "Admins only, with Origin and the CSRF header. Takes exactly the latest release's tag, which must be newer than this panel (409 otherwise). A server that runs a development build or an unknown version is never told a release is an update, so it answers 409 unless the request says replace_development_build: true, which installs the release even though it may be older than the build. The account service starts the updater in a systemd unit of its own and answers once it runs; the update then downloads the release, checks it and runs its install.sh, which restarts the panel: it does not answer for a minute or two. One update runs at a time (409)."},
 		func(ctx context.Context, in *updateStartInput) (*updatesOutput, error) {
 			tag := in.Body.Tag
 			service, ok := o.Accounts.(hostaccounts.UpdateService)
@@ -95,8 +98,12 @@ func registerUpdates(a huma.API, o Options) {
 			if latest.State != updates.Found || latest.Tag != tag {
 				return nil, huma.Error409Conflict("Sifruno " + tag + " is not the latest release the panel knows of, so nothing was started. Press Check again, then update to the release it shows.")
 			}
-			if !newer(tag, version.Current()) {
-				return nil, huma.Error409Conflict("This server already runs Sifruno " + version.Current().Version + ", which is not older than " + tag + ", so nothing was started.")
+			installed := version.Current()
+			switch {
+			case !installed.Release && !in.Body.ReplaceDevelopmentBuild:
+				return nil, huma.Error409Conflict("This server runs "+installed.Version+", a development build, and Sifruno cannot tell whether "+tag+" is newer or older than it, so nothing was started. If you want "+tag+" to replace this build, choose Install "+tag+" instead on the Updates page.", errors.New("POST "+updatesPath+": replace_development_build is not true; installed "+installed.Version+", not a release"))
+			case installed.Release && !newer(tag, installed):
+				return nil, huma.Error409Conflict("This server already runs Sifruno " + installed.Version + ", which is not older than " + tag + ", so nothing was started.")
 			}
 			if _, admitted := requestPrincipal(ctx); !admitted {
 				return nil, huma.Error403Forbidden("The panel could not tell who asked, so nothing was started. Sign in again, then try again.")
@@ -123,11 +130,12 @@ func registerUpdates(a huma.API, o Options) {
 		})
 }
 
-// newer reports whether tag is newer than the installed Sifruno; any
-// release is, for a build that is no release.
+// newer reports whether tag is newer than the installed Sifruno. A build
+// that is no release is never older or newer than a tag Sifruno can tell
+// offline, so no release is an update for it (see releaseInstallable).
 func newer(tag string, installed version.Info) bool {
 	if !installed.Release {
-		return true
+		return false
 	}
 	order, ok := version.Compare(tag, installed.Version)
 	return ok && order > 0
@@ -152,7 +160,9 @@ func updatesReport(ctx context.Context, o Options, refresh bool) UpdatesReport {
 	if o.Releases != nil {
 		latest := o.Releases.Latest(ctx, refresh)
 		out.Latest = &latest
-		out.UpdateAvailable = latest.State == updates.Found && latest.Installable && newer(latest.Tag, out.Installed)
+		found := latest.State == updates.Found && latest.Installable
+		out.UpdateAvailable = found && newer(latest.Tag, out.Installed)
+		out.ReleaseInstallable = found && !out.Installed.Release
 	}
 	service, ok := o.Accounts.(hostaccounts.UpdateService)
 	out.CanUpdate = ok && o.Releases != nil

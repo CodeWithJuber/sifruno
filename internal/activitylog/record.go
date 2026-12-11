@@ -33,8 +33,46 @@ type Entry struct {
 	// IDs are the values the address held for the pattern's {names}: a
 	// website's account id, a customer's username, a database's name.
 	IDs map[string]string `json:"ids,omitempty"`
+	// Variant is a fixed word the change's handler added, from a list the
+	// API keeps per operation ("suspended", "active"): what a body said
+	// that the address does not.
+	Variant string `json:"variant,omitempty"`
 	// Status is the HTTP status the panel answered.
 	Status int `json:"status"`
+	// Count is how many times the same change was made in a row (the
+	// store folds repeats into one line); 0 and 1 both mean once. At is the
+	// latest of them and Since the first. The store sets both.
+	Count int       `json:"count,omitempty"`
+	Since time.Time `json:"since,omitzero"`
+	// Skipped is how many changes by the same customer login before this
+	// one were not written: too many in a short time. The store sets it.
+	Skipped int `json:"skipped,omitempty"`
+}
+
+// Times is how many times the entry's change was made: Count, or 1.
+func (e Entry) Times() int { return max(e.Count, 1) }
+
+// First is when the entry's run of repeats began: Since, or At.
+func (e Entry) First() time.Time {
+	if e.Since.IsZero() {
+		return e.At
+	}
+	return e.Since
+}
+
+// same reports whether two entries are the same change: everything but
+// when, how often, and what was skipped before it.
+func same(a, b Entry) bool {
+	if a.Actor != b.Actor || a.Token != b.Token || a.Operation != b.Operation || a.Method != b.Method || a.Route != b.Route ||
+		a.Variant != b.Variant || a.Status != b.Status || len(a.IDs) != len(b.IDs) {
+		return false
+	}
+	for k, v := range a.IDs {
+		if w, ok := b.IDs[k]; !ok || w != v {
+			return false
+		}
+	}
+	return true
 }
 
 // Failed reports whether the change was refused or failed: any answer but
@@ -49,6 +87,7 @@ const (
 	maxIDs       = 8
 	maxIDName    = 32
 	maxIDValue   = 128
+	maxVariant   = 32
 )
 
 // tokenPrefix starts every API token. An address value that starts with it
@@ -70,6 +109,24 @@ func CleanID(v string) string {
 	}
 	return v
 }
+
+// CleanVariant returns the word as the record keeps it, or "" when it is
+// not kept: 1 to 32 lower-case letters, digits or '-'.
+func CleanVariant(v string) string {
+	if v == "" || len(v) > maxVariant {
+		return ""
+	}
+	for _, c := range v {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return ""
+		}
+	}
+	return v
+}
+
+// CleanIDName reports whether a name may name an id: 1 to 32 letters,
+// digits or '_'.
+func CleanIDName(v string) bool { return cleanName(v) }
 
 func cleanName(v string) bool {
 	if v == "" || len(v) > maxIDName {
@@ -100,10 +157,12 @@ func clip(s string, n int) string {
 }
 
 // Clean bounds an entry before it is written: lengths cut, ids that are
-// not kept dropped, the time in UTC to the millisecond.
+// not kept dropped, the time in UTC to the millisecond. Count, Since and
+// Skipped are the store's to set and are dropped.
 func Clean(e Entry) Entry {
 	out := Entry{Seq: e.Seq, At: e.At.UTC().Truncate(time.Millisecond), Actor: clip(e.Actor, maxActor), Token: e.Token,
-		Operation: clip(e.Operation, maxOperation), Method: clip(e.Method, maxMethod), Route: clip(e.Route, maxRoute), Status: e.Status}
+		Operation: clip(e.Operation, maxOperation), Method: clip(e.Method, maxMethod), Route: clip(e.Route, maxRoute),
+		Variant: CleanVariant(e.Variant), Status: e.Status}
 	for name, value := range e.IDs {
 		if len(out.IDs) >= maxIDs {
 			break
@@ -125,6 +184,9 @@ func valid(e Entry) bool {
 		return false
 	}
 	if len(e.Actor) > maxActor || len(e.Operation) > maxOperation || len(e.Method) > maxMethod || len(e.Route) > maxRoute || len(e.IDs) > maxIDs {
+		return false
+	}
+	if e.Variant != CleanVariant(e.Variant) || e.Count < 0 || e.Count == 1 || e.Skipped < 0 || (!e.Since.IsZero() && (e.Count == 0 || e.Since.After(e.At))) {
 		return false
 	}
 	for name, value := range e.IDs {

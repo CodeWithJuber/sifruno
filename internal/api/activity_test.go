@@ -264,8 +264,12 @@ func TestActivityRouteAdminOnly(t *testing.T) {
 	a := newActivityFixture(t)
 	site := a.site
 	cookie, csrf := websiteSignIn(t, a.siteFixture)
-	for i := 0; i < 3; i++ {
-		websiteRequest(a.handler, "POST", sitePath(site, "state"), map[string]any{"state": "suspended", "expected_revision": 999}, cookie, csrf)
+	// Three changes that are not repeats of the one before (a repeat folds
+	// into it): stale, on an unknown website, stale again.
+	gone := site
+	gone.AccountID = strings.Repeat("f", len(site.AccountID))
+	for _, s := range []Website{site, gone, site} {
+		websiteRequest(a.handler, "POST", sitePath(s, "state"), map[string]any{"state": "suspended", "expected_revision": 999}, cookie, csrf)
 	}
 	a.store.Sync()
 	page := activityRead(t, a.handler, "", cookie)

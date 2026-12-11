@@ -14,6 +14,20 @@
 // It is a record for the admin, not a tamper-proof log: whoever is root on
 // the server, or runs as the panel's user, can change or delete it.
 //
+// Two rules keep one busy login from pushing everyone else's changes out:
+//
+//   - Repeats are one line. A change that is the same as the last line of
+//     the current file (same actor, token, operation, method, route, ids,
+//     variant and status), within RunMax of when that line's run began,
+//     rewrites that line in place with Count one higher and At the newest;
+//     Since keeps when the run began and Seq does not change, so a cursor
+//     stays valid. A restart or a rotation starts a new run.
+//   - A customer's login has a budget: Burst lines at once, one more every
+//     Refill. A change past it is not written but counted, and the next
+//     line written for that login carries the count (Skipped). A repeat
+//     folded into the last line costs nothing. An admin, an API token and
+//     an admin viewing as a customer have no budget.
+//
 // Recording never waits for the disk and never fails the change it
 // records: Record puts the entry on a queue of QueueSize and returns, and
 // one writer goroutine per store appends them. A full queue drops the
@@ -31,7 +45,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	"sifruno/internal/securestate"
 )
@@ -47,6 +63,17 @@ const (
 	PageMax = 200
 	// maxLine is the longest line read back; a longer one is damaged.
 	maxLine = 16 << 10
+	// RunMax is how long after a run of repeats began a repeat still
+	// folds into it.
+	RunMax = time.Hour
+	// Burst is how many lines a customer's login can write at once, and
+	// Refill how often it may write one more.
+	Burst  = 300
+	Refill = 10 * time.Second
+	// maxBudgets bounds how many logins' budgets are kept in memory.
+	maxBudgets = 4096
+	// customerActor starts the actor of a customer's own session.
+	customerActor = "customer:"
 )
 
 // Store is the panel's record of changes, kept in one folder of the panel's
@@ -64,13 +91,37 @@ type Store struct {
 	// files guards the two files against a rotation while they are read.
 	files sync.RWMutex
 
-	// Owned by the writer goroutine.
+	// now is the clock budgets refill by; tests replace it.
+	now func() time.Time
+	// writeAt rewrites the last line; tests replace it to make it fail.
+	writeAt func(f *os.File, b []byte, off int64) (int, error)
+
+	// Owned by the writer goroutine, used under files.
 	seq     uint64
 	lines   int
 	failing bool
+	// last is the current file's last line when this store wrote it: at
+	// offset lastAt, and the file ended at end. lastOK is false when there
+	// is no such line to fold into (after a start, a rotation, a failure).
+	last   Entry
+	lastAt int64
+	end    int64
+	lastOK bool
+	// mend is set after a write that may have been cut short: the next
+	// append first ends the file's last line.
+	mend    bool
+	budgets map[string]*budget
 
 	dropMu   sync.Mutex
 	dropping bool
+}
+
+// budget is one customer login's: lines it may write now, when it last
+// refilled, and changes not written since its last line.
+type budget struct {
+	lines   int
+	at      time.Time
+	skipped int
 }
 
 // item is an entry to write, or (done set) a marker Sync waits for.
@@ -87,7 +138,8 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir, logf: log.New(os.Stderr, "", log.LstdFlags).Printf, perFile: PerFile, queue: make(chan item, QueueSize)}, nil
+	return &Store{dir: dir, logf: log.New(os.Stderr, "", log.LstdFlags).Printf, perFile: PerFile, queue: make(chan item, QueueSize),
+		now: time.Now, writeAt: (*os.File).WriteAt, budgets: map[string]*budget{}}, nil
 }
 
 // Record queues one entry and returns at once. It never blocks: when the
@@ -175,7 +227,7 @@ func (s *Store) prepare() {
 
 func (s *Store) write(e Entry) {
 	s.files.Lock()
-	err := s.append(e)
+	err := s.place(e)
 	s.files.Unlock()
 	if err != nil {
 		if !s.failing {
@@ -187,6 +239,131 @@ func (s *Store) write(e Entry) {
 	s.failing = false
 }
 
+// place writes one entry: folded into the last line when it repeats it,
+// else appended when its login's budget allows, else counted. Called with
+// files held.
+func (s *Store) place(e Entry) error {
+	b := s.budget(e.Actor)
+	if s.lastOK && same(s.last, e) && !e.At.Before(s.last.First()) && e.At.Sub(s.last.First()) < RunMax {
+		folded, err := s.fold(e, b)
+		if folded || err != nil {
+			return err
+		}
+	}
+	if b != nil {
+		if b.lines < 1 {
+			b.skipped++
+			return nil
+		}
+		e.Skipped = b.skipped
+	}
+	if err := s.append(e); err != nil {
+		return err
+	}
+	if b != nil {
+		b.lines--
+		b.skipped = 0
+	}
+	return nil
+}
+
+// fold rewrites the last line as one more of its run: Count up, At the
+// newest, Since when the run began, and any changes the login had not
+// listed added to Skipped. It reports false, with no error, when the file
+// is not as this store left it; then the entry is appended instead.
+//
+// The new line is written over the old one, then the file is cut to its
+// end. When that fails the old line is written back if it can be; if not,
+// a rewrite cut short leaves a damaged line, which reading skips. Either
+// way mend is set, so the next append starts on a line of its own.
+func (s *Store) fold(e Entry, b *budget) (bool, error) {
+	f, err := os.OpenFile(filepath.Join(s.dir, currentFile), os.O_RDWR, 0)
+	if err != nil {
+		s.lastOK = false
+		return false, nil
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || info.Size() != s.end {
+		s.lastOK = false
+		return false, nil
+	}
+	next := s.last
+	next.Count, next.Since, next.At = next.Times()+1, next.First(), e.At
+	if b != nil {
+		next.Skipped += b.skipped
+	}
+	line, err := json.Marshal(next)
+	if err != nil {
+		return false, err
+	}
+	line = append(line, '\n')
+	if _, err = s.writeAt(f, line, s.lastAt); err == nil {
+		err = f.Truncate(s.lastAt + int64(len(line)))
+	}
+	if err != nil {
+		// Put the old line back when that still works, so only this
+		// repeat is lost; either way the next append starts a new line.
+		if old, merr := json.Marshal(s.last); merr == nil {
+			if _, werr := s.writeAt(f, append(old, '\n'), s.lastAt); werr == nil {
+				_ = f.Truncate(s.end)
+			}
+		}
+		s.lastOK, s.mend = false, true
+		return false, err
+	}
+	s.last, s.end = next, s.lastAt+int64(len(line))
+	if b != nil {
+		b.skipped = 0
+	}
+	return true, nil
+}
+
+// budget is the login's budget, refilled to now; nil when the actor has
+// none (anyone but a customer's own session). Budgets that are full with
+// nothing skipped carry no state and are let go when there are too many.
+func (s *Store) budget(actor string) *budget {
+	if !strings.HasPrefix(actor, customerActor) {
+		return nil
+	}
+	now := s.now()
+	if b := s.budgets[actor]; b != nil {
+		b.refill(now)
+		return b
+	}
+	if len(s.budgets) >= maxBudgets {
+		for name, b := range s.budgets {
+			if b.refill(now); b.lines >= Burst && b.skipped == 0 {
+				delete(s.budgets, name)
+			}
+		}
+		// Still full: let go of budgets that owe no count. Those logins
+		// start again with a full budget, which costs only some lines.
+		for name, b := range s.budgets {
+			if len(s.budgets) < maxBudgets {
+				break
+			}
+			if b.skipped == 0 {
+				delete(s.budgets, name)
+			}
+		}
+	}
+	b := &budget{lines: Burst, at: now}
+	s.budgets[actor] = b
+	return b
+}
+
+func (b *budget) refill(now time.Time) {
+	if b.lines >= Burst || now.Before(b.at) {
+		if b.lines >= Burst {
+			b.at = now
+		}
+		return
+	}
+	n := int(now.Sub(b.at) / Refill)
+	b.lines = min(Burst, b.lines+n)
+	b.at = b.at.Add(time.Duration(n) * Refill)
+}
+
 // append writes one line, rotating first when the current file is full.
 // Called with files held.
 func (s *Store) append(e Entry) error {
@@ -194,26 +371,49 @@ func (s *Store) append(e Entry) error {
 		if err := os.Rename(filepath.Join(s.dir, currentFile), filepath.Join(s.dir, previousFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		s.lines = 0
+		s.lines, s.lastOK = 0, false
 	}
 	e.Seq = s.seq + 1
 	line, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(s.dir, currentFile), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(filepath.Join(s.dir, currentFile), os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		s.lastOK = false
+		return err
+	}
+	defer f.Close()
+	s.lastOK = false
+	info, err := f.Stat()
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(append(line, '\n'))
-	if cerr := f.Close(); err == nil {
-		err = cerr
+	at := info.Size()
+	if s.mend && at > 0 {
+		end := make([]byte, 1)
+		if _, err := f.ReadAt(end, at-1); err != nil {
+			return err
+		}
+		if end[0] != '\n' {
+			if _, err := f.Write([]byte("\n")); err != nil {
+				return err
+			}
+			at++
+		}
 	}
-	if err != nil {
+	s.mend = false
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		s.mend = true
+		return err
+	}
+	if err := f.Close(); err != nil {
+		s.mend = true
 		return err
 	}
 	s.seq = e.Seq
 	s.lines++
+	s.last, s.lastAt, s.end, s.lastOK = e, at, at+int64(len(line))+1, true
 	return nil
 }
 

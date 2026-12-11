@@ -154,3 +154,19 @@ test("a tool is left out where it has no place or the login may not open it", ()
   assert.deepEqual(palette.toolCommands([site("d", "old.example.com", { state: "partly_deleted" })], customerAccess).map((c) => c.id), ["tool-account"]);
   assert.deepEqual(palette.toolCommands([], customerAccess).map((c) => c.id), ["tool-account"]);
 });
+
+// A customer reads its own line under a page's heading: its websites, not
+// every website on the server, and on Account where it is signed in. An
+// admin's line is unchanged; a page without a customer's line gives both the
+// same.
+test("a customer reads its own line under Websites and Account", () => {
+  const line = (id, role) => pages.pageSubtitle(pages.pageById(id), role);
+  assert.equal(line("websites", "admin"), "The WordPress and PHP websites on this server.");
+  assert.equal(line("websites", "customer"), "Your websites on this server.");
+  assert.equal(line("account", "admin"), "Your password, authenticator app and passkeys.");
+  assert.equal(line("account", "customer"), "Your password, authenticator app, passkeys and where you are signed in.");
+  assert.equal(line("files", "customer"), line("files", "admin"));
+  for (const page of pages.pages.filter(pages.customerPage)) {
+    assert.doesNotMatch(line(page.id, "customer"), /\bthe (WordPress and PHP )?websites on this server\b/i, page.id);
+  }
+});

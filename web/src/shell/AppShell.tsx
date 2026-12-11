@@ -25,7 +25,7 @@ import { CommandPalette } from "@/shell/CommandPalette";
 import type { Command, CommandGroup } from "@/shell/CommandPalette";
 import { ShellContext } from "@/shell/context";
 import type { Crumb, Shell, SiteHandoff } from "@/shell/context";
-import { customerPage, pageById, pagePlace, pages, visiblePages } from "@/shell/pages";
+import { customerPage, pageById, pagePlace, pageSubtitle, pages, visiblePages } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups, toolCommands } from "@/shell/palette";
 import type { PaletteCustomer, ToolAccess } from "@/shell/palette";
@@ -343,7 +343,7 @@ export function AppShell() {
   }, [menuQuery]);
 
   const heading = page ? page.title : "Page not found";
-  const subtitle = page ? page.subtitle : "";
+  const subtitle = page ? pageSubtitle(page, menuRole) : "";
   const parent = page?.parent ? pageById(page.parent) : undefined;
 
   // Before sign-in a visitor has one job: sign in, or finish a setup link. So the

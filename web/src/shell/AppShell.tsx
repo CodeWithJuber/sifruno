@@ -127,7 +127,12 @@ export function AppShell() {
   const limited = restricted(auth.session);
   // Someone opening a setup link is about to be a customer: it sees that menu.
   const menuRole: MenuRole = limited || (!auth.session && page?.id === "setup") ? "customer" : "admin";
-  const readingsAllowed = !limited && (!remote || Boolean(auth.session && !auth.adminRequired));
+  // The readings wait for the sign-in check: until it answers, nobody knows
+  // whether a customer is reading, and a customer's page load would send
+  // the server requests it refuses. The page itself waits for the check
+  // (gated, below), so an admin's readings start no later than its page.
+  const authKnown = publicPreview || auth.checked;
+  const readingsAllowed = authKnown && !limited && (!remote || Boolean(auth.session && !auth.adminRequired));
   const platform = useResource(readingsAllowed ? "/api/v1/platform" : null, validPlatform, revision);
   const server = useResource(readingsAllowed ? `/api/v1/server?range_seconds=${range}` : null, validServer, revision, 5000);
   const services = useResource(readingsAllowed ? "/api/v1/services" : null, validServices, revision, 30000);

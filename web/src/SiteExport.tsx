@@ -5,7 +5,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatBytes } from "@/lib/format";
-import { exportDownloadURL, exportExpiryLine, exportHolds, exportLeaves, exportProgressLine } from "@/lib/site-backups-api";
+import { exportDownloadURL, exportExpiryLine, exportFailure, exportHolds, exportLeaves, exportProgressLine } from "@/lib/site-backups-api";
+import { serverWordsForCustomer } from "@/lib/your-host";
 import { TechnicalDetails } from "@/BackupParts";
 import type { useSiteExport } from "@/websites/use-site-backups";
 import { BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
@@ -48,12 +49,18 @@ export function ExportDialog({ exp, open, onOpenChange }: { exp: Export; open: b
   </Dialog>;
 }
 
-// The file's progress, the file to download, or why it could not be made.
-// Nothing shows when there is no file.
-export function ExportStatus({ exp, accountId, timezone }: { exp: Export; accountId: string; timezone: string }) {
+// The file's progress, the file to download, or why it could not be made:
+// the server's reason and its next step for that problem, for who is reading
+// (restricted: a customer, or an admin viewing as one, reads its host where
+// the server hands a step to whoever runs it), with the step and the
+// server's own words under Technical details. Nothing shows when there is
+// no file.
+export function ExportStatus({ exp, accountId, timezone, restricted = false, hostName }: { exp: Export; accountId: string; timezone: string; restricted?: boolean; hostName?: string }) {
   const data = exp.data;
+  const reader = (text: string) => restricted ? serverWordsForCustomer(text, hostName) : text;
   if (exp.problem && !data) return <ProblemAlert problem={exp.problem} onRetry={exp.reload} testId="export-problem" />;
   if (!data) return null;
+  const failed = data.state === "failed" && data.problem ? exportFailure(data.problem) : undefined;
   return <div className="flex flex-col gap-3 empty:hidden" data-testid="site-export" data-state={data.state} aria-busy={data.state === "running" || undefined}>
     {exp.arrived && <Outcome text={`${exp.downloaded} has been downloaded; the server removed its copy.`} testId="export-downloaded" />}
     {data.state === "running" && <div className="flex items-center gap-2 text-sm text-foreground" data-testid="export-running" data-step={data.step}>
@@ -66,12 +73,12 @@ export function ExportStatus({ exp, accountId, timezone }: { exp: Export; accoun
       </a>
       <span className="text-muted-foreground tabular-nums">{formatBytes(data.bytes)}{data.certificate ? ", with the certificate and key" : ""}. {exportExpiryLine(data.expires_at, timezone)}</span>
     </div>}
-    {data.state === "failed" && data.problem && <Alert variant="destructive" data-testid="export-failed">
+    {failed && <Alert variant="destructive" data-testid="export-failed">
       <CircleAlert aria-hidden="true" />
       <AlertTitle>The cPanel backup file could not be made</AlertTitle>
       <AlertDescription className="flex flex-col gap-3">
-        <span>{data.problem.message} <span className="font-medium">Next step:</span> make it again; if it fails again, look at Technical details.</span>
-        {(data.problem.step || data.problem.detail) && <TechnicalDetails>{[data.problem.step ? `step: ${data.problem.step}` : "", data.problem.detail ?? ""].filter(Boolean).join("\n")}</TechnicalDetails>}
+        <p><span data-testid="export-failed-why">{reader(failed.why)}</span> <span className="font-medium">Next step:</span> <span data-testid="export-failed-next">{reader(failed.next)}</span></p>
+        {failed.technical && <TechnicalDetails>{failed.technical}</TechnicalDetails>}
       </AlertDescription>
     </Alert>}
   </div>;

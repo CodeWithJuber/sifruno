@@ -300,6 +300,24 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
   };
 }
 
+// A failed backup or restore on a website's Backups tab, the same way: the
+// server's reason in plain words for both readers (a customer's screen names
+// its host where the server hands a step to whoever runs it), the next step
+// for each reader, and Technical details: the step, the admin's step and the
+// server's own words, then the backup's id. host is the screen's words for
+// the customer's host (hostLabel in lib/your-host.ts). A customer cannot
+// back up or restore itself: the nightly backup tries again, and a restore
+// is its host's to run.
+export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
+  const technical = resultTechnical(result);
+  const again = result.kind === "restore" ? "restore the backup again" : "back up again";
+  return {
+    why: result.message, technical,
+    adminNext: technical ? `Open Technical details to see what to check, then ${again}.` : `${again[0].toUpperCase()}${again.slice(1)}. If it fails again, check the Sifruno service log.`,
+    customerNext: result.kind === "restore" ? `Ask ${host} to restore the backup again.` : `The nightly backup tries again tonight. If it keeps failing, contact ${host}.`,
+  };
+}
+
 export function parseStarted(v: unknown): RunningJob | undefined {
   if (!object(v)) return undefined;
   return parseRunning(v.running) ?? undefined;
@@ -524,7 +542,10 @@ export async function startRestore(accountId: string, site: Pick<SiteBackups, "d
 // download, or 24 hours after it was made, the server removes it.
 
 export type ExportState = "none" | "running" | "ready" | "failed";
-export interface ExportProblem { message: string; step?: string; detail?: string }
+// message is what happened and why, next what to do, both in plain words for
+// both readers (an older server sends no next); step and detail are for
+// Technical details.
+export interface ExportProblem { message: string; next?: string; step?: string; detail?: string }
 export interface SiteExport {
   state: ExportState; step: string; bytes: number; name: string; databases: string[];
   certificate: boolean; has_certificate: boolean; started_at?: string; expires_at?: string; problem?: ExportProblem;
@@ -537,8 +558,21 @@ const exportName = (v: unknown): v is string => text(v) && (v === "" || /^cpmove
 
 function parseExportProblem(v: unknown): ExportProblem | undefined | null {
   if (v === undefined || v === null) return null;
-  if (!object(v) || !text(v.message) || v.message.length > 2000 || !optionalText(v.step, 64) || !optionalText(v.detail)) return undefined;
-  return { message: v.message, ...(text(v.step) && v.step ? { step: v.step } : {}), ...(text(v.detail) && v.detail ? { detail: v.detail } : {}) };
+  if (!object(v) || !text(v.message) || v.message.length > 2000 || !optionalText(v.next) || !optionalText(v.step, 64) || !optionalText(v.detail)) return undefined;
+  return { message: v.message, ...(text(v.next) && v.next ? { next: v.next } : {}), ...(text(v.step) && v.step ? { step: v.step } : {}), ...(text(v.detail) && v.detail ? { detail: v.detail } : {}) };
+}
+
+// A cPanel backup file that could not be made: the server's reason and its
+// next step for that problem, and the step and the server's own words for
+// Technical details. Both sentences are for both readers; a customer's
+// screen names its host where the server hands a step to whoever runs it
+// (serverWordsForCustomer). An older server sends no next step.
+export function exportFailure(problem: ExportProblem): { why: string; next: string; technical: string } {
+  return {
+    why: problem.message,
+    next: problem.next || "Make the file again. If it fails again, look at Technical details.",
+    technical: [problem.step ? `step: ${problem.step}` : "", problem.detail ?? ""].filter(Boolean).join("\n"),
+  };
 }
 
 export function parseSiteExport(v: unknown): SiteExport | undefined {

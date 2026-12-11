@@ -11,6 +11,7 @@
 // left out of the check: an API route or a file path is not a sentence.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { parseSync } from "vite";
 
@@ -22,12 +23,13 @@ const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf
 // Hosting accounts are admin-only, under More.
 const sources = [
   "Access.tsx", "Accounts.tsx", "ApiTokens.tsx", "BackupParts.tsx", "BackupSchedule.tsx", "BackupStorage.tsx", "Backups.tsx",
-  "Dashboard.tsx", "FileManager.tsx", "MoveFromServer.tsx", "PanelPreview.tsx", "SiteBackups.tsx", "SiteDatabases.tsx",
+  "Dashboard.tsx", "FileManager.tsx", "MoveFromServer.tsx", "PanelPreview.tsx", "SiteBackups.tsx", "SiteDatabases.tsx", "SiteExport.tsx",
   "SiteFiles.tsx", "SiteTools.tsx", "WebsiteLayout.tsx", "Websites.tsx", "WebsitesPage.tsx", "account/own-sessions.tsx", "CustomerLogin.tsx",
   "lib/access-api.ts", "lib/accounts-api.ts", "lib/accounts-web-preview.ts", "lib/archiveRestore.ts", "lib/backupCopy.ts", "lib/backupSchedule.ts", "lib/customer-websites.ts",
   "lib/customers-api.ts", "lib/databases-api.ts", "lib/delete-website.ts", "lib/files-api.ts", "lib/move-queue.ts",
   "lib/new-customer.ts", "lib/own-sessions.ts", "lib/restoreHandoff.ts", "lib/site-backups-api.ts", "lib/site-limits.ts", "lib/site-page.ts",
   "lib/site-tools-api.ts", "lib/sites-api.ts", "lib/ssh-keys.ts", "lib/updates-api.ts", "lib/websites-api.ts", "lib/wordpress-api.ts",
+  "lib/site-domains-api.ts", "lib/auth-api.ts", "shell/AppShell.tsx",
 ];
 
 // The retired words, each with the glossary's word.
@@ -126,4 +128,31 @@ test("the sentences a person reads use the glossary's words", () => {
   assert.deepEqual(found, [], `retired words in sentences a person reads:\n${found.join("\n")}`);
   const stale = allowed.filter((a) => !used.has(a)).map((a) => `${a.file}: "${a.text}"`);
   assert.deepEqual(stale, [], "allow-list entries that no longer match a sentence");
+});
+
+// The sign-in's own words are read before anyone is known to be signed in,
+// by an admin or a customer: a lost connection says why in words true for
+// both, with no step only an admin can take (each form adds its next step),
+// and an answer with a blank reason still says why.
+test("the sign-in says why it failed in words for both readers", async () => {
+  const source = stripTypeScriptTypes(read("lib/auth-api.ts"), { mode: "transform" });
+  const auth = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+  const original = globalThis.fetch;
+  const failure = async (answer) => {
+    globalThis.fetch = answer;
+    try { await auth.signInAdmin("bakery", "a long password", "123456"); } catch (error) { return error; } finally { globalThis.fetch = original; }
+    assert.fail("the sign-in did not fail");
+  };
+  const lost = await failure(async () => { throw new TypeError("fetch failed"); });
+  assert.equal(lost.code, "connection_failed");
+  assert.equal(lost.message, "The panel could not reach its server. This device may be offline, or the server may be down or restarting.");
+  assert.doesNotMatch(lost.message, /Sifruno|check that|is running|whoever|your host/i);
+  for (const blank of ["", "   "]) {
+    const refused = await failure(async () => new Response(JSON.stringify({ error: "invalid_credentials", detail: blank }), { status: 401 }));
+    assert.equal(refused.code, "invalid_credentials");
+    assert.equal(refused.message, "The server did not accept the request. Try again.", JSON.stringify(blank));
+  }
+  // The server's own reason is shown as it comes.
+  const said = await failure(async () => new Response(JSON.stringify({ error: "invalid_credentials", detail: "The username, password or code is wrong." }), { status: 401 }));
+  assert.equal(said.message, "The username, password or code is wrong.");
 });

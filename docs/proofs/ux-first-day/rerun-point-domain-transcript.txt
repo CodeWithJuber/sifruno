@@ -1,0 +1,249 @@
+PASS  admin 1440 ipv4: the Main domain's card starts open (no certificate yet)
+PASS  admin 1440 ipv4: its summary says what it is for
+PASS  admin 1440 ipv4: two A records with this server's address, for the domain and its www
+PASS  admin 1440 ipv4: "these records"
+PASS  admin 1440 ipv4: the AAAA line
+PASS  admin 1440 ipv4: no address problem
+PASS  admin 1440 ipv4: the other domain's row has its own card with one A record
+PASS  admin 1440 ipv4: its card says "this record"
+PASS  admin 1440 ipv4: the www row has no card of its own
+PASS  admin 1440 ipv4: the timing line
+PASS  admin 1440 ipv4: the email check, short, with the link
+PASS  admin 1440 ipv4: no horizontal scroll
+PASS  admin 1440 ipv4: nothing sticks out of a card sideways
+PASS  admin 1440 ipv4: keyboard: Tab reaches the name's Copy, Enter copies the name and says so
+PASS  admin 1440 ipv4: the next Tab is the address's Copy; it copies the address
+PASS  admin 1440 ipv4: the Copy button's name says what it copies
+PASS  admin 1440 ipv4: the Email link opens /email at #email-dns-admin
+PASS  admin 1440 ipv4: that section is on the page
+PASS  admin 1440 ipv4: every request had a stand-in answer
+PASS  admin 1440 ipv6: the Main domain's card starts closed (the website has a certificate)
+PASS  admin 1440 ipv6: its summary says what it is for
+PASS  admin 1440 ipv6: the summary is reached with Tab
+PASS  admin 1440 ipv6: Enter opens the card
+PASS  admin 1440 ipv6: one AAAA record with the IPv6 address
+PASS  admin 1440 ipv6: "this record"
+PASS  admin 1440 ipv6: the A line
+PASS  admin 1440 ipv6: the timing line
+PASS  admin 1440 ipv6: the email check, short, with the link
+PASS  admin 1440 ipv6: no horizontal scroll
+PASS  admin 1440 ipv6: nothing sticks out of a card sideways
+PASS  admin 1440 ipv6: keyboard: Tab reaches the name's Copy, Enter copies the name and says so
+PASS  admin 1440 ipv6: the next Tab is the address's Copy; it copies the address
+PASS  admin 1440 ipv6: the Copy button's name says what it copies
+PASS  admin 1440 ipv6: the Email link opens /email at #email-dns-admin
+PASS  admin 1440 ipv6: that section is on the page
+PASS  admin 1440 ipv6: every request had a stand-in answer
+PASS  admin 1440 unknown: the Main domain's card starts open (no certificate yet)
+PASS  admin 1440 unknown: its summary says what it is for
+PASS  admin 1440 unknown: records without a value: type A (AAAA for an IPv6 address), domain and www
+PASS  admin 1440 unknown: no Copy button for a value it does not know
+PASS  admin 1440 unknown: it says the panel does not know the address, and how to set it
+PASS  admin 1440 unknown: the timing line
+PASS  admin 1440 unknown: the email check, short, with the link
+PASS  admin 1440 unknown: no horizontal scroll
+PASS  admin 1440 unknown: nothing sticks out of a card sideways
+PASS  admin 1440 unknown: the Email link opens /email at #email-dns-admin
+PASS  admin 1440 unknown: that section is on the page
+PASS  admin 1440 unknown: every request had a stand-in answer
+PASS  admin 390 ipv4: the Main domain's card starts open (no certificate yet)
+PASS  admin 390 ipv4: its summary says what it is for
+PASS  admin 390 ipv4: two A records with this server's address, for the domain and its www
+PASS  admin 390 ipv4: "these records"
+PASS  admin 390 ipv4: the AAAA line
+PASS  admin 390 ipv4: no address problem
+PASS  admin 390 ipv4: the other domain's row has its own card with one A record
+PASS  admin 390 ipv4: its card says "this record"
+PASS  admin 390 ipv4: the www row has no card of its own
+PASS  admin 390 ipv4: the timing line
+PASS  admin 390 ipv4: the email check, short, with the link
+PASS  admin 390 ipv4: no horizontal scroll
+PASS  admin 390 ipv4: nothing sticks out of a card sideways
+PASS  admin 390 ipv4: Copy buttons and the Email link are at least 44 px on touch
+PASS  admin 390 ipv4: the summary is at least 44 px tall on touch
+PASS  admin 390 ipv4: keyboard: Tab reaches the name's Copy, Enter copies the name and says so
+PASS  admin 390 ipv4: the next Tab is the address's Copy; it copies the address
+PASS  admin 390 ipv4: the Copy button's name says what it copies
+PASS  admin 390 ipv4: the Email link opens /email at #email-dns-admin
+PASS  admin 390 ipv4: that section is on the page
+PASS  admin 390 ipv4: every request had a stand-in answer
+PASS  admin 390 ipv6: the Main domain's card starts closed (the website has a certificate)
+PASS  admin 390 ipv6: its summary says what it is for
+PASS  admin 390 ipv6: the summary is reached with Tab
+PASS  admin 390 ipv6: Enter opens the card
+PASS  admin 390 ipv6: one AAAA record with the IPv6 address
+PASS  admin 390 ipv6: "this record"
+PASS  admin 390 ipv6: the A line
+PASS  admin 390 ipv6: the timing line
+PASS  admin 390 ipv6: the email check, short, with the link
+PASS  admin 390 ipv6: no horizontal scroll
+PASS  admin 390 ipv6: nothing sticks out of a card sideways
+PASS  admin 390 ipv6: Copy buttons and the Email link are at least 44 px on touch
+PASS  admin 390 ipv6: the summary is at least 44 px tall on touch
+PASS  admin 390 ipv6: keyboard: Tab reaches the name's Copy, Enter copies the name and says so
+PASS  admin 390 ipv6: the next Tab is the address's Copy; it copies the address
+PASS  admin 390 ipv6: the Copy button's name says what it copies
+PASS  admin 390 ipv6: the Email link opens /email at #email-dns-admin
+PASS  admin 390 ipv6: that section is on the page
+PASS  admin 390 ipv6: every request had a stand-in answer
+PASS  admin 390 unknown: the Main domain's card starts open (no certificate yet)
+PASS  admin 390 unknown: its summary says what it is for
+PASS  admin 390 unknown: records without a value: type A (AAAA for an IPv6 address), domain and www
+PASS  admin 390 unknown: no Copy button for a value it does not know
+PASS  admin 390 unknown: it says the panel does not know the address, and how to set it
+PASS  admin 390 unknown: the timing line
+PASS  admin 390 unknown: the email check, short, with the link
+PASS  admin 390 unknown: no horizontal scroll
+PASS  admin 390 unknown: nothing sticks out of a card sideways
+PASS  admin 390 unknown: Copy buttons and the Email link are at least 44 px on touch
+PASS  admin 390 unknown: the summary is at least 44 px tall on touch
+PASS  admin 390 unknown: the Email link opens /email at #email-dns-admin
+PASS  admin 390 unknown: that section is on the page
+PASS  admin 390 unknown: every request had a stand-in answer
+PASS  customer 1440 ipv4: the Main domain's card starts open (no certificate yet)
+PASS  customer 1440 ipv4: its summary says what it is for
+PASS  customer 1440 ipv4: two A records with this server's address, for the domain and its www
+PASS  customer 1440 ipv4: "these records"
+PASS  customer 1440 ipv4: the AAAA line
+PASS  customer 1440 ipv4: no address problem
+PASS  customer 1440 ipv4: the other domain's row has its own card with one A record
+PASS  customer 1440 ipv4: its card says "this record"
+PASS  customer 1440 ipv4: the www row has no card of its own
+PASS  customer 1440 ipv4: the timing line
+PASS  customer 1440 ipv4: the email check, short, with the link
+PASS  customer 1440 ipv4: no horizontal scroll
+PASS  customer 1440 ipv4: nothing sticks out of a card sideways
+PASS  customer 1440 ipv4: keyboard: Tab reaches the name's Copy, Enter copies the name and says so
+PASS  customer 1440 ipv4: the next Tab is the address's Copy; it copies the address
+PASS  customer 1440 ipv4: the Copy button's name says what it copies
+PASS  customer 1440 ipv4: the Email link opens /email at #email-dns
+PASS  customer 1440 ipv4: that section is on the page
+PASS  customer 1440 ipv4: no request from the page that the customer's route table refuses
+PASS  customer 1440 ipv4: every request had a stand-in answer
+PASS  customer 1440 ipv6: the Main domain's card starts closed (the website has a certificate)
+PASS  customer 1440 ipv6: its summary says what it is for
+PASS  customer 1440 ipv6: the summary is reached with Tab
+PASS  customer 1440 ipv6: Enter opens the card
+PASS  customer 1440 ipv6: one AAAA record with the IPv6 address
+PASS  customer 1440 ipv6: "this record"
+PASS  customer 1440 ipv6: the A line
+PASS  customer 1440 ipv6: the timing line
+PASS  customer 1440 ipv6: the email check, short, with the link
+PASS  customer 1440 ipv6: no horizontal scroll
+PASS  customer 1440 ipv6: nothing sticks out of a card sideways
+PASS  customer 1440 ipv6: keyboard: Tab reaches the name's Copy, Enter copies the name and says so
+PASS  customer 1440 ipv6: the next Tab is the address's Copy; it copies the address
+PASS  customer 1440 ipv6: the Copy button's name says what it copies
+PASS  customer 1440 ipv6: the Email link opens /email at #email-dns
+PASS  customer 1440 ipv6: that section is on the page
+PASS  customer 1440 ipv6: no request from the page that the customer's route table refuses
+PASS  customer 1440 ipv6: every request had a stand-in answer
+PASS  customer 1440 unknown: the Main domain's card starts open (no certificate yet)
+PASS  customer 1440 unknown: its summary says what it is for
+PASS  customer 1440 unknown: records without a value: type A (AAAA for an IPv6 address), domain and www
+PASS  customer 1440 unknown: no Copy button for a value it does not know
+PASS  customer 1440 unknown: it says the panel does not know the address, and to ask the host by name
+PASS  customer 1440 unknown: the timing line
+PASS  customer 1440 unknown: the email check, short, with the link
+PASS  customer 1440 unknown: no horizontal scroll
+PASS  customer 1440 unknown: nothing sticks out of a card sideways
+PASS  customer 1440 unknown: the Email link opens /email at #email-dns
+PASS  customer 1440 unknown: that section is on the page
+PASS  customer 1440 unknown: no request from the page that the customer's route table refuses
+PASS  customer 1440 unknown: every request had a stand-in answer
+PASS  customer 390 ipv4: the Main domain's card starts open (no certificate yet)
+PASS  customer 390 ipv4: its summary says what it is for
+PASS  customer 390 ipv4: two A records with this server's address, for the domain and its www
+PASS  customer 390 ipv4: "these records"
+PASS  customer 390 ipv4: the AAAA line
+PASS  customer 390 ipv4: no address problem
+PASS  customer 390 ipv4: the other domain's row has its own card with one A record
+PASS  customer 390 ipv4: its card says "this record"
+PASS  customer 390 ipv4: the www row has no card of its own
+PASS  customer 390 ipv4: the timing line
+PASS  customer 390 ipv4: the email check, short, with the link
+PASS  customer 390 ipv4: no horizontal scroll
+PASS  customer 390 ipv4: nothing sticks out of a card sideways
+PASS  customer 390 ipv4: Copy buttons and the Email link are at least 44 px on touch
+PASS  customer 390 ipv4: the summary is at least 44 px tall on touch
+PASS  customer 390 ipv4: keyboard: Tab reaches the name's Copy, Enter copies the name and says so
+PASS  customer 390 ipv4: the next Tab is the address's Copy; it copies the address
+PASS  customer 390 ipv4: the Copy button's name says what it copies
+PASS  customer 390 ipv4: the Email link opens /email at #email-dns
+PASS  customer 390 ipv4: that section is on the page
+PASS  customer 390 ipv4: no request from the page that the customer's route table refuses
+PASS  customer 390 ipv4: every request had a stand-in answer
+PASS  customer 390 ipv6: the Main domain's card starts closed (the website has a certificate)
+PASS  customer 390 ipv6: its summary says what it is for
+PASS  customer 390 ipv6: the summary is reached with Tab
+PASS  customer 390 ipv6: Enter opens the card
+PASS  customer 390 ipv6: one AAAA record with the IPv6 address
+PASS  customer 390 ipv6: "this record"
+PASS  customer 390 ipv6: the A line
+PASS  customer 390 ipv6: the timing line
+PASS  customer 390 ipv6: the email check, short, with the link
+PASS  customer 390 ipv6: no horizontal scroll
+PASS  customer 390 ipv6: nothing sticks out of a card sideways
+PASS  customer 390 ipv6: Copy buttons and the Email link are at least 44 px on touch
+PASS  customer 390 ipv6: the summary is at least 44 px tall on touch
+PASS  customer 390 ipv6: keyboard: Tab reaches the name's Copy, Enter copies the name and says so
+PASS  customer 390 ipv6: the next Tab is the address's Copy; it copies the address
+PASS  customer 390 ipv6: the Copy button's name says what it copies
+PASS  customer 390 ipv6: the Email link opens /email at #email-dns
+PASS  customer 390 ipv6: that section is on the page
+PASS  customer 390 ipv6: no request from the page that the customer's route table refuses
+PASS  customer 390 ipv6: every request had a stand-in answer
+PASS  customer 390 unknown: the Main domain's card starts open (no certificate yet)
+PASS  customer 390 unknown: its summary says what it is for
+PASS  customer 390 unknown: records without a value: type A (AAAA for an IPv6 address), domain and www
+PASS  customer 390 unknown: no Copy button for a value it does not know
+PASS  customer 390 unknown: it says the panel does not know the address, and to ask the host by name
+PASS  customer 390 unknown: the timing line
+PASS  customer 390 unknown: the email check, short, with the link
+PASS  customer 390 unknown: no horizontal scroll
+PASS  customer 390 unknown: nothing sticks out of a card sideways
+PASS  customer 390 unknown: Copy buttons and the Email link are at least 44 px on touch
+PASS  customer 390 unknown: the summary is at least 44 px tall on touch
+PASS  customer 390 unknown: the Email link opens /email at #email-dns
+PASS  customer 390 unknown: that section is on the page
+PASS  customer 390 unknown: no request from the page that the customer's route table refuses
+PASS  customer 390 unknown: every request had a stand-in answer
+PASS  customer 1440 clipboard refused: a refused copy says so, visibly, next to its button
+PASS  customer 1440 clipboard refused: the other values' status lines stay empty
+PASS  customer 1440 clipboard refused: no horizontal scroll
+PASS  customer 1440 clipboard refused: no request from the page that the customer's route table refuses
+PASS  customer 390 clipboard refused: a refused copy says so, visibly, next to its button
+PASS  customer 390 clipboard refused: the other values' status lines stay empty
+PASS  customer 390 clipboard refused: no horizontal scroll
+PASS  customer 390 clipboard refused: no request from the page that the customer's route table refuses
+PASS  new website 1440 ipv4: the card is offered while the website is on http
+PASS  new website 1440 ipv4: two A records with the address, read from the website
+PASS  new website 1440 ipv4: it read the website once
+PASS  new website 1440 ipv4: the admin's email check
+PASS  new website 1440 ipv4: no horizontal scroll
+PASS  new website 1440 ipv4: nothing sticks out of the card sideways
+PASS  new website 1440 ipv4: every request had a stand-in answer
+PASS  new website 1440 unread: the card is offered while the website is on http
+PASS  new website 1440 unread: a failed read says so and where to see it
+PASS  new website 1440 unread: with a link to the website's Domains and SSL tab
+PASS  new website 1440 unread: the record without a value
+PASS  new website 1440 unread: no horizontal scroll
+PASS  new website 1440 unread: nothing sticks out of the card sideways
+PASS  new website 1440 unread: every request had a stand-in answer
+PASS  new website 390 ipv4: the card is offered while the website is on http
+PASS  new website 390 ipv4: two A records with the address, read from the website
+PASS  new website 390 ipv4: it read the website once
+PASS  new website 390 ipv4: the admin's email check
+PASS  new website 390 ipv4: no horizontal scroll
+PASS  new website 390 ipv4: nothing sticks out of the card sideways
+PASS  new website 390 ipv4: every request had a stand-in answer
+PASS  new website 390 unread: the card is offered while the website is on http
+PASS  new website 390 unread: a failed read says so and where to see it
+PASS  new website 390 unread: with a link to the website's Domains and SSL tab
+PASS  new website 390 unread: the record without a value
+PASS  new website 390 unread: no horizontal scroll
+PASS  new website 390 unread: nothing sticks out of the card sideways
+PASS  new website 390 unread: every request had a stand-in answer
+PASS  no page errors or unexpected console errors
+
+247 passed, 0 failed

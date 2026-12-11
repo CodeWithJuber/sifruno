@@ -1063,3 +1063,168 @@ func TestPHPGoneNamesTheMoveFormsInstallChoice(t *testing.T) {
 		t.Fatalf("next does not name the move's install choice: %q", e.next)
 	}
 }
+
+// A move saves "succeeded" or "failed" and only then compares the copy and
+// removes its key, so a panel that stops in between leaves those steps
+// open in a job no restart used to touch.
+func TestRestartClosesAMoveStoppedInItsLastSteps(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "wizard")
+	store, err := OpenStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	at := func(j Job, name string) int {
+		t.Helper()
+		for i, s := range j.Steps {
+			if s.Name == name {
+				return i
+			}
+		}
+		t.Fatalf("no step %q", name)
+		return -1
+	}
+	move := func(letter, state, via string, edit func(*Job)) Job {
+		j := newKindJob(strings.Repeat(letter, 32), KindMigration, letter+".example", "local-operator", old)
+		j.State = state
+		for i := range j.Steps {
+			j.Steps[i].State = StepDone
+		}
+		j.Migration = &Migration{Source: strings.Repeat("5", 32), SourceHost: "old.example.net", SourceUser: "olduser", Via: via, Gate: GateClosed,
+			Databases: []string{}, DatabaseUsers: []string{}, Tables: []TableDifference{}, Notes: []string{}, Probes: []migrateverify.Probe{}, Activity: []Activity{}}
+		if state == StateSucceeded {
+			j.Result = &Result{URL: "http://" + j.Domain + "/"}
+		}
+		edit(&j)
+		return j
+	}
+	step := func(j *Job, name, state string) { j.Steps[at(*j, name)].State = state }
+	green := func() *VerifySummary {
+		return &VerifySummary{Ran: true, CutoverAllowed: true, Verdict: "The copy matches the old site.", Problems: []string{}, Lines: []string{}, FinishedAt: timestamp(old)}
+	}
+	comparing := move("a", StateSucceeded, hostaccounts.ViaWHM, func(j *Job) { step(j, StepVerify, StepRunning); step(j, StepKey, StepPending) })
+	notCompared := move("b", StateSucceeded, hostaccounts.ViaWHM, func(j *Job) { step(j, StepVerify, StepPending); step(j, StepKey, StepPending) })
+	removing := move("c", StateSucceeded, hostaccounts.ViaWHM, func(j *Job) {
+		j.Migration.Verify, j.Migration.Gate = green(), GateOpen
+		step(j, StepKey, StepRunning)
+	})
+	failed := move("d", StateFailed, hostaccounts.ViaServer, func(j *Job) {
+		step(j, StepFiles, StepFailed)
+		for _, name := range []string{StepDatabase, StepCron, StepSSL, StepVerify} {
+			step(j, name, StepSkipped)
+		}
+		step(j, StepKey, StepRunning)
+		j.Error = &Failure{Step: StepFiles, What: "The files were not copied.", Why: "why", Next: "next"}
+	})
+	archive := move("e", StateSucceeded, hostaccounts.ViaArchive, func(j *Job) {
+		j.Migration.Verify, j.Migration.Gate = green(), GateOpen
+		step(j, StepKey, StepPending)
+	})
+	again := move("f", StateSucceeded, hostaccounts.ViaWHM, func(j *Job) {
+		j.Migration.Verify, j.Migration.Gate, j.Migration.KeyRemoved = &VerifySummary{Running: true, Problems: []string{}, Lines: []string{}}, GateOpen, true
+	})
+	accepted := move("0", StateSucceeded, hostaccounts.ViaWHM, func(j *Job) {
+		j.Migration.Verify, j.Migration.Gate, j.Migration.KeyRemoved = &VerifySummary{Running: true, Problems: []string{}, Lines: []string{}}, GateAccepted, true
+	})
+	whole := move("1", StateSucceeded, hostaccounts.ViaWHM, func(j *Job) {
+		j.Migration.Verify, j.Migration.Gate, j.Migration.KeyRemoved = green(), GateOpen, true
+	})
+	// A website made here, not moved: its record has no such steps.
+	made := newJob(strings.Repeat("2", 32), "made.example", "local-operator", old)
+	made.State = StateSucceeded
+	for _, j := range []Job{comparing, notCompared, removing, failed, archive, again, accepted, whole, made} {
+		if err = store.put(j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		copied  = "source=done php=done account=done web=done files=done database=done cron=done ssl=done "
+		keyLine = " Remove the line ending in sifruno-migration-55555555555555555555555555555555 from /root/.ssh/authorized_keys on old.example.net."
+	)
+	get := func(j Job) Job {
+		t.Helper()
+		got, ok := store.Get(j.ID)
+		if !ok {
+			t.Fatalf("job %s is gone", j.ID)
+		}
+		return got
+	}
+	message := func(j Job, name string) string { return j.Steps[at(j, name)].Message }
+	stopped := func(j Job) bool {
+		v := j.Migration.Verify
+		return v != nil && !v.Running && !v.Ran && v.Verdict == restartVerdict && v.Why == restartVerifyWhy && v.Next == "Press Compare again." && v.FinishedAt != "" && v.Problems != nil && v.Lines != nil
+	}
+	var first string
+	for round := range 2 { // the second open reads what the first one saved, and changes nothing
+		if store, err = OpenStore(dir); err != nil {
+			t.Fatal(err)
+		}
+		for _, j := range []Job{comparing, notCompared} {
+			got := get(j)
+			if got.State != StateSucceeded || got.Error != nil || got.Result == nil || got.Result.URL != j.Result.URL {
+				t.Fatalf("%s: the move's own outcome changed: %+v", j.Domain, got)
+			}
+			if stepStates(got) != copied+"verify=failed key=failed" || message(got, StepVerify) != restartVerdict || message(got, StepKey) != restartKey+keyLine {
+				t.Fatalf("%s: %s / %q / %q", j.Domain, stepStates(got), message(got, StepVerify), message(got, StepKey))
+			}
+			if !stopped(got) || got.Migration.Gate != GateClosed || got.Migration.KeyRemoved || got.UpdatedAt == j.UpdatedAt {
+				t.Fatalf("%s: %+v %+v", j.Domain, got.Migration.Verify, got.Migration)
+			}
+			if ended := got.Steps[at(got, StepKey)].FinishedAt; ended == "" || ended != got.UpdatedAt {
+				t.Fatalf("%s: the key step ended at %q, the job changed at %q", j.Domain, ended, got.UpdatedAt)
+			}
+		}
+		// The comparison had ended green; only the key step was open.
+		got := get(removing)
+		if stepStates(got) != copied+"verify=done key=failed" || message(got, StepKey) != restartKey+keyLine || got.Migration.Gate != GateOpen || !got.Migration.Verify.Ran || got.Migration.Verify.Verdict != "The copy matches the old site." {
+			t.Fatalf("removing: %s / %q / %+v", stepStates(got), message(got, StepKey), got.Migration)
+		}
+		// A failed move was removing its key: no comparison is invented for it.
+		got = get(failed)
+		if got.State != StateFailed || got.Error == nil || got.Error.Step != StepFiles || got.Error.What != "The files were not copied." || got.Migration.Verify != nil {
+			t.Fatalf("failed: %+v %+v %+v", got, got.Error, got.Migration.Verify)
+		}
+		if stepStates(got) != "source=done php=done account=done web=done files=failed database=skipped cron=skipped ssl=skipped verify=skipped key=failed" || message(got, StepKey) != restartKey+keyLine {
+			t.Fatalf("failed: %s / %q", stepStates(got), message(got, StepKey))
+		}
+		// An uploaded backup has no key on any server, only a file here.
+		got = get(archive)
+		if stepStates(got) != copied+"verify=done key=failed" || message(got, StepKey) != restartArchive || strings.Contains(message(got, StepKey), "authorized_keys") {
+			t.Fatalf("archive: %s / %q", stepStates(got), message(got, StepKey))
+		}
+		// Compare again was running: it can be pressed again, and a gate
+		// that stood open on the comparison it replaced is closed.
+		got = get(again)
+		if !stopped(got) || got.Migration.Gate != GateClosed || stepStates(got) != copied+"verify=done key=done" || !got.Migration.KeyRemoved {
+			t.Fatalf("again: %+v %+v %s", got.Migration.Verify, got.Migration, stepStates(got))
+		}
+		// What a person accepted stays accepted.
+		got = get(accepted)
+		if !stopped(got) || got.Migration.Gate != GateAccepted {
+			t.Fatalf("accepted: %+v %s", got.Migration.Verify, got.Migration.Gate)
+		}
+		// Nothing was open in these two.
+		got = get(whole)
+		if got.UpdatedAt != whole.UpdatedAt || stepStates(got) != copied+"verify=done key=done" || got.Migration.Gate != GateOpen || !got.Migration.Verify.Ran {
+			t.Fatalf("whole: %+v %s", got, stepStates(got))
+		}
+		got = get(made)
+		if got.UpdatedAt != made.UpdatedAt || got.State != StateSucceeded || stepStates(got) != stepStates(made) {
+			t.Fatalf("made: %+v %s", got, stepStates(got))
+		}
+		raw, rerr := os.ReadFile(filepath.Join(dir, storeFile))
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		if round == 0 {
+			first = string(raw)
+		} else if string(raw) != first {
+			t.Fatal("the second open changed the job file")
+		}
+	}
+	// With the comparison closed, Compare again is accepted, not refused
+	// as "running already".
+	if v := get(again).Migration.Verify; v.Running {
+		t.Fatal("the comparison still counts as running")
+	}
+}

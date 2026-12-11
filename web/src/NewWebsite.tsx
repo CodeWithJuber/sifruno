@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { FormEvent, ReactNode } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, CircleX, ExternalLink, Eye, EyeOff, Info, RefreshCw, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, CircleX, ExternalLink, Eye, EyeOff, Info, RefreshCw, Undo2, UserRoundPlus } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DnsHelp } from "@/components/dns-help";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +19,7 @@ import { checkDatabasePassword, createPhpSite, createWordPressSite, defaultPhpVe
 import type { JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
+import { customerFromAddress, newCustomerSearch } from "@/lib/new-customer";
 import { useShell } from "@/shell/context";
 import { useNewSitePhp } from "@/websites/use-new-site-php";
 import "./new-website.css";
@@ -60,6 +61,19 @@ export function Explanation({ problem }: { problem: Pick<Problem, "why" | "next"
     {problem.next && <div className="whitespace-pre-line text-muted-foreground"><span className="font-medium text-foreground">Next step:</span> {problem.next}</div>}
   </div>;
 }
+
+// New website can be a step of the admin's New customer job: opened as
+// /websites/new?customer=<username>, it keeps that username in the address
+// through the setup's progress page, whose ready page then leads back to the
+// job with the new website picked. The username is not a secret.
+function useForCustomer(): string | undefined {
+  const search = useRouterState({ select: (s) => s.location.search as Record<string, unknown> });
+  return customerFromAddress(search);
+}
+const forCustomerSearch = (customer: string | undefined) => customer ? { customer } : {};
+// The route that makes a customer login: the ready page offers a login only
+// to a viewer who may use it.
+const createLoginRoute = "POST /api/v1/session/customers";
 
 // ---- What the form keeps between the form and the job page -------------------
 
@@ -229,6 +243,10 @@ function Hint({ name, children }: { name: FormField; children: ReactNode }) {
 
 export function NewWebsite() {
   const navigate = useNavigate();
+  const { viewer } = useShell();
+  const forCustomer = useForCustomer();
+  // Only a viewer who may make customer logins is told it goes back to one.
+  const customer = forCustomer && viewer.can(createLoginRoute) ? forCustomer : undefined;
   // Read without side effects here (StrictMode calls initialisers twice);
   // the handoff is cleared in the effect below.
   const [restored] = useState(() => Boolean(retryDraft));
@@ -293,7 +311,7 @@ export function NewWebsite() {
       saveDraft(job.id, input);
       flushSync(() => setCreated(true));
       setValues((current) => ({ ...current, admin_password: "", database_password: "" }));
-      await navigate({ to: "/websites/jobs/$jobId", params: { jobId: job.id } });
+      await navigate({ to: "/websites/jobs/$jobId", params: { jobId: job.id }, search: forCustomerSearch(customer) });
     } catch (error) {
       setCreated(false);
       setProblem(problemFrom(error, "The website was not created."));
@@ -302,6 +320,11 @@ export function NewWebsite() {
   };
 
   return <div className="flex w-full max-w-4xl flex-col gap-4" data-testid="new-website">
+    {customer && <Alert variant="info" data-testid="new-website-for-customer">
+      <UserRoundPlus aria-hidden="true" />
+      <AlertTitle className="wrap-anywhere">This website is for the new customer <bdi translate="no">{customer}</bdi></AlertTitle>
+      <AlertDescription>When it is ready, Continue takes you back to New customer with this website picked and the username kept.</AlertDescription>
+    </Alert>}
     {restored && <Alert variant="info">
       <Info aria-hidden="true" />
       <AlertTitle>Your entries are back, except the passwords</AlertTitle>
@@ -409,7 +432,9 @@ export function NewWebsite() {
               {busy && <progress className="wizard-spinner" aria-hidden="true" />}
               {busy ? "Creating…" : "Create website"}
             </Button>
-            <Link to="/websites" className={linkButton("ghost", "lg")}>Cancel</Link>
+            {customer
+              ? <Link to="/customers" search={newCustomerSearch({ username: customer })} className={linkButton("ghost", "lg")} data-testid="cancel-to-new-customer">Back to New customer</Link>
+              : <Link to="/websites" className={linkButton("ghost", "lg")}>Cancel</Link>}
           </div>
         </FieldGroup>
       </form>
@@ -495,7 +520,10 @@ function UploadFiles({ job }: { job: WebsiteJob }) {
 const notFound: Problem = { what: "This website setup was not found.", why: "The address does not point to a website setup.", next: "Check the address, or start again from New website.", technical: "job id in the address is not 32 lowercase hex characters; nothing was requested", status: 404 };
 
 export function WebsiteJob({ jobId }: { jobId: string }) {
-  const { revision, setPageResource } = useShell();
+  const { revision, setPageResource, viewer } = useShell();
+  const canGiveLogin = viewer.can(createLoginRoute);
+  const forCustomer = useForCustomer();
+  const customer = canGiveLogin ? forCustomer : undefined;
   const navigate = useNavigate();
   const badId = !validJobId(jobId);
   const [job, setJob] = useState<WebsiteJob>();
@@ -621,9 +649,17 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
           {reasonDetail && <TechnicalDetails className="mt-1">{reasonDetail}</TechnicalDetails>}
         </div>
       </div>
+      {customer && result.account_id && <Alert variant="info" data-testid="continue-new-customer-note">
+        <UserRoundPlus aria-hidden="true" />
+        <AlertTitle className="wrap-anywhere">Next: <bdi translate="no">{customer}</bdi>'s login</AlertTitle>
+        <AlertDescription className="flex flex-col items-start gap-2">
+          <div>This website was made for the new customer <bdi translate="no">{customer}</bdi>. Continue to give them a login to it and get their setup link.</div>
+          <Link to="/customers" search={newCustomerSearch({ website: result.account_id, username: customer })} className={linkButton("default")} data-testid="continue-new-customer"><span className="min-w-0 wrap-anywhere">Continue with <bdi translate="no">{customer}</bdi>'s login</span><ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
+        </AlertDescription>
+      </Alert>}
       <div className="flex flex-wrap gap-2">
         {result.account_id
-          ? <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton("default")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
+          ? <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton(customer ? "outline" : "default")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
           : <Link to="/websites" className={linkButton("default")} data-testid="go-to-websites">Go to Websites<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>}
         <a href={result.url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-site">
           Open site<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
@@ -632,6 +668,10 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
           WordPress admin<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>}
         {php && result.account_id && <Link to="/websites/sites/$accountId/files" params={{ accountId: result.account_id }} search={{ path: "public_html" }} className={linkButton("outline")} data-testid="open-files">Upload files</Link>}
+        {/* The other end of New customer: a login for the website just made. */}
+        {canGiveLogin && !customer && result.account_id && <Link to="/customers" search={newCustomerSearch({ website: result.account_id })} className={linkButton("outline")} data-testid="give-customer-login">
+          <UserRoundPlus data-icon="inline-start" aria-hidden="true" />Give a customer a login to it
+        </Link>}
       </div>
       <JobFacts job={job} result={result} />
       {php && <UploadFiles job={job} />}
@@ -666,7 +706,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
       </dl>
     </TechnicalDetails>
     <div className="flex flex-wrap items-center gap-3">
-      <Link to="/websites/new" onClick={keepEntries} className={linkButton("default", "lg")} data-testid="back-to-form"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" />Back to the form</Link>
+      <Link to="/websites/new" search={forCustomerSearch(customer)} onClick={keepEntries} className={linkButton("default", "lg")} data-testid="back-to-form"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" />Back to the form</Link>
       <p className="text-sm">Your entries are kept, except the password.</p>
     </div>
   </section>;

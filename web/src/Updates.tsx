@@ -100,10 +100,10 @@ function useUpdates() {
     try { took(await getUpdates({ refresh: true })); } catch (error) { setProblem(problemFrom(error, "The update information could not be loaded")); } finally { setChecking(false); }
   }, [took]);
 
-  const start = useCallback(async (tag: string) => {
+  const start = useCallback(async (tag: string, replaceDevelopmentBuild = false) => {
     setStarting(true); setStartProblem(undefined);
     try {
-      const value = await startUpdate(tag);
+      const value = await startUpdate(tag, { replaceDevelopmentBuild });
       setWatched(true);
       took(value);
       return true;
@@ -123,7 +123,8 @@ function useUpdates() {
 export function Updates() {
   const model = useUpdates();
   const { report, problem } = model;
-  const [confirming, setConfirming] = useState(false);
+  // Which question the dialog asks: Update now, or install a release over a development build.
+  const [confirming, setConfirming] = useState<"update" | "replace" | null>(null);
   if (!report) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="updates">
     {problem ? <ProblemAlert problem={problem} onRetry={problem.status === 401 ? () => window.location.reload() : model.reload} retryLabel={problem.status === 401 ? "Sign in again" : "Try again"} testId="updates-problem" />
       : <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the update information…</span><Skeleton className="h-8 w-2/3" /><Skeleton className="h-20 w-full" /></div>}
@@ -133,10 +134,11 @@ export function Updates() {
   const run = runView(report, new Date(), model.watched);
   const latest = report.latest;
   const running = run.kind === "running";
-  const tag = release.kind === "available" ? release.tag : "";
-  const canStart = release.kind === "available" && report.can_update && !running;
+  const tag = release.kind === "available" || release.kind === "replaceable" ? release.tag : "";
+  const canStart = (release.kind === "available" || release.kind === "replaceable") && report.can_update && !running;
   const lastRun = report.run && run.kind === "quiet" ? report.run : null;
   // Just updated to the latest release: the success says both.
+  const replacing = confirming === "replace";
   const justUpdated = run.kind === "succeeded" && !run.panelBehind && release.kind === "current";
 
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="updates" data-release={release.kind} data-run={run.kind}>
@@ -144,7 +146,15 @@ export function Updates() {
     <section className={`${panel} flex flex-col gap-5 p-4 md:p-6`} aria-labelledby="updates-installed">
       <div className="flex flex-col gap-1">
         <h2 id="updates-installed" data-testid="updates-installed">{installedSentence(report.installed)}</h2>
-        {!report.installed.release && <div className="text-sm text-muted-foreground">Build <code translate="no">{report.installed.version}</code>. Any published release counts as newer than a development build.</div>}
+        {!report.installed.release && <>
+          <div className="text-sm text-muted-foreground" data-testid="updates-development">{report.installed.version === "unknown"
+            ? "This server runs a build that does not say which version it is, so Sifruno cannot tell whether a release is newer or older than it."
+            : "This server runs a development build, one made from source rather than a published release, so Sifruno cannot tell whether a release is newer or older than it."}</div>
+          <details className="text-sm" data-testid="updates-development-details">
+            <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
+            <div translate="no" className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">Build: {report.installed.version}{report.installed.commit ? `\nCommit: ${report.installed.commit}` : ""}</div>
+          </details>
+        </>}
       </div>
 
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="updates-facts">
@@ -182,7 +192,7 @@ export function Updates() {
         <AlertDescription>{report.run_problem}</AlertDescription>
       </Alert>}
 
-      {!running && !justUpdated && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(true)} canStart={canStart} />}
+      {!running && !justUpdated && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(release.kind === "replaceable" ? "replace" : "update")} canStart={canStart} />}
       {model.startProblem && <ProblemAlert problem={model.startProblem} testId="update-start-problem" />}
     </section>
 
@@ -190,28 +200,30 @@ export function Updates() {
       <summary className="w-fit cursor-pointer font-medium text-foreground">How updates work</summary>
       <div className="mt-3 flex flex-col gap-2 text-muted-foreground">
         <div>Update now downloads the release from GitHub, checks it against the release's SHA-256 sums and runs its installer with the options this server was installed with.</div>
-        <div>The update runs as a service of its own, so it keeps going while the panel restarts. One update runs at a time, and the panel only installs a release newer than the one it runs.</div>
+        <div>The update runs as a service of its own, so it keeps going while the panel restarts. One update runs at a time, and the panel only installs a release newer than the one it runs. A development build is never told a release is an update; it can install the latest release as a separate choice.</div>
         <div>What the update printed is kept in <code translate="no">{updateLogPath}</code> on the server. To update from the command line instead, see {updateDocs}.</div>
       </div>
     </details>
 
-    <Dialog open={confirming} onOpenChange={(open) => { if (!model.starting) setConfirming(open); }}>
+    <Dialog open={confirming !== null} onOpenChange={(open) => { if (!model.starting && !open) setConfirming(null); }}>
       <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="update-confirm">
         <DialogHeader>
-          <DialogTitle>Update Sifruno to {tag}?</DialogTitle>
-          <DialogDescription>The server downloads Sifruno {tag} from GitHub, checks it and installs it.</DialogDescription>
+          <DialogTitle>{replacing ? `Install Sifruno ${tag} instead of this development build?` : `Update Sifruno to ${tag}?`}</DialogTitle>
+          <DialogDescription>{replacing
+            ? `This replaces the development build on this server with release ${tag}, which may be older than this build: changes made since ${tag} would be gone. The server downloads Sifruno ${tag} from GitHub, checks it and installs it.`
+            : `The server downloads Sifruno ${tag} from GitHub, checks it and installs it.`}</DialogDescription>
         </DialogHeader>
         <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-foreground">
           <li>The panel restarts and may not answer for a minute or two.</li>
           <li>Websites keep running.</li>
           <li>This page shows how the update went when the panel is back.</li>
         </ul>
-        {model.startProblem && confirming && <ProblemAlert problem={model.startProblem} testId="update-confirm-problem" />}
+        {model.startProblem && confirming !== null && <ProblemAlert problem={model.startProblem} testId="update-confirm-problem" />}
         <DialogFooter>
           {/* The safe action comes first, so it has focus when the dialog opens. */}
           <DialogClose render={<Button type="button" variant="outline" />} disabled={model.starting} data-testid="update-cancel">Not now</DialogClose>
-          <Button type="button" disabled={model.starting} focusableWhenDisabled onClick={() => { void model.start(tag).then((ok) => { if (ok) setConfirming(false); }); }} data-testid="update-confirm-start">
-            {model.starting ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <CircleArrowUp aria-hidden="true" data-icon="inline-start" />}{model.starting ? "Starting…" : "Update now"}
+          <Button type="button" disabled={model.starting} focusableWhenDisabled onClick={() => { void model.start(tag, replacing).then((ok) => { if (ok) setConfirming(null); }); }} data-testid="update-confirm-start">
+            {model.starting ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <CircleArrowUp aria-hidden="true" data-icon="inline-start" />}{model.starting ? "Starting…" : replacing ? `Install ${tag}` : "Update now"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -244,6 +256,26 @@ function ReleaseAction({ report, release, checking, canStart, onCheck, onUpdate 
         <div className="text-sm text-foreground">Sifruno <span translate="no" className="font-medium">{release.tag}</span> is available. The panel restarts during the update; websites keep running.</div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" disabled={!canStart} onClick={onUpdate} data-testid="update-now"><CircleArrowUp aria-hidden="true" data-icon="inline-start" />Update now</Button>
+          {checkAgain}
+        </div>
+      </div>;
+    case "replaceable":
+      if (!report.can_update) return <Alert variant="info" data-testid="updates-cli-only">
+        <Info aria-hidden="true" />
+        <AlertTitle>Sifruno cannot tell whether {release.tag} is newer than this server</AlertTitle>
+        <AlertDescription className="flex flex-col gap-1">
+          <div>{report.run_problem ?? "This panel cannot start an update."}</div>
+          <div><span className="font-medium">Next step:</span> To install {release.tag} anyway, do it from the command line on the server ({updateDocs}).</div>
+        </AlertDescription>
+      </Alert>;
+      return <div className="flex flex-col gap-3 border-t border-border pt-4" data-testid="updates-replaceable">
+        <div className="flex flex-col gap-1 text-sm text-foreground">
+          <div className="font-medium">No update is offered for a development build</div>
+          <div>The latest release is <span translate="no" className="font-medium">{release.tag}</span>. Sifruno cannot tell whether it is newer or older than this build, so it is not called an update.</div>
+          <div><span className="font-medium">Next step:</span> Keep this build, or install {release.tag} instead. The panel restarts during the install; websites keep running.</div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={!canStart} onClick={onUpdate} data-testid="update-replace"><CircleArrowUp aria-hidden="true" data-icon="inline-start" />Install <span translate="no">{release.tag}</span> instead</Button>
           {checkAgain}
         </div>
       </div>;

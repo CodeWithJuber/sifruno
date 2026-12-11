@@ -10,7 +10,7 @@ const api = await import(moduleURL(readFileSync(new URL("./updates-api.ts", impo
 
 const notes = "https://github.com/CodeWithJuber/sifruno/releases/tag/v1.3.0";
 const latest = (change = {}) => ({ state: "found", tag: "v1.3.0", published_at: "2026-12-08T10:00:00Z", notes_url: notes, installable: true, checked_at: "2026-12-09T09:00:00Z", ...change });
-const report = (change = {}) => ({ $schema: "http://127.0.0.1:8080/UpdatesReport.json", installed: { version: "v1.2.3", release: true }, latest: latest(), update_available: true, can_update: true, run: null, ...change });
+const report = (change = {}) => ({ $schema: "http://127.0.0.1:8080/UpdatesReport.json", installed: { version: "v1.2.3", release: true }, latest: latest(), update_available: true, release_installable: false, can_update: true, run: null, ...change });
 const session = { authenticated: true, csrf_token: "c".repeat(43), expires_at: "2026-12-09T10:15:00Z" };
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 
@@ -32,14 +32,14 @@ function server(answer) {
 
 test("the server's answer is read strictly", () => {
   const parsed = api.parseUpdatesReport(report());
-  assert.deepEqual(parsed, { installed: { version: "v1.2.3", release: true }, latest: latest(), update_available: true, can_update: true, run: null });
+  assert.deepEqual(parsed, { installed: { version: "v1.2.3", release: true }, latest: latest(), update_available: true, release_installable: false, can_update: true, run: null });
   // Each state GitHub's answer can have.
   for (const state of ["none", "unreachable", "limited", "unreadable"]) {
     const value = report({ latest: { state, installable: false, checked_at: "2026-12-09T09:00:00Z", detail: "HTTP 404" }, update_available: false });
     assert.equal(api.parseUpdatesReport(value).latest.state, state);
   }
   assert.equal(api.parseUpdatesReport(report({ latest: null, update_available: false })).latest, null);
-  assert.deepEqual(api.parseUpdatesReport(report({ installed: { version: "dev (abc1234-dirty)", release: false, commit: "abc1234-dirty" } })).installed, { version: "dev (abc1234-dirty)", release: false, commit: "abc1234-dirty" });
+  assert.deepEqual(api.parseUpdatesReport(report({ installed: { version: "dev (abc1234-dirty)", release: false, commit: "abc1234-dirty" }, update_available: false, release_installable: true })).installed, { version: "dev (abc1234-dirty)", release: false, commit: "abc1234-dirty" });
   const run = { state: "failed", tag: "v1.3.0", started_at: "2026-12-09T09:01:00Z", finished_at: "2026-12-09T09:02:00Z", exit_status: 1, log: "get.sh: no release tarball\n" };
   assert.deepEqual(api.parseUpdatesReport(report({ run })).run, run);
   assert.equal(api.parseUpdatesReport(report({ run: { state: "running", tag: "" } })).run.tag, "", "a unit started outside the journal has no tag");
@@ -53,7 +53,11 @@ test("the server's answer is read strictly", () => {
     (v) => { v.latest = { state: "none", installable: false, checked_at: "2026-12-09T09:00:00Z" }; },
     (v) => { v.run = { state: "done", tag: "v1.3.0" }; }, (v) => { v.run = { state: "failed", tag: "latest" }; },
     (v) => { v.run = { state: "failed", tag: "v1.3.0", exit_status: 0 }; }, (v) => { v.run = { state: "failed", tag: "v1.3.0", log: "x".repeat(16385) }; },
-    (v) => { v.run_problem = "line\nbreak"; },
+    (v) => { v.run_problem = "line\nbreak"; }, (v) => { delete v.release_installable; }, (v) => { v.release_installable = "yes"; },
+    // A development build is never told a release is an update; a release install has no replace action.
+    (v) => { v.installed = { version: "dev (abc1234)", release: false, commit: "abc1234" }; },
+    (v) => { v.update_available = false; v.release_installable = true; },
+    (v) => { v.installed = { version: "dev (abc1234)", release: false, commit: "abc1234" }; v.latest = { state: "none", installable: false, checked_at: "2026-12-09T09:00:00Z" }; v.update_available = false; v.release_installable = true; },
   ]) { const value = report(); change(value); assert.equal(api.parseUpdatesReport(value), undefined, change.toString()); }
   assert.equal(api.parseUpdatesReport(report({ latest: latest({ tag: "nightly", installable: false }), update_available: false })).latest.tag, "nightly");
   assert.equal(api.parseUpdatesReport(report({ latest: latest({ notes_url: "https://github.com/CodeWithJuber/sifruno/releases" }) })).latest.notes_url, "https://github.com/CodeWithJuber/sifruno/releases");
@@ -67,6 +71,11 @@ test("the page names the installed Sifruno and the latest release", () => {
   const parse = (change) => api.parseUpdatesReport(report(change));
   assert.deepEqual(api.releaseView(parse()), { kind: "available", tag: "v1.3.0" });
   assert.deepEqual(api.releaseView(parse({ installed: { version: "v1.3.0", release: true }, update_available: false })), { kind: "current", tag: "v1.3.0" });
+  // A development build is not offered an update, but can install the release as its own choice.
+  const dev = { installed: { version: "dev (abc1234)", release: false, commit: "abc1234" }, update_available: false, release_installable: true };
+  assert.deepEqual(api.releaseView(parse(dev)), { kind: "replaceable", tag: "v1.3.0" });
+  assert.deepEqual(api.releaseView(parse({ ...dev, installed: { version: "unknown", release: false } })), { kind: "replaceable", tag: "v1.3.0" });
+  assert.deepEqual(api.releaseView(parse({ ...dev, release_installable: false })), { kind: "current", tag: "v1.3.0" }, "never an update");
   assert.deepEqual(api.releaseView(parse({ latest: { state: "none", installable: false, checked_at: "2026-12-09T09:00:00Z", detail: "HTTP 404" }, update_available: false })), { kind: "none" });
   assert.deepEqual(api.releaseView(parse({ latest: null, update_available: false })), { kind: "not-checked" });
   assert.deepEqual(api.releaseView(parse({ latest: latest({ tag: "nightly", installable: false }), update_available: false })), { kind: "not-installable", tag: "nightly" });
@@ -169,4 +178,20 @@ test("Update now sends exactly the tag with the session's CSRF token", async () 
     await assert.rejects(api.startUpdate("v1.3.0"), (e) => e.status === 401 && /nothing was sent/.test(e.technical));
   });
   assert.equal(signedOut.calls.length, 0);
+});
+
+test("installing a release over a development build is its own explicit request", async () => {
+  const running = report({ installed: { version: "dev (abc1234)", release: false, commit: "abc1234" }, update_available: false, release_installable: true, run: { state: "running", tag: "v1.3.0" } });
+  const { calls, mock } = server(() => json(running));
+  await withFetch(mock, async () => {
+    await api.startUpdate("v1.3.0", { replaceDevelopmentBuild: true });
+    await api.startUpdate("v1.3.0", { replaceDevelopmentBuild: false });
+    await api.startUpdate("v1.3.0");
+  });
+  assert.deepEqual(calls.map((c) => c.body), [{ tag: "v1.3.0", replace_development_build: true }, { tag: "v1.3.0" }, { tag: "v1.3.0" }]);
+  // The server's 409 for a development build without the field, in its own words.
+  const refused = { status: 409, detail: "This server runs dev (abc1234), a development build, and Sifruno cannot tell whether v1.3.0 is newer or older than it, so nothing was started.", errors: [{ message: "POST /api/v1/updates: replace_development_build is not true" }] };
+  await withFetch(server(() => json(refused, 409)).mock, async () => {
+    await assert.rejects(api.startUpdate("v1.3.0"), (e) => e.status === 409 && e.why === refused.detail && /replace_development_build is not true/.test(e.technical));
+  });
 });

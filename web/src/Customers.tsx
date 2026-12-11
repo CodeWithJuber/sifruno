@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Menu } from "@base-ui/react/menu";
-import { Check, CircleCheck, Copy, Ellipsis, Eye, Globe, Info, Link2, LoaderCircle, Plus, Power, RefreshCw, Search, SearchX, Trash2, UserRound, Users } from "lucide-react";
+import { Check, CircleCheck, Copy, Ellipsis, Eye, Globe, Info, Link2, LoaderCircle, Pause, Play, Plus, Power, RefreshCw, Search, SearchX, Trash2, UserRound, Users } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -29,6 +29,10 @@ import { listWebsites, WebsitesApiError } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
 import { useAddressFilter } from "@/WebsitesPage";
+import { CustomerWebsitesDialog, JobNotice } from "@/customers/CustomerWebsites";
+import type { CustomerWebsitesJob, JobOutcome } from "@/customers/CustomerWebsites";
+import { canChangeCustomerWebsites, jobsFor, mergeSites, menuLabel } from "@/lib/customer-websites";
+import type { Job } from "@/lib/customer-websites";
 
 // Customers: the list of Customer logins first, one line each: its
 // websites by name, how many, the disk they use together and whether the
@@ -41,7 +45,8 @@ import { useAddressFilter } from "@/WebsitesPage";
 // Two things here are easy to take for each other, so every text names
 // which it is. Turning sign-in off stops the customer signing in to the
 // panel; their websites keep running. Suspending a website (its Settings
-// tab) takes it offline; the customer can still sign in.
+// tab, or all of a customer's at once from its row here) takes it
+// offline; the customer can still sign in.
 
 const panel = "rounded-lg border border-border bg-card";
 
@@ -161,8 +166,12 @@ function useCustomers() {
     }
   };
 
+  // A website the server changed, as it answered (Suspend or Resume
+  // websites), so its row shows the new state before the list is read again.
+  const applySite = useCallback((site: Website) => setSites((now) => mergeSites(now, [site])), []);
+
   const full = list ? list.items.length >= list.capacity : false;
-  return { list, sites, sitesRead, loading, problem, sitesProblem, notice: said, busy, full, siteOf, domainOf, unownedAfter, reload, viewAs, turnOn, create, fresh, relink, apply };
+  return { applySite, list, sites, sitesRead, loading, problem, sitesProblem, notice: said, busy, full, siteOf, domainOf, unownedAfter, reload, viewAs, turnOn, create, fresh, relink, apply };
 }
 
 // ---- Pieces -----------------------------------------------------------------
@@ -519,7 +528,7 @@ function ChangeForm({ change, sites, info, sitesRead, unowned, apply, onDone, on
 // dialog (overlay surface, border, 8px corners).
 const menuItemBase = "flex min-h-9 cursor-default items-center gap-2 rounded-lg px-3 text-sm outline-none select-none data-highlighted:bg-muted pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0";
 const menuItem = `${menuItemBase} text-foreground`;
-function RowMenu({ login, disabled, onChange, onTurnOn }: { login: CustomerLogin; disabled: boolean; onChange: (change: Change) => void; onTurnOn: () => void }) {
+function RowMenu({ login, disabled, onChange, onTurnOn, jobs, onJob }: { login: CustomerLogin; disabled: boolean; onChange: (change: Change) => void; onTurnOn: () => void; jobs?: { suspend: number; resume: number }; onJob: (job: Job) => void }) {
   return <Menu.Root>
     <Menu.Trigger render={<Button variant="outline" size="icon-sm" disabled={disabled} data-testid="login-actions" />}>
       <Ellipsis aria-hidden="true" /><span className="sr-only">More actions for {login.username}</span>
@@ -528,6 +537,8 @@ function RowMenu({ login, disabled, onChange, onTurnOn }: { login: CustomerLogin
       <Menu.Positioner align="end" sideOffset={4} className="z-50 outline-none">
         <Menu.Popup className="min-w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none">
           <Menu.Item className={menuItem} onClick={() => onChange({ kind: "websites", login })}><Globe aria-hidden="true" />Change websites</Menu.Item>
+          {jobs && jobs.suspend > 0 && <Menu.Item className={menuItem} onClick={() => onJob("suspend")} data-testid="suspend-websites"><Pause aria-hidden="true" />{menuLabel("suspend", jobs.suspend)}</Menu.Item>}
+          {jobs && jobs.resume > 0 && <Menu.Item className={menuItem} onClick={() => onJob("resume")} data-testid="resume-websites"><Play aria-hidden="true" />{menuLabel("resume", jobs.resume)}</Menu.Item>}
           <Menu.Item className={menuItem} onClick={() => onChange({ kind: "link", login })} data-testid="new-link"><Link2 aria-hidden="true" />{login.setup === "done" ? "Reset sign-in" : "New setup link"}</Menu.Item>
           {login.disabled
             ? <Menu.Item className={menuItem} onClick={onTurnOn} data-testid="turn-on"><Power aria-hidden="true" />Turn on sign-in</Menu.Item>
@@ -563,9 +574,11 @@ function LoginSites({ login, info, read }: { login: CustomerLogin; info: LoginWe
 // itself because the column heading is gone. In a card the sign-in state sits
 // beside the name and moves under it when the two do not fit on one line. A
 // name is never split unless it is longer than its column can spare.
-function LoginTable({ rows, sitesRead, busy, onViewAs, onTurnOn, onChange }: {
+function LoginTable({ rows, sitesRead, busy, onViewAs, onTurnOn, onChange, jobsOf, onJob }: {
   rows: readonly { login: CustomerLogin; info: LoginWebsites }[]; sitesRead: boolean; busy: string;
   onViewAs: (login: CustomerLogin) => void; onTurnOn: (login: CustomerLogin) => void; onChange: (change: Change) => void;
+  // Suspend or Resume websites, for an admin's own session once the websites were read.
+  jobsOf?: (login: CustomerLogin) => { suspend: number; resume: number }; onJob: (job: Job, login: CustomerLogin) => void;
 }) {
   return <div className="@container">
     <table className="w-full text-sm @max-3xl:block" aria-labelledby="logins-heading" data-testid="logins-list">
@@ -603,7 +616,7 @@ function LoginTable({ rows, sitesRead, busy, onViewAs, onTurnOn, onChange }: {
                 <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => onViewAs(login)} data-testid="view-as">
                   {busy === login.username ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}View as customer<span className="sr-only"> {login.username}</span>
                 </Button>
-                <RowMenu login={login} disabled={Boolean(busy)} onChange={onChange} onTurnOn={() => onTurnOn(login)} />
+                <RowMenu login={login} disabled={Boolean(busy)} onChange={onChange} onTurnOn={() => onTurnOn(login)} jobs={jobsOf?.(login)} onJob={(job) => onJob(job, login)} />
               </span>
             </td>
           </tr>;
@@ -639,6 +652,17 @@ export function Customers() {
   const showLink = (link: CustomerSetupLink, job = false) => { setDialog({ view: "link", link, job }); setRound((value) => value + 1); };
   const { viewer } = useShell();
   const canCreate = viewer.can(createRoute);
+  // Suspend or resume all of one customer's websites: an admin's own
+  // session only, and only once the websites were read.
+  const canJob = canChangeCustomerWebsites(viewer) && sitesRead;
+  const [websitesJob, setWebsitesJob] = useState<CustomerWebsitesJob>();
+  const [websitesOpen, setWebsitesOpen] = useState(false);
+  const [jobOutcome, setJobOutcome] = useState<JobOutcome>();
+  const logins = list?.items;
+  const jobsOf = useCallback((login: CustomerLogin) => jobsFor(login.username, logins ?? [], model.siteOf), [logins, model.siteOf]);
+  const openJob = (job: Job, login: CustomerLogin) => { setJobOutcome(undefined); setWebsitesJob({ job, login }); setWebsitesOpen(true); };
+  // Focus goes back to the row's menu button the job was opened from.
+  const rowButton = () => websitesJob ? document.querySelector<HTMLElement>(`[data-testid="login-row"][data-username="${CSS.escape(websitesJob.login.username)}"] [data-testid="login-actions"]`) : null;
   const navigate = useNavigate();
   // /customers?new=1&website=<id>&username=<name> opens the job, from New
   // website or its ready page. The values leave the address once the job is
@@ -675,6 +699,7 @@ export function Customers() {
         {newButton}
       </div>
       {full && <Alert variant="info"><Users aria-hidden="true" /><AlertTitle>This panel keeps at most {list?.capacity} logins. Remove an unused one to add another.</AlertTitle></Alert>}
+      {jobOutcome && <JobNotice outcome={jobOutcome} />}
       {notice && <Alert variant="success" role="status" data-testid="customers-notice">
         <CircleCheck aria-hidden="true" />
         <AlertTitle className="wrap-anywhere">{notice.text}</AlertTitle>
@@ -712,7 +737,8 @@ export function Customers() {
               </EmptyHeader>
               <EmptyContent><Button type="button" variant="outline" onClick={() => setQuery("")} data-testid="logins-clear-empty">Clear search</Button></EmptyContent>
             </Empty>
-            : <LoginTable rows={rows} sitesRead={sitesRead} busy={busy} onViewAs={(login) => void model.viewAs(login)} onTurnOn={(login) => void model.turnOn(login)} onChange={(change) => open({ view: "change", change })} />}
+            : <LoginTable rows={rows} sitesRead={sitesRead} busy={busy} onViewAs={(login) => void model.viewAs(login)} onTurnOn={(login) => void model.turnOn(login)} onChange={(change) => open({ view: "change", change })}
+              jobsOf={canJob ? jobsOf : undefined} onJob={openJob} />}
     </section>
     {/* The link view keeps the dialog open against a stray click outside. */}
     <Dialog open={dialogOpen} disablePointerDismissal={dialog?.view === "link"} onOpenChange={(next) => { if (!next) close(); }} onOpenChangeComplete={(next) => { if (!next) setDialog(undefined); }}>
@@ -725,5 +751,7 @@ export function Customers() {
         {dialog?.view === "link" && <SetupLinkView key={round} link={dialog.link} job={dialog.job} onDone={close} />}
       </DialogContent>
     </Dialog>
+    {canJob && <CustomerWebsitesDialog asked={websitesJob} open={websitesOpen} logins={logins ?? []} siteOf={model.siteOf}
+      onOpenChange={(next) => { setWebsitesOpen(next); if (!next && jobOutcome) model.reload(); }} onChanged={model.applySite} onFinished={setJobOutcome} returnFocus={rowButton} />}
   </div>;
 }

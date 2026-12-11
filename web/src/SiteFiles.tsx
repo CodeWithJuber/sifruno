@@ -35,6 +35,7 @@ import { useShell } from "@/shell/context";
 import { useHostName, useProblemFrom } from "@/websites/state";
 import type { Problem } from "@/websites/state";
 import { keyName, useSiteSftp } from "@/websites/use-site-sftp";
+import { SftpGuide } from "@/websites/SftpGuide";
 import { ActionMenu, BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
 
 // One website's Files page: the hosting account's real home folder. Every
@@ -1191,16 +1192,9 @@ function SftpAccess({ site }: { site: Website }) {
       {!adding && sftp.failure && <ProblemAlert problem={sftp.failure.problem} testId="sftp-save-problem">
         <Button variant="outline" size="sm" onClick={sftp.reset}>Dismiss</Button>
       </ProblemAlert>}
-      <details className="text-sm">
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">How SFTP works</summary>
-        <div className="mt-2 flex flex-col gap-1 text-muted-foreground">
-          <span>Connect with an SFTP app such as FileZilla, or with <code dir="ltr" translate="no" className="wrap-anywhere">sftp {data.username}@{data.host}</code>, using the private key that matches. It stays on your computer.</span>
-          {/* The API reports SSH's standard port; the panel cannot see a port moved on the server. */}
-          <span data-testid="sftp-port">SFTP uses the server's SSH port, normally <span className="tabular-nums">{data.port}</span>. {nextStepFor(viewer.restricted, "If SSH was moved to another port on this server, use that one.", `If that port does not answer, ask ${hostLabel(hostName)} which one to use.`)} A key opens the files only, never a shell.</span>
-          <span>No key yet? Make one with <code dir="ltr" translate="no">ssh-keygen -t ed25519</code> and add the line from its .pub file.</span>
-        </div>
-      </details>
     </>}
+    {/* The guide reads sensibly without the API's answer, so it shows while loading and after a failure too. */}
+    <SftpGuide sftp={data} domain={site.domain} failed={Boolean(sftp.problem)} changeable={changeable} restricted={viewer.restricted} hostName={hostName} />
 
     {data && <AddKeyDialog open={adding} onOpenChange={setAdding} kept={sftp.lines} busy={sftp.busy === "add"} problem={sftp.failed("add")}
       finalFocus={() => addRef.current ?? headingRef.current ?? true}

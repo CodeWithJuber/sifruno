@@ -4,6 +4,15 @@
 
 ### Changed
 
+- A move's page is shorter and says a failure once. The old server's
+  name stays on one line in the route, with the whole name beside Steps.
+  A stopped move's error card no longer repeats its heading in its first
+  sentence, and "Start a new move" sits inside the card under "Next
+  step". Steps shows the step that failed or is running, with "Show all
+  10 steps", and says "stopped at step 1 of 10" where it said "9 of 10
+  steps done". "Check before Cutover" and the wizards' "What will not
+  move" lists group their notes as Databases, Domains, Web server rules,
+  PHP, Cron jobs, Files and links and Other notes, with Databases open.
 - The sidebar says who is signed in ("Server admin" or "Customer", with
   one line on what that login covers) and has a search field at its top.
   Typing filters the menu, and for a customer also lists its tools; `/`

@@ -62,18 +62,18 @@ test("sizes, modes and dates read plainly", () => {
 
 test("actions follow the entry and the site's state", () => {
   const all = api.actionsFor(file(), "public_html/index.php", true);
-  assert.deepEqual(all, { open: false, edit: true, download: true, rename: true, permissions: true, remove: true });
+  assert.deepEqual(all, { open: false, edit: true, download: true, rename: true, move: true, permissions: true, remove: true });
   assert.equal(api.actionsFor(file({ size: api.maxTextBytes + 1 }), "a", true).edit, false);
   const link = api.actionsFor({ name: "shadow", type: "link", size: 0, mode: "0777", modified: when }, "shadow", true);
-  assert.deepEqual(link, { open: false, edit: false, download: false, rename: true, permissions: false, remove: true });
+  assert.deepEqual(link, { open: false, edit: false, download: false, rename: true, move: true, permissions: false, remove: true });
   const readOnly = api.actionsFor(folder(), "public_html/wp-content", false);
-  assert.deepEqual(readOnly, { open: true, edit: false, download: false, rename: false, permissions: false, remove: false });
+  assert.deepEqual(readOnly, { open: true, edit: false, download: false, rename: false, move: false, permissions: false, remove: false });
   const own = api.actionsFor(folder({ name: "public_html" }), "public_html", true);
-  assert.equal(own.remove || own.rename || own.permissions, false);
+  assert.equal(own.remove || own.rename || own.move || own.permissions, false);
   // A folder the server reports locked (OpenLiteSpeed's .lsns) opens, and
   // nothing else.
   const lsns = api.actionsFor(folder({ name: ".lsns", locked: "OpenLiteSpeed's working folder." }), ".lsns", true);
-  assert.deepEqual(lsns, { open: true, edit: false, download: false, rename: false, permissions: false, remove: false });
+  assert.deepEqual(lsns, { open: true, edit: false, download: false, rename: false, move: false, permissions: false, remove: false });
 });
 
 test("permissions read in words beside the mode", () => {
@@ -240,5 +240,72 @@ test("a step that suits both readers has no separate customer step", async () =>
       assert.doesNotMatch(e.technical, /no detail from the server/);
       return true;
     });
+  });
+});
+
+// A move is the rename route with the same name in another folder
+// (internal/api/website_files.go rename-website-file; internal/sitefiles rename).
+test("a move checks what the panel can know before sending", () => {
+  assert.equal(api.typedFolder(" /public_html/images/ "), "public_html/images");
+  assert.equal(api.typedFolder("/"), "");
+  assert.equal(api.typedFolder(""), "");
+  assert.equal(api.typedFolder("a/../b"), undefined);
+  assert.equal(api.typedFolder("a//b"), undefined);
+  assert.equal(api.folderLabel(""), "the home folder");
+  assert.equal(api.folderLabel("public_html/images"), "/public_html/images");
+  const from = "public_html/photo.jpg";
+  assert.match(api.checkMove(from, "public_html").why, /already in \/public_html/);
+  assert.match(api.checkMove("public_html/wp-content", "public_html/wp-content/uploads").why, /inside wp-content itself/);
+  assert.match(api.checkMove("public_html/wp-content", "public_html/wp-content").why, /inside wp-content itself/);
+  // A sibling whose name starts the same is not inside it.
+  assert.equal(api.checkMove("public_html/wp", "public_html/wp-content"), undefined);
+  assert.match(api.checkMove(from, ".lsns").why, /locked/);
+  assert.match(api.checkMove(from, ".lsns/tmp").why, /locked/);
+  assert.match(api.checkMove(from, "x", undefined, "Kept by the platform.").why, /locked: Kept by the platform\./);
+  const clash = api.checkMove(from, "public_html/images", new Set(["photo.jpg"]));
+  assert.match(clash.why, /already has a file or folder named photo\.jpg/);
+  assert.match(clash.next, /Choose another folder/);
+  assert.equal(api.checkMove(from, "public_html/images", new Set(["other.jpg"])), undefined);
+  assert.equal(api.checkMove(from, ""), undefined);
+  assert.match(api.checkMove(from, Array(64).fill("a").join("/")).why, /too long or too deep/);
+});
+
+test("a move says what happens and what it changes", () => {
+  assert.equal(api.moveSummary("photo.jpg", "public_html/images"), "Move photo.jpg to /public_html/images.");
+  assert.equal(api.moveSummary("notes.txt", ""), "Move notes.txt to the home folder.");
+  assert.deepEqual(api.moveEffects({ type: "file" }, "public_html/a.jpg", "public_html/images"), ["Links to it by its old address, in pages or code, stop working."]);
+  assert.match(api.moveEffects({ type: "link" }, "a", "b")[0], /link itself moves/);
+  assert.match(api.moveEffects({ type: "file" }, "public_html/a.zip", "backups").join(" "), /no longer serves it/);
+  assert.match(api.moveEffects({ type: "file" }, "backups/a.zip", "public_html").join(" "), /website's address/);
+});
+
+test("a move sends the rename route with the same name in the new folder", async () => {
+  const sent = [];
+  await withFetch(async (url, init = {}) => {
+    if (url === "/api/v1/session") return json(session);
+    sent.push({ url, method: init.method, body: JSON.parse(init.body), csrf: init.headers["X-CSRF-Token"] });
+    return json(file({ name: "photo.jpg" }));
+  }, async () => {
+    const entry = await api.moveEntry(accountId, "public_html/photo.jpg", "public_html/images/2026");
+    assert.equal(entry.name, "photo.jpg");
+  });
+  assert.deepEqual(sent, [{ url: `/api/v1/websites/sites/${accountId}/files/rename`, method: "POST", body: { path: "public_html/photo.jpg", to: "public_html/images/2026/photo.jpg" }, csrf: "c".repeat(43) }]);
+  // A clash the listing shows is refused before anything is sent.
+  let calls = 0;
+  await withFetch(async () => { calls += 1; return json(session); }, async () => {
+    await assert.rejects(api.moveEntry(accountId, "public_html/photo.jpg", "public_html/images", { taken: new Set(["photo.jpg"]) }), (e) => {
+      assert.equal(e.message, "Nothing was moved.");
+      assert.match(e.technical, /nothing was sent/);
+      return true;
+    });
+  });
+  assert.equal(calls, 0);
+  // The server's refusal is passed on in its own words.
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail: "A file or folder with that name is already there, so nothing was replaced. Choose another name, or delete the other one first." }, 409), async () => {
+    await assert.rejects(api.moveEntry(accountId, "a.txt", "b"), (e) => e.message === "Nothing was moved." && /already there/.test(e.why) && e.status === 409);
+  });
+  // An answer under another name leaves the outcome open.
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json(file({ name: "other.txt" })), async () => {
+    await assert.rejects(api.moveEntry(accountId, "a.txt", "b"), (e) => e.message === "The panel could not confirm the change.");
   });
 });

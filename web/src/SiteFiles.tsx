@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent, ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { FormEvent, KeyboardEvent, ReactNode, Ref } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft, Check, Copy, Download, File, FileText, Folder, FolderOpen, FolderPlus, KeyRound, Link2, LockKeyhole, Pencil, Plus, RefreshCw, Save, Trash2, Undo2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Check, CircleAlert, Copy, Download, File, FileText, Folder, FolderInput, FolderOpen, FolderPlus, KeyRound, Link2, LockKeyhole, Pencil, Plus, RefreshCw, Save, Search, Trash2, Undo2, Upload, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
@@ -12,13 +12,15 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { actionsFor, checkName, checkText, deleteEntry, downloadURL, FilesApiError, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typeLabel, uploadFile } from "@/lib/files-api";
+import { actionsFor, checkMove, checkName, checkText, deleteEntry, downloadURL, FilesApiError, folderLabel, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, moveEffects, moveEntry, moveSummary, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typedFolder, typeLabel, uploadFile } from "@/lib/files-api";
+import { filterEntries, findActive, findAnnouncement, findCountText, findHint } from "@/lib/files-find";
 import type { FileEntry, Folder as FolderList, Permissions, Triple } from "@/lib/files-api";
 import { getWebsite, listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
@@ -64,6 +66,7 @@ type Dialogs =
   | { kind: "new-folder" }
   | { kind: "new-file" }
   | { kind: "rename"; entry: FileEntry }
+  | { kind: "move"; entry: FileEntry }
   | { kind: "delete"; entry: FileEntry }
   | { kind: "mode"; entry: FileEntry };
 
@@ -90,9 +93,23 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const uploadInput = useRef<HTMLInputElement>(null);
   const uploadSeq = useRef(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // Find in this folder: kept on the page, not in the address, and emptied
+  // when another folder opens.
+  const [query, setQuery] = useState("");
+  const [findSpoken, setFindSpoken] = useState("");
+  const findRef = useRef<HTMLInputElement>(null);
+  const typedOnce = useRef(false);
+  // The last move, for the status line's link to where it went. After a
+  // move the row is gone, so focus goes to that link.
+  const [moved, setMoved] = useState<{ message: string; folder: string }>();
+  const movedLink = useRef<HTMLAnchorElement>(null);
+  const focusMoved = useRef(false);
+  // Rename and Move are one route; a viewer who may not call it is offered neither.
+  const mayRename = viewer.can("POST /api/v1/websites/sites/{account_id}/files/rename");
 
   const say = useCallback((message: string) => { setNotice(message); setSpoken(""); window.setTimeout(() => setSpoken(message), 150); }, []);
   const reload = useCallback(() => setRound((value) => value + 1), []);
+  useEffect(() => { typedOnce.current = false; setQuery(""); setFindSpoken(""); setMoved(undefined); }, [path]);
   const goTo = useCallback((next: string) => {
     setNotice("");
     setActionProblem(undefined);
@@ -135,11 +152,34 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   // A folder the platform keeps (OpenLiteSpeed's .lsns) is read-only here.
   const locked = folder && folder.path === path ? folder.locked : undefined;
   const writable = site?.state === "active" && !locked;
-  const entries = folder && folder.path === path ? sortEntries(folder.entries) : [];
+  const current = folder && folder.path === path ? folder : undefined;
+  const entries = useMemo(() => current ? sortEntries(current.entries) : [], [current]);
   const names = new Set(entries.map((entry) => entry.name));
+  const shown = useMemo(() => filterEntries(entries, query), [entries, query]);
+  const finding = findActive(query);
+  const partial = Boolean(current && (current.truncated || current.skipped > 0));
+
+  // The count is spoken once typing has paused, not on every key.
+  const shownCount = shown.length;
+  const totalCount = entries.length;
+  useEffect(() => {
+    if (!typedOnce.current) return;
+    const timer = window.setTimeout(() => setFindSpoken(findAnnouncement(query, shownCount, totalCount, formatNumber)), 700);
+    return () => window.clearTimeout(timer);
+  }, [query, shownCount, totalCount]);
+  const find = (next: string) => { typedOnce.current = true; setQuery(next); };
+  const clearFind = () => { find(""); findRef.current?.focus(); };
 
   const open = (next: Dialogs) => { setActionProblem(undefined); setDialog(next); setDialogOpen(true); };
-  const finished = (message: string) => { setDialogOpen(false); say(message); reload(); };
+  const finished = (message: string) => { setDialogOpen(false); setMoved(undefined); say(message); reload(); };
+  const movedTo = (name: string, to: string) => {
+    const message = `Moved ${name} to ${folderLabel(to)}.`;
+    focusMoved.current = true;
+    setDialogOpen(false);
+    say(message);
+    setMoved({ message, folder: to });
+    reload();
+  };
 
   const openEditor = async (entry: FileEntry) => {
     const target = joinPath(path, entry.name);
@@ -228,7 +268,15 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
             <Button variant="ghost" size="icon-sm" onClick={reload} disabled={loading} data-testid="files-refresh"><RefreshCw aria-hidden="true" /><span className="sr-only">Refresh</span></Button>
           </div>
         </div>
-        <Outcome text={notice} testId="files-notice" />
+        {moved && moved.message === notice
+          ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="files-moved">
+            <Outcome text={notice} testId="files-notice" />
+            <Link ref={movedLink} to="/websites/sites/$accountId/files" params={{ accountId }} search={moved.folder ? { path: moved.folder } : {}}
+              className="text-sm text-primary underline underline-offset-4 wrap-anywhere hover:decoration-2" translate="no" data-testid="files-moved-open">
+              <span translate="yes">Open </span>{folderLabel(moved.folder)}
+            </Link>
+          </div>
+          : <Outcome text={notice} testId="files-notice" />}
         {locked && <div className="flex items-start gap-2 text-sm text-foreground" data-testid="files-folder-locked">
           <LockKeyhole className="size-4 shrink-0 translate-y-0.5 text-muted-foreground" aria-hidden="true" />
           <span>Locked: {locked} You can look inside, but not add, change or remove anything here.</span>
@@ -243,7 +291,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
           {path && <Button variant="outline" size="sm" onClick={() => goTo("")}><FolderOpen aria-hidden="true" />Go to the home folder</Button>}
         </ProblemAlert>
         : loading && !folder ? <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading the folder</span><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
-        : entries.length === 0 && folder?.path === path
+        : entries.length === 0 && current
           ? <Empty className="border border-dashed border-border py-8" data-testid="files-empty">
             <EmptyHeader>
               <EmptyMedia variant="icon"><FolderOpen aria-hidden="true" /></EmptyMedia>
@@ -251,18 +299,33 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
               <EmptyDescription>{writable ? "Upload files, or make a new folder or file here." : "There is nothing in this folder."}</EmptyDescription>
             </EmptyHeader>
           </Empty>
-          : <FileTable key={path} entries={entries} path={path} writable={writable} accountId={accountId} busy={loading}
-            onEdit={(entry) => void openEditor(entry)} onDialog={open} />}
-      {folder?.path === path && (folder.skipped > 0 || folder.truncated) && <div className="text-sm text-muted-foreground" data-testid="files-hidden-note">
-        {folder.truncated && <div>This folder holds more than 5000 names; the first 5000 are shown. Use SFTP to work with the rest.</div>}
-        {folder.skipped > 0 && <div>{folder.skipped === 1 ? "1 name is" : `${folder.skipped} names are`} not shown because the file manager cannot use {folder.skipped === 1 ? "it" : "them"} (not text, a control character, or longer than 255 bytes). Use SFTP for {folder.skipped === 1 ? "it" : "them"}.</div>}
+          : <>
+            <FindField inputRef={findRef} query={query} onChange={find} onClear={clearFind} hint={findHint(folderLabel(path), partial)}
+              count={finding ? findCountText(shown.length, entries.length, formatNumber) : `${formatNumber(entries.length)} ${entries.length === 1 ? "entry" : "entries"}`} />
+            {finding && shown.length === 0
+              ? <Empty className="border border-dashed border-border py-8" data-testid="files-find-empty">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon"><Search aria-hidden="true" /></EmptyMedia>
+                  <EmptyTitle className="wrap-anywhere">Nothing in this folder matches <span translate="no">{query.trim()}</span></EmptyTitle>
+                  <EmptyDescription>Only the names in {folderLabel(path)} are searched, not what is inside its folders. Check the spelling, or clear the search to see everything here.</EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent><Button variant="outline" size="sm" onClick={clearFind} data-testid="files-find-clear-empty"><X aria-hidden="true" />Clear the search</Button></EmptyContent>
+              </Empty>
+              : <FileTable key={path} entries={shown} path={path} writable={writable} mayRename={mayRename} accountId={accountId} busy={loading}
+                onEdit={(entry) => void openEditor(entry)} onDialog={open} />}
+          </>}
+      {current && (current.skipped > 0 || current.truncated) && <div className="text-sm text-muted-foreground" data-testid="files-hidden-note">
+        {current.truncated && <div>This folder holds more than 5000 names; the first 5000 are shown. Use SFTP to work with the rest.</div>}
+        {current.skipped > 0 && <div>{current.skipped === 1 ? "1 name is" : `${current.skipped} names are`} not shown because the file manager cannot use {current.skipped === 1 ? "it" : "them"} (not text, a control character, or longer than 255 bytes). Use SFTP for {current.skipped === 1 ? "it" : "them"}.</div>}
+        {finding && <div data-testid="files-find-partial">Find searches only the names shown here, not the ones left out.</div>}
       </div>}
     </section>
 
     <SftpAccess site={site} />
 
     <Dialog open={dialogOpen} onOpenChange={(next) => { if (!next) setDialogOpen(false); }}>
-      <DialogContent className="sm:max-w-md" data-testid="files-dialog">
+      <DialogContent className="sm:max-w-md" data-testid="files-dialog"
+        finalFocus={() => { if (!focusMoved.current) return true; focusMoved.current = false; return movedLink.current ?? findRef.current ?? headingRef.current ?? true; }}>
         {dialog && (dialog.kind === "new-folder" || dialog.kind === "new-file"
           ? <NameForm key={`${dialog.kind}-${round}`} title={dialog.kind === "new-folder" ? "New folder" : "New file"} label={dialog.kind === "new-folder" ? "Folder name" : "File name"}
             description={`It is made in ${path ? `/${path}` : "the home folder"}.`} initial="" taken={names} submit={dialog.kind === "new-folder" ? "Make folder" : "Open in the editor"}
@@ -276,6 +339,9 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
             ? <NameForm key={`rename-${dialog.entry.name}`} title={`Rename ${dialog.entry.name}`} label="New name" description={dialog.entry.type === "link" ? "The link itself is renamed; what it points to is not." : "Links to it by its old name, in pages or code, stop working."}
               initial={dialog.entry.name} taken={names} submit="Rename" onCancel={() => setDialogOpen(false)}
               onSubmit={async (name) => { await renameEntry(accountId, joinPath(path, dialog.entry.name), joinPath(path, name)); finished(`Renamed ${dialog.entry.name} to ${name}.`); }} />
+            : dialog.kind === "move"
+              ? <MoveForm key={`move-${dialog.entry.name}`} accountId={accountId} entry={dialog.entry} from={joinPath(path, dialog.entry.name)}
+                onCancel={() => setDialogOpen(false)} onMoved={(to) => movedTo(dialog.entry.name, to)} />
             : dialog.kind === "delete"
               ? <DeleteForm entry={dialog.entry} onCancel={() => setDialogOpen(false)}
                 onDelete={async () => { await deleteEntry(accountId, joinPath(path, dialog.entry.name)); finished(`Deleted ${dialog.entry.name}.`); }} />
@@ -284,6 +350,28 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
       </DialogContent>
     </Dialog>
     <div aria-live="polite" className="sr-only" data-testid="files-announcer">{spoken}</div>
+    <div aria-live="polite" className="sr-only" data-testid="files-find-announcer">{findSpoken}</div>
+  </div>;
+}
+
+// ---- Find in this folder --------------------------------------------------------------
+
+// Filters the names listed, as typed. Escape clears it.
+function FindField({ inputRef, query, onChange, onClear, hint, count }: { inputRef: Ref<HTMLInputElement>; query: string; onChange: (next: string) => void; onClear: () => void; hint: string; count: string }) {
+  const id = useId();
+  return <div role="search" className="flex flex-col gap-1.5" data-testid="files-find">
+    <label htmlFor={`${id}-find`} className="text-sm font-medium text-foreground">Find in this folder</label>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="relative min-w-0 grow basis-56">
+        <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input ref={inputRef} id={`${id}-find`} type="search" value={query} placeholder="Name, or a pattern such as *.php" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
+          className="ps-8 [&::-webkit-search-cancel-button]:hidden" aria-describedby={`${id}-hint ${id}-count`} enterKeyHint="search"
+          onChange={(event) => onChange(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape" && query) { event.preventDefault(); onClear(); } }} data-testid="files-find-input" />
+      </div>
+      <span id={`${id}-count`} className="text-sm text-muted-foreground tabular-nums" data-testid="files-find-count">{count}</span>
+      {query && <Button variant="ghost" size="sm" onClick={onClear} data-testid="files-find-clear"><X aria-hidden="true" />Clear<span className="sr-only"> the search</span></Button>}
+    </div>
+    <span id={`${id}-hint`} className="text-xs text-muted-foreground" data-testid="files-find-hint">{hint}</span>
   </div>;
 }
 
@@ -293,7 +381,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 // page answers at once, and the rest come with Show all.
 const rowsAtOnce = 500;
 
-function FileTable({ entries: all, path, writable, accountId, busy, onEdit, onDialog }: { entries: FileEntry[]; path: string; writable: boolean; accountId: string; busy: boolean; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
+function FileTable({ entries: all, path, writable, mayRename, accountId, busy, onEdit, onDialog }: { entries: FileEntry[]; path: string; writable: boolean; mayRename: boolean; accountId: string; busy: boolean; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
   const caption = useId();
   const [showAll, setShowAll] = useState(false);
   const entries = showAll ? all : all.slice(0, rowsAtOnce);
@@ -348,8 +436,9 @@ function FileTable({ entries: all, path, writable, accountId, busy, onEdit, onDi
               <div className="flex flex-wrap justify-end gap-1 @max-xl:justify-start">
                 {can.edit && <Button variant="ghost" size="icon-sm" onClick={() => onEdit(entry)} data-testid="edit-file"><Pencil aria-hidden="true" /><span className="sr-only">{writable ? "Edit" : "Read"} {entry.name}</span></Button>}
                 {can.download && <a href={downloadURL(accountId, joinPath(path, entry.name))} download={entry.name} className={buttonVariants({ variant: "ghost", size: "icon-sm" })} data-testid="download-file"><Download aria-hidden="true" /><span className="sr-only">Download {entry.name}</span></a>}
-                {(can.rename || can.permissions || can.remove) && <ActionMenu label={`More actions for ${entry.name}`} testId="entry-actions" actions={[
-                  ...(can.rename ? [{ label: "Rename", onClick: () => onDialog({ kind: "rename", entry }), testId: "rename-entry" }] : []),
+                {((can.rename && mayRename) || can.permissions || can.remove) && <ActionMenu label={`More actions for ${entry.name}`} testId="entry-actions" actions={[
+                  ...(can.rename && mayRename ? [{ label: "Rename", onClick: () => onDialog({ kind: "rename", entry }), testId: "rename-entry" }] : []),
+                  ...(can.move && mayRename ? [{ label: "Move…", onClick: () => onDialog({ kind: "move", entry }), testId: "move-entry" }] : []),
                   ...(can.permissions ? [{ label: "Permissions", onClick: () => onDialog({ kind: "mode", entry }), testId: "mode-entry" }] : []),
                   ...(can.remove ? [{ label: "Delete", danger: true, onClick: () => onDialog({ kind: "delete", entry }), testId: "delete-entry" }] : []),
                 ]} />}
@@ -456,6 +545,140 @@ function DeleteForm({ entry, onDelete, onCancel }: { entry: FileEntry; onDelete:
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onCancel} disabled={busy} autoFocus>Cancel</Button>
       <Button type="button" variant="destructive" onClick={() => void send()} disabled={busy} data-testid="delete-confirm"><Trash2 aria-hidden="true" />{busy ? "Deleting…" : "Delete"}</Button>
+    </DialogFooter>
+  </div>;
+}
+
+// Moves one entry to another folder of the website, with the rename route
+// and the same name. The destination is chosen by opening folders, starting
+// at the entry's own; a person who knows the path may type it. What the
+// panel can know is checked before sending (the destination's listing shows
+// a name already there); the server checks it all again and never replaces
+// a name.
+function MoveForm({ accountId, entry, from, onMoved, onCancel }: { accountId: string; entry: FileEntry; from: string; onMoved: (folder: string) => void; onCancel: () => void }) {
+  const problemFrom = useProblemFrom();
+  const id = useId();
+  const [at, setAt] = useState(parentPath(from));
+  const [round, setRound] = useState(0);
+  const [listing, setListing] = useState<FolderList>();
+  const [listProblem, setListProblem] = useState<Problem>();
+  const [typed, setTyped] = useState("");
+  const [typedError, setTypedError] = useState<string>();
+  const [problem, setProblem] = useState<Problem>();
+  const [busy, setBusy] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+  const moveFocus = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setListProblem(undefined);
+    listFolder(accountId, at, { signal: controller.signal }).then(
+      (next) => setListing(next),
+      (error: unknown) => { if (!controller.signal.aborted) { setListing(undefined); setListProblem(problemFrom(error, "This folder could not be opened.")); } });
+    return () => controller.abort();
+  }, [accountId, at, round, problemFrom]);
+
+  const ready = listing && listing.path === at ? listing : undefined;
+  // After opening a folder the button pressed is gone: focus goes to the
+  // first folder inside, or to Move here when there is none.
+  useEffect(() => {
+    if (!ready || !moveFocus.current) return;
+    moveFocus.current = false;
+    (listRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])") ?? document.getElementById(`${id}-submit`))?.focus();
+  }, [ready, id]);
+  const taken = useMemo(() => new Set(ready?.entries.map((item) => item.name) ?? []), [ready]);
+  const folders = useMemo(() => ready ? sortEntries(ready.entries).filter((item) => item.type === "folder") : [], [ready]);
+  const check = ready ? checkMove(from, at, taken, ready.locked) : undefined;
+  const go = (next: string) => { moveFocus.current = true; setProblem(undefined); setListing(undefined); setAt(next); };
+  const openTyped = (event: FormEvent) => {
+    event.preventDefault();
+    const next = typedFolder(typed);
+    if (next === undefined) { setTypedError("That is not a folder path the server accepts: names joined by /, none of them empty, . or .."); return; }
+    setTypedError(undefined);
+    go(next);
+  };
+  const send = async () => {
+    if (!ready || check) return;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await moveEntry(accountId, from, at, { taken, lockedFolder: ready.locked });
+      onMoved(at);
+    } catch (failure) {
+      setProblem(problemFrom(failure, "Nothing was moved."));
+      // What the server knew may differ from the listing: read it again.
+      setRound((value) => value + 1);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const trail = pathTrail(at);
+  return <div className="flex min-w-0 flex-col gap-4" data-testid="move-form">
+    <DialogHeader>
+      <DialogTitle className="wrap-anywhere">Move {entry.name}</DialogTitle>
+      <DialogDescription>Choose the folder to move it to. Open a folder to go inside it.</DialogDescription>
+    </DialogHeader>
+    <div className="flex min-w-0 flex-col gap-2">
+      <span className="text-sm font-medium text-foreground" id={`${id}-where`}>Destination</span>
+      <nav aria-labelledby={`${id}-where`} className="min-w-0">
+        <ol className="flex min-w-0 flex-wrap items-center gap-1 text-sm" data-testid="move-trail">
+          {trail.map((step, index) => <li key={step.path} className="flex min-w-0 items-center gap-1">
+            {index > 0 && <span className="text-muted-foreground" aria-hidden="true">/</span>}
+            {index === trail.length - 1
+              ? <span className="font-medium wrap-anywhere text-foreground" aria-current="location" translate={index ? "no" : undefined} data-testid="move-current">{step.name}</span>
+              : <button type="button" className="rounded-sm text-primary underline-offset-4 wrap-anywhere hover:underline focus-visible:outline-2 focus-visible:outline-ring" translate={index ? "no" : undefined} onClick={() => go(step.path)} data-testid="move-crumb">{step.name}</button>}
+          </li>)}
+        </ol>
+      </nav>
+      {listProblem
+        ? <ProblemAlert problem={listProblem} testId="move-list-problem">
+          {at && <Button variant="outline" size="sm" onClick={() => go("")}><FolderOpen aria-hidden="true" />Go to the home folder</Button>}
+        </ProblemAlert>
+        : !ready
+          ? <div aria-busy="true" className="flex flex-col gap-1.5"><span className="sr-only">Loading the folder</span><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
+          : <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-1">
+            {at && <Button type="button" variant="ghost" size="sm" className="w-full justify-start" onClick={() => go(parentPath(at))} data-testid="move-up"><ArrowUp aria-hidden="true" />Up one folder</Button>}
+            {folders.length === 0
+              ? <span className="px-3 py-2 text-sm text-muted-foreground" data-testid="move-no-folders">No folders inside {folderLabel(at)}.</span>
+              : <ul ref={listRef} role="list" aria-label={`Folders in ${folderLabel(at)}`} className="flex max-h-56 min-w-0 flex-col overflow-y-auto" data-testid="move-folders">
+                {folders.map((item) => {
+                  const self = joinPath(at, item.name) === from;
+                  return <li key={item.name} className="min-w-0">
+                    <Button type="button" variant="ghost" size="sm" className="w-full min-w-0 justify-start" disabled={self} focusableWhenDisabled={false}
+                      onClick={() => go(joinPath(at, item.name))} data-testid="move-folder" data-name={item.name}>
+                      <Folder className="text-primary" aria-hidden="true" />
+                      <span className="min-w-0 truncate" translate="no">{item.name}</span>
+                      {self && <span className="shrink-0 text-xs text-muted-foreground">(the one you are moving)</span>}
+                      {item.locked && <LockKeyhole className="ms-auto text-muted-foreground" aria-label="Locked" />}
+                    </Button>
+                  </li>;
+                })}
+              </ul>}
+            {ready.truncated && <span className="px-3 py-1 text-xs text-muted-foreground">This folder holds more than 5000 names; only folders among the first 5000 are listed. Type a path below to reach another.</span>}
+          </div>}
+    </div>
+    <form onSubmit={openTyped} noValidate className="flex min-w-0 flex-col gap-1.5" data-testid="move-typed">
+      <Label htmlFor={`${id}-typed`}>Or type a folder path</Label>
+      <div className="flex min-w-0 gap-2">
+        <Input id={`${id}-typed`} value={typed} placeholder="/public_html/images" dir="ltr" translate="no" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
+          className="min-w-0" aria-invalid={typedError ? true : undefined} aria-describedby={typedError ? `${id}-typed-error` : undefined}
+          onChange={(event) => { setTyped(event.target.value); setTypedError(undefined); }} data-testid="move-typed-input" />
+        <Button type="submit" variant="outline" className="shrink-0" data-testid="move-typed-open">Open</Button>
+      </div>
+      {typedError && <FieldError id={`${id}-typed-error`}>{typedError}</FieldError>}
+    </form>
+    <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted p-3 text-sm" aria-live="polite" data-testid="move-summary">
+      <span className="font-medium wrap-anywhere text-foreground">{moveSummary(entry.name, at)}</span>
+      {check
+        ? <span className="flex items-start gap-2 wrap-anywhere text-destructive" data-testid="move-check"><CircleAlert className="size-4 shrink-0 translate-y-0.5" aria-hidden="true" /><span>{check.why} {check.next}</span></span>
+        : moveEffects(entry, from, at).map((line) => <span key={line} className="wrap-anywhere text-muted-foreground" data-testid="move-effect">{line}</span>)}
+    </div>
+    {problem && <ProblemAlert problem={problem} testId="dialog-problem" />}
+    <DialogFooter>
+      <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
+      <Button type="button" id={`${id}-submit`} onClick={() => void send()} disabled={busy || !ready || Boolean(check)} focusableWhenDisabled data-testid="move-submit">
+        <FolderInput aria-hidden="true" />{busy ? "Moving…" : "Move here"}
+      </Button>
     </DialogFooter>
   </div>;
 }

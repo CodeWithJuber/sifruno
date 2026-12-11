@@ -398,8 +398,10 @@ export function AppShell() {
             <div className="ms-auto flex shrink-0 items-center gap-2">
               <Freshness resource={active} tour={page?.id === "tour"} />
               {/* A word, not only a magnifier: on a phone the bare icon was not
-                  recognised as search. */}
-              <Button variant="outline" className="gap-1.5 px-2.5 sm:w-56 sm:justify-start sm:px-3 sm:text-muted-foreground" onClick={() => setPaletteOpen(true)} aria-label={limited ? "Search tools, websites and pages" : "Search websites, pages and actions"} data-testid="open-search">
+                  recognised as search. Only where the sidebar is a drawer:
+                  on a wide screen the sidebar's own field is the one search
+                  box, and Ctrl+K still opens the full search. */}
+              <Button variant="outline" className="gap-1.5 px-2.5 sm:w-56 sm:justify-start sm:px-3 sm:text-muted-foreground md:hidden" onClick={() => setPaletteOpen(true)} aria-label={limited ? "Search tools, websites and pages" : "Search websites, pages and actions"} data-testid="open-search">
                 <Search aria-hidden="true" /><span>Search<span className="hidden sm:inline">…</span></span><Kbd className="ms-auto hidden sm:inline-flex">{shortcutLabel}</Kbd>
               </Button>
               <Button variant="outline" size="icon" onClick={refresh} disabled={active?.loading} focusableWhenDisabled aria-label={active?.loading ? "Refreshing…" : "Refresh"} title="Refresh">

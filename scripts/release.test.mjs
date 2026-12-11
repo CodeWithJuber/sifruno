@@ -14,7 +14,8 @@ const script = fileURLToPath(new URL("ci/release.sh", import.meta.url));
 const sum = "9dda2d3eb6bb93fc65d82c9b17684a7298aa3518dd5611e8dd55e91946ac1b2b";
 
 const changelog = (sections) => "# Changelog\n\n" + sections.join("\n");
-const unreleased = "## [Unreleased]\n\n### Added\n\n- Something not released yet.\n";
+const unreleased = "## [Unreleased]\n";
+const pending = "## [Unreleased]\n\n### Added\n\n- Something not released yet.\n";
 const v020 = "## [0.2.0] - 2026-12-12\n\n### Added\n\n- Email in a customer's menu.\n  It says what the server does.\n\n### Fixed\n\n- A move's last step no longer stays running.\n";
 const v010 = "## [0.1.0] - 2026-12-08\n\n### Added\n\n- The first test release.\n";
 const pkg = (version) => JSON.stringify({ name: "x", version, private: true }, null, 2) + "\n";
@@ -53,7 +54,7 @@ test("check passes for a commit of main with its changelog section and package v
 
 test("check refuses a tag that is not vMAJOR.MINOR.PATCH, before anything else", (t) => {
   const dir = repo(t);
-  for (const tag of ["0.2.0", "v0.2", "v0.2.0-rc1", "v0.2.0.1", "V0.2.0", "v0.2.x", "latest", ""]) {
+  for (const tag of ["0.2.0", "v0.2", "v0.2.0-rc1", "v0.2.0.1", "V0.2.0", "v0.2.x", "latest", "", "v0.02.0", "v01.2.3", "v0.2.00", "v10000.0.0"]) {
     const run = release(dir, "check", tag);
     assert.equal(run.status, 1, `tag "${tag}"`);
     assert.match(run.stderr, /is not a release tag\.\n {2}Why: .*vMAJOR\.MINOR\.PATCH.*\n {2}What to do: /);
@@ -63,7 +64,7 @@ test("check refuses a tag that is not vMAJOR.MINOR.PATCH, before anything else",
 
 test("check says what is wrong, why and what to do when the changelog has no section for the version", (t) => {
   // Only Unreleased has entries: the usual state before the release's pull request.
-  const dir = repo(t, { log: changelog([unreleased, v010]) });
+  const dir = repo(t, { log: changelog([pending, v010]) });
   const run = release(dir, "check", "v0.2.0");
   assert.equal(run.status, 1);
   assert.match(run.stderr, /CHANGELOG\.md has no section "## \[0\.2\.0\]" with an entry\.\n {2}Why: .*notes.*\n {2}What to do: Add the heading "## \[0\.2\.0\] - \d{4}-\d{2}-\d{2}" directly under "## \[Unreleased\]"/);
@@ -77,6 +78,14 @@ test("check does not take another version's section, or a heading without entrie
     assert.equal(run.status, 1, log);
     assert.match(run.stderr, /no section "## \[0\.2\.0\]" with an entry/);
   }
+});
+
+test("check refuses a commit whose changelog still has entries under Unreleased", (t) => {
+  // A pull request merged after the release's own: the notes would leave it out.
+  const run = release(repo(t, { log: changelog([pending, v020, v010]) }), "check", "v0.2.0");
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /^release\.sh: CHANGELOG\.md has entries under "## \[Unreleased\]" at this commit\.\n {2}Why: .*notes would leave them out\.\n {2}What to do: Tag the commit where the "Release 0\.2\.0" pull request was merged/m);
+  assert.equal(run.stderr.match(/^release\.sh: /gm).length, 1);
 });
 
 test("check refuses package files that carry another version, naming each file", (t) => {
@@ -142,12 +151,12 @@ test("check refuses a version that is not newer than every release tag, and comp
 });
 
 test("check lists every problem in one run", (t) => {
-  const dir = repo(t, { log: changelog([unreleased]), root: "0.1.0", web: "0.1.0" });
+  const dir = repo(t, { log: changelog([pending]), root: "0.1.0", web: "0.1.0" });
   const run = release(dir, "check", "v0.2.0");
   assert.equal(run.status, 1);
-  assert.equal(run.stderr.match(/^release\.sh: /gm).length, 3);
-  assert.equal(run.stderr.match(/^ {2}Why: /gm).length, 3);
-  assert.equal(run.stderr.match(/^ {2}What to do: /gm).length, 3);
+  assert.equal(run.stderr.match(/^release\.sh: /gm).length, 4);
+  assert.equal(run.stderr.match(/^ {2}Why: /gm).length, 4);
+  assert.equal(run.stderr.match(/^ {2}What to do: /gm).length, 4);
 });
 
 test("notes are the version's section, then the commit, the SHA-256 and where to read on", (t) => {
@@ -229,10 +238,18 @@ test("the Release workflow runs for release tags only and gives one job a write 
   const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
   assert.match(workflow, /\non:\n {2}push:\n {4}tags:\n {6}- 'v\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+'\n\npermissions:\n {2}contents: read\n/);
   assert.doesNotMatch(workflow, /pull_request|workflow_dispatch|schedule:/);
+  assert.match(workflow, /\nconcurrency:\n {2}group: release\n(?: {2}#.*\n)* {2}cancel-in-progress: false\n {2}queue: max\n/);
   const code = workflow.replace(/^\s*#.*$/gm, "");
   assert.equal(code.match(/: write/g).length, 1);
   const publish = code.slice(code.indexOf("\n  publish:\n"));
   assert.match(publish, /\n {4}needs: \[checks, build\]\n/);
+  assert.match(publish, /\n {4}environment: release\n/);
+  // The publish job checks the tarball, the notes and the tag's commit against what the build job reported.
+  for (const pinned of ["BUILT_SHA256", "NOTES_SHA256", "BUILT_COMMIT"]) {
+    assert.match(publish, new RegExp(`\\n {6}${pinned}: \\$\\{\\{ needs\\.build\\.outputs\\.[a-z_0-9]+ \\}\\}\\n`), pinned);
+    assert.match(publish, new RegExp(`"\\$${pinned}"`), pinned);
+  }
+  assert.doesNotMatch(publish, /GITHUB_ENV|find /);
   assert.match(publish, /\n {4}permissions:\n\s* {6}actions: read\n {6}contents: write\n/);
   assert.doesNotMatch(publish, /uses:|checkout|npm |go build|bash scripts/);
   const before = code.slice(0, code.indexOf("\n  publish:\n"));
@@ -244,4 +261,18 @@ test("the changelog starts with Unreleased, where a release's heading goes", () 
   const log = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
   const first = log.split("\n").find((line) => line.startsWith("## "));
   assert.equal(first, "## [Unreleased]");
+});
+
+test("the release is built with the Go and Node versions the source checks use", () => {
+  const read = (name) => readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8");
+  const pins = (text, key) => [...text.matchAll(new RegExp(`\\n\\s+${key}: '([^']+)'`, "g"))].map((m) => m[1]);
+  const release = read("release.yml");
+  const checks = read("source-checks.yml");
+  for (const key of ["go-version", "node-version"]) {
+    const built = pins(release, key);
+    const checked = pins(checks, key);
+    assert.equal(built.length, 1, `${key} in release.yml`);
+    assert.ok(checked.length >= 1, `${key} in source-checks.yml`);
+    assert.deepEqual([...new Set(checked)], built, `${key}: release.yml builds with ${built}, source-checks.yml tests ${checked}`);
+  }
 });

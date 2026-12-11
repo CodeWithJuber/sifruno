@@ -20,10 +20,15 @@ name: Release
 #      replaced: servers may have installed it.
 #
 # It never runs for a pull request. Only people who may push to this
-# repository can push a tag. Only the publish job holds a token that can
-# write (contents: write, to create the release), and that job checks out
-# and runs nothing from the repository: it fetches what the build job made,
-# checks its SHA-256 against the one the build job reported, and calls gh.
+# repository can push a tag, and a tag runs the workflow and release.sh of
+# its own commit, so those checks guard against mistakes, not against
+# someone with push access: the tag ruleset on v* and the reviewer of the
+# "release" environment do that (CONTRIBUTING.md, "Before the first
+# release"). Only the publish job holds a token that can write
+# (contents: write, to create the release). It checks out and runs nothing
+# from the repository: it fetches what the build job made, checks the
+# tarball's and the notes' SHA-256 against what the build job reported and
+# that the tag still names the commit that was built, and calls gh.
 
 on:
   push:
@@ -35,8 +40,11 @@ permissions:
 
 concurrency:
   group: release
-  # A release in progress finishes; a second tag waits for it.
+  # A release in progress finishes, and every tag pushed meanwhile waits its
+  # turn: with the default queue, a third tag would cancel the second's
+  # waiting run.
   cancel-in-progress: false
+  queue: max
 
 jobs:
   checks:
@@ -54,7 +62,9 @@ jobs:
       GOFLAGS: -mod=readonly
       TAG: ${{ github.ref_name }}
     outputs:
+      commit: ${{ steps.check.outputs.commit }}
       sha256: ${{ steps.build.outputs.sha256 }}
+      notes_sha256: ${{ steps.notes.outputs.sha256 }}
     steps:
       - name: Check out the tag with its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,11 +72,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: The tag can be released
+        id: check
         run: |
-          # main, to see that the tagged commit is part of it. The repository
-          # is public, so this needs no token.
+          # fetch-depth: 0 already brought main; this makes sure of it. The
+          # repository is public, so it needs no token.
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
           bash scripts/ci/release.sh check "$TAG"
+          echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -102,7 +114,10 @@ jobs:
           fi
           echo "$said"
       - name: Write the release's notes
-        run: bash scripts/ci/release.sh notes "$TAG" "$RUNNER_TEMP/release/sifruno-linux-amd64.tar.gz.sha256" >"$RUNNER_TEMP/release/notes.md"
+        id: notes
+        run: |
+          bash scripts/ci/release.sh notes "$TAG" "$RUNNER_TEMP/release/sifruno-linux-amd64.tar.gz.sha256" >"$RUNNER_TEMP/release/notes.md"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/release/notes.md" | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
       - name: Hand the release to the publish job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -116,6 +131,9 @@ jobs:
     needs: [checks, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # The run waits here for the approval of the environment's required
+    # reviewer, once one is set in Settings, Environments, release.
+    environment: release
     permissions:
       # actions: read fetches the build job's artifact; contents: write
       # creates the release.
@@ -125,40 +143,28 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
+      BUILT_COMMIT: ${{ needs.build.outputs.commit }}
       BUILT_SHA256: ${{ needs.build.outputs.sha256 }}
+      NOTES_SHA256: ${{ needs.build.outputs.notes_sha256 }}
     steps:
-      - name: Fetch what the build job made
+      - name: Check what the build job made, then publish it
         run: |
-          if ! command -v gh >/dev/null; then
-            echo "This runner image has no gh, which this job uses to fetch the build and create the release, so nothing is published." >&2
-            exit 1
-          fi
-          gh run download "$GITHUB_RUN_ID" --name sifruno-release --dir "$RUNNER_TEMP/release"
-          # gh puts one named artifact's files in the folder itself; look for
-          # the tarball, so that a gh that makes a subfolder works as well.
-          tarball="$(find "$RUNNER_TEMP/release" -type f -name sifruno-linux-amd64.tar.gz -print -quit)"
-          if [ -z "$tarball" ]; then
-            echo "The build job's artifact holds no sifruno-linux-amd64.tar.gz, so nothing is published." >&2
-            exit 1
-          fi
-          cd "$(dirname "$tarball")"
-          sha256sum --check --quiet sifruno-linux-amd64.tar.gz.sha256
-          fetched="$(cut -d' ' -f1 sifruno-linux-amd64.tar.gz.sha256)"
-          if [ -z "$BUILT_SHA256" ] || [ "$fetched" != "$BUILT_SHA256" ]; then
-            echo "The tarball fetched has SHA-256 \"$fetched\", but the build job reported \"$BUILT_SHA256\", so nothing is published." >&2
-            exit 1
-          fi
-          if [ ! -s notes.md ]; then
-            echo "The build job's artifact holds no release notes, so nothing is published." >&2
-            exit 1
-          fi
-          echo "RELEASE_DIR=$PWD" >>"$GITHUB_ENV"
-      - name: Publish the release
-        run: |
-          cd "$RELEASE_DIR"
+          stop() { echo "$*, so nothing is published." >&2; exit 1; }
+          command -v gh >/dev/null || stop "This runner image has no gh, which this job uses to fetch the build and create the release"
+          release="$RUNNER_TEMP/release"
+          # One named artifact: gh puts its files in --dir itself.
+          gh run download "$GITHUB_RUN_ID" --name sifruno-release --dir "$release"
+          cd "$release"
+          [ -f sifruno-linux-amd64.tar.gz ] && [ -s notes.md ] || stop "The build job's artifact does not hold the tarball and the notes"
+          tarball="$(sha256sum sifruno-linux-amd64.tar.gz | cut -d' ' -f1)"
+          notes="$(sha256sum notes.md | cut -d' ' -f1)"
+          [ -n "$BUILT_SHA256" ] && [ "$tarball" = "$BUILT_SHA256" ] || stop "The tarball fetched has SHA-256 $tarball, but the build job built $BUILT_SHA256"
+          [ "$(cut -d' ' -f1 sifruno-linux-amd64.tar.gz.sha256)" = "$tarball" ] || stop "The tarball's .sha256 file does not match the tarball"
+          [ -n "$NOTES_SHA256" ] && [ "$notes" = "$NOTES_SHA256" ] || stop "The notes fetched have SHA-256 $notes, but the build job wrote $NOTES_SHA256"
+          tagged="$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)" || stop "GitHub did not say which commit $TAG names"
+          [ -n "$BUILT_COMMIT" ] && [ "$tagged" = "$BUILT_COMMIT" ] || stop "$TAG now names commit $tagged, but the build job built $BUILT_COMMIT: the tag was moved during the run. Run the workflow again for the tag as it is now"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "A release $TAG already exists, published or as a draft, and this workflow never replaces one: servers may have installed it. Nothing was changed. A draft left by a run that stopped can be deleted on the Releases page, then this job run again. To ship a fix for a published release, tag the next version." >&2
-            exit 1
+            stop "A release $TAG already exists, published or as a draft, and this workflow never replaces one: servers may have installed it. A draft left by a run that stopped can be deleted on the Releases page, then this job run again. To ship a fix for a published release, tag the next version"
           fi
           gh release create "$TAG" --verify-tag --title "Sifruno $TAG" --notes-file notes.md \
             sifruno-linux-amd64.tar.gz sifruno-linux-amd64.tar.gz.sha256

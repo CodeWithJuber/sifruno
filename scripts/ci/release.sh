@@ -6,10 +6,15 @@
 #   bash scripts/ci/release.sh check vX.Y.Z
 #     Passes when the tag is a release tag newer than every release tag there
 #     is, the commit checked out is a commit of main with no changed files,
-#     CHANGELOG.md has a section "## [X.Y.Z]" with at least one entry, and
-#     package.json and web/package.json carry version X.Y.Z. Otherwise it
-#     prints each thing that is wrong, why it matters and what to do, and
-#     exits 1.
+#     CHANGELOG.md has a section "## [X.Y.Z]" with at least one entry and no
+#     entry left under "## [Unreleased]", and package.json and
+#     web/package.json carry version X.Y.Z. Otherwise it prints each thing
+#     that is wrong, why it matters and what to do, and exits 1.
+#
+#     It guards against mistakes. It cannot stop someone who may push to the
+#     repository, since a tag runs the copy of this script in its own commit:
+#     the tag ruleset and the release environment's reviewer do that
+#     (CONTRIBUTING.md, "Releases").
 #
 #   bash scripts/ci/release.sh notes vX.Y.Z TARBALL.sha256
 #     Prints the release's notes in Markdown: the changelog's section for
@@ -25,8 +30,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="${SIFRUNO_RELEASE_REPO:-$(cd "$HERE/../.." && pwd)}"
 MAIN="${SIFRUNO_RELEASE_MAIN:-origin/main}"
 PROJECT=https://github.com/CodeWithJuber/sifruno
-# The form internal/version and scripts/install/build-release.sh take.
-release_tag='^v[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$'
+# The form internal/version and scripts/install/build-release.sh take, less
+# leading zeros: version.Compare reads v0.02.0 as v0.2.0, while sort -V puts
+# it after v0.1.9, so such a tag could be published and never offered.
+number='(0|[1-9][0-9]{0,3})'
+release_tag="^v${number}[.]${number}[.]${number}\$"
+
 # GitHub refuses release notes longer than 125,000 characters.
 notes_limit=100000
 
@@ -102,6 +111,11 @@ check() {
     problem "CHANGELOG.md has no section \"## [$version]\" with an entry." \
       "That section is the release's notes, and the panel's Updates page links to them." \
       "Add the heading \"## [$version] - $(date -u +%Y-%m-%d)\" directly under \"## [Unreleased]\", so that the entries below it become this release's. Merge that to main, then tag the merged commit."
+  fi
+  if grep -q '^- ' <<<"$(section Unreleased)"; then
+    problem "CHANGELOG.md has entries under \"## [Unreleased]\" at this commit." \
+      "They are changes this commit holds, merged after the release's own pull request, and the release's notes would leave them out." \
+      "Tag the commit where the \"Release $version\" pull request was merged, or move these entries under \"## [$version]\" in another pull request first."
   fi
 
   for file in package.json web/package.json; do

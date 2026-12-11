@@ -107,28 +107,77 @@ panel's **Updates** page offers to an installed one. Merging to `main` does
 not make one: until a tag is pushed, both keep showing the previous release,
 however far `main` has moved.
 
+### Before the first release
+
+The workflow's checks catch mistakes. Only the repository's settings stop
+someone with push access from publishing, and only the owner can change
+them. Set these once, under **Settings**:
+
+- **Rules → Rulesets → New tag ruleset** for `refs/tags/v*` that lets only
+  the maintainer create, move or delete these tags. Without it, anyone who
+  can push can push a version tag.
+- **Rules → Rulesets → New branch ruleset** for `main` that requires a pull
+  request and the source checks, so a commit of `main` has been reviewed
+  before it can be tagged.
+- **Environments → New environment** named `release`, with the maintainer as
+  its required reviewer. The publish job waits there, so a pushed tag
+  publishes nothing until the maintainer approves the run.
+- **General → Releases → Enable release immutability**, so a published
+  release's files and tag can never be changed. It applies only to releases
+  published after it is turned on.
+
+The first release made by the workflow also needs one changelog fix:
+v0.1.0 was cut by hand and the changelog has no `## [0.1.0]` heading. In the
+first release's pull request, add `## [0.1.0] - 2026-12-08` above the entries
+v0.1.0 already had, so its notes list only what is new.
+
+### Cutting a release
+
 1. Open a pull request named "Release X.Y.Z" that does two things:
    - In [CHANGELOG.md](CHANGELOG.md), add the heading
      `## [X.Y.Z] - YYYY-MM-DD` directly under `## [Unreleased]`. The entries
-     below it become this release's, and "Unreleased" starts empty.
+     below it become this release's, and "Unreleased" is left empty.
    - Raise the version in the package files: run
      `npm version X.Y.Z --no-git-tag-version` in the repository's root and
      again in `web/`.
-2. After it is merged, tag the merged commit on `main` and push the tag:
+2. After it is merged, tag the commit the merge made, not whatever `main`
+   points to by then, and push the tag. The pull request's page names that
+   commit ("merged commit …"):
 
    ```bash
-   git switch main && git pull --ff-only
+   git fetch origin
+   git switch --detach MERGE_COMMIT
    bash scripts/ci/release.sh check vX.Y.Z
    git tag vX.Y.Z
    git push origin vX.Y.Z
+   git switch main
    ```
 
    `release.sh check` is the workflow's first step. It refuses a tag that is
-   not a commit of `main`, is not newer than the last release, or comes
-   without its changelog section and package versions, and says what to do.
-3. Watch the **Release** run in the Actions tab. When it is green, the release
-   is on the [Releases page](https://github.com/CodeWithJuber/sifruno/releases),
-   and a server's **Updates** page offers it within a few minutes.
+   not a commit of `main` or is not newer than the last release, and a commit
+   whose changelog has no section for the version or still has entries under
+   "Unreleased", or whose package files carry another version. Each refusal
+   says what to do.
+3. Watch the **Release** run in the Actions tab. When it reaches the publish
+   job, it waits for approval: open the run, choose **Review deployments**,
+   tick `release` and approve. When the run is green, the release is on the
+   [Releases page](https://github.com/CodeWithJuber/sifruno/releases), and a
+   server's **Updates** page offers it within a few minutes.
+
+### When a release run fails
+
+- **A check or the build failed.** Nothing was published. Fix the cause in a
+  pull request that puts its changelog entry in the `## [X.Y.Z]` section, not
+  under "Unreleased". Then delete the tag (`git push origin :refs/tags/vX.Y.Z`
+  and `git tag -d vX.Y.Z`) and repeat step 2 on the new merge commit.
+- **The run stopped for a reason outside the repository** (a runner or
+  network error) or was cancelled. Open the run and choose **Re-run failed
+  jobs**. The publish job checks again that the tag still names the commit
+  that was built.
+- **The publish job says a release for the tag already exists.** If it is a
+  draft that an interrupted run left behind, delete the draft on the Releases
+  page and re-run the publish job. If it is published, leave it: release the
+  next version instead.
 
 Before 1.0.0, raise the middle number for a release with new features and the
 last number for one with fixes only. A published release is never replaced,

@@ -448,9 +448,12 @@
   checks that its programs say they are that version, and publishes the
   tarball with its SHA-256 and this changelog's section as notes. A tag
   that is not a commit of `main`, is not newer than the last release, or
-  has no changelog section is refused before anything is built.
-  CONTRIBUTING.md ("Releases") has the steps. Until now a release was built
-  and uploaded by hand.
+  has no changelog section, or a commit with entries still under
+  "Unreleased", is refused before anything is built. The publish step
+  waits for the maintainer's approval in the `release` environment, and
+  checks that the tag still names the commit that was built.
+  CONTRIBUTING.md ("Releases") has the steps and the repository settings
+  to turn on first. Until now a release was built and uploaded by hand.
 - Updates: an admin opens **Updates** and sees which Sifruno the server
   runs and the latest release on GitHub, with a link to what's new.
   **Update now** asks first (the panel restarts and may not answer for a

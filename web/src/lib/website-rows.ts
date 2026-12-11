@@ -105,7 +105,9 @@ function customerEntry(site: RowWebsite, access: RowAccess, customers: RowCustom
     case "one": return access.viewAs ? { id: "view-as", label: "View as customer", group: "Customer", viewAs: choice.username, testId: "row-view-as" } : undefined;
     case "several": return access.viewAs ? pick : undefined;
     case "unknown": return access.viewAs ? pick : undefined;
-    case "none": return access.giveLogin
+    // A partly deleted website no longer serves (its hosting account is
+    // gone), so a new customer would have nothing to open.
+    case "none": return access.giveLogin && site.state !== "partly_deleted"
       ? { id: "give-login", label: "Give a customer a login", group: "Customer", to: "/customers", search: { new: 1, website: site.account_id }, testId: "row-give-login" }
       : undefined;
   }

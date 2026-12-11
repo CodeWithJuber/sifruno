@@ -57,8 +57,10 @@ test("Suspend for a live website, Resume for a suspended one, neither while it n
   assert.deepEqual(change("suspended"), [["Resume", "active"]]);
   assert.deepEqual(change("recovery_required"), []);
   assert.deepEqual(change("partly_deleted"), []);
-  // A partly deleted website keeps Manage website and its customer entry.
+  // A partly deleted website keeps Manage website and View as customer.
   assert.deepEqual(ids(rows.rowEntries(site("a", { state: "partly_deleted" }), admin, whose)), ["manage", "view-as"]);
+  // With no customer, it is not offered a new login: nothing is left to open.
+  assert.deepEqual(ids(rows.rowEntries(site("c", { state: "partly_deleted" }), admin, whose)), ["manage"]);
   assert.equal(rows.rowStateChange("active"), "suspend");
   assert.equal(rows.rowStateChange("unknown_word"), undefined);
 });

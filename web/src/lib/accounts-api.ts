@@ -69,14 +69,14 @@ export class AccountsApiError extends Error {
 }
 
 function message(status: number): string {
-  if (status === 401) return "Your local operator session is missing or expired. Sign in again; your form values are kept.";
-  if (status === 403) return "The local operator session or request origin was rejected. Refresh the session and try again.";
-  if (status === 404) return "The account was not found. Refresh the account list before trying again.";
-  if (status === 409) return "The account changed or already exists. Your form values are kept; refresh and review before retrying.";
+  if (status === 401) return "Your sign-in has ended. Sign in again; your form values are kept.";
+  if (status === 403) return "The panel refused the request because the session or page origin did not match. Refresh the session and try again.";
+  if (status === 404) return "The hosting account was not found. Refresh the list before trying again.";
+  if (status === 409) return "The hosting account changed or already exists. Your form values are kept; refresh and review before retrying.";
   if (status === 422) return "Check the username, domain and action reason. No change was confirmed.";
   if (status === 429) return "Too many sign-in attempts. Wait before trying again.";
-  if (status === 503) return "The Linux account broker is unavailable. No account change was confirmed.";
-  return `The local account service returned HTTP ${status}. No change was confirmed.`;
+  if (status === 503) return "The Panel helper is not available. No hosting account change was confirmed.";
+  return "The server answered with an error. No change was confirmed.";
 }
 
 async function request<T>(

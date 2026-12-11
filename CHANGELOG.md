@@ -15,6 +15,28 @@
   says why. After the delete, the page says that any backups the website
   had are still on the backup storage and that the panel no longer lists
   them. On a phone the dialog opens at its top.
+- A website's Files tab has an SFTP guide in place of "How SFTP works".
+  Under SFTP access, "Connect with an SFTP app" has a tab for FileZilla,
+  WinSCP, Cyberduck and Terminal. Each tab goes from finding or making an
+  SSH key, to adding its public half to the website, to the app's own
+  fields, with the website's server address and username in the steps
+  and a Copy button on each. The steps look for a key you already have
+  before making one, and say to answer "n" if `ssh-keygen` asks to
+  overwrite it. The port is given as "usually 22", because the panel
+  cannot see a moved SSH port, with who to ask. "If it does not connect"
+  covers a refused key, a refused or timed-out connection, the host key
+  question, a password prompt and where the files are. Each app's steps
+  follow its own documentation; no SFTP connection was made to test
+  them.
+- At a move's Cutover step, the move page asks for a look at the
+  domain's MX record before the domain's records change. It used to say
+  "Leave the MX and other email records as they are". In a zone made the
+  cPanel way the MX record names the domain itself, so pointing the
+  domain here would send its email to this server, which receives none.
+  The step now says to give the mail server a name of its own first, and
+  the line a move writes in its history says the same.
+- The full-disk alert no longer says "email cannot be received": this
+  server receives no email.
 - The admin's Home lists what the server's checks found. "Needs
   attention" now includes a website whose last backup failed, beside the
   disk and certificate problems Home already showed, each once and with a
@@ -331,6 +353,28 @@
   that stops says why it stopped.
   Turning a customer's sign-in off still leaves their websites as they
   are, and now says so. The search (Ctrl+K) finds the job.
+- Close customer. A customer's row in Customers offers "Close
+  customer…", for server admins. One dialog lists the customer's
+  websites with Keep or Delete for each (Keep to start with; a website
+  another login also opens says so), shows what a delete removes and
+  what stays, offers a last backup of each website to delete, and asks
+  for the sign-in name typed in full. The panel then makes the backups,
+  deletes the chosen websites one after another and removes the login
+  last. It stops at the first refusal or unclear answer and never
+  removes the login after one; a website that was only partly deleted is
+  reported as that. Before it deletes anything it reads the websites and
+  logins again, and when a website to delete has changed since the
+  dialog opened it sends nothing and asks again. Try again never sends a
+  finished step twice.
+- Email in a customer's menu. Sifruno hosts no mailboxes yet, and the
+  page says so: where the customer's email lives, what this panel does
+  and does not do for it, what to check in the domain's DNS before it
+  points here so that email keeps arriving (the MX record, SPF, and mail
+  or webmail names that are aliases of the domain), how a website sends
+  email, and who to ask, with the host's contact when it is set. An
+  admin reaches the page from Settings, Other settings, and from the
+  search, and sees the server's side: no mail server is installed, what
+  customers are told, and what each kind of move leaves out.
 - Move several websites from one cPanel server as one list. After signing
   in to WHM, an admin filters the accounts, ticks up to 50 and reads one
   review for all: what will not be carried, which accounts cannot be

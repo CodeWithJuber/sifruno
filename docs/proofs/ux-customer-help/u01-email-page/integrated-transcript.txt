@@ -1,0 +1,354 @@
+PASS  customer 1440 contact-set: the menu's entries  [Home,Websites,Files,Email]
+PASS  customer 1440 contact-set: the menu has "Email"  [Email]
+PASS  customer 1440 contact-set: "Email" links to /email
+PASS  customer 1440 contact-set: the link opens /email
+PASS  customer 1440 contact-set: the menu entry is lit  [page ]
+PASS  customer 1440 contact-set: the page shows the customer's view
+PASS  customer 1440 contact-set: headings h1 then h2 in order  [H1:Email | H2:What this panel does for email | H2:Before you point your domain here | H2:Email sent by your website | H2:Who to ask]
+PASS  customer 1440 contact-set: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  customer 1440 contact-set: the lead says "This panel does not handle email"
+PASS  customer 1440 contact-set: says "Your mailboxes and the mail in them stay where they are now:…"
+PASS  customer 1440 contact-set: says "This panel does not create mailboxes, forwarders or webmail,…"
+PASS  customer 1440 contact-set: says "If your mailboxes are with your old host, they end when that…"
+PASS  customer 1440 contact-set: says "Pointing your website here means changing your domain's A re…"
+PASS  customer 1440 contact-set: says "That change can also send your email here, because a domain'…"
+PASS  customer 1440 contact-set: says "Before you change anything, look at your domain's MX record,…"
+PASS  customer 1440 contact-set: says "If it names your domain itself (such as example.com), or a n…"
+PASS  customer 1440 contact-set: says "If your domain has an SPF record (a TXT record starting with…"
+PASS  customer 1440 contact-set: says "Names your email programs or webmail use, such as mail.examp…"
+PASS  customer 1440 contact-set: says "Leave the other email records as they are, such as DKIM and …"
+PASS  customer 1440 contact-set: says "This page cannot see your DNS, so it cannot tell you whether…"
+PASS  customer 1440 contact-set: says "This panel does not set up a way to send that email, so it m…"
+PASS  customer 1440 contact-set: says "WordPress: add an SMTP plugin and enter those details in it.…"
+PASS  customer 1440 contact-set: says "Another PHP website: set its mail settings, or its mail libr…"
+PASS  customer 1440 contact-set: no button or form control on the page
+PASS  customer 1440 contact-set: names the host
+PASS  customer 1440 contact-set: the host's email, phone and support page are links
+PASS  customer 1440 contact-set: no "no contact" line
+PASS  customer 1440 contact-set: no link to an admin screen
+PASS  customer 1440 contact-set: no request the customer table refuses
+PASS  customer 1440 contact-set: no horizontal scroll
+PASS  customer 1440 contact-set: Tab reaches the page's links in reading order  [email-host-email,email-host-phone,email-host-url vs email-host-email,email-host-phone,email-host-url]
+PASS  customer 1440 contact-set: each has a visible focus outline  [solid 2px,solid 2px,solid 2px]
+PASS  customer 1440 contact-empty: the menu's entries  [Home,Websites,Files,Email]
+PASS  customer 1440 contact-empty: the menu has "Email"  [Email]
+PASS  customer 1440 contact-empty: "Email" links to /email
+PASS  customer 1440 contact-empty: the link opens /email
+PASS  customer 1440 contact-empty: the menu entry is lit  [page ]
+PASS  customer 1440 contact-empty: the page shows the customer's view
+PASS  customer 1440 contact-empty: headings h1 then h2 in order  [H1:Email | H2:What this panel does for email | H2:Before you point your domain here | H2:Email sent by your website | H2:Who to ask]
+PASS  customer 1440 contact-empty: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  customer 1440 contact-empty: the lead says "This panel does not handle email"
+PASS  customer 1440 contact-empty: says "Your mailboxes and the mail in them stay where they are now:…"
+PASS  customer 1440 contact-empty: says "This panel does not create mailboxes, forwarders or webmail,…"
+PASS  customer 1440 contact-empty: says "If your mailboxes are with your old host, they end when that…"
+PASS  customer 1440 contact-empty: says "Pointing your website here means changing your domain's A re…"
+PASS  customer 1440 contact-empty: says "That change can also send your email here, because a domain'…"
+PASS  customer 1440 contact-empty: says "Before you change anything, look at your domain's MX record,…"
+PASS  customer 1440 contact-empty: says "If it names your domain itself (such as example.com), or a n…"
+PASS  customer 1440 contact-empty: says "If your domain has an SPF record (a TXT record starting with…"
+PASS  customer 1440 contact-empty: says "Names your email programs or webmail use, such as mail.examp…"
+PASS  customer 1440 contact-empty: says "Leave the other email records as they are, such as DKIM and …"
+PASS  customer 1440 contact-empty: says "This page cannot see your DNS, so it cannot tell you whether…"
+PASS  customer 1440 contact-empty: says "This panel does not set up a way to send that email, so it m…"
+PASS  customer 1440 contact-empty: says "WordPress: add an SMTP plugin and enter those details in it.…"
+PASS  customer 1440 contact-empty: says "Another PHP website: set its mail settings, or its mail libr…"
+PASS  customer 1440 contact-empty: no button or form control on the page
+PASS  customer 1440 contact-empty: says contact your host, generic
+PASS  customer 1440 contact-empty: says the panel has no contact for the host
+PASS  customer 1440 contact-empty: no empty contact box
+PASS  customer 1440 contact-empty: no link to an admin screen
+PASS  customer 1440 contact-empty: no request the customer table refuses
+PASS  customer 1440 contact-empty: no horizontal scroll
+PASS  customer 1440 contact-empty: Tab reaches the page's links in reading order  [ vs ]
+PASS  customer 1440 contact-empty: each has a visible focus outline
+NOTE  customer 1440 contact-loading: Home kept the network busy; requests so far: /api/v1/session/setup,/api/v1/session,/api/v1/host-contact,/api/v1/websites/sites
+PASS  customer 1440 contact-loading: the menu's entries  [Home,Websites,Files,Email]
+PASS  customer 1440 contact-loading: the menu has "Email"  [Email]
+PASS  customer 1440 contact-loading: "Email" links to /email
+PASS  customer 1440 contact-loading: the link opens /email
+PASS  customer 1440 contact-loading: the menu entry is lit  [page ]
+PASS  customer 1440 contact-loading: the page shows the customer's view
+PASS  customer 1440 contact-loading: headings h1 then h2 in order  [H1:Email | H2:What this panel does for email | H2:Before you point your domain here | H2:Email sent by your website | H2:Who to ask]
+PASS  customer 1440 contact-loading: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  customer 1440 contact-loading: the lead says "This panel does not handle email"
+PASS  customer 1440 contact-loading: says "Your mailboxes and the mail in them stay where they are now:…"
+PASS  customer 1440 contact-loading: says "This panel does not create mailboxes, forwarders or webmail,…"
+PASS  customer 1440 contact-loading: says "If your mailboxes are with your old host, they end when that…"
+PASS  customer 1440 contact-loading: says "Pointing your website here means changing your domain's A re…"
+PASS  customer 1440 contact-loading: says "That change can also send your email here, because a domain'…"
+PASS  customer 1440 contact-loading: says "Before you change anything, look at your domain's MX record,…"
+PASS  customer 1440 contact-loading: says "If it names your domain itself (such as example.com), or a n…"
+PASS  customer 1440 contact-loading: says "If your domain has an SPF record (a TXT record starting with…"
+PASS  customer 1440 contact-loading: says "Names your email programs or webmail use, such as mail.examp…"
+PASS  customer 1440 contact-loading: says "Leave the other email records as they are, such as DKIM and …"
+PASS  customer 1440 contact-loading: says "This page cannot see your DNS, so it cannot tell you whether…"
+PASS  customer 1440 contact-loading: says "This panel does not set up a way to send that email, so it m…"
+PASS  customer 1440 contact-loading: says "WordPress: add an SMTP plugin and enter those details in it.…"
+PASS  customer 1440 contact-loading: says "Another PHP website: set its mail settings, or its mail libr…"
+PASS  customer 1440 contact-loading: no button or form control on the page
+PASS  customer 1440 contact-loading: says contact your host, generic
+PASS  customer 1440 contact-loading: no "no contact" line
+PASS  customer 1440 contact-loading: no contact box
+PASS  customer 1440 contact-loading: no claim the host set nothing
+PASS  customer 1440 contact-loading: no link to an admin screen
+PASS  customer 1440 contact-loading: no request the customer table refuses
+PASS  customer 1440 contact-loading: no horizontal scroll
+PASS  customer 1440 contact-loading: Tab reaches the page's links in reading order  [ vs ]
+PASS  customer 1440 contact-loading: each has a visible focus outline
+PASS  customer 1440 contact-failed: the menu's entries  [Home,Websites,Files,Email]
+PASS  customer 1440 contact-failed: the menu has "Email"  [Email]
+PASS  customer 1440 contact-failed: "Email" links to /email
+PASS  customer 1440 contact-failed: the link opens /email
+PASS  customer 1440 contact-failed: the menu entry is lit  [page ]
+PASS  customer 1440 contact-failed: the page shows the customer's view
+PASS  customer 1440 contact-failed: headings h1 then h2 in order  [H1:Email | H2:What this panel does for email | H2:Before you point your domain here | H2:Email sent by your website | H2:Who to ask]
+PASS  customer 1440 contact-failed: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  customer 1440 contact-failed: the lead says "This panel does not handle email"
+PASS  customer 1440 contact-failed: says "Your mailboxes and the mail in them stay where they are now:…"
+PASS  customer 1440 contact-failed: says "This panel does not create mailboxes, forwarders or webmail,…"
+PASS  customer 1440 contact-failed: says "If your mailboxes are with your old host, they end when that…"
+PASS  customer 1440 contact-failed: says "Pointing your website here means changing your domain's A re…"
+PASS  customer 1440 contact-failed: says "That change can also send your email here, because a domain'…"
+PASS  customer 1440 contact-failed: says "Before you change anything, look at your domain's MX record,…"
+PASS  customer 1440 contact-failed: says "If it names your domain itself (such as example.com), or a n…"
+PASS  customer 1440 contact-failed: says "If your domain has an SPF record (a TXT record starting with…"
+PASS  customer 1440 contact-failed: says "Names your email programs or webmail use, such as mail.examp…"
+PASS  customer 1440 contact-failed: says "Leave the other email records as they are, such as DKIM and …"
+PASS  customer 1440 contact-failed: says "This page cannot see your DNS, so it cannot tell you whether…"
+PASS  customer 1440 contact-failed: says "This panel does not set up a way to send that email, so it m…"
+PASS  customer 1440 contact-failed: says "WordPress: add an SMTP plugin and enter those details in it.…"
+PASS  customer 1440 contact-failed: says "Another PHP website: set its mail settings, or its mail libr…"
+PASS  customer 1440 contact-failed: no button or form control on the page
+PASS  customer 1440 contact-failed: says contact your host, generic
+PASS  customer 1440 contact-failed: no "no contact" line
+PASS  customer 1440 contact-failed: no contact box
+PASS  customer 1440 contact-failed: no claim the host set nothing
+PASS  customer 1440 contact-failed: no link to an admin screen
+PASS  customer 1440 contact-failed: no request the customer table refuses
+PASS  customer 1440 contact-failed: no horizontal scroll
+PASS  customer 1440 contact-failed: Tab reaches the page's links in reading order  [ vs ]
+PASS  customer 1440 contact-failed: each has a visible focus outline
+NOTE  admin 1440 contact-set: Home kept the network busy; requests so far: /api/v1/session/setup,/api/v1/session,/api/v1/platform,/api/v1/server,/api/v1/services,/api/v1/host-contact,/api/v1/session/passkey-login,/api/v1/websites/sites,/api/v1/websites/jobs,/api/v1/websites/backup-storage,/api/v1/session/customers,/api/v1/alerts
+PASS  admin 1440 contact-set: the menu's entries  [Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates]
+PASS  admin 1440 contact-set: the admin's menu has no "Email"
+PASS  admin 1440 contact-set: Settings, Other settings links to /email  [Email Where customers' email lives, and what this panel does for it]
+NOTE  admin 1440 contact-set: request failed: GET /api/v1/budget net::ERR_ABORTED
+PASS  admin 1440 contact-set: the link opens /email
+PASS  admin 1440 contact-set: the page shows the admin's view
+PASS  admin 1440 contact-set: headings h1 then h2 in order  [H1:Email | H2:What this server does for email | H2:Before a domain points here | H2:What your customers see | H2:What a move leaves out]
+PASS  admin 1440 contact-set: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  admin 1440 contact-set: the lead says "Sifruno does not host email"
+PASS  admin 1440 contact-set: says "The older cPanel-compatible API (WHM API 1), for admins only…"
+PASS  admin 1440 contact-set: says "The installer sets up no mail server and opens no mail port.…"
+PASS  admin 1440 contact-set: says "The panel itself sends no email. Its alerts go to a webhook.…"
+PASS  admin 1440 contact-set: says "In a zone made the cPanel way, the MX record names the domai…"
+PASS  admin 1440 contact-set: says "A name email programs use, such as mail or webmail, follows …"
+PASS  admin 1440 contact-set: says "Customers have Email in their menu. It tells them:…"
+PASS  admin 1440 contact-set: says "from a cPanel server, it copies the website's files, databas…"
+PASS  admin 1440 contact-set: says "from a cPanel backup file, it copies the website's files, da…"
+PASS  admin 1440 contact-set: says "from another Linux server, it copies the website's files, on…"
+PASS  admin 1440 contact-set: says "At Cutover, the move asks you to check the domain's MX recor…"
+PASS  admin 1440 contact-set: says "If that server also runs the domain's DNS, move the DNS firs…"
+PASS  admin 1440 contact-set: no button or form control on the page
+PASS  admin 1440 contact-set: says what customers see of the contact  [They are told to contact HostLelo (your host), with the contact details from Settings, Your business.]
+PASS  admin 1440 contact-set: links to Settings' Alerts and Your business
+PASS  admin 1440 contact-set: no horizontal scroll
+PASS  admin 1440 contact-set: Tab reaches the page's links in reading order  [email-link-alerts,email-link-business vs email-link-alerts,email-link-business]
+PASS  admin 1440 contact-set: each has a visible focus outline  [solid 2px,solid 2px]
+NOTE  admin 1440 contact-empty: Home kept the network busy; requests so far: /api/v1/session/setup,/api/v1/session,/api/v1/platform,/api/v1/server,/api/v1/services,/api/v1/host-contact,/api/v1/session/passkey-login,/api/v1/websites/sites,/api/v1/websites/jobs,/api/v1/websites/backup-storage,/api/v1/session/customers,/api/v1/alerts
+PASS  admin 1440 contact-empty: the menu's entries  [Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates]
+PASS  admin 1440 contact-empty: the admin's menu has no "Email"
+PASS  admin 1440 contact-empty: Settings, Other settings links to /email  [Email Where customers' email lives, and what this panel does for it]
+NOTE  admin 1440 contact-empty: request failed: GET /api/v1/budget net::ERR_ABORTED
+PASS  admin 1440 contact-empty: the link opens /email
+PASS  admin 1440 contact-empty: the page shows the admin's view
+PASS  admin 1440 contact-empty: headings h1 then h2 in order  [H1:Email | H2:What this server does for email | H2:Before a domain points here | H2:What your customers see | H2:What a move leaves out]
+PASS  admin 1440 contact-empty: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  admin 1440 contact-empty: the lead says "Sifruno does not host email"
+PASS  admin 1440 contact-empty: says "The older cPanel-compatible API (WHM API 1), for admins only…"
+PASS  admin 1440 contact-empty: says "The installer sets up no mail server and opens no mail port.…"
+PASS  admin 1440 contact-empty: says "The panel itself sends no email. Its alerts go to a webhook.…"
+PASS  admin 1440 contact-empty: says "In a zone made the cPanel way, the MX record names the domai…"
+PASS  admin 1440 contact-empty: says "A name email programs use, such as mail or webmail, follows …"
+PASS  admin 1440 contact-empty: says "Customers have Email in their menu. It tells them:…"
+PASS  admin 1440 contact-empty: says "from a cPanel server, it copies the website's files, databas…"
+PASS  admin 1440 contact-empty: says "from a cPanel backup file, it copies the website's files, da…"
+PASS  admin 1440 contact-empty: says "from another Linux server, it copies the website's files, on…"
+PASS  admin 1440 contact-empty: says "At Cutover, the move asks you to check the domain's MX recor…"
+PASS  admin 1440 contact-empty: says "If that server also runs the domain's DNS, move the DNS firs…"
+PASS  admin 1440 contact-empty: no button or form control on the page
+PASS  admin 1440 contact-empty: says what customers see of the contact  [They are told to contact “your host”, with no name and no way to reach you: Settings, Your business is empty.]
+PASS  admin 1440 contact-empty: links to Settings' Alerts and Your business
+PASS  admin 1440 contact-empty: no horizontal scroll
+PASS  admin 1440 contact-empty: Tab reaches the page's links in reading order  [email-link-alerts,email-link-business vs email-link-alerts,email-link-business]
+PASS  admin 1440 contact-empty: each has a visible focus outline  [solid 2px,solid 2px]
+NOTE  admin 1440 contact-loading: Home kept the network busy; requests so far: /api/v1/session/setup,/api/v1/session,/api/v1/platform,/api/v1/server,/api/v1/services,/api/v1/host-contact,/api/v1/session/passkey-login,/api/v1/websites/sites,/api/v1/websites/jobs,/api/v1/websites/backup-storage,/api/v1/session/customers,/api/v1/alerts
+PASS  admin 1440 contact-loading: the menu's entries  [Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates]
+PASS  admin 1440 contact-loading: the admin's menu has no "Email"
+PASS  admin 1440 contact-loading: Settings, Other settings links to /email  [Email Where customers' email lives, and what this panel does for it]
+NOTE  admin 1440 contact-loading: request failed: GET /api/v1/budget net::ERR_ABORTED
+NOTE  admin 1440 contact-loading: request failed: GET /api/v1/host-contact net::ERR_ABORTED
+PASS  admin 1440 contact-loading: the link opens /email
+PASS  admin 1440 contact-loading: the page shows the admin's view
+PASS  admin 1440 contact-loading: headings h1 then h2 in order  [H1:Email | H2:What this server does for email | H2:Before a domain points here | H2:What your customers see | H2:What a move leaves out]
+PASS  admin 1440 contact-loading: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  admin 1440 contact-loading: the lead says "Sifruno does not host email"
+PASS  admin 1440 contact-loading: says "The older cPanel-compatible API (WHM API 1), for admins only…"
+PASS  admin 1440 contact-loading: says "The installer sets up no mail server and opens no mail port.…"
+PASS  admin 1440 contact-loading: says "The panel itself sends no email. Its alerts go to a webhook.…"
+PASS  admin 1440 contact-loading: says "In a zone made the cPanel way, the MX record names the domai…"
+PASS  admin 1440 contact-loading: says "A name email programs use, such as mail or webmail, follows …"
+PASS  admin 1440 contact-loading: says "Customers have Email in their menu. It tells them:…"
+PASS  admin 1440 contact-loading: says "from a cPanel server, it copies the website's files, databas…"
+PASS  admin 1440 contact-loading: says "from a cPanel backup file, it copies the website's files, da…"
+PASS  admin 1440 contact-loading: says "from another Linux server, it copies the website's files, on…"
+PASS  admin 1440 contact-loading: says "At Cutover, the move asks you to check the domain's MX recor…"
+PASS  admin 1440 contact-loading: says "If that server also runs the domain's DNS, move the DNS firs…"
+PASS  admin 1440 contact-loading: no button or form control on the page
+PASS  admin 1440 contact-loading: says what customers see of the contact  [They are told to contact you, with what Settings, Your business holds: your name, and your email address, phone number or support page where you set them.]
+PASS  admin 1440 contact-loading: no claim Your business is empty  [They are told to contact you, with what Settings, Your business holds: your name, and your email address, phone number or support page where you set them.]
+PASS  admin 1440 contact-loading: links to Settings' Alerts and Your business
+PASS  admin 1440 contact-loading: no horizontal scroll
+PASS  admin 1440 contact-loading: Tab reaches the page's links in reading order  [email-link-alerts,email-link-business vs email-link-alerts,email-link-business]
+PASS  admin 1440 contact-loading: each has a visible focus outline  [solid 2px,solid 2px]
+NOTE  admin 1440 contact-failed: Home kept the network busy; requests so far: /api/v1/session/setup,/api/v1/session,/api/v1/platform,/api/v1/server,/api/v1/services,/api/v1/host-contact,/api/v1/session/passkey-login,/api/v1/websites/sites,/api/v1/websites/jobs,/api/v1/websites/backup-storage,/api/v1/session/customers,/api/v1/alerts
+PASS  admin 1440 contact-failed: the menu's entries  [Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates]
+PASS  admin 1440 contact-failed: the admin's menu has no "Email"
+PASS  admin 1440 contact-failed: Settings, Other settings links to /email  [Email Where customers' email lives, and what this panel does for it]
+NOTE  admin 1440 contact-failed: request failed: GET /api/v1/budget net::ERR_ABORTED
+PASS  admin 1440 contact-failed: the link opens /email
+PASS  admin 1440 contact-failed: the page shows the admin's view
+PASS  admin 1440 contact-failed: headings h1 then h2 in order  [H1:Email | H2:What this server does for email | H2:Before a domain points here | H2:What your customers see | H2:What a move leaves out]
+PASS  admin 1440 contact-failed: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  admin 1440 contact-failed: the lead says "Sifruno does not host email"
+PASS  admin 1440 contact-failed: says "The older cPanel-compatible API (WHM API 1), for admins only…"
+PASS  admin 1440 contact-failed: says "The installer sets up no mail server and opens no mail port.…"
+PASS  admin 1440 contact-failed: says "The panel itself sends no email. Its alerts go to a webhook.…"
+PASS  admin 1440 contact-failed: says "In a zone made the cPanel way, the MX record names the domai…"
+PASS  admin 1440 contact-failed: says "A name email programs use, such as mail or webmail, follows …"
+PASS  admin 1440 contact-failed: says "Customers have Email in their menu. It tells them:…"
+PASS  admin 1440 contact-failed: says "from a cPanel server, it copies the website's files, databas…"
+PASS  admin 1440 contact-failed: says "from a cPanel backup file, it copies the website's files, da…"
+PASS  admin 1440 contact-failed: says "from another Linux server, it copies the website's files, on…"
+PASS  admin 1440 contact-failed: says "At Cutover, the move asks you to check the domain's MX recor…"
+PASS  admin 1440 contact-failed: says "If that server also runs the domain's DNS, move the DNS firs…"
+PASS  admin 1440 contact-failed: no button or form control on the page
+PASS  admin 1440 contact-failed: says what customers see of the contact  [They are told to contact you, with what Settings, Your business holds: your name, and your email address, phone number or support page where you set them.]
+PASS  admin 1440 contact-failed: no claim Your business is empty  [They are told to contact you, with what Settings, Your business holds: your name, and your email address, phone number or support page where you set them.]
+PASS  admin 1440 contact-failed: links to Settings' Alerts and Your business
+PASS  admin 1440 contact-failed: no horizontal scroll
+PASS  admin 1440 contact-failed: Tab reaches the page's links in reading order  [email-link-alerts,email-link-business vs email-link-alerts,email-link-business]
+PASS  admin 1440 contact-failed: each has a visible focus outline  [solid 2px,solid 2px]
+PASS  customer 390 contact-set: the menu's entries  [Home,Websites,Files,Email]
+PASS  customer 390 contact-set: the menu has "Email"  [Email]
+PASS  customer 390 contact-set: "Email" links to /email
+PASS  customer 390 contact-set: the link opens /email
+PASS  customer 390 contact-set: the menu entry is lit  [page ]
+PASS  customer 390 contact-set: the page shows the customer's view
+PASS  customer 390 contact-set: headings h1 then h2 in order  [H1:Email | H2:What this panel does for email | H2:Before you point your domain here | H2:Email sent by your website | H2:Who to ask]
+PASS  customer 390 contact-set: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  customer 390 contact-set: the lead says "This panel does not handle email"
+PASS  customer 390 contact-set: says "Your mailboxes and the mail in them stay where they are now:…"
+PASS  customer 390 contact-set: says "This panel does not create mailboxes, forwarders or webmail,…"
+PASS  customer 390 contact-set: says "If your mailboxes are with your old host, they end when that…"
+PASS  customer 390 contact-set: says "Pointing your website here means changing your domain's A re…"
+PASS  customer 390 contact-set: says "That change can also send your email here, because a domain'…"
+PASS  customer 390 contact-set: says "Before you change anything, look at your domain's MX record,…"
+PASS  customer 390 contact-set: says "If it names your domain itself (such as example.com), or a n…"
+PASS  customer 390 contact-set: says "If your domain has an SPF record (a TXT record starting with…"
+PASS  customer 390 contact-set: says "Names your email programs or webmail use, such as mail.examp…"
+PASS  customer 390 contact-set: says "Leave the other email records as they are, such as DKIM and …"
+PASS  customer 390 contact-set: says "This page cannot see your DNS, so it cannot tell you whether…"
+PASS  customer 390 contact-set: says "This panel does not set up a way to send that email, so it m…"
+PASS  customer 390 contact-set: says "WordPress: add an SMTP plugin and enter those details in it.…"
+PASS  customer 390 contact-set: says "Another PHP website: set its mail settings, or its mail libr…"
+PASS  customer 390 contact-set: no button or form control on the page
+PASS  customer 390 contact-set: names the host
+PASS  customer 390 contact-set: the host's email, phone and support page are links
+PASS  customer 390 contact-set: no "no contact" line
+PASS  customer 390 contact-set: no link to an admin screen
+PASS  customer 390 contact-set: no request the customer table refuses
+PASS  customer 390 contact-set: no horizontal scroll
+PASS  customer 390 contact-empty: the menu's entries  [Home,Websites,Files,Email]
+PASS  customer 390 contact-empty: the menu has "Email"  [Email]
+PASS  customer 390 contact-empty: "Email" links to /email
+PASS  customer 390 contact-empty: the link opens /email
+PASS  customer 390 contact-empty: the menu entry is lit  [page ]
+PASS  customer 390 contact-empty: the page shows the customer's view
+PASS  customer 390 contact-empty: headings h1 then h2 in order  [H1:Email | H2:What this panel does for email | H2:Before you point your domain here | H2:Email sent by your website | H2:Who to ask]
+PASS  customer 390 contact-empty: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  customer 390 contact-empty: the lead says "This panel does not handle email"
+PASS  customer 390 contact-empty: says "Your mailboxes and the mail in them stay where they are now:…"
+PASS  customer 390 contact-empty: says "This panel does not create mailboxes, forwarders or webmail,…"
+PASS  customer 390 contact-empty: says "If your mailboxes are with your old host, they end when that…"
+PASS  customer 390 contact-empty: says "Pointing your website here means changing your domain's A re…"
+PASS  customer 390 contact-empty: says "That change can also send your email here, because a domain'…"
+PASS  customer 390 contact-empty: says "Before you change anything, look at your domain's MX record,…"
+PASS  customer 390 contact-empty: says "If it names your domain itself (such as example.com), or a n…"
+PASS  customer 390 contact-empty: says "If your domain has an SPF record (a TXT record starting with…"
+PASS  customer 390 contact-empty: says "Names your email programs or webmail use, such as mail.examp…"
+PASS  customer 390 contact-empty: says "Leave the other email records as they are, such as DKIM and …"
+PASS  customer 390 contact-empty: says "This page cannot see your DNS, so it cannot tell you whether…"
+PASS  customer 390 contact-empty: says "This panel does not set up a way to send that email, so it m…"
+PASS  customer 390 contact-empty: says "WordPress: add an SMTP plugin and enter those details in it.…"
+PASS  customer 390 contact-empty: says "Another PHP website: set its mail settings, or its mail libr…"
+PASS  customer 390 contact-empty: no button or form control on the page
+PASS  customer 390 contact-empty: says contact your host, generic
+PASS  customer 390 contact-empty: says the panel has no contact for the host
+PASS  customer 390 contact-empty: no empty contact box
+PASS  customer 390 contact-empty: no link to an admin screen
+PASS  customer 390 contact-empty: no request the customer table refuses
+PASS  customer 390 contact-empty: no horizontal scroll
+NOTE  admin 390 contact-set: Home kept the network busy; requests so far: /api/v1/session/setup,/api/v1/session,/api/v1/platform,/api/v1/server,/api/v1/services,/api/v1/host-contact,/api/v1/session/passkey-login,/api/v1/websites/sites,/api/v1/websites/jobs,/api/v1/websites/backup-storage,/api/v1/session/customers,/api/v1/alerts
+PASS  admin 390 contact-set: the menu's entries  [Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates]
+PASS  admin 390 contact-set: the admin's menu has no "Email"
+PASS  admin 390 contact-set: Settings, Other settings links to /email  [Email Where customers' email lives, and what this panel does for it]
+NOTE  admin 390 contact-set: request failed: GET /api/v1/budget net::ERR_ABORTED
+PASS  admin 390 contact-set: the link opens /email
+PASS  admin 390 contact-set: the page shows the admin's view
+PASS  admin 390 contact-set: headings h1 then h2 in order  [H1:Email | H2:What this server does for email | H2:Before a domain points here | H2:What your customers see | H2:What a move leaves out]
+PASS  admin 390 contact-set: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  admin 390 contact-set: the lead says "Sifruno does not host email"
+PASS  admin 390 contact-set: says "The older cPanel-compatible API (WHM API 1), for admins only…"
+PASS  admin 390 contact-set: says "The installer sets up no mail server and opens no mail port.…"
+PASS  admin 390 contact-set: says "The panel itself sends no email. Its alerts go to a webhook.…"
+PASS  admin 390 contact-set: says "In a zone made the cPanel way, the MX record names the domai…"
+PASS  admin 390 contact-set: says "A name email programs use, such as mail or webmail, follows …"
+PASS  admin 390 contact-set: says "Customers have Email in their menu. It tells them:…"
+PASS  admin 390 contact-set: says "from a cPanel server, it copies the website's files, databas…"
+PASS  admin 390 contact-set: says "from a cPanel backup file, it copies the website's files, da…"
+PASS  admin 390 contact-set: says "from another Linux server, it copies the website's files, on…"
+PASS  admin 390 contact-set: says "At Cutover, the move asks you to check the domain's MX recor…"
+PASS  admin 390 contact-set: says "If that server also runs the domain's DNS, move the DNS firs…"
+PASS  admin 390 contact-set: no button or form control on the page
+PASS  admin 390 contact-set: says what customers see of the contact  [They are told to contact HostLelo (your host), with the contact details from Settings, Your business.]
+PASS  admin 390 contact-set: links to Settings' Alerts and Your business
+PASS  admin 390 contact-set: no horizontal scroll
+NOTE  admin 390 contact-empty: Home kept the network busy; requests so far: /api/v1/session/setup,/api/v1/session,/api/v1/platform,/api/v1/server,/api/v1/services,/api/v1/host-contact,/api/v1/session/passkey-login,/api/v1/websites/sites,/api/v1/websites/jobs,/api/v1/websites/backup-storage,/api/v1/session/customers,/api/v1/alerts
+PASS  admin 390 contact-empty: the menu's entries  [Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates]
+PASS  admin 390 contact-empty: the admin's menu has no "Email"
+PASS  admin 390 contact-empty: Settings, Other settings links to /email  [Email Where customers' email lives, and what this panel does for it]
+NOTE  admin 390 contact-empty: request failed: GET /api/v1/budget net::ERR_ABORTED
+PASS  admin 390 contact-empty: the link opens /email
+PASS  admin 390 contact-empty: the page shows the admin's view
+PASS  admin 390 contact-empty: headings h1 then h2 in order  [H1:Email | H2:What this server does for email | H2:Before a domain points here | H2:What your customers see | H2:What a move leaves out]
+PASS  admin 390 contact-empty: the subtitle  [Where email lives, and what this panel does for it.]
+PASS  admin 390 contact-empty: the lead says "Sifruno does not host email"
+PASS  admin 390 contact-empty: says "The older cPanel-compatible API (WHM API 1), for admins only…"
+PASS  admin 390 contact-empty: says "The installer sets up no mail server and opens no mail port.…"
+PASS  admin 390 contact-empty: says "The panel itself sends no email. Its alerts go to a webhook.…"
+PASS  admin 390 contact-empty: says "In a zone made the cPanel way, the MX record names the domai…"
+PASS  admin 390 contact-empty: says "A name email programs use, such as mail or webmail, follows …"
+PASS  admin 390 contact-empty: says "Customers have Email in their menu. It tells them:…"
+PASS  admin 390 contact-empty: says "from a cPanel server, it copies the website's files, databas…"
+PASS  admin 390 contact-empty: says "from a cPanel backup file, it copies the website's files, da…"
+PASS  admin 390 contact-empty: says "from another Linux server, it copies the website's files, on…"
+PASS  admin 390 contact-empty: says "At Cutover, the move asks you to check the domain's MX recor…"
+PASS  admin 390 contact-empty: says "If that server also runs the domain's DNS, move the DNS firs…"
+PASS  admin 390 contact-empty: no button or form control on the page
+PASS  admin 390 contact-empty: says what customers see of the contact  [They are told to contact “your host”, with no name and no way to reach you: Settings, Your business is empty.]
+PASS  admin 390 contact-empty: links to Settings' Alerts and Your business
+PASS  admin 390 contact-empty: no horizontal scroll
+
+338 PASS, 0 FAIL, 0 page errors

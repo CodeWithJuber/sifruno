@@ -1,0 +1,252 @@
+PASS  admin 390: the page is "Activity" with its subtitle
+PASS  admin 390: "Who changed what" comes first, "Recovery checkpoints" under it  [Who changed what | Recovery checkpoints]
+PASS  admin 390: the checkpoints say what they are  [Encrypted copies of website files, kept before a change so it can be undone. For who changed what, see the list above.]
+PASS  admin 390: it says what is kept and for how long, without "every change"  [Kept here: each change made through this panel, by a signed-in admin or customer or an API token, and whether it worked.]
+PASS  admin 390: the first read asked for 50  [GET /api/v1/activity?limit=50]
+PASS  admin 390: 50 entries are listed and counted  [50 changes loaded]
+PASS  admin 390: entries are under "Today" and "Yesterday"  [Today | Yesterday]
+PASS  admin 390: "Today" holds today's 22 changes  [22]
+PASS  admin 390: a row shows only the time  [2:20 PM]
+PASS  admin 390: the full date and how long ago are its title  [Dec 11, 2026, 2:20 PM (40 minutes ago)]
+PASS  admin 390: newest: "Suspended a website" (its variant) by Admin, done
+PASS  admin 390: its website shows by domain, linked to its page  [/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
+PASS  admin 390: a hosting account's variant reads "Resumed a hosting account"
+PASS  admin 390: no "Suspended or resumed" is shown when the variant is known
+PASS  admin 390: the sentence "Created a customer login" is shown
+PASS  admin 390: the sentence "Added a domain to a website" is shown
+PASS  admin 390: the sentence "Changed Always use HTTPS on a website" is shown
+PASS  admin 390: the sentence "Created a static site" is shown
+PASS  admin 390: the sentence "Deleted a website" is shown
+PASS  admin 390: the sentence "Changed the alert settings" is shown
+PASS  admin 390: the sentence "Deleted a customer login" is shown
+PASS  admin 390: the sentence "Created a database" is shown
+PASS  admin 390: the sentence "Uploaded a file to a website" is shown
+PASS  admin 390: an unknown operation shows by method and path
+PASS  admin 390: who reads "Admin"
+PASS  admin 390: who reads "Customer bakery"
+PASS  admin 390: who reads "Admin, viewing as bakery"
+PASS  admin 390: who reads "An API token"
+PASS  admin 390: who reads "Customer nnnnnnnnnnn…"
+PASS  admin 390: a repeat reads "312 times, since <time>"  [312 times, since 8:42 AM]
+PASS  admin 390: the repeat is the customer's upload
+PASS  admin 390: a run that began the day before shows its date  [2 times, since Dec 10, 2026, 11:00 AM]
+PASS  admin 390: changes not listed are a quiet line under their entry
+PASS  admin 390: a website deleted since is named by the entry's own domain, with no link  [11:00 AMDeleted a websiteold.example.com · AdminTechnical detailsHTTP 200
+POST /api/v1/websites/sites/{account_id}/delete
+Operation delete-website
+Entry 125
+At 2026-12-11T11:00:00.000Z
+account_id dddddddddddddddddddddddddddddddd
+domain old.example.com]
+PASS  admin 390: an entry with no domain of its own, for a website deleted since, reads "a deleted website"
+PASS  admin 390: a create that was accepted reads "Started creating", with the website that has its domain now
+PASS  admin 390: a create whose domain no website has now shows the domain as text
+PASS  admin 390: Technical details are closed until asked
+PASS  admin 390: a customer login and a database are named
+PASS  admin 390: a 403 shows "Refused", HTTP 403 under Technical details
+PASS  admin 390: a 503 shows "Failed", HTTP 503 under Technical details
+PASS  admin 390: a long website domain links and wraps
+PASS  admin 390: on a phone, time and what on the first line  [696 696]
+PASS  admin 390: what it was about and who on the second  [719 719]
+PASS  admin 390: then the details button
+PASS  admin 390: 50 entries take 5724 px  [5724 px]
+PASS  admin 390: "Show older" is offered, no end line yet
+PASS  admin 390: no page overflow
+PASS  admin 390: nothing sticks out of the list sideways
+PASS  admin 390: Technical details open below the row
+PASS  admin 390: they hold the status, the route and the ids  [HTTP 200
+POST /api/v1/websites/sites/{account_id}/databases
+Operation create-site-database
+Entry 121
+At 2026-12-11T08:20:00.000Z
+Not listed before it: 40
+accoun]
+PASS  admin 390: no page overflow with Technical details open
+PASS  admin 390: nothing sticks out of the list (details open) sideways
+PASS  admin 390: searching a domain filters what is loaded  [22 of 50 match]
+PASS  admin 390: every entry shown is about shop.example.com
+PASS  admin 390: searching a variant's word finds its sentence  [4 of 50 match]
+PASS  admin 390: searching who works too  [11 of 50 match]
+PASS  admin 390: no match says so
+PASS  admin 390: a long hostile search answers
+PASS  admin 390: "Show older" sent limit and the cursor of the last entry  [GET /api/v1/activity?limit=50, GET /api/v1/activity?limit=50&cursor=81]
+PASS  admin 390: older days get their date as heading  [Today | Yesterday | Wednesday, December 9, 2026 | Tuesday, December 8, 2026]
+PASS  admin 390: with more to come, focus stays on "Show older"
+PASS  admin 390: all 130 loaded, the button goes
+PASS  admin 390: focus moves to the first older entry
+PASS  admin 390: the list ends with "The record starts here. Older changes are not kept."
+PASS  admin 390: no page overflow (all loaded)
+PASS  admin 390: "Only what failed" asks the server for failed=true  [GET /api/v1/activity?limit=50, GET /api/v1/activity?limit=50&cursor=81, GET /api/v1/activity?limit=50&cursor=31, GET /api/v1/activity?limit=50&failed=true]
+PASS  admin 390: only refused or failed changes are shown  [37]
+PASS  admin 390: nothing was sent that changes anything  [[]]
+PASS  admin 390: no page overflow (only failed)
+PASS  admin 1440: the page is "Activity" with its subtitle
+PASS  admin 1440: "Who changed what" comes first, "Recovery checkpoints" under it  [Who changed what | Recovery checkpoints]
+PASS  admin 1440: the checkpoints say what they are  [Encrypted copies of website files, kept before a change so it can be undone. For who changed what, see the list above.]
+PASS  admin 1440: it says what is kept and for how long, without "every change"  [Kept here: each change made through this panel, by a signed-in admin or customer or an API token, and whether it worked.]
+PASS  admin 1440: the first read asked for 50  [GET /api/v1/activity?limit=50]
+PASS  admin 1440: 50 entries are listed and counted  [50 changes loaded]
+PASS  admin 1440: entries are under "Today" and "Yesterday"  [Today | Yesterday]
+PASS  admin 1440: "Today" holds today's 22 changes  [22]
+PASS  admin 1440: a row shows only the time  [2:20 PM]
+PASS  admin 1440: the full date and how long ago are its title  [Dec 11, 2026, 2:20 PM (40 minutes ago)]
+PASS  admin 1440: newest: "Suspended a website" (its variant) by Admin, done
+PASS  admin 1440: its website shows by domain, linked to its page  [/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
+PASS  admin 1440: a hosting account's variant reads "Resumed a hosting account"
+PASS  admin 1440: no "Suspended or resumed" is shown when the variant is known
+PASS  admin 1440: the sentence "Created a customer login" is shown
+PASS  admin 1440: the sentence "Added a domain to a website" is shown
+PASS  admin 1440: the sentence "Changed Always use HTTPS on a website" is shown
+PASS  admin 1440: the sentence "Created a static site" is shown
+PASS  admin 1440: the sentence "Deleted a website" is shown
+PASS  admin 1440: the sentence "Changed the alert settings" is shown
+PASS  admin 1440: the sentence "Deleted a customer login" is shown
+PASS  admin 1440: the sentence "Created a database" is shown
+PASS  admin 1440: the sentence "Uploaded a file to a website" is shown
+PASS  admin 1440: an unknown operation shows by method and path
+PASS  admin 1440: who reads "Admin"
+PASS  admin 1440: who reads "Customer bakery"
+PASS  admin 1440: who reads "Admin, viewing as bakery"
+PASS  admin 1440: who reads "An API token"
+PASS  admin 1440: who reads "Customer nnnnnnnnnnn…"
+PASS  admin 1440: a repeat reads "312 times, since <time>"  [312 times, since 8:42 AM]
+PASS  admin 1440: the repeat is the customer's upload
+PASS  admin 1440: a run that began the day before shows its date  [2 times, since Dec 10, 2026, 11:00 AM]
+PASS  admin 1440: changes not listed are a quiet line under their entry
+PASS  admin 1440: a website deleted since is named by the entry's own domain, with no link  [11:00 AMDeleted a websiteold.example.com · AdminTechnical detailsHTTP 200
+POST /api/v1/websites/sites/{account_id}/delete
+Operation delete-website
+Entry 125
+At 2026-12-11T11:00:00.000Z
+account_id dddddddddddddddddddddddddddddddd
+domain old.example.com]
+PASS  admin 1440: an entry with no domain of its own, for a website deleted since, reads "a deleted website"
+PASS  admin 1440: a create that was accepted reads "Started creating", with the website that has its domain now
+PASS  admin 1440: a create whose domain no website has now shows the domain as text
+PASS  admin 1440: Technical details are closed until asked
+PASS  admin 1440: a customer login and a database are named
+PASS  admin 1440: a 403 shows "Refused", HTTP 403 under Technical details
+PASS  admin 1440: a 503 shows "Failed", HTTP 503 under Technical details
+PASS  admin 1440: a long website domain links and wraps
+PASS  admin 1440: one row: time, what, website and who side by side  [532,532,532,533]
+PASS  admin 1440: a plain entry is one row tall  [49 px]
+PASS  admin 1440: 50 entries take 3199 px  [3199 px]
+PASS  admin 1440: "Show older" is offered, no end line yet
+PASS  admin 1440: no page overflow
+PASS  admin 1440: nothing sticks out of the list sideways
+PASS  admin 1440: Technical details open below the row
+PASS  admin 1440: they hold the status, the route and the ids  [HTTP 200
+POST /api/v1/websites/sites/{account_id}/databases
+Operation create-site-database
+Entry 121
+At 2026-12-11T08:20:00.000Z
+Not listed before it: 40
+accoun]
+PASS  admin 1440: no page overflow with Technical details open
+PASS  admin 1440: nothing sticks out of the list (details open) sideways
+PASS  admin 1440: searching a domain filters what is loaded  [22 of 50 match]
+PASS  admin 1440: every entry shown is about shop.example.com
+PASS  admin 1440: searching a variant's word finds its sentence  [4 of 50 match]
+PASS  admin 1440: searching who works too  [11 of 50 match]
+PASS  admin 1440: no match says so
+PASS  admin 1440: a long hostile search answers
+PASS  admin 1440: "Show older" sent limit and the cursor of the last entry  [GET /api/v1/activity?limit=50, GET /api/v1/activity?limit=50&cursor=81]
+PASS  admin 1440: older days get their date as heading  [Today | Yesterday | Wednesday, December 9, 2026 | Tuesday, December 8, 2026]
+PASS  admin 1440: with more to come, focus stays on "Show older"
+PASS  admin 1440: all 130 loaded, the button goes
+PASS  admin 1440: focus moves to the first older entry
+PASS  admin 1440: the list ends with "The record starts here. Older changes are not kept."
+PASS  admin 1440: no page overflow (all loaded)
+PASS  admin 1440: "Only what failed" asks the server for failed=true  [GET /api/v1/activity?limit=50, GET /api/v1/activity?limit=50&cursor=81, GET /api/v1/activity?limit=50&cursor=31, GET /api/v1/activity?limit=50&failed=true]
+PASS  admin 1440: only refused or failed changes are shown  [37]
+PASS  admin 1440: nothing was sent that changes anything  [[]]
+PASS  admin 1440: no page overflow (only failed)
+PASS  keyboard 1440: Tab reaches the search field  [23 presses]
+PASS  keyboard 1440: typing filters  [4 of 50 match]
+PASS  keyboard 1440: Tab moves on to "Only what failed"
+PASS  keyboard 1440: then the newest entry's website link  [{"id":"activity-website","text":"shop.example.com"}]
+PASS  keyboard 1440: then its Technical details button
+PASS  keyboard 1440: Enter opens the details
+PASS  keyboard 1440: Space closes them
+PASS  keyboard 1440: Tab reaches "Show older"
+PASS  keyboard 1440: Enter on "Show older" loads 50 more, focus stays on it
+PASS  keyboard 1440: the last Enter loads the rest
+PASS  keyboard 1440: focus lands on the first older entry, not the page's top
+PASS  keyboard 1440: from there Tab carries on in the list  [activity-website]
+PASS  keyboard 1440: Space on "Only what failed" asks for failed=true
+PASS  keyboard 1440: focus stays on the checkbox while the list arrives
+PASS  empty 390: the empty state says what will appear  [No changes yetNo changes recorded yet. Changes made from now on appear here.]
+PASS  empty 390: no "Show older" when there is nothing
+PASS  empty 390: the checkpoints are still there
+PASS  empty 390: no page overflow
+PASS  empty 1440: the empty state says what will appear  [No changes yetNo changes recorded yet. Changes made from now on appear here.]
+PASS  empty 1440: no "Show older" when there is nothing
+PASS  empty 1440: the checkpoints are still there
+PASS  empty 1440: no page overflow
+PASS  read 403 390: it says what happened  [The record of changes could not be loadedOnly an admin of this server can see the record of changes.Next step: Sign in as an admin.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 403 (customer_not_allowed)Try again]
+PASS  read 403 390: why  [The record of changes could not be loadedOnly an admin of this server can see the record of changes.Next step: Sign in as an admin.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 403 (customer_not_allowed)Try again]
+PASS  read 403 390: what next  [The record of changes could not be loadedOnly an admin of this server can see the record of changes.Next step: Sign in as an admin.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 403 (customer_not_allowed)Try again]
+PASS  read 403 390: the request under Technical details  [Technical detailsGET /api/v1/activity?limit=50 returned HTTP 403 (customer_not_allowed)]
+PASS  read 403 390: it offers Try again
+PASS  read 403 390: the checkpoints are still there
+PASS  read 403 390: no page overflow
+PASS  read 403 390: nothing sticks out of the problem (details open) sideways
+PASS  read 403 1440: it says what happened  [The record of changes could not be loadedOnly an admin of this server can see the record of changes.Next step: Sign in as an admin.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 403 (customer_not_allowed)Try again]
+PASS  read 403 1440: why  [The record of changes could not be loadedOnly an admin of this server can see the record of changes.Next step: Sign in as an admin.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 403 (customer_not_allowed)Try again]
+PASS  read 403 1440: what next  [The record of changes could not be loadedOnly an admin of this server can see the record of changes.Next step: Sign in as an admin.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 403 (customer_not_allowed)Try again]
+PASS  read 403 1440: the request under Technical details  [Technical detailsGET /api/v1/activity?limit=50 returned HTTP 403 (customer_not_allowed)]
+PASS  read 403 1440: it offers Try again
+PASS  read 403 1440: the checkpoints are still there
+PASS  read 403 1440: no page overflow
+PASS  read 403 1440: nothing sticks out of the problem (details open) sideways
+PASS  read 503 390: it says what happened  [The record of changes could not be loadedThe record of changes could not be read: the panel could not open its files. Changes are still made. Check the Sifruno service log, then try again.Next step: Try again in a minute. If it keeps failing, check the Sifruno service log.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 503Try again]
+PASS  read 503 390: why  [The record of changes could not be loadedThe record of changes could not be read: the panel could not open its files. Changes are still made. Check the Sifruno service log, then try again.Next step: Try again in a minute. If it keeps failing, check the Sifruno service log.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 503Try again]
+PASS  read 503 390: what next  [The record of changes could not be loadedThe record of changes could not be read: the panel could not open its files. Changes are still made. Check the Sifruno service log, then try again.Next step: Try again in a minute. If it keeps failing, check the Sifruno service log.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 503Try again]
+PASS  read 503 390: the request under Technical details  [Technical detailsGET /api/v1/activity?limit=50 returned HTTP 503]
+PASS  read 503 390: it offers Try again
+PASS  read 503 390: the checkpoints are still there
+PASS  read 503 390: no page overflow
+PASS  read 503 390: nothing sticks out of the problem (details open) sideways
+PASS  read 503 1440: it says what happened  [The record of changes could not be loadedThe record of changes could not be read: the panel could not open its files. Changes are still made. Check the Sifruno service log, then try again.Next step: Try again in a minute. If it keeps failing, check the Sifruno service log.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 503Try again]
+PASS  read 503 1440: why  [The record of changes could not be loadedThe record of changes could not be read: the panel could not open its files. Changes are still made. Check the Sifruno service log, then try again.Next step: Try again in a minute. If it keeps failing, check the Sifruno service log.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 503Try again]
+PASS  read 503 1440: what next  [The record of changes could not be loadedThe record of changes could not be read: the panel could not open its files. Changes are still made. Check the Sifruno service log, then try again.Next step: Try again in a minute. If it keeps failing, check the Sifruno service log.Technical detailsGET /api/v1/activity?limit=50 returned HTTP 503Try again]
+PASS  read 503 1440: the request under Technical details  [Technical detailsGET /api/v1/activity?limit=50 returned HTTP 503]
+PASS  read 503 1440: it offers Try again
+PASS  read 503 1440: the checkpoints are still there
+PASS  read 503 1440: no page overflow
+PASS  read 503 1440: nothing sticks out of the problem (details open) sideways
+PASS  read lost 390: it says what happened  [The record of changes could not be loadedThe panel could not reach its server.Next step: Check that Sifruno is running and this computer is online, then try again.Technical detailsGET /api/v1/activity?limit=50: network errorTry again]
+PASS  read lost 390: why  [The record of changes could not be loadedThe panel could not reach its server.Next step: Check that Sifruno is running and this computer is online, then try again.Technical detailsGET /api/v1/activity?limit=50: network errorTry again]
+PASS  read lost 390: what next  [The record of changes could not be loadedThe panel could not reach its server.Next step: Check that Sifruno is running and this computer is online, then try again.Technical detailsGET /api/v1/activity?limit=50: network errorTry again]
+PASS  read lost 390: the request under Technical details  [Technical detailsGET /api/v1/activity?limit=50: network error]
+PASS  read lost 390: it offers Try again
+PASS  read lost 390: the checkpoints are still there
+PASS  read lost 390: no page overflow
+PASS  read lost 390: nothing sticks out of the problem (details open) sideways
+PASS  read lost 1440: it says what happened  [The record of changes could not be loadedThe panel could not reach its server.Next step: Check that Sifruno is running and this computer is online, then try again.Technical detailsGET /api/v1/activity?limit=50: network errorTry again]
+PASS  read lost 1440: why  [The record of changes could not be loadedThe panel could not reach its server.Next step: Check that Sifruno is running and this computer is online, then try again.Technical detailsGET /api/v1/activity?limit=50: network errorTry again]
+PASS  read lost 1440: what next  [The record of changes could not be loadedThe panel could not reach its server.Next step: Check that Sifruno is running and this computer is online, then try again.Technical detailsGET /api/v1/activity?limit=50: network errorTry again]
+PASS  read lost 1440: the request under Technical details  [Technical detailsGET /api/v1/activity?limit=50: network error]
+PASS  read lost 1440: it offers Try again
+PASS  read lost 1440: the checkpoints are still there
+PASS  read lost 1440: no page overflow
+PASS  read lost 1440: nothing sticks out of the problem (details open) sideways
+PASS  read lost 1440: Try again loads the record once the server answers
+PASS  customer 390: no link to Activity is offered
+PASS  customer 390: the address shows the panel's notice for an admin page  [ActivityWho changed what on this panel, and when.This page is for the server's adminYour login manages your own websites only.Go to your websites]
+PASS  customer 390: nothing asked /api/v1/activity
+PASS  customer 390: no page overflow
+PASS  customer 1440: no link to Activity is offered  [/ / /websites /websites/files /account]
+PASS  customer 1440: the address shows the panel's notice for an admin page  [ActivityWho changed what on this panel, and when.This page is for the server's adminYour login manages your own websites only.Go to your websites]
+PASS  customer 1440: nothing asked /api/v1/activity
+PASS  customer 1440: no page overflow
+PASS  viewing as 390: no link to Activity is offered
+PASS  viewing as 390: the address shows the panel's notice for an admin page  [ActivityWho changed what on this panel, and when.This page is for the server's adminYour login manages your own websites only.Go to your websites]
+PASS  viewing as 390: nothing asked /api/v1/activity
+PASS  viewing as 390: no page overflow
+PASS  viewing as 1440: no link to Activity is offered  [/ / /websites /websites/files /account]
+PASS  viewing as 1440: the address shows the panel's notice for an admin page  [ActivityWho changed what on this panel, and when.This page is for the server's adminYour login manages your own websites only.Go to your websites]
+PASS  viewing as 1440: nothing asked /api/v1/activity
+PASS  viewing as 1440: no page overflow
+
+226 PASS, 0 FAIL, 0 page errors

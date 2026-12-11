@@ -170,6 +170,10 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/alerts":      adminOnly,
 	"POST /api/v1/alerts/test": adminOnly,
 
+	// The record of changes (activity.go): it names every customer and
+	// website on the server. Admin only.
+	"GET /api/v1/activity": adminOnly,
+
 	// Hosting accounts: create, suspend, plans, delete, previews.
 	"GET /api/v1/accounts":              adminOnly,
 	"POST /api/v1/accounts":             adminOnly,
@@ -334,5 +338,7 @@ func customerScope(w http.ResponseWriter, r *http.Request, mux *routeMux, op *op
 		operator.WriteError(w, 401, "login_disabled", "Your panel session ended: the login was turned off or removed, or the customer you were viewing was removed. Reload the page.")
 		return false
 	}
+	// A change this table refuses is still recorded, by this principal.
+	noteActivity(r, p)
 	return customerAdmitted(w, r, mux, p)
 }

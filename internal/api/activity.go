@@ -1,0 +1,258 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"sifruno/internal/activitylog"
+	"sifruno/internal/operator"
+)
+
+// Activity (internal/activitylog): the record of changes the panel
+// admitted, who made each, and how it ended. The request gate (api.go)
+// records; GET /api/v1/activity reads. Only an admin's own session reads:
+// the record names every customer and website. A customer's session and an
+// admin's viewing as a customer are refused (the customer table:
+// adminOnly), and so is an API token (outside the token areas, tokenArea
+// in sites.go).
+//
+// What an entry holds: when, the principal's actor as the gate has it,
+// whether an API token sent it, the route's operation id (or its method
+// and pattern), the values the address held for the pattern's {names}
+// (activitylog.CleanID), and the status answered. Never a body, query
+// string, header, cookie or CSRF value; so never a password, setup link,
+// webhook address, file content or a file's path inside a website.
+
+const activityPath = "/api/v1/activity"
+
+func isActivityPath(p string) bool { return p == activityPath }
+
+// ActivityEntry is one change as the Activity page shows it.
+type ActivityEntry struct {
+	ID        uint64            `json:"id" doc:"The entry's number; newer entries have higher numbers."`
+	At        time.Time         `json:"at" doc:"When the panel answered, in UTC."`
+	Actor     string            `json:"actor" doc:"Who: local-operator (an admin, or an API token), customer:<name>, or admin:<name> as customer:<name>."`
+	Token     bool              `json:"token" doc:"Whether the change came with an API token rather than a signed-in session."`
+	Operation string            `json:"operation" doc:"The route's operation id, or its method and pattern when it has none."`
+	Method    string            `json:"method"`
+	Route     string            `json:"route" doc:"The route's pattern, with {names} where the address holds an id."`
+	IDs       map[string]string `json:"ids" doc:"The ids the address held, by the pattern's names (account_id, username, name, ...)."`
+	Status    int               `json:"status" doc:"The HTTP status answered."`
+}
+
+type ActivityPage struct {
+	Items      []ActivityEntry `json:"items" doc:"Newest first, at most 200."`
+	NextCursor string          `json:"next_cursor" doc:"The cursor for the older entries; empty when there are none."`
+}
+
+type activityInput struct {
+	Cursor string `query:"cursor" doc:"next_cursor of the page before; empty for the newest."`
+	Failed bool   `query:"failed" doc:"Only changes that were refused or failed."`
+}
+type activityOutput struct{ Body ActivityPage }
+
+const (
+	activityUnavailable = "This panel was started without a place to keep the record of changes, so it cannot be shown. Restart Sifruno; if it keeps happening, check the Sifruno service log."
+	activityAdminOnly   = "Only an admin of this server can see the record of changes, so nothing was shown. Sign in as an admin, then try again."
+	activityBadCursor   = "The address asked for older changes in a form the panel does not know, so nothing was shown. Open Activity again from the menu."
+	activityUnreadable  = "The record of changes could not be read: the panel could not open its files. Changes are still made. Check the Sifruno service log, then try again."
+)
+
+func registerActivity(a huma.API, o Options) {
+	huma.Register(a, huma.Operation{OperationID: "get-activity", Method: http.MethodGet, Path: activityPath,
+		Summary:     "Who changed what, and when",
+		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). The changes the panel admitted, newest first, 200 at a time; next_cursor asks for older ones, failed=true for only refused or failed ones. No body, query or header of a change is kept."},
+		func(ctx context.Context, in *activityInput) (*activityOutput, error) {
+			if o.Activity == nil {
+				return nil, huma.Error503ServiceUnavailable(activityUnavailable)
+			}
+			// The second lock: the gate and the customer table already
+			// refused anyone but an admin's own session.
+			if p, admitted := requestPrincipal(ctx); !admitted || p.Restricted() {
+				return nil, huma.Error403Forbidden(activityAdminOnly)
+			}
+			var before uint64
+			if in.Cursor != "" {
+				n, err := strconv.ParseUint(in.Cursor, 10, 64)
+				if err != nil || n == 0 || len(in.Cursor) > 20 {
+					return nil, huma.Error422UnprocessableEntity(activityBadCursor)
+				}
+				before = n
+			}
+			page, err := o.Activity.List(activitylog.Query{Before: before, Failed: in.Failed})
+			if err != nil {
+				return nil, huma.Error503ServiceUnavailable(activityUnreadable)
+			}
+			out := ActivityPage{Items: make([]ActivityEntry, 0, len(page.Items))}
+			for _, e := range page.Items {
+				ids := e.IDs
+				if ids == nil {
+					ids = map[string]string{}
+				}
+				out.Items = append(out.Items, ActivityEntry{ID: e.Seq, At: e.At, Actor: e.Actor, Token: e.Token, Operation: e.Operation, Method: e.Method, Route: e.Route, IDs: ids, Status: e.Status})
+			}
+			if page.Next != 0 {
+				out.NextCursor = strconv.FormatUint(page.Next, 10)
+			}
+			return &activityOutput{Body: out}, nil
+		})
+}
+
+// ---- Recording, for the request gate --------------------------------------
+
+// activityChange is a request the record is about: one that may change
+// something (not GET, HEAD or OPTIONS) on the panel API.
+func activityChange(r *http.Request) bool {
+	return r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && strings.HasPrefix(r.URL.Path, "/api/")
+}
+
+// activityNote is where the gate notes who a change acts for, as soon as
+// it knows, so an entry names them even when the change is refused after
+// that. No principal noted, no entry: a request without a session or a
+// valid token cannot add to the record.
+type activityNoteKey struct{}
+type activityNote struct {
+	principal operator.Principal
+	token     bool
+	known     bool
+}
+
+// noteActivity notes the principal on a request the record watches; on any
+// other request it does nothing.
+func noteActivity(r *http.Request, p operator.Principal) {
+	if n, _ := r.Context().Value(activityNoteKey{}).(*activityNote); n != nil {
+		n.principal, n.token, n.known = p, len(r.Header.Values("Authorization")) > 0, true
+	}
+}
+
+// activityWriter sees the status a handler answers and passes everything
+// through unchanged. Unwrap lets http.ResponseController (write deadlines,
+// flushing) reach the real writer.
+type activityWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (a *activityWriter) WriteHeader(code int) {
+	if a.status == 0 && code >= 200 {
+		a.status = code
+	}
+	a.ResponseWriter.WriteHeader(code)
+}
+
+func (a *activityWriter) Write(b []byte) (int, error) {
+	if a.status == 0 {
+		a.status = http.StatusOK
+	}
+	return a.ResponseWriter.Write(b)
+}
+
+func (a *activityWriter) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
+// discardWriter takes an answer nobody sends: the gate asks who a session
+// route's change acts for without answering the request (the route's own
+// handler answers it).
+type discardWriter struct{ header http.Header }
+
+func (d *discardWriter) Header() http.Header {
+	if d.header == nil {
+		d.header = http.Header{}
+	}
+	return d.header
+}
+func (*discardWriter) Write(b []byte) (int, error) { return len(b), nil }
+func (*discardWriter) WriteHeader(int)             {}
+
+// sessionActs reports whether a session route's change is made by the
+// session it carries. Signing in, a passkey sign-in and a customer's setup
+// from its link make a session; whatever cookie they carry is not who acts.
+func sessionActs(p string) bool {
+	switch p {
+	case "/api/v1/session/login", "/api/v1/session/passkey-login/begin", "/api/v1/session/passkey-login/finish",
+		"/api/v1/session/customer-setup/begin", "/api/v1/session/customer-setup/finish":
+		return false
+	}
+	return true
+}
+
+// activityRecorder turns a finished request into an entry. ops maps
+// "METHOD /path" to the operation id Huma registered; it is read once,
+// after every route is registered.
+type activityRecorder struct {
+	store *activitylog.Store
+	mux   *routeMux
+	api   huma.API
+	once  sync.Once
+	ops   map[string]string
+}
+
+func (rec *activityRecorder) operations() map[string]string {
+	rec.once.Do(func() {
+		rec.ops = map[string]string{}
+		for path, item := range rec.api.OpenAPI().Paths {
+			for method, op := range map[string]*huma.Operation{http.MethodPost: item.Post, http.MethodPut: item.Put, http.MethodDelete: item.Delete, http.MethodPatch: item.Patch} {
+				if op != nil && op.OperationID != "" {
+					rec.ops[method+" "+path] = op.OperationID
+				}
+			}
+		}
+	})
+	return rec.ops
+}
+
+// watch starts watching a change: the request gets a note for the gate to
+// fill, the writer is wrapped to see the status, and done (deferred by the
+// gate) writes the entry. A handler that panics is recorded as 500 and the
+// panic goes on.
+func (rec *activityRecorder) watch(w http.ResponseWriter, r *http.Request) (http.ResponseWriter, *http.Request, func()) {
+	note := &activityNote{}
+	r = r.WithContext(context.WithValue(r.Context(), activityNoteKey{}, note))
+	aw := &activityWriter{ResponseWriter: w}
+	return aw, r, func() {
+		if v := recover(); v != nil {
+			aw.status = http.StatusInternalServerError
+			rec.record(r, note, aw.status)
+			panic(v)
+		}
+		status := aw.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		rec.record(r, note, status)
+	}
+}
+
+func (rec *activityRecorder) record(r *http.Request, note *activityNote, status int) {
+	if !note.known {
+		return
+	}
+	_, pattern := rec.mux.Handler(r)
+	method, route, found := strings.Cut(pattern, " ")
+	if !found {
+		method, route = r.Method, pattern
+	}
+	// The catch-all (no route of its own) and a route the mux does not
+	// know are not recorded: there is nothing to name.
+	if route == "" || route == "/" {
+		return
+	}
+	operation := rec.operations()[method+" "+route]
+	if operation == "" {
+		operation = method + " " + route
+	}
+	ids := map[string]string{}
+	want, got := strings.Split(route, "/"), strings.Split(r.URL.Path, "/")
+	if len(want) == len(got) {
+		for i, segment := range want {
+			if name, ok := strings.CutPrefix(segment, "{"); ok {
+				ids[strings.TrimSuffix(strings.TrimSuffix(name, "}"), "...")] = got[i]
+			}
+		}
+	}
+	rec.store.Record(activitylog.Entry{At: time.Now(), Actor: note.principal.Actor, Token: note.token, Operation: operation, Method: r.Method, Route: route, IDs: ids, Status: status})
+}

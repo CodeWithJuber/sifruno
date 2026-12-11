@@ -1,9 +1,10 @@
 // The Activity page's words: who made a change, what it was, how it
 // ended, and what it was about, in a person's words. The server records
-// the principal's actor, the route's operation, the ids in the address and
-// the status (internal/activitylog); it records no body, so a change is
-// named by its route only ("Suspended or resumed a website": the record
-// does not know which). Pure functions; no React, no imports.
+// the principal's actor, the route's operation, the ids in the address (and
+// any its handler added), a variant word its handler may add, and the
+// status (internal/activitylog). It records no body: a change whose handler
+// adds no variant is named by its route only ("Suspended or resumed a
+// website"). Pure functions; no React, no imports.
 
 export interface ActivityEntry {
   id: number;
@@ -14,12 +15,22 @@ export interface ActivityEntry {
   method: string;
   route: string;
   ids: Record<string, string>;
+  // A word the change's handler added ("suspended"); "" when none.
+  variant: string;
   status: number;
+  // The same change made count times in a row: at is the latest, since
+  // the first.
+  count: number;
+  since: string;
+  // Changes by this customer login before this one that were not listed.
+  skipped: number;
 }
 
 // Each change the panel serves, by the operation it is recorded under.
 // TestActivityWordsCoverEveryChange (internal/api/activity_test.go) fails
-// when a change has no sentence here or a sentence names no change.
+// when a change has no sentence here or a sentence names no change. A key
+// "operation:variant" is the sentence for that variant (activityVariants
+// in internal/api/activity.go); it wins over "operation".
 // words:start
 export const sentences: Readonly<Record<string, string>> = {
   // Websites
@@ -137,23 +148,27 @@ export const sentences: Readonly<Record<string, string>> = {
 };
 // words:end
 
-// What was done, as a sentence. An operation the table does not know is
-// shown by its method and path, so a new route is never invisible.
-export function what(e: Pick<ActivityEntry, "operation" | "method" | "route">): string {
-  return Object.prototype.hasOwnProperty.call(sentences, e.operation) ? sentences[e.operation] : `${e.method} ${e.route}`;
+const has = (key: string) => Object.prototype.hasOwnProperty.call(sentences, key);
+
+// What was done, as a sentence: the variant's sentence when there is one,
+// else the operation's. An operation the table does not know is shown by
+// its method and path, so a new route is never invisible.
+export function what(e: Pick<ActivityEntry, "operation" | "method" | "route"> & { variant?: string }): string {
+  if (e.variant && has(`${e.operation}:${e.variant}`)) return sentences[`${e.operation}:${e.variant}`];
+  return has(e.operation) ? sentences[e.operation] : `${e.method} ${e.route}`;
 }
 
 // Whether the sentence came from the table.
 export function known(e: Pick<ActivityEntry, "operation">): boolean {
-  return Object.prototype.hasOwnProperty.call(sentences, e.operation);
+  return has(e.operation);
 }
 
 // Who made the change, in a person's words.
 export function who(e: Pick<ActivityEntry, "actor" | "token">): string {
   // An API token acts as the admin; the record does not yet say which
-  // token (the sign-in code does not tell the API).
-  if (e.token) return "An API token";
-  if (e.actor === "local-operator") return "Admin";
+  // token (the sign-in code does not tell the API). A token entry with any
+  // other actor names that actor.
+  if (e.actor === "local-operator") return e.token ? "An API token" : "Admin";
   const viewing = /^admin:(\S+) as customer:(\S+)$/.exec(e.actor);
   if (viewing) return viewing[1] === "local-operator" ? `Admin, viewing as ${viewing[2]}` : `Admin ${viewing[1]}, viewing as ${viewing[2]}`;
   if (e.actor.startsWith("customer:")) return `Customer ${e.actor.slice("customer:".length)}`;
@@ -195,10 +210,15 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
   return out;
 }
 
-// What goes under Technical details: the status, the route and every id.
+// What goes under Technical details: the status, the route, the variant,
+// the run's first and last time, and every id.
 export function technical(e: ActivityEntry): string {
-  const ids = Object.entries(e.ids).map(([k, v]) => `${k} ${v}`).join("\n");
-  return `HTTP ${e.status}\n${e.method} ${e.route}\nOperation ${e.operation}\nEntry ${e.id}${ids ? `\n${ids}` : ""}`;
+  const lines = [`HTTP ${e.status}`, `${e.method} ${e.route}`, `Operation ${e.operation}${e.variant ? ` (${e.variant})` : ""}`, `Entry ${e.id}`];
+  if (e.count > 1) lines.push(`${e.count} times, ${e.since} to ${e.at}`);
+  else lines.push(`At ${e.at}`);
+  if (e.skipped > 0) lines.push(`Not listed before it: ${e.skipped}`);
+  for (const [k, v] of Object.entries(e.ids)) lines.push(`${k} ${v}`);
+  return lines.join("\n");
 }
 
 // The search field: every word typed must appear in who, what, the domain
@@ -221,6 +241,23 @@ export function matches(e: ActivityEntry, typed: string, domains: ReadonlyMap<st
   return words.every((w) => haystack.includes(w));
 }
 
+// ---- Repeats and what was not listed -----------------------------------------------
+
+// "312 times, since 2:02 PM" (the date too when the run began on another
+// day); undefined when the change was made once.
+export function repeatText(e: Pick<ActivityEntry, "count" | "since" | "at">, locale?: string): string | undefined {
+  if (e.count <= 1) return undefined;
+  const sameDay = dayKey(e.since) === dayKey(e.at);
+  return `${e.count.toLocaleString(locale)} times, since ${sameDay ? timeOf(e.since, locale) : when(e.since, locale)}`;
+}
+
+export function skippedText(n: number, locale?: string): string | undefined {
+  if (n <= 0) return undefined;
+  return n === 1
+    ? "1 more change by this login was not listed: too many in a short time."
+    : `${n.toLocaleString(locale)} more changes by this login were not listed: too many in a short time.`;
+}
+
 // ---- Words for times -------------------------------------------------------------
 
 // The panel's one style for a date with its time (as alerts-api.ts writes it).
@@ -228,6 +265,43 @@ export function when(iso: string, locale?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "an unknown time";
   return d.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+}
+
+// The time of day only, for a row under its day's heading.
+export function timeOf(iso: string, locale?: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "an unknown time";
+  return d.toLocaleTimeString(locale, { timeStyle: "short" });
+}
+
+// The local day an instant falls on, as YYYY-MM-DD; "" when unreadable.
+export function dayKey(iso: string | Date): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// A day's heading: "Today", "Yesterday", or the date.
+export function dayHeading(iso: string, now: Date, locale?: string): string {
+  const key = dayKey(iso);
+  if (!key) return "An unknown day";
+  if (key === dayKey(now)) return "Today";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (key === dayKey(yesterday)) return "Yesterday";
+  return new Date(iso).toLocaleDateString(locale, { dateStyle: "full" });
+}
+
+// Entries under their day, in the order given (newest first).
+export function byDay<T extends { at: string }>(entries: readonly T[], now: Date, locale?: string): { key: string; heading: string; items: T[] }[] {
+  const days: { key: string; heading: string; items: T[] }[] = [];
+  for (const e of entries) {
+    const key = dayKey(e.at);
+    const last = days[days.length - 1];
+    if (last && last.key === key) last.items.push(e);
+    else days.push({ key, heading: dayHeading(e.at, now, locale), items: [e] });
+  }
+  return days;
 }
 
 // How long ago, in minutes, hours or days; "just now" under a minute.
@@ -242,6 +316,15 @@ export function ago(iso: string, now: Date): string {
 }
 
 export const emptyText = "No changes recorded yet. Changes made from now on appear here.";
+
+// What the record keeps, and for how long, in plain words.
+export const keptText = [
+  "Kept here: each change made through this panel, by a signed-in admin or customer or an API token, and whether it worked. Not kept: what was only looked at, sign-ins, and what a change contained (no passwords, file contents or settings).",
+  "The newest 5,000 to 10,000 changes are kept; older ones are deleted as new ones come in, so how far back this goes depends on how busy the server is. The same change made several times in a row, within an hour, is listed once, with how many times. A customer's login has up to 300 changes listed at once, then one more every 10 seconds; the rest are counted, not listed.",
+] as const;
+
+// The line under the last entry when nothing older is kept.
+export const endText = "The record starts here. Older changes are not kept.";
 export const noFailuresText = "Nothing recorded failed or was refused.";
 export const noMatchText = "No change loaded matches the search.";
 

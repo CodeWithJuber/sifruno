@@ -11,7 +11,7 @@ const aw = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScri
 const siteId = "a".repeat(32);
 const gone = "b".repeat(32);
 const domains = new Map([[siteId, "bakery.example.com"]]);
-const entry = (over = {}) => ({ id: 1, at: "2026-12-11T12:00:00Z", actor: "local-operator", token: false, operation: "set-website-state", method: "POST", route: "/api/v1/websites/sites/{account_id}/state", ids: { account_id: siteId }, status: 200, ...over });
+const entry = (over = {}) => ({ id: 1, at: "2026-12-11T12:00:00Z", actor: "local-operator", token: false, operation: "set-website-state", method: "POST", route: "/api/v1/websites/sites/{account_id}/state", ids: { account_id: siteId }, variant: "", status: 200, count: 1, since: "2026-12-11T12:00:00Z", skipped: 0, ...over });
 
 test("who made a change, in a person's words", () => {
   assert.equal(aw.who(entry()), "Admin");
@@ -20,6 +20,8 @@ test("who made a change, in a person's words", () => {
   assert.equal(aw.who(entry({ actor: "admin:jev as customer:bakery" })), "Admin jev, viewing as bakery");
   assert.equal(aw.who(entry({ actor: "admin:jev" })), "Admin jev");
   assert.equal(aw.who(entry({ token: true })), "An API token");
+  // "An API token" only when a token acted as the admin; otherwise the actor.
+  assert.equal(aw.who(entry({ token: true, actor: "customer:bakery" })), "Customer bakery");
   assert.equal(aw.who(entry({ actor: "something-new" })), "something-new");
 });
 
@@ -36,7 +38,12 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 99);
+  assert.equal(Object.keys(aw.sentences).length, 103);
+  // A variant's sentence wins; an unknown variant falls back.
+  assert.equal(aw.what(entry({ variant: "suspended" })), "Suspended a website");
+  assert.equal(aw.what(entry({ variant: "active" })), "Resumed a website");
+  assert.equal(aw.what(entry({ variant: "deleted" })), "Suspended or resumed a website");
+  assert.equal(aw.what(entry({ operation: "set-account-state", variant: "active" })), "Resumed a hosting account");
 });
 
 test("the outcome shows only when the change was not done", () => {
@@ -60,7 +67,9 @@ test("what a change was about: a website by its domain, a deleted one, named ids
   assert.deepEqual(aw.targets(entry({ route: "/api/v1/websites/sites/{account_id}/databases/{name}/delete", ids: { account_id: siteId, name: "shop_db" } }), domains).map(aw.targetText), ["bakery.example.com", "Database shop_db"]);
   // A session's number is for Technical details only.
   assert.deepEqual(aw.targets(entry({ route: "/api/v1/session/sessions/{id}/revoke", ids: { id: "c".repeat(32) } }), domains), []);
-  assert.equal(aw.technical(entry({ status: 403 })), `HTTP 403\nPOST /api/v1/websites/sites/{account_id}/state\nOperation set-website-state\nEntry 1\naccount_id ${siteId}`);
+  assert.equal(aw.technical(entry({ status: 403 })), `HTTP 403\nPOST /api/v1/websites/sites/{account_id}/state\nOperation set-website-state\nEntry 1\nAt 2026-12-11T12:00:00Z\naccount_id ${siteId}`);
+  assert.equal(aw.technical(entry({ variant: "suspended", count: 3, since: "2026-12-11T11:00:00Z", skipped: 2 })),
+    `HTTP 200\nPOST /api/v1/websites/sites/{account_id}/state\nOperation set-website-state (suspended)\nEntry 1\n3 times, 2026-12-11T11:00:00Z to 2026-12-11T12:00:00Z\nNot listed before it: 2\naccount_id ${siteId}`);
 });
 
 test("the search matches who, what and the domain, every word, ignoring case", () => {
@@ -99,4 +108,33 @@ test("times and the count line", () => {
   assert.equal(aw.countLine(1, 60, true), "1 of 60 matches");
   assert.equal(aw.countLine(3, 60, true), "3 of 60 match");
   assert.equal(aw.emptyText, "No changes recorded yet. Changes made from now on appear here.");
+});
+
+test("repeats, what was not listed, and what is kept", () => {
+  assert.equal(aw.repeatText(entry()), undefined);
+  // Same local day: the time only. Another day: the date too.
+  const local = (h, m, day = 11) => new Date(2026, 11, day, h, m).toISOString();
+  assert.match(aw.repeatText(entry({ count: 312, since: local(14, 2), at: local(15, 0) }), "en-US"), /^312 times, since 2:02\sPM$/);
+  assert.match(aw.repeatText(entry({ count: 2, since: local(23, 0, 10), at: local(1, 0) }), "en-US"), /^2 times, since Dec 10, 2026/);
+  assert.equal(aw.skippedText(0), undefined);
+  assert.equal(aw.skippedText(1), "1 more change by this login was not listed: too many in a short time.");
+  assert.equal(aw.skippedText(40, "en-US"), "40 more changes by this login were not listed: too many in a short time.");
+  assert.equal(aw.endText, "The record starts here. Older changes are not kept.");
+  const kept = aw.keptText.join(" ");
+  assert.match(kept, /5,000 to 10,000/);
+  assert.doesNotMatch(kept, /every change/i);
+});
+
+test("day headings and the time of a row", () => {
+  const now = new Date(2026, 11, 11, 15, 0);
+  const at = (day, h) => new Date(2026, 11, day, h, 30).toISOString();
+  assert.equal(aw.dayHeading(at(11, 1), now), "Today");
+  assert.equal(aw.dayHeading(at(10, 23), now), "Yesterday");
+  assert.match(aw.dayHeading(at(8, 12), now, "en-US"), /Tuesday, December 8, 2026/);
+  assert.equal(aw.dayHeading("nonsense", now), "An unknown day");
+  assert.match(aw.timeOf(at(11, 14), "en-US"), /^2:30\sPM$/);
+  // The first of a month and the turn of a year count as yesterday too.
+  assert.equal(aw.dayHeading(new Date(2026, 11, 31, 20).toISOString(), new Date(2027, 0, 1, 9)), "Yesterday");
+  const groups = aw.byDay([entry({ id: 4, at: at(11, 14) }), entry({ id: 3, at: at(11, 2) }), entry({ id: 2, at: at(10, 9) }), entry({ id: 1, at: at(7, 9) })], now, "en-US");
+  assert.deepEqual(groups.map((g) => [g.heading.split(",")[0], g.items.map((e) => e.id)]), [["Today", [4, 3]], ["Yesterday", [2]], ["Monday", [1]]]);
 });

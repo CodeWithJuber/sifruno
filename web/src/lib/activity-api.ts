@@ -1,5 +1,5 @@
 // The record of changes (GET /api/v1/activity): who changed what on this
-// panel, and when, newest first, 200 at a time. Only an admin's own session
+// panel, and when, newest first, pageSize at a time. Only an admin's own session
 // reaches the route; a customer, an admin viewing as a customer and an API
 // token are refused. The shape check is the server's (internal/api,
 // activity.go). Pure pieces and the one request; no React.
@@ -9,14 +9,16 @@ import type { ActivityEntry } from "./activity-words";
 export const activityURL = "/api/v1/activity";
 export const readRoute = "GET /api/v1/activity";
 export const pageMax = 200;
+// The page asks for this many at a time (the route's limit; 1 to pageMax).
+export const pageSize = 50;
 
 export interface ActivityPage { items: ActivityEntry[]; next_cursor: string }
 
-// The address of a page: the newest, or older than cursor; only the
-// failed ones when failed.
+// The address of a page of pageSize: the newest, or older than cursor;
+// only the failed ones when failed.
 export function activityAddress(cursor = "", failed = false): string {
-  const query = [failed ? "failed=true" : "", cursor ? `cursor=${encodeURIComponent(cursor)}` : ""].filter(Boolean).join("&");
-  return query ? `${activityURL}?${query}` : activityURL;
+  const query = [`limit=${pageSize}`, failed ? "failed=true" : "", cursor ? `cursor=${encodeURIComponent(cursor)}` : ""].filter(Boolean).join("&");
+  return `${activityURL}?${query}`;
 }
 
 // ---- Reading the server's answer ------------------------------------------------
@@ -28,9 +30,12 @@ const keysWithin = (v: ObjectValue, allowed: readonly string[]) => Object.keys(v
 const cursorShape = /^[1-9][0-9]{0,19}$/;
 const idShape = /^[A-Za-z0-9._@-]{1,128}$/;
 const nameShape = /^[A-Za-z0-9_]{1,32}$/;
+const variantShape = /^[a-z0-9-]{0,32}$/;
+const count = (v: unknown, min: number): v is number => Number.isSafeInteger(v) && (v as number) >= min;
 
 function parseEntry(v: unknown): ActivityEntry | undefined {
-  if (!object(v) || !keysWithin(v, ["id", "at", "actor", "token", "operation", "method", "route", "ids", "status"])) return undefined;
+  if (!object(v) || !keysWithin(v, ["id", "at", "actor", "token", "operation", "method", "route", "ids", "variant", "status", "count", "since", "skipped"])) return undefined;
+  if (typeof v.variant !== "string" || !variantShape.test(v.variant) || !count(v.count, 1) || !text(v.since, 64) || !count(v.skipped, 0)) return undefined;
   if (!Number.isSafeInteger(v.id) || (v.id as number) < 1 || !text(v.at, 64) || !text(v.actor, 200) || typeof v.token !== "boolean") return undefined;
   if (!text(v.operation, 200) || !text(v.method, 10) || !text(v.route, 300) || !Number.isSafeInteger(v.status) || (v.status as number) < 100 || (v.status as number) > 999) return undefined;
   if (!object(v.ids) || Object.keys(v.ids).length > 8) return undefined;
@@ -39,7 +44,10 @@ function parseEntry(v: unknown): ActivityEntry | undefined {
     if (!nameShape.test(key) || typeof value !== "string" || !idShape.test(value)) return undefined;
     ids[key] = value;
   }
-  return { id: v.id as number, at: v.at, actor: v.actor, token: v.token, operation: v.operation, method: v.method, route: v.route, ids, status: v.status as number };
+  return {
+    id: v.id as number, at: v.at, actor: v.actor, token: v.token, operation: v.operation, method: v.method, route: v.route, ids,
+    variant: v.variant, status: v.status as number, count: v.count, since: v.since, skipped: v.skipped,
+  };
 }
 
 export function parseActivityPage(v: unknown): ActivityPage | undefined {

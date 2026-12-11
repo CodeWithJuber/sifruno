@@ -19,7 +19,10 @@
 // - email: the reviewed advice is on the Email page (email-page.ts,
 //   sections email-dns and email-dns-admin). This card says only that the
 //   MX record can carry email here and that this server receives none, and
-//   links there for the steps.
+//   links there for the steps;
+// - "Check now": what DNS says, from this server, about the names the
+//   card lists (dns-check-api.ts and internal/api/dns_check.go). The words
+//   for each answer are below, under "Check now".
 
 import { hostLabel } from "./your-host";
 
@@ -135,10 +138,84 @@ export function startsOpen(site: { https: { on: boolean; not_after: string; sour
   return site.aliases.some((alias) => alias.https === "waiting_for_dns" && names.includes(alias.name));
 }
 
+// ---- Check now ----------------------------------------------------------------
+
+// What the server's check found for one name (WebsiteDNSName in
+// internal/api/dns_check.go): its addresses, compared with this server's.
+// points_here: this server's address only. partly_here: this server's and
+// others. points_elsewhere: others only. no_record: no address at all.
+// not_checked: a lookup did not answer (timeout) or failed; addresses are
+// those the other lookup found, and technical is the lookup's own words.
+export type CheckState = "points_here" | "partly_here" | "points_elsewhere" | "no_record" | "not_checked";
+export type CheckProblem = "timeout" | "failed";
+export interface CheckedName { name: string; state: CheckState; addresses: string[]; problem?: CheckProblem; technical?: string }
+
+// One name's answer as its record line shows it: a light with a label, the
+// addresses DNS gave when they are not just this server's (after
+// addressesLead), why, and what to do next.
+export interface CheckResult {
+  tone: "success" | "warning" | "neutral";
+  label: string;
+  addressesLead: string;
+  addresses: readonly string[];
+  why: string;
+  next: string;
+  technical?: string;
+}
+
+export const checkLabel = "Check now";
+export const checkingLabel = "Checking…";
+export const checkIntro = "See where these names point right now.";
+
+// admin: the reader runs this server. Anyone else is a customer: a lookup
+// this server could not make is for its host, by name when the admin set
+// one. A record is the domain owner's to change, so that step is the same
+// for both.
+export function checkResult(name: CheckedName, admin: boolean, hostName?: string): CheckResult {
+  switch (name.state) {
+    case "points_here": return { tone: "success", label: "Points here", addressesLead: "", addresses: [], why: "", next: "" };
+    case "partly_here": return { tone: "warning", label: "Points here and somewhere else", addressesLead: "DNS gave:", addresses: name.addresses, why: "It has this server's address and another one, so some visitors still reach the other server.", next: "Remove the records that give another address, or change them to this server's address." };
+    case "points_elsewhere": return { tone: "warning", label: "Points somewhere else", addressesLead: "DNS gave:", addresses: name.addresses, why: "Its address is not this server's.", next: "Set the record shown above, and remove or change the records that give another address." };
+    case "no_record": return { tone: "warning", label: "No record yet", addressesLead: "", addresses: [], why: "DNS has no address for this name yet.", next: "Add the record shown above." };
+    case "not_checked": return {
+      tone: "neutral", label: "Could not be checked", addressesLead: "DNS gave:", addresses: name.addresses,
+      why: name.problem === "timeout" ? "DNS did not answer within a few seconds." : "This server could not look the name up.",
+      next: admin
+        ? "Check again in a minute. If it keeps failing, check that this server can look up names: its DNS servers are set in /etc/resolv.conf."
+        : `Check again in a minute. If it keeps failing, contact ${hostLabel(hostName)}.`,
+      technical: name.technical,
+    };
+  }
+}
+
+// What the screen reader hears when a check ends, in the card's order.
+export function checkSummary(names: readonly CheckedName[]): string {
+  return `Checked just now from this server. ${names.map((name) => `${name.name}: ${checkResult(name, true).label}.`).join(" ")}`;
+}
+
+// The line under the button: where and when the check was made. time is
+// already in the reader's words (formatDateTime).
+export const checkedWhen = (time: string) => `Checked from this server at ${time}.`;
+
+// What a check right after a change means: DNS can take hours to agree.
+export function checkTiming(names: readonly CheckedName[]): string {
+  return names.every((name) => name.state === "points_here")
+    ? "This is what DNS tells this server. Other places can see an older answer for a few hours after a change."
+    : "A change can take a few hours to be seen everywhere, so “not yet” right after a change is normal. Check again later.";
+}
+
+// Said when the answer leaves out a name the card lists: the website's
+// domains changed after the page read them.
+export const checkNamesChanged = "This website's domains changed after the page read them. Reload the page, then check again.";
+
 // ---- Reading the server's answer ----------------------------------------------
 
 const ipv4 = /^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$/;
 const ipv6 = /^[0-9a-f:]{2,39}$/;
+
+// An address as the server writes one (Go's netip): IPv4 in dotted
+// decimal, or IPv6 in lowercase hex with colons and no zone.
+export const validAddress = (address: string): boolean => ipv4.test(address) || (ipv6.test(address) && address.includes(":") && !address.includes(":::"));
 
 // point_to as the API sends it (WebsitePointTo), or undefined when it is
 // not in that form.
@@ -147,6 +224,6 @@ export function parsePointTo(v: unknown): PointTo | undefined {
   const { type, address } = v as Record<string, unknown>;
   if (typeof address !== "string" || Object.keys(v).length !== 2) return undefined;
   if (type === "A" && ipv4.test(address)) return { type, address };
-  if (type === "AAAA" && ipv6.test(address) && address.includes(":") && !address.includes(":::")) return { type, address };
+  if (type === "AAAA" && !ipv4.test(address) && validAddress(address)) return { type, address };
   return undefined;
 }

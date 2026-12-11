@@ -1,9 +1,17 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, Copy, Mail } from "lucide-react";
+import { Check, Copy, Mail, RefreshCw } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
+import type { Problem } from "@/components/problem-alert";
 import { Button } from "@/components/ui/button";
-import { dnsHelp, unknownValue } from "@/lib/dns-help";
-import type { Address, Words } from "@/lib/dns-help";
+import { StatusLight } from "@/components/ui/status-light";
+import { checkDns, whatFailed } from "@/lib/dns-check-api";
+import type { DnsCheck } from "@/lib/dns-check-api";
+import { checkedWhen, checkIntro, checkLabel, checkingLabel, checkNamesChanged, checkResult, checkSummary, checkTiming, dnsHelp, unknownValue } from "@/lib/dns-help";
+import type { Address, CheckedName, Words } from "@/lib/dns-help";
+import { formatDateTime } from "@/lib/format";
+import { BusyButton } from "@/websites/busy-button";
+import { problemFrom } from "@/websites/state";
 
 // How to point a domain at this server: the records to set, with this
 // server's address and a Copy button on each value a person types
@@ -11,6 +19,11 @@ import type { Address, Words } from "@/lib/dns-help";
 // The words are lib/dns-help.ts. Shown folded under the domain that needs
 // it: a website's Domains and SSL tab, and the end of New website. The
 // caller's summary carries the card's title (dnsTitle).
+//
+// With check, the card also offers "Check now" (the Main domain's card,
+// when the panel knows this server's address and the login may use the
+// check): the server looks up the card's names and each record line says
+// what DNS gave. Nothing is looked up until the button is pressed.
 
 // Words with the names the panel did not write in <bdi>.
 export function DnsWords({ words }: { words: Words }) {
@@ -47,29 +60,106 @@ function CopyValue({ value, label, testId }: { value: string; label: string; tes
   </span>;
 }
 
-export function DnsHelp({ id, domain, names, address, admin, hostName }: { id: string; domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string }) {
+// "Check now": one check at a time, its answer for this website, or why
+// there is none, and what the live region says. A check still on its way
+// when the card goes is cancelled.
+function useDnsCheck(accountId: string | undefined, admin: boolean, hostName?: string) {
+  const [answer, setAnswer] = useState<{ accountId: string; check: DnsCheck }>();
+  const [problem, setProblem] = useState<Problem>();
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState("");
+  const running = useRef<AbortController | null>(null);
+  useEffect(() => () => running.current?.abort(), []);
+  const run = async () => {
+    if (!accountId || running.current) return;
+    const controller = new AbortController();
+    running.current = controller;
+    setBusy(true);
+    setProblem(undefined);
+    setSaid(checkingLabel);
+    try {
+      const check = await checkDns(accountId, { signal: controller.signal });
+      setAnswer({ accountId, check });
+      setSaid(checkSummary(check.names));
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setProblem(problemFrom(error, whatFailed, !admin, hostName));
+      setSaid("");
+    } finally {
+      if (running.current === controller) {
+        running.current = null;
+        setBusy(false);
+      }
+    }
+  };
+  return { check: answer && answer.accountId === accountId ? answer.check : undefined, problem, busy, said, run };
+}
+
+// What the check found for one record's name, under the record.
+function CheckedLine({ name, admin, hostName, testId }: { name: CheckedName; admin: boolean; hostName?: string; testId: string }) {
+  const result = checkResult(name, admin, hostName);
+  return <div className="mt-3 flex min-w-0 flex-col gap-1 border-t border-border pt-3" data-testid={testId} data-state={name.state}>
+    <StatusLight tone={result.tone} label={result.label} />
+    {result.addresses.length > 0 && <p className="min-w-0 text-muted-foreground" data-testid={`${testId}-addresses`}>
+      {result.addressesLead}{" "}
+      {result.addresses.map((address, index) => <Fragment key={address}>{index > 0 && ", "}<code className="font-mono text-xs wrap-anywhere text-foreground" dir="ltr" translate="no"><bdi>{address}</bdi></code></Fragment>)}
+    </p>}
+    {result.why && <p className="text-foreground" data-testid={`${testId}-why`}>{result.why}</p>}
+    {result.next && <p className="text-muted-foreground" data-testid={`${testId}-next`}>{result.next}</p>}
+    {result.technical && <details data-testid={`${testId}-technical`}>
+      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">Technical details</summary>
+      <div translate="no" className="mt-2 rounded-lg border border-border bg-background p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">{result.technical}</div>
+    </details>}
+  </div>;
+}
+
+export function DnsHelp({ id, domain, names, address, admin, hostName, check }: { id: string; domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string; check?: { accountId: string } }) {
   const view = dnsHelp({ domain, names, address, admin, hostName });
+  // Offered only with an address to compare with.
+  const offer = check !== undefined && address.state === "known";
+  const dns = useDnsCheck(offer ? check.accountId : undefined, admin, hostName);
+  const answered = dns.check?.names ?? [];
+  const answerFor = (name: string) => answered.find((answer) => answer.name === name);
+  const changed = dns.check !== undefined && view.records.some((record) => !answerFor(record.name));
   return <div id={id} className="mt-2 flex flex-col gap-3 rounded-lg border border-border bg-muted p-4 text-sm" data-testid="dns-help" data-address={address.state} data-records={view.records.length}>
     <p className="text-foreground" data-testid="dns-help-where">{view.where}</p>
     <ul role="list" className="flex flex-col gap-2" aria-label="DNS records">
-      {view.records.map((record, index) => <li key={record.name} className="rounded-lg border border-border bg-card p-3" data-testid="dns-record" data-name={record.name} data-type={record.type}>
-        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-4 gap-y-2">
-          <dt className="text-muted-foreground">Type</dt>
-          <dd className="text-foreground" data-testid="dns-record-type"><span className="font-medium" translate="no">{record.type}</span>{record.typeNote && <span className="text-muted-foreground"> ({record.typeNote})</span>}</dd>
-          <dt className="text-muted-foreground">Name</dt>
-          <dd className="min-w-0"><CopyValue value={record.name} label="name" testId={`${id}-name-${index}`} /></dd>
-          <dt className="text-muted-foreground">Value</dt>
-          <dd className="min-w-0">{record.value
-            ? <CopyValue value={record.value} label="address" testId={`${id}-value-${index}`} />
-            : <span className="text-foreground" data-testid={`${id}-value-${index}`}>{unknownValue}</span>}</dd>
-        </dl>
-      </li>)}
+      {view.records.map((record, index) => {
+        const answer = answerFor(record.name);
+        return <li key={record.name} className="rounded-lg border border-border bg-card p-3" data-testid="dns-record" data-name={record.name} data-type={record.type}>
+          <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-4 gap-y-2">
+            <dt className="text-muted-foreground">Type</dt>
+            <dd className="text-foreground" data-testid="dns-record-type"><span className="font-medium" translate="no">{record.type}</span>{record.typeNote && <span className="text-muted-foreground"> ({record.typeNote})</span>}</dd>
+            <dt className="text-muted-foreground">Name</dt>
+            <dd className="min-w-0"><CopyValue value={record.name} label="name" testId={`${id}-name-${index}`} /></dd>
+            <dt className="text-muted-foreground">Value</dt>
+            <dd className="min-w-0">{record.value
+              ? <CopyValue value={record.value} label="address" testId={`${id}-value-${index}`} />
+              : <span className="text-foreground" data-testid={`${id}-value-${index}`}>{unknownValue}</span>}</dd>
+          </dl>
+          {answer && <CheckedLine name={answer} admin={admin} hostName={hostName} testId={`${id}-check-${index}`} />}
+        </li>;
+      })}
     </ul>
+    {offer && <div className="flex flex-col gap-2" data-testid="dns-check">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <BusyButton type="button" variant="outline" size="sm" busy={dns.busy} busyLabel={checkingLabel} onClick={() => void dns.run()} aria-describedby={`${id}-check-intro`} className="pointer-coarse:min-h-11" data-testid="dns-check-now">
+          <RefreshCw aria-hidden="true" />{checkLabel}
+        </BusyButton>
+        <span id={`${id}-check-intro`} className="min-w-0 text-muted-foreground">{checkIntro}</span>
+      </div>
+      {dns.check && <p className="text-muted-foreground" data-testid="dns-check-when">{checkedWhen(formatDateTime(dns.check.checked_at, "auto"))}</p>}
+      {dns.check && <p className="text-foreground" data-testid="dns-check-timing">{checkTiming(dns.check.names)}</p>}
+      {changed && <p className="text-foreground" data-testid="dns-check-names-changed">{checkNamesChanged}</p>}
+      {dns.problem && <ProblemAlert problem={dns.problem} testId="dns-check-problem" />}
+      <div role="status" className="sr-only" data-testid="dns-check-announcer">{dns.said}</div>
+    </div>}
     {view.address && <p className="text-foreground" role={address.state === "loading" ? "status" : undefined} data-testid="dns-help-address">
       {view.address.why}{view.address.next && <> <span className="text-muted-foreground">{view.address.next}</span></>}
     </p>}
     <p className="text-muted-foreground" data-testid="dns-help-other-type">{view.otherType}</p>
-    <p className="text-muted-foreground" data-testid="dns-help-timing">{view.timing}</p>
+    {/* A check's answer says the same, beside what it found. */}
+    {!dns.check && <p className="text-muted-foreground" data-testid="dns-help-timing">{view.timing}</p>}
     <div className="flex items-start gap-2 border-t border-border pt-3" data-testid="dns-help-email">
       <Mail className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <p className="min-w-0 text-foreground">{view.email.text}{" "}

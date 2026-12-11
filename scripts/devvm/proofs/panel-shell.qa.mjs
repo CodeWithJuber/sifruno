@@ -151,16 +151,16 @@ try {
   check("the admin signs in with password and a fresh code", answered === 200 && path(page) === "/websites", `HTTP ${answered}`);
 
   // Home for the signed-in admin: This server, then the websites and Get
-  // started. Since e3c28a4 the menu names 8 jobs, folds the 4 older screens
-  // under More, and has the signed-in person's Account at its foot.
+  // started. The menu names 9 jobs (Updates is the ninth), folds the 4 older
+  // screens under More, and has the signed-in person's Account at its foot.
   await page.goto(origin + "/");
   await page.getByRole("heading", { name: "This server" }).waitFor();
   await page.getByTestId("get-started").waitFor();
   const shown = () => page.locator('nav[aria-label="Panel sections"] [data-slot="sidebar-menu-button"]').evaluateAll((items) => items.filter((i) => i.checkVisibility()).map((i) => i.textContent.trim()).join(","));
-  const jobs = "Home,Websites,Files,Customers,Backups,Server,Security,Settings";
+  const jobs = "Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates";
   const older = "Activity,Hosting accounts,Static sites (old),Static site backups (old)";
   const folded = await shown();
-  check("the sidebar names 8 jobs, with the older screens folded away", folded === jobs, folded);
+  check("the sidebar names 9 jobs, with the older screens folded away", folded === jobs, folded);
   await page.getByTestId("menu-more").click();
   const unfolded = await shown();
   check("More opens the 4 older screens", unfolded === `${jobs},${older}` && (await page.getByTestId("menu-more").getAttribute("aria-expanded")) === "true", unfolded);

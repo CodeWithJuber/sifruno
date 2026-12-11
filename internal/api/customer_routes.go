@@ -301,7 +301,7 @@ func customerAdmitted(w http.ResponseWriter, r *http.Request, mux *routeMux, p o
 }
 
 func refuseCustomerRoute(w http.ResponseWriter) {
-	operator.WriteError(w, 403, "customer_not_allowed", "Your login cannot use this part of the panel. It manages your own websites; ask whoever runs this server for anything else.")
+	operator.WriteError(w, 403, "customer_not_allowed", "Your login cannot use this part of the panel. It manages your own websites; ask your host for anything else.")
 }
 
 // patternValue reads the path segment a pattern's {name} matched. Patterns

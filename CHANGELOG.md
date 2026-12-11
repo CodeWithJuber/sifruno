@@ -9,6 +9,13 @@
   reader, to type another port only if this server's SSH uses one; the
   Port line above them still says who to ask.
 
+- Moves from Apache: a website whose folder or names use a
+  `${VARIABLE}` set by a `Define` in a file the move does not read now
+  moves with the value Apache itself prints in `httpd -S`, where nothing
+  Apache reads later can change it. Where that is not certain, the
+  plan's note says what Apache printed and why the move did not take it.
+  `Define NAME ""` now counts as no value, as it does in Apache.
+
 ## [0.2.0] - 2026-12-12
 
 ### Changed

@@ -11,7 +11,8 @@ import { Progress } from "@/components/ui/progress";
 import type { CustomerLogin } from "@/lib/customers-api";
 import {
   againHint, againLabel, againTicks, alreadyHeading, changedNext, changedNow, confirmLabel, dialogDescription, dialogTitle, defaultTicks, offersFor, otherNote,
-  planFor, planProblem, progressLine, reasonsDiffer, reasonsDifferWords, reportTitle, runSteps, runSummary, runTone, sharedNote, signInLine, suspendedSince, tallyOf, tickable, tickedLine,
+  outcomeOf, planFor, planProblem, progressLine, reasonsDiffer, reasonsDifferWords, reportTitle, runSteps, runSummary, runTone, settleEnd, sharedNote, signInLine, suspendedSince, tallyOf, tickable, tickedLine,
+  unknownNext, unknownNow,
 } from "@/lib/customer-websites";
 import type { Job, Offer, Result, RunEnd, Step } from "@/lib/customer-websites";
 import { formatDateTime } from "@/lib/format";
@@ -48,9 +49,28 @@ export function CustomerWebsitesDialog({ asked, open, logins, siteOf, onOpenChan
   const stop = useRef(false);
   // Leaving the page stops a run after the website being sent.
   useEffect(() => () => { stop.current = true; }, []);
+  // The last finished run, and the page's copy of each website when it
+  // ended. When the list is read again (the page does on close), a website
+  // whose outcome was unknown is settled by that read, and the report and
+  // the page's notice say what it found. A copy that is still the one from
+  // before is not a read, so it settles nothing.
+  const siteOfNow = useRef(siteOf);
+  siteOfNow.current = siteOf;
+  const finished = useRef<{ job: Job; username: string; total: number; end: RunEnd; seen: Map<string, Website | undefined> }>(undefined);
+  useEffect(() => {
+    const last = finished.current;
+    if (!last) return;
+    const next = settleEnd(last.end, (id) => { const site = siteOf(id); return site && site !== last.seen.get(id) ? site : undefined; });
+    if (next === last.end) return;
+    const before = last.end;
+    finished.current = { ...last, end: next };
+    setRun((now) => now?.end === before ? { ...now, end: next, results: next.results } : now);
+    onFinished(outcomeOf(last.job, last.username, next, last.total));
+  }, [siteOf, onFinished]);
 
   const start = async (job: Job, login: CustomerLogin, steps: Step[]) => {
     stop.current = false;
+    finished.current = undefined;
     setRun({ steps, index: 0, results: [], stopping: false });
     const end = await runSteps<Website>(job, steps, {
       send: async (step) => {
@@ -67,8 +87,8 @@ export function CustomerWebsitesDialog({ asked, open, logins, siteOf, onOpenChan
       onResult: (results, site) => { if (site) onChanged(site); setRun((now) => now && { ...now, results: [...results] }); },
     });
     setRun((now) => now && { ...now, results: end.results, end, stopping: false });
-    const t = tallyOf(end, steps.length);
-    onFinished({ summary: runSummary(job, login.username, t), tone: runTone(t) });
+    finished.current = { job, username: login.username, total: steps.length, end, seen: new Map(end.results.map((r) => [r.id, siteOfNow.current(r.id)])) };
+    onFinished(outcomeOf(job, login.username, end, steps.length));
   };
 
   return <Dialog open={open} disablePointerDismissal={Boolean(run)} onOpenChange={(next) => { if (!next && running) return; onOpenChange(next); }}>
@@ -235,15 +255,16 @@ function RunView({ job, username, run, onStop, onClose }: { job: Job; username: 
       </DialogTitle>
       <DialogDescription className="text-start wrap-anywhere" data-testid="customer-websites-summary">{runSummary(job, username, t)}</DialogDescription>
     </DialogHeader>
-    {(notDone.length > 0 || warned.length > 0) && <ul role="list" aria-label={`Not ${past} as asked`} className="flex max-h-72 min-w-0 flex-col gap-2 overflow-y-auto" data-testid="customer-websites-failed">
-      {notDone.map((result) => <li key={result.id} className="flex min-w-0 flex-col gap-1 rounded-lg border border-destructive/40 p-3 text-sm" data-testid="customer-websites-failure" data-domain={result.domain} data-result={result.result}>
+    {(notDone.length > 0 || warned.length > 0) && <ul role="list" aria-label={`Not ${past} as asked, or not confirmed`} className="flex max-h-72 min-w-0 flex-col gap-2 overflow-y-auto" data-testid="customer-websites-failed">
+      {notDone.map((result) => <li key={result.id} className={`flex min-w-0 flex-col gap-1 rounded-lg border p-3 text-sm ${result.result === "unknown" ? "border-warning/40" : "border-destructive/40"}`} data-testid="customer-websites-failure" data-domain={result.domain} data-result={result.result} data-now={result.result === "unknown" || result.result === "changed" ? result.now ?? "unread" : undefined}>
         <span className="flex min-w-0 items-start gap-2 font-medium text-foreground">
-          <CircleAlert className="size-4 shrink-0 translate-y-0.5 text-destructive" aria-hidden="true" />
+          {result.result === "unknown" ? <TriangleAlert className="size-4 shrink-0 translate-y-0.5 text-warning" aria-hidden="true" /> : <CircleAlert className="size-4 shrink-0 translate-y-0.5 text-destructive" aria-hidden="true" />}
           <span className="min-w-0 wrap-anywhere"><bdi translate="no">{result.domain}</bdi>: {result.problem.what}</span>
         </span>
         <span className="wrap-anywhere text-foreground" data-testid="customer-websites-failure-why">{result.problem.why}</span>
         {result.result === "changed" && <span className="wrap-anywhere text-foreground" data-testid="customer-websites-failure-now">{changedNow(job, result.now)}</span>}
-        <span className="wrap-anywhere"><span className="font-medium">Next step:</span> {result.result === "changed" ? changedNext(job) : result.problem.next}</span>
+        {result.result === "unknown" && <span className="wrap-anywhere text-foreground" data-testid="customer-websites-failure-now">{unknownNow(job, result.now)}</span>}
+        <span className="wrap-anywhere"><span className="font-medium">Next step:</span> {result.result === "changed" ? changedNext(job) : result.result === "unknown" ? unknownNext(job, result.now) : result.problem.next}</span>
         {result.problem.technical && <details>
           <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
           <div className="mt-2 rounded-lg border border-border bg-card p-2 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{result.problem.technical}</div>

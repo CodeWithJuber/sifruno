@@ -241,7 +241,10 @@ test("Stop finishes the request in flight and sends no more", async () => {
 });
 
 test("an ended sign-in, a 503 or a lost connection stops the rest and says why", async () => {
-  for (const [p, why] of [[problem(401), "your sign-in ended"], [problem(503), "the part of the server that does this is not answering"], [problem(0, "POST /x: network error"), "the panel lost its connection to the server"], [problem(0, "POST /x: no answer within 60 s; expected revision 3"), "the panel lost its connection to the server"]]) {
+  // Review fix: a 503 the handler gives before any change, and an answer
+  // that leaves the outcome unknown, each stop with words that fit them.
+  const recovery = { ...problem(503), why: "The account service has an unfinished change and refuses every other change until someone has checked it. Nothing changed." };
+  for (const [p, why] of [[problem(401), "your sign-in ended"], [recovery, "the server refuses every website change until someone has checked it"], [problem(0, "POST /x: network error"), "the panel could not tell whether the change to b.example.com was made"], [problem(0, "POST /x: no answer within 60 s; expected revision 3"), "the panel could not tell whether the change to b.example.com was made"]]) {
     const d = deps({ [id("b")]: p });
     const end = await cw.runSteps("suspend", steps, d);
     assert.equal(d.sent.length, 2);
@@ -285,4 +288,122 @@ test("progress and the page's websites after a run", () => {
   const after = cw.mergeSites(before, [{ account_id: id("b"), state: "suspended" }]);
   assert.deepEqual(after.map((s) => s.state), ["active", "suspended"]);
   assert.notEqual(cw.mergeSites(before, []), before);
+});
+
+// ---- Review fixes: an unknown outcome, the reason store, the notice after ----
+//
+// The server's own sentences, read from the handler (internal/api/websites.go)
+// and the client (websites-api.ts), so a test fails if either changes them.
+const goSource = readFileSync(new URL("../../../internal/api/websites.go", import.meta.url), "utf8");
+const goText = (name) => {
+  const m = new RegExp(`\\b${name}\\s*=\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(goSource);
+  assert.ok(m, `${name} is in internal/api/websites.go`);
+  return m[1];
+};
+const apiSource = read("./websites-api.ts");
+const notConfirmed = /const notConfirmed = "([^"]+)"/.exec(apiSource)[1];
+const serverProblem = (status, detail, what = "The website was not suspended.") => ({ what, why: detail, next: "Reload the page to see the website as it is now before you try again. If it keeps failing, check the Sifruno services on this server.", technical: `POST /api/v1/websites/sites/x/state returned HTTP ${status} (Service Unavailable); expected revision 3`, status });
+const noAnswer = () => serverProblem(503, goText("websiteNoAnswer"));
+const noStore = () => serverProblem(503, goText("websiteReasonNoStore"));
+const lost = () => ({ what: notConfirmed, why: "The panel lost its connection to the server before it answered. The change may still finish.", next: "Reload the page to see the website as it is now before you try again.", technical: "POST /api/v1/websites/sites/x/state: network error; expected revision 3", status: 0 });
+
+test("the panel tells a refusal from an answer that does not say whether the change was made", () => {
+  assert.equal(cw.notConfirmedWhat, notConfirmed);
+  assert.equal(cw.outcomeKind(noAnswer()), "unknown");
+  assert.equal(cw.outcomeKind(lost()), "unknown");
+  assert.equal(cw.outcomeKind({ ...lost(), why: "The server did not answer within 6 minutes.", technical: "POST /x: no answer within 360 s" }), "unknown");
+  assert.equal(cw.outcomeKind({ ...lost(), why: "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", technical: "POST /x: response did not match the websites contract" }), "unknown");
+  assert.equal(cw.outcomeKind(noStore()), "noReasonStore");
+  // 503s the handler answers before it changes anything are refusals.
+  for (const name of ["websiteRecovery", "websitesNotSetUp", "websitesNoBroker", "websitesListRecovery"]) assert.equal(cw.outcomeKind(serverProblem(503, goText(name))), "refused", name);
+  assert.equal(cw.outcomeKind(serverProblem(422, goText("websiteRefused"))), "refused");
+  // An error thrown before anything was sent (problemFrom's fallback).
+  assert.equal(cw.outcomeKind({ what: "The website was not suspended.", why: "Something unexpected went wrong in the panel.", next: "x", technical: "Error", status: 0 }), "refused");
+});
+
+test("an unknown outcome is read again once, said as it is now, and never counted as not suspended", async () => {
+  for (const [now, said, summary] of [
+    ["suspended", "Read again just now: it is suspended after all. Nothing was sent again.", "All 2 of alice's websites are suspended now."],
+    ["active", "Read again just now: it is still live, so it was not suspended. Nothing was sent again.", "Suspended 1 of alice's 2 websites. 1 was not suspended; it is listed below with why."],
+  ]) {
+    const d = deps({ [id("b")]: noAnswer() });
+    let reads = 0;
+    d.reread = async () => { reads += 1; return { state: now }; };
+    const end = await cw.runSteps("suspend", steps.slice(0, 2), d);
+    assert.equal(reads, 1);
+    assert.equal(d.sent.length, 2);
+    const b = end.results[1];
+    assert.equal(b.result, "unknown");
+    assert.equal(b.now, now);
+    assert.equal(b.problem.what, notConfirmed);
+    assert.doesNotMatch(b.problem.why, /account service/);
+    assert.match(b.problem.technical, /HTTP 503/);
+    assert.match(b.problem.technical, /cannot tell whether the change was made/);
+    assert.equal(cw.unknownNow("suspend", b.now), said);
+    const t = cw.tallyOf(end, 2);
+    assert.equal(cw.runSummary("suspend", "alice", t), summary);
+    assert.equal(cw.runTone(t), "partial");
+  }
+});
+
+test("an unknown outcome that cannot be read again says so and what to do", async () => {
+  const d = deps({ [id("a")]: lost() });
+  d.reread = async () => { throw new Error("down"); };
+  const end = await cw.runSteps("suspend", steps.slice(0, 1), d);
+  assert.equal(end.results[0].result, "unknown");
+  assert.equal(end.results[0].now, undefined);
+  assert.equal(cw.unknownNow("suspend", undefined), "It could not be checked: open the website to see its state. Nothing was sent again.");
+  assert.match(cw.unknownNext("suspend", undefined), /^Open the website to see its state\. If it is still live, open Suspend websites… again/);
+  const t = cw.tallyOf(end, 1);
+  const s = cw.runSummary("suspend", "solo", t);
+  assert.doesNotMatch(s, /was not suspended/);
+  assert.equal(s, "No website of solo is known to be suspended now. 1 could not be checked: open it to see its state; it is listed below.");
+  assert.equal(cw.reportTitle("suspend", t), "0 of 1 known to be suspended");
+  assert.equal(cw.runTone(t), "none");
+});
+
+test("an unknown outcome stops the rest and says why", async () => {
+  const d = deps({ [id("b")]: noAnswer() });
+  d.reread = async () => ({ state: "suspended" });
+  const end = await cw.runSteps("suspend", steps, d);
+  assert.equal(d.sent.length, 2);
+  assert.equal(end.halted, "the panel could not tell whether the change to b.example.com was made");
+  assert.equal(cw.runSummary("suspend", "alice", cw.tallyOf(end, 5)), "2 of alice's 5 websites are suspended now. 3 were not tried because the panel could not tell whether the change to b.example.com was made.");
+  assert.equal(cw.reportTitle("suspend", cw.tallyOf(end, 5)), "2 of 5 suspended now");
+});
+
+test("a panel that cannot keep reasons stops at the first website with the true cause and the next step", async () => {
+  const d = deps({ [id("a")]: noStore() });
+  const end = await cw.runSteps("suspend", steps, d);
+  assert.equal(d.sent.length, 1);
+  const a = end.results[0];
+  assert.equal(a.result, "failed");
+  assert.equal(a.problem.what, "The website was not suspended.");
+  assert.equal(a.problem.why, "This panel cannot keep a suspension's reason, so the server refused the suspension and nothing changed.");
+  assert.equal(a.problem.next, "Empty the reason and open Suspend websites… again to suspend them without one (the customer then reads no reason), or ask whoever runs this server to let the panel keep suspension reasons.");
+  assert.match(a.problem.technical, /suspend-notes/);
+  assert.equal(end.halted, "the panel cannot keep a suspension's reason, so each website would be refused the same way");
+  assert.equal(cw.runSummary("suspend", "alice", cw.tallyOf(end, 5)), "No website of alice was suspended. 1 was not suspended; it is listed below with why. 4 were not tried because the panel cannot keep a suspension's reason, so each website would be refused the same way.");
+  assert.doesNotMatch(end.halted, /not answering/);
+  // Other 503s still stop the run, with words that fit them.
+  assert.equal(cw.haltReason(serverProblem(503, goText("websiteRecovery"))), "the server refuses every website change until someone has checked it");
+  assert.equal(cw.haltReason(serverProblem(503, goText("websitesNotSetUp"))), "the server cannot change websites right now, and each would get the same answer");
+});
+
+test("a later read of the list settles an unknown outcome, and the summary follows it", async () => {
+  const d = deps({ [id("b")]: lost() });
+  d.reread = async () => { throw new Error("down"); };
+  const end = await cw.runSteps("suspend", steps.slice(0, 2), d);
+  const stale = { [id("a")]: { state: "suspended" }, [id("b")]: { state: "active" } };
+  // The page's own copy from before the run is not a read: nothing changes.
+  assert.equal(cw.settleEnd(end, () => undefined), end);
+  const settled = cw.settleEnd(end, (key) => key === id("b") ? { state: "suspended" } : stale[key]);
+  assert.notEqual(settled, end);
+  assert.equal(settled.results[1].now, "suspended");
+  assert.equal(settled.results[0], end.results[0]);
+  assert.equal(cw.runSummary("suspend", "alice", cw.tallyOf(settled, 2)), "All 2 of alice's websites are suspended now.");
+  // Read again with the same state: the same end comes back.
+  assert.equal(cw.settleEnd(settled, () => ({ state: "suspended" })), settled);
+  const outcome = cw.outcomeOf("suspend", "alice", settled, 2);
+  assert.deepEqual(outcome, { summary: "All 2 of alice's websites are suspended now.", tone: "partial" });
 });

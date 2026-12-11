@@ -243,10 +243,17 @@ export interface Problem { what: string; why: string; next: string; technical: s
 
 export type Result =
   | { id: string; domain: string; result: "done"; warning?: string }
+  // The server refused it: nothing changed.
   | { id: string; domain: string; result: "failed"; problem: Problem }
   // The server answered 409: the website changed after the page read it, or
   // was busy. It was read again once and nothing was sent again.
-  | { id: string; domain: string; result: "changed"; problem: Problem; now?: string };
+  | { id: string; domain: string; result: "changed"; problem: Problem; now?: string }
+  // The answer did not say whether the change was made (no answer in time,
+  // a lost connection, an answer the panel cannot read, or the server's own
+  // "cannot tell"). It was read again once; now is what that read found, or
+  // a later read of the list (settleEnd), and undefined when none could.
+  // want: the state the job makes it ("suspended" or "active").
+  | { id: string; domain: string; result: "unknown"; problem: Problem; now?: string; want: string };
 
 export interface RunEnd {
   results: Result[];
@@ -270,20 +277,80 @@ export interface RunDeps<T> {
   onResult?: (results: readonly Result[], site?: T) => void;
 }
 
-// Whether a failure stops the rest: the next websites would meet the same
-// wall. An ended sign-in, the server's part that does the work not
-// answering (503: the account service, or the panel cannot keep reasons),
-// or a lost connection or timeout (the change may still finish). A refusal
-// of one website does not: the others are tried.
-export function stopsTheRun(problem: Pick<Problem, "status" | "technical">): boolean {
-  if (problem.status === 401 || problem.status === 503) return true;
-  return problem.status === 0 && /network error|no answer within/.test(problem.technical);
+// ---- Telling the answers apart ----------------------------------------------------
+//
+// The state route has no error code, only a status and its words, so these
+// are told apart by what the handler and the client actually say:
+//  - websites-api.ts gives every lost, timed-out or unreadable answer to a
+//    change status 0 and the message notConfirmed ("The panel could not
+//    confirm the change."); an error before anything is sent has another one.
+//  - internal/api/websites.go answers 503 for four different things:
+//    websiteNoAnswer (websiteChangeError's default: the account service did
+//    not answer, "cannot tell whether the change was made"), websiteRecovery
+//    ("Nothing changed"), websiteReasonNoStore (the panel has no reason store,
+//    checked before anything changes) and, from findWebsite before any
+//    change, websitesNotSetUp, websitesNoBroker and websitesListRecovery.
+// A 503 that is none of the known before-change ones is taken as unknown:
+// reading the website again is harmless, a wrong "was not suspended" is not.
+
+export const notConfirmedWhat = "The panel could not confirm the change.";
+const reasonNoStoreWords = "cannot keep a suspension's reason";
+const recoveryWords = "refuses every other change until someone has checked it";
+const beforeChange = /nothing changed|cannot show the websites|refuses to list the websites|are not set up on this server/i;
+
+export type OutcomeKind = "refused" | "unknown" | "noReasonStore";
+
+export function outcomeKind(problem: Pick<Problem, "status" | "what" | "why" | "technical">): OutcomeKind {
+  switch (problem.status) {
+    case 0:
+      return problem.what === notConfirmedWhat || /network error|no answer within|did not match the websites contract/.test(problem.technical) ? "unknown" : "refused";
+    case 502: case 504:
+      return "unknown";
+    case 503:
+      if (problem.why.includes(reasonNoStoreWords)) return "noReasonStore";
+      return beforeChange.test(problem.why) ? "refused" : "unknown";
+    default:
+      return "refused";
+  }
 }
 
-export function haltReason(problem: Pick<Problem, "status">): string {
+// The words a person reads for each kind. The server's own sentence for an
+// unknown 503 or a missing reason store names its internal parts ("account
+// service", "suspend-notes") and says "reload", which the run does itself;
+// it goes under Technical details.
+function explained(job: Job, kind: OutcomeKind, problem: Problem): Problem {
+  const said = (p: Problem) => `${p.technical}; the server said: ${p.why}`;
+  if (kind === "unknown") return {
+    ...problem, what: notConfirmedWhat,
+    why: problem.status === 0 ? problem.why : "The server answered that it could not tell whether the change was made.",
+    technical: problem.status === 0 ? problem.technical : said(problem),
+  };
+  if (kind === "noReasonStore") return {
+    ...problem,
+    why: "This panel cannot keep a suspension's reason, so the server refused the suspension and nothing changed.",
+    next: `Empty the reason and open ${menuLabel(job, 2)} again to suspend them without one (the customer then reads no reason), or ask whoever runs this server to let the panel keep suspension reasons.`,
+    technical: said(problem),
+  };
+  return problem;
+}
+
+// Whether a failure stops the rest: the next websites would meet the same
+// wall. An ended sign-in, any 503 (the server cannot change websites now, or
+// cannot keep reasons, for every website alike), or an answer that leaves
+// the outcome unknown (the admin should look before more is sent). A refusal
+// of one website does not: the others are tried.
+export function stopsTheRun(problem: Pick<Problem, "status" | "technical"> & Partial<Pick<Problem, "what" | "why">>): boolean {
+  if (problem.status === 401 || problem.status === 503) return true;
+  return outcomeKind({ what: "", why: "", ...problem }) === "unknown";
+}
+
+export function haltReason(problem: Pick<Problem, "status"> & Partial<Pick<Problem, "what" | "why" | "technical">>, domain = ""): string {
   if (problem.status === 401) return "your sign-in ended";
-  if (problem.status === 503) return "the part of the server that does this is not answering";
-  return "the panel lost its connection to the server";
+  const kind = outcomeKind({ what: "", why: "", technical: "", ...problem });
+  if (kind === "noReasonStore") return "the panel cannot keep a suspension's reason, so each website would be refused the same way";
+  if (kind === "unknown") return domain ? `the panel could not tell whether the change to ${domain} was made` : "the panel could not tell whether the last change was made";
+  if ((problem.why ?? "").includes(recoveryWords)) return "the server refuses every website change until someone has checked it";
+  return "the server cannot change websites right now, and each would get the same answer";
 }
 
 // The state in a person's words, for the report.
@@ -309,6 +376,21 @@ export function changedNext(job: Job): string {
   return `Open ${menuLabel(job, 2)} again: it lists the websites as they are now.`;
 }
 
+// What the report says about a website whose outcome was unknown, after
+// reading it again.
+export function unknownNow(job: Job, now: string | undefined): string {
+  if (now === undefined) return "It could not be checked: open the website to see its state. Nothing was sent again.";
+  if (now === target(job)) return `Read again just now: it is ${stateWords(now)} after all. Nothing was sent again.`;
+  if (now === source(job)) return `Read again just now: it is still ${stateWords(now)}, so it was not ${job === "suspend" ? "suspended" : "resumed"}. Nothing was sent again.`;
+  return `Read again just now: it is ${stateWords(now)}. Nothing was sent again.`;
+}
+
+export function unknownNext(job: Job, now: string | undefined): string {
+  if (now === undefined) return `Open the website to see its state. If it is still ${stateWords(source(job))}, open ${menuLabel(job, 2)} again.`;
+  if (now === target(job)) return job === "suspend" ? "Nothing more to do for it. Open the website to check the reason its customer reads." : "Nothing more to do for it.";
+  return `Open ${menuLabel(job, 2)} again: it lists the websites as they are now.`;
+}
+
 // One request per step, one after another. Stop takes effect between
 // steps: the request in flight finishes and no more is sent.
 export async function runSteps<T>(job: Job, steps: readonly Step[], deps: RunDeps<T>): Promise<RunEnd> {
@@ -324,19 +406,39 @@ export async function runSteps<T>(job: Job, steps: readonly Step[], deps: RunDep
       site = answer.site;
       results.push(answer.suspension_warning ? { id: step.id, domain: step.domain, result: "done", warning: answer.suspension_warning } : { id: step.id, domain: step.domain, result: "done" });
     } catch (error) {
-      const problem = deps.problemOf(error, step);
-      if (problem.status === 409) {
+      const raw = deps.problemOf(error, step);
+      const kind = raw.status === 409 ? "refused" : outcomeKind(raw);
+      const problem = explained(job, kind, raw);
+      if (raw.status === 409 || kind === "unknown") {
+        // Read once to say what it is now; nothing is sent again.
         let now: string | undefined;
         try { now = (await deps.reread(step.id)).state; } catch { now = undefined; }
-        results.push({ id: step.id, domain: step.domain, result: "changed", problem, now });
+        results.push(raw.status === 409 ? { id: step.id, domain: step.domain, result: "changed", problem, now } : { id: step.id, domain: step.domain, result: "unknown", problem, now, want: target(job) });
+        if (kind === "unknown") halted = haltReason(raw, step.domain);
       } else {
         results.push({ id: step.id, domain: step.domain, result: "failed", problem });
-        if (stopsTheRun(problem)) halted = haltReason(problem);
+        if (stopsTheRun(raw)) halted = haltReason(raw, step.domain);
       }
     }
     deps.onResult?.([...results], site);
   }
   return { results, untried: [], halted, stopped: false };
+}
+
+// A later read (the list read again after the dialog closes) settles a
+// website whose outcome was unknown: fresh gives a website only when it was
+// read after the run, never the page's copy from before it. The same end
+// comes back when nothing changed.
+export function settleEnd(end: RunEnd, fresh: (id: string) => { state: string } | undefined): RunEnd {
+  let changed = false;
+  const results = end.results.map((r) => {
+    if (r.result !== "unknown") return r;
+    const site = fresh(r.id);
+    if (!site || site.state === r.now) return r;
+    changed = true;
+    return { ...r, now: site.state };
+  });
+  return changed ? { ...end, results } : end;
 }
 
 // ---- The report ---------------------------------------------------------------------
@@ -346,38 +448,76 @@ export function progressLine(job: Job, index: number, total: number): string {
   return `${job === "suspend" ? "Suspending" : "Resuming"} ${index + 1} of ${total}`;
 }
 
-export interface Tally { total: number; done: number; notDone: number; untried: number; warnings: number; halted?: string }
-
-export function tallyOf(end: RunEnd, total: number): Tally {
-  const done = end.results.filter((r) => r.result === "done");
-  return { total, done: done.length, notDone: end.results.length - done.length, untried: end.untried.length, warnings: done.filter((r) => r.result === "done" && r.warning).length, ...(end.halted ? { halted: end.halted } : {}) };
+export interface Tally {
+  total: number;
+  // Done as the server answered.
+  done: number;
+  // done, and the websites whose outcome was unknown but read again as what
+  // the job makes them.
+  reached: number;
+  // Not changed: refused, changed elsewhere (409), or read again unchanged.
+  notDone: number;
+  // Outcome unknown and not read again: the panel does not know.
+  unchecked: number;
+  untried: number;
+  warnings: number;
+  halted?: string;
 }
 
-// done: everything was done as asked; partial: something was not, or the
-// reason could not be kept somewhere; none: nothing was done.
+export function tallyOf(end: RunEnd, total: number): Tally {
+  let done = 0, reached = 0, notDone = 0, unchecked = 0, warnings = 0;
+  for (const r of end.results) {
+    if (r.result === "done") { done += 1; reached += 1; if (r.warning) warnings += 1; }
+    else if (r.result === "unknown" && r.now === undefined) unchecked += 1;
+    else if (r.result === "unknown" && r.now === r.want) reached += 1;
+    else notDone += 1;
+  }
+  return { total, done, reached, notDone, unchecked, untried: end.untried.length, warnings, ...(end.halted ? { halted: end.halted } : {}) };
+}
+
+// done: everything was done as the server answered; partial: something was
+// not, was not confirmed, or the reason could not be kept somewhere; none:
+// nothing is known to be done.
 export function runTone(t: Tally): "done" | "partial" | "none" {
-  if (t.done === 0) return "none";
+  if (t.reached === 0) return "none";
   return t.done === t.total && t.warnings === 0 ? "done" : "partial";
 }
 
 // The report's first line, also the page's notice after the dialog closes.
+// A website whose outcome is unknown is counted by what a read found, and
+// never said to be "not suspended" while its state is not known.
 export function runSummary(job: Job, username: string, t: Tally): string {
   const past = job === "suspend" ? "Suspended" : "Resumed";
   const low = past.toLowerCase();
-  const head = t.done === t.total
+  const state = stateWords(target(job));
+  const read = t.reached !== t.done;
+  let head: string;
+  if (t.reached === t.total) head = !read
     ? t.total === 1 ? `${past} ${username}'s website.` : `${past} all ${t.total} of ${username}'s websites.`
-    : t.done === 0 ? `No website of ${username} was ${low}.` : `${past} ${t.done} of ${username}'s ${t.total} websites.`;
+    : t.total === 1 ? `${username}'s website is ${state} now.` : `All ${t.total} of ${username}'s websites are ${state} now.`;
+  else if (t.reached === 0) head = t.unchecked ? `No website of ${username} is known to be ${state} now.` : `No website of ${username} was ${low}.`;
+  else head = read ? `${t.reached} of ${username}'s ${t.total} websites are ${state} now.` : `${past} ${t.done} of ${username}'s ${t.total} websites.`;
   const notDone = t.notDone ? ` ${t.notDone === 1 ? "1 was" : `${t.notDone} were`} not ${low}; ${t.notDone === 1 ? "it is" : "each is"} listed below with why.` : "";
+  const unchecked = t.unchecked ? ` ${t.unchecked === 1 ? "1 could not be checked: open it to see its state; it is" : `${t.unchecked} could not be checked: open each to see its state; they are`} listed below.` : "";
   const untried = t.untried ? ` ${t.untried === 1 ? "1 was" : `${t.untried} were`} not tried because ${t.halted ?? "you pressed Stop"}.` : "";
   const warned = t.warnings ? ` ${t.warnings === 1 ? "1 is" : `${t.warnings} are`} suspended without the reason you gave.` : "";
-  return `${head}${notDone}${untried}${warned}`;
+  return `${head}${notDone}${unchecked}${untried}${warned}`;
 }
 
 // The title of the finished dialog.
 export function reportTitle(job: Job, t: Tally): string {
   const past = job === "suspend" ? "Suspended" : "Resumed";
   if (runTone(t) === "done") return t.total === 1 ? `${past} the website` : `${past} all ${t.total}`;
+  const state = stateWords(target(job));
+  if (t.unchecked) return `${t.reached} of ${t.total} known to be ${state}`;
+  if (t.reached !== t.done) return `${t.reached} of ${t.total} ${state} now`;
   return `${past} ${t.done} of ${t.total}`;
+}
+
+// The report's first line and mark, for the page's notice.
+export function outcomeOf(job: Job, username: string, end: RunEnd, total: number): { summary: string; tone: "done" | "partial" | "none" } {
+  const t = tallyOf(end, total);
+  return { summary: runSummary(job, username, t), tone: runTone(t) };
 }
 
 // The websites as the page shows them after a run: each changed one

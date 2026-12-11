@@ -593,6 +593,16 @@ func run() error {
 			_ = running.Close()
 		}
 	}
+	// The record of changes is written by its own goroutine: wait for the
+	// entries of the requests just answered, but never hold a stop up for
+	// a disk that does not answer.
+	written := make(chan struct{})
+	go func() { activity.Sync(); close(written) }()
+	select {
+	case <-written:
+	case <-time.After(2 * time.Second):
+		fmt.Fprintln(os.Stderr, "activity record: the last changes may not have been written before the panel stopped")
+	}
 	return err
 }
 

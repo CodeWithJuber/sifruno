@@ -10,6 +10,7 @@ import { ServerOverview } from "@/Dashboard";
 import { useResource, validBudget, validTrail } from "@/lib/api";
 import type { Resource } from "@/lib/api";
 import { AlertsSettings } from "@/shell/Alerts";
+import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
 import { YourBusiness } from "@/shell/HostContact";
 import { pageById, serverTabs } from "@/shell/pages";
@@ -127,7 +128,10 @@ export function ActivityView() {
   const shell = useShell();
   const trail = useResource("/api/v1/trail", validTrail, shell.revision);
   useReport("activity", trail);
-  return <DataState resource={trail} retry={shell.refresh}>{trail.data && <Trail report={trail.data} />}</DataState>;
+  return <div className="flex min-w-0 flex-col gap-8">
+    <ActivityLog />
+    <DataState resource={trail} retry={shell.refresh}>{trail.data && <Trail report={trail.data} />}</DataState>
+  </div>;
 }
 
 export function SettingsView() {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"sifruno/internal/activitylog"
 	"sifruno/internal/alerts"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
@@ -25,6 +26,7 @@ import (
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
+	"sifruno/internal/suspendnote"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
 	"sifruno/internal/whmsource"
@@ -84,6 +86,12 @@ type Options struct {
 	// Alerts runs the checks and keeps the alert settings and findings
 	// (alerts.go). Nil answers 503 on its routes.
 	Alerts *alerts.Evaluator
+	// SuspendNotes keeps the reason an admin gave when suspending a
+	// website, which its customer is shown. Nil: no reason is kept.
+	SuspendNotes *suspendnote.Store
+	// Activity keeps the record of changes the Activity page shows an
+	// admin. Nil: nothing is recorded.
+	Activity *activitylog.Store
 }
 type statusOutput struct{ Body compat.Report }
 type trailBody struct {

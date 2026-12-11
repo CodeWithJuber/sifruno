@@ -90,3 +90,97 @@ export function toolSearchText(tool: Tool): string {
   const group = toolGroups.find((g) => g.id === tool.group)?.label ?? "";
   return `${tool.label} ${group} ${tool.description} ${tool.keywords}`;
 }
+
+// ---- The customer Home's tool grid ----------------------------------------------
+//
+// The grid of a customer's Home: its tools in their groups for one website,
+// each with where it goes, filtered by what is typed in "Search your tools".
+// Pure, so the rules are tested without a browser (customer-tools.test.mjs).
+
+// Whether a tool matches what is typed: every typed word appears in its
+// search text, a plural also as its singular ("backups" finds "backup"), in
+// any order. The same rule as the command palette's (palette.ts paletteMatch).
+export function toolMatch(tool: Tool, query: string): boolean {
+  const text = toolSearchText(tool).toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word) || (word.length > 3 && word.endsWith("s") && text.includes(word.slice(0, -1))));
+}
+
+// The website the tiles open, with its state: the website itself and
+// WordPress's admin are offered only while it runs, and a partly deleted
+// website (no hosting account left) only has its Overview.
+export interface ToolGridSite extends ToolSite { state: string }
+
+export interface ToolTile { tool: Tool; href: string; external: boolean }
+export interface ToolGroupTiles { id: ToolGroupId; label: string; tiles: ToolTile[] }
+
+export interface ToolGridInput {
+  site: ToolGridSite;
+  // viewer.can: whether this login may use a route of the server's customer table.
+  can: (route: string) => boolean;
+  // The routes each place reads to show itself: a tab's (site-page.ts
+  // siteTab(tab).needs) and Account's (pages.ts). A tool whose place needs a
+  // route this login may not use is left out.
+  tabNeeds: (tab: SiteTabId) => readonly string[];
+  accountNeeds: readonly string[];
+  // A tab's address segment (site-page.ts siteTab(tab).segment).
+  segment: (tab: SiteTabId) => string;
+  // What is typed in the search box; empty shows every tool.
+  query?: string;
+}
+
+// The groups in toolGroups' order, each with the tools this login can open
+// for this website that match the search. Groups left empty are left out.
+export function customerToolGrid(input: ToolGridInput): ToolGroupTiles[] {
+  const running = input.site.state === "active";
+  const gone = input.site.state === "partly_deleted";
+  const opens = (tool: Tool): boolean => {
+    switch (tool.target.kind) {
+      case "visit":
+      case "wordpress-admin":
+        return running;
+      case "account":
+        return input.accountNeeds.every(input.can);
+      case "tab":
+        return (!gone || tool.target.tab === "overview") && input.tabNeeds(tool.target.tab).every(input.can);
+    }
+  };
+  const query = input.query ?? "";
+  return toolGroups.map((group) => ({
+    id: group.id,
+    label: group.label,
+    tiles: customerTools.flatMap((tool): ToolTile[] => {
+      if (tool.group !== group.id || !opens(tool) || !toolMatch(tool, query)) return [];
+      const href = toolHref(tool, input.site, input.segment);
+      return href ? [{ tool, href, external: toolExternal(tool) }] : [];
+    }),
+  })).filter((group) => group.tiles.length > 0);
+}
+
+// ---- The website the tools open ---------------------------------------------------
+//
+// With several websites, the customer picks the one the tiles open by its
+// card; this browser remembers the pick for each login.
+
+// Home shows at most this many website cards, then "All websites (N)".
+export const cardLimit = 3;
+
+// The browser storage key of a login's pick.
+export function workingSiteKey(username: string): string {
+  return `sifruno-home-website:${username}`;
+}
+
+// The website the tools open: the remembered one while the login still has
+// it, otherwise the first in the list.
+export function pickWorkingSite(ids: readonly string[], stored: string | null | undefined): string | undefined {
+  return stored && ids.includes(stored) ? stored : ids[0];
+}
+
+// The cards Home shows: the first cardLimit websites in the list's order,
+// with the picked one in the last place when it would fall outside them, so
+// the website the tools open always has its card.
+export function shownCards<T extends { id: string }>(sites: readonly T[], picked: string | undefined, limit: number = cardLimit): T[] {
+  const first = sites.slice(0, limit);
+  if (sites.length <= limit || !picked || first.some((s) => s.id === picked)) return first;
+  const pick = sites.find((s) => s.id === picked);
+  return pick ? [...sites.slice(0, limit - 1), pick] : first;
+}

@@ -64,7 +64,7 @@ const shop = website(shopId, "shop.example.com");
 const findings = [
   { key: `backup:${blogId}`, kind: "backup", title: "The last backup of blog.example.com failed", detail: "The backup that ended at 02:41 on 11 December 2026 (UTC) failed: The backup storage could not be reached. Open the website's Backups tab to see why, then back it up again.", since: "2026-12-11T02:45:00Z", website: blogId },
   { key: `certificate:${shopId}`, kind: "certificate", title: "The certificate of shop.example.com expires in 9 days", detail: "It ends on 20 December 2026 (UTC). The panel renews certificates 30 days before they end, so this one is not renewing. Open the website's Domains and SSL tab and check that its domains still point at this server.", since: "2026-12-10T09:00:00Z", website: shopId },
-  { key: "disk:disk-1", kind: "disk", title: "Volume 1 is 91% full", detail: "9.0 GB of 100.0 GB is free. When it is full, websites cannot save uploads, email cannot be received, and backups fail. Delete files or old backups you no longer need, or add space to the server.", since: "2026-12-11T11:20:00Z" },
+  { key: "disk:disk-1", kind: "disk", title: "Volume 1 is 91% full", detail: "9.0 GB of 100.0 GB is free. When it is full, websites cannot save uploads and backups fail. Delete files or old backups you no longer need, or add space to the server.", since: "2026-12-11T11:20:00Z" },
 ];
 
 const base0 = { enabled: false, webhook: "", findings, checked_at: "2026-12-11T12:05:00Z", last_delivery: null, revision: 0 };

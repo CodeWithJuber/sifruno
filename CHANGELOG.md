@@ -279,6 +279,31 @@
 
 ### Added
 
+- Your business, on Settings: an admin enters the business name, a
+  support email, a support phone and an https:// support page, and sees
+  what customers will see while typing. Every customer then sees "Your
+  host" with that name and working links (email, phone, support page) on
+  Home and at the foot of the menu on every page. A field the server
+  refuses is named under the field; a save over someone else's newer
+  save changes nothing and offers "Load what is saved now". With nothing
+  set, customers see what they saw before. The record is one private
+  file in the panel's state folder (`host-contact/contact.json`), read
+  with `GET /api/v1/host-contact` by any signed-in session and saved
+  with `POST /api/v1/host-contact` by an admin's own session only; an
+  API token is refused on both.
+- Switch website, in a website's header: opens a list of the other
+  websites with a filter (by name or by another domain of the website)
+  and their state, and opens the chosen one on the same tab (Files,
+  Databases, Backups and so on), or on its Overview when it has no such
+  tab. It shows for anyone with two or more websites.
+- Find and Move in the file manager. "Find in this folder" filters the
+  open folder's list as you type, with `*` and `?` as wildcards, and
+  says how many of the entries match; a folder too large to list in
+  full says the search covers only the entries shown. "Move" sends a
+  file or folder to another folder of the same website, chosen by
+  browsing or by typing the path, never over an existing name, and
+  links to the folder it went to.
+
 - Limits on a website's Settings: an admin changes how many processes,
   how much memory (in GB) and how many CPUs a website may use at one
   time. The form shows the result in words as it is typed, puts the

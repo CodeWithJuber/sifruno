@@ -133,6 +133,10 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	if err != nil {
 		return nil, &MigrationError{Step: "source", Detail: "Apache on the old server names its virtual hosts in more than 64 files, more than this version reads."}
 	}
+	// httpd -S also prints the Define variables Apache holds once it has
+	// read its whole configuration (DUMP_RUN_CFG), which apacheMain reads
+	// a variable from where its own walk cannot.
+	defines := sitesource.ParseApacheDefineTable(out)
 	hasApache := len(bytes.TrimSpace(out)) > 0
 	var apache []sitesource.ApacheSite
 	var mods sitesource.ApacheModules
@@ -178,7 +182,7 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	}
 	var lib sitesource.ModPHPLibrary
 	if hasApache {
-		main, err := s.apacheMain(ctx, m, mods)
+		main, err := s.apacheMain(ctx, m, mods, defines)
 		if err != nil {
 			return nil, err
 		}
@@ -266,8 +270,13 @@ func (s *store) apacheModules(ctx context.Context, m migrationRecord) (sitesourc
 // not known, and on each relative path that its ServerRoot is not known,
 // and leaves each site's PHP as its virtual host alone shows it. A list
 // of modules that could not be read leaves the <IfModule> sections not
-// known, as before the list was read.
-func (s *store) apacheMain(ctx context.Context, m migrationRecord, mods sitesource.ApacheModules) (*sitesource.ApacheMain, error) {
+// known, as before the list was read. defines is the table of Define
+// variables the virtual hosts' listing (httpd -S) printed
+// (sitesource.ParseApacheDefineTable): a variable the walk through the
+// files cannot give a value takes the table's where no line can have
+// changed it since (sitesource.ParseApacheMainDefined). It asks the old
+// server nothing more.
+func (s *store) apacheMain(ctx context.Context, m migrationRecord, mods sitesource.ApacheModules, defines sitesource.ApacheDefineTable) (*sitesource.ApacheMain, error) {
 	out, code, _, err := s.serverCommand(ctx, m, sitesource.ApacheIncludesCommand, 4<<20)
 	switch {
 	case errors.Is(err, ErrUnavailable) || err == nil && code != 0:
@@ -290,7 +299,7 @@ func (s *store) apacheMain(ctx context.Context, m migrationRecord, mods sitesour
 			files = data
 		}
 	}
-	main, err := sitesource.ParseApacheMainLoaded(inc, files, mods)
+	main, err := sitesource.ParseApacheMainDefined(inc, files, mods, defines)
 	if err != nil {
 		return sitesource.ParseApacheMainLoaded(nil, nil, mods)
 	}

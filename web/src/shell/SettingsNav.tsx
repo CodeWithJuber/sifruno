@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from "react";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { scrollBehavior, sectionById, sectionFrom } from "@/lib/settings-sections";
 import type { SectionId, SettingsSection } from "@/lib/settings-sections";
 import { cn } from "cn";
@@ -70,19 +70,11 @@ function useJump(current: SectionId | undefined) {
   }, [current]);
 }
 
-// The jump: on arrival and each time the address's hash names a section.
-// Ctrl+K sends ?section=alerts (the shell passes a search part, not a hash);
-// it becomes #alerts in place, so the address is the same either way.
+// The jump: on arrival and each time the address's hash names a section
+// (a link in the list, Back, a shared address, Ctrl+K).
 export function useSectionJump(): SectionId | undefined {
   const hash = useLocation({ select: (location) => location.hash });
-  const asked = useLocation({ select: (location) => (location.search as Record<string, unknown>).section });
-  const navigate = useNavigate();
   const current = sectionFrom(hash);
-  useEffect(() => {
-    if (asked === undefined) return;
-    const id = sectionFrom(asked);
-    void navigate({ to: "/settings", search: {}, hash: id ?? "", replace: true });
-  }, [asked, navigate]);
   useJump(current);
   return current;
 }

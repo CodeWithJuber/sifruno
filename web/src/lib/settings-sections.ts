@@ -20,10 +20,8 @@ export function sectionsFor(can: (route: string) => boolean): SettingsSection[] 
   return settingsSections.filter((section) => !section.needs || can(section.needs));
 }
 
-// The section an address names: its hash ("#alerts" or "alerts"), or the
-// search part's section= (what Ctrl+K sends, as the shell's search passes
-// an address's search part and not its hash). Only an exact id counts; a
-// long or odd value is simply not a section.
+// The section an address names: its hash ("#alerts" or "alerts"). Only an
+// exact id counts; a long or odd value is simply not a section.
 export function sectionFrom(value: unknown): SectionId | undefined {
   if (typeof value !== "string" || value.length > 40) return undefined;
   const id = value.startsWith("#") ? value.slice(1) : value;

@@ -39,7 +39,7 @@ test("which sections a viewer gets: Alerts only where its route is allowed", () 
   assert.ok(!customerRoutes.has(alertsRead), "a customer's session (and an admin viewing as one) may not read alerts");
 });
 
-test("the section an address names: the hash, or ?section= from search; nothing else", () => {
+test("the section an address names: its hash; nothing else", () => {
   assert.equal(sections.sectionFrom("#alerts"), "alerts");
   assert.equal(sections.sectionFrom("alerts"), "alerts");
   assert.equal(sections.sectionFrom("ai-spending"), "ai-spending");
@@ -69,7 +69,7 @@ test("Ctrl+K: an admin finds each section by its words, and Enter opens Settings
   for (const [query, section] of [["Alerts", "alerts"], ["Webhook", "alerts"], ["Your business", "your-business"], ["Support email", "your-business"], ["AI spending", "ai-spending"],
     ["alert settings", "alerts"], ["business name", "your-business"], ["phone", "your-business"], ["notifications", "alerts"]]) {
     const first = firstFor(admin, query);
-    assert.deepEqual(first && { id: first.id, to: first.to, toSearch: first.toSearch }, { id: `settings-${section}`, to: "/settings", toSearch: { section } }, query);
+    assert.deepEqual(first && { id: first.id, to: first.to, toHash: first.toHash, toSearch: first.toSearch }, { id: `settings-${section}`, to: "/settings", toHash: section, toSearch: undefined }, query);
     assert.equal(first.hint, "Settings");
   }
   assert.equal(firstFor(admin, "alerts").label, "Settings › Alerts");
@@ -81,7 +81,7 @@ test("Ctrl+K: an admin finds each section by its words, and Enter opens Settings
   for (const [query, to] of [["disk", "/server/storage"], ["password", "/account"], ["backup", "/server/backups"], ["api token", "/security/api-tokens"], ["settings", "/settings"]]) {
     assert.equal(firstFor(admin, query)?.to, to, query);
   }
-  assert.equal(firstFor(admin, "settings").toSearch?.section, "your-business", "the first part of Settings, which is its top");
+  assert.equal(firstFor(admin, "settings").toHash, "your-business", "the first part of Settings, which is its top");
 });
 
 test("Ctrl+K: a customer, and an admin viewing as one, find no part of Settings", () => {

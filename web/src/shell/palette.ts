@@ -22,6 +22,8 @@ export interface PaletteCommand {
   to?: string;
   // The search part of to's address (Customers filtered: { q: "alice" }).
   toSearch?: Record<string, string>;
+  // A part of the page to land on (/settings#alerts).
+  toHash?: string;
   href?: string;
   run?: "theme" | "refresh" | "sign-out";
 }
@@ -151,9 +153,8 @@ export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAc
 }
 
 // The admin's Settings by its parts, one entry each: "Settings › Alerts".
-// The shell opens to with toSearch as the address's search part (it passes
-// no hash); Settings then moves the address to /settings#<id>
-// (SettingsNav.tsx).
+// The shell opens to with toHash as the address's hash (/settings#alerts);
+// Settings lands on that part (SettingsNav.tsx).
 export function settingsCommands(): PaletteCommand[] {
   return settingsSections.map((section) => ({
     id: `settings-${section.id}`,
@@ -161,7 +162,7 @@ export function settingsCommands(): PaletteCommand[] {
     hint: "Settings",
     search: `${section.label} settings ${section.keywords}`,
     to: "/settings",
-    toSearch: { section: section.id },
+    toHash: section.id,
   }));
 }
 

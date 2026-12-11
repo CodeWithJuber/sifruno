@@ -4,6 +4,20 @@
 
 ### Changed
 
+- The sidebar says who is signed in ("Server admin" or "Customer", with
+  one line on what that login covers) and has a search field at its top.
+  Typing filters the menu, and for a customer also lists its tools; `/`
+  goes to the field, Enter opens the full search with the words typed.
+  On a wide screen this is the one search box: the top bar's Search button
+  shows only on a phone, where the sidebar is a drawer, and Ctrl+K still
+  opens the full search.
+- A customer's Home is laid out as a hosting control panel's home: its
+  websites as cards (state, HTTPS, kind and PHP version, with Visit and
+  WordPress admin or Files), its tools in groups with "Search your
+  tools", and its account at a glance (login, each website's disk space
+  against its limit and traffic this month, and "Your host"). With several
+  websites, the card picked is the website the tools open, and this
+  browser remembers the pick. A tool the login may not open is not shown.
 - A customer's login opens on its own Home: its websites with their state,
   what needs its attention, and the jobs it can do, in words about "your
   host" (never the server's internals). An admin's Home is unchanged.
@@ -33,9 +47,12 @@
   `.phar` and PHP's other suffixes: DirectAdmin's servers run `.inc` files
   as PHP, so a moved site's would otherwise be sent with their source
   code. A folder or a name such as `/inc/` or `a.inc.txt` is still served.
-- The menu names eight jobs (Home, Websites, Files, Customers, Backups,
-  Server, Security, Settings), with the older screens folded under More
-  and your Account at its foot. Home opens on "This server" (websites up,
+- The menu names jobs, with the older screens folded under More and your
+  Account at its foot. An admin's sit under three headings: "Websites and
+  customers" (Websites, with New website and Move a website here under
+  it, Files, Customers), "Server" (Backups, Server) and "This panel"
+  (Security, Settings, Updates). A customer's are Home, Websites and
+  Files. Home opens on "This server" (websites up,
   certificates, backups and disk, each with a status light), then what
   needs attention with one button each (a failed website job, a disk
   getting full, a certificate that ended), a one-line Get started and your

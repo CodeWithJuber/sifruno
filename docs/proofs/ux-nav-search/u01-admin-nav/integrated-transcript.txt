@@ -1,0 +1,101 @@
+PASS  admin 1440: the sidebar's role chip reads "Server admin"  [Server admin]
+PASS  admin 1440: the role's scope is one line under the chip  [Every website, customer and service on this server]
+PASS  admin 1440: the header's chip is hidden beside the sidebar
+PASS  admin 1440: the header's Search button is hidden beside the sidebar's field
+PASS  admin 1440: no horizontal overflow on Home
+PASS  admin 1440: the sidebar's headings in order  [Websites and customers | Server | This panel]
+PASS  admin 1440: Home on top, New website and Move a website here under Websites  [Home,Websites,New website,Move a website here,Files,Customers,Backups,Server,Security,Settings,Updates]
+PASS  admin 1440: the 9 jobs the QA scripts count are unchanged  [Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates]
+PASS  admin 1440: New website links to /websites/new
+PASS  admin 1440: no horizontal overflow with the menu open
+PASS  admin 1440: "/" focuses the search field
+PASS  admin 1440: the field is labelled "Search tools and websites"
+PASS  admin 1440: its words "Search tools and websites…" fit in the field  [needs 186px, has 193px]
+PASS  admin 1440: "back" leaves only the Backups entries  [Backups,Static site backups (old)]
+PASS  admin 1440: their headings stay (Server, More)  [Server | More]
+PASS  admin 1440: a row offers the full search for "back"
+PASS  admin 1440: no horizontal overflow while filtering
+PASS  admin 1440: Enter opens the palette with "back" typed  [back]
+PASS  admin 1440: the palette's first match is a backups entry  [Set up or check backups Action]
+PASS  admin 1440: palette pages show their heading ("Server › Backups")  [Server › BackupsPage / More › Static site backups (old)Page]
+PASS  admin 1440: no horizontal overflow with the palette open
+PASS  admin 1440: closing the palette keeps "back" in the field
+PASS  admin 1440: Escape empties the field and the whole menu is back
+PASS  admin 1440: the field's clear button empties it
+PASS  admin 1440: "cpanel" finds Move a website here, under Websites  [Websites,Move a website here]
+PASS  admin 1440: Ctrl+K still opens the palette
+PASS  customer 1440: the sidebar's role chip reads "Customer"  [Customer]
+PASS  customer 1440: the role's scope is one line under the chip  [Your websites on this server]
+PASS  customer 1440: the header's chip is hidden beside the sidebar
+PASS  customer 1440: the header's Search button is hidden beside the sidebar's field
+PASS  customer 1440: no horizontal overflow on Home
+PASS  customer 1440: Home has its "Search your tools" field
+PASS  customer 1440: "/" typed in "Search your tools" stays in that field and opens nothing  [stays=true]
+PASS  customer 1440: a customer's sidebar has no headings
+PASS  customer 1440: a customer's sidebar is Home, Websites, Files  [Home,Websites,Files]
+PASS  customer 1440: "back" leaves no other menu entry, and lists the Backups tool  [ | Backups]
+PASS  customer 1440: the Backups tool opens the website's Backups tab
+PASS  customer 1440: no horizontal overflow while filtering
+PASS  customer 1440: Enter opens the palette with "back" typed
+PASS  customer 1440: the palette leads with the customer's Tools  [Tools]
+PASS  customer 1440: "ftp" in the palette finds File manager  [File manager Tool]
+PASS  customer 1440: no horizontal overflow with the palette open
+PASS  customer 1440: choosing it opens the website's Files tab  [/websites/sites/cccccccccccccccccccccccccccccccc/files]
+PASS  view-as 1440: the sidebar's role chip reads "Customer"  [Customer]
+PASS  view-as 1440: the role's scope is one line under the chip  [Your websites on this server]
+PASS  view-as 1440: the header's chip is hidden beside the sidebar
+PASS  view-as 1440: the header's Search button is hidden beside the sidebar's field
+PASS  view-as 1440: the viewing-as bar stays
+PASS  view-as 1440: no horizontal overflow
+PASS  admin 390: the header's role chip reads "Server admin"  [Server admin
+: Every website, customer and service on this server]
+PASS  admin 390: the header's search button says "Search"  [Search]
+PASS  admin 390: no horizontal overflow on Home
+PASS  admin 390: the menu opens with the search field at its top, above the entries  [field y=140.546875, Home y=201.546875]
+PASS  admin 390: the menu shows the role chip and its scope  [Server admin]
+PASS  admin 390: the sidebar's headings in order  [Websites and customers | Server | This panel]
+PASS  admin 390: Home on top, New website and Move a website here under Websites  [Home,Websites,New website,Move a website here,Files,Customers,Backups,Server,Security,Settings,Updates]
+PASS  admin 390: the 9 jobs the QA scripts count are unchanged  [Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates]
+PASS  admin 390: New website links to /websites/new
+PASS  admin 390: no horizontal overflow with the menu open
+PASS  admin 390: the field is labelled "Search tools and websites"
+PASS  admin 390: its words "Search tools and websites…" fit in the field  [needs 212px, has 230px]
+PASS  admin 390: "back" leaves only the Backups entries  [Backups,Static site backups (old)]
+PASS  admin 390: their headings stay (Server, More)  [Server | More]
+PASS  admin 390: a row offers the full search for "back"
+PASS  admin 390: no horizontal overflow while filtering
+PASS  admin 390: Enter opens the palette with "back" typed  [back]
+PASS  admin 390: the palette's first match is a backups entry  [Set up or check backups Action]
+PASS  admin 390: palette pages show their heading ("Server › Backups")  [Server › BackupsPage / More › Static site backups (old)Page]
+PASS  admin 390: no horizontal overflow with the palette open
+PASS  admin 390: closing the palette keeps "back" in the field
+PASS  admin 390: Escape empties the field and the whole menu is back
+PASS  admin 390: that Escape leaves the phone menu open
+PASS  admin 390: the field's clear button empties it
+PASS  admin 390: "cpanel" finds Move a website here, under Websites  [Websites,Move a website here]
+PASS  admin 390: the header's Search button opens the full search
+PASS  customer 390: the header's role chip reads "Customer"  [Customer
+: Your websites on this server]
+PASS  customer 390: the header's search button says "Search"  [Search]
+PASS  customer 390: no horizontal overflow on Home
+PASS  customer 390: Home has its "Search your tools" field
+PASS  customer 390: "/" typed in "Search your tools" stays in that field and opens nothing  [stays=true]
+PASS  customer 390: the menu shows "Customer" and the field
+PASS  customer 390: a customer's sidebar has no headings
+PASS  customer 390: a customer's sidebar is Home, Websites, Files  [Home,Websites,Files]
+PASS  customer 390: "back" leaves no other menu entry, and lists the Backups tool  [ | Backups]
+PASS  customer 390: the Backups tool opens the website's Backups tab
+PASS  customer 390: no horizontal overflow while filtering
+PASS  customer 390: Enter opens the palette with "back" typed
+PASS  customer 390: the palette leads with the customer's Tools  [Tools]
+PASS  customer 390: "ftp" in the palette finds File manager  [File manager Tool]
+PASS  customer 390: no horizontal overflow with the palette open
+PASS  customer 390: choosing it opens the website's Files tab  [/websites/sites/cccccccccccccccccccccccccccccccc/files]
+PASS  view-as 390: the header's role chip reads "Customer"  [Customer
+: Your websites on this server]
+PASS  view-as 390: the header's search button says "Search"  [Search]
+PASS  view-as 390: the viewing-as bar stays
+PASS  view-as 390: no horizontal overflow
+PASS  view-as 390: the menu's chip reads "Customer"
+
+96 PASS, 0 FAIL, 0 page errors

@@ -82,12 +82,24 @@ test("session check accepts signed-out401; login/logout use existingDTO and bodi
     assert(calls.every(({ url }) => !url.includes("fixture-key") && !url.includes("fixture-csrf")));
   } finally { globalThis.fetch = original; }
 });
-test("Access failures describe revoked, stale and current-session responses", async () => {
+test("a refused request keeps its status and the server's error code", async () => {
   const original = globalThis.fetch;
   try {
-    for (const [status, expected] of [[401, /expired or was revoked/], [403, /origin was rejected/], [404, /already revoked/], [409, /Sign out locally/]]) {
-      globalThis.fetch = async () => Response.json({ error: "fixture_failure" }, { status });
-      await assert.rejects(api.getAccessInventory(), (failure) => { assert.match(api.accessError(failure), expected); return true; });
+    for (const [status, code] of [[401, "unauthorized"], [403, "customer_not_allowed"], [404, "session_not_found"], [409, "current_session"]]) {
+      globalThis.fetch = async () => Response.json({ error: code }, { status });
+      await assert.rejects(api.getAccessInventory(), (failure) => { assert.equal(failure.status, status); assert.equal(failure.code, code); return true; });
     }
+  } finally { globalThis.fetch = original; }
+});
+test("a customer's own list is read with its own parser: at most four, not the admin's 128", async () => {
+  const original = globalThis.fetch;
+  const own = () => ({ ...inventory(), capacity: 4 });
+  try {
+    globalThis.fetch = async () => Response.json(own());
+    assert.equal((await api.getOwnInventory()).items.length, 3);
+    await assert.rejects(api.getAccessInventory());
+    globalThis.fetch = async () => Response.json(inventory());
+    await assert.rejects(api.getOwnInventory());
+    assert.equal(api.validOwnInventory({ ...own(), items: [...own().items, item(false, "d"), item(false, "e")] }), false);
   } finally { globalThis.fetch = original; }
 });

@@ -19,7 +19,7 @@ test("the admin's sidebar has Home on top, then its jobs under three headings", 
   const sections = pages.sidebarSections(false, "admin");
   assert.deepEqual(sections.map((s) => [s.id, s.label, s.pages.map((p) => p.id)]), [
     ["top", "", ["home"]],
-    ["hosting", "Websites and customers", ["websites", "files", "customers"]],
+    ["hosting", "Websites and customers", ["websites", "files", "customers", "email"]],
     ["server", "Server", ["backup-storage", "server"]],
     ["panel", "This panel", ["security", "settings", "updates"]],
   ]);

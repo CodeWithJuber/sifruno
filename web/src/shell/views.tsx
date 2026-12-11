@@ -37,6 +37,7 @@ const Updates = lazy(() => import("@/Updates").then((m) => ({ default: m.Updates
 const FilesSitePicker = lazy(() => import("@/SiteFiles").then((m) => ({ default: m.FilesSitePicker })));
 const Customers = lazy(() => import("@/Customers").then((m) => ({ default: m.Customers })));
 const CustomerAccount = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerAccount })));
+const Email = lazy(() => import("@/Email").then((m) => ({ default: m.Email })));
 const CustomerSetup = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerSetup })));
 
 export function LoadingState({ label }: { label: string }) {
@@ -177,6 +178,11 @@ export function SecurityView() {
 
 export function CustomersView() {
   return <Customers />;
+}
+
+// Email: a customer's view or an admin's, by who is signed in.
+export function EmailView() {
+  return <Email />;
 }
 
 export function AccountView() {

@@ -1,0 +1,516 @@
+== 1. One website's page, each tab: admin and customer, running and suspended, 1440 px and 390 px
+PASS  admin, running website, overview, 1440 px: the tab shows
+PASS  admin, running website, overview, 1440 px: no horizontal overflow
+PASS  admin, running website, overview, 1440 px: nothing crosses the edge of its card
+PASS  admin, running website, overview, 1440 px: no internal name or non-glossary word in view
+PASS  admin, running website, overview, 1440 px: the admin is not told about "your host"
+PASS  admin, running website, domains, 1440 px: the tab shows
+PASS  admin, running website, domains, 1440 px: no horizontal overflow
+PASS  admin, running website, domains, 1440 px: nothing crosses the edge of its card
+PASS  admin, running website, domains, 1440 px: no internal name or non-glossary word in view
+PASS  admin, running website, domains, 1440 px: the admin is not told about "your host"
+PASS  admin, running website, files, 1440 px: the tab shows
+PASS  admin, running website, files, 1440 px: no horizontal overflow
+PASS  admin, running website, files, 1440 px: nothing crosses the edge of its card
+PASS  admin, running website, files, 1440 px: no internal name or non-glossary word in view
+PASS  admin, running website, files, 1440 px: the admin is not told about "your host"
+PASS  admin, running website, databases, 1440 px: the tab shows
+PASS  admin, running website, databases, 1440 px: no horizontal overflow
+PASS  admin, running website, databases, 1440 px: nothing crosses the edge of its card
+PASS  admin, running website, databases, 1440 px: no internal name or non-glossary word in view
+PASS  admin, running website, databases, 1440 px: the admin is not told about "your host"
+PASS  admin, running website, backups, 1440 px: the tab shows
+PASS  admin, running website, backups, 1440 px: no horizontal overflow
+PASS  admin, running website, backups, 1440 px: nothing crosses the edge of its card
+PASS  admin, running website, backups, 1440 px: no internal name or non-glossary word in view
+PASS  admin, running website, backups, 1440 px: the admin is not told about "your host"
+PASS  admin, running website, cron, 1440 px: the tab shows
+PASS  admin, running website, cron, 1440 px: no horizontal overflow
+PASS  admin, running website, cron, 1440 px: nothing crosses the edge of its card
+PASS  admin, running website, cron, 1440 px: no internal name or non-glossary word in view
+PASS  admin, running website, cron, 1440 px: the admin is not told about "your host"
+PASS  admin, running website, logs, 1440 px: the tab shows
+PASS  admin, running website, logs, 1440 px: no horizontal overflow
+PASS  admin, running website, logs, 1440 px: nothing crosses the edge of its card
+PASS  admin, running website, logs, 1440 px: no internal name or non-glossary word in view
+PASS  admin, running website, logs, 1440 px: the admin is not told about "your host"
+PASS  admin, suspended website, overview, 1440 px: the tab shows
+PASS  admin, suspended website, overview, 1440 px: no horizontal overflow
+PASS  admin, suspended website, overview, 1440 px: nothing crosses the edge of its card
+PASS  admin, suspended website, overview, 1440 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, overview, 1440 px: the admin is not told about "your host"
+PASS  admin, suspended website, domains, 1440 px: the tab shows
+PASS  admin, suspended website, domains, 1440 px: no horizontal overflow
+PASS  admin, suspended website, domains, 1440 px: nothing crosses the edge of its card
+PASS  admin, suspended website, domains, 1440 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, domains, 1440 px: the admin is not told about "your host"
+PASS  admin, suspended website, files, 1440 px: the tab shows
+PASS  admin, suspended website, files, 1440 px: no horizontal overflow
+PASS  admin, suspended website, files, 1440 px: nothing crosses the edge of its card
+PASS  admin, suspended website, files, 1440 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, files, 1440 px: the admin is not told about "your host"
+PASS  admin, suspended website, databases, 1440 px: the tab shows
+PASS  admin, suspended website, databases, 1440 px: no horizontal overflow
+PASS  admin, suspended website, databases, 1440 px: nothing crosses the edge of its card
+PASS  admin, suspended website, databases, 1440 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, databases, 1440 px: the admin is not told about "your host"
+PASS  admin, suspended website, backups, 1440 px: the tab shows
+PASS  admin, suspended website, backups, 1440 px: no horizontal overflow
+PASS  admin, suspended website, backups, 1440 px: nothing crosses the edge of its card
+PASS  admin, suspended website, backups, 1440 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, backups, 1440 px: the admin is not told about "your host"
+PASS  admin, suspended website, cron, 1440 px: the tab shows
+PASS  admin, suspended website, cron, 1440 px: no horizontal overflow
+PASS  admin, suspended website, cron, 1440 px: nothing crosses the edge of its card
+PASS  admin, suspended website, cron, 1440 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, cron, 1440 px: the admin is not told about "your host"
+PASS  admin, suspended website, logs, 1440 px: the tab shows
+PASS  admin, suspended website, logs, 1440 px: no horizontal overflow
+PASS  admin, suspended website, logs, 1440 px: nothing crosses the edge of its card
+PASS  admin, suspended website, logs, 1440 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, logs, 1440 px: the admin is not told about "your host"
+PASS  admin, 1440 px: the customer logins are read with the website's page
+OBSERVED  admin, 1440 px: requests the stand-in had no answer for: GET /api/v1/host-contact
+PASS  admin, running website, overview, 390 px: the tab shows
+PASS  admin, running website, overview, 390 px: no horizontal overflow
+PASS  admin, running website, overview, 390 px: nothing crosses the edge of its card
+PASS  admin, running website, overview, 390 px: no internal name or non-glossary word in view
+PASS  admin, running website, overview, 390 px: the admin is not told about "your host"
+PASS  admin, running website, domains, 390 px: the tab shows
+PASS  admin, running website, domains, 390 px: no horizontal overflow
+PASS  admin, running website, domains, 390 px: nothing crosses the edge of its card
+PASS  admin, running website, domains, 390 px: no internal name or non-glossary word in view
+PASS  admin, running website, domains, 390 px: the admin is not told about "your host"
+PASS  admin, running website, files, 390 px: the tab shows
+PASS  admin, running website, files, 390 px: no horizontal overflow
+PASS  admin, running website, files, 390 px: nothing crosses the edge of its card
+PASS  admin, running website, files, 390 px: no internal name or non-glossary word in view
+PASS  admin, running website, files, 390 px: the admin is not told about "your host"
+PASS  admin, running website, databases, 390 px: the tab shows
+PASS  admin, running website, databases, 390 px: no horizontal overflow
+PASS  admin, running website, databases, 390 px: nothing crosses the edge of its card
+PASS  admin, running website, databases, 390 px: no internal name or non-glossary word in view
+PASS  admin, running website, databases, 390 px: the admin is not told about "your host"
+PASS  admin, running website, backups, 390 px: the tab shows
+PASS  admin, running website, backups, 390 px: no horizontal overflow
+PASS  admin, running website, backups, 390 px: nothing crosses the edge of its card
+PASS  admin, running website, backups, 390 px: no internal name or non-glossary word in view
+PASS  admin, running website, backups, 390 px: the admin is not told about "your host"
+PASS  admin, running website, cron, 390 px: the tab shows
+PASS  admin, running website, cron, 390 px: no horizontal overflow
+PASS  admin, running website, cron, 390 px: nothing crosses the edge of its card
+PASS  admin, running website, cron, 390 px: no internal name or non-glossary word in view
+PASS  admin, running website, cron, 390 px: the admin is not told about "your host"
+PASS  admin, running website, logs, 390 px: the tab shows
+PASS  admin, running website, logs, 390 px: no horizontal overflow
+PASS  admin, running website, logs, 390 px: nothing crosses the edge of its card
+PASS  admin, running website, logs, 390 px: no internal name or non-glossary word in view
+PASS  admin, running website, logs, 390 px: the admin is not told about "your host"
+PASS  admin, suspended website, overview, 390 px: the tab shows
+PASS  admin, suspended website, overview, 390 px: no horizontal overflow
+PASS  admin, suspended website, overview, 390 px: nothing crosses the edge of its card
+PASS  admin, suspended website, overview, 390 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, overview, 390 px: the admin is not told about "your host"
+PASS  admin, suspended website, domains, 390 px: the tab shows
+PASS  admin, suspended website, domains, 390 px: no horizontal overflow
+PASS  admin, suspended website, domains, 390 px: nothing crosses the edge of its card
+PASS  admin, suspended website, domains, 390 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, domains, 390 px: the admin is not told about "your host"
+PASS  admin, suspended website, files, 390 px: the tab shows
+PASS  admin, suspended website, files, 390 px: no horizontal overflow
+PASS  admin, suspended website, files, 390 px: nothing crosses the edge of its card
+PASS  admin, suspended website, files, 390 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, files, 390 px: the admin is not told about "your host"
+PASS  admin, suspended website, databases, 390 px: the tab shows
+PASS  admin, suspended website, databases, 390 px: no horizontal overflow
+PASS  admin, suspended website, databases, 390 px: nothing crosses the edge of its card
+PASS  admin, suspended website, databases, 390 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, databases, 390 px: the admin is not told about "your host"
+PASS  admin, suspended website, backups, 390 px: the tab shows
+PASS  admin, suspended website, backups, 390 px: no horizontal overflow
+PASS  admin, suspended website, backups, 390 px: nothing crosses the edge of its card
+PASS  admin, suspended website, backups, 390 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, backups, 390 px: the admin is not told about "your host"
+PASS  admin, suspended website, cron, 390 px: the tab shows
+PASS  admin, suspended website, cron, 390 px: no horizontal overflow
+PASS  admin, suspended website, cron, 390 px: nothing crosses the edge of its card
+PASS  admin, suspended website, cron, 390 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, cron, 390 px: the admin is not told about "your host"
+PASS  admin, suspended website, logs, 390 px: the tab shows
+PASS  admin, suspended website, logs, 390 px: no horizontal overflow
+PASS  admin, suspended website, logs, 390 px: nothing crosses the edge of its card
+PASS  admin, suspended website, logs, 390 px: no internal name or non-glossary word in view
+PASS  admin, suspended website, logs, 390 px: the admin is not told about "your host"
+PASS  admin, 390 px: the customer logins are read with the website's page
+OBSERVED  admin, 390 px: requests the stand-in had no answer for: GET /api/v1/host-contact
+PASS  customer, running website, overview, 1440 px: the tab shows
+PASS  customer, running website, overview, 1440 px: no horizontal overflow
+PASS  customer, running website, overview, 1440 px: nothing crosses the edge of its card
+PASS  customer, running website, overview, 1440 px: no internal name or non-glossary word in view
+PASS  customer, running website, overview, 1440 px: no link to a page a customer cannot open
+PASS  customer, running website, overview, 1440 px: no step that only an admin can take
+PASS  customer, running website, overview, 1440 px: no Customer line
+PASS  customer, running website, domains, 1440 px: the tab shows
+PASS  customer, running website, domains, 1440 px: no horizontal overflow
+PASS  customer, running website, domains, 1440 px: nothing crosses the edge of its card
+PASS  customer, running website, domains, 1440 px: no internal name or non-glossary word in view
+PASS  customer, running website, domains, 1440 px: no link to a page a customer cannot open
+PASS  customer, running website, domains, 1440 px: no step that only an admin can take
+PASS  customer, running website, domains, 1440 px: no Customer line
+PASS  customer, running website, files, 1440 px: the tab shows
+PASS  customer, running website, files, 1440 px: no horizontal overflow
+PASS  customer, running website, files, 1440 px: nothing crosses the edge of its card
+PASS  customer, running website, files, 1440 px: no internal name or non-glossary word in view
+PASS  customer, running website, files, 1440 px: no link to a page a customer cannot open
+PASS  customer, running website, files, 1440 px: no step that only an admin can take
+PASS  customer, running website, files, 1440 px: no Customer line
+PASS  customer, running website, databases, 1440 px: the tab shows
+PASS  customer, running website, databases, 1440 px: no horizontal overflow
+PASS  customer, running website, databases, 1440 px: nothing crosses the edge of its card
+PASS  customer, running website, databases, 1440 px: no internal name or non-glossary word in view
+PASS  customer, running website, databases, 1440 px: no link to a page a customer cannot open
+PASS  customer, running website, databases, 1440 px: no step that only an admin can take
+PASS  customer, running website, databases, 1440 px: no Customer line
+PASS  customer, running website, backups, 1440 px: the tab shows
+PASS  customer, running website, backups, 1440 px: no horizontal overflow
+PASS  customer, running website, backups, 1440 px: nothing crosses the edge of its card
+PASS  customer, running website, backups, 1440 px: no internal name or non-glossary word in view
+PASS  customer, running website, backups, 1440 px: no link to a page a customer cannot open
+PASS  customer, running website, backups, 1440 px: no step that only an admin can take
+PASS  customer, running website, backups, 1440 px: no Customer line
+PASS  customer, running website, cron, 1440 px: the tab shows
+PASS  customer, running website, cron, 1440 px: no horizontal overflow
+PASS  customer, running website, cron, 1440 px: nothing crosses the edge of its card
+PASS  customer, running website, cron, 1440 px: no internal name or non-glossary word in view
+PASS  customer, running website, cron, 1440 px: no link to a page a customer cannot open
+PASS  customer, running website, cron, 1440 px: no step that only an admin can take
+PASS  customer, running website, cron, 1440 px: no Customer line
+PASS  customer, running website, logs, 1440 px: the tab shows
+PASS  customer, running website, logs, 1440 px: no horizontal overflow
+PASS  customer, running website, logs, 1440 px: nothing crosses the edge of its card
+PASS  customer, running website, logs, 1440 px: no internal name or non-glossary word in view
+PASS  customer, running website, logs, 1440 px: no link to a page a customer cannot open
+PASS  customer, running website, logs, 1440 px: no step that only an admin can take
+PASS  customer, running website, logs, 1440 px: no Customer line
+PASS  customer, suspended website, overview, 1440 px: the tab shows
+PASS  customer, suspended website, overview, 1440 px: no horizontal overflow
+PASS  customer, suspended website, overview, 1440 px: nothing crosses the edge of its card
+PASS  customer, suspended website, overview, 1440 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, overview, 1440 px: no link to a page a customer cannot open
+PASS  customer, suspended website, overview, 1440 px: no step that only an admin can take
+PASS  customer, suspended website, overview, 1440 px: no Customer line
+PASS  customer, suspended website, domains, 1440 px: the tab shows
+PASS  customer, suspended website, domains, 1440 px: no horizontal overflow
+PASS  customer, suspended website, domains, 1440 px: nothing crosses the edge of its card
+PASS  customer, suspended website, domains, 1440 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, domains, 1440 px: no link to a page a customer cannot open
+PASS  customer, suspended website, domains, 1440 px: no step that only an admin can take
+PASS  customer, suspended website, domains, 1440 px: no Customer line
+PASS  customer, suspended website, files, 1440 px: the tab shows
+PASS  customer, suspended website, files, 1440 px: no horizontal overflow
+PASS  customer, suspended website, files, 1440 px: nothing crosses the edge of its card
+PASS  customer, suspended website, files, 1440 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, files, 1440 px: no link to a page a customer cannot open
+PASS  customer, suspended website, files, 1440 px: no step that only an admin can take
+PASS  customer, suspended website, files, 1440 px: no Customer line
+PASS  customer, suspended website, databases, 1440 px: the tab shows
+PASS  customer, suspended website, databases, 1440 px: no horizontal overflow
+PASS  customer, suspended website, databases, 1440 px: nothing crosses the edge of its card
+PASS  customer, suspended website, databases, 1440 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, databases, 1440 px: no link to a page a customer cannot open
+PASS  customer, suspended website, databases, 1440 px: no step that only an admin can take
+PASS  customer, suspended website, databases, 1440 px: no Customer line
+PASS  customer, suspended website, backups, 1440 px: the tab shows
+PASS  customer, suspended website, backups, 1440 px: no horizontal overflow
+PASS  customer, suspended website, backups, 1440 px: nothing crosses the edge of its card
+PASS  customer, suspended website, backups, 1440 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, backups, 1440 px: no link to a page a customer cannot open
+PASS  customer, suspended website, backups, 1440 px: no step that only an admin can take
+PASS  customer, suspended website, backups, 1440 px: no Customer line
+PASS  customer, suspended website, cron, 1440 px: the tab shows
+PASS  customer, suspended website, cron, 1440 px: no horizontal overflow
+PASS  customer, suspended website, cron, 1440 px: nothing crosses the edge of its card
+PASS  customer, suspended website, cron, 1440 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, cron, 1440 px: no link to a page a customer cannot open
+PASS  customer, suspended website, cron, 1440 px: no step that only an admin can take
+PASS  customer, suspended website, cron, 1440 px: no Customer line
+PASS  customer, suspended website, logs, 1440 px: the tab shows
+PASS  customer, suspended website, logs, 1440 px: no horizontal overflow
+PASS  customer, suspended website, logs, 1440 px: nothing crosses the edge of its card
+PASS  customer, suspended website, logs, 1440 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, logs, 1440 px: no link to a page a customer cannot open
+PASS  customer, suspended website, logs, 1440 px: no step that only an admin can take
+PASS  customer, suspended website, logs, 1440 px: no Customer line
+PASS  customer, 1440 px: no request for the customer logins or view-as on any tab
+PASS  customer, 1440 px: the website's page makes no request that the server's customer table refuses
+OBSERVED  customer, 1440 px: the shell's own first readings, made before the session is known on 127.0.0.1, are refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+OBSERVED  customer, 1440 px: requests the stand-in had no answer for: GET /api/v1/host-contact
+PASS  customer, running website, overview, 390 px: the tab shows
+PASS  customer, running website, overview, 390 px: no horizontal overflow
+PASS  customer, running website, overview, 390 px: nothing crosses the edge of its card
+PASS  customer, running website, overview, 390 px: no internal name or non-glossary word in view
+PASS  customer, running website, overview, 390 px: no link to a page a customer cannot open
+PASS  customer, running website, overview, 390 px: no step that only an admin can take
+PASS  customer, running website, overview, 390 px: no Customer line
+PASS  customer, running website, domains, 390 px: the tab shows
+PASS  customer, running website, domains, 390 px: no horizontal overflow
+PASS  customer, running website, domains, 390 px: nothing crosses the edge of its card
+PASS  customer, running website, domains, 390 px: no internal name or non-glossary word in view
+PASS  customer, running website, domains, 390 px: no link to a page a customer cannot open
+PASS  customer, running website, domains, 390 px: no step that only an admin can take
+PASS  customer, running website, domains, 390 px: no Customer line
+PASS  customer, running website, files, 390 px: the tab shows
+PASS  customer, running website, files, 390 px: no horizontal overflow
+PASS  customer, running website, files, 390 px: nothing crosses the edge of its card
+PASS  customer, running website, files, 390 px: no internal name or non-glossary word in view
+PASS  customer, running website, files, 390 px: no link to a page a customer cannot open
+PASS  customer, running website, files, 390 px: no step that only an admin can take
+PASS  customer, running website, files, 390 px: no Customer line
+PASS  customer, running website, databases, 390 px: the tab shows
+PASS  customer, running website, databases, 390 px: no horizontal overflow
+PASS  customer, running website, databases, 390 px: nothing crosses the edge of its card
+PASS  customer, running website, databases, 390 px: no internal name or non-glossary word in view
+PASS  customer, running website, databases, 390 px: no link to a page a customer cannot open
+PASS  customer, running website, databases, 390 px: no step that only an admin can take
+PASS  customer, running website, databases, 390 px: no Customer line
+PASS  customer, running website, backups, 390 px: the tab shows
+PASS  customer, running website, backups, 390 px: no horizontal overflow
+PASS  customer, running website, backups, 390 px: nothing crosses the edge of its card
+PASS  customer, running website, backups, 390 px: no internal name or non-glossary word in view
+PASS  customer, running website, backups, 390 px: no link to a page a customer cannot open
+PASS  customer, running website, backups, 390 px: no step that only an admin can take
+PASS  customer, running website, backups, 390 px: no Customer line
+PASS  customer, running website, cron, 390 px: the tab shows
+PASS  customer, running website, cron, 390 px: no horizontal overflow
+PASS  customer, running website, cron, 390 px: nothing crosses the edge of its card
+PASS  customer, running website, cron, 390 px: no internal name or non-glossary word in view
+PASS  customer, running website, cron, 390 px: no link to a page a customer cannot open
+PASS  customer, running website, cron, 390 px: no step that only an admin can take
+PASS  customer, running website, cron, 390 px: no Customer line
+PASS  customer, running website, logs, 390 px: the tab shows
+PASS  customer, running website, logs, 390 px: no horizontal overflow
+PASS  customer, running website, logs, 390 px: nothing crosses the edge of its card
+PASS  customer, running website, logs, 390 px: no internal name or non-glossary word in view
+PASS  customer, running website, logs, 390 px: no link to a page a customer cannot open
+PASS  customer, running website, logs, 390 px: no step that only an admin can take
+PASS  customer, running website, logs, 390 px: no Customer line
+PASS  customer, suspended website, overview, 390 px: the tab shows
+PASS  customer, suspended website, overview, 390 px: no horizontal overflow
+PASS  customer, suspended website, overview, 390 px: nothing crosses the edge of its card
+PASS  customer, suspended website, overview, 390 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, overview, 390 px: no link to a page a customer cannot open
+PASS  customer, suspended website, overview, 390 px: no step that only an admin can take
+PASS  customer, suspended website, overview, 390 px: no Customer line
+PASS  customer, suspended website, domains, 390 px: the tab shows
+PASS  customer, suspended website, domains, 390 px: no horizontal overflow
+PASS  customer, suspended website, domains, 390 px: nothing crosses the edge of its card
+PASS  customer, suspended website, domains, 390 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, domains, 390 px: no link to a page a customer cannot open
+PASS  customer, suspended website, domains, 390 px: no step that only an admin can take
+PASS  customer, suspended website, domains, 390 px: no Customer line
+PASS  customer, suspended website, files, 390 px: the tab shows
+PASS  customer, suspended website, files, 390 px: no horizontal overflow
+PASS  customer, suspended website, files, 390 px: nothing crosses the edge of its card
+PASS  customer, suspended website, files, 390 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, files, 390 px: no link to a page a customer cannot open
+PASS  customer, suspended website, files, 390 px: no step that only an admin can take
+PASS  customer, suspended website, files, 390 px: no Customer line
+PASS  customer, suspended website, databases, 390 px: the tab shows
+PASS  customer, suspended website, databases, 390 px: no horizontal overflow
+PASS  customer, suspended website, databases, 390 px: nothing crosses the edge of its card
+PASS  customer, suspended website, databases, 390 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, databases, 390 px: no link to a page a customer cannot open
+PASS  customer, suspended website, databases, 390 px: no step that only an admin can take
+PASS  customer, suspended website, databases, 390 px: no Customer line
+PASS  customer, suspended website, backups, 390 px: the tab shows
+PASS  customer, suspended website, backups, 390 px: no horizontal overflow
+PASS  customer, suspended website, backups, 390 px: nothing crosses the edge of its card
+PASS  customer, suspended website, backups, 390 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, backups, 390 px: no link to a page a customer cannot open
+PASS  customer, suspended website, backups, 390 px: no step that only an admin can take
+PASS  customer, suspended website, backups, 390 px: no Customer line
+PASS  customer, suspended website, cron, 390 px: the tab shows
+PASS  customer, suspended website, cron, 390 px: no horizontal overflow
+PASS  customer, suspended website, cron, 390 px: nothing crosses the edge of its card
+PASS  customer, suspended website, cron, 390 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, cron, 390 px: no link to a page a customer cannot open
+PASS  customer, suspended website, cron, 390 px: no step that only an admin can take
+PASS  customer, suspended website, cron, 390 px: no Customer line
+PASS  customer, suspended website, logs, 390 px: the tab shows
+PASS  customer, suspended website, logs, 390 px: no horizontal overflow
+PASS  customer, suspended website, logs, 390 px: nothing crosses the edge of its card
+PASS  customer, suspended website, logs, 390 px: no internal name or non-glossary word in view
+PASS  customer, suspended website, logs, 390 px: no link to a page a customer cannot open
+PASS  customer, suspended website, logs, 390 px: no step that only an admin can take
+PASS  customer, suspended website, logs, 390 px: no Customer line
+PASS  customer, 390 px: no request for the customer logins or view-as on any tab
+PASS  customer, 390 px: the website's page makes no request that the server's customer table refuses
+OBSERVED  customer, 390 px: the shell's own first readings, made before the session is known on 127.0.0.1, are refused: GET /api/v1/platform, GET /api/v1/server, GET /api/v1/services
+OBSERVED  customer, 390 px: requests the stand-in had no answer for: GET /api/v1/host-contact
+== 2. A suspended website: what each role is told
+PASS  customer, suspended, Overview: says the host suspended it
+PASS  customer, suspended, Overview: says only the host can resume it
+PASS  customer, suspended, Overview: the line has no button to a tab
+PASS  customer, suspended, Overview: no anchor points to a route the customer cannot open
+PASS  customer, suspended, Overview: no anchor to Settings, Server, Customers, Security, Activity or the website's Settings tab
+PASS  customer, suspended, Domains: says who suspended it and who can resume it
+PASS  customer, suspended, Files: says who suspended it and who can resume it
+PASS  customer, suspended, Cron jobs: says only the host can resume it
+PASS  customer, Backups: says only the host can restore or run a backup
+PASS  customer, Backups: no Back up now or Restore button
+PASS  customer, Settings tab by its address: says only the host can change these settings
+PASS  admin, suspended, Overview: says it is suspended, with no host named
+PASS  admin, suspended, Overview: the line opens the website's Settings tab
+PASS  admin, suspended, Domains: the step names the Settings tab
+PASS  admin, suspended, Files: the step names the Settings tab
+PASS  admin, suspended, Cron jobs: no host named
+== 3. The admin's Customer line: one login, two, none, unread, and View as customer
+PASS  admin, one login, 1440 px: the line lists it
+PASS  admin, one login, 1440 px: the label is "Customer"
+PASS  admin, one login, 1440 px: "View as customer" names the login
+PASS  admin, one login, 1440 px: no horizontal overflow
+PASS  admin, one login, 1440 px: nothing crosses the edge of its card
+PASS  admin, two logins, 1440 px: the line lists both
+PASS  admin, two logins, 1440 px: the label is "Customers"
+PASS  admin, two logins, 1440 px: a login that is turned off says so
+PASS  admin, two logins, 1440 px: each has "View as customer"
+PASS  admin, two logins, 1440 px: no horizontal overflow
+PASS  admin, two logins, 1440 px: nothing crosses the edge of its card
+PASS  admin, no login, 1440 px: the line says "No customer"
+PASS  admin, no login, 1440 px: a link opens Customers
+PASS  admin, no login, 1440 px: no "View as customer"
+PASS  admin, no login, 1440 px: no horizontal overflow
+PASS  admin, logins unread, 1440 px: the line says they could not be read
+PASS  admin, logins unread, 1440 px: the page still works
+PASS  admin, logins unread, 1440 px: no horizontal overflow
+PASS  admin, logins unread, 1440 px: Try again reads them
+PASS  admin, 1440 px: a refused "View as customer" says what happened, why and what next
+PASS  admin, 1440 px: a refused switch stays on the website's page
+PASS  admin, 1440 px: "View as customer" makes one POST /api/v1/session/view-as
+PASS  admin, 1440 px: the request names the login and nothing else
+PASS  admin, 1440 px: the request carries the session's CSRF token
+PASS  admin, 1440 px: the view moves to Websites with the "viewing as" bar
+PASS  viewing as a customer, 1440 px: the website's page has no Customer line
+PASS  viewing as a customer, 1440 px: no request for the customer logins
+PASS  viewing as a customer, 1440 px: no link to a page a customer cannot open
+PASS  viewing as a customer, 1440 px: no horizontal overflow
+PASS  admin, one login, 390 px: the line lists it
+PASS  admin, one login, 390 px: the label is "Customer"
+PASS  admin, one login, 390 px: "View as customer" names the login
+PASS  admin, one login, 390 px: no horizontal overflow
+PASS  admin, one login, 390 px: nothing crosses the edge of its card
+PASS  admin, two logins, 390 px: the line lists both
+PASS  admin, two logins, 390 px: the label is "Customers"
+PASS  admin, two logins, 390 px: a login that is turned off says so
+PASS  admin, two logins, 390 px: each has "View as customer"
+PASS  admin, two logins, 390 px: no horizontal overflow
+PASS  admin, two logins, 390 px: nothing crosses the edge of its card
+PASS  admin, no login, 390 px: the line says "No customer"
+PASS  admin, no login, 390 px: a link opens Customers
+PASS  admin, no login, 390 px: no "View as customer"
+PASS  admin, no login, 390 px: no horizontal overflow
+PASS  admin, logins unread, 390 px: the line says they could not be read
+PASS  admin, logins unread, 390 px: the page still works
+PASS  admin, logins unread, 390 px: no horizontal overflow
+PASS  admin, logins unread, 390 px: Try again reads them
+PASS  admin, 390 px: a refused "View as customer" says what happened, why and what next
+PASS  admin, 390 px: a refused switch stays on the website's page
+PASS  admin, 390 px: "View as customer" makes one POST /api/v1/session/view-as
+PASS  admin, 390 px: the request names the login and nothing else
+PASS  admin, 390 px: the request carries the session's CSRF token
+PASS  admin, 390 px: the view moves to Websites with the "viewing as" bar
+PASS  viewing as a customer, 390 px: the website's page has no Customer line
+PASS  viewing as a customer, 390 px: no request for the customer logins
+PASS  viewing as a customer, 390 px: no link to a page a customer cannot open
+PASS  viewing as a customer, 390 px: no horizontal overflow
+== 4. Overview: usage against limits in plain words, a warning from 80%
+PASS  admin, disk at 88%: the share is in plain words
+PASS  admin, disk at 88%: a warning says it is getting full
+PASS  admin, disk at 88%: "Needs attention" says what to do, with a button to Files
+PASS  admin, disk at 88%: the admin is not told about a host
+PASS  admin: the limits are in plain words
+PASS  admin: the raw values are folded under Technical details
+PASS  admin: Technical details shows the values as the server reports them
+PASS  admin: the hosting account's name is shown as Hosting account
+PASS  admin, disk at exactly 80%: the warning shows
+PASS  admin, disk at 79%: no warning
+PASS  admin, disk at 95%: the warning says almost full
+PASS  admin, disk at 100%: says it is full
+PASS  admin, no disk limit: no share and no warning
+PASS  customer, disk at 88%: the share is in plain words
+PASS  customer, disk at 88%: a warning says it is getting full
+PASS  customer, disk at 88%: "Needs attention" says what to do, with a button to Files
+PASS  customer, disk at 88%: the customer is told who can raise the limit
+PASS  customer: the limits are in plain words
+PASS  customer: the raw values are folded under Technical details
+PASS  customer: Technical details shows the values as the server reports them
+PASS  customer: the hosting account's name is the customer's SFTP username, with the internal name under Technical details
+PASS  customer, disk at exactly 80%: the warning shows
+PASS  customer, disk at 79%: no warning
+PASS  customer, disk at 95%: the warning says almost full
+PASS  customer, disk at 100%: says it is full
+PASS  customer, no disk limit: no share and no warning
+== 5. Backups not set up, or not able to run: the step each role gets
+PASS  admin, backups not set up, 1440 px: a button opens the server's backup storage
+PASS  admin, backups not set up, 1440 px: no horizontal overflow
+PASS  admin, backups not set up, Overview, 1440 px: a button opens the Backups tab
+PASS  admin, backups cannot run, 1440 px: the words name no program; Technical details does
+PASS  admin, backups cannot run, 1440 px: tells the admin to run the installer again
+PASS  admin, backups cannot run, 1440 px: no horizontal overflow
+PASS  admin, backups cannot run, Overview, 1440 px: the line names no program in view
+PASS  admin, backups not set up, 390 px: a button opens the server's backup storage
+PASS  admin, backups not set up, 390 px: no horizontal overflow
+PASS  admin, backups not set up, Overview, 390 px: a button opens the Backups tab
+PASS  admin, backups cannot run, 390 px: the words name no program; Technical details does
+PASS  admin, backups cannot run, 390 px: tells the admin to run the installer again
+PASS  admin, backups cannot run, 390 px: no horizontal overflow
+PASS  admin, backups cannot run, Overview, 390 px: the line names no program in view
+PASS  customer, backups not set up, 1440 px: says only the host can set them up
+PASS  customer, backups not set up, 1440 px: no link to the server's backup storage
+PASS  customer, backups not set up, 1440 px: no horizontal overflow
+PASS  customer, backups not set up, Overview, 1440 px: says who can set them up, with no button
+PASS  customer, backups cannot run, 1440 px: the words name no program; Technical details does
+PASS  customer, backups cannot run, 1440 px: says only the host can repair them
+PASS  customer, backups cannot run, 1440 px: no horizontal overflow
+PASS  customer, backups cannot run, Overview, 1440 px: the line names no program in view
+PASS  customer, backups not set up, 390 px: says only the host can set them up
+PASS  customer, backups not set up, 390 px: no link to the server's backup storage
+PASS  customer, backups not set up, 390 px: no horizontal overflow
+PASS  customer, backups not set up, Overview, 390 px: says who can set them up, with no button
+PASS  customer, backups cannot run, 390 px: the words name no program; Technical details does
+PASS  customer, backups cannot run, 390 px: says only the host can repair them
+PASS  customer, backups cannot run, 390 px: no horizontal overflow
+PASS  customer, backups cannot run, Overview, 390 px: the line names no program in view
+== 6. A failure with no explanation from the server (HTTP 503): the next step each role gets
+PASS  admin, databases unavailable: the step names the server's services
+PASS  admin, databases unavailable: the internal name is under Technical details only
+PASS  admin, databases unavailable: no horizontal overflow
+PASS  admin, files unavailable: the step names the server's services
+PASS  admin, files unavailable: the internal name is under Technical details only
+PASS  admin, files unavailable: no horizontal overflow
+PASS  admin, cron unavailable: the step names the server's services
+PASS  admin, cron unavailable: the internal name is under Technical details only
+PASS  admin, cron unavailable: no horizontal overflow
+PASS  customer, databases unavailable: the step is one a customer can take, then names its host
+PASS  customer, databases unavailable: the internal name is under Technical details only
+PASS  customer, databases unavailable: no horizontal overflow
+PASS  customer, files unavailable: the step is one a customer can take, then names its host
+PASS  customer, files unavailable: the internal name is under Technical details only
+PASS  customer, files unavailable: no horizontal overflow
+PASS  customer, cron unavailable: the step is one a customer can take, then names its host
+PASS  customer, cron unavailable: the internal name is under Technical details only
+PASS  customer, cron unavailable: no horizontal overflow
+== 7. Words: the DNS help, SFTP's port, the glossary's names
+PASS  admin: the button to the website reads "Visit website"
+PASS  admin, Backups: the heading reads "Latest backup activity"
+PASS  admin, Files: SFTP's port is given as the usual one, with the admin's own step
+OBSERVED  admin, Domains: the DNS help: "Set this record where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another. Type A (AAAA for an IPv6 a"
+PASS  admin, Domains: the DNS help lists the record to set
+PASS  admin, Domains: the counts are unchanged
+PASS  customer: the button to the website reads "Visit website"
+PASS  customer, Backups: the heading reads "Latest backup activity"
+PASS  customer, Files: SFTP's port is given as the usual one, with who to ask
+OBSERVED  customer, Domains: the DNS help: "Set this record where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another. Type A (AAAA for an IPv6 a"
+PASS  customer, Domains: the DNS help lists the record to set
+PASS  customer, Domains: the counts are unchanged
+== 500 checks: 500 PASS, 0 FAIL

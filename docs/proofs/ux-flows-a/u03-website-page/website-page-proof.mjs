@@ -585,9 +585,9 @@ for (const role of roles) {
   await open(page, bakery, "backups");
   check(`${role.id}, Backups: the heading reads "Latest backup activity"`, (await textOf(page, `${tid("site-backups")} #backup-status-heading`)) === "Latest backup activity");
   await open(page, bakery, "files");
-  await page.locator(tid("sftp-access")).locator(`details:has(${tid("sftp-port")}) > summary`).click();
+  // Since ux-customer-help the port line sits in the SFTP guide, always shown.
   const port = await textOf(page, tid("sftp-port"));
-  check(`${role.id}, Files: SFTP's port is given as the usual one, with ${role.restricted ? "who to ask" : "the admin's own step"}`, /SFTP uses the server's SSH port, normally 22\./.test(port) && (role.restricted ? /ask your host which one to use/.test(port) : /If SSH was moved to another port on this server, use that one\./.test(port)), port);
+  check(`${role.id}, Files: SFTP's port is given as the usual one, with ${role.restricted ? "who to ask" : "the admin's own step"}`, /SFTP uses the server's SSH port, usually 22\./.test(port) && (role.restricted ? /ask your host which port to use/.test(port) : /If SSH was moved to another port on this server, give that one instead\./.test(port)), port);
   // A domain whose DNS does not point here yet has the DNS help under it.
   w.sites = { ...w.sites, [bakery.account_id]: { ...bakery, aliases: [...bakery.aliases, { name: `new.${bakery.domain}`, https: "waiting_for_dns" }] } };
   await open(page, bakery, "domains");

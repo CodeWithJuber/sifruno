@@ -967,6 +967,10 @@
 
 ### Fixed
 
+- The SFTP guide on a website's Files tab no longer tells an admin to
+  use "the port your host gave you". Its app steps now say, to every
+  reader, to type another port only if this server's SSH uses one; the
+  Port line above them still says who to ask.
 - On a phone, an error with a long line under Technical details no
   longer pushes the page sideways.
 - A development build is no longer told that a release is an update.

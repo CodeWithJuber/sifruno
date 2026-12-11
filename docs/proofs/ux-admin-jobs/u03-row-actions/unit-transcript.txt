@@ -1,0 +1,142 @@
+PASS  admin 1440: no horizontal overflow on Websites
+PASS  admin 1440: one customer, live: Open, Customer and Change groups  [Open,Customer,Change]
+PASS  admin 1440: one customer, live: the entries  [Manage website | Open site | WordPress admin | Files | Backups | View as customer | Suspend…]
+PASS  admin 1440: the existing test ids are kept
+PASS  admin 1440: the menu has separators between its groups
+PASS  admin 1440: no horizontal overflow with the menu open
+PASS  admin 1440: several customers, suspended: View as customer… and Resume  [Manage website | Open site | Files | Backups | View as customer… | Resume]
+PASS  admin 1440: several customers: View as customer… opens Customers filtered on the website  [/customers?q=shop.example.com]
+PASS  admin 1440: no customer: Give a customer a login  [Manage website | Open site | WordPress admin | Files | Backups | Give a customer a login | Suspend…]
+PASS  admin 1440: Give a customer a login opens /customers?new=1&website=<account id>  [/customers?new=1&website=cccccccccccccccccccccccccccccccc]
+PASS  admin 1440: partly deleted: Manage website and the customer entry, no Suspend or Resume  [Manage website | Give a customer a login]
+PASS  admin 1440: the row's Suspend… asks the Settings tab's question  [Suspend bakery.example.com?Visitors see an error page at once. Its PHP, cron jobs and open SFTP sessions stop, and its hosting account cannot sign in. Nothing i]
+PASS  admin 1440: the dialog links to Customers for the sign-in
+PASS  admin 1440: no horizontal overflow with the dialog open
+PASS  admin 1440: Keep it live sends nothing
+PASS  admin 1440: Suspend sends POST /api/v1/websites/sites/{id}/state with exactly {state, expected_revision} and the row's revision  [{"method":"POST","path":"/api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/state","body":{"state":"suspended","expected_revision":3},"csrf":true}]
+PASS  admin 1440: the row shows Suspended
+PASS  admin 1440: the outcome is shown  [bakery.example.com is suspended. Visitors see an error page.]
+PASS  admin 1440: the outcome is announced
+PASS  admin 1440: the row now offers Resume
+PASS  admin 1440: Resume sends {state: active} with the new revision, without asking  [{"state":"active","expected_revision":4}]
+PASS  admin 1440: the row shows Live again
+PASS  admin 1440: a refusal says what happened, why and the next step  [studio.example.com was not suspended.The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed. Ask whoever runs this server to check the we]
+PASS  admin 1440: a refusal: the row is unchanged
+PASS  admin 1440: a refusal: the revision stays under Technical details
+PASS  admin 1440: a refusal offers to read the list again
+PASS  admin 1440: a refusal: Read the list again reads it and clears the problem
+PASS  admin 1440: a stale revision says what happened, why and the next step  [studio.example.com was not suspended.This website changed after the page loaded it, so nothing changed. Reload the page, check the website, then try again.Next step: Reload the page to see the website]
+PASS  admin 1440: a stale revision: the row is unchanged
+PASS  admin 1440: a stale revision: the revision stays under Technical details
+PASS  admin 1440: a stale revision offers to read the list again
+PASS  admin 1440: a stale revision: Read the list again reads it and clears the problem
+PASS  admin 1440: an unfinished change (503) says what happened, why and the next step  [studio.example.com was not suspended.The account service has an unfinished change and refuses every other change until someone has checked it. Nothing changed.Next step: Reload the page to see the web]
+PASS  admin 1440: an unfinished change (503): the row is unchanged
+PASS  admin 1440: an unfinished change (503): the revision stays under Technical details
+PASS  admin 1440: an unfinished change (503) offers to read the list again
+PASS  admin 1440: an unfinished change (503): Read the list again reads it and clears the problem
+PASS  admin 1440: no horizontal overflow after the changes
+PASS  admin 1440: View as customer sends POST /api/v1/session/view-as {username}  [{"method":"POST","path":"/api/v1/session/view-as","body":{"username":"alice"}}]
+PASS  admin 1440: the panel now views as alice, on Websites
+PASS  admin settings 1440: the Settings tab asks the same question
+PASS  admin settings 1440: Settings' Suspend sends {state: suspended, expected_revision: 5}  [{"state":"suspended","expected_revision":5}]
+PASS  admin settings 1440: Settings now offers Resume
+PASS  admin settings 1440: no horizontal overflow
+PASS  admin search 1440: opening search reads the customer logins
+PASS  admin search 1440: the placeholder names customers  [Search websites, customers, pages and actions…]
+PASS  admin search 1440: "ali" finds alice by username, with her website and the hint Customer  [alice · bakery.example.com Customer]
+PASS  admin search 1440: "shop" finds bob and carol by their website's domain  [command-customer-bob,command-customer-carol]
+PASS  admin search 1440: no horizontal overflow with search open
+PASS  admin search 1440: an alias finds its website's customer
+PASS  admin search 1440: choosing alice opens Customers filtered on her login  [/customers?q=alice]
+PASS  admin search, customers fail 1440: search still finds the website
+PASS  admin search, customers fail 1440: and no customer
+PASS  admin search, customers fail 1440: search still finds pages
+PASS  admin search, customers fail 1440: no error is shown in search
+PASS  customer 1440: the row menu only opens pages, as before  [Manage website | Open site | WordPress admin | Files | Backups]
+PASS  customer 1440: no group labels
+PASS  customer 1440: search finds no customer
+PASS  customer 1440: no request for the customer list
+PASS  customer 1440: no state change was sent
+PASS  customer 1440: no horizontal overflow
+PASS  view-as 1440: the row menu only opens pages, as before  [Manage website | Open site | WordPress admin | Files | Backups]
+PASS  view-as 1440: no group labels
+PASS  view-as 1440: search finds no customer
+PASS  view-as 1440: no request for the customer list
+PASS  view-as 1440: no state change was sent
+PASS  view-as 1440: no horizontal overflow
+PASS  admin 390: no horizontal overflow on Websites
+PASS  admin 390: one customer, live: Open, Customer and Change groups  [Open,Customer,Change]
+PASS  admin 390: one customer, live: the entries  [Manage website | Open site | WordPress admin | Files | Backups | View as customer | Suspend…]
+PASS  admin 390: the existing test ids are kept
+PASS  admin 390: the menu has separators between its groups
+PASS  admin 390: no horizontal overflow with the menu open
+PASS  admin 390: several customers, suspended: View as customer… and Resume  [Manage website | Open site | Files | Backups | View as customer… | Resume]
+PASS  admin 390: several customers: View as customer… opens Customers filtered on the website  [/customers?q=shop.example.com]
+PASS  admin 390: no customer: Give a customer a login  [Manage website | Open site | WordPress admin | Files | Backups | Give a customer a login | Suspend…]
+PASS  admin 390: Give a customer a login opens /customers?new=1&website=<account id>  [/customers?new=1&website=cccccccccccccccccccccccccccccccc]
+PASS  admin 390: partly deleted: Manage website and the customer entry, no Suspend or Resume  [Manage website | Give a customer a login]
+PASS  admin 390: the row's Suspend… asks the Settings tab's question  [Suspend bakery.example.com?Visitors see an error page at once. Its PHP, cron jobs and open SFTP sessions stop, and its hosting account cannot sign in. Nothing i]
+PASS  admin 390: the dialog links to Customers for the sign-in
+PASS  admin 390: no horizontal overflow with the dialog open
+PASS  admin 390: Keep it live sends nothing
+PASS  admin 390: Suspend sends POST /api/v1/websites/sites/{id}/state with exactly {state, expected_revision} and the row's revision  [{"method":"POST","path":"/api/v1/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/state","body":{"state":"suspended","expected_revision":3},"csrf":true}]
+PASS  admin 390: the row shows Suspended
+PASS  admin 390: the outcome is shown  [bakery.example.com is suspended. Visitors see an error page.]
+PASS  admin 390: the outcome is announced
+PASS  admin 390: the row now offers Resume
+PASS  admin 390: Resume sends {state: active} with the new revision, without asking  [{"state":"active","expected_revision":4}]
+PASS  admin 390: the row shows Live again
+PASS  admin 390: a refusal says what happened, why and the next step  [studio.example.com was not suspended.The web server's configuration test failed with the site suspended, so the site was not suspended and nothing changed. Ask whoever runs this server to check the we]
+PASS  admin 390: a refusal: the row is unchanged
+PASS  admin 390: a refusal: the revision stays under Technical details
+PASS  admin 390: a refusal offers to read the list again
+PASS  admin 390: a refusal: Read the list again reads it and clears the problem
+PASS  admin 390: a stale revision says what happened, why and the next step  [studio.example.com was not suspended.This website changed after the page loaded it, so nothing changed. Reload the page, check the website, then try again.Next step: Reload the page to see the website]
+PASS  admin 390: a stale revision: the row is unchanged
+PASS  admin 390: a stale revision: the revision stays under Technical details
+PASS  admin 390: a stale revision offers to read the list again
+PASS  admin 390: a stale revision: Read the list again reads it and clears the problem
+PASS  admin 390: an unfinished change (503) says what happened, why and the next step  [studio.example.com was not suspended.The account service has an unfinished change and refuses every other change until someone has checked it. Nothing changed.Next step: Reload the page to see the web]
+PASS  admin 390: an unfinished change (503): the row is unchanged
+PASS  admin 390: an unfinished change (503): the revision stays under Technical details
+PASS  admin 390: an unfinished change (503) offers to read the list again
+PASS  admin 390: an unfinished change (503): Read the list again reads it and clears the problem
+PASS  admin 390: no horizontal overflow after the changes
+PASS  admin 390: View as customer sends POST /api/v1/session/view-as {username}  [{"method":"POST","path":"/api/v1/session/view-as","body":{"username":"alice"}}]
+PASS  admin 390: the panel now views as alice, on Websites
+PASS  admin settings 390: the Settings tab asks the same question
+PASS  admin settings 390: Settings' Suspend sends {state: suspended, expected_revision: 5}  [{"state":"suspended","expected_revision":5}]
+PASS  admin settings 390: Settings now offers Resume
+PASS  admin settings 390: no horizontal overflow
+PASS  admin search 390: opening search reads the customer logins
+PASS  admin search 390: the placeholder names customers  [Search websites, customers, pages and actions…]
+PASS  admin search 390: "ali" finds alice by username, with her website and the hint Customer  [alice · bakery.example.com Customer]
+PASS  admin search 390: "shop" finds bob and carol by their website's domain  [command-customer-bob,command-customer-carol]
+PASS  admin search 390: no horizontal overflow with search open
+PASS  admin search 390: an alias finds its website's customer
+PASS  admin search 390: choosing alice opens Customers filtered on her login  [/customers?q=alice]
+PASS  admin search, customers fail 390: search still finds the website
+PASS  admin search, customers fail 390: and no customer
+PASS  admin search, customers fail 390: search still finds pages
+PASS  admin search, customers fail 390: no error is shown in search
+PASS  customer 390: the row menu only opens pages, as before  [Manage website | Open site | WordPress admin | Files | Backups]
+PASS  customer 390: no group labels
+PASS  customer 390: search finds no customer
+PASS  customer 390: no request for the customer list
+PASS  customer 390: no state change was sent
+PASS  customer 390: no horizontal overflow
+PASS  view-as 390: the row menu only opens pages, as before  [Manage website | Open site | WordPress admin | Files | Backups]
+PASS  view-as 390: no group labels
+PASS  view-as 390: search finds no customer
+PASS  view-as 390: no request for the customer list
+PASS  view-as 390: no state change was sent
+PASS  view-as 390: no horizontal overflow
+PASS  keyboard 1440: Tab reaches studio's Actions button
+PASS  keyboard 1440: the arrow keys reach Suspend…
+PASS  keyboard 1440: Tab reaches Suspend website in the dialog
+PASS  keyboard 1440: suspended by keyboard: the request and the row
+PASS  keyboard 1440: focus goes back to the row's Actions button  [website-actions]
+PASS  no page errors or unexpected console errors  [0]
+
+140 PASS, 0 FAIL

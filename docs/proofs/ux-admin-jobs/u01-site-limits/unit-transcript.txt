@@ -1,0 +1,151 @@
+
+== Admin, 390 px ==
+PASS  390: the Limits section shows on Settings
+PASS  390: the section has id "limits" and a focusable heading
+PASS  390: the state line says the limits in force (Up to 100 processes, 1 GB of memory and 1 CPU at one time. Shared by its PHP, SFTP sessions and cron jobs.)
+PASS  390: the section sits between PHP version and Suspend/Delete
+PASS  390: no overflow, section closed
+PASS  390: opening the form focuses the first field
+PASS  390: the plan was read from the account list
+PASS  390: the form says what saving does to the live website (Saving applies the new limits at once to everything this website runs, and restarts its PHP so it uses them.)
+PASS  390: the live result is in plain words (This website may use: Up to 200 processes, 2 GB of memory and 2 CPUs at one time.)
+PASS  390: no overflow, form open
+PASS  390: processes 5000 says its range next to the field (Enter a whole number from 32 to 4096 processes.)
+PASS  390: processes 5000 is marked invalid
+PASS  390: processes out of range sends nothing and focuses the field
+PASS  390: processes back in range clears its message
+PASS  390: memory 100 says its range next to the field (Enter from 0.25 GB (256 MB) to 64 GB of memory.)
+PASS  390: memory 100 is marked invalid
+PASS  390: memory out of range sends nothing and focuses the field
+PASS  390: memory back in range clears its message
+PASS  390: cpu 0.05 says its range next to the field (Enter from 0.1 to 64 CPUs.)
+PASS  390: cpu 0.05 is marked invalid
+PASS  390: cpu out of range sends nothing and focuses the field
+PASS  390: cpu back in range clears its message
+PASS  390: Use the defaults sets 100, 1 GB, 1 CPU (100,1,1)
+PASS  390: saving the limits already in force sends nothing and says so
+OBSERVED  390: sent: {"method":"POST","path":"/api/v1/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/plan","body":{"plan":"Business","limits":{"processes":200,"memory_mib":2048,"cpu_percent":200},"expected_revision":3,"reason":"Limits changed on the website's Settings"},"csrf":"ccccccccccccccccccccccccccccccccccccccccccc","contentType":"application/json"}
+PASS  390: one POST to the plan route
+PASS  390: the body has exactly plan, limits, expected_revision, reason
+PASS  390: the plan name goes back unchanged
+PASS  390: the limits are whole numbers in the server's units ({"processes":200,"memory_mib":2048,"cpu_percent":200})
+PASS  390: expected_revision is the website's revision
+PASS  390: an empty note sends the fixed reason
+PASS  390: the CSRF token and JSON content type are sent
+PASS  390: Settings shows the new limits (Up to 200 processes, 2 GB of memory and 2 CPUs at one time. Shared by its PHP, SFTP sessions and cron jobs.)
+PASS  390: the result is shown in the section (The limits of bakery.example.com changed. It may now use: Up to 200 processes, 2 GB of memory and 2 CPUs at one time.)
+PASS  390: focus moves to the section's heading
+PASS  390: the result is announced (The limits of bakery.example.com changed. It may now use: Up to 200 processes, 2 GB of memory and 2 CPUs at one time.)
+PASS  390: no reload of the website was needed
+PASS  390: no overflow, after the change
+PASS  390: Overview shows the new limits (Up to 200 processes, 2 GB of memory and 2 CPUs at one time, shared by its PHP, SFTP sessions and cron jobs)
+PASS  390: still no second read of the website
+OBSERVED  390: stale refusal: The limits were not changed.The website changed after this page was loaded, or another change to it is still running.Next step: Reload this website to see the limits in force, then try again.Technical detailsPOST /api/v1/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/plan returned HTTP 409 (Conflict): Account identity, domain or revision changed; refresh and review before retrying; expected revision 3Reload this website
+PASS  390: stale: says what happened
+PASS  390: stale: says why
+PASS  390: stale: says the next step
+PASS  390: stale: the server's words sit under Technical details
+PASS  390: stale: offers Reload this website
+PASS  390: no overflow, stale refusal
+PASS  390: Reload this website reads the website again and closes the form
+OBSERVED  390: plan refusal: The website's plan could not be read, so the limits cannot be changed yet.The service that reads hosting accounts is not available right now.Next step: Try again in a minute. If it keeps failing, check the Sifruno services on this server.Technical detailsGET /api/v1/accounts returned HTTP 503 (Service Unavailable): Linux account broker unavailable; refresh accounts to reconcile any interrupted requestTry again
+PASS  390: plan: says what happened
+PASS  390: plan: says why without naming the broker outside Technical details
+PASS  390: plan: says the next step
+PASS  390: plan: offers Try again
+PASS  390: plan: Save is disabled and nothing was sent
+PASS  390: no overflow, plan refusal
+PASS  390: keyboard: Tab reaches Change limits
+PASS  390: keyboard: the first field has focus
+PASS  390: keyboard: Use the defaults comes after the fields
+PASS  390: keyboard: then the note
+OBSERVED  390: keyboard sent: {"plan":"Business","limits":{"processes":300,"memory_mib":1536,"cpu_percent":50},"expected_revision":3,"reason":"Busier in December"}
+PASS  390: keyboard: Enter sends the change with the note as reason
+PASS  390: keyboard: focus lands on the Limits heading
+PASS  390: keyboard: Tab from the heading reaches Change limits
+PASS  390: keyboard: Cancel closes the form and focus returns to Change limits
+PASS  390: needs a check: the section says the limits cannot change (Up to 100 processes, 1 GB of memory and 1 CPU at one time. Shared by its PHP, SFTP sessions and cron jobs. The limits cannot change until the hosting account has been checked.)
+PASS  390: needs a check: no Change limits button
+PASS  390: customer: no Limits section on Settings
+PASS  390: customer: the account list was never asked for
+PASS  390: customer: no overflow
+PASS  390: admin viewing as a customer: no Limits section on Settings
+PASS  390: admin viewing as a customer: the account list was never asked for
+PASS  390: admin viewing as a customer: no overflow
+
+== Admin, 1440 px ==
+PASS  1440: the Limits section shows on Settings
+PASS  1440: the section has id "limits" and a focusable heading
+PASS  1440: the state line says the limits in force (Up to 100 processes, 1 GB of memory and 1 CPU at one time. Shared by its PHP, SFTP sessions and cron jobs.)
+PASS  1440: the section sits between PHP version and Suspend/Delete
+PASS  1440: no overflow, section closed
+PASS  1440: opening the form focuses the first field
+PASS  1440: the plan was read from the account list
+PASS  1440: the form says what saving does to the live website (Saving applies the new limits at once to everything this website runs, and restarts its PHP so it uses them.)
+PASS  1440: the live result is in plain words (This website may use: Up to 200 processes, 2 GB of memory and 2 CPUs at one time.)
+PASS  1440: no overflow, form open
+PASS  1440: processes 5000 says its range next to the field (Enter a whole number from 32 to 4096 processes.)
+PASS  1440: processes 5000 is marked invalid
+PASS  1440: processes out of range sends nothing and focuses the field
+PASS  1440: processes back in range clears its message
+PASS  1440: memory 100 says its range next to the field (Enter from 0.25 GB (256 MB) to 64 GB of memory.)
+PASS  1440: memory 100 is marked invalid
+PASS  1440: memory out of range sends nothing and focuses the field
+PASS  1440: memory back in range clears its message
+PASS  1440: cpu 0.05 says its range next to the field (Enter from 0.1 to 64 CPUs.)
+PASS  1440: cpu 0.05 is marked invalid
+PASS  1440: cpu out of range sends nothing and focuses the field
+PASS  1440: cpu back in range clears its message
+PASS  1440: Use the defaults sets 100, 1 GB, 1 CPU (100,1,1)
+PASS  1440: saving the limits already in force sends nothing and says so
+OBSERVED  1440: sent: {"method":"POST","path":"/api/v1/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/plan","body":{"plan":"Business","limits":{"processes":200,"memory_mib":2048,"cpu_percent":200},"expected_revision":3,"reason":"Limits changed on the website's Settings"},"csrf":"ccccccccccccccccccccccccccccccccccccccccccc","contentType":"application/json"}
+PASS  1440: one POST to the plan route
+PASS  1440: the body has exactly plan, limits, expected_revision, reason
+PASS  1440: the plan name goes back unchanged
+PASS  1440: the limits are whole numbers in the server's units ({"processes":200,"memory_mib":2048,"cpu_percent":200})
+PASS  1440: expected_revision is the website's revision
+PASS  1440: an empty note sends the fixed reason
+PASS  1440: the CSRF token and JSON content type are sent
+PASS  1440: Settings shows the new limits (Up to 200 processes, 2 GB of memory and 2 CPUs at one time. Shared by its PHP, SFTP sessions and cron jobs.)
+PASS  1440: the result is shown in the section (The limits of bakery.example.com changed. It may now use: Up to 200 processes, 2 GB of memory and 2 CPUs at one time.)
+PASS  1440: focus moves to the section's heading
+PASS  1440: the result is announced ( | The limits of bakery.example.com changed. It may now use: Up to 200 processes, 2 GB of memory and 2 CPUs at one time.)
+PASS  1440: no reload of the website was needed
+PASS  1440: no overflow, after the change
+PASS  1440: Overview shows the new limits (Up to 200 processes, 2 GB of memory and 2 CPUs at one time, shared by its PHP, SFTP sessions and cron jobs)
+PASS  1440: still no second read of the website
+OBSERVED  1440: stale refusal: The limits were not changed.The website changed after this page was loaded, or another change to it is still running.Next step: Reload this website to see the limits in force, then try again.Technical detailsPOST /api/v1/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/plan returned HTTP 409 (Conflict): Account identity, domain or revision changed; refresh and review before retrying; expected revision 3Reload this website
+PASS  1440: stale: says what happened
+PASS  1440: stale: says why
+PASS  1440: stale: says the next step
+PASS  1440: stale: the server's words sit under Technical details
+PASS  1440: stale: offers Reload this website
+PASS  1440: no overflow, stale refusal
+PASS  1440: Reload this website reads the website again and closes the form
+OBSERVED  1440: plan refusal: The website's plan could not be read, so the limits cannot be changed yet.The service that reads hosting accounts is not available right now.Next step: Try again in a minute. If it keeps failing, check the Sifruno services on this server.Technical detailsGET /api/v1/accounts returned HTTP 503 (Service Unavailable): Linux account broker unavailable; refresh accounts to reconcile any interrupted requestTry again
+PASS  1440: plan: says what happened
+PASS  1440: plan: says why without naming the broker outside Technical details
+PASS  1440: plan: says the next step
+PASS  1440: plan: offers Try again
+PASS  1440: plan: Save is disabled and nothing was sent
+PASS  1440: no overflow, plan refusal
+PASS  1440: keyboard: Tab reaches Change limits
+PASS  1440: keyboard: the first field has focus
+PASS  1440: keyboard: Use the defaults comes after the fields
+PASS  1440: keyboard: then the note
+OBSERVED  1440: keyboard sent: {"plan":"Business","limits":{"processes":300,"memory_mib":1536,"cpu_percent":50},"expected_revision":3,"reason":"Busier in December"}
+PASS  1440: keyboard: Enter sends the change with the note as reason
+PASS  1440: keyboard: focus lands on the Limits heading
+PASS  1440: keyboard: Tab from the heading reaches Change limits
+PASS  1440: keyboard: Cancel closes the form and focus returns to Change limits
+PASS  1440: needs a check: the section says the limits cannot change (Up to 100 processes, 1 GB of memory and 1 CPU at one time. Shared by its PHP, SFTP sessions and cron jobs. The limits cannot change until the hosting account has been checked.)
+PASS  1440: needs a check: no Change limits button
+PASS  1440: customer: no Limits section on Settings
+PASS  1440: customer: the account list was never asked for
+PASS  1440: customer: no overflow
+PASS  1440: admin viewing as a customer: no Limits section on Settings
+PASS  1440: admin viewing as a customer: the account list was never asked for
+PASS  1440: admin viewing as a customer: no overflow
+PASS  no page errors or unexpected console errors (0)
+
+137 PASS, 0 FAIL

@@ -4,6 +4,26 @@
 
 ### Changed
 
+- **New customer** is one job. Customers' "New customer login" button is
+  now "New customer", with its three steps named: Username, Websites,
+  Setup link. The websites that have no customer come first, and each
+  other one says who it already opens for. With none free, "Make a new
+  website for this customer" opens New website for that username and
+  brings the admin back with the website picked and the username kept; a
+  new website's ready page also offers "Give a customer a login to it".
+  The last step says what the setup link is for, that it works once for
+  24 hours, and what to tell the customer. A username taken, a website
+  given to someone else meanwhile, the 500-login limit, a website removed
+  meanwhile and a login made whose link was lost each say what happened,
+  why and the next step.
+- An admin acts on a website from its row in Websites. The row's menu is
+  grouped as Open, Customer and Change: "View as customer" (straight in
+  with one login, Customers filtered on the website with several), "Give
+  a customer a login" for a website with none, "Suspend…" with the
+  Settings tab's own question, and "Resume". The outcome or the refusal
+  shows above the list. A customer's menu is unchanged.
+- Search (Ctrl+K) finds a customer login by its username and by the
+  domains of the websites it opens, for an admin who may list customers.
 - A move's page is shorter and says a failure once. The old server's
   name stays on one line in the route, with the whole name beside Steps.
   A stopped move's error card no longer repeats its heading in its first
@@ -259,6 +279,13 @@
 
 ### Added
 
+- Limits on a website's Settings: an admin changes how many processes,
+  how much memory (in GB) and how many CPUs a website may use at one
+  time. The form shows the result in words as it is typed, puts the
+  defaults one click away, gives a field's range when its value is
+  outside it, takes an optional note for the server's history, and says
+  what saving does to the running website. The Overview's Limits line
+  links to it. A customer sees the limits and cannot change them.
 - Updates: an admin opens **Updates** and sees which Sifruno the server
   runs and the latest release on GitHub, with a link to what's new.
   **Update now** asks first (the panel restarts and may not answer for a

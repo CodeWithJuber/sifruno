@@ -131,16 +131,25 @@ func registerAccounts(a huma.API, o Options) {
 		if err != nil {
 			return nil, accountError(err)
 		}
+		// The record of changes names the account this made.
+		noteActivityID(ctx, "account_id", v.ID)
+		noteActivityID(ctx, "domain", v.Domain)
 		return &accountOutput{Body: v}, nil
 	})
 	huma.Register(a, op("set-account-state", "POST", "/api/v1/accounts/{id}/state"), func(ctx context.Context, in *accountStateInput) (*accountOutput, error) {
 		if len(in.ID) > 64 || strings.ContainsAny(in.ID, "/\\?#%") {
 			return nil, accountError(hostaccounts.ErrInvalid)
 		}
+		noteActivityVariant(ctx, in.Body.State)
 		v, err := service.SetState(ctx, in.ID, hostaccounts.StateInput(in.Body), siteActor(ctx))
 		if err != nil {
 			return nil, accountError(err)
 		}
+		noteActivityID(ctx, "domain", v.Domain)
+		// This older screen takes no reason for the customer. Whatever
+		// reason the website's page kept belongs to a suspension that this
+		// change ended or replaced, so it goes (websites.go).
+		forgetSuspension(o, in.ID)
 		return &accountOutput{Body: v}, nil
 	})
 	huma.Register(a, op("set-account-plan", "POST", "/api/v1/accounts/{id}/plan"), func(ctx context.Context, in *accountPlanInput) (*accountOutput, error) {
@@ -151,6 +160,7 @@ func registerAccounts(a huma.API, o Options) {
 		if err != nil {
 			return nil, accountError(err)
 		}
+		noteActivityID(ctx, "domain", v.Domain)
 		return &accountOutput{Body: v}, nil
 	})
 	huma.Register(a, op("delete-account", "POST", "/api/v1/accounts/{id}/delete"), func(ctx context.Context, in *accountDeleteInput) (*accountOutput, error) {
@@ -161,7 +171,9 @@ func registerAccounts(a huma.API, o Options) {
 		if err != nil {
 			return nil, accountError(err)
 		}
+		noteActivityID(ctx, "domain", v.Domain)
 		forgetWebsite(o, in.ID)
+		forgetSuspension(o, in.ID)
 		return &accountOutput{Body: v}, nil
 	})
 	// An admin's way out of a create that no start can finish: the broker
@@ -188,6 +200,7 @@ func registerAccounts(a huma.API, o Options) {
 			return nil, accountError(err)
 		}
 		forgetWebsite(o, in.ID)
+		forgetSuspension(o, in.ID)
 		return &accountOutput{Body: v}, nil
 	})
 	// An admin's way out of a delete that no start can finish: the broker
@@ -215,6 +228,7 @@ func registerAccounts(a huma.API, o Options) {
 			return nil, accountError(err)
 		}
 		forgetWebsite(o, in.ID)
+		forgetSuspension(o, in.ID)
 		return &accountOutput{Body: v}, nil
 	})
 }

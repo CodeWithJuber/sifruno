@@ -230,6 +230,8 @@ func registerSiteDatabases(a huma.API, o Options) {
 			removed := errors.Is(err, dbhost.ErrNotRegistered) && undoDatabase(ctx, func(ctx context.Context) error { return o.Databases.DropDatabase(ctx, owner, name) })
 			return nil, databaseCreateFailure("database", name, removed, err)
 		}
+		// The record of changes names the database this made.
+		noteActivityID(ctx, "name", name)
 		return named(name), nil
 	})
 	huma.Register(a, op("create-site-database-user", http.MethodPost, base+"/users", http.StatusCreated), func(ctx context.Context, in *siteDatabaseUserCreateInput) (*siteDatabaseNameOutput, error) {
@@ -272,6 +274,8 @@ func registerSiteDatabases(a huma.API, o Options) {
 			}
 			return nil, databaseFailureWith(message, err, password)
 		}
+		// The record of changes names the database user this made.
+		noteActivityID(ctx, "user", name)
 		return named(name), nil
 	})
 	huma.Register(a, op("set-site-database-user-password", http.MethodPost, base+"/users/{user}/password", http.StatusOK), func(ctx context.Context, in *siteDatabasePasswordInput) (*siteDatabaseNameOutput, error) {

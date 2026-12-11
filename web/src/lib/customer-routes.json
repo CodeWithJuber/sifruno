@@ -10,6 +10,7 @@
   "DELETE /api/v1/sites/{id}/file": "adminOnly",
   "GET /api/v1/accounts": "adminOnly",
   "GET /api/v1/accounts/capability": "adminOnly",
+  "GET /api/v1/activity": "adminOnly",
   "GET /api/v1/alerts": "adminOnly",
   "GET /api/v1/budget": "adminOnly",
   "GET /api/v1/host-contact": "customerOpen",

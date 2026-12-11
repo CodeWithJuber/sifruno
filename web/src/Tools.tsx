@@ -6,8 +6,9 @@ import { dateLabel, usd } from "@/lib/api";
 import type { BudgetReport, TrailReport } from "@/lib/api";
 import { panel, TechnicalDetails } from "@/Dashboard";
 
-// Activity (changes to website files that can be undone) and Settings (the
-// AI spending limit). Coloured text uses div or span: the base styles make
+// Activity's recovery checkpoints (copies of website files taken before a
+// change, so it can be undone; not the record of who changed what, which
+// is shell/Activity.tsx) and Settings (the AI spending limit). Coloured text uses div or span: the base styles make
 // <p> muted.
 
 const card = `${panel} flex min-w-0 flex-col gap-4 p-4 md:p-6`;
@@ -16,9 +17,10 @@ export function Trail({ report }: { report: TrailReport }) {
   return <div className="flex w-full min-w-0 flex-col gap-4">
     <section className={card} aria-labelledby="trail-heading">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="trail-heading">Recorded changes</h2>
+        <h2 id="trail-heading">Recovery checkpoints</h2>
         <Badge variant="outline" className="tabular-nums">{report.items.length.toLocaleString()}</Badge>
       </div>
+      <div className="-mt-2 text-sm text-muted-foreground">Encrypted copies of website files, kept before a change so it can be undone. For who changed what, see the list above.</div>
       {report.items.length ? <ul role="list" className="flex flex-col">
         {report.items.map((item) => <li key={item.id} className="flex flex-col gap-1 border-t border-border py-3 first:border-t-0 first:pt-0 last:pb-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -31,7 +33,7 @@ export function Trail({ report }: { report: TrailReport }) {
       </ul> : <Empty className="py-6">
         <EmptyHeader>
           <EmptyMedia variant="icon"><History aria-hidden="true" /></EmptyMedia>
-          <EmptyTitle><h3>No changes recorded yet</h3></EmptyTitle>
+          <EmptyTitle><h3>No checkpoints yet</h3></EmptyTitle>
           <EmptyDescription>Changes made with a checkpoint on the server show here.</EmptyDescription>
         </EmptyHeader>
       </Empty>}

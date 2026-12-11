@@ -128,9 +128,9 @@ export function AlertsSettings() {
   const saveFailure = change.failed("save");
   const testFailure = change.failed("test");
   const last = data?.last_delivery ? deliveryLine(data.last_delivery) : undefined;
-  return <section aria-labelledby="alerts-heading" className="flex flex-col gap-4" data-testid="alerts">
+  return <section id="alerts" aria-labelledby="alerts-heading" className="flex scroll-mt-20 flex-col gap-4" data-testid="alerts">
     <div>
-      <h2 id="alerts-heading">Alerts</h2>
+      <h2 id="alerts-heading" tabIndex={-1} className="outline-none">Alerts</h2>
       <div className="mt-1 text-sm text-muted-foreground">The panel checks this server every {checkMinutes} minutes and tells you when something needs attention.</div>
     </div>
     {problem && <ProblemAlert problem={problem} onRetry={retry} retrying={loading} testId="alerts-problem" />}

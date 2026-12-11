@@ -124,9 +124,11 @@ export function rowGroups(entries: readonly RowEntry[]): { label: RowGroup; entr
   return out;
 }
 
-// What the row says once the change worked, and what it says when it did not.
-export function stateDone(domain: string, state: string): string {
-  return state === "suspended" ? `${domain} is suspended. Visitors see an error page.` : `${domain} is live again.`;
+// What the row says once the change worked, and what it says when it did
+// not. reason: the one the server kept with the suspension, if any.
+export function stateDone(domain: string, state: string, reason = ""): string {
+  if (state !== "suspended") return `${domain} is live again.`;
+  return reason ? `${domain} is suspended. Visitors see an error page; its customer sees your reason.` : `${domain} is suspended. Visitors see an error page.`;
 }
 export function stateFailed(change: "suspended" | "active"): string {
   return change === "suspended" ? "The website was not suspended." : "The website was not resumed.";
@@ -142,9 +144,16 @@ export function rowProblemWhat(what: string, domain: string, change: "suspended"
 
 // The server's answer to a change becomes the row: its state and revision,
 // and every other field it reports. The list's own usage stays, since a
-// website's page does not carry it.
-export function replaceRow<T extends { account_id: string; usage?: unknown }>(sites: readonly T[], next: Omit<T, "usage"> & { usage?: unknown }): T[] {
-  return sites.map((site) => site.account_id === next.account_id ? { ...site, ...next, usage: next.usage ?? site.usage } as T : site);
+// website's page does not carry it. A suspension the answer leaves out is
+// gone (resumed), and the answer's one-time warning is not part of a row.
+export function replaceRow<T extends { account_id: string; usage?: unknown; suspension?: unknown }>(sites: readonly T[], next: Omit<T, "usage"> & { usage?: unknown; suspension_warning?: unknown }): T[] {
+  return sites.map((site) => {
+    if (site.account_id !== next.account_id) return site;
+    const row: Record<string, unknown> = { ...site, ...next, usage: next.usage ?? site.usage };
+    if (!("suspension" in next) || next.suspension === undefined) delete row.suspension;
+    delete row.suspension_warning;
+    return row as T;
+  });
 }
 
 // The view-as problem's words, from the login's name.

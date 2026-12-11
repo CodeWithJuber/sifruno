@@ -1,0 +1,349 @@
+// The Activity page's words: who made a change, what it was, how it
+// ended, and what it was about, in a person's words. The server records
+// the principal's actor, the route's operation, the ids in the address (and
+// any its handler added), a variant word its handler may add, and the
+// status (internal/activitylog). It records no body: a change whose handler
+// adds no variant is named by its route only ("Suspended or resumed a
+// website"). Pure functions; no React, no imports.
+
+export interface ActivityEntry {
+  id: number;
+  at: string;
+  actor: string;
+  token: boolean;
+  operation: string;
+  method: string;
+  route: string;
+  ids: Record<string, string>;
+  // A word the change's handler added ("suspended"); "" when none.
+  variant: string;
+  status: number;
+  // The same change made count times in a row: at is the latest, since
+  // the first.
+  count: number;
+  since: string;
+  // Changes by this customer login before this one that were not listed.
+  skipped: number;
+}
+
+// Each change the panel serves, by the operation it is recorded under.
+// TestActivityWordsCoverEveryChange (internal/api/activity_test.go) fails
+// when a change has no sentence here or a sentence names no change. A key
+// "operation:variant" is the sentence for that variant (activityVariants
+// in internal/api/activity.go); it wins over "operation".
+// words:start
+export const sentences: Readonly<Record<string, string>> = {
+  // Websites
+  "create-wordpress-website": "Started creating a WordPress website",
+  "create-php-website": "Started creating a PHP website",
+  "set-website-state": "Suspended or resumed a website",
+  "set-website-state:suspended": "Suspended a website",
+  "set-website-state:active": "Resumed a website",
+  "delete-website": "Deleted a website",
+  "set-website-php": "Changed a website's PHP version",
+  "use-website-folder": "Repaired a website's folder",
+  "add-website-domain": "Added a domain to a website",
+  "remove-website-domain": "Removed a domain from a website",
+  "add-website-redirect": "Added a redirect to a website",
+  "remove-website-redirect": "Removed a redirect from a website",
+  "set-website-always-https": "Changed Always use HTTPS on a website",
+  "install-php-version": "Installed a PHP version on the server",
+  // A website's files
+  "save-website-file": "Saved a file in a website",
+  "upload-website-file": "Uploaded a file to a website",
+  "create-website-folder": "Created a folder in a website",
+  "rename-website-file": "Renamed or moved a file in a website",
+  "delete-website-file": "Deleted a file or folder in a website",
+  "set-website-file-mode": "Changed a file's permissions in a website",
+  "set-website-sftp-keys": "Changed the SFTP keys of a website",
+  "set-website-cron": "Changed the cron jobs of a website",
+  // Databases
+  "create-site-database": "Created a database",
+  "delete-site-database": "Deleted a database",
+  "create-site-database-user": "Created a database user",
+  "delete-site-database-user": "Deleted a database user",
+  "set-site-database-user-password": "Changed a database user's password",
+  "open-site-phpmyadmin": "Opened phpMyAdmin",
+  // Backups
+  "back-up-website": "Started a backup of a website",
+  "restore-website-backup": "Started restoring a website from a backup",
+  "drill-website-backup": "Started a restore test of a website's backup",
+  "export-website": "Started making a cPanel backup file of a website",
+  "set-backup-storage": "Changed the backup storage",
+  "show-backup-password": "Showed the backup storage password",
+  "confirm-backup-password-saved": "Confirmed the backup password is kept safe",
+  // Moving a website here
+  "open-migration-source": "Connected to another server to move a website",
+  "connect-migration-whm": "Connected to a cPanel server to move a website",
+  "confirm-migration-host-key": "Confirmed another server's identity",
+  "install-migration-key": "Installed a key on another server",
+  "cancel-migration-source": "Cancelled a connection to another server",
+  "clear-stale-migration-key": "Marked a key on another server as removed",
+  "upload-migration-archive": "Uploaded a cPanel backup file to move a website",
+  "start-migration": "Started moving a website here",
+  "verify-migration": "Checked a moved website",
+  "accept-migration": "Accepted a moved website",
+  "ready-migration": "Marked a moved website ready",
+  // Hosting accounts
+  "create-account": "Created a hosting account",
+  "set-account-state": "Suspended or resumed a hosting account",
+  "set-account-state:suspended": "Suspended a hosting account",
+  "set-account-state:active": "Resumed a hosting account",
+  "set-account-plan": "Changed a hosting account's plan and limits",
+  "delete-account": "Deleted a hosting account",
+  "abandon-account-create": "Cleaned up a hosting account that was not finished",
+  "finish-account-delete": "Finished deleting a hosting account",
+  // Customers and sign-in
+  "operator-create-customer": "Created a customer login",
+  "operator-customer-websites": "Changed which websites a customer login manages",
+  "operator-customer-state": "Turned a customer login on or off",
+  "operator-customer-setup-link": "Made a new setup link for a customer login",
+  "operator-delete-customer": "Deleted a customer login",
+  "operator-customer-setup-begin": "Started setting up a customer login",
+  "operator-customer-setup-finish": "Finished setting up a customer login",
+  "operator-view-as": "Started viewing the panel as a customer",
+  "operator-view-as-end": "Stopped viewing the panel as a customer",
+  "operator-login": "Signed in",
+  "operator-logout": "Signed out",
+  "operator-passkey-login-begin": "Started signing in with a passkey",
+  "operator-passkey-login-finish": "Signed in with a passkey",
+  "operator-revoke-session": "Signed out another session",
+  "operator-revoke-other-sessions": "Signed out every other session",
+  "operator-setup-totp": "Started setting up the admin login",
+  "operator-setup-admin": "Set up the admin login",
+  "operator-change-password": "Changed a sign-in password",
+  "operator-authenticator-begin": "Started changing an authenticator app",
+  "operator-authenticator-finish": "Changed an authenticator app",
+  "operator-passkey-begin": "Started adding a passkey",
+  "operator-passkey-finish": "Added a passkey",
+  "operator-passkey-remove": "Removed a passkey",
+  "operator-create-api-token": "Created an API token",
+  "operator-revoke-api-token": "Revoked an API token",
+  // This panel
+  "save-host-contact": "Changed your business name and contact",
+  "save-alerts": "Changed the alert settings",
+  "send-test-alert": "Sent a test alert",
+  "start-update": "Started updating Sifruno",
+  // Static sites (old)
+  "create-site": "Created a static site",
+  "import-site-archive": "Imported a static site from a ZIP file",
+  "remove-native-site": "Deleted a static site",
+  "change-site-name": "Renamed a static site",
+  "change-site-domain": "Changed a static site's domain",
+  "set-site-state": "Suspended or resumed a static site",
+  "write-site-file": "Saved a file in a static site",
+  "delete-site-file": "Deleted a file in a static site",
+  "rename-site-file": "Renamed a file in a static site",
+  "upload-site-file": "Uploaded files to a static site",
+  "replace-site-file": "Replaced a static site's files",
+  "backup-site": "Backed up a static site",
+  "remove-native-site-backup": "Deleted a static site's backup",
+  "restore-site": "Restored a static site from a backup",
+  "preview-native-site-restore": "Previewed restoring a static site",
+  "restore-native-file": "Restored a file in a static site",
+  "preview-native-file-restore": "Previewed restoring a file in a static site",
+  "restore-uploaded-site-archive": "Restored a static site from an uploaded ZIP file",
+  "restore-uploaded-site-archive-preview": "Previewed restoring a static site from a ZIP file",
+  "set-native-backup-schedule": "Changed a static site's backup schedule",
+};
+// words:end
+
+const has = (key: string) => Object.prototype.hasOwnProperty.call(sentences, key);
+
+// What was done, as a sentence: the variant's sentence when there is one,
+// else the operation's. An operation the table does not know is shown by
+// its method and path, so a new route is never invisible.
+export function what(e: Pick<ActivityEntry, "operation" | "method" | "route"> & { variant?: string }): string {
+  if (e.variant && has(`${e.operation}:${e.variant}`)) return sentences[`${e.operation}:${e.variant}`];
+  return has(e.operation) ? sentences[e.operation] : `${e.method} ${e.route}`;
+}
+
+// Whether the sentence came from the table.
+export function known(e: Pick<ActivityEntry, "operation">): boolean {
+  return has(e.operation);
+}
+
+// Who made the change, in a person's words.
+export function who(e: Pick<ActivityEntry, "actor" | "token">): string {
+  // An API token acts as the admin; the record does not yet say which
+  // token (the sign-in code does not tell the API). A token entry with any
+  // other actor names that actor.
+  if (e.actor === "local-operator") return e.token ? "An API token" : "Admin";
+  const viewing = /^admin:(\S+) as customer:(\S+)$/.exec(e.actor);
+  if (viewing) return viewing[1] === "local-operator" ? `Admin, viewing as ${viewing[2]}` : `Admin ${viewing[1]}, viewing as ${viewing[2]}`;
+  if (e.actor.startsWith("customer:")) return `Customer ${e.actor.slice("customer:".length)}`;
+  if (e.actor.startsWith("admin:")) return `Admin ${e.actor.slice("admin:".length)}`;
+  return e.actor;
+}
+
+// How it ended, only when it was not done: "Refused" when the panel would
+// not let this person do it, "Failed" otherwise. undefined: done.
+export function outcome(e: Pick<ActivityEntry, "status">): "Refused" | "Failed" | undefined {
+  if (e.status >= 200 && e.status < 400) return undefined;
+  return e.status === 401 || e.status === 403 ? "Refused" : "Failed";
+}
+
+// What the change was about, from the entry's ids. A website is shown by
+// its domain, as a link, when the websites list has it ("website"). When
+// the list does not, the entry's own domain is shown as plain text
+// ("domain": what the server called it when the change was made, which is
+// how a website deleted since is still named); an entry without one reads
+// "a deleted website" ("gone"), or "a website" when the list could not be
+// read (domains undefined: "unlisted"). Other ids are named in words; the
+// rest (a session's or a job's number) go under Technical details only.
+export type Target =
+  | { kind: "website"; accountId: string; domain: string }
+  | { kind: "domain"; domain: string }
+  | { kind: "gone"; accountId: string }
+  | { kind: "unlisted"; accountId: string }
+  | { kind: "named"; label: string; value: string };
+
+const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user" };
+
+export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: ReadonlyMap<string, string> | undefined): Target[] {
+  const out: Target[] = [];
+  const account = e.ids.account_id ?? (e.route.startsWith("/api/v1/accounts/") ? e.ids.id : undefined);
+  const recorded = e.ids.domain;
+  if (account) {
+    const domain = domains?.get(account);
+    if (domain) out.push({ kind: "website", accountId: account, domain });
+    else if (recorded) out.push({ kind: "domain", domain: recorded });
+    else out.push(domains ? { kind: "gone", accountId: account } : { kind: "unlisted", accountId: account });
+  } else if (recorded) {
+    // A create names no account yet: link the website that has this domain
+    // now, if there is one.
+    let made: string | undefined;
+    for (const [id, domain] of domains ?? []) if (domain === recorded) made = id;
+    out.push(made ? { kind: "website", accountId: made, domain: recorded } : { kind: "domain", domain: recorded });
+  }
+  for (const key of ["username", "name", "user"]) {
+    const value = e.ids[key];
+    if (value) out.push({ kind: "named", label: named[key], value });
+  }
+  return out;
+}
+
+// What goes under Technical details: the status, the route, the variant,
+// the run's first and last time, and every id.
+export function technical(e: ActivityEntry): string {
+  const lines = [`HTTP ${e.status}`, `${e.method} ${e.route}`, `Operation ${e.operation}${e.variant ? ` (${e.variant})` : ""}`, `Entry ${e.id}`];
+  if (e.count > 1) lines.push(`${e.count} times, ${e.since} to ${e.at}`);
+  else lines.push(`At ${e.at}`);
+  if (e.skipped > 0) lines.push(`Not listed before it: ${e.skipped}`);
+  for (const [k, v] of Object.entries(e.ids)) lines.push(`${k} ${v}`);
+  return lines.join("\n");
+}
+
+// The search field: every word typed must appear in who, what, the domain
+// or a named id, ignoring case. Plain substring checks in one pass each:
+// nothing typed is turned into a pattern.
+export function targetText(t: Target): string {
+  switch (t.kind) {
+    case "website": return t.domain;
+    case "domain": return t.domain;
+    case "gone": return "a deleted website";
+    case "unlisted": return "a website";
+    case "named": return `${t.label} ${t.value}`;
+  }
+}
+
+export function matches(e: ActivityEntry, typed: string, domains: ReadonlyMap<string, string> | undefined): boolean {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 20);
+  if (words.length === 0) return true;
+  const parts = [who(e), what(e), ...targets(e, domains).map(targetText)];
+  const haystack = parts.join(" \n ").toLowerCase();
+  return words.every((w) => haystack.includes(w));
+}
+
+// ---- Repeats and what was not listed -----------------------------------------------
+
+// "312 times, since 2:02 PM" (the date too when the run began on another
+// day); undefined when the change was made once.
+export function repeatText(e: Pick<ActivityEntry, "count" | "since" | "at">, locale?: string): string | undefined {
+  if (e.count <= 1) return undefined;
+  const sameDay = dayKey(e.since) === dayKey(e.at);
+  return `${e.count.toLocaleString(locale)} times, since ${sameDay ? timeOf(e.since, locale) : when(e.since, locale)}`;
+}
+
+export function skippedText(n: number, locale?: string): string | undefined {
+  if (n <= 0) return undefined;
+  return n === 1
+    ? "1 more change by this login was not listed: too many in a short time."
+    : `${n.toLocaleString(locale)} more changes by this login were not listed: too many in a short time.`;
+}
+
+// ---- Words for times -------------------------------------------------------------
+
+// The panel's one style for a date with its time (as alerts-api.ts writes it).
+export function when(iso: string, locale?: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "an unknown time";
+  return d.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+}
+
+// The time of day only, for a row under its day's heading.
+export function timeOf(iso: string, locale?: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "an unknown time";
+  return d.toLocaleTimeString(locale, { timeStyle: "short" });
+}
+
+// The local day an instant falls on, as YYYY-MM-DD; "" when unreadable.
+export function dayKey(iso: string | Date): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// A day's heading: "Today", "Yesterday", or the date.
+export function dayHeading(iso: string, now: Date, locale?: string): string {
+  const key = dayKey(iso);
+  if (!key) return "An unknown day";
+  if (key === dayKey(now)) return "Today";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (key === dayKey(yesterday)) return "Yesterday";
+  return new Date(iso).toLocaleDateString(locale, { dateStyle: "full" });
+}
+
+// Entries under their day, in the order given (newest first).
+export function byDay<T extends { at: string }>(entries: readonly T[], now: Date, locale?: string): { key: string; heading: string; items: T[] }[] {
+  const days: { key: string; heading: string; items: T[] }[] = [];
+  for (const e of entries) {
+    const key = dayKey(e.at);
+    const last = days[days.length - 1];
+    if (last && last.key === key) last.items.push(e);
+    else days.push({ key, heading: dayHeading(e.at, now, locale), items: [e] });
+  }
+  return days;
+}
+
+// How long ago, in minutes, hours or days; "just now" under a minute.
+export function ago(iso: string, now: Date): string {
+  const minutes = Math.floor((now.getTime() - new Date(iso).getTime()) / 60000);
+  if (!Number.isFinite(minutes)) return "at an unknown time";
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  return `${Math.floor(hours / 24)} days ago`;
+}
+
+export const emptyText = "No changes recorded yet. Changes made from now on appear here.";
+
+// What the record keeps, and for how long, in plain words.
+export const keptText = [
+  "Kept here: each change made through this panel, by a signed-in admin or customer or an API token, and whether it worked. Not kept: what was only looked at, sign-ins, and what a change contained (no passwords, file contents or settings).",
+  "The newest 5,000 to 10,000 changes are kept; older ones are deleted as new ones come in, so how far back this goes depends on how busy the server is. The same change made several times in a row, within an hour, is listed once, with how many times. A customer's login has up to 300 changes listed at once, then one more every minute; the rest are counted, not listed.",
+] as const;
+
+// The line under the last entry when nothing older is kept.
+export const endText = "The record starts here. Older changes are not kept.";
+export const noFailuresText = "Nothing recorded failed or was refused.";
+export const noMatchText = "No change loaded matches the search.";
+
+// The count line above the list ("60 changes loaded", "3 of 60 match").
+export function countLine(shown: number, loaded: number, filtered: boolean): string {
+  if (!filtered) return `${loaded} ${loaded === 1 ? "change" : "changes"} loaded`;
+  return `${shown} of ${loaded} ${shown === 1 ? "matches" : "match"}`;
+}

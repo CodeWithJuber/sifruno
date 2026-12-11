@@ -72,7 +72,7 @@ var wizardFields = map[string][]wizardField{
 	"wordpress": {{name: "domain"}, {name: "title"}, {name: "admin_user"}, {name: "admin_email"}, {name: "admin_password"}, {name: "php_version"}},
 	"php-site":  {{name: "domain"}, {name: "php_version"}, {name: "database"}, {name: "database_password"}},
 	"php":       {{name: "php_version"}, {name: "expected_revision", whole: true}},
-	"state":     {{name: "state"}, {name: "expected_revision", whole: true}},
+	"state":     {{name: "state"}, {name: "expected_revision", whole: true}, {name: "reason"}},
 	"folder":    {{name: "expected_revision", whole: true}},
 	"delete":    {{name: "confirm_domain"}, {name: "expected_revision", whole: true}},
 	// The site page's domains and redirects.
@@ -157,6 +157,8 @@ func registerWizard(a huma.API, o Options) {
 		if err != nil {
 			return nil, wizardError(err)
 		}
+		// The record of changes names the website this started to make.
+		noteActivityID(ctx, "domain", job.Domain)
 		return &websiteJobOutput{Body: websiteJobBody{Job: job}}, nil
 	})
 	huma.Register(a, op("create-php-website", http.MethodPost, "/api/v1/websites/php", http.StatusAccepted), func(ctx context.Context, in *phpSiteCreateInput) (*websiteJobOutput, error) {
@@ -184,6 +186,7 @@ func registerWizard(a huma.API, o Options) {
 		if err != nil {
 			return nil, wizardError(err)
 		}
+		noteActivityID(ctx, "domain", job.Domain)
 		return &websiteJobOutput{Body: websiteJobBody{Job: job}}, nil
 	})
 	huma.Register(a, op("get-website-job", http.MethodGet, "/api/v1/websites/jobs/{id}", http.StatusOK), func(ctx context.Context, in *websiteJobInput) (*websiteJobOutput, error) {

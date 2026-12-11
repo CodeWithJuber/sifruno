@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Menu } from "@base-ui/react/menu";
 import { cn } from "cn";
@@ -8,17 +8,20 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight as SharedStatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { dateLabel } from "@/lib/api";
 import { listCustomers } from "@/lib/customers-api";
+import { adminSuspendedState, changeReasonHint, noReasonGiven, reasonBody, reasonCount, reasonHint, reasonLabel, reasonProblem, suspendedBy } from "@/lib/suspend-reason";
+import { SuspensionReason } from "@/websites/SuspensionReason";
 import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
-import type { Website, WebsiteDeleted, WebsiteDetail } from "@/lib/websites-api";
+import type { Website, WebsiteDeleted, WebsiteDetail, WebsiteSuspension } from "@/lib/websites-api";
 import {
   certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, stateFact, websiteFilterActive, websiteFilterWords,
   websiteListFilter, websiteListSearch, websitesCountText, websiteStatusOptions,
@@ -100,6 +103,10 @@ export function StatusLight({ fact, testId, className = "" }: { fact: Pick<Fact,
 export function StatusBadge({ state }: { state: string }) {
   return <span data-testid="website-status" data-state={state}><StatusLight fact={stateFact(state)} /></span>;
 }
+
+// The admin's reason for a suspension (websites/SuspensionReason.tsx),
+// passed on to the screens that took it from here.
+export { SuspensionReason };
 
 // External links name the website, so each is distinct for a screen reader,
 // and say that they open a new tab.
@@ -371,6 +378,9 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
   const { viewer } = shell;
   const { text: said, announcer } = useAnnouncer();
   const change = useChange<"state" | "view-as">(announcer);
+  // The answer's warning when a suspension's reason could not be kept: the
+  // website is suspended, and this says what its customer sees.
+  const [warning, setWarning] = useState("");
   // The website the suspend question is about; it stays while the dialog closes.
   const [suspending, setSuspending] = useState<Website>();
   const [asking, setAsking] = useState(false);
@@ -385,11 +395,13 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
     giveLogin: viewer.can("POST /api/v1/session/customers") && viewer.can(customersRoute),
     changeState: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
   };
-  const setState = (site: Website, state: "suspended" | "active") => {
+  const setState = (site: Website, state: "suspended" | "active", body: { reason?: string } = {}) => {
     setTarget({ id: site.account_id, domain: site.domain, state });
-    void change.run("state", stateFailed(state), () => setWebsiteState(site, state), (next) => {
+    setWarning("");
+    void change.run("state", stateFailed(state), () => setWebsiteState(site, state, body), (next) => {
       replace(replaceRow(latest.current ?? [], next));
-      return stateDone(next.domain, next.state);
+      setWarning(next.suspension_warning ?? "");
+      return next.suspension_warning ? "" : stateDone(next.domain, next.state, next.suspension?.reason);
     });
   };
   const viewAs = (username: string) => void change.run("view-as", viewAsFailed(username), () => shell.viewAs(username), () => "");
@@ -411,11 +423,12 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
     <div className="sr-only" role="status" aria-live="polite" data-testid="row-action-announcer">{said}</div>
     {change.busy === "state" && target && <div className="text-sm text-muted-foreground" role="status" data-testid="row-action-busy">{target.state === "suspended" ? `Suspending ${target.domain}…` : `Resuming ${target.domain}…`}</div>}
     <Outcome text={change.said("state")} testId="row-action-outcome" />
+    {warning && change.busy !== "state" && <ReasonWarning text={warning} testId="row-action-warning" />}
     {failure && target && <ProblemAlert testId="row-action-problem" problem={{ ...failure, what: rowProblemWhat(failure.what, target.domain, target.state) }}
       retryLabel="Read the list again" onRetry={() => { change.reset(); reread(); }} />}
     {viewAsProblem && <ProblemAlert testId="row-action-problem" problem={viewAsProblem} />}
   </>;
-  const dialog = suspending ? <SuspendDialog open={asking} onOpenChange={setAsking} domain={suspending.domain} onConfirm={() => setState(suspending, "suspended")} /> : null;
+  const dialog = suspending ? <SuspendDialog open={asking} onOpenChange={setAsking} domain={suspending.domain} onConfirm={(body) => setState(suspending, "suspended", body)} /> : null;
   return { actionsOf, notice, dialog, busyId };
 }
 
@@ -455,7 +468,13 @@ function SiteTable({ sites, column, actionsOf, busyId }: { sites: Website[]; col
             {/* Straight after the name, so a stacked row (a phone) shows the customer under it. */}
             {column && <TableCell data-label="Customer" className={`${stackedCell} whitespace-normal`} data-testid="website-customer"
               data-customers={column.state === "ready" ? customerLabel(column.whose.get(site.account_id) ?? []) : column.state}><CustomerCell site={site} column={column} /></TableCell>}
-            <TableCell data-label="Status" className={stackedCell}><StatusBadge state={site.state} /></TableCell>
+            <TableCell data-label="Status" className={`${stackedCell} whitespace-normal`}>
+              <span className="flex min-w-0 flex-col gap-1">
+                <StatusBadge state={site.state} />
+                {/* The reason under the status, held to the column's width so the table does not grow. */}
+                {site.state === "suspended" && site.suspension?.reason && <SuspensionReason reason={site.suspension.reason} className="text-xs text-muted-foreground @min-[62rem]:max-w-56" testId="website-suspension-reason" />}
+              </span>
+            </TableCell>
             <TableCell data-label="Certificate" className={`${stackedCell} whitespace-normal`} data-testid="website-https" data-https={site.https.on ? "on" : "off"}>
               {site.state === "partly_deleted" ? <span className="text-muted-foreground">None</span> : <StatusLight fact={certificateFact(site.https)} />}
             </TableCell>
@@ -480,25 +499,68 @@ function SiteTable({ sites, column, actionsOf, busyId }: { sites: Website[]; col
 // Suspending takes the website offline at once, so it asks first; Resume
 // undoes it. It is not the same as turning a customer's sign-in off, and
 // the dialog says which this is. The website's Settings and the Websites
-// list's row menu ask the same question with this one dialog.
-export function SuspendDialog({ open, onOpenChange, domain, onConfirm }: { open: boolean; onOpenChange: (open: boolean) => void; domain: string; onConfirm: () => void }) {
+// list's row menu ask the same question with this one dialog. It asks for
+// the reason the customer reads (optional); with current set it is "Change
+// the reason" of a suspended website instead, which applies the suspension
+// again with the new reason, and an emptied field removes it. The field
+// says what is wrong before anything is sent; onConfirm gets what to send
+// (reasonBody in lib/suspend-reason).
+export function SuspendDialog({ open, onOpenChange, domain, onConfirm, current }: { open: boolean; onOpenChange: (open: boolean) => void; domain: string; onConfirm: (body: { reason?: string }) => void; current?: string }) {
   const { viewer } = useShell();
+  const ids = useId();
+  const changing = current !== undefined;
+  const [reason, setReason] = useState("");
+  const fieldRef = useRef<HTMLInputElement>(null);
+  // Each opening starts from the reason the website has now.
+  useEffect(() => { if (open) setReason(current ?? ""); }, [open, current]);
+  // Over the limit, a line break or a control character shows at once,
+  // before anything is sent; the count is always there.
+  const problem = reasonProblem(reason);
+  const shown = problem;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (problem) { fieldRef.current?.focus(); return; }
+    onOpenChange(false);
+    onConfirm(reasonBody(reason, changing));
+  };
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="suspend-website-dialog">
-      <DialogHeader>
-        <DialogTitle className="wrap-anywhere leading-snug">Suspend <bdi translate="no">{domain}</bdi>?</DialogTitle>
-        <DialogDescription className="text-start">Visitors see an error page at once. Its PHP, cron jobs and open SFTP sessions stop, and its hosting account cannot sign in. Nothing is deleted; Resume brings it back.</DialogDescription>
-      </DialogHeader>
-      <div className="text-sm text-muted-foreground" data-testid="suspend-login-note">
-        A customer login that can open this website keeps working: the customer can still sign in to the panel and read or download the files, but not change them.
-        {!viewer.restricted && viewer.can(customersRoute) && <> To stop the sign-in too, turn it off on <Link to="/customers" search={{ q: domain }} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="suspend-customers-link">Customers</Link>.</>}
-      </div>
-      <DialogFooter>
-        <DialogClose render={<Button type="button" variant="outline" />} data-testid="cancel-suspend">Keep it live</DialogClose>
-        <Button type="button" variant="destructive" onClick={() => { onOpenChange(false); onConfirm(); }} data-testid="confirm-suspend">Suspend website</Button>
-      </DialogFooter>
+    <DialogContent className="sm:max-w-md" showCloseButton={false} initialFocus={fieldRef} data-testid="suspend-website-dialog" data-mode={changing ? "change" : "suspend"}>
+      <form className="contents" onSubmit={submit} noValidate>
+        <DialogHeader>
+          <DialogTitle className="wrap-anywhere leading-snug">{changing ? <>Change the reason for <bdi translate="no">{domain}</bdi></> : <>Suspend <bdi translate="no">{domain}</bdi>?</>}</DialogTitle>
+          <DialogDescription className="text-start">{changing
+            ? "The website stays suspended. Its customer sees the new reason at once."
+            : "Visitors see an error page at once. Its PHP, cron jobs and open SFTP sessions stop, and its hosting account cannot sign in. Nothing is deleted; Resume brings it back."}</DialogDescription>
+        </DialogHeader>
+        <Field data-invalid={shown ? true : undefined} className="min-w-0">
+          <FieldLabel htmlFor={`${ids}-reason`}>{reasonLabel}</FieldLabel>
+          <Input id={`${ids}-reason`} ref={fieldRef} type="text" dir="auto" autoComplete="off" enterKeyHint="done" value={reason} onChange={(event) => setReason(event.target.value)}
+            aria-invalid={shown ? true : undefined} aria-describedby={`${ids}-reason-hint ${ids}-reason-count${shown ? ` ${ids}-reason-error` : ""}`} data-testid="suspend-reason" />
+          <FieldDescription id={`${ids}-reason-hint`} className="wrap-anywhere">{changing ? changeReasonHint : reasonHint}</FieldDescription>
+          <div id={`${ids}-reason-count`} className="text-xs text-muted-foreground tabular-nums" data-testid="suspend-reason-count">{reasonCount(reason)}</div>
+          {shown && <FieldError id={`${ids}-reason-error`} className="wrap-anywhere" data-testid="suspend-reason-error">{shown}</FieldError>}
+        </Field>
+        {!changing && <div className="text-sm text-muted-foreground" data-testid="suspend-login-note">
+          A customer login that can open this website keeps working: the customer can still sign in to the panel and read or download the files, but not change them.
+          {!viewer.restricted && viewer.can(customersRoute) && <> To stop the sign-in too, turn it off on <Link to="/customers" search={{ q: domain }} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="suspend-customers-link">Customers</Link>.</>}
+        </div>}
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />} data-testid="cancel-suspend">{changing ? "Keep the reason" : "Keep it live"}</DialogClose>
+          <Button type="submit" variant={changing ? "default" : "destructive"} aria-disabled={problem ? true : undefined} data-testid="confirm-suspend">{changing ? "Save the reason" : "Suspend website"}</Button>
+        </DialogFooter>
+      </form>
     </DialogContent>
   </Dialog>;
+}
+
+// The answer's warning when a suspension's reason could not be kept. The
+// website is suspended either way; a warning mark, not the done mark.
+function ReasonWarning({ text, testId }: { text: string; testId: string }) {
+  return <Alert variant="warning" role="alert" data-testid={testId}>
+    <TriangleAlert aria-hidden="true" />
+    <AlertTitle>Suspended, but the reason was not kept</AlertTitle>
+    <AlertDescription className="wrap-anywhere">{text}</AlertDescription>
+  </Alert>;
 }
 
 // A button that says it is working and cannot be pressed twice. It stays
@@ -520,6 +582,18 @@ function SettingRow({ title, state, children, testId }: { title: string; state: 
     </div>
     {children && <div className="flex flex-wrap items-end gap-2">{children}</div>}
   </div>;
+}
+
+// A suspended website's row on Settings: since when, and the reason its
+// customer reads, or that none was given.
+function SuspendedState({ suspension }: { suspension?: WebsiteSuspension }) {
+  return <span className="flex min-w-0 flex-col gap-1" data-testid="suspended-state">
+    <span>{adminSuspendedState(suspension ? dateLabel(suspension.suspended_at) : undefined)}</span>
+    {suspension?.reason
+      ? <SuspensionReason reason={suspension.reason} className="text-foreground" testId="settings-suspension-reason" />
+      : <span data-testid="settings-no-reason">{noReasonGiven}</span>}
+    {suspension?.suspended_by && <span className="text-xs wrap-anywhere" data-testid="suspended-by">{suspendedBy(suspension.suspended_by)}</span>}
+  </span>;
 }
 
 // The Settings tab: PHP version, Limits, then Suspend and Delete. The folder notice
@@ -545,6 +619,8 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
   const ids = useId();
   const confirmRef = useRef<HTMLInputElement>(null);
   const [suspending, setSuspending] = useState(false);
+  // The dialog to change the reason of the suspended website.
+  const [changingReason, setChangingReason] = useState(false);
   const folderRef = useRef<HTMLDivElement>(null);
   // The button that was pressed is gone once the folder is used.
   useEffect(() => { if (s.last === "folder" && !s.folder) folderRef.current?.focus(); }, [s.last, s.folder]);
@@ -613,7 +689,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
 
     {(can.state || can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
       {can.state && <div data-testid="site-action-state">
-        <SettingRow title={s.suspended ? "Resume website" : "Suspend website"} state={s.suspended ? "Suspended: visitors see an error page."
+        <SettingRow title={s.suspended ? "Resume website" : "Suspend website"} state={s.suspended ? <SuspendedState suspension={site.suspension} />
           : canChangeState ? "Visitors see an error page. Nothing is deleted."
           : s.partly ? "The hosting account is already deleted."
           : viewer.restricted ? `The hosting account needs a check first. ${onlyYourHostCan("check it", hostName)}`
@@ -625,12 +701,16 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
               <span className="mt-1 block">The Panel helper logs the step that needs a check. On the server: <code translate="no" className="font-mono text-xs wrap-anywhere">journalctl -u sifruno-broker</code></span>
             </details>
           </span>}>
-          {canChangeState && <BusyButton variant="outline" busy={s.busy === "state"} busyLabel={s.suspended ? "Resuming…" : "Suspending…"} disabled={busy} onClick={s.suspended ? s.toggleState : () => setSuspending(true)} data-testid="change-state">
+          {canChangeState && <BusyButton variant="outline" busy={s.busy === "state"} busyLabel={s.suspended ? "Resuming…" : "Suspending…"} disabled={busy} onClick={s.suspended ? () => s.toggleState() : () => setSuspending(true)} data-testid="change-state">
             {s.suspended ? "Resume website" : "Suspend website"}
           </BusyButton>}
+          {s.suspended && <BusyButton variant="outline" busy={s.busy === "reason"} busyLabel="Saving the reason…" disabled={busy} onClick={() => setChangingReason(true)} data-testid="change-reason">Change the reason</BusyButton>}
           {s.suspended && <BusyButton variant="ghost" busy={s.busy === "resuspend"} busyLabel="Applying…" disabled={busy} title="For a suspended website that still answers visitors" onClick={s.reapplySuspension} data-testid="reapply-suspension">Apply suspension again</BusyButton>}
         </SettingRow>
-        <div className="flex flex-col gap-3 empty:hidden">{outcome("state")}{failed("state")}{outcome("resuspend")}{failed("resuspend")}</div>
+        <div className="flex flex-col gap-3 pb-4 empty:hidden">
+          {outcome("state")}{failed("state")}{outcome("reason")}{failed("reason")}{outcome("resuspend")}{failed("resuspend")}
+          {site.suspension_warning && !busy && <ReasonWarning text={site.suspension_warning} testId="site-action-warning" />}
+        </div>
       </div>}
       {can.delete && <div data-testid="site-action-delete">
         <SettingRow title="Delete website" state={<span data-testid="delete-website-hint">{s.partly ? "Its database is still on this server. Delete again to remove it." : "Removes its files, databases and hosting account. Cannot be undone."}</span>}>
@@ -639,6 +719,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
       </div>}
 
       <SuspendDialog open={suspending} onOpenChange={setSuspending} domain={site.domain} onConfirm={s.toggleState} />
+      <SuspendDialog open={changingReason} onOpenChange={setChangingReason} domain={site.domain} current={site.suspension?.reason ?? ""} onConfirm={s.changeReason} />
 
       <Dialog open={s.confirming} onOpenChange={s.setDialog}>
         <DialogContent className="sm:max-w-md" showCloseButton={false} initialFocus={confirmRef} data-testid="delete-website-dialog">

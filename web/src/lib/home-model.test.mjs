@@ -22,9 +22,11 @@ const toolsURL = moduleURL(read("./site-tools-api.ts").replace('"./sites-api"', 
 const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
 const sitePageURL = moduleURL(read("./site-page.ts")
   .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)));
+// The admin's Home folds in the server's checks (alerts-api.ts: a finding's words, order and fix).
+const alertsURL = moduleURL(read("./alerts-api.ts"));
 const home = await import(moduleURL(read("../shell/home-model.ts").replace('"../lib/get-started"', JSON.stringify(getStartedURL)).replace('"../lib/format"', JSON.stringify(formatURL))
   .replace('"../lib/site-page"', JSON.stringify(sitePageURL)).replace('"../lib/site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"../lib/websites-api"', JSON.stringify(websitesURL))
-  .replace('"../lib/your-host"', JSON.stringify(yourHostURL))));
+  .replace('"../lib/your-host"', JSON.stringify(yourHostURL)).replace('"../lib/alerts-api"', JSON.stringify(alertsURL))));
 const yourHost = await import(yourHostURL);
 // The server's customer table: the routes a customer's session carries.
 const table = JSON.parse(read("./customer-routes.json"));
@@ -79,18 +81,18 @@ test("a healthy server: a quiet strip, nothing to attend to, New website first",
   assert.deepEqual(m.sites.rows[0].state, { tone: "success", word: "Running" });
 });
 
-test("a failed job, a full disk and an expired certificate lead, worst first", () => {
+test("a failed job, a full disk and an expired certificate lead: what stops visitors first", () => {
   const m = home.homeModel({ ...ready,
     websites: ok([site(1), site(2, { https: { on: true, not_after: "2026-11-20T00:00:00Z" } })]),
     jobs: ok([job(3, { state: "failed", error: { step: "wordpress", what: "WordPress was not downloaded", why: "", next: "", technical: "" } })]),
     server: report(disk(1, 40), disk(2, 88)) });
   assert.deepEqual(m.attention.map((a) => [a.tone, a.title]), [
-    ["danger", "Creating site3.example.com failed"], ["danger", "site2.example.com: certificate expired"], ["warning", "Disk 2 is 88% full"]]);
-  assert.equal(m.attention[0].detail, "WordPress was not downloaded");
+    ["danger", "site2.example.com: certificate expired"], ["danger", "Creating site3.example.com failed"], ["warning", "Disk 2 is 88% full"]]);
+  assert.equal(m.attention[1].detail, "WordPress was not downloaded");
   const why = home.homeModel({ ...ready, jobs: ok([job(3, { state: "failed", error: { step: "wordpress", what: "WordPress was not installed", why: "wordpress.org did not answer.", next: "", technical: "" } })]) });
   assert.equal(why.attention[0].detail, "wordpress.org did not answer.");
-  assert.deepEqual(m.attention[0].action, { label: "See what happened", to: `/websites/jobs/${id(103)}` });
-  assert.deepEqual(m.primary, { label: "See what happened", to: `/websites/jobs/${id(103)}`, source: "attention" });
+  assert.deepEqual(m.attention[1].action, { label: "See what happened", to: `/websites/jobs/${id(103)}` });
+  assert.deepEqual(m.primary, { label: "Open Domains and SSL", to: `/websites/sites/${id(2)}/domains`, source: "attention" });
   assert.deepEqual(m.strip.map((f) => f.tone), ["success", "danger", "success", "warning"]);
   assert.equal(m.strip[3].value, "88%");
   // The site with the expired certificate is listed first.
@@ -130,6 +132,113 @@ test("unread sources show as such, not as healthy", () => {
   const m = home.homeModel({ ...ready, websites: { loading: true }, backups: { error: "timed out" }, server: undefined });
   assert.deepEqual(m.strip.map((f) => [f.value, f.detail, f.tone]), [["–", "Reading", "neutral"], ["–", "None yet", "neutral"], ["–", "Could not read", "neutral"], ["–", "Reading", "neutral"]]);
   assert.equal(m.sites.loading, true);
+});
+
+// ---- The server's checks on the admin's Home (GET /api/v1/alerts) -------------------
+
+const alertsAnswer = (findings = [], change = {}) => ok({ enabled: false, webhook_set: false, webhook_host: "", findings, checked_at: "2026-12-01T11:55:00Z", last_delivery: null, revision: 1, ...change });
+const finding = {
+  disk: (diskId = "disk-9", percent = 91) => ({ key: `disk:${diskId}`, kind: "disk", title: `Volume 9 is ${percent}% full`, detail: "9.0 GB of 100.0 GB is free. When it is full, websites cannot save uploads, email cannot be received, and backups fail. Delete files or old backups you no longer need, or add space to the server.", since: "2026-12-01T11:20:00Z" }),
+  ending: (n) => ({ key: `certificate:${id(n)}`, kind: "certificate", title: `The certificate of site${n}.example.com expires in 9 days`, detail: "It ends on 10 December 2026 (UTC). The panel renews certificates 30 days before they end, so this one is not renewing. Open the website's Domains and SSL tab and check that its domains still point at this server.", since: "2026-12-01T09:00:00Z", website: id(n) }),
+  expired: (n) => ({ key: `certificate:${id(n)}`, kind: "certificate", title: `The certificate of site${n}.example.com has expired`, detail: "It ended on 20 November 2026 (UTC), so visitors get a security warning or plain http://. Open the website's Domains and SSL tab and check that its domains still point at this server.", since: "2026-11-20T00:05:00Z", website: id(n) }),
+  backup: (n) => ({ key: `backup:${id(n)}`, kind: "backup", title: `The last backup of site${n}.example.com failed`, detail: "The backup that ended at 02:41 on 1 December 2026 (UTC) failed: The backup storage could not be reached. Open the website's Backups tab to see why, then back it up again.", since: "2026-12-01T02:45:00Z", website: id(n) }),
+};
+
+test("the server's checks join Needs attention: one item each, short, with the screen that fixes it", () => {
+  const m = home.homeModel({ ...ready, alerts: alertsAnswer([finding.disk(), finding.ending(1), finding.backup(2)]) });
+  // A failed backup loses data: before a disk getting full and a certificate not renewed (both "soon"), which keep the checks' order.
+  assert.deepEqual(m.attention.map((a) => [a.id, a.tone, a.source]), [
+    [`alert-backup:${id(2)}`, "danger", "alerts"], ["alert-disk:disk-9", "warning", "alerts"], [`alert-certificate:${id(1)}`, "warning", "alerts"]]);
+  assert.deepEqual(m.attention.map((a) => a.title), ["The last backup of site2.example.com failed", "Volume 9 is 91% full", "The certificate of site1.example.com expires in 9 days"]);
+  // The detail is short on Home: its first sentence; the long text stays on Settings.
+  assert.deepEqual(m.attention.map((a) => a.detail), [
+    "The backup that ended at 02:41 on 1 December 2026 (UTC) failed: The backup storage could not be reached.",
+    "9.0 GB of 100.0 GB is free.", "It ends on 10 December 2026 (UTC)."]);
+  assert.deepEqual(m.attention.map((a) => a.action), [
+    { label: "Open its Backups tab", to: `/websites/sites/${id(2)}/backups` },
+    { label: "Open Server, Storage", to: "/server/storage" },
+    { label: "Open its Domains and SSL tab", to: `/websites/sites/${id(1)}/domains` }]);
+  assert.deepEqual(m.primary, { label: "Open its Backups tab", to: `/websites/sites/${id(2)}/backups`, source: "attention" });
+  assert.deepEqual(m.alerts, { state: "read", offerMessages: true });
+  assert.equal(m.allClear, false);
+  // An expired certificate stops visitors: it leads, as Home's own expired certificate does.
+  const expired = home.homeModel({ ...ready, alerts: alertsAnswer([finding.backup(2), finding.expired(3)]) });
+  assert.deepEqual(expired.attention.map((a) => [a.id, a.tone]), [[`alert-certificate:${id(3)}`, "danger"], [`alert-backup:${id(2)}`, "danger"]]);
+  // A finding that names no website opens Settings at Alerts.
+  const { website: _, ...loose } = finding.backup(4);
+  const orphan = home.homeModel({ ...ready, alerts: alertsAnswer([loose]) });
+  assert.deepEqual(orphan.attention[0].action, { label: "Open Alerts", to: "/settings", hash: "alerts" });
+  assert.deepEqual(orphan.primary, { label: "Open Alerts", to: "/settings", hash: "alerts", source: "attention" });
+});
+
+test("a problem Home already shows is not listed twice: Home's own item stays", () => {
+  // Disk 2 at 88% (Home's live reading) and the checks' finding about the
+  // same volume; site 2's certificate expired (Home) and the checks' finding
+  // about it; site 1's backup failed (the checks' alone).
+  const m = home.homeModel({ ...ready,
+    websites: ok([site(1), site(2, { https: { on: true, not_after: "2026-11-20T00:00:00Z" } })]),
+    server: report(disk(1, 40), disk(2, 88)),
+    alerts: alertsAnswer([finding.disk("disk-2", 88), finding.expired(2), finding.backup(1)]) });
+  assert.deepEqual(m.attention.map((a) => [a.id, a.source]), [[`cert-${id(2)}`, "home"], [`alert-backup:${id(1)}`, "alerts"], ["disk-disk-2", "home"]]);
+  assert.equal(m.attention.filter((a) => /disk|Disk|Volume/.test(a.title)).length, 1);
+  assert.equal(m.attention.filter((a) => a.title.includes("site2.example.com")).length, 1);
+  // A certificate not renewed, on Home and in the checks: one.
+  const ending = home.homeModel({ ...ready, websites: ok([site(1, { https: { on: true, not_after: "2026-12-10T00:00:00Z" } })]), alerts: alertsAnswer([finding.ending(1)]) });
+  assert.deepEqual(ending.attention.map((a) => a.id), [`cert-${id(1)}`]);
+  // Another volume than Home's, or Home's reading not there: the finding shows.
+  const other = home.homeModel({ ...ready, server: undefined, alerts: alertsAnswer([finding.disk("disk-2", 88)]) });
+  assert.deepEqual(other.attention.map((a) => a.id), ["alert-disk:disk-2"]);
+});
+
+test("the order: what stops visitors, then what loses data, then what failed, then what needs a look soon", () => {
+  assert.deepEqual([...home.attentionOrder], ["visitors", "data", "failed", "soon"]);
+  const item = (id, impact, tone) => ({ id, impact, tone, title: id, detail: "", action: { label: "Open", to: "/" }, source: "home" });
+  const ordered = home.orderAttention([item("soon-warning", "soon", "warning"), item("failed", "failed", "danger"), item("soon-danger", "soon", "danger"),
+    item("data", "data", "danger"), item("visitors-b", "visitors", "danger"), item("data-warning", "data", "warning"), item("visitors-a", "visitors", "danger")]);
+  assert.deepEqual(ordered.map((a) => a.id), ["visitors-b", "visitors-a", "data", "data-warning", "failed", "soon-danger", "soon-warning"]);
+  // Everything Home finds by itself, in that order: a website that needs repair, an expired certificate,
+  // no backups, a restore test that failed, a disk about to fill, a failed setup, a certificate not
+  // renewed, a disk getting full, a website with none.
+  const m = home.homeModel({ ...ready,
+    websites: ok([site(1, { state: "recovery_required" }), site(2, { https: { on: true, not_after: "2026-11-20T00:00:00Z" } }), site(3, { https: { on: true, not_after: "2026-12-10T00:00:00Z" } }), site(4, { https: { on: false, not_after: "" } })]),
+    backups: ok(storage({ configured: false, last_drill: { ...storage().last_drill, passed: false } })),
+    jobs: ok([job(5, { state: "failed" })]),
+    server: report(disk(1, 97), disk(2, 88)) });
+  assert.deepEqual(m.attention.map((a) => a.id), [`site-${id(1)}`, `cert-${id(2)}`, "disk-disk-1", "backups-off", "drill-failed", `job-${id(105)}`, `cert-${id(3)}`, "disk-disk-2", "no-certificate"]);
+});
+
+test("Nothing needs attention: only when Home's own checks are clean and the server's checks were read and are empty", () => {
+  const clean = { ...ready, setupHidden: true };
+  assert.equal(home.homeModel(clean).setup.shown, false);
+  const cases = [
+    ["clean, checks empty", clean, alertsAnswer([]), true, "read"],
+    ["clean, checks with a finding", clean, alertsAnswer([finding.backup(1)]), false, "read"],
+    ["clean, checks unreadable", clean, { error: "Alerts could not be loaded" }, false, "unread"],
+    ["clean, checks still loading", clean, { loading: true }, false, "loading"],
+    // A viewer that does not read the checks is told what Home's own readings say, as before.
+    ["clean, checks not for this viewer", clean, undefined, true, "none"],
+    ["a failed setup, checks empty", { ...clean, jobs: ok([job(3, { state: "failed" })]) }, alertsAnswer([]), false, "read"],
+    ["websites still loading, checks empty", { ...clean, websites: { loading: true } }, alertsAnswer([]), false, "read"],
+    ["backups unreadable, checks empty", { ...clean, backups: { error: "timed out" } }, alertsAnswer([]), false, "read"],
+    ["Get started shown, checks empty", { ...ready, customers: ok({ items: [], capacity: 50 }) }, alertsAnswer([]), false, "read"],
+  ];
+  for (const [name, input, alerts, clear, state] of cases) {
+    const m = home.homeModel({ ...input, ...(alerts ? { alerts } : {}) });
+    assert.equal(m.allClear, clear, name);
+    assert.equal(m.alerts.state, state, name);
+  }
+  // Unreadable or loading, Home still has its own items.
+  const unread = home.homeModel({ ...ready, server: report(disk(2, 88)), alerts: { error: "Alerts could not be loaded" } });
+  assert.deepEqual(unread.attention.map((a) => a.id), ["disk-disk-2"]);
+  assert.equal(unread.alerts.offerMessages, false);
+});
+
+test("Get these as messages: offered when something needs attention and no webhook is saved, never when all is fine", () => {
+  assert.equal(home.homeModel({ ...ready, alerts: alertsAnswer([finding.backup(1)]) }).alerts.offerMessages, true);
+  assert.equal(home.homeModel({ ...ready, alerts: alertsAnswer([finding.backup(1)], { webhook_set: true, webhook_host: "hooks.example.com" }) }).alerts.offerMessages, false);
+  assert.equal(home.homeModel({ ...ready, alerts: alertsAnswer([]) }).alerts.offerMessages, false);
+  // Findings that Home already showed still count: the checks found something.
+  assert.equal(home.homeModel({ ...ready, server: report(disk(2, 88)), alerts: alertsAnswer([finding.disk("disk-2", 88)]) }).alerts.offerMessages, true);
 });
 
 test("certificates: renewal missed, expired, none", () => {
@@ -180,6 +289,11 @@ test("a customer with two websites, one suspended: its websites, what needs atte
   assert.equal(suspended.next, yourHost.onlyYourHostCan("resume this website"));
   assert.equal(suspended.next, "Only your host can resume this website.");
   assert.equal(suspended.action, undefined);
+  // No reason was kept for it, so none is shown; one that was kept is carried in the admin's own words.
+  assert.equal(suspended.reason, undefined);
+  const told = customer([own(2, "shop.example.com", { ...php, state: "suspended", suspension: { reason: "Invoice 1042 is unpaid", suspended_at: "2026-12-09T08:15:00Z" } })]).attention[0];
+  assert.deepEqual([told.title, told.reason, told.next], ["shop.example.com is suspended", "Invoice 1042 is unpaid", "Only your host can resume this website."]);
+  assert.equal(customer([own(2, "shop.example.com", { ...php, state: "suspended", suspension: { reason: "", suspended_at: "2026-12-09T08:15:00Z" } })]).attention[0].reason, undefined);
   // 88% of its disk space: a warning with what the customer can do, and what only the host can.
   assert.equal(disk.tone, "warning");
   assert.equal(disk.title, "bakery.example.com has used 88% of its disk space");

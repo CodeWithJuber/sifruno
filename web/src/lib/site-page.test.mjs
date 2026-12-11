@@ -14,11 +14,14 @@ const formatURL = moduleURL(read("./format.ts"));
 const websitesURL = moduleURL(read("./websites-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)));
 const toolsURL = moduleURL(read("./site-tools-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
 const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
+const hostURL = moduleURL(read("./your-host.ts"));
+const reasonURL = moduleURL(read("./suspend-reason.ts").replace('"./your-host"', JSON.stringify(hostURL)));
 const page = await import(moduleURL(read("./site-page.ts")
-  .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL))));
+  .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL))
+));
+const reasons = await import(reasonURL);
 const tools = await import(toolsURL);
 const websites = await import(websitesURL);
-const hostURL = moduleURL(read("./your-host.ts"));
 const host = await import(hostURL);
 // state.ts holds the screens' hooks too; the checks need problemFrom only,
 // so React and the shell are stand-ins that are never called.
@@ -183,6 +186,27 @@ test("a customer's suspended website says its host suspended it and only its hos
   // The admin keeps the step that names its own screen.
   const admin = line(page.healthChecklist(site({ state: "suspended" }), ok, ok, now), "serving");
   assert.deepEqual([admin.fix, admin.host, admin.detail], ["settings", undefined, "Suspended: visitors get an error page instead of the website."]);
+});
+
+test("a suspended website's line carries the admin's reason for both readers, and names the host for a customer", () => {
+  const suspension = { reason: "Invoice 1042 is unpaid", suspended_at: "2026-12-11T09:30:00Z" };
+  const named = line(page.healthChecklist(site({ state: "suspended", suspension }), ok, ok, now, true), "serving");
+  // The screen draws a byHost line's detail with the host's name.
+  assert.equal(named.byHost, true);
+  assert.equal(named.detail, reasons.customerSuspendedLine());
+  assert.equal(reasons.customerSuspendedLine("HostLelo"), "Suspended by HostLelo (your host): visitors get an error page instead of the website.");
+  assert.equal(named.reason, "Invoice 1042 is unpaid");
+  assert.equal(host.onlyYourHostCan(named.host, "HostLelo"), "Only HostLelo (your host) can resume it.");
+  const admin = line(page.healthChecklist(site({ state: "suspended", suspension }), ok, ok, now), "serving");
+  assert.deepEqual([admin.fix, admin.reason, admin.byHost], ["settings", "Invoice 1042 is unpaid", undefined]);
+  // No reason kept, or an empty one: today's words and no reason.
+  for (const change of [{}, { suspension: { reason: "", suspended_at: "2026-12-11T09:30:00Z" } }]) {
+    const plain = line(customerLines({ state: "suspended", ...change }), "serving");
+    assert.equal(plain.detail, "Suspended by your host: visitors get an error page instead of the website.");
+    assert.equal("reason" in plain, false);
+  }
+  // A reason left from before is never shown on a live website.
+  assert.equal("reason" in line(customerLines({ suspension }), "serving"), false);
 });
 
 test("no line of a customer's checklist sends it to Settings or names an admin's tool", () => {

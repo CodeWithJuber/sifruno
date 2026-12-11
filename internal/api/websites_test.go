@@ -214,6 +214,30 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 		}
 		delete(item, "access_rules")
 	}
+	// suspension is there while the site is suspended and the panel kept
+	// a record of it: the reason and the time, and who for an admin.
+	if raw, ok := item["suspension"]; ok {
+		var suspension map[string]any
+		if json.Unmarshal(raw, &suspension) != nil || (len(suspension) != 2 && !(len(suspension) == 3 && suspension["suspended_by"] != nil)) {
+			t.Fatalf("suspension %s", raw)
+		}
+		if _, ok := suspension["reason"].(string); !ok {
+			t.Fatalf("suspension.reason %s", raw)
+		}
+		if at, ok := suspension["suspended_at"].(string); !ok || at == "" {
+			t.Fatalf("suspension.suspended_at %s", raw)
+		}
+		delete(item, "suspension")
+	}
+	// suspension_warning is in the state action's answer only, when a
+	// reason could not be kept.
+	if raw, ok := item["suspension_warning"]; ok {
+		var warning string
+		if json.Unmarshal(raw, &warning) != nil || warning == "" {
+			t.Fatalf("suspension_warning %s", raw)
+		}
+		delete(item, "suspension_warning")
+	}
 	keys := slices.Sorted(func(yield func(string) bool) {
 		for k := range item {
 			if !yield(k) {

@@ -141,9 +141,9 @@ export function YourBusiness() {
 
   const failure = change.failed("save");
   const notice = change.said("save");
-  return <section aria-labelledby="your-business-heading" className="flex flex-col gap-3" data-testid="your-business">
+  return <section id="your-business" aria-labelledby="your-business-heading" className="flex scroll-mt-20 flex-col gap-3" data-testid="your-business">
     <div>
-      <h2 id="your-business-heading">Your business</h2>
+      <h2 id="your-business-heading" tabIndex={-1} className="outline-none">Your business</h2>
       <div className="mt-1 text-sm text-muted-foreground">Your customers see this as their host: on their Home and at the foot of their menu, on every page.</div>
     </div>
     {problem && <ProblemAlert problem={problem} onRetry={retry} retrying={loading} testId="your-business-problem" />}

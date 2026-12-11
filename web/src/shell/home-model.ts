@@ -1,4 +1,6 @@
 import type { ServerReport } from "../lib/api";
+import { alertSettings, findingImpact, findingTone, fixHref, fixLink, homeAlertWords, offerMessages, shortDetail } from "../lib/alerts-api";
+import type { AlertsState, FindingImpact } from "../lib/alerts-api";
 import { getStartedProgress, getStartedSteps, nextStep } from "../lib/get-started";
 import type { Reading, ServerState, Step, StepId } from "../lib/get-started";
 import { siteTab } from "../lib/site-page";
@@ -41,7 +43,35 @@ export interface Attention {
   tone: "warning" | "danger";
   title: string;
   detail: string;
-  action: { label: string; to: string };
+  // hash: a part of the page to land on ("alerts" on Settings).
+  action: { label: string; to: string; hash?: string };
+  // What it puts at risk, which orders the list (attentionOrder).
+  impact: Impact;
+  // Where it came from: Home's own readings, or the server's checks
+  // (GET /api/v1/alerts).
+  source: "home" | "alerts";
+}
+
+// The order of "Needs attention": what stops visitors reaching a website
+// first (a website that needs repair, an expired certificate), then what
+// loses data or stops it being kept (no backups, a failed backup or
+// restore test, a disk about to fill), then a setup or move that failed,
+// then what needs a look soon (a disk getting full, a certificate not
+// renewed, a website with none). Within each, problems before warnings, then
+// the order they were found.
+export type Impact = FindingImpact | "failed";
+export const attentionOrder: readonly Impact[] = ["visitors", "data", "failed", "soon"];
+export function orderAttention(items: readonly Attention[]): Attention[] {
+  const rank = (a: Attention) => attentionOrder.indexOf(a.impact) * 2 + (a.tone === "danger" ? 0 : 1);
+  return items.map((item, index) => ({ item, index })).sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index).map((x) => x.item);
+}
+
+// The server's checks, as Home shows them. none: this viewer does not read
+// them (a customer, an admin viewing as one).
+export interface HomeAlerts {
+  state: "none" | "loading" | "read" | "unread";
+  // Findings exist and no webhook address is saved: "Get these as messages".
+  offerMessages: boolean;
 }
 
 export interface SiteRow {
@@ -58,6 +88,9 @@ export interface HomeInput extends ServerState {
   now?: Date;
   // The admin hid Get started once it was complete (this browser only).
   setupHidden?: boolean;
+  // The server's checks (GET /api/v1/alerts); left out for a viewer that
+  // may not read them.
+  alerts?: Reading<AlertsState>;
 }
 
 export interface HomeModel {
@@ -66,7 +99,13 @@ export interface HomeModel {
   setup: { shown: boolean; steps: Step[]; done: number; total: number; complete: boolean; next?: StepId; checking: boolean };
   sites: { rows: SiteRow[]; total: number; loading: boolean; error?: string };
   // The one filled button on Home: what to do first.
-  primary: { label: string; to: string; source: "attention" | "setup" | "default" };
+  primary: { label: string; to: string; hash?: string; source: "attention" | "setup" | "default" };
+  alerts: HomeAlerts;
+  // "Nothing needs attention": Home's own readings arrived and found nothing,
+  // Get started is not shown, AND the server's checks were read and found
+  // nothing (or this viewer does not read them). Not while anything is still
+  // reading or could not be read.
+  allClear: boolean;
 }
 
 const day = (iso: string) => formatDateTime(iso, "date");
@@ -199,30 +238,48 @@ export function homeModel(input: HomeInput): HomeModel {
 
   // What needs attention: every problem in one list, worst first, also when
   // a Get started step covers it, so the count is the whole story.
-  const attention: Attention[] = [];
+  // `covers` names the problem as the server's checks key it
+  // (internal/alerts: "disk:<volume id>", "certificate:<website id>"), so a
+  // finding about the same thing is not listed twice.
+  const own: (Attention & { covers?: string })[] = [];
+  const add = (item: Omit<Attention, "source">, covers?: string) => own.push({ ...item, source: "home", ...(covers ? { covers } : {}) });
   for (const job of failedJobs(jobs)) {
     const move = job.kind === "migration";
     const name = job.domain || "a website";
-    attention.push({ id: `job-${job.id}`, tone: "danger", title: move ? `The move of ${name} stopped` : `Creating ${name} failed`,
+    add({ id: `job-${job.id}`, tone: "danger", impact: "failed", title: move ? `The move of ${name} stopped` : `Creating ${name} failed`,
       detail: job.error?.why || job.error?.what || day(job.updated_at), action: { label: "See what happened", to: move ? `/websites/move/${job.id}` : `/websites/jobs/${job.id}` } });
   }
   for (const site of sites.filter((s) => siteState(s.state).tone === "danger")) {
-    attention.push({ id: `site-${site.account_id}`, tone: "danger", title: `${site.domain} ${siteState(site.state).word.toLowerCase()}`, detail: "Its page says what to do.", action: { label: "Open it", to: sitePage(site) } });
+    add({ id: `site-${site.account_id}`, tone: "danger", impact: "visitors", title: `${site.domain} ${siteState(site.state).word.toLowerCase()}`, detail: "Its page says what to do.", action: { label: "Open it", to: sitePage(site) } });
   }
-  for (const c of expired) attention.push({ id: `cert-${c.site.account_id}`, tone: "danger", title: `${c.site.domain}: certificate expired`, detail: `Ended ${day(c.until!.toISOString())}`, action: { label: "Open Domains and SSL", to: sitePage(c.site, "domains") } });
-  for (const c of ending) attention.push({ id: `cert-${c.site.account_id}`, tone: "warning", title: `${c.site.domain}: certificate not renewed`, detail: `Ends ${day(c.until!.toISOString())}`, action: { label: "Open Domains and SSL", to: sitePage(c.site, "domains") } });
+  for (const c of expired) add({ id: `cert-${c.site.account_id}`, tone: "danger", impact: "visitors", title: `${c.site.domain}: certificate expired`, detail: `Ended ${day(c.until!.toISOString())}`, action: { label: "Open Domains and SSL", to: sitePage(c.site, "domains") } }, `certificate:${c.site.account_id}`);
+  for (const c of ending) add({ id: `cert-${c.site.account_id}`, tone: "warning", impact: "soon", title: `${c.site.domain}: certificate not renewed`, detail: `Ends ${day(c.until!.toISOString())}`, action: { label: "Open Domains and SSL", to: sitePage(c.site, "domains") } }, `certificate:${c.site.account_id}`);
   const disks = input.server?.storage.available ? input.server.storage.disks : [];
   disks.forEach((d, index) => {
     if (!d.available || d.used_percent === null || d.used_percent < diskWarnPercent) return;
-    attention.push({ id: `disk-${d.id}`, tone: d.used_percent >= diskBadPercent ? "danger" : "warning", title: `${diskName(d, index)} is ${Math.round(d.used_percent)}% full`,
-      detail: gib(d.free_bytes), action: { label: "Open Storage", to: "/server/storage" } });
+    const bad = d.used_percent >= diskBadPercent;
+    add({ id: `disk-${d.id}`, tone: bad ? "danger" : "warning", impact: bad ? "data" : "soon", title: `${diskName(d, index)} is ${Math.round(d.used_percent)}% full`,
+      detail: gib(d.free_bytes), action: { label: "Open Storage", to: "/server/storage" } }, `disk:${d.id}`);
   });
-  if (storage && !storage.configured && sites.length) attention.push({ id: "backups-off", tone: "danger", title: "No website is backed up", detail: "Backup storage is not set up.", action: { label: "Set up backups", to: "/server/backups" } });
-  if (drill && !drill.passed) attention.push({ id: "drill-failed", tone: "danger", title: `Restore test failed on ${drill.domain || "a website"}`, detail: day(drill.checked_at), action: { label: "Open Backups", to: "/server/backups" } });
+  if (storage && !storage.configured && sites.length) add({ id: "backups-off", tone: "danger", impact: "data", title: "No website is backed up", detail: "Backup storage is not set up.", action: { label: "Set up backups", to: "/server/backups" } });
+  if (drill && !drill.passed) add({ id: "drill-failed", tone: "danger", impact: "data", title: `Restore test failed on ${drill.domain || "a website"}`, detail: day(drill.checked_at), action: { label: "Open Backups", to: "/server/backups" } });
   const none = certs.filter((c) => c.state === "none").map((c) => c.site);
-  if (none.length) attention.push({ id: "no-certificate", tone: "warning", title: none.length === 1 ? `${none[0].domain} has no certificate` : `${none.length} websites have no certificate`,
+  if (none.length) add({ id: "no-certificate", tone: "warning", impact: "soon", title: none.length === 1 ? `${none[0].domain} has no certificate` : `${none.length} websites have no certificate`,
     detail: "It comes once the domain points here.", action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : { label: "Open Websites", to: "/websites" } });
-  attention.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
+
+  // The server's checks, each finding one item, unless one of Home's own
+  // covers the same disk or the same website's certificate: Home's item is
+  // kept, as it comes from the readings Home took just now, while a finding
+  // can be up to five minutes old; both open the same screen. A failed
+  // backup is the checks' alone (Home's restore test is another thing).
+  const alertsState = input.alerts && data(input.alerts);
+  const covered = new Set(own.flatMap((a) => a.covers ? [a.covers] : []));
+  const found: Attention[] = (alertsState?.findings ?? []).filter((f) => !covered.has(f.key)).map((f) => {
+    const link = fixLink(f);
+    return { id: `alert-${f.key}`, tone: findingTone(f), impact: findingImpact(f), title: f.title, detail: shortDetail(f), source: "alerts",
+      action: link ? { label: link.label, to: fixHref(link) } : { label: homeAlertWords.openAlerts, to: alertSettings.to, hash: alertSettings.hash } };
+  });
+  const attention = orderAttention([...own.map(({ covers: _, ...item }) => item), ...found]);
 
   // The websites, the ones with a problem first.
   // Ranked once per site, not per comparison: a server can have 2000.
@@ -234,16 +291,22 @@ export function homeModel(input: HomeInput): HomeModel {
 
   const nextId = nextStep(steps);
   const nextAction = steps.find((s) => s.id === nextId)?.action;
-  const primary = attention[0] ? { label: attention[0].action.label, to: attention[0].action.to, source: "attention" as const }
+  const primary = attention[0] ? { ...attention[0].action, source: "attention" as const }
     : setupShown && !progress.complete && nextAction?.kind === "page" ? { label: nextAction.label, to: nextAction.to, source: "setup" as const }
     : { label: "New website", to: "/websites/new", source: "default" as const };
 
+  const alerts: HomeAlerts = !input.alerts ? { state: "none", offerMessages: false }
+    : alertsState ? { state: "read", offerMessages: offerMessages(alertsState) }
+    : { state: "loading" in input.alerts ? "loading" : "unread", offerMessages: false };
+  const ownRead = [input.websites, input.jobs, input.backups].every((r) => "data" in r);
   return {
     strip: [websites, certificates, backups, disk],
     attention,
     setup: { shown: setupShown, steps, ...progress, next: nextId, checking },
     sites: { rows, total: sites.length, loading: "loading" in input.websites, error: failed(input.websites) },
     primary,
+    alerts,
+    allClear: attention.length === 0 && !setupShown && ownRead && (alerts.state === "read" || alerts.state === "none"),
   };
 }
 
@@ -300,6 +363,9 @@ export interface CustomerAttention {
   detail: string;
   // What to do, or who can.
   next: string;
+  // A suspended website's reason, in its host's own words: drawn as quoted
+  // text of its own (websites/SuspensionReason.tsx), between the two.
+  reason?: string;
   // A page this login may open. Left out where only the host can act.
   action?: { label: string; to: string };
 }
@@ -454,7 +520,7 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   for (const site of sorted) {
     const name = site.domain;
     if (site.state === "suspended") {
-      add(0, { id: `suspended-${site.account_id}`, tone: "warning", title: `${name} is suspended`, detail: "Visitors see an error page instead of the website.", next: onlyYourHostCan("resume this website", host) });
+      add(0, { id: `suspended-${site.account_id}`, tone: "warning", title: `${name} is suspended`, detail: "Visitors see an error page instead of the website.", next: onlyYourHostCan("resume this website", host), ...(site.suspension?.reason ? { reason: site.suspension.reason } : {}) });
     } else if (site.state === "recovery_required") {
       add(0, { id: `check-${site.account_id}`, tone: "danger", title: `${name} needs a check`, detail: "The panel found a change to its hosting account that it did not make or did not finish, and refuses changes to the hosting account until it is checked.", next: `${onlyYourHostCan("check this website", host)} ${contactYourHost}` });
     } else if (site.state === "partly_deleted") {

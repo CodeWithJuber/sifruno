@@ -4,6 +4,19 @@
 
 ### Changed
 
+- The admin's Home lists what the server's checks found. "Needs
+  attention" now includes a website whose last backup failed, beside the
+  disk and certificate problems Home already showed, each once and with a
+  link to the screen that fixes it. When the checks cannot be read, one
+  line says the list may be missing something, with Try again, and
+  "Nothing needs attention" is not shown.
+- Settings has a list of its sections: Your business, Alerts, AI
+  spending, Other settings. Choosing one jumps to it and writes it in the
+  address (`/settings#alerts`), so Back and a shared link work, and the
+  search (Ctrl+K) finds a section by its name or by what is in it
+  ("Webhook", "Support email").
+- A phone shows a website's whole name on Home; a long domain used to
+  break in the middle of a word.
 - A customer's sentences name its host once the admin has entered a
   business name (Settings, Your business): "Only HostLelo (your host) can
   resume this website" where the panel said "Only your host can …", on
@@ -293,6 +306,27 @@
 
 ### Added
 
+- A reason for a suspension. When an admin suspends a website, the
+  dialog asks for a "Reason, shown to the customer" (up to 200 letters,
+  optional). The customer reads it in the admin's own words on Home, on
+  the website's Overview and in its list, with who can resume the
+  website; the admin sees it with since when on the Websites list and the
+  website's Settings, where "Change the reason" saves a new one or
+  removes it. The reason goes when the website is resumed or deleted.
+- Activity: who changed what on this panel, and when. The Activity page
+  lists the changes made through the panel by an admin, a customer or an
+  API token, newest first under "Today", "Yesterday" and a date, with
+  what was done, the website or login it was about, who did it, and
+  "Refused" or "Failed" when it did not work. A search, "Only what
+  failed" and "Show older" narrow and extend the list. The panel keeps
+  the newest 5,000 to 10,000 changes in its own state folder; the same
+  change made again within an hour is one line with a count, and a
+  customer's login that makes more than 300 changes in a short time has
+  the rest counted, not listed. It keeps no passwords, file contents,
+  file names or settings: only that a change was made and how it ended.
+  Sign-ins and reads are not recorded. Only an admin's own session can
+  read it (`GET /api/v1/activity`); a customer, an admin viewing as a
+  customer and an API token are refused.
 - Alerts, on Settings: the panel checks the server every 5 minutes and
   lists what needs attention, each with a link to the screen that fixes
   it: a disk volume 85% full or more, a website's certificate that ends

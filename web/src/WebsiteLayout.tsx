@@ -18,6 +18,7 @@ import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites
 import { needsAttention } from "@/lib/website-view";
 import type { Fact } from "@/lib/website-view";
 import { onlyYourHostCan } from "@/lib/your-host";
+import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reason";
 import { useShell } from "@/shell/context";
 import { LoadingState } from "@/shell/views";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
@@ -26,7 +27,7 @@ import { useHostName } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
 import { switchedHere, takeSwitched, WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
 import { DiskMeter, SiteCronSection, SiteLogsSection, trafficText } from "./SiteTools";
-import { linkButton, panel, ProblemAlert, SiteActions, SiteLink, StatusLight } from "./WebsitesPage";
+import { linkButton, panel, ProblemAlert, SiteActions, SiteLink, StatusLight, SuspensionReason } from "./WebsitesPage";
 import "./website-tabs.css";
 
 // One website's page: a header that shows the website as an object (its
@@ -320,7 +321,11 @@ export function WebsiteOverviewTab() {
         {attention.map((line) => <li key={line.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 first:pt-0 last:pb-0" data-testid="health-line" data-check={line.id} data-state={line.state}>
           <div className="flex min-w-0 grow basis-64 flex-col gap-1">
             <StatusLight fact={{ tone: line.state === "problem" ? "problem" : "attention", text: line.label }} className="font-medium" />
-            <span className="ps-4 text-sm text-muted-foreground" data-testid="health-detail">{line.detail}{line.host && <> <span className="text-foreground" data-testid="health-host">{onlyYourHostCan(line.host, hostName)}</span></>}</span>
+            {/* A suspended website's line: who suspended it (the host by its name for a customer), the
+                admin's reason in quotes as the host's own words, then who can act. */}
+            <span className="ps-4 text-sm text-muted-foreground" data-testid="health-detail">{line.byHost ? customerSuspendedLine(hostName) : line.detail}{line.host && !line.reason && <> <span className="text-foreground" data-testid="health-host">{onlyYourHostCan(line.host, hostName)}</span></>}</span>
+            {line.reason && <SuspensionReason reason={line.reason} className="ps-4 text-sm text-foreground" testId="health-reason" />}
+            {line.host && line.reason && <span className="ps-4 text-sm text-foreground" data-testid="health-host">{customerSuspendedNext(hostName)}</span>}
             {line.technical && <details className="ps-4 text-sm" data-testid="health-technical">
               <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
               <div translate="no" className="mt-2 font-mono text-xs break-words text-foreground">{line.technical}</div>

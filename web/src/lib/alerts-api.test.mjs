@@ -154,3 +154,49 @@ test("test: what is sent, a delivered and a refused test", async () => {
     await assert.rejects(al.sendTestAlert(csrf), (e) => e.message === "The test alert was not sent" && e.why.startsWith("There is no address") && e.next === "Save a webhook address first, then send a test.");
   });
 });
+
+// ---- A finding on Home ---------------------------------------------------------------
+
+test("Home's short detail: the finding's first sentence, cut at a word when long", () => {
+  assert.equal(al.shortDetail(disk), "9.0 GB of 100.0 GB is free.");
+  assert.equal(al.shortDetail({ detail: "It ends on 20 December 2026 (UTC). The panel renews certificates 30 days before they end." }), "It ends on 20 December 2026 (UTC).");
+  // A decimal point or a version is not the end of a sentence.
+  assert.equal(al.shortDetail({ detail: "PHP 8.3 needs 1.5 GB more. Then try again." }), "PHP 8.3 needs 1.5 GB more.");
+  assert.equal(al.shortDetail({ detail: "No full stop at all" }), "No full stop at all");
+  assert.equal(al.shortDetail({ detail: "  Spaces around.  " }), "Spaces around.");
+  const long = `The backup failed: ${"the storage did not answer and ".repeat(8)}nothing was kept. Open its Backups tab.`;
+  const short = al.shortDetail({ detail: long });
+  assert.ok(Array.from(short).length <= al.shortDetailLetters, short);
+  assert.ok(short.endsWith("…") && !short.endsWith(" …"), short);
+  assert.ok(long.startsWith(short.slice(0, -1)), short);
+  // A long hostile value (no spaces, many dots, letters outside Latin) is cut in one pass.
+  const started = Date.now();
+  const hostile = al.shortDetail({ detail: `${".".repeat(50000)}x${"é".repeat(50000)}` });
+  const odd = al.shortDetail({ detail: "ب".repeat(200000) });
+  assert.ok(Date.now() - started < 1000, "one pass, not a search that backtracks (a time limit: depends on how busy the machine is)");
+  assert.ok(Array.from(hostile).length <= al.shortDetailLetters && Array.from(odd).length === al.shortDetailLetters, `${hostile.length} ${odd.length}`);
+});
+
+test("what a finding puts at risk, which orders Home's list", () => {
+  assert.equal(al.findingImpact({ kind: "backup", title: "The last backup of shop.example.com failed" }), "data");
+  assert.equal(al.findingImpact({ kind: "certificate", title: "The certificate of shop.example.com has expired" }), "visitors");
+  assert.equal(al.findingImpact(cert), "soon");
+  assert.equal(al.findingImpact(disk), "soon");
+  assert.deepEqual([disk, cert, { kind: "backup", title: "x" }, { kind: "certificate", title: "The certificate of a.example.com has expired" }].map(al.findingTone), ["warning", "warning", "danger", "danger"]);
+});
+
+test("each fix link as an address, and Settings at Alerts", () => {
+  assert.equal(al.fixHref(al.fixLink(disk)), "/server/storage");
+  assert.equal(al.fixHref(al.fixLink(cert)), `/websites/sites/${siteId}/domains`);
+  assert.equal(al.fixHref(al.fixLink({ ...cert, kind: "backup", key: `backup:${siteId}` })), `/websites/sites/${siteId}/backups`);
+  assert.deepEqual({ ...al.alertSettings }, { to: "/settings", hash: "alerts" });
+  assert.equal(al.homeAlertWords.settingsLink, "Alert settings");
+  assert.equal(al.homeAlertWords.offerLink, "Get these as messages");
+  assert.match(al.homeAlertWords.unread, /could not be read/);
+});
+
+test("Get these as messages: findings and no webhook address saved", () => {
+  assert.equal(al.offerMessages(state({ webhook_set: false })), true);
+  assert.equal(al.offerMessages(state()), false);
+  assert.equal(al.offerMessages(state({ webhook_set: false, findings: [] })), false);
+});

@@ -16,6 +16,7 @@ import { HomeHostContact } from "@/shell/HostContact";
 import { customerNoWebsitesFor, quotaBadPercent, quotaWarnPercent } from "@/shell/home-model";
 import type { CustomerAttention, CustomerSite, CustomerUsage } from "@/shell/home-model";
 import { pageById } from "@/shell/pages";
+import { SuspensionReason } from "@/websites/SuspensionReason";
 import { roleLabel } from "@/shell/roles";
 import { customerToolGrid, shownCards } from "@/shell/tools";
 import type { ToolGroupTiles, ToolTile } from "@/shell/tools";
@@ -57,6 +58,7 @@ function AttentionList({ items, lead }: { items: CustomerAttention[]; lead?: str
         <div className="min-w-0 flex-1 basis-56">
           <h3 className="text-sm font-medium wrap-anywhere text-foreground"><span className="sr-only">{item.tone === "danger" ? "Problem: " : "Warning: "}</span>{item.title}</h3>
           <div className="text-sm wrap-anywhere text-muted-foreground">{item.detail}</div>
+          {item.reason && <SuspensionReason reason={item.reason} className="mt-1 text-sm text-foreground" testId="customer-attention-reason" />}
           <div className="mt-1 text-sm wrap-anywhere text-foreground">{item.next}</div>
         </div>
         {item.action && <Link to={item.action.to} className={`${buttonVariants({ variant: item.id === lead ? "default" : "secondary", size: "sm" })} shrink-0`}>{item.action.label}</Link>}

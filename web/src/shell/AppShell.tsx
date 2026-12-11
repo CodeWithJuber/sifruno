@@ -333,7 +333,7 @@ export function AppShell() {
     const runs: Record<string, () => void> = { theme: toggleTheme, refresh, "sign-out": signOutNow };
     return groups.map((group) => ({ value: group.value, items: group.items.map((c): Command => ({
       id: c.id, label: c.label, hint: c.hint, search: c.search, external: Boolean(c.href),
-      run: c.run ? runs[c.run] : c.href ? () => { window.open(c.href, "_blank", "noopener,noreferrer"); } : () => navigate({ to: c.to ?? "/", ...(c.toSearch ? { search: c.toSearch } : {}) }),
+      run: c.run ? runs[c.run] : c.href ? () => { window.open(c.href, "_blank", "noopener,noreferrer"); } : () => navigate({ to: c.to ?? "/", ...(c.toSearch ? { search: c.toSearch } : {}), ...(c.toHash ? { hash: c.toHash } : {}) }),
     })) }));
   }, [publicPreview, menuRole, signedIn, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate]);
   // Enter in the sidebar's field: the full search, with the words typed.

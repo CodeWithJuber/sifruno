@@ -21,6 +21,7 @@ import (
 
 	"sifruno/config"
 	"sifruno/internal/acme"
+	"sifruno/internal/activitylog"
 	"sifruno/internal/alerts"
 	"sifruno/internal/api"
 	"sifruno/internal/backuphost"
@@ -40,6 +41,7 @@ import (
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
+	"sifruno/internal/suspendnote"
 	"sifruno/internal/tlshost"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
@@ -147,6 +149,17 @@ func run() error {
 	// The host's name and support contact, set on Settings and shown to
 	// customers.
 	hostContact, err := hostcontact.Open(filepath.Join(dir, "host-contact"))
+	if err != nil {
+		return err
+	}
+	// The reason an admin gave when suspending a website, shown to its
+	// customer.
+	suspendNotes, err := suspendnote.Open(filepath.Join(dir, "suspend-notes"))
+	if err != nil {
+		return err
+	}
+	// The record of changes the Activity page shows an admin.
+	activity, err := activitylog.Open(filepath.Join(dir, "activity"))
 	if err != nil {
 		return err
 	}
@@ -499,7 +512,7 @@ func run() error {
 		serverName = "this server"
 	}
 	alertEvaluator := alerts.NewEvaluator(alertStore, []alerts.Check{alerts.DiskCheck{Monitor: monitor}, alerts.CertificateCheck{Websites: alertWebsites}, alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups}}, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator})
+	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -579,6 +592,16 @@ func run() error {
 			err = errors.Join(err, e)
 			_ = running.Close()
 		}
+	}
+	// The record of changes is written by its own goroutine: wait for the
+	// entries of the requests just answered, but never hold a stop up for
+	// a disk that does not answer.
+	written := make(chan struct{})
+	go func() { activity.Sync(); close(written) }()
+	select {
+	case <-written:
+	case <-time.After(2 * time.Second):
+		fmt.Fprintln(os.Stderr, "activity record: the last changes may not have been written before the panel stopped")
 	}
 	return err
 }

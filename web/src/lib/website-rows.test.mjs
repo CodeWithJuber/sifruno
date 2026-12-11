@@ -85,6 +85,8 @@ test("a change becomes the row; the list's usage stays", () => {
 test("the words a change says", () => {
   assert.equal(rows.stateDone("a.example.com", "suspended"), "a.example.com is suspended. Visitors see an error page.");
   assert.equal(rows.stateDone("a.example.com", "active"), "a.example.com is live again.");
+  assert.equal(rows.stateDone("a.example.com", "suspended", "Invoice 1042 is unpaid"), "a.example.com is suspended. Visitors see an error page; its customer sees your reason.");
+  assert.equal(rows.stateDone("a.example.com", "suspended", ""), "a.example.com is suspended. Visitors see an error page.");
   assert.equal(rows.stateFailed("suspended"), "The website was not suspended.");
   assert.equal(rows.stateFailed("active"), "The website was not resumed.");
   assert.equal(rows.viewAsFailed("alice"), "The panel could not open alice's view.");
@@ -155,4 +157,16 @@ test("a customer entry names the login's websites", () => {
   assert.equal(palette.customerCommandLabel("bob", []), "bob");
   assert.equal(palette.customerCommandLabel("zoe", ["shop.example.com"]), "zoe · shop.example.com");
   assert.equal(palette.customerCommandLabel("alice", ["a.example.com", "b.example.com", "c.example.com"]), "alice · a.example.com and 2 more");
+});
+
+test("a change's answer brings the reason into the row, and a resume takes it out", () => {
+  const suspension = { reason: "Invoice 1042 is unpaid", suspended_at: "2026-12-11T09:30:00Z" };
+  const list = [site("a"), site("b")];
+  const suspended = rows.replaceRow(list, { ...site("a"), state: "suspended", revision: 4, suspension, suspension_warning: "x" });
+  assert.deepEqual(suspended[0].suspension, suspension);
+  assert.equal("suspension_warning" in suspended[0], false, "the warning belongs to the answer, not the row");
+  const resumed = rows.replaceRow(suspended, { ...site("a"), state: "active", revision: 5 });
+  assert.equal(resumed[0].state, "active");
+  assert.equal("suspension" in resumed[0], false, "an old reason never stays on a live row");
+  assert.equal(resumed[1], list[1]);
 });

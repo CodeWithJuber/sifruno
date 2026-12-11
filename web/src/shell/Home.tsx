@@ -1,11 +1,12 @@
-import { lazy } from "react";
+import { lazy, useEffect, useRef } from "react";
 import { Link } from "@tanstack/react-router";
-import { CircleAlert, CircleCheck, Globe, LogIn, Plus, TriangleAlert } from "lucide-react";
+import { BellRing, ChevronRight, CircleAlert, CircleCheck, Globe, LogIn, Plus, RefreshCw, TriangleAlert } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FigureRow, panel, PreviewTour, ResourceChart, serverFigures } from "@/Dashboard";
 import { GetStarted } from "@/GetStarted";
+import { alertSettings, homeAlertWords, readRoute } from "@/lib/alerts-api";
 import { useShell } from "@/shell/context";
 import type { Attention, HomeModel } from "@/shell/home-model";
 import { StatusLight } from "@/components/ui/status-light";
@@ -21,19 +22,41 @@ import { DataState } from "@/shell/views";
 
 const CustomerHome = lazy(() => import("@/shell/CustomerHome").then((m) => ({ default: m.CustomerHome })));
 
-function AttentionList({ items, primary }: { items: Attention[]; primary: boolean }) {
+const quietLink = "font-medium text-primary underline-offset-4 hover:underline";
+
+// The server's checks could not be read: one quiet line, with Try again.
+function AlertsUnread({ retry, trying, className = "" }: { retry: () => void; trying: boolean; className?: string }) {
+  return <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground ${className}`} data-testid="home-alerts-unread">
+    <span className="min-w-0 flex-1 basis-56">{homeAlertWords.unread}</span>
+    <Button type="button" variant="outline" size="sm" onClick={retry} disabled={trying} focusableWhenDisabled data-testid="home-alerts-retry">
+      <RefreshCw className={trying ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />{trying ? homeAlertWords.trying : homeAlertWords.tryAgain}
+    </Button>
+  </div>;
+}
+
+function AttentionList({ items, primary, alerts, unread, retryAlerts }: { items: Attention[]; primary: boolean; alerts: HomeModel["alerts"]; unread: boolean; retryAlerts: () => void }) {
   return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="attention-heading" data-testid="attention">
-    <h2 id="attention-heading" className="px-4 pt-4 pb-3 md:px-6">Needs attention <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span></h2>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pt-4 pb-3 md:px-6">
+      <h2 id="attention-heading" tabIndex={-1} className="outline-none">Needs attention <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span></h2>
+      {alerts.state !== "none" && <Link to={alertSettings.to} hash={alertSettings.hash} className={`inline-flex items-center gap-1 text-sm ${quietLink}`} data-testid="home-alert-settings">
+        {homeAlertWords.settingsLink}<ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden="true" /></Link>}
+    </div>
     <ul role="list" className="border-t border-border">
-      {items.map((item, index) => <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3 first:border-t-0 md:px-6" data-testid={`attention-${item.id}`} data-tone={item.tone}>
+      {items.map((item, index) => <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3 first:border-t-0 md:px-6" data-testid={`attention-${item.id}`} data-tone={item.tone} data-source={item.source}>
         {item.tone === "danger" ? <CircleAlert className="size-5 shrink-0 text-destructive" aria-hidden="true" /> : <TriangleAlert className="size-5 shrink-0 text-warning" aria-hidden="true" />}
         <div className="min-w-0 flex-1 basis-56">
           <h3 className="text-sm font-medium wrap-anywhere text-foreground"><span className="sr-only">{item.tone === "danger" ? "Problem: " : "Warning: "}</span>{item.title}</h3>
           {item.detail && <div className="text-sm text-muted-foreground wrap-anywhere">{item.detail}</div>}
         </div>
-        <Link to={item.action.to} className={buttonVariants({ variant: primary && index === 0 ? "default" : "secondary", size: "sm" })}>{item.action.label}</Link>
+        <Link to={item.action.to} hash={item.action.hash} className={buttonVariants({ variant: primary && index === 0 ? "default" : "secondary", size: "sm" })} data-testid="attention-action">{item.action.label}</Link>
       </li>)}
     </ul>
+    {alerts.offerMessages && <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border px-4 py-3 text-sm text-muted-foreground md:px-6" data-testid="home-alerts-offer">
+      <BellRing className="size-4 shrink-0" aria-hidden="true" /><span>{homeAlertWords.offerLead}</span>
+      <Link to={alertSettings.to} hash={alertSettings.hash} className={quietLink} data-testid="home-alerts-offer-link">{homeAlertWords.offerLink}</Link>
+    </p>}
+    {unread
+      ? <AlertsUnread retry={retryAlerts} trying={alerts.state === "loading"} className="border-t border-border px-4 py-3 md:px-6" /> : null}
   </section>;
 }
 
@@ -48,8 +71,8 @@ function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primar
       : sites.rows.length === 0 ? <div className="flex items-center gap-3 border-t border-border px-4 py-4 text-sm text-muted-foreground md:px-6"><Globe className="size-5 shrink-0" aria-hidden="true" />No websites yet.</div>
       : <ul role="list" className="border-t border-border">
         {sites.rows.map((site) => <li key={site.id} className="border-t border-border first:border-t-0">
-          <Link to={site.to} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 md:grid-cols-[minmax(0,1fr)_8rem_auto] md:px-6" data-testid="home-website">
-            <span className="min-w-0">
+          <Link to={site.to} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 md:grid md:grid-cols-[minmax(0,1fr)_8rem_auto] md:px-6" data-testid="home-website">
+            <span className="min-w-0 flex-1 basis-48">
               <span className="block font-medium wrap-anywhere text-foreground" translate="no">{site.domain}</span>
               <span className="block text-xs text-muted-foreground md:hidden">{site.kind}</span>
             </span>
@@ -64,19 +87,31 @@ function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primar
 
 function AdminHome() {
   const shell = useShell();
-  const home = useHome({ revision: shell.revision, server: shell.server.data, origin: window.location.origin, restricted: shell.viewer.restricted });
+  const home = useHome({ revision: shell.revision, server: shell.server.data, origin: window.location.origin, restricted: shell.viewer.restricted, alerts: shell.viewer.can(readRoute) });
   const quiet = home.attention.length === 0;
+  const unreadLine = home.alerts.state === "unread" || (home.alerts.state === "loading" && home.alertsRetrying);
+  // Try again answered: its line goes, and with it the button that had
+  // focus. Focus then goes to the list it filled, or the top of Home, not
+  // to the start of the page; never away from anything else.
+  const hadLine = useRef(unreadLine);
+  useEffect(() => {
+    if (hadLine.current && !unreadLine && (!document.activeElement || document.activeElement === document.body)) {
+      document.getElementById(home.attention.length ? "attention-heading" : "this-server-heading")?.focus({ preventScroll: true });
+    }
+    hadLine.current = unreadLine;
+  }, [unreadLine, home.attention.length]);
   return <div className="flex min-w-0 flex-col gap-6">
     <section aria-labelledby="this-server-heading" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h2 id="this-server-heading">This server</h2>
-        {quiet && !home.setup.shown && <span className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="all-clear"><CircleCheck className="size-4 text-success" aria-hidden="true" />Nothing needs attention</span>}
+        <h2 id="this-server-heading" tabIndex={-1} className="outline-none">This server</h2>
+        {home.allClear && <span className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="all-clear"><CircleCheck className="size-4 text-success" aria-hidden="true" />Nothing needs attention</span>}
         {shell.server.loadedAt && <StatusLight tone={shell.server.error ? "danger" : "success"} label={shell.server.error ? "Not updating" : "Live"} at={shell.server.loadedAt} className="text-xs md:hidden" />}
       </div>
       <FigureRow label="This server" testId="server-overview" sampledAt={shell.server.data?.sampled_at}
         figures={home.strip.map((f) => ({ label: f.label, value: f.value, tone: f.tone, word: f.detail, to: f.to, testId: `strip-${f.id}` }))} />
     </section>
-    {!quiet && <AttentionList items={home.attention} primary={home.primary.source === "attention"} />}
+    {!quiet && <AttentionList items={home.attention} primary={home.primary.source === "attention"} alerts={home.alerts} unread={unreadLine} retryAlerts={home.retryAlerts} />}
+    {quiet && unreadLine && <AlertsUnread retry={home.retryAlerts} trying={home.alerts.state === "loading"} className={`${panel} px-4 py-3 md:px-6`} />}
     <div className={`grid min-w-0 items-start gap-6 ${home.setup.shown ? "xl:grid-cols-2" : ""}`}>
       <Websites sites={home.sites} primary={home.primary.source === "default"} retry={shell.refresh} />
       <GetStarted setup={home.setup} primaryFromSetup={home.primary.source === "setup"} onHide={home.hideSetup} />

@@ -91,7 +91,7 @@ export const pages: readonly Page[] = [
   { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", audience: "private", menu: "main", group: "panel", keywords: "ai spending budget limit" },
   // Updating Sifruno itself: admins only (the server refuses customers).
   { id: "updates", path: "/updates", label: "Updates", title: "Updates", subtitle: "Which Sifruno this server runs, and the latest release.", icon: CircleArrowUp, testId: "nav-updates", audience: "private", menu: "main", group: "panel", keywords: "update upgrade version release new sifruno" },
-  { id: "activity", path: "/activity", label: "Activity", title: "Activity", subtitle: "", icon: History, testId: "nav-trail", audience: "private", menu: "more", keywords: "changes history recovery" },
+  { id: "activity", path: "/activity", label: "Activity", title: "Activity", subtitle: "Who changed what on this panel, and when.", icon: History, testId: "nav-trail", audience: "private", menu: "more", keywords: "audit log who changed history changes recovery checkpoints" },
   // The older hosting-accounts screen; it keeps the nav id the QA scripts click.
   { id: "hosting-accounts", path: "/customers/accounts", label: "Hosting accounts", title: "Hosting accounts", subtitle: "Linux accounts on this server and their home folders.", icon: Users, testId: "nav-accounts", audience: "private", menu: "more" },
   { id: "static-sites", path: "/websites/static", label: "Static sites (old)", title: "Static sites (old)", subtitle: "Websites made with the old static-file model.", icon: Globe, testId: "nav-static-sites", audience: "private", menu: "more" },

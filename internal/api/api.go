@@ -15,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"sifruno/internal/activitylog"
 	"sifruno/internal/alerts"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
@@ -25,6 +26,7 @@ import (
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
+	"sifruno/internal/suspendnote"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
 	"sifruno/internal/whmsource"
@@ -84,6 +86,12 @@ type Options struct {
 	// Alerts runs the checks and keeps the alert settings and findings
 	// (alerts.go). Nil answers 503 on its routes.
 	Alerts *alerts.Evaluator
+	// SuspendNotes keeps the reason an admin gave when suspending a
+	// website, which its customer is shown. Nil: no reason is kept.
+	SuspendNotes *suspendnote.Store
+	// Activity keeps the record of changes the Activity page shows an
+	// admin. Nil: nothing is recorded.
+	Activity *activitylog.Store
 }
 type statusOutput struct{ Body compat.Report }
 type trailBody struct {
@@ -121,6 +129,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerUpdates(api, o)
 	registerHostContact(api, o)
 	registerAlerts(api, o)
+	registerActivity(api, o)
 	registerWebsiteDomains(api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
@@ -268,12 +277,16 @@ func build(o Options) (http.Handler, *routeMux) {
 		if !ok {
 			return r, false
 		}
+		noteActivity(r, p)
 		if p.Restricted() && !customerAdmitted(w, r, mux, p) {
 			return r, false
 		}
 		ctx := context.WithValue(r.Context(), actorKey{}, p.Actor)
 		return r.WithContext(context.WithValue(ctx, principalKey{}, p)), true
 	}
+	// recorder writes one entry to the record of changes for each change
+	// whose principal the gate learned (activity.go).
+	recorder := &activityRecorder{store: o.Activity, mux: mux, api: api}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
@@ -288,7 +301,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !origins[origin] && !(remote && origin == "https://"+r.Host) {
-			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) {
+			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isActivityPath(r.URL.Path) {
 				operator.WriteError(w, 403, "origin_not_allowed", "Origin not allowed")
 				return
 			}
@@ -303,6 +316,14 @@ func build(o Options) (http.Handler, *routeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+		// A change is watched from here on: the gate notes its principal
+		// when it learns it (noteActivity), and the deferred call records
+		// one entry with the status answered. Without a principal, nothing.
+		if o.Activity != nil && activityChange(r) {
+			var done func()
+			w, r, done = recorder.watch(w, r)
+			defer done()
+		}
 		if !customerScope(w, r, mux, o.Operator) {
 			return
 		}
@@ -330,10 +351,18 @@ func build(o Options) (http.Handler, *routeMux) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
-		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) {
+		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isActivityPath(r.URL.Path) {
 			if o.Operator == nil {
 				operator.WriteError(w, 503, "operator_unavailable", "Operator authentication unavailable")
 				return
+			}
+		}
+		// The session routes check their own session; for the record, ask
+		// who a change there acts for, answering nothing (discardWriter).
+		// A token never gets here: the check above refused it.
+		if o.Activity != nil && isSessionPath(r.URL.Path) && activityChange(r) && sessionActs(r.URL.Path) {
+			if p, ok := o.Operator.AuthorizePrincipal(&discardWriter{}, r, true); ok {
+				noteActivity(r, p)
 			}
 		}
 		var ok bool
@@ -481,6 +510,14 @@ func build(o Options) (http.Handler, *routeMux) {
 				}
 			}
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
+		}
+		if isActivityPath(r.URL.Path) {
+			// An admin's own session reads it; the customer table refuses a
+			// restricted one (adminOnly) and the token check above a token.
+			// There is no change to it (405 above).
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
 		}
 		// The host name the request came to, already checked: a panel host
 		// name over HTTPS (operator.Remote), else loopback.

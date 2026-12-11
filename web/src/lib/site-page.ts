@@ -125,6 +125,14 @@ export interface HealthLine {
   host?: string;
   // An internal name the detail leaves out, for "Technical details".
   technical?: string;
+  // The serving line of a suspended website: the reason the admin gave, in
+  // the admin's words, when one was given. The screen shows it quoted as
+  // the host's words (suspend-reason.ts), as text.
+  reason?: string;
+  // The detail is a customer's "Suspended by your host": the screen names
+  // the host with customerSuspendedLine (suspend-reason.ts). This module
+  // imports nothing new, so the tests that load it keep their loaders.
+  byHost?: true;
 }
 
 // What the reader can do about a line: open a tab, or wait for the host.
@@ -153,9 +161,12 @@ function servingLine(site: WebsiteDetail, restricted: boolean): HealthLine {
       return restricted
         ? line("problem", "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. Put the old public_html back in Files.", { fix: "files" })
         : line("problem", "The website's folder was changed from inside the hosting account, so the website may not load.", { fix: "settings" });
-    case "suspended": return restricted
-      ? line("attention", "Suspended by your host: visitors get an error page instead of the website.", { host: "resume it" })
-      : line("attention", "Suspended: visitors get an error page instead of the website.", { fix: "settings" });
+    case "suspended": {
+      const reason = site.suspension?.reason ? { reason: site.suspension.reason } : {};
+      return restricted
+        ? { ...line("attention", "Suspended by your host: visitors get an error page instead of the website.", { host: "resume it" }), byHost: true, ...reason }
+        : { ...line("attention", "Suspended: visitors get an error page instead of the website.", { fix: "settings" }), ...reason };
+    }
     case "recovery_required": return line("problem", "The hosting account needs a check before the website can change.", restricted ? { host: "run that check" } : { fix: "settings" });
     case "partly_deleted": return line("problem", "Partly deleted: the website no longer serves visitors, and its database is still on this server.", restricted ? { host: "delete the rest" } : { fix: "settings" });
     default: return line("unknown", "The panel does not know this website's state.");

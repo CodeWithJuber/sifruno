@@ -403,3 +403,54 @@ test("a refused install says what happened, why and what next, in the server's w
     await assert.rejects(api.installPhpVersion("8.1"), (error) => error.status === 409 && error.why === busy && /Reload the page/.test(error.next));
   });
 });
+
+test("a suspended website carries its reason and since when; anything outside the server's rule is refused", () => {
+  const suspension = { reason: "Invoice 1042 is unpaid", suspended_at: "2026-12-11T09:30:00Z", suspended_by: "local-operator" };
+  assert.deepEqual(api.parseWebsite(site({ state: "suspended", suspension })).suspension, suspension);
+  // A customer's answer has no suspended_by; an empty reason is no reason given.
+  assert.deepEqual(api.parseWebsite(site({ state: "suspended", suspension: { reason: "", suspended_at: "2026-12-11T09:30:00Z" } })).suspension, { reason: "", suspended_at: "2026-12-11T09:30:00Z" });
+  assert.equal("suspension" in api.parseWebsite(site()), false);
+  // 200 letters of four bytes each are within the rule; Arabic is text like any other.
+  assert.equal(api.parseWebsite(site({ suspension: { reason: "😀".repeat(200), suspended_at: "2026-12-11T09:30:00Z" } })).suspension.reason.length, 400);
+  assert.ok(api.parseWebsite(site({ suspension: { reason: "الفاتورة 1042 غير مدفوعة", suspended_at: "2026-12-11T09:30:00Z" } })));
+  for (const bad of [
+    { reason: "a".repeat(201), suspended_at: "2026-12-11T09:30:00Z" },
+    { reason: "a\nb", suspended_at: "2026-12-11T09:30:00Z" },
+    { reason: "a b", suspended_at: "2026-12-11T09:30:00Z" },
+    { reason: 5, suspended_at: "2026-12-11T09:30:00Z" },
+    { reason: "x", suspended_at: "not a date" },
+    { reason: "x", suspended_at: "2026-12-11T09:30:00Z", suspended_by: 7 },
+    "x", null,
+  ]) assert.equal(api.parseWebsite(site({ suspension: bad })), undefined, JSON.stringify(bad));
+  assert.equal(api.parseWebsiteDetail(detail({ suspension_warning: "The website is suspended, but the panel could not keep the reason you gave, so its customer sees no reason." })).suspension_warning.startsWith("The website is suspended"), true);
+  assert.equal(api.parseWebsiteDetail(detail({ suspension_warning: "" })), undefined);
+  assert.equal("suspension_warning" in api.parseWebsiteDetail(detail()), false);
+});
+
+test("a suspend sends the reason only when one is given; a resume never does", async () => {
+  const calls = [];
+  await withFetch(async (url, init) => {
+    calls.push({ url, init });
+    if (url === "/api/v1/session") return json(session);
+    return json(detail({ revision: 8, state: JSON.parse(init.body).state }));
+  }, async () => {
+    await api.setWebsiteState(detail(), "suspended", { reason: "Invoice 1042 is unpaid" });
+    await api.setWebsiteState(detail(), "suspended");
+    await api.setWebsiteState(detail({ state: "suspended" }), "suspended", { reason: "" });
+    await api.setWebsiteState(detail({ state: "suspended" }), "active", { reason: "ignored" });
+  });
+  assert.deepEqual(calls.filter((call) => call.init.method === "POST").map((call) => JSON.parse(call.init.body)), [
+    { state: "suspended", reason: "Invoice 1042 is unpaid", expected_revision: 7 },
+    { state: "suspended", expected_revision: 7 },
+    { state: "suspended", reason: "", expected_revision: 7 },
+    { state: "active", expected_revision: 7 },
+  ]);
+});
+
+test("a refused change of the reason says the reason was not changed", async () => {
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ detail: "The reason has a line break. Write it on one line. Nothing changed." }, 422), async () => {
+    await assert.rejects(api.setWebsiteState(detail({ state: "suspended" }), "suspended", { reason: "x" }),
+      (error) => error.status === 422 && error.message === "The reason was not changed." && error.why === "The reason has a line break. Write it on one line. Nothing changed." && /save the reason again/.test(error.next));
+    await assert.rejects(api.setWebsiteState(detail(), "suspended", { reason: "x" }), (error) => error.message === "The website was not suspended.");
+  });
+});

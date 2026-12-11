@@ -4,6 +4,26 @@
 
 ### Changed
 
+- A failure to list a website's backups says why in plain words, such as
+  "The backup storage server could not be reached, so the backups cannot
+  be listed." It used to name `journalctl` and `restic` and send the
+  reader to the installer or to "Set it up under Backups", which a
+  customer cannot open. The step, the admin's next step and the account
+  service's own words now sit under Technical details
+  (`snapshots_error_technical`), and a customer is told to try again and
+  then contact their host. Refusals to add or remove a domain or a
+  redirect, to change Always use HTTPS, and to make a cPanel backup file
+  say what happened in the same plain words; the admin's step (update
+  Sifruno and restart the account service, or resume the website on its
+  Settings tab) moved under Technical details.
+- A failed change on Account (the password, the authenticator app or a
+  passkey) ends with the reader's own next step: a customer is told to
+  contact their host, by name when the admin has set one, and an admin
+  to check the Sifruno services on this server. It used to say "tell
+  whoever runs this server" to both.
+- A customer reads its own line under the page title: "Your websites on
+  this server." on Websites, and "Your password, authenticator app,
+  passkeys and where you are signed in." on Account.
 - A website's Domains and SSL tab shows how to point a domain at this
   server. It used to say "This server's public IP address" without the
   address. The Main domain's card now lists the records to set (the
@@ -365,6 +385,28 @@
 
 ### Added
 
+- A name and a contact email on a customer login, for the admin's
+  records. New customer asks for both, optional, beside the username (its
+  first step is now "Customer"), and a customer's row in Customers offers
+  "Edit name and email". The list shows the name beside the username and
+  the email under it; the filter and the search (Ctrl+K) find a customer
+  by either. The panel sends no email to the address, and the customer
+  never sees either value. Once a login has one, a panel older than this
+  one refuses its customer logins file at start; remove the `name` and
+  `email` fields to go back. (Needs human review: customer login data and
+  the admin-only route `POST /api/v1/session/customers/{username}/profile`.)
+- Where you are signed in, on a customer's Account. A customer sees each
+  browser its login is signed in on (this browser first, when each signed
+  in, and which are kept signed in), signs one out, or signs out
+  everywhere else, while this browser stays signed in. It was an admin's
+  list only; a customer could end its other sessions only by changing its
+  password. A customer sees and ends only its own sessions, and its login
+  keeps at most 4 of them, as before. An admin's Account points to
+  Security, where its own sessions are; an admin viewing as a customer
+  reads that the sessions are the customer's own, and the panel does not
+  ask for them. (Needs human review:
+  the session routes are open to a customer's login, each scoped to the
+  caller's own sessions.)
 - Suspend or resume all of one customer's websites. A customer's row in
   Customers offers "Suspend websites…" and "Resume websites…". The dialog
   lists the customer's websites with the live ones ticked, leaves a

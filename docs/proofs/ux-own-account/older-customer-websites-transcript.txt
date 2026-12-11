@@ -1,0 +1,259 @@
+PASS  [1s] admin 1440: alice's menu offers "Suspend websites…" and "Resume website…"
+PASS  [1s] admin 1440: bob's menu offers "Suspend website…" and no Resume
+PASS  [1s] admin 1440: carla's menu offers "Suspend websites…" and no Resume
+PASS  [1s] admin 1440: emptyco's menu offers no Suspend and no Resume
+PASS  [1s] admin 1440: kim's menu offers "Suspend websites…" and no Resume
+PASS  [1s] admin 1440: lone's menu offers "Suspend website…" and no Resume
+PASS  [1s] admin 1440: many's menu offers "Suspend websites…" and no Resume
+PASS  [1s] admin 1440: slowco's menu offers "Suspend websites…" and no Resume
+PASS  [1s] admin 1440: solo's menu offers "Suspend website…" and no Resume
+PASS  [2s] admin 1440: stopper's menu offers "Suspend websites…" and no Resume
+PASS  [2s] admin 1440: the dialog lists all 5 websites: the live ones by domain, then the suspended ones
+PASS  [2s] admin 1440: the live websites no one else opens are ticked
+PASS  [2s] admin 1440: the shared website is unticked and says who else opens it
+PASS  [2s] admin 1440: the already suspended one is left out, unticked and disabled, with its reason and since when
+PASS  [2s] admin 1440: it says it is left out
+PASS  [2s] admin 1440: the title names the customer's websites
+PASS  [2s] admin 1440: one line tells this from turning sign-in off
+PASS  [2s] admin 1440: the reason field has the per-website label
+PASS  [2s] admin 1440: the button counts what is ticked
+PASS  [2s] admin 1440: "Also give this reason…" is off and disabled while the reason is empty
+PASS  [2s] admin 1440: no horizontal overflow on the page with the dialog open
+PASS  [2s] admin 1440: nothing sticks out of the suspend dialog sideways
+PASS  [2s] admin 1440: no website row overlaps the next
+PASS  [3s] admin 1440: a 201-letter reason shows the server's words and sends nothing
+PASS  [3s] admin 1440: the count says by how much
+PASS  [3s] admin 1440: the confirm button is marked not usable
+PASS  [3s] admin 1440: nothing sticks out of the dialog with the 201-letter error sideways
+PASS  [3s] admin 1440: a 200-letter reason is accepted
+PASS  [3s] admin 1440: nothing sticks out of the dialog with a 200-letter reason sideways
+PASS  [3s] admin 1440: with a reason, "Also give this reason…" can be ticked
+PASS  [3s] admin 1440: one request per ticked website, in list order
+PASS  [3s] admin 1440: each sends only state, the trimmed reason and the revision it read, with the CSRF token
+PASS  [3s] admin 1440: nothing was sent for the shared or the already suspended website
+PASS  [3s] admin 1440: a partial run gets the warning mark, not the done mark
+PASS  [3s] admin 1440: the summary counts what was done
+PASS  [3s] admin 1440: the report names the refused website with the server's own words
+PASS  [3s] admin 1440: and says what to do next
+PASS  [3s] admin 1440: the request is under Technical details
+PASS  [3s] admin 1440: nothing sticks out of the report sideways
+PASS  [4s] admin 1440: focus is on Close when the run ends
+PASS  [4s] admin 1440: focus returns to alice's row button
+PASS  [4s] admin 1440: the page notice keeps the warning mark and the summary
+PASS  [4s] admin 1440: the row shows the new states without reloading the page
+PASS  [4s] admin 1440: no horizontal overflow after the run
+PASS  [5s] admin 1440: Resume ticks every suspended website
+PASS  [5s] admin 1440: Resume shows each one's reason
+PASS  [5s] admin 1440: Resume says the reasons differ
+PASS  [5s] admin 1440: a live shared website on Resume carries no "gives it back" note
+PASS  [5s] admin 1440: Resume has no reason field
+PASS  [5s] admin 1440: the live ones are listed as already live
+PASS  [5s] admin 1440: nothing sticks out of the resume dialog sideways
+PASS  [5s] admin 1440: Resume sends state active and the revision, never a reason
+PASS  [5s] admin 1440: a full run gets the done mark
+PASS  [5s] admin 1440: and says it plainly
+PASS  [6s] admin 1440: focus returns to the row after Resume too
+PASS  [6s] admin 1440: the row shows them live again
+PASS  [6s] admin 1440: every websites and customers request was answered by the stand-in
+PASS  [6s] admin 390: alice's menu offers "Suspend websites…" and "Resume website…"
+PASS  [6s] admin 390: bob's menu offers "Suspend website…" and no Resume
+PASS  [7s] admin 390: carla's menu offers "Suspend websites…" and no Resume
+PASS  [7s] admin 390: emptyco's menu offers no Suspend and no Resume
+PASS  [7s] admin 390: kim's menu offers "Suspend websites…" and no Resume
+PASS  [7s] admin 390: lone's menu offers "Suspend website…" and no Resume
+PASS  [7s] admin 390: many's menu offers "Suspend websites…" and no Resume
+PASS  [7s] admin 390: slowco's menu offers "Suspend websites…" and no Resume
+PASS  [7s] admin 390: solo's menu offers "Suspend website…" and no Resume
+PASS  [7s] admin 390: stopper's menu offers "Suspend websites…" and no Resume
+PASS  [8s] admin 390: the dialog lists all 5 websites: the live ones by domain, then the suspended ones
+PASS  [8s] admin 390: the live websites no one else opens are ticked
+PASS  [8s] admin 390: the shared website is unticked and says who else opens it
+PASS  [8s] admin 390: the already suspended one is left out, unticked and disabled, with its reason and since when
+PASS  [8s] admin 390: it says it is left out
+PASS  [8s] admin 390: the title names the customer's websites
+PASS  [8s] admin 390: one line tells this from turning sign-in off
+PASS  [8s] admin 390: the reason field has the per-website label
+PASS  [8s] admin 390: the button counts what is ticked
+PASS  [8s] admin 390: "Also give this reason…" is off and disabled while the reason is empty
+PASS  [8s] admin 390: no horizontal overflow on the page with the dialog open
+PASS  [8s] admin 390: nothing sticks out of the suspend dialog sideways
+PASS  [8s] admin 390: no website row overlaps the next
+PASS  [9s] admin 390: a 201-letter reason shows the server's words and sends nothing
+PASS  [9s] admin 390: the count says by how much
+PASS  [9s] admin 390: the confirm button is marked not usable
+PASS  [9s] admin 390: nothing sticks out of the dialog with the 201-letter error sideways
+PASS  [9s] admin 390: a 200-letter reason is accepted
+PASS  [9s] admin 390: nothing sticks out of the dialog with a 200-letter reason sideways
+PASS  [9s] admin 390: with a reason, "Also give this reason…" can be ticked
+PASS  [9s] admin 390: one request per ticked website, in list order
+PASS  [9s] admin 390: each sends only state, the trimmed reason and the revision it read, with the CSRF token
+PASS  [9s] admin 390: nothing was sent for the shared or the already suspended website
+PASS  [9s] admin 390: a partial run gets the warning mark, not the done mark
+PASS  [9s] admin 390: the summary counts what was done
+PASS  [9s] admin 390: the report names the refused website with the server's own words
+PASS  [9s] admin 390: and says what to do next
+PASS  [9s] admin 390: the request is under Technical details
+PASS  [9s] admin 390: nothing sticks out of the report sideways
+PASS  [9s] admin 390: focus is on Close when the run ends
+PASS  [9s] admin 390: focus returns to alice's row button
+PASS  [9s] admin 390: the page notice keeps the warning mark and the summary
+PASS  [9s] admin 390: the row shows the new states without reloading the page
+PASS  [9s] admin 390: no horizontal overflow after the run
+PASS  [10s] admin 390: Resume ticks every suspended website
+PASS  [10s] admin 390: Resume shows each one's reason
+PASS  [10s] admin 390: Resume says the reasons differ
+PASS  [10s] admin 390: a live shared website on Resume carries no "gives it back" note
+PASS  [10s] admin 390: Resume has no reason field
+PASS  [10s] admin 390: the live ones are listed as already live
+PASS  [10s] admin 390: nothing sticks out of the resume dialog sideways
+PASS  [10s] admin 390: Resume sends state active and the revision, never a reason
+PASS  [10s] admin 390: a full run gets the done mark
+PASS  [10s] admin 390: and says it plainly
+PASS  [11s] admin 390: focus returns to the row after Resume too
+PASS  [11s] admin 390: the row shows them live again
+PASS  [11s] admin 390: every websites and customers request was answered by the stand-in
+PASS  [12s] admin 1440 again: ticking it ticks the already suspended website
+PASS  [12s] admin 1440 again: and says what that does
+PASS  [12s] admin 1440 again: the suspended one is sent state suspended with the new reason
+PASS  [12s] admin 1440 again: its since-when stays (stand-in keeps it as the server's keepSuspension does)
+PASS  [13s] admin 1440 conflict: each website is sent once; the conflicting one is not sent again
+PASS  [13s] admin 1440 conflict: no reason key is sent when the field is empty
+PASS  [13s] admin 1440 conflict: the report has the server's words for the conflict
+PASS  [13s] admin 1440 conflict: it read the website again once and says what it is now
+PASS  [13s] admin 1440 conflict: and what to do next
+PASS  [13s] admin 1440 conflict: the rest still ran
+PASS  [15s] admin 390 stop: progress says "Suspending 2 of 4" and names the website
+PASS  [15s] admin 390 stop: Stop says it finishes the one in flight
+PASS  [17s] admin 390 stop: after Stop on the second, exactly two were sent
+PASS  [17s] admin 390 stop: the report says the rest was not tried because of Stop
+PASS  [17s] admin 390 stop: and names each one not tried
+PASS  [17s] admin 390 stop: a stopped run gets the warning mark
+PASS  [17s] admin 390 stop: nothing sticks out of the stopped report sideways
+PASS  [18s] admin 390 one: one website is spoken of in the singular
+PASS  [19s] admin 390 one: with nothing ticked it says so and the button is not usable
+PASS  [19s] admin 390 one: the report never says "all 1" or "1 websites"
+PASS  [20s] admin 390 none: a customer with no websites is offered neither job
+PASS  [21s] admin 390 forty: all 40 are listed
+PASS  [21s] admin 390 forty: the list scrolls inside the dialog
+PASS  [21s] admin 390 forty: the dialog fits the screen
+PASS  [21s] admin 390 forty: the confirm button is reachable on a 390 px screen
+PASS  [21s] admin 390 forty: no horizontal overflow on the page
+PASS  [21s] admin 390 forty: nothing sticks out of the dialog with 40 websites and long domains sideways
+PASS  [21s] admin 390 forty: nothing sticks out of the scrolling list sideways
+PASS  [21s] admin 390 forty: no website row overlaps the next (long domains wrap inside their row)
+PASS  [23s] admin 390 unknown applied: slow1 and slow2 were sent, then the run stopped
+PASS  [23s] admin 390 unknown applied: slow2 was read again exactly once, and nothing else was
+PASS  [23s] admin 390 unknown applied: the stand-in's slow2 is suspended as set up
+PASS  [23s] admin 390 unknown applied: slow2 is reported as not confirmed, not as refused
+PASS  [23s] admin 390 unknown applied: it says the server could not tell, in plain words
+PASS  [23s] admin 390 unknown applied: it was read again and says what it is now
+PASS  [23s] admin 390 unknown applied: and what to do next
+PASS  [23s] admin 390 unknown applied: the server's own words and the request are under Technical details
+PASS  [23s] admin 390 unknown applied: the summary counts slow2 by what the read found
+PASS  [23s] admin 390 unknown applied: it never says slow2 was not suspended
+PASS  [23s] admin 390 unknown applied: the title agrees
+PASS  [23s] admin 390 unknown applied: the warning mark, not the done mark
+PASS  [23s] admin 390 unknown applied: slow3 is named as not tried
+PASS  [23s] admin 390 unknown applied: no horizontal overflow
+PASS  [23s] admin 390 unknown applied: nothing sticks out of the report sideways
+PASS  [23s] admin 390 unknown applied: the page notice says the same
+PASS  [23s] admin 390 unknown applied: the row agrees with the notice
+PASS  [24s] admin 390 unknown not applied: slow1 and slow2 were sent, then the run stopped
+PASS  [24s] admin 390 unknown not applied: slow2 was read again exactly once, and nothing else was
+PASS  [24s] admin 390 unknown not applied: the stand-in's slow2 is live as set up
+PASS  [24s] admin 390 unknown not applied: slow2 is reported as not confirmed, not as refused
+PASS  [24s] admin 390 unknown not applied: it says the server could not tell, in plain words
+PASS  [24s] admin 390 unknown not applied: it was read again and says what it is now
+PASS  [24s] admin 390 unknown not applied: and what to do next
+PASS  [24s] admin 390 unknown not applied: the server's own words and the request are under Technical details
+PASS  [24s] admin 390 unknown not applied: the summary counts slow2 by what the read found
+PASS  [24s] admin 390 unknown not applied: the title agrees
+PASS  [24s] admin 390 unknown not applied: the warning mark, not the done mark
+PASS  [24s] admin 390 unknown not applied: slow3 is named as not tried
+PASS  [24s] admin 390 unknown not applied: no horizontal overflow
+PASS  [24s] admin 390 unknown not applied: nothing sticks out of the report sideways
+PASS  [25s] admin 390 unknown not applied: the page notice says the same
+PASS  [25s] admin 390 unknown not applied: the row agrees with the notice
+PASS  [26s] admin 1440 unknown applied: slow1 and slow2 were sent, then the run stopped
+PASS  [26s] admin 1440 unknown applied: slow2 was read again exactly once, and nothing else was
+PASS  [26s] admin 1440 unknown applied: the stand-in's slow2 is suspended as set up
+PASS  [26s] admin 1440 unknown applied: slow2 is reported as not confirmed, not as refused
+PASS  [26s] admin 1440 unknown applied: it says the server could not tell, in plain words
+PASS  [26s] admin 1440 unknown applied: it was read again and says what it is now
+PASS  [26s] admin 1440 unknown applied: and what to do next
+PASS  [26s] admin 1440 unknown applied: the server's own words and the request are under Technical details
+PASS  [26s] admin 1440 unknown applied: the summary counts slow2 by what the read found
+PASS  [26s] admin 1440 unknown applied: it never says slow2 was not suspended
+PASS  [26s] admin 1440 unknown applied: the title agrees
+PASS  [26s] admin 1440 unknown applied: the warning mark, not the done mark
+PASS  [26s] admin 1440 unknown applied: slow3 is named as not tried
+PASS  [26s] admin 1440 unknown applied: no horizontal overflow
+PASS  [26s] admin 1440 unknown applied: nothing sticks out of the report sideways
+PASS  [26s] admin 1440 unknown applied: the page notice says the same
+PASS  [26s] admin 1440 unknown applied: the row agrees with the notice
+PASS  [27s] admin 1440 unknown not applied: slow1 and slow2 were sent, then the run stopped
+PASS  [27s] admin 1440 unknown not applied: slow2 was read again exactly once, and nothing else was
+PASS  [27s] admin 1440 unknown not applied: the stand-in's slow2 is live as set up
+PASS  [27s] admin 1440 unknown not applied: slow2 is reported as not confirmed, not as refused
+PASS  [27s] admin 1440 unknown not applied: it says the server could not tell, in plain words
+PASS  [27s] admin 1440 unknown not applied: it was read again and says what it is now
+PASS  [27s] admin 1440 unknown not applied: and what to do next
+PASS  [27s] admin 1440 unknown not applied: the server's own words and the request are under Technical details
+PASS  [27s] admin 1440 unknown not applied: the summary counts slow2 by what the read found
+PASS  [27s] admin 1440 unknown not applied: the title agrees
+PASS  [27s] admin 1440 unknown not applied: the warning mark, not the done mark
+PASS  [27s] admin 1440 unknown not applied: slow3 is named as not tried
+PASS  [27s] admin 1440 unknown not applied: no horizontal overflow
+PASS  [27s] admin 1440 unknown not applied: nothing sticks out of the report sideways
+PASS  [28s] admin 1440 unknown not applied: the page notice says the same
+PASS  [28s] admin 1440 unknown not applied: the row agrees with the notice
+PASS  [29s] admin 390 unchecked: one request was sent and the stand-in made the change
+PASS  [29s] admin 390 unchecked: it tried to read it again exactly once
+PASS  [29s] admin 390 unchecked: the lost answer is reported as not confirmed
+PASS  [29s] admin 390 unchecked: it could not be checked and says how to see it
+PASS  [29s] admin 390 unchecked: the summary does not say it was not suspended
+PASS  [29s] admin 390 unchecked: the title does not claim a count it does not know
+PASS  [29s] admin 390 unchecked: nothing sticks out of the report sideways
+PASS  [30s] admin 390 unchecked: after the list is read on close, the notice says what it found
+PASS  [30s] admin 390 unchecked: and the row says the same
+PASS  [30s] admin 390 unchecked: no horizontal overflow
+PASS  [31s] admin 1440 unchecked: one request was sent and the stand-in made the change
+PASS  [31s] admin 1440 unchecked: it tried to read it again exactly once
+PASS  [31s] admin 1440 unchecked: the lost answer is reported as not confirmed
+PASS  [31s] admin 1440 unchecked: it could not be checked and says how to see it
+PASS  [31s] admin 1440 unchecked: the summary does not say it was not suspended
+PASS  [31s] admin 1440 unchecked: the title does not claim a count it does not know
+PASS  [31s] admin 1440 unchecked: nothing sticks out of the report sideways
+PASS  [32s] admin 1440 unchecked: after the list is read on close, the notice says what it found
+PASS  [32s] admin 1440 unchecked: and the row says the same
+PASS  [32s] admin 1440 unchecked: no horizontal overflow
+PASS  [33s] admin 390 no reason store: it stopped after the first website, which the server refused
+PASS  [33s] admin 390 no reason store: it is reported as refused
+PASS  [33s] admin 390 no reason store: it says the true cause
+PASS  [33s] admin 390 no reason store: and the next step: suspend without a reason, or have reasons kept
+PASS  [33s] admin 390 no reason store: the server's own words are under Technical details
+PASS  [33s] admin 390 no reason store: the summary gives the true cause for stopping
+PASS  [33s] admin 390 no reason store: nothing sticks out of the report sideways
+PASS  [34s] admin 390 no reason store: the page notice says the same
+PASS  [34s] admin 390 no reason store: suspending without a reason then works on the same server
+PASS  [35s] admin 1440 no reason store: it stopped after the first website, which the server refused
+PASS  [35s] admin 1440 no reason store: it is reported as refused
+PASS  [35s] admin 1440 no reason store: it says the true cause
+PASS  [35s] admin 1440 no reason store: and the next step: suspend without a reason, or have reasons kept
+PASS  [35s] admin 1440 no reason store: the server's own words are under Technical details
+PASS  [35s] admin 1440 no reason store: the summary gives the true cause for stopping
+PASS  [35s] admin 1440 no reason store: nothing sticks out of the report sideways
+PASS  [36s] admin 1440 no reason store: the page notice says the same
+PASS  [36s] admin 1440 no reason store: suspending without a reason then works on the same server
+PASS  [37s] keyboard 1440: Tab reaches kim's row menu
+PASS  [37s] keyboard 1440: the arrow keys reach "Suspend websites…"
+PASS  [37s] keyboard 1440: the reason field has focus when the dialog opens
+PASS  [37s] keyboard 1440: Enter in the field sends both websites with the reason
+PASS  [37s] keyboard 1440: focus is on Close
+PASS  [38s] keyboard 1440: focus is back on kim's row menu
+PASS  [39s] customer 390: the customer sees no customer rows and no Suspend or Resume websites
+PASS  [39s] customer 390: nothing was sent to the state route
+PASS  [41s] view-as 1440: the customer sees no customer rows and no Suspend or Resume websites
+PASS  [41s] view-as 1440: nothing was sent to the state route
+
+TOTAL  257 PASS, 0 FAIL

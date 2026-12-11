@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Changed
 
 - Delete website says what it does before it does it. The dialog lists
@@ -119,6 +121,251 @@
   a warning from 80% full, and gives a customer a step it can take
   wherever only the host can act ("Only your host can …"), with no button
   to a screen it cannot open. "Open site" is now "Visit website".
+- The menu sits under headings. An admin's jobs are under "Websites and
+  customers" (Websites, with New website and Move a website here under
+  it, Files, Customers), "Server" (Backups, Server) and "This panel"
+  (Security, Settings, Updates). A customer's menu is Home, Websites and
+  Files.
+
+### Added
+
+- Suspend or resume all of one customer's websites. A customer's row in
+  Customers offers "Suspend websites…" and "Resume websites…". The dialog
+  lists the customer's websites with the live ones ticked, leaves a
+  website another customer login also opens unticked and says who else
+  opens it, and takes one reason for all of them. The panel changes them
+  one after another and reports each: a website the server refused is
+  named with the server's words and what to do next, Stop ends the run
+  after the request in flight, and the rest are listed as not tried.
+  When the panel cannot tell whether a change was made, the run stops
+  there, reads the website again and reports what it found, or says the
+  website could not be checked; it does not call that "refused". A run
+  that stops says why it stopped.
+  Turning a customer's sign-in off still leaves their websites as they
+  are, and now says so. The search (Ctrl+K) finds the job.
+- Close customer. A customer's row in Customers offers "Close
+  customer…", for server admins. One dialog lists the customer's
+  websites with Keep or Delete for each (Keep to start with; a website
+  another login also opens says so), shows what a delete removes and
+  what stays, offers a last backup of each website to delete, and asks
+  for the sign-in name typed in full. The panel then makes the backups,
+  deletes the chosen websites one after another and removes the login
+  last. It stops at the first refusal or unclear answer and never
+  removes the login after one; a website that was only partly deleted is
+  reported as that. Before it deletes anything it reads the websites and
+  logins again, and when a website to delete has changed since the
+  dialog opened it sends nothing and asks again. Try again never sends a
+  finished step twice.
+- Email in a customer's menu. Sifruno hosts no mailboxes yet, and the
+  page says so: where the customer's email lives, what this panel does
+  and does not do for it, what to check in the domain's DNS before it
+  points here so that email keeps arriving (the MX record, SPF, and mail
+  or webmail names that are aliases of the domain), how a website sends
+  email, and who to ask, with the host's contact when it is set. An
+  admin reaches the page from Settings, Other settings, and from the
+  search, and sees the server's side: no mail server is installed, what
+  customers are told, and what each kind of move leaves out.
+- Move several websites from one cPanel server as one list. After signing
+  in to WHM, an admin filters the accounts, ticks up to 50 and reads one
+  review for all: what will not be carried, which accounts cannot be
+  moved and why, and which need a PHP choice. The list copies one account
+  at a time and asks for the WHM login again before each next account,
+  because the server makes one website at a time and each move ends its
+  own connection. It ends with one report; a failed account is named and
+  the list goes on. No website is switched over by the list: compare,
+  mark ready and the DNS change stay on each move's own page. Stop
+  finishes the running copy, and a reload brings the list back. The list
+  waits for each move's last steps before it starts the next account;
+  when the server is still busy it waits and asks again by itself. When
+  the server no longer accepts a connection, the list says why and asks
+  for the WHM login again. A read of the moves that fails is said and
+  tried again less often, and an ended sign-in offers "Sign in again"
+  with the list kept. With the list open in two tabs, one tab runs it
+  and the other follows.
+- A reason for a suspension. When an admin suspends a website, the
+  dialog asks for a "Reason, shown to the customer" (up to 200 letters,
+  optional). The customer reads it in the admin's own words on Home, on
+  the website's Overview and in its list, with who can resume the
+  website; the admin sees it with since when on the Websites list and the
+  website's Settings, where "Change the reason" saves a new one or
+  removes it. The reason goes when the website is resumed or deleted.
+- Activity: who changed what on this panel, and when. The Activity page
+  lists the changes made through the panel by an admin, a customer or an
+  API token, newest first under "Today", "Yesterday" and a date, with
+  what was done, the website or login it was about, who did it, and
+  "Refused" or "Failed" when it did not work. A search, "Only what
+  failed" and "Show older" narrow and extend the list. The panel keeps
+  the newest 5,000 to 10,000 changes in its own state folder; the same
+  change made again within an hour is one line with a count, and a
+  customer's login that makes more than 300 changes in a short time has
+  the rest counted, not listed. It keeps no passwords, file contents,
+  file names or settings: only that a change was made and how it ended.
+  Sign-ins and reads are not recorded. Only an admin's own session can
+  read it (`GET /api/v1/activity`); a customer, an admin viewing as a
+  customer and an API token are refused.
+- Alerts, on Settings: the panel checks the server every 5 minutes and
+  lists what needs attention, each with a link to the screen that fixes
+  it: a disk volume 85% full or more, a website's certificate that ends
+  within 14 days or has ended, and a website whose last backup failed. An
+  admin can save one webhook address (a chat channel's incoming webhook,
+  an automation or on-call tool) and turn "Send alerts" on: the panel
+  then sends one message when something starts needing attention and one
+  when it is resolved. "Send a test alert" says in words whether the
+  message arrived. Once saved, the address is never shown again, only its
+  host name, with Replace and Remove; a replaced address is told what
+  needs attention now. Customers get neither the section nor its API.
+  The settings, the findings and the last delivery are one private file
+  in the panel's state folder (`alerts/alerts.json`). `GET /api/v1/alerts`,
+  `POST /api/v1/alerts` and `POST /api/v1/alerts/test` take an admin's own
+  session only; an API token is refused on all three. A message goes out
+  as an HTTPS POST of JSON with a 10-second limit and no redirects, never
+  through a proxy, and never to this server itself, a link-local
+  address, a cloud metadata service or a multicast address; private
+  network addresses are allowed, for a chat server the host runs itself.
+- Ask your host to restore a backup. On a website's Backups tab a
+  customer, who cannot restore a backup itself, gets "Ask … to restore
+  this" on each backup. It writes the request (the website, the backup's
+  time, the backup's id under Technical details and an optional note of
+  what went wrong) and offers the ways to send it that the host entered
+  under Your business: an email with the subject and text filled in, the
+  support page, the phone number, and always "Copy the request". It says
+  that it restores nothing by itself. Nothing is sent to the server, and
+  who may restore does not change.
+- Several files at once. On a website's Files page every entry has a tick
+  box, and one box above the list ticks everything shown (only the
+  matches while a search is typed). With a selection the page says how
+  many are selected and offers Move, Delete and Clear. Move asks for the
+  destination once and says, by name and before anything is sent, which
+  entries cannot go there; Delete asks once, with how many files and
+  folders and the first five names. The work is one request per entry,
+  one after another, with its progress and a Stop. The report says how
+  many were done and, for each one that was not, its name, why and what
+  to do next, with a button that ticks just those again. Nothing is
+  overwritten, and a lost connection or an ended sign-in stops the rest.
+- Your business, on Settings: an admin enters the business name, a
+  support email, a support phone and an https:// support page, and sees
+  what customers will see while typing. Every customer then sees "Your
+  host" with that name and working links (email, phone, support page) on
+  Home and at the foot of the menu on every page. A field the server
+  refuses is named under the field; a save over someone else's newer
+  save changes nothing and offers "Load what is saved now". With nothing
+  set, customers see what they saw before. The record is one private
+  file in the panel's state folder (`host-contact/contact.json`), read
+  with `GET /api/v1/host-contact` by any signed-in session and saved
+  with `POST /api/v1/host-contact` by an admin's own session only; an
+  API token is refused on both.
+- Switch website, in a website's header: opens a list of the other
+  websites with a filter (by name or by another domain of the website)
+  and their state, and opens the chosen one on the same tab (Files,
+  Databases, Backups and so on), or on its Overview when it has no such
+  tab. It shows for anyone with two or more websites.
+- Find and Move in the file manager. "Find in this folder" filters the
+  open folder's list as you type, with `*` and `?` as wildcards, and
+  says how many of the entries match; a folder too large to list in
+  full says the search covers only the entries shown. "Move" sends a
+  file or folder to another folder of the same website, chosen by
+  browsing or by typing the path, never over an existing name, and
+  links to the folder it went to.
+- Limits on a website's Settings: an admin changes how many processes,
+  how much memory (in GB) and how many CPUs a website may use at one
+  time. The form shows the result in words as it is typed, puts the
+  defaults one click away, gives a field's range when its value is
+  outside it, takes an optional note for the server's history, and says
+  what saving does to the running website. The Overview's Limits line
+  links to it. A customer sees the limits and cannot change them.
+- Releases are built and published by a workflow. When the maintainer
+  pushes a version tag such as `v0.2.0`, GitHub runs every source check on
+  that commit, builds the release with the pinned Go and Node versions,
+  checks that its programs say they are that version, and publishes the
+  tarball with its SHA-256 and this changelog's section as notes. A tag
+  that is not a commit of `main`, is not newer than the last release, or
+  has no changelog section, or a commit with entries still under
+  "Unreleased", is refused before anything is built. The publish step
+  waits for the maintainer's approval in the `release` environment, and
+  checks that the tag still names the commit that was built.
+  CONTRIBUTING.md ("Releases") has the steps and the repository settings
+  to turn on first. Until now a release was built and uploaded by hand.
+- Updates: an admin opens **Updates** and sees which Sifruno the server
+  runs and the latest release on GitHub, with a link to what's new.
+  **Update now** asks first (the panel restarts and may not answer for a
+  minute or two; websites keep running), then follows the update and says
+  how it went: "Sifruno v1.3.0 is installed", or what failed, why and
+  what to do, with the log's last lines under Technical details. With no
+  release published, or one that is not newer, it says so and offers
+  Check again. Customers get neither the page nor its API.
+  The panel asks GitHub's latest release with a 10-second timeout, a
+  1 MiB limit and a 5-minute cache (`GET /api/v1/updates`, admins only).
+  The broker's one update operation takes a validated release tag and
+  starts `/usr/local/lib/sifruno/bin/sifruno-update` in the transient
+  unit `sifruno-update.service`, one at a time. The updater runs that
+  release's get.sh with the options `install.sh` recorded in
+  `/etc/sifruno/install-options` and keeps its state and log in
+  `/var/lib/sifruno-update`. `sifruno --version` prints the release, which
+  `build-release.sh` stamps from the tag. docs/installation.md (Update
+  Sifruno) covers updating from the panel and from the command line.
+- A website moved from another Linux server keeps the PHP settings the old
+  server gave single folders below its document root:
+  - an Apache `<Directory>` section for a folder, when the site's PHP ran in
+    mod_php;
+  - a `.user.ini` in a folder, when the site's PHP read `.user.ini` files
+    (PHP-FPM, or LSPHP with `LSPHP_ENABLE_USER_INI=on`);
+  - an OpenLiteSpeed context that only sets PHP.
+  They are laid together as the old server applied them. A deeper folder
+  wins, and a `php_admin` line or nginx's `PHP_ADMIN_VALUE` keeps its lock;
+  each line that did nothing or does not carry is named in the plan. The
+  plan lists each folder's settings ("PHP setting 512M for the folder /sub/
+  and the folders below it"). The copy writes them as one OpenLiteSpeed
+  context per folder, at most 16 folders and 128 settings, and only while
+  the folder exists. Live runs on Apache with mod_php, on nginx with
+  PHP-FPM and on OpenLiteSpeed are in `docs/proofs/folder-php`. A folder's
+  `.htaccess` PHP lines are still not converted, as before.
+
+### Fixed
+
+- A development build is no longer told that a release is an update.
+  The Updates page offered "Update available: v0.1.0" to any server that
+  runs a build made from source, even one far ahead of that release, and
+  Update now would have installed the older release over it. A build's
+  commit cannot be ordered against a release offline, so the page now
+  says that, keeps the build and commit under Technical details, and
+  offers the latest release as its own choice, "Install vX instead",
+  whose question says the release may be older than this build. The API
+  refuses that install unless the request says
+  `replace_development_build: true`.
+- In Files, the Move form keeps the keyboard where it belongs when a
+  folder is opened by keyboard. Some of the time focus used to jump back
+  to the dialog itself, or away from a control the person had already
+  tabbed to (such as "Move here"). It now waits on "Destination" while
+  the folder is read, then goes to the first folder inside, and focus
+  the person has moved meanwhile stays where they put it.
+- Restoring a backup, or moving a website here, no longer fails on a
+  database dump that has no `SET NAMES` line and holds a 4-byte character
+  such as an emoji (`ERROR 1366 Incorrect string value`). The dump is now
+  read as utf8mb4, the character set Sifruno writes its own dumps in. A
+  dump that names its own character set is read as before.
+- A panel restart while a website move was in its last steps (comparing
+  the copy with the old site, or removing the migration key) no longer
+  leaves that step shown as running for ever, with "Compare again" greyed
+  out for good. When the panel starts, such a step is recorded as not
+  done, with what to do next: press Compare again, or remove the key line
+  the message names (the account service also ends the migration 24 hours
+  after you connected). The copy and the move's own result stay as they
+  were.
+- On a phone, an error's Technical details no longer run past the error
+  box and widen the page when they hold a long URL or path: the text now
+  wraps inside the box, on every page.
+- Moving a website from a cPanel server no longer stops when one of the
+  account's databases has a name Sifruno cannot hold, such as
+  `user_backup-5.26.2024_17-48-04_x.tar`, which cPanel's "Restore a MySQL
+  Database" makes when it is given a whole backup file. That database (or
+  database user) stays on the old server, the plan says so with what to do,
+  and the rest of the website moves. Before, the whole move failed with "a
+  database name lacks the account's prefix", although the name had the
+  prefix.
+
+## [0.1.0] - 2026-12-08
+
+### Changed
 
 - A move's plan now says what a PHP setting it does not carry did and
   what to do: an extension or Zend extension (such as ionCube Loader)
@@ -136,12 +383,9 @@
   `.phar` and PHP's other suffixes: DirectAdmin's servers run `.inc` files
   as PHP, so a moved site's would otherwise be sent with their source
   code. A folder or a name such as `/inc/` or `a.inc.txt` is still served.
-- The menu names jobs, with the older screens folded under More and your
-  Account at its foot. An admin's sit under three headings: "Websites and
-  customers" (Websites, with New website and Move a website here under
-  it, Files, Customers), "Server" (Backups, Server) and "This panel"
-  (Security, Settings, Updates). A customer's are Home, Websites and
-  Files. Home opens on "This server" (websites up,
+- The menu names eight jobs (Home, Websites, Files, Customers, Backups,
+  Server, Security, Settings), with the older screens folded under More
+  and your Account at its foot. Home opens on "This server" (websites up,
   certificates, backups and disk, each with a status light), then what
   needs attention with one button each (a failed website job, a disk
   getting full, a certificate that ended), a one-line Get started and your
@@ -339,203 +583,6 @@
 
 ### Added
 
-- Suspend or resume all of one customer's websites. A customer's row in
-  Customers offers "Suspend websites…" and "Resume websites…". The dialog
-  lists the customer's websites with the live ones ticked, leaves a
-  website another customer login also opens unticked and says who else
-  opens it, and takes one reason for all of them. The panel changes them
-  one after another and reports each: a website the server refused is
-  named with the server's words and what to do next, Stop ends the run
-  after the request in flight, and the rest are listed as not tried.
-  When the panel cannot tell whether a change was made, the run stops
-  there, reads the website again and reports what it found, or says the
-  website could not be checked; it does not call that "refused". A run
-  that stops says why it stopped.
-  Turning a customer's sign-in off still leaves their websites as they
-  are, and now says so. The search (Ctrl+K) finds the job.
-- Close customer. A customer's row in Customers offers "Close
-  customer…", for server admins. One dialog lists the customer's
-  websites with Keep or Delete for each (Keep to start with; a website
-  another login also opens says so), shows what a delete removes and
-  what stays, offers a last backup of each website to delete, and asks
-  for the sign-in name typed in full. The panel then makes the backups,
-  deletes the chosen websites one after another and removes the login
-  last. It stops at the first refusal or unclear answer and never
-  removes the login after one; a website that was only partly deleted is
-  reported as that. Before it deletes anything it reads the websites and
-  logins again, and when a website to delete has changed since the
-  dialog opened it sends nothing and asks again. Try again never sends a
-  finished step twice.
-- Email in a customer's menu. Sifruno hosts no mailboxes yet, and the
-  page says so: where the customer's email lives, what this panel does
-  and does not do for it, what to check in the domain's DNS before it
-  points here so that email keeps arriving (the MX record, SPF, and mail
-  or webmail names that are aliases of the domain), how a website sends
-  email, and who to ask, with the host's contact when it is set. An
-  admin reaches the page from Settings, Other settings, and from the
-  search, and sees the server's side: no mail server is installed, what
-  customers are told, and what each kind of move leaves out.
-- Move several websites from one cPanel server as one list. After signing
-  in to WHM, an admin filters the accounts, ticks up to 50 and reads one
-  review for all: what will not be carried, which accounts cannot be
-  moved and why, and which need a PHP choice. The list copies one account
-  at a time and asks for the WHM login again before each next account,
-  because the server makes one website at a time and each move ends its
-  own connection. It ends with one report; a failed account is named and
-  the list goes on. No website is switched over by the list: compare,
-  mark ready and the DNS change stay on each move's own page. Stop
-  finishes the running copy, and a reload brings the list back. The list
-  waits for each move's last steps before it starts the next account;
-  when the server is still busy it waits and asks again by itself. When
-  the server no longer accepts a connection, the list says why and asks
-  for the WHM login again. A read of the moves that fails is said and
-  tried again less often, and an ended sign-in offers "Sign in again"
-  with the list kept. With the list open in two tabs, one tab runs it
-  and the other follows.
-- A reason for a suspension. When an admin suspends a website, the
-  dialog asks for a "Reason, shown to the customer" (up to 200 letters,
-  optional). The customer reads it in the admin's own words on Home, on
-  the website's Overview and in its list, with who can resume the
-  website; the admin sees it with since when on the Websites list and the
-  website's Settings, where "Change the reason" saves a new one or
-  removes it. The reason goes when the website is resumed or deleted.
-- Activity: who changed what on this panel, and when. The Activity page
-  lists the changes made through the panel by an admin, a customer or an
-  API token, newest first under "Today", "Yesterday" and a date, with
-  what was done, the website or login it was about, who did it, and
-  "Refused" or "Failed" when it did not work. A search, "Only what
-  failed" and "Show older" narrow and extend the list. The panel keeps
-  the newest 5,000 to 10,000 changes in its own state folder; the same
-  change made again within an hour is one line with a count, and a
-  customer's login that makes more than 300 changes in a short time has
-  the rest counted, not listed. It keeps no passwords, file contents,
-  file names or settings: only that a change was made and how it ended.
-  Sign-ins and reads are not recorded. Only an admin's own session can
-  read it (`GET /api/v1/activity`); a customer, an admin viewing as a
-  customer and an API token are refused.
-- Alerts, on Settings: the panel checks the server every 5 minutes and
-  lists what needs attention, each with a link to the screen that fixes
-  it: a disk volume 85% full or more, a website's certificate that ends
-  within 14 days or has ended, and a website whose last backup failed. An
-  admin can save one webhook address (a chat channel's incoming webhook,
-  an automation or on-call tool) and turn "Send alerts" on: the panel
-  then sends one message when something starts needing attention and one
-  when it is resolved. "Send a test alert" says in words whether the
-  message arrived. Once saved, the address is never shown again, only its
-  host name, with Replace and Remove; a replaced address is told what
-  needs attention now. Customers get neither the section nor its API.
-
-  The settings, the findings and the last delivery are one private file
-  in the panel's state folder (`alerts/alerts.json`). `GET /api/v1/alerts`,
-  `POST /api/v1/alerts` and `POST /api/v1/alerts/test` take an admin's own
-  session only; an API token is refused on all three. A message goes out
-  as an HTTPS POST of JSON with a 10-second limit and no redirects, never
-  through a proxy, and never to this server itself, a link-local
-  address, a cloud metadata service or a multicast address; private
-  network addresses are allowed, for a chat server the host runs itself.
-- Ask your host to restore a backup. On a website's Backups tab a
-  customer, who cannot restore a backup itself, gets "Ask … to restore
-  this" on each backup. It writes the request (the website, the backup's
-  time, the backup's id under Technical details and an optional note of
-  what went wrong) and offers the ways to send it that the host entered
-  under Your business: an email with the subject and text filled in, the
-  support page, the phone number, and always "Copy the request". It says
-  that it restores nothing by itself. Nothing is sent to the server, and
-  who may restore does not change.
-- Several files at once. On a website's Files page every entry has a tick
-  box, and one box above the list ticks everything shown (only the
-  matches while a search is typed). With a selection the page says how
-  many are selected and offers Move, Delete and Clear. Move asks for the
-  destination once and says, by name and before anything is sent, which
-  entries cannot go there; Delete asks once, with how many files and
-  folders and the first five names. The work is one request per entry,
-  one after another, with its progress and a Stop. The report says how
-  many were done and, for each one that was not, its name, why and what
-  to do next, with a button that ticks just those again. Nothing is
-  overwritten, and a lost connection or an ended sign-in stops the rest.
-
-- Your business, on Settings: an admin enters the business name, a
-  support email, a support phone and an https:// support page, and sees
-  what customers will see while typing. Every customer then sees "Your
-  host" with that name and working links (email, phone, support page) on
-  Home and at the foot of the menu on every page. A field the server
-  refuses is named under the field; a save over someone else's newer
-  save changes nothing and offers "Load what is saved now". With nothing
-  set, customers see what they saw before. The record is one private
-  file in the panel's state folder (`host-contact/contact.json`), read
-  with `GET /api/v1/host-contact` by any signed-in session and saved
-  with `POST /api/v1/host-contact` by an admin's own session only; an
-  API token is refused on both.
-- Switch website, in a website's header: opens a list of the other
-  websites with a filter (by name or by another domain of the website)
-  and their state, and opens the chosen one on the same tab (Files,
-  Databases, Backups and so on), or on its Overview when it has no such
-  tab. It shows for anyone with two or more websites.
-- Find and Move in the file manager. "Find in this folder" filters the
-  open folder's list as you type, with `*` and `?` as wildcards, and
-  says how many of the entries match; a folder too large to list in
-  full says the search covers only the entries shown. "Move" sends a
-  file or folder to another folder of the same website, chosen by
-  browsing or by typing the path, never over an existing name, and
-  links to the folder it went to.
-
-- Limits on a website's Settings: an admin changes how many processes,
-  how much memory (in GB) and how many CPUs a website may use at one
-  time. The form shows the result in words as it is typed, puts the
-  defaults one click away, gives a field's range when its value is
-  outside it, takes an optional note for the server's history, and says
-  what saving does to the running website. The Overview's Limits line
-  links to it. A customer sees the limits and cannot change them.
-- Releases are built and published by a workflow. When the maintainer
-  pushes a version tag such as `v0.2.0`, GitHub runs every source check on
-  that commit, builds the release with the pinned Go and Node versions,
-  checks that its programs say they are that version, and publishes the
-  tarball with its SHA-256 and this changelog's section as notes. A tag
-  that is not a commit of `main`, is not newer than the last release, or
-  has no changelog section, or a commit with entries still under
-  "Unreleased", is refused before anything is built. The publish step
-  waits for the maintainer's approval in the `release` environment, and
-  checks that the tag still names the commit that was built.
-  CONTRIBUTING.md ("Releases") has the steps and the repository settings
-  to turn on first. Until now a release was built and uploaded by hand.
-- Updates: an admin opens **Updates** and sees which Sifruno the server
-  runs and the latest release on GitHub, with a link to what's new.
-  **Update now** asks first (the panel restarts and may not answer for a
-  minute or two; websites keep running), then follows the update and says
-  how it went: "Sifruno v1.3.0 is installed", or what failed, why and
-  what to do, with the log's last lines under Technical details. With no
-  release published, or one that is not newer, it says so and offers
-  Check again. Customers get neither the page nor its API.
-
-  The panel asks GitHub's latest release with a 10-second timeout, a
-  1 MiB limit and a 5-minute cache (`GET /api/v1/updates`, admins only).
-  The broker's one update operation takes a validated release tag and
-  starts `/usr/local/lib/sifruno/bin/sifruno-update` in the transient
-  unit `sifruno-update.service`, one at a time. The updater runs that
-  release's get.sh with the options `install.sh` recorded in
-  `/etc/sifruno/install-options` and keeps its state and log in
-  `/var/lib/sifruno-update`. `sifruno --version` prints the release, which
-  `build-release.sh` stamps from the tag. docs/installation.md (Update
-  Sifruno) covers updating from the panel and from the command line.
-
-- A website moved from another Linux server keeps the PHP settings the old
-  server gave single folders below its document root:
-  - an Apache `<Directory>` section for a folder, when the site's PHP ran in
-    mod_php;
-  - a `.user.ini` in a folder, when the site's PHP read `.user.ini` files
-    (PHP-FPM, or LSPHP with `LSPHP_ENABLE_USER_INI=on`);
-  - an OpenLiteSpeed context that only sets PHP.
-
-  They are laid together as the old server applied them. A deeper folder
-  wins, and a `php_admin` line or nginx's `PHP_ADMIN_VALUE` keeps its lock;
-  each line that did nothing or does not carry is named in the plan. The
-  plan lists each folder's settings ("PHP setting 512M for the folder /sub/
-  and the folders below it"). The copy writes them as one OpenLiteSpeed
-  context per folder, at most 16 folders and 128 settings, and only while
-  the folder exists. Live runs on Apache with mod_php, on nginx with
-  PHP-FPM and on OpenLiteSpeed are in `docs/proofs/folder-php`. A folder's
-  `.htaccess` PHP lines are still not converted, as before.
-
 - Install with one command: `curl -fsSL https://get.hostlelo.com | sudo bash`
   runs `scripts/install/get.sh` on a fresh AlmaLinux 9 server. It checks
   the server, then downloads the latest release (or the tag `--version`
@@ -544,13 +591,11 @@
   `SHA256SUMS`, then runs the release's `install.sh` with the options
   given and removes what it downloaded. A download cut off part-way runs
   nothing.
-
   `deploy/cloudflare/get-hostlelo` is the Cloudflare Worker that serves
   get.sh at `get.hostlelo.com`, from a pinned release tag or commit, with
   an optional SHA-256 pin. When it cannot serve the script, it answers
   with one that says why and exits 1. It has no dependencies and holds no
   secret; its README says how to deploy it.
-
   The one-liner works once the first release is published and the Worker
   is deployed. The README is rewritten around it.
 - Move a website here, from another Linux server: a website that is not
@@ -860,7 +905,6 @@
 - Move a website from cPanel with the old server's WHM login (an API token or
   the root password, kept in memory only). Copying over SSH stays as "Use SSH
   instead".
-
 - Files for an open-source project: `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`
   (Contributor Covenant 2.1), `SECURITY.md` (private vulnerability
   reporting), `NOTICE`, and `CLA.md`, an individual contributor licence
@@ -913,19 +957,16 @@
 - `internal/olsweb`: renders OpenLiteSpeed config for a site from a typed spec.
 - `scripts/devvm`: a disposable AlmaLinux 9 dev VM, the Phase 0 proofs and
   the Phase 1 panel shell proof (`proof.sh panel-shell`).
-
 - Recovery archive v1 (`recovery-2026-10-11-v1`) for the Windows-server handoff:
   all 270 original dirty source paths, 130 recovery branches, an offline Git
   bundle and 11,995 additional artifact paths with checksums and a tested restore
   helper. User-selected secrets/runtime-state exclusions are explicit in
   `docs/server-recovery.md`. This is an archival prerelease, not a product release.
-
 - Combined native static website lifecycle from reviewed PR62–67: display-name
   editing, sequential multiple-file upload, saved-file HTTP preview, single-file
   snapshot restore, snapshot recovery as a separate website and exact-confirmed
   website removal. Original feature evidence and combined browser evidence are
   linked in `docs/website-lifecycle-integration.md`.
-
 - Confirmed removal of a selected saved native ZIP, freeing backup capacity while
   preserving the website's served files and remaining snapshots.
 - Preview and explicitly restore a downloaded native Sifruno ZIP into an existing
@@ -940,47 +981,6 @@
   and site revision, with existing backup restoration for recovery.
 
 ### Fixed
-
-- A development build is no longer told that a release is an update.
-  The Updates page offered "Update available: v0.1.0" to any server that
-  runs a build made from source, even one far ahead of that release, and
-  Update now would have installed the older release over it. A build's
-  commit cannot be ordered against a release offline, so the page now
-  says that, keeps the build and commit under Technical details, and
-  offers the latest release as its own choice, "Install vX instead",
-  whose question says the release may be older than this build. The API
-  refuses that install unless the request says
-  `replace_development_build: true`.
-- In Files, the Move form keeps the keyboard where it belongs when a
-  folder is opened by keyboard. Some of the time focus used to jump back
-  to the dialog itself, or away from a control the person had already
-  tabbed to (such as "Move here"). It now waits on "Destination" while
-  the folder is read, then goes to the first folder inside, and focus
-  the person has moved meanwhile stays where they put it.
-- Restoring a backup, or moving a website here, no longer fails on a
-  database dump that has no `SET NAMES` line and holds a 4-byte character
-  such as an emoji (`ERROR 1366 Incorrect string value`). The dump is now
-  read as utf8mb4, the character set Sifruno writes its own dumps in. A
-  dump that names its own character set is read as before.
-- A panel restart while a website move was in its last steps (comparing
-  the copy with the old site, or removing the migration key) no longer
-  leaves that step shown as running for ever, with "Compare again" greyed
-  out for good. When the panel starts, such a step is recorded as not
-  done, with what to do next: press Compare again, or remove the key line
-  the message names (the account service also ends the migration 24 hours
-  after you connected). The copy and the move's own result stay as they
-  were.
-- On a phone, an error's Technical details no longer run past the error
-  box and widen the page when they hold a long URL or path: the text now
-  wraps inside the box, on every page.
-- Moving a website from a cPanel server no longer stops when one of the
-  account's databases has a name Sifruno cannot hold, such as
-  `user_backup-5.26.2024_17-48-04_x.tar`, which cPanel's "Restore a MySQL
-  Database" makes when it is given a whole backup file. That database (or
-  database user) stays on the old server, the plan says so with what to do,
-  and the rest of the website moves. Before, the whole move failed with "a
-  database name lacks the account's prefix", although the name had the
-  prefix.
 
 - The panel sends its scripts as `text/javascript` on every server. Its
   file server took the type from the host's MIME table, and AlmaLinux 9's
@@ -1106,5 +1106,6 @@
   backup recovery remain available in the same website workflow.
 
 Earlier deliveries and their original evidence are recorded in
-the delivery plan (an internal document, not published). This section is an unreleased source
-change, not a production release or hosting-compatibility qualification.
+the delivery plan (an internal document, not published). These are
+source releases for testing, not production releases or a
+hosting-compatibility qualification.

@@ -183,7 +183,7 @@ try {
   log(`  server: ${host}; username: ${site.username}; folder: public_html`);
   check("the status says off: no SSH keys yet", (await page.getByTestId("sftp-status").innerText()).trim() === "Off: no SSH keys yet");
   check("the empty state shows", await page.getByTestId("sftp-empty").isVisible());
-  check("no port is stated outside the help", !/\bport\b/i.test((await page.getByTestId("sftp-access").innerText()).split("How SFTP works")[0]));
+  check("no port is stated outside the help", !/\bport\b/i.test((await page.getByTestId("sftp-access").innerText()).split("Connect with an SFTP app")[0]));
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByTestId("sftp-username-copy").click();
   check("Copy puts the username on the clipboard", (await page.evaluate(() => navigator.clipboard.readText())) === site.username);

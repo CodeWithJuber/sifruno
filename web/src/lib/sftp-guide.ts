@@ -215,7 +215,8 @@ export const guideApps: readonly GuideApp[] = [
       [ui("Server"), ": ", v("host"), ". ", ui("Username"), ": ", v("username"), "."],
       [ui("SSH Private Key"), ": choose ", code("id_ed25519"), " in the .ssh folder of your home folder. ", ...hiddenFolder, " Leave ", ui("Password"), " empty."],
       ["Press ", ui("Connect"), ". If the key has a passphrase, Cyberduck asks for it."],
-      ["Another port from your host: Cyberduck's documentation does not describe a port box in this window; it reads the port from a ", code("Port"), " line for this server in ", code("~/.ssh/config"), " (see its SFTP help page)."],
+      // Cyberduck's pages name no port field in this window; they do say it reads Port from ~/.ssh/config.
+      ["Another port from your host: if the window has a ", ui("Port"), " box, type it there. Cyberduck also reads a ", code("Port"), " line for this server in ", code("~/.ssh/config"), " (its SFTP help page says how)."],
     ],
     sources: [
       "https://docs.cyberduck.io/protocols/sftp/",
@@ -406,7 +407,7 @@ export function troubles(context: { restricted: boolean; host: string; hostIsDom
       title: "Where the files are",
       steps: [
         ["You start in your home folder, which belongs to ", v("username"), ". The website's files are in ", v("folder"), "."],
-        ["A file you upload keeps the permissions it had on your computer. The file manager above shows them and can change them."],
+        ["A file you upload can arrive with the permissions it had on your computer. The file manager above shows them and can change them."],
         ["A key opens the files only: ssh with it signs in but gives no command line."],
       ],
     },

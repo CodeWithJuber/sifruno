@@ -190,7 +190,7 @@ test("installing a release over a development build is its own explicit request"
   });
   assert.deepEqual(calls.map((c) => c.body), [{ tag: "v1.3.0", replace_development_build: true }, { tag: "v1.3.0" }, { tag: "v1.3.0" }]);
   // The server's 409 for a development build without the field, in its own words.
-  const refused = { status: 409, detail: "This server runs dev (abc1234), a development build, and Sifruno cannot tell whether v1.3.0 is newer or older than it, so nothing was started.", errors: [{ message: "POST /api/v1/updates: replace_development_build is not true" }] };
+  const refused = { status: 409, detail: "This server runs a development build of Sifruno (dev (abc1234)), so Sifruno cannot tell whether v1.3.0 is newer or older than it, and nothing was started.", errors: [{ message: "POST /api/v1/updates: replace_development_build is not true" }] };
   await withFetch(server(() => json(refused, 409)).mock, async () => {
     await assert.rejects(api.startUpdate("v1.3.0"), (e) => e.status === 409 && e.why === refused.detail && /replace_development_build is not true/.test(e.technical));
   });

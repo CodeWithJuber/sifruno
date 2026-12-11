@@ -285,6 +285,9 @@ func TestADevelopmentBuildIsNotToldAReleaseIsAnUpdate(t *testing.T) {
 }
 
 func TestReplacingADevelopmentBuildNeedsTheExplicitField(t *testing.T) {
+	commit := version.Commit
+	version.Commit = "3f9c2ab"
+	t.Cleanup(func() { version.Commit = commit })
 	f, _, _ := updatesFixture(t, "", githubStandIn(t, 200, "v1.3.0"))
 	cookie, csrf := websiteSignIn(t, f)
 	for _, body := range []any{
@@ -293,7 +296,7 @@ func TestReplacingADevelopmentBuildNeedsTheExplicitField(t *testing.T) {
 	} {
 		w := websiteRequest(f.handler, "POST", "/api/v1/updates", body, cookie, csrf)
 		detail := problemDetail(t, w)
-		if w.Code != 409 || !strings.Contains(detail, "a development build") || !strings.Contains(detail, "cannot tell whether v1.3.0 is newer or older") ||
+		if w.Code != 409 || !strings.Contains(detail, "This server runs a development build of Sifruno (dev (3f9c2ab))") || !strings.Contains(detail, "cannot tell whether v1.3.0 is newer or older") ||
 			!strings.Contains(detail, "nothing was started") || !strings.Contains(detail, "Install v1.3.0 instead") || len(updateStarts) != 0 {
 			t.Fatalf("%v: %d %s %v", body, w.Code, w.Body.String(), updateStarts)
 		}
@@ -324,5 +327,25 @@ func TestReleaseInstallsAreUnchangedByTheDevelopmentBuildField(t *testing.T) {
 	got := readUpdates(t, websiteRequest(f.handler, "POST", "/api/v1/updates", map[string]any{"tag": "v1.3.0"}, cookie, csrf))
 	if got.Run == nil || got.Run.State != "running" || len(updateStarts) != 1 {
 		t.Fatalf("%+v %v", got.Run, updateStarts)
+	}
+}
+
+// A build that does not say which version it is is named that way, not as
+// "unknown".
+func TestAnUnknownBuildIsRefusedInWords(t *testing.T) {
+	commit := version.Commit
+	version.Commit = ""
+	t.Cleanup(func() { version.Commit = commit })
+	f, _, _ := updatesFixture(t, "not-a-tag", githubStandIn(t, 200, "v1.3.0"))
+	cookie, csrf := websiteSignIn(t, f)
+	w := websiteRequest(f.handler, "POST", "/api/v1/updates", map[string]any{"tag": "v1.3.0"}, cookie, csrf)
+	detail := problemDetail(t, w)
+	t.Logf("installed %q: %s", version.Current().Version, detail)
+	if version.Current().Version == "unknown" {
+		if w.Code != 409 || !strings.HasPrefix(detail, "This server runs a Sifruno build that does not say which version it is, so Sifruno cannot tell") || strings.Contains(detail, "runs unknown") {
+			t.Fatalf("%d %s", w.Code, detail)
+		}
+	} else if w.Code != 409 || !strings.HasPrefix(detail, "This server runs a development build of Sifruno (dev (") {
+		t.Fatalf("%d %s", w.Code, detail)
 	}
 }

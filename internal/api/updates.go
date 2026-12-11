@@ -101,7 +101,7 @@ func registerUpdates(a huma.API, o Options) {
 			installed := version.Current()
 			switch {
 			case !installed.Release && !in.Body.ReplaceDevelopmentBuild:
-				return nil, huma.Error409Conflict("This server runs "+installed.Version+", a development build, and Sifruno cannot tell whether "+tag+" is newer or older than it, so nothing was started. If you want "+tag+" to replace this build, choose Install "+tag+" instead on the Updates page.", errors.New("POST "+updatesPath+": replace_development_build is not true; installed "+installed.Version+", not a release"))
+				return nil, huma.Error409Conflict(notARelease(installed)+", so Sifruno cannot tell whether "+tag+" is newer or older than it, and nothing was started. If you want "+tag+" to replace this build, choose Install "+tag+" instead on the Updates page.", errors.New("POST "+updatesPath+": replace_development_build is not true; installed "+installed.Version+", not a release"))
 			case installed.Release && !newer(tag, installed):
 				return nil, huma.Error409Conflict("This server already runs Sifruno " + installed.Version + ", which is not older than " + tag + ", so nothing was started.")
 			}
@@ -128,6 +128,15 @@ func registerUpdates(a huma.API, o Options) {
 			}
 			return &updatesOutput{Body: updatesReport(ctx, o, false)}, nil
 		})
+}
+
+// notARelease says what a server that runs no release runs: a development
+// build, or a build that does not say which version it is.
+func notARelease(installed version.Info) string {
+	if installed.Version == "unknown" {
+		return "This server runs a Sifruno build that does not say which version it is"
+	}
+	return "This server runs a development build of Sifruno (" + installed.Version + ")"
 }
 
 // newer reports whether tag is newer than the installed Sifruno. A build

@@ -481,7 +481,7 @@ function SiteTable({ sites, column, actionsOf, busyId }: { sites: Website[]; col
               {site.state === "partly_deleted" ? <span className="text-muted-foreground">None</span> : <StatusLight fact={certificateFact(site.https)} />}
             </TableCell>
             <TableCell data-label="PHP" className={`${stackedCell} tabular-nums`} data-testid="website-php">{site.php_version || <span className="text-muted-foreground">Not reported</span>}</TableCell>
-            <TableCell data-label="Type" className={stackedCell} data-testid="website-type">{site.kind === "php" ? "PHP site"
+            <TableCell data-label="Type" className={stackedCell} data-testid="website-type">{site.kind === "php" ? "PHP website"
               : <span>WordPress <span className="text-muted-foreground tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></span>}</TableCell>
             <TableCell data-label="Disk" className={`${stackedCell} whitespace-normal`} data-testid="website-usage">{site.usage
               ? <span className="flex flex-col gap-1" title={`Traffic: ${trafficText(site.usage)}`}><DiskMeter usage={site.usage} /></span>

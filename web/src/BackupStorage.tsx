@@ -339,8 +339,9 @@ export function BackupStorage() {
       <CircleAlert aria-hidden="true" />
       <AlertTitle>No backup can run on this server yet</AlertTitle>
       <AlertDescription className="flex flex-col gap-1">
-        <div>The backup program restic is missing, or is not the version the panel needs.</div>
-        <div><span className="font-medium">Next step:</span> Run the installer again; it installs restic 0.20.0. Then reload this page.</div>
+        <div>The backup program is missing, or is not the version the panel needs.</div>
+        <div><span className="font-medium">Next step:</span> Run the installer again; it installs the version the panel needs. Then reload this page.</div>
+        <TechnicalDetails>restic is missing or is not the expected version; the installer installs restic 0.20.0</TechnicalDetails>
       </AlertDescription>
     </Alert>}
     {notice && <Alert variant="success" role="status" data-testid="backup-storage-notice" ref={noticeRef} tabIndex={-1}>

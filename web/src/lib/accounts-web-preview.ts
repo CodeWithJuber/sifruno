@@ -34,10 +34,10 @@ export class AccountsWebPreviewError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
 }
 export function previewErrorMessage(status: number): string {
-  if (status === 401) return "Your local operator session expired. Sign in again to request a new preview.";
-  if (status === 403) return "Preview access was denied. Check your local operator session and request origin.";
-  if (status === 409) return "The broker inventory changed. Refresh the accounts and request a new preview.";
-  if (status === 503) return "Native web preview is unavailable. Check the broker opt-in and recovery status; this is not a serving-health result.";
+  if (status === 401) return "Your sign-in has ended. Sign in again to request a new preview.";
+  if (status === 403) return "The panel refused the preview because the session or page origin did not match. Sign in again, then request a new preview.";
+  if (status === 409) return "The hosting accounts changed. Refresh the list and request a new preview.";
+  if (status === 503) return "The web server settings preview is not available: it is not turned on in the Panel helper, the helper does not answer, or a hosting account needs recovery. This says nothing about whether websites are serving.";
   return "The preview could not be read. Retry after checking the local connection.";
 }
 export function parseAccountsWebPreview(raw: string): AccountsWebPreview {
@@ -60,7 +60,7 @@ export function parseAccountsWebPreview(raw: string): AccountsWebPreview {
     }
     if (!validAccountsWebPreview(value)) throw new Error("invalid metadata");
   } catch {
-    throw new AccountsWebPreviewError(0, "invalid_response", "The service returned invalid preview metadata. No preview is shown; retry or inspect the broker.");
+    throw new AccountsWebPreviewError(0, "invalid_response", "The server's answer about the preview was not in the form the panel expects. No preview is shown; try again, or check the Panel helper on the Server page.");
   }
   return value;
 }

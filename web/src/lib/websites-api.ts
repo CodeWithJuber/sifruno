@@ -304,7 +304,7 @@ export function phpChange(site: WebsiteDetail): PhpChange {
   if (site.state === "suspended") return { kind: "blocked", why: "Resume the website to change its PHP version." };
   if (site.state === "partly_deleted") return { kind: "blocked", why: "The hosting account is already deleted, so the PHP version cannot change." };
   if (site.state !== "active") return { kind: "blocked", why: "The PHP version cannot change until the hosting account has been checked." };
-  if (site.site_folder_changed) return { kind: "blocked", why: "The PHP version cannot change while the site's folder is changed. Fix the folder first." };
+  if (site.site_folder_changed) return { kind: "blocked", why: "The PHP version cannot change while the website's folder is changed. Fix the folder first." };
   if (site.php_versions.length === 0) return { kind: "blocked", why: "The panel found no PHP versions installed on this server." };
   const versions = site.php_versions.filter((version) => version !== site.php_version);
   if (versions.length === 0) return { kind: "blocked", why: `PHP ${site.php_version} is the only version installed on this server.` };
@@ -334,15 +334,15 @@ export function folderNotice(site: Website): FolderNotice | undefined {
   if (site.state === "partly_deleted") return undefined;
   if (site.site_folder_changed) return {
     kind: "changed",
-    what: "The site's folder was changed from inside the hosting account.",
-    why: "public_html in the account's home was renamed, replaced or removed, or the permissions of the home or public_html changed. Sifruno only works on the folder it recorded, so the PHP version, HTTPS and WordPress of this site cannot change, and the site may not load. Other websites are not affected, and you can still suspend or delete this one.",
-    next: "Ask the site's owner to put the old public_html back. If it is gone, check that the new public_html holds the site, then use it.",
+    what: "The website's folder was changed from inside the hosting account.",
+    why: "public_html in the account's home was renamed, replaced or removed, or the permissions of the home or public_html changed. Sifruno only works on the folder it recorded, so the PHP version, HTTPS and WordPress of this website cannot change, and the website may not load. Other websites are not affected, and you can still suspend or delete this one.",
+    next: "Ask the website's owner to put the old public_html back. If it is gone, check that the new public_html holds the website, then use it.",
   };
   if (site.state === "recovery_required") return {
     kind: "review",
     what: "The hosting account needs a check.",
-    why: "The account service found a change it did not make, or has a change it did not finish, and refuses changes until it is checked. Earlier versions also marked an account this way when only its public_html folder changed.",
-    next: "If public_html was changed, use the account's current public_html. Otherwise ask whoever runs this server to check the hosting account.",
+    why: "The Panel helper found a change it did not make, or has a change it did not finish, and refuses changes until it is checked. Earlier versions also marked an account this way when only its public_html folder changed.",
+    next: "If public_html was changed, use the account's current public_html. Otherwise check the hosting account on the server.",
   };
   return undefined;
 }
@@ -350,7 +350,7 @@ export function folderNotice(site: Website): FolderNotice | undefined {
 // A sentence for the end of a delete: the suspend the panel did first, if
 // any, what went, and what was left alone.
 export function deletedSummary(done: WebsiteDeleted): string {
-  const suspended = done.suspended_first ? "The site's processes kept running, so the panel suspended the site first, then deleted it. " : "";
+  const suspended = done.suspended_first ? "The website's processes kept running, so the panel suspended the website first, then deleted it. " : "";
   const removed = done.removed.length ? `Removed: ${done.removed.join(", ")}.` : "";
   const kept = done.kept.length ? ` Left on the server, because it is not registered to this website: ${done.kept.join(", ")}.` : "";
   return `${suspended}${removed}${kept}`.trim();
@@ -397,7 +397,7 @@ function serverText(v: unknown, limit = 500): string {
 }
 
 const rejectedNext: Partial<Record<Operation, string>> = {
-  php: "Choose another PHP version, or ask whoever runs this server to check the web server.",
+  php: "Choose another PHP version, or check the web server on the Server page.",
   install: "Read Technical details, put the cause right, then reload the page and try again.",
   suspend: "Try again after the web server has been checked.",
   resuspend: "Try again after the web server has been checked.",
@@ -406,7 +406,7 @@ const rejectedNext: Partial<Record<Operation, string>> = {
   delete: "Type the website's domain exactly as it is shown, then try again.",
 };
 
-function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
+function explain(operation: Operation, status: number, detail: string): { why: string; next: string; internal?: string } {
   const change = isChange(operation);
   const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
   switch (status) {
@@ -419,7 +419,7 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 409: return { why: detail || "The website changed or was busy.", next: seeItNow };
     case 422: return { why: detail || "The server did not accept the request.", next: rejectedNext[operation] ?? versions };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
-    case 503: return { why: detail || "The account service or the website setup service is not available right now.", next: change ? `${seeItNow} If it keeps failing, check the Sifruno services on this server.` : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
+    case 503: return { why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service or the website setup service is not running" }), next: change ? `${seeItNow} If it keeps failing, check the Sifruno services on this server.` : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
     default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: change ? seeItNow : "Try again. If it keeps failing, check the Sifruno service log." };
   }
 }
@@ -475,8 +475,8 @@ async function request(operation: Operation, url: string, options: RequestOption
       const title = serverText(problem.title, 100);
       // The server puts its own word for the failure in the first error.
       const first = Array.isArray(problem.errors) && object(problem.errors[0]) ? serverText(problem.errors[0].message, 300) : "";
-      const { why, next } = explain(operation, response.status, serverText(problem.detail, 900));
-      throw new WebsitesApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${first ? `; ${first}` : ""}${note}`);
+      const { why, next, internal } = explain(operation, response.status, serverText(problem.detail, 900));
+      throw new WebsitesApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${first ? `; ${first}` : ""}${internal ? `; ${internal}` : ""}${note}`);
     }
     return value;
   } finally {

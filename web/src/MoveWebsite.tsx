@@ -5,6 +5,7 @@ import { ArrowRight, Check, Circle, CircleCheck, CircleMinus, CircleX, Eye, EyeO
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
@@ -28,7 +29,10 @@ import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { formatBytes } from "@/lib/format";
 import { MoveFromServer } from "@/MoveFromServer";
-import { acts, cutoverActs, useCPanelMove, useCutover, useMoveAddress, useMoveJob, useStaleKeys } from "@/move-state";
+import { acts, cutoverActs, storedQueue, useCPanelMove, useCutover, useMoveAddress, useMoveJob, useMoveQueue, useStaleKeys } from "@/move-state";
+import { filterAccounts, listCount, maxQueue, selectionProblem, shownState, toggleShown } from "@/lib/move-queue";
+import type { QueueItem } from "@/lib/move-queue";
+import { QueueReview, QueueRun } from "@/move/MoveQueue";
 import type { MoveFrom } from "@/move-state";
 import { Explanation, TechnicalDetails } from "@/NewWebsite";
 
@@ -88,6 +92,7 @@ export function MoveWebsite() {
   if (from === "server") return <div className="flex w-full max-w-3xl flex-col gap-4"><StaleKeys /><MoveFromServer onBack={back} resumeId={source} onSource={keep("server")} /></div>;
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="move-website" data-stage="from">
     <StaleKeys />
+    <PendingQueue onOpen={() => go({ from: "cpanel" })} />
     <section className="flex flex-col gap-4" aria-labelledby="move-from-heading" data-testid="move-from">
       <div className="flex flex-col gap-1">
         <h2 id="move-from-heading" ref={headingRef} tabIndex={-1} className="outline-none">Where is the website now?</h2>
@@ -108,6 +113,20 @@ export function MoveWebsite() {
   </div>;
 }
 
+// A list of several websites this browser started and has not closed: it
+// is picked up on the cPanel steps.
+function PendingQueue({ onOpen }: { onOpen: () => void }) {
+  const [queue] = useState(storedQueue);
+  if (!queue) return null;
+  return <Alert variant="info" data-testid="move-queue-pending">
+    <AlertTitle>A list of {queue.items.length} websites from <bdi translate="no">{queue.host}</bdi> is open</AlertTitle>
+    <AlertDescription className="flex flex-col gap-2">
+      <div>Its moves go on on the server; this browser kept the accounts still waiting.</div>
+      <div><Button size="sm" onClick={onOpen} data-testid="move-queue-pending-open">Open the list</Button></div>
+    </AlertDescription>
+  </Alert>;
+}
+
 // ---- A cPanel server: connect, confirm, choose ----------------------------------
 
 // The PHP version a hosting account runs there, and whether this server
@@ -118,13 +137,25 @@ function PhpCell({ plan, source }: { plan?: MovePhp; source: string }) {
 }
 
 function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; resumeId: string | undefined; onSource: (id: string | undefined) => void }) {
-  const move = useCPanelMove(resumeId);
+  // A list of several accounts takes over the page while it is open; its
+  // connections are its own, so the single move does not resume one.
+  const mq = useMoveQueue();
+  const move = useCPanelMove(mq.queue ? undefined : resumeId);
   const { way, stage, certificate, source, fingerprint, accounts, review, php, ended, busy, problem, retry } = move;
   // The open Source goes into the address; a stopped or lost one leaves it.
   useEffect(() => {
+    if (mq.queue) return;
     if (source) onSource(source.id);
     else if (!busy && (ended || problem)) onSource(undefined);
-  }, [source, busy, ended, problem, onSource]);
+  }, [mq.queue, source, busy, ended, problem, onSource]);
+  // Several accounts at once (the WHM way only): the filter, the ticks, and
+  // the combined review. WHM's address and the certificate the admin
+  // trusted are kept for the list's next connections; the login is not.
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [pickTouched, setPickTouched] = useState(false);
+  const [place, setPlace] = useState<{ address: string; tls: string }>();
   const [host, setHost] = useState("");
   const [port, setPort] = useState("22");
   // The WHM login lives only in this state until it is sent; it is cleared
@@ -165,7 +196,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   };
   const confirm = (event: FormEvent) => { event.preventDefault(); move.confirm(); };
   const switchWay = (next: "whm" | "ssh") => { setTouched(false); setLogin(emptyLogin); move.switchWay(next); };
-  const connectWithWHM = (pinned: string) => move.connectWHM({ ...login, tls_fingerprint: pinned }, secret, () => { setLogin(emptyLogin); setShowSecret(false); });
+  const connectWithWHM = (pinned: string) => move.connectWHM({ ...login, tls_fingerprint: pinned }, secret, () => { setPlace({ address: login.address, tls: pinned }); setLogin(emptyLogin); setShowSecret(false); setSelected([]); setQuery(""); setPicking(false); });
   // The confirmed certificate stays pinned for this address: Try again and
   // Connect reuse it, and changing the address forgets it.
   const trust = (fingerprint: string) => {
@@ -186,6 +217,22 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   const emailStays = <p className="text-foreground">Email and DNS stay on the old server. The old website keeps running until you change DNS.</p>;
   const stage_ = (props: { title: ReactNode; lead?: ReactNode; testId: string; children: ReactNode }) =>
     <MoveStage steps={steps} current={current} headingRef={headingRef} how={emailStays} {...props} />;
+
+  const several = source?.via === "whm";
+  const shown = accounts ? filterAccounts(accounts, query) : [];
+  const allShown = shownState(selected, shown);
+  const pickProblem = selectionProblem(selected.length);
+  const tick = (user: string, on: boolean) => setSelected((list) => accounts ? accounts.map((a) => a.user).filter((u) => u === user ? on : list.includes(u)) : list);
+  const pickSelected = () => { setPickTouched(true); if (!pickProblem) { setPicking(true); move.backToAccounts(); } };
+  const begin = (items: QueueItem[]) => {
+    if (!source || !accounts) return;
+    mq.begin({ source, accounts, place: { address: place?.address || source.host, ssh_port: String(source.port), tls_fingerprint: place?.tls ?? "" }, items });
+    move.handOver(); setPicking(false); setSelected([]); onSource(undefined);
+  };
+  if (mq.queue) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="move-website" data-stage="queue">
+    <StaleKeys />
+    <QueueRun mq={mq} />
+  </div>;
 
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="move-website" data-stage={stage} data-way={way}>
     <StaleKeys />
@@ -318,20 +365,48 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
     {stage === "choose" && source && stage_({ title: <>Choose the website on <bdi translate="no">{source.host}</bdi></>, lead: "Each hosting account keeps its name, files and databases.", testId: "move-choose", children: <>
       {problem && <ProblemBox problem={problem} onRetry={retry} />}
       {accounts && accounts.length === 0 && <p className="text-foreground">The old server has no hosting accounts. Stop the move, then connect to the server that has the website.</p>}
+      {picking && accounts && <QueueReview accounts={accounts} selected={selected} busy={Boolean(busy)} onBack={() => setPicking(false)} onStart={begin} />}
+      {several && accounts && accounts.length > 1 && !review && !picking && <div className="flex flex-col gap-3 rounded-lg border border-border p-3" data-testid="move-several">
+        <Field>
+          <FieldLabel htmlFor="move-filter">Find a hosting account</FieldLabel>
+          <Input id="move-filter" type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Name or domain" aria-describedby="move-list-count" data-testid="move-filter" />
+        </Field>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <label className="flex min-h-9 items-center gap-2 text-sm text-foreground pointer-coarse:min-h-11">
+            <Checkbox checked={allShown === "all"} indeterminate={allShown === "some"} disabled={shown.length === 0} onCheckedChange={() => setSelected(toggleShown(accounts, selected, shown))} data-testid="move-select-shown" />
+            Select all shown ({shown.length})
+          </label>
+          <span id="move-list-count" className="text-sm text-muted-foreground tabular-nums" role="status" data-testid="move-list-count">{listCount(accounts.length, shown.length, selected.length)}</span>
+        </div>
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={pickSelected} disabled={Boolean(busy)} aria-describedby={pickTouched && pickProblem ? "move-selected-error" : "move-selected-help"} data-testid="move-selected">Move the selected ({selected.length})</Button>
+            {selected.length > 0 && <Button type="button" variant="ghost" onClick={() => { setSelected([]); setPickTouched(false); }} data-testid="move-selected-clear">Clear the selection</Button>}
+          </div>
+          {pickTouched && pickProblem ? <FieldError id="move-selected-error">{pickProblem}</FieldError>
+            : <p id="move-selected-help" className="text-xs">You review them together first. One is copied at a time, at most {maxQueue} in a list.</p>}
+        </div>
+        {shown.length === 0 && <p className="text-sm text-foreground" data-testid="move-filter-none">No hosting account matches “<bdi>{query.trim()}</bdi>”.</p>}
+      </div>}
       {/* On a phone each hosting account is a stacked row with its Move
           button in reach; from the sm width up it is a table. */}
-      {accounts && accounts.length > 0 && !review && <ul role="list" aria-label="Hosting accounts on the old server" className="flex flex-col gap-2 sm:hidden" data-testid="move-accounts-stacked">
-        {accounts.map((a) => <li key={a.user} className="flex flex-col gap-2 rounded-lg border border-border p-3" data-user={a.user}>
-          <div className="flex flex-wrap items-baseline justify-between gap-2"><span className="text-sm font-medium break-all text-foreground"><bdi translate="no">{a.domain}</bdi></span><span className="text-sm text-muted-foreground tabular-nums">{formatBytes(a.disk_used_mib * 1024 * 1024)}</span></div>
+      {accounts && accounts.length > 0 && !review && !picking && <ul role="list" aria-label="Hosting accounts on the old server" className="flex flex-col gap-2 sm:hidden" data-testid="move-accounts-stacked">
+        {shown.map((a) => <li key={a.user} className="flex flex-col gap-2 rounded-lg border border-border p-3" data-user={a.user}>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            {several ? <label className="flex min-w-0 items-start gap-2 text-sm font-medium break-all text-foreground">
+              <Checkbox className="mt-0.5" checked={selected.includes(a.user)} onCheckedChange={(on) => tick(a.user, on)} data-testid={`move-pick-stacked-${a.user}`} /><bdi translate="no">{a.domain}</bdi>
+            </label> : <span className="text-sm font-medium break-all text-foreground"><bdi translate="no">{a.domain}</bdi></span>}
+            <span className="text-sm text-muted-foreground tabular-nums">{formatBytes(a.disk_used_mib * 1024 * 1024)}</span></div>
           <div className="flex flex-wrap items-center gap-2 text-sm"><code translate="no">{a.user}</code><PhpCell plan={a.php_plan} source={a.php_source} /></div>
           {a.problem ? <div className="text-xs text-muted-foreground">{a.problem}</div>
             : <Button variant="outline" className="w-full" onClick={() => move.choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`} data-testid={`move-start-${a.user}`}>Move</Button>}
         </li>)}
       </ul>}
-      {accounts && accounts.length > 0 && !review && <div className="hidden sm:block"><Table data-testid="move-accounts">
-        <TableHeader><TableRow><TableHead scope="col">Main domain</TableHead><TableHead scope="col">Hosting account</TableHead><TableHead scope="col">PHP</TableHead><TableHead scope="col" className="text-end">Disk</TableHead><TableHead scope="col"><span className="sr-only">Action</span></TableHead></TableRow></TableHeader>
-        <TableBody>{accounts.map((a: SourceAccount) => <TableRow key={a.user} data-user={a.user}>
-          <TableCell className="break-all whitespace-normal"><bdi className="font-medium text-foreground" translate="no">{a.domain}</bdi>{a.problem && <div className="mt-1 text-xs break-words text-muted-foreground">{a.problem}</div>}</TableCell>
+      {accounts && accounts.length > 0 && !review && !picking && <div className="hidden sm:block"><Table data-testid="move-accounts">
+        <TableHeader><TableRow>{several && <TableHead scope="col" className="w-8"><span className="sr-only">Selected</span></TableHead>}<TableHead scope="col">Main domain</TableHead><TableHead scope="col">Hosting account</TableHead><TableHead scope="col">PHP</TableHead><TableHead scope="col" className="text-end">Disk</TableHead><TableHead scope="col"><span className="sr-only">Action</span></TableHead></TableRow></TableHeader>
+        <TableBody>{shown.map((a: SourceAccount) => <TableRow key={a.user} data-user={a.user} data-state={selected.includes(a.user) ? "selected" : undefined}>
+          {several && <TableCell><Checkbox checked={selected.includes(a.user)} onCheckedChange={(on) => tick(a.user, on)} aria-label={`Select ${a.domain}`} data-testid={`move-pick-${a.user}`} /></TableCell>}
+          <TableCell className="break-all whitespace-normal"><bdi className="font-medium text-foreground" translate="no">{a.domain}</bdi>{a.problem && <div className="mt-1 text-xs break-normal wrap-break-word text-muted-foreground">{a.problem}</div>}</TableCell>
           <TableCell><code translate="no">{a.user}</code></TableCell>
           <TableCell data-testid={`move-php-${a.user}`}><PhpCell plan={a.php_plan} source={a.php_source} /></TableCell>
           <TableCell className="text-end tabular-nums">{formatBytes(a.disk_used_mib * 1024 * 1024)}</TableCell>
@@ -351,7 +426,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
         </div>
       </div>}
       <div className="flex flex-wrap gap-2">
-        {!review && <Button type="button" variant="outline" onClick={move.reload} disabled={Boolean(busy)}><RefreshCw aria-hidden="true" data-icon="inline-start" />List again</Button>}
+        {!review && !picking && <Button type="button" variant="outline" onClick={() => { setSelected([]); move.reload(); }} disabled={Boolean(busy)}><RefreshCw aria-hidden="true" data-icon="inline-start" />List again</Button>}
         {stop}
       </div>
     </> })}

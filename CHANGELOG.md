@@ -4,6 +4,17 @@
 
 ### Changed
 
+- An admin's Home warns before something runs out. "Needs attention"
+  lists a website at or past 80% of its own disk limit (a problem once
+  it is full), an API token that ends within 14 days or has ended, with
+  its name and the day, and a customer login whose setup link expired
+  (a turned-off login is left out). Several websites near their limit
+  are one item, fullest first, linking to Websites; each token opens API
+  tokens; each expired setup link says to make a new one on Customers.
+  "Nothing needs attention" now waits for the customer logins and, when
+  the admin may read them, the API tokens. A customer's Home is
+  unchanged.
+
 - A failure to list a website's backups says why in plain words, such as
   "The backup storage server could not be reached, so the backups cannot
   be listed." It used to name `journalctl` and `restic` and send the

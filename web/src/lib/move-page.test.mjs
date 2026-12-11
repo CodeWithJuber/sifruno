@@ -1,4 +1,4 @@
-// What the Move a website here pages say from the server's answers: the steps, the comparison in plain words, a move's status line and a stopped move; no server or state.
+// What the Move a website here pages say from the server's answers: the steps, the comparison in plain words, a move's status line, a stopped move, a problem said once, folded Steps and notes by part; no server or state.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -97,4 +97,118 @@ test("stopping a move says where its key went", () => {
   assert.equal(page.stoppedMessage({ removed_from_source: true, detail: "WHM removed the key." }), "Stopped. WHM removed the key. This server deleted its copy of the key.");
   assert.equal(page.stoppedMessage({ removed_from_source: false, detail: "" }), "Stopped. This server deleted the move's key.");
   assert.equal(page.stoppedMessage({ removed_from_source: false, detail: "Remove its line from /root/.ssh/authorized_keys there." }), "Stopped. This server deleted the move's key. Remove its line from /root/.ssh/authorized_keys there.");
+});
+
+// The maintainer's error on a real server (base e08b136): the heading from runner.go's stepWhat, the body from migrate.go's ExplainMigration.
+const sourceWhat = "The website on the old server cannot be moved as it is.";
+const sourceWhy = "The old server's account cannot be moved as it is. a database name lacks the account's prefix: the database \"becoming_backup-5.26.2024_17-48-04_thinkli1.tar\" does not carry the account's becoming_ prefix. Rename it on the old server to start with the account's name and _ first.";
+
+test("a problem says its heading once: a first sentence that says it again in other words is dropped", () => {
+  assert.equal(page.problemBody(sourceWhat, sourceWhy),
+    "A database name lacks the account's prefix: the database \"becoming_backup-5.26.2024_17-48-04_thinkli1.tar\" does not carry the account's becoming_ prefix. Rename it on the old server to start with the account's name and _ first.");
+  // A move that stopped at its databases: "The databases could not be copied." over "A database could not be copied. <detail>".
+  assert.equal(page.problemBody("The databases could not be copied.", "A database could not be copied. The dump of shop_wp stopped part-way."), "The dump of shop_wp stopped part-way.");
+  // The same sentence word for word, and a body that is only the heading again.
+  assert.equal(page.problemBody("The move was not started.", "The move was not started. The server is busy."), "The server is busy.");
+  assert.equal(page.problemBody("The databases could not be copied.", "A database could not be copied."), "");
+  // A name keeps its own case; only a plain word gets its capital.
+  assert.equal(page.problemBody("The databases could not be copied.", "A database could not be copied. shop_wp has a table with no primary key."), "shop_wp has a table with no primary key.");
+  assert.equal(page.problemBody("The databases could not be copied.", "A database could not be copied. wp-config.php names another server."), "wp-config.php names another server.");
+});
+
+test("a body that adds to its heading is left as the server wrote it", () => {
+  // Each pair is a heading and a body the Go side sends together (runner.go stepWhat, migrate.go migrationCases).
+  const kept = [
+    [sourceWhat, "Sifruno could not reach the old server: nothing answered on its SSH port, or the connection was refused or cut. Check the address."],
+    [sourceWhat, "The site's .htaccess rules cannot be moved to this server as they are. tools/.htaccess line 2"],
+    ["The website's files could not be copied.", "The website's files could not be copied from the old server. rsync: connection unexpectedly closed"],
+    ["The website's files could not be copied.", "The website's files could not be put into the new account. disk quota exceeded"],
+    ["The databases could not be copied.", "A database could not be copied: the old server's dump tool stopped. mysqldump: error 2013"],
+    ["Sifruno could not connect to the old server's WHM.", "Sifruno could not reach WHM on the old server: nothing answered at that address and port, or the connection was cut."],
+    // A host name's dots do not end a sentence, and a short first fragment never counts as a repeat.
+    [sourceWhat, "srv1.my-cloud-server.example.com refused the key. Add it again."],
+    [sourceWhat, "See e.g. the account's databases first."],
+  ];
+  for (const [heading, body] of kept) assert.equal(page.problemBody(heading, body), body, body);
+  assert.equal(page.problemBody("", "Something."), "Something.");
+  assert.equal(page.problemBody(sourceWhat, "  "), "");
+  assert.equal(page.repeatsHeading("The old server's account cannot be moved as it is.", sourceWhat), true);
+  assert.equal(page.repeatsHeading("The site's .htaccess rules cannot be moved to this server as they are.", sourceWhat), false);
+});
+
+test("a failed move's Technical details name the step once, then the job", () => {
+  const job = "b".repeat(32);
+  assert.equal(page.failureTechnical(job, { step: "source", technical: "step source" }), `step source\nJob: ${job}`);
+  assert.equal(page.failureTechnical(job, { step: "database", technical: "step database; the old server printed: mysqldump: error 2013" }), `step database; the old server printed: mysqldump: error 2013\nJob: ${job}`);
+  assert.equal(page.failureTechnical(job, { step: "source", technical: "tier compat; causes unknown" }), `Step: source\nJob: ${job}\ntier compat; causes unknown`);
+  assert.equal(page.failureTechnical(job, { step: "source", technical: "step sources listed" }), `Step: source\nJob: ${job}\nstep sources listed`);
+  assert.equal(page.failureTechnical(job, { step: "", technical: "" }), `Job: ${job}`);
+  assert.equal(page.failureTechnical(job, null), `Job: ${job}`);
+});
+
+test("folded Steps show the failed step, else the running one, and count only what a stopped move reached", () => {
+  const states = (list) => list.map((s, i) => step(`s${i}`, s));
+  const stopped = { state: "failed", steps: states(["failed", ...Array(8).fill("skipped"), "done"]) };
+  assert.deepEqual(page.stepsInView(stopped, true), { focus: 0, line: "stopped at step 1 of 10" });
+  assert.deepEqual(page.stepsInView({ state: "failed", steps: states(["done", "skipped", "done", "done", "done", "failed", "skipped", "skipped", "skipped", "done"]) }, true), { focus: 5, line: "stopped at step 6 of 10" });
+  assert.deepEqual(page.stepsInView({ state: "running", steps: states(["done", "skipped", "running", "pending"]) }, false), { focus: 2, line: "step 3 of 4" });
+  // Between two steps nothing runs: the next one is where the move is.
+  assert.deepEqual(page.stepsInView({ state: "running", steps: states(["done", "done", "pending", "pending"]) }, false), { focus: 2, line: "step 3 of 4" });
+  assert.deepEqual(page.stepsInView({ state: "succeeded", steps: states(["done", "skipped", "done"]) }, true), { focus: -1, line: "3 of 3 done" });
+  // A copied move whose comparison failed points at it; one whose comparison runs again points at that.
+  assert.deepEqual(page.stepsInView({ state: "succeeded", steps: states(["done", "failed", "done"]) }, true), { focus: 1, line: "2 of 3 done" });
+  assert.deepEqual(page.stepsInView({ state: "succeeded", steps: states(["done", "running", "done"]) }, false), { focus: 1, line: "2 of 3 done" });
+  // A step left running on a move that ended was cut short: nothing to point at but a failure.
+  assert.equal(page.stepsInView({ state: "succeeded", steps: states(["done", "running", "done"]) }, true).focus, -1);
+});
+
+test("a move's notes are grouped by part, databases first and open, the rest folded", () => {
+  // Notes in the Go side's own words (sitemodel.go, migrate.go, cpsource.go LeftOut.Text, migrate_archive.go).
+  const notes = {
+    database: [
+      "The database \"shop_backup-5.26.2024_17-48-04_shop.tar\" stays on the old server and is not copied: its name holds characters other than letters, digits and _, which a database name here cannot hold. The rest of the website moves without it.",
+      "The database user \"shop-legacy\" is not copied, nor its grants: its name holds characters other than letters, digits and _. If a website signs in with it, make a database user on the website's Databases tab.",
+      "A database grant was not copied: GRANT SELECT ON `other_db`.* TO 'shop_wp'@'localhost'.",
+      "3 table(s) have a different number of rows on the old server than in the copy. The old site may have changed during the copy; check them.",
+      "The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied.",
+    ],
+    domain: [
+      "The site's other domains (shop-old.example.com, shop.example.net) were not added; this version moves the main domain. Add them on the website's Domains tab.",
+      "www.shop.example.com was not added to the website's Domains, so the certificate this server gets for the website will not name it.",
+    ],
+    rule: [
+      "Check before cutover: .htaccess line 12 (Header always set X-Frame-Options SAMEORIGIN): this server sends the header itself.",
+      "The old server sent every http request to https. Turn on Always use HTTPS on the website's page once it has a certificate.",
+      "The folder /private answered 404 there; here it is closed and answers 403.",
+    ],
+    php: [
+      "The old server runs PHP \"ea-php56\"; this server offers 7.4 to 8.4, so the copy runs PHP 7.4. Check the preview for errors.",
+      "The PHP setting memory_limit in the website's .htaccess is not carried: OpenLiteSpeed does not read PHP settings from .htaccess files.",
+      "This fastcgi_param PHP_VALUE is not carried: no location of the site hands requests to PHP.",
+    ],
+    cron: [
+      "A scheduled-job line was not copied: MAILTO=\"ops@example.com\".",
+      "A scheduled job calls a program path from cPanel (such as /usr/local/bin/php or /opt/cpanel). It was copied as it is; change the path on the website's Jobs tab.",
+    ],
+    link: ["The move leaves out 2 link(s) outside public_html: nodevenv/app/20 (to /opt/alt/alt-nodejs20/root). Set that app up again on this server once the website is here."],
+    other: ["Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.", "More things do not move than this list shows."],
+  };
+  for (const [part, texts] of Object.entries(notes)) for (const text of texts) assert.equal(page.notePart(text), part, text);
+  // The plan's own part wins over the words; the archive's "files" part is its links.
+  assert.equal(page.notePart("Anything at all", "database"), "database");
+  assert.equal(page.notePart("The move leaves out 1 link(s)", "files"), "link");
+  assert.equal(page.notePart("The database x becomes shop_x", "info"), "other");
+  assert.equal(page.notePart("Email, DNS and FTP accounts stay", "mail"), "other");
+
+  const all = Object.values(notes).flat().reverse();
+  const groups = page.groupNotes(all, (text) => page.notePart(text));
+  assert.deepEqual(groups.map((g) => [g.part, g.label, g.open, g.items.length]), [
+    ["database", "Databases", true, 5], ["domain", "Domains", false, 2], ["rule", "Web server rules", false, 3], ["php", "PHP", false, 3],
+    ["cron", "Cron jobs", false, 2], ["link", "Files and links", false, 1], ["other", "Other notes", false, 2],
+  ]);
+  // Every note is in exactly one group, in the order the server gave.
+  assert.equal(groups.reduce((n, g) => n + g.items.length, 0), all.length);
+  assert.deepEqual(groups[0].items, [...notes.database].reverse());
+  assert.deepEqual(page.groupNotes([], () => "other"), []);
+  assert.deepEqual(page.groupNotes(["x"], () => "cron").map((g) => g.part), ["cron"]);
 });

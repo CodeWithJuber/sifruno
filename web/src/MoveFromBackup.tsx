@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { CircleCheck, FileArchive, Upload } from "lucide-react";
+import { CircleCheck, Upload } from "lucide-react";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -10,8 +10,8 @@ import { dateLabel } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { checkArchiveFile } from "@/lib/migration-archive";
-import { moveSteps } from "@/lib/move-page";
-import { MoveStage, PhpChoiceField, ProblemBox, StopConfirm, focusFirst } from "@/MoveParts";
+import { groupNotes, moveSteps, notePart } from "@/lib/move-page";
+import { MoveStage, NoteGroups, PhpChoiceField, ProblemBox, StopConfirm, focusFirst } from "@/MoveParts";
 import { acts, useBackupMove } from "@/move-state";
 
 // "Move a website here" from a cPanel backup file: the person uploads the
@@ -86,9 +86,9 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
       {source.php_plan && !source.php_plan.php_installed && <PhpChoiceField id="move-backup-php" plan={source.php_plan} choice={php} onChoice={move.setPhp} disabled={Boolean(busy)} />}
       {a.not_carried.length > 0 && <details className="text-sm" data-testid="move-backup-not-carried">
         <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">What will not move ({a.not_carried.length})</summary>
-        <ul role="list" className="mt-3 flex flex-col gap-2">
-          {a.not_carried.map((item, i) => <li key={i} className="flex gap-2"><FileArchive aria-hidden="true" className="size-4 shrink-0 translate-y-0.5 text-muted-foreground" /><span className="min-w-0 text-foreground">{item.text}{item.where && <span className="block text-xs break-all text-muted-foreground">{item.where}</span>}</span></li>)}
-        </ul>
+        {/* By part, databases open: a database left behind is the one to see first. */}
+        <div className="mt-2"><NoteGroups groups={groupNotes(a.not_carried, (item) => notePart(item.text, item.part))}
+          render={(item) => <>{item.text}{item.where && <span className="block text-xs break-all text-muted-foreground">{item.where}</span>}</>} /></div>
       </details>}
       {problem && <ProblemBox problem={problem} />}
       <div className="flex flex-wrap gap-2">

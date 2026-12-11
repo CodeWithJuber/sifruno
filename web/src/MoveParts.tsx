@@ -10,14 +10,15 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { HostKey } from "@/lib/migration-api";
 import type { MovePhp, PhpChoice } from "@/lib/migration-php";
-import type { MoveStep } from "@/lib/move-page";
+import { problemBody } from "@/lib/move-page";
+import type { MoveStep, NoteGroup } from "@/lib/move-page";
 import type { Problem } from "@/NewWebsite";
 
 // Parts the "Move a website here" pages share: one step of a move as a
 // card (step bar, title, one line, the form, How this works), the stop
 // confirmation, a problem with its next step, a line to copy, the old
-// server's SSH key to pick, and the PHP choice for a website whose version
-// this server does not have yet.
+// server's SSH key to pick, the PHP choice for a website whose version
+// this server does not have yet, and what a move leaves out, by part.
 
 export const movePanel = "rounded-lg border border-border bg-card p-4 md:p-6";
 
@@ -101,9 +102,29 @@ export function StopConfirm({ label, title, what, busy, onStop, testId }: { labe
 
 // Every failure on the move pages is the panel's problem alert: what
 // happened, why, the next step and Technical details closed, with Try again
-// when running the step once more can help.
-export function ProblemBox({ problem, onRetry }: { problem: Problem; onRetry?: () => void }) {
-  return <ProblemAlert problem={problem} onRetry={onRetry} testId="move-problem" />;
+// when running the step once more can help, and the page's own action
+// (children) in the same row, right under the error. The heading is said
+// once: a body that starts by saying it again in other words starts at its
+// detail instead (problemBody). A name with no place to break (a database
+// of 64 letters and _) wraps inside the card instead of pushing it wider.
+export function ProblemBox({ problem, onRetry, children }: { problem: Problem; onRetry?: () => void; children?: ReactNode }) {
+  return <div className="min-w-0 [&_[data-slot=alert-description]]:wrap-anywhere">
+    <ProblemAlert problem={{ ...problem, why: problemBody(problem.what, problem.why) }} onRetry={onRetry} testId="move-problem">{children}</ProblemAlert>
+  </div>;
+}
+
+// What a move leaves out or changes, one folded group per part with its
+// count; a group the person must act on (databases) is open from the
+// start. render gives one item's words.
+export function NoteGroups<T>({ groups, render, testId }: { groups: NoteGroup<T>[]; render: (item: T) => ReactNode; testId?: string }) {
+  return <div className="flex flex-col gap-1" data-testid={testId}>
+    {groups.map((g) => <details key={g.part} open={g.open} data-part={g.part} className="text-sm">
+      <summary className="w-fit cursor-pointer py-1 font-medium text-foreground underline-offset-4 hover:underline">{g.label} <span className="font-normal text-muted-foreground tabular-nums">({g.items.length})</span></summary>
+      <ul className="mt-1 mb-2 flex list-disc flex-col gap-2 ps-6 marker:text-muted-foreground">
+        {g.items.map((item, i) => <li key={i} className="min-w-0 wrap-break-word text-foreground">{render(item)}</li>)}
+      </ul>
+    </details>)}
+  </div>;
 }
 
 // A command or line to copy, with a button whose result is announced in a

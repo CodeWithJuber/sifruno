@@ -17,13 +17,13 @@ import { checkAcceptReason, checkOptionalSSHPort, checkSourceHost, checkSourcePo
 import type { SourceAccount, WHMLogin } from "@/lib/migration-api";
 import type { MovePhp } from "@/lib/migration-php";
 import { certificateNote, hostsLine } from "@/lib/migration-record";
-import type { MigrationRecord } from "@/lib/migration-record";
-import { comparisonResult, gateBadge, moveRoute, moveStatus, moveSteps, plainSteps } from "@/lib/move-page";
+import type { MigrationRecord, TableDifference } from "@/lib/migration-record";
+import { comparisonResult, failureTechnical, gateBadge, groupNotes, moveRoute, moveStatus, moveSteps, notePart, plainSteps, stepsInView } from "@/lib/move-page";
 import type { RoutePoint } from "@/lib/move-page";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
 import type { JobStep, WebsiteJob } from "@/lib/wordpress-api";
 import { MoveFromBackup } from "@/MoveFromBackup";
-import { CopyBlock, FingerprintChoice, MoveStage, PhpChoiceField, ProblemBox, StopConfirm, focusFirst, movePanel } from "@/MoveParts";
+import { CopyBlock, FingerprintChoice, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, StopConfirm, focusFirst, movePanel } from "@/MoveParts";
 import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { formatBytes } from "@/lib/format";
@@ -361,6 +361,10 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
 
 // ---- The move's page: progress, comparison and Cutover --------------------------
 
+// One line of "Check before Cutover": a note in the server's words, or a
+// table whose rows differ.
+type Note = { text: string } | { table: TableDifference };
+
 // The comparison and Cutover. The gate decides the one main action: mark
 // ready when it is open, compare again while it is locked, and once ready
 // the DNS records to change, first.
@@ -378,6 +382,8 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
   };
   const result = comparisonResult(v, m.gate);
   const allowed = m.gate === "open" || m.gate === "accepted";
+  // The notes and the tables whose rows differ, by part: a table is a database's.
+  const notes = groupNotes<Note>([...m.notes.map((text) => ({ text })), ...m.tables.map((table) => ({ table }))], (n) => "table" in n ? "database" : notePart(n.text));
   const technical = [v?.verdict, ...(v?.lines ?? []), ...m.tables.map((t) => `${t.database}.${t.table}: ${t.source} rows on the old server, ${t.copy} in the copy`)].filter(Boolean).join("\n");
 
   const dns = m.gate === "ready" && <section className="flex flex-col gap-4 rounded-lg border border-border bg-muted p-4" aria-labelledby="move-dns-heading" data-testid="move-dns">
@@ -423,9 +429,11 @@ function Cutover({ job, onChanged }: { job: WebsiteJob; onChanged: (job: Website
       {allowed && <Button disabled={Boolean(busy)} onClick={() => void markReady()} data-testid="move-ready">{busy === cutoverActs.ready.doing ? "Marking it ready…" : "Mark ready for Cutover"}</Button>}
       <Button variant={allowed ? "outline" : "default"} disabled={Boolean(busy) || v?.running} onClick={() => void compare()} data-testid="move-verify-again"><RefreshCw aria-hidden="true" data-icon="inline-start" />Compare again</Button>
     </div>}
-    {(m.notes.length > 0 || m.tables.length > 0) && <div className="flex flex-col gap-2" data-testid="move-notes">
+    {notes.length > 0 && <div className="flex flex-col gap-1" data-testid="move-notes">
       <h4 className="text-sm font-medium">Check before Cutover</h4>
-      <ul className="list-disc ps-6 text-sm">{m.notes.map((note) => <li key={note}>{note}</li>)}{m.tables.map((t) => <li key={`${t.database}.${t.table}`}>Table <code translate="no">{t.database}.{t.table}</code> has {t.source} rows on the old server and {t.copy} in the copy.</li>)}</ul>
+      <NoteGroups groups={notes} render={(n) => "table" in n
+        ? <>Table <code translate="no">{n.table.database}.{n.table.table}</code> has {n.table.source} rows on the old server and {n.table.copy} in the copy.</>
+        : n.text} />
     </div>}
     {technical && <TechnicalDetails>{technical}</TechnicalDetails>}
     {m.gate === "closed" && v?.ran && !v.running && <details className="text-sm" data-testid="move-accept-open">
@@ -462,13 +470,15 @@ function StepIcon({ state }: { state: ShownState }) {
   const tone = state === "done" ? "text-success" : state === "failed" ? "text-destructive" : state === "running" ? "text-primary motion-safe:animate-spin" : "text-muted-foreground";
   return <Icon className={`size-4 shrink-0 translate-y-0.5 ${tone}`} aria-hidden="true" />;
 }
-function MoveSteps({ steps, ended }: { steps: JobStep[]; ended: boolean }) {
+function MoveSteps({ steps, ended, shownAbove }: { steps: JobStep[]; ended: boolean; shownAbove: string }) {
   return <ol role="list" aria-labelledby="move-steps-heading" className="flex flex-col gap-2" data-testid="job-steps">
     {steps.map((step) => {
       const state: ShownState = ended && step.state === "running" ? "stopped" : step.state;
       const line = <span className="flex min-w-0 flex-1 items-start gap-2"><StepIcon state={state} /><span className={state === "failed" ? "font-medium text-foreground" : "text-foreground"}>{step.title}<span className="sr-only">: {stepWords[state]}</span></span></span>;
+      // The failed step's words are the error card's body: open, they would say it all again.
+      const open = (state === "failed" || state === "running") && step.message !== shownAbove;
       return <li key={step.name} data-state={state} aria-current={state === "running" ? "step" : undefined} className="text-sm">
-        {step.message || step.technical ? <details open={state === "failed" || state === "running"}>
+        {step.message || step.technical ? <details open={open}>
           <summary className="flex cursor-pointer list-none items-start gap-2 [&::-webkit-details-marker]:hidden">{line}<span className="text-xs text-muted-foreground">{stepWords[state]}</span></summary>
           <div className="mt-1 flex flex-col gap-2 ps-6">
             {step.message && <p className="text-xs break-words">{step.message}</p>}
@@ -478,6 +488,24 @@ function MoveSteps({ steps, ended }: { steps: JobStep[]; ended: boolean }) {
       </li>;
     })}
   </ol>;
+}
+
+// Steps, folded: the failed step, or the one running now, and "Show all
+// 10 steps" for the rest. A move's page is read on a phone, where the
+// whole list pushed the rest of the page down.
+function StepsPanel({ job, ended }: { job: WebsiteJob; ended: boolean }) {
+  const m = job.migration!;
+  const [all, setAll] = useState(false);
+  const steps = plainSteps(job.steps, m.verify, m.gate);
+  const { focus, line } = stepsInView(job, ended);
+  const shown = all ? steps : focus >= 0 ? [steps[focus]] : [];
+  return <section className="flex flex-col gap-3 text-sm" aria-labelledby="move-steps-heading" data-testid="move-steps-details">
+    <h3 className="text-sm font-normal text-muted-foreground"><span id="move-steps-heading" className="font-medium text-foreground">Steps</span> <span className="tabular-nums">({line})</span></h3>
+    {shown.length > 0 && <div id="move-steps-list"><MoveSteps steps={shown} ended={ended} shownAbove={job.state === "failed" ? job.error?.why ?? "" : ""} /></div>}
+    <div><Button type="button" variant="outline" size="sm" aria-expanded={all} aria-controls={shown.length > 0 ? "move-steps-list" : undefined} onClick={() => setAll((v) => !v)}>
+      {all ? "Show fewer steps" : `Show all ${steps.length} steps`}
+    </Button></div>
+  </section>;
 }
 
 // The Move's route: the old server, the copy, the comparison with its
@@ -498,7 +526,10 @@ function MoveRoute({ points }: { points: RoutePoint[] }) {
         {p.state === "done" ? <Check className="size-4" /> : p.state === "failed" ? <X className="size-4" /> : p.state === "locked" ? <Lock className="size-3" /> : p.state === "current" ? <span className="size-2 rounded-full bg-primary-foreground" /> : null}
       </span>
       <span className="text-xs font-medium text-foreground">{p.label}<span className="sr-only">: {routeWords[p.state]}</span></span>
-      {p.detail && <span className="max-w-full font-mono text-xs break-words text-muted-foreground tabular-nums">{p.key === "source" ? <bdi>{p.detail}</bdi> : p.detail}</span>}
+      {/* The old server's name stays on one line, cut with an ellipsis, whole in its title and in "From" beside Steps. */}
+      {p.detail && (p.key === "source"
+        ? <span className="block max-w-full truncate text-xs text-muted-foreground" title={p.detail}><bdi translate="no">{p.detail}</bdi></span>
+        : <span className="max-w-full text-xs break-words text-muted-foreground tabular-nums">{p.detail}</span>)}
     </li>)}
   </ol>;
 }
@@ -526,6 +557,9 @@ export function MoveJob({ jobId }: { jobId: string }) {
   const { done, total } = jobProgress(job);
   const name = job.domain || m.source_user;
   const stepsDone = `${done} of ${total} steps done`;
+  // A step still marked running on a move that has ended was cut short; a
+  // comparison started again on a copied move is not.
+  const ended = job.state !== "running" && !m.verify?.running;
   const gate = gateBadge[m.gate];
   const light: { tone: StatusTone; label: string } = job.state === "running" ? { tone: "info", label: "Copying" }
     : job.state === "failed" ? { tone: "danger", label: "Stopped" }
@@ -542,15 +576,15 @@ export function MoveJob({ jobId }: { jobId: string }) {
         </div>
         <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={job.state === "running" ? job.updated_at : undefined} lead="updated" /></span>
         <p className="text-foreground" data-testid="move-status">{moveStatus(job, m.gate)}</p>
-        {job.state === "failed" && <div><Link to="/websites/move" className={buttonVariants()} data-testid="move-start-new">Start a new move</Link></div>}
       </div>
       <MoveRoute points={moveRoute(job, m)} />
-      {/* What went wrong is the panel's problem alert: what, why, the next
-          step, and the step, job and the tool's words under Technical details. */}
-      {job.state === "failed" && <>
-        <ProblemBox problem={{ what: job.error?.what || "The website was not moved.", why: job.error?.why ?? "", next: job.error?.next || "Start again from Move a website here.",
-          technical: [job.error?.step && `Step: ${job.error.step}`, `Job: ${job.id}`, job.error?.technical].filter(Boolean).join("\n"), status: 0 }} />
-      </>}
+      {/* What went wrong is the panel's problem alert: what, why (said
+          once), the next step, the step, job and the tool's words under
+          Technical details, and the one thing to do, right under it. */}
+      {job.state === "failed" && <ProblemBox problem={{ what: job.error?.what || "The website was not moved.", why: job.error?.why ?? "", next: job.error?.next || "Start again from Move a website here.",
+        technical: failureTechnical(job.id, job.error), status: 0 }}>
+        <Link to="/websites/move" className={buttonVariants({ size: "sm" })} data-testid="move-start-new">Start a new move</Link>
+      </ProblemBox>}
       {problem && <ProblemBox problem={problem} onRetry={reload} />}
       {job.state === "running" && <Progress value={done} max={total} getAriaValueText={() => stepsDone} data-testid="move-progress">
         <ProgressLabel>Copying the website</ProgressLabel>
@@ -560,10 +594,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
       {site && <div>{site}</div>}
     </section>
     <aside className={`${movePanel} flex flex-col gap-4`} aria-label="Steps and Activity">
-      <details className="text-sm" data-testid="move-steps-details">
-        <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground"><span id="move-steps-heading" className="font-medium text-foreground">Steps</span> <span className="tabular-nums">({stepsDone})</span></summary>
-        <div className="mt-3"><MoveSteps steps={plainSteps(job.steps, m.verify, m.gate)} ended={job.state !== "running"} /></div>
-      </details>
+      <StepsPanel job={job} ended={ended} />
       <p className="text-xs">From <bdi translate="no">{m.source_host}</bdi>, hosting account <code translate="no">{m.source_user}</code></p>
       <Activity m={m} />
     </aside>

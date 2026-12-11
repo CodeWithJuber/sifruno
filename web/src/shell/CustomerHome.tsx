@@ -11,6 +11,7 @@ import { StatusLight } from "@/components/ui/status-light";
 import { siteTab } from "@/lib/site-page";
 import type { SiteTabId } from "@/lib/site-page";
 import { useShell } from "@/shell/context";
+import { HomeHostContact } from "@/shell/HostContact";
 import { customerNoWebsites, quotaBadPercent, quotaWarnPercent } from "@/shell/home-model";
 import type { CustomerAttention, CustomerSite, CustomerUsage } from "@/shell/home-model";
 import { pageById } from "@/shell/pages";
@@ -240,6 +241,7 @@ function AtAGlance({ username, sites, usage, help }: { username?: string; sites:
     {sites.length > listed.length && <div className="border-t border-border px-4 py-3"><Link to="/websites" className="text-sm font-medium text-primary underline-offset-4 hover:underline">All websites ({sites.length.toLocaleString()})</Link></div>}
     <div className="border-t border-border px-4 py-3" data-testid="customer-home-help">
       <h3 className="flex items-center gap-2 text-sm font-medium text-foreground"><LifeBuoy className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />Your host</h3>
+      <HomeHostContact className="mt-2" />
       <div className="mt-1 text-sm wrap-anywhere text-muted-foreground">{help}</div>
     </div>
   </aside>;
@@ -248,7 +250,7 @@ function AtAGlance({ username, sites, usage, help }: { username?: string; sites:
 function Help({ text }: { text: string }) {
   return <div className="flex items-start gap-3 text-sm text-muted-foreground" data-testid="customer-home-help">
     <LifeBuoy className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-    <span className="min-w-0 wrap-anywhere">{text}</span>
+    <div className="flex min-w-0 flex-col gap-2"><span className="min-w-0 wrap-anywhere">{text}</span><HomeHostContact /></div>
   </div>;
 }
 

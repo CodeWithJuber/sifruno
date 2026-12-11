@@ -22,3 +22,13 @@ test("a customer's step never names an admin screen by default", () => {
   for (const screen of ["Settings", "Server", "Customers", "Security"]) assert.ok(!words.contactYourHost.includes(screen));
   assert.ok(words.contactYourHost.includes(words.yourHost));
 });
+
+test("names the host when the admin set a name, and keeps the words otherwise", () => {
+  assert.equal(words.hostLabel("HostLelo"), "HostLelo (your host)");
+  assert.equal(words.hostLabel(""), "your host");
+  assert.equal(words.hostLabel(undefined), "your host");
+  assert.equal(words.hostLabel("   "), "your host");
+  // The fixed words keep their meaning for the screens that use them.
+  assert.equal(words.yourHost, "your host");
+  assert.equal(words.contactYourHost, "Contact your host.");
+});

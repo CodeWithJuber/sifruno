@@ -19,3 +19,11 @@ export function onlyYourHostCan(action: string): string {
 export function nextStepFor(restricted: boolean, adminStep: string, customerStep: string = contactYourHost): string {
   return restricted ? customerStep : adminStep;
 }
+
+// The host by its name when the admin set one (Settings, Your business):
+// "HostLelo (your host)"; else the generic words. Only for text the panel
+// writes itself; the name is user text, so a screen shows it in <bdi>.
+export function hostLabel(name?: string): string {
+  const shown = (name ?? "").trim();
+  return shown ? `${shown} (${yourHost})` : yourHost;
+}

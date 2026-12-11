@@ -10,6 +10,7 @@ import { ServerOverview } from "@/Dashboard";
 import { useResource, validBudget, validTrail } from "@/lib/api";
 import type { Resource } from "@/lib/api";
 import { useShell } from "@/shell/context";
+import { YourBusiness } from "@/shell/HostContact";
 import { pageById, serverTabs } from "@/shell/pages";
 import type { PageId } from "@/shell/pages";
 
@@ -133,6 +134,7 @@ export function SettingsView() {
   const budget = useResource("/api/v1/budget", validBudget, shell.revision);
   useReport("settings", budget);
   return <div className="flex flex-col gap-8">
+    <YourBusiness />
     <section aria-labelledby="ai-spending-heading" className="flex flex-col gap-3">
       <div><h2 id="ai-spending-heading">AI spending</h2><div className="mt-1 text-sm text-muted-foreground">Paid AI work stops at this month's limit.</div></div>
       <DataState resource={budget} retry={shell.refresh}>{budget.data && <Budget report={budget.data} />}</DataState>

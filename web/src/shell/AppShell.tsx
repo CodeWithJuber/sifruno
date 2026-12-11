@@ -15,6 +15,8 @@ import type { RestoreHandoff } from "@/lib/restoreHandoff";
 import { allows, currentSession, endViewAs as endViewAsRequest, onThisServer, restricted, setupStatus, signOut, viewAsCustomer } from "@/lib/auth-api";
 import type { AuthSession } from "@/lib/auth-api";
 import { listCustomers } from "@/lib/customers-api";
+import { getHostContact, readRoute as hostContactRoute } from "@/lib/host-contact";
+import type { HostContact } from "@/lib/host-contact";
 import { siteTab } from "@/lib/site-page";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
@@ -248,6 +250,18 @@ export function AppShell() {
   // The customer logins, for an admin's own session that may list them,
   // read with the websites each time search opens. A customer, and an admin
   // viewing as one, never asks for them.
+  // The host's name and contact, read once for each session (and each view
+  // as a customer), and replaced by an admin's save. A read that fails
+  // leaves it unset: a customer then sees the generic words, and no error.
+  const [hostContact, setHostContact] = useState<HostContact>();
+  const contactSession = !publicPreview && signedIn && allows(auth.session, hostContactRoute) ? `${auth.session?.username ?? ""} ${auth.session?.view_as ?? ""}` : "";
+  useEffect(() => {
+    setHostContact(undefined);
+    if (!contactSession) return;
+    const controller = new AbortController();
+    getHostContact({ signal: controller.signal }).then(setHostContact).catch(() => { /* The generic words stay; Settings shows an admin the problem. */ });
+    return () => controller.abort();
+  }, [contactSession]);
   const findsCustomers = !publicPreview && signedIn && !limited && allows(auth.session, "GET /api/v1/session/customers");
   const customersWanted = findsCustomers && paletteOpen;
   useEffect(() => {
@@ -294,7 +308,7 @@ export function AppShell() {
   const signOutNow = useCallback(() => { void endSession(); }, [endSession]);
   const shell: Shell = { publicPreview, revision, refresh, server, services, platform, range, setRange, setPageResource, setCrumb,
     viewer: { session: signedIn ? auth.session : null, restricted: limited, can: (route: string) => allows(auth.session, route) }, viewAs, endViewAs, signOut: signOutNow, setSession: (session: AuthSession) => onSession(session, false),
-    askSignIn: () => setSignInAsked(true) };
+    askSignIn: () => setSignInAsked(true), hostContact, setHostContact };
 
   // A restricted session's tools: each opens only where its login may read
   // what the tool shows (its tab's routes, as site-page.ts names them).
@@ -388,7 +402,7 @@ export function AppShell() {
     <TooltipProvider>
       {skipLink}
       <SidebarProvider>
-        <PanelSidebar direction={direction} page={page} publicPreview={publicPreview} role={menuRole} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()}
+        <PanelSidebar direction={direction} page={page} publicPreview={publicPreview} role={menuRole} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined}
           query={menuQuery} onQueryChange={setMenuQuery} onSearchEverything={searchEverything} searchRef={menuSearch} tools={menuTools} />
         <div className="flex min-w-0 flex-1 flex-col bg-background">
           <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:px-6">

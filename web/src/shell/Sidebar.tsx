@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInput, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, useSidebar } from "@/components/ui/sidebar";
 import type { AuthSession } from "@/lib/auth-api";
+import type { HostContact } from "@/lib/host-contact";
+import { SidebarHostContact } from "@/shell/HostContact";
 import { litEntry, sidebarActions, sidebarMenu, sidebarSections } from "@/shell/pages";
 import type { MenuRole, Page } from "@/shell/pages";
 import { menuView, paletteMatch } from "@/shell/palette";
@@ -66,9 +68,12 @@ export interface PanelSidebarProps {
   // A restricted session's tools (palette.ts toolCommands), filtered here
   // as the person types; empty for an admin.
   tools: readonly PaletteCommand[];
+  // The host's name and contact, for a restricted viewer only; shown at
+  // the menu's foot when the admin set it.
+  hostContact?: HostContact;
 }
 
-export function PanelSidebar({ direction, page, publicPreview, role, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools }: PanelSidebarProps) {
+export function PanelSidebar({ direction, page, publicPreview, role, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact }: PanelSidebarProps) {
   const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // A new page closes the phone menu and empties the filter, so the whole
@@ -177,6 +182,7 @@ export function PanelSidebar({ direction, page, publicPreview, role, theme, onTo
       <p className="sr-only" role="status">{typed ? found === 1 ? "1 menu entry matches." : `${found} menu entries match.` : ""}</p>
     </SidebarContent>
     <SidebarFooter className="gap-1 border-t border-sidebar-border px-3 py-3">
+      {session && <SidebarHostContact contact={hostContact} />}
       {session && menu.account && <Link to={menu.account.path} onClick={closeMobile} data-testid={menu.account.testId} aria-current={page?.id === "account" ? "page" : undefined}
         className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-xs text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent">
         <UserRound className="size-4 shrink-0 text-sidebar-muted-foreground" aria-hidden="true" />

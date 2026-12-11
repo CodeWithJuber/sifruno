@@ -22,11 +22,13 @@ import (
 //   - at most maxAnswerBytes of the answer are read, then dropped: the
 //     answer is never shown or stored, only its status code;
 //   - the connection goes to the resolved IP only when it is not loopback,
-//     link-local (which covers cloud metadata addresses), unspecified,
-//     "this network" (0.0.0.0/8), broadcast or multicast. It is checked at
-//     connect time on the IP the dialer uses, so a name that resolves, or
-//     re-resolves, to such an address is refused. Private network
-//     addresses are allowed: a host may run its own chat server;
+//     link-local (which covers the cloud metadata address 169.254.169.254),
+//     a cloud metadata address that is not link-local (metadataAddresses),
+//     unspecified, "this network" (0.0.0.0/8), broadcast or multicast. It
+//     is checked at connect time on the IP the dialer uses, so a name that
+//     resolves, or re-resolves, to such an address is refused. Other
+//     private network addresses are allowed: a host may run its own chat
+//     server;
 //   - no proxy from the environment: the check is on the receiver's IP;
 //   - the address never appears in a Reason, a log line or an error.
 const (
@@ -90,10 +92,22 @@ func newSender(o senderOptions) *Sender {
 	}}
 }
 
+// metadataAddresses are the cloud metadata services that do not sit at a
+// link-local address, from each provider's own documentation: Amazon EC2
+// over IPv6, Google Compute Engine over IPv6, and Alibaba Cloud ECS. They
+// lie in private or shared ranges that are otherwise allowed, and nobody's
+// chat server lives at them.
+var metadataAddresses = []net.IP{net.ParseIP("fd00:ec2::254"), net.ParseIP("fd20:ce::254"), net.ParseIP("100.100.100.200")}
+
 // allowedIP is the dial check: the IP the connection is about to use.
 func allowedIP(ip net.IP, allowLoopback bool) bool {
 	if ip == nil {
 		return false
+	}
+	for _, metadata := range metadataAddresses {
+		if ip.Equal(metadata) {
+			return false
+		}
 	}
 	if ip.IsLoopback() {
 		return allowLoopback
@@ -150,7 +164,7 @@ func failure(err error) string {
 	var hostname x509.HostnameError
 	switch {
 	case errors.Is(err, errBlockedAddress):
-		return "Not sent: the address leads to this server itself or to a reserved network address (loopback, link-local such as a cloud metadata service, or multicast), which the panel does not send to."
+		return "Not sent: the address leads to this server itself or to a reserved network address (loopback, link-local, a cloud metadata service, or multicast), which the panel does not send to."
 	case errors.Is(err, context.DeadlineExceeded) || isTimeout(err):
 		return fmt.Sprintf("Not delivered: the receiver did not answer within %d seconds.", int(DeliveryTimeout/time.Second))
 	case errors.As(err, &dns):

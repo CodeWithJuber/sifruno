@@ -151,12 +151,15 @@ func TestDeliveryRefusesLinkLocal(t *testing.T) {
 }
 
 func TestAllowedIP(t *testing.T) {
-	for _, s := range []string{"127.0.0.1", "127.8.8.8", "::1", "::ffff:127.0.0.1", "169.254.169.254", "fe80::1", "0.0.0.0", "::", "0.1.2.3", "224.0.0.1", "ff02::1", "255.255.255.255"} {
-		if allowedIP(net.ParseIP(s), false) {
+	for _, s := range []string{"127.0.0.1", "127.8.8.8", "::1", "::ffff:127.0.0.1", "169.254.169.254", "fe80::1", "0.0.0.0", "::", "0.1.2.3", "224.0.0.1", "ff02::1", "255.255.255.255",
+		// Cloud metadata services outside link-local, also as IPv4 in IPv6.
+		"fd00:ec2::254", "fd20:ce::254", "100.100.100.200", "::ffff:100.100.100.200"} {
+		if allowedIP(net.ParseIP(s), false) || allowedIP(net.ParseIP(s), true) && !net.ParseIP(s).IsLoopback() {
 			t.Fatalf("%s allowed", s)
 		}
 	}
-	for _, s := range []string{"10.0.0.5", "192.168.1.10", "172.16.0.1", "93.184.216.34", "2001:db8::1"} {
+	// Their neighbours in the same private and shared ranges stay allowed.
+	for _, s := range []string{"10.0.0.5", "192.168.1.10", "172.16.0.1", "93.184.216.34", "2001:db8::1", "fd00:ec2::253", "fd12:3456::1", "100.100.100.201", "100.64.0.1"} {
 		if !allowedIP(net.ParseIP(s), false) {
 			t.Fatalf("%s refused", s)
 		}

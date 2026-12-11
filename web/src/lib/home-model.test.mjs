@@ -524,7 +524,7 @@ test("the sidebar: eight jobs under their headings, the older screens under More
   assert.deepEqual(admin.more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   assert.equal(admin.account?.label, "Account");
   const customer = pages.sidebarMenu(false, "customer");
-  assert.deepEqual(customer.main.map((p) => p.label), ["Home", "Websites", "Files"]);
+  assert.deepEqual(customer.main.map((p) => p.label), ["Home", "Websites", "Files", "Email"]);
   assert.deepEqual(customer.more, []);
   assert.deepEqual(pages.sidebarMenu(true).main.map((p) => p.label), ["Home", "Panel tour", "Server"]);
   // A page lights its own entry or the nearest one above it.

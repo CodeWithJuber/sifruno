@@ -46,7 +46,7 @@ const shape = (view) => view.sections.map((s) => [s.label, s.entries.map((e) => 
 test("the admin's sidebar: Home, then three headings, New website and Move a website here under Websites", () => {
   assert.deepEqual(shape(adminMenu("")), [
     ["", [["Home"]]],
-    ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Files"], ["Customers"], ["Email"]]],
+    ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Files"], ["Customers"]]],
     ["Server", [["Backups"], ["Server"]]],
     ["This panel", [["Security"], ["Settings"], ["Updates"]]],
   ]);

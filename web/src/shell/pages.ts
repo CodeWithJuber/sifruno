@@ -31,6 +31,9 @@ export interface Page {
   // sidebar (menuGroups), as WHM groups its tools. Home has none: it sits
   // above the groups. A customer's short menu has no headings.
   group?: MenuGroupId;
+  // The one role whose sidebar lists the page; both when unset. The page
+  // stays open to the other role by its address and in search.
+  menuFor?: MenuRole;
   // The page this one sits under, for the breadcrumb (and Server's tabs).
   parent?: PageId;
   // Other words people search for this page with (Ctrl+K).
@@ -83,8 +86,10 @@ export const pages: readonly Page[] = [
   { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "Who can sign in to manage which websites.", icon: Users, testId: "nav-customers", audience: "private", menu: "main", group: "hosting", keywords: "customer login logins clients setup link" },
   // Email: what the panel does for email today (no mailboxes yet) and where
   // a customer's email lives. Admins and customers both, each with its own
-  // view (Email.tsx). It reads the host's contact to say who to ask.
-  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "Where email lives, and what this panel does for it.", icon: Mail, testId: "nav-email", audience: "private", menu: "main", group: "hosting", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders autoresponder smtp inbox", needs: ["GET /api/v1/host-contact"] },
+  // view (Email.tsx); only a customer's menu lists it (docs/ux-workflows.md
+  // plans it there), and an admin reaches it from Settings, Other settings,
+  // and from search. It reads the host's contact to say who to ask.
+  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "Where email lives, and what this panel does for it.", icon: Mail, testId: "nav-email", audience: "private", menu: "main", menuFor: "customer", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders autoresponder smtp inbox", needs: ["GET /api/v1/host-contact"] },
   // Backup storage is the job "Backups"; its address stays under /server.
   { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", audience: "private", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
   { id: "server", path: "/server", label: "Server", title: "Server", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", group: "server", keywords: "services health cpu memory uptime" },
@@ -137,7 +142,7 @@ export function visiblePages(publicPreview: boolean, role: MenuRole = "admin"): 
 // Account entry for the foot.
 export interface Menu { main: Page[]; more: Page[]; account?: Page }
 export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin"): Menu {
-  const shown = visiblePages(publicPreview, role);
+  const shown = visiblePages(publicPreview, role).filter((p) => !p.menuFor || p.menuFor === role);
   return { main: shown.filter((p) => p.menu === "main"), more: shown.filter((p) => p.menu === "more"), account: shown.find((p) => p.menu === "account") };
 }
 

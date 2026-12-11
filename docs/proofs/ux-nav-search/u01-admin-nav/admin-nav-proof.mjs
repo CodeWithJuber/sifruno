@@ -209,9 +209,9 @@ for (const width of [1440, 390]) {
     const heads = await headings(page);
     check(`${tag}: the sidebar's headings in order`, heads.join(" | ") === "Websites and customers | Server | This panel", heads.join(" | "));
     const all = await entries(page);
-    check(`${tag}: Home on top, New website and Move a website here under Websites`, all.join(",") === "Home,Websites,New website,Move a website here,Files,Customers,Email,Backups,Server,Security,Settings,Updates", all.join(","));
+    check(`${tag}: Home on top, New website and Move a website here under Websites`, all.join(",") === "Home,Websites,New website,Move a website here,Files,Customers,Backups,Server,Security,Settings,Updates", all.join(","));
     const qaMenu = await page.locator('[data-slot="sidebar-menu-button"]').evaluateAll((items) => items.filter((i) => i.checkVisibility()).map((i) => i.textContent.trim()));
-    check(`${tag}: the 10 jobs the QA scripts count`, qaMenu.join(",") === "Home,Websites,Files,Customers,Email,Backups,Server,Security,Settings,Updates", qaMenu.join(","));
+    check(`${tag}: the 9 jobs the QA scripts count are unchanged`, qaMenu.join(",") === "Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates", qaMenu.join(","));
     check(`${tag}: New website links to /websites/new`, (await page.getByTestId("nav-new-website").getAttribute("href")) === "/websites/new");
     check(`${tag}: no horizontal overflow with the menu open`, await noOverflow(page));
     await shot(page, `admin-sidebar-${width}`);
@@ -251,11 +251,11 @@ for (const width of [1440, 390]) {
     check(`${tag}: closing the palette keeps "back" in the field`, (await field.inputValue()) === "back");
     await field.focus();
     await page.keyboard.press("Escape");
-    check(`${tag}: Escape empties the field and the whole menu is back`, (await field.inputValue()) === "" && (await entries(page)).length === 12);
+    check(`${tag}: Escape empties the field and the whole menu is back`, (await field.inputValue()) === "" && (await entries(page)).length === 11);
     if (phone) check(`${tag}: that Escape leaves the phone menu open`, await field.isVisible());
     await field.fill("sec");
     await page.getByTestId("menu-search-clear").click();
-    check(`${tag}: the field's clear button empties it`, (await field.inputValue()) === "" && (await entries(page)).length === 12);
+    check(`${tag}: the field's clear button empties it`, (await field.inputValue()) === "" && (await entries(page)).length === 11);
     // A job under Websites, found by a word people use for it.
     await field.fill("cpanel");
     const cpanel = await entries(page);

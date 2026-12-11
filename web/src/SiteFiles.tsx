@@ -884,6 +884,7 @@ function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, on
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
+  const whereRef = useRef<HTMLSpanElement>(null);
   const moveFocus = useRef(false);
 
   useEffect(() => {
@@ -896,10 +897,11 @@ function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, on
   }, [accountId, at, round, problemFrom]);
 
   const ready = listing && listing.path === at ? listing : undefined;
-  // After opening a folder the button pressed is gone: focus goes to the
-  // first folder inside, or to Move here when there is none. Focus the
-  // person has moved to another control while the folder was being read
-  // (Move here, Cancel, the path field) stays where they put it.
+  // After opening a folder the button pressed is gone: focus waits on the
+  // "Destination" label (go), then goes to the first folder inside, or to
+  // Move here when there is none. Focus the person has moved to another
+  // control while the folder was being read (Move here, Cancel, the path
+  // field) stays where they put it.
   useEffect(() => {
     if (!ready || !moveFocus.current) return;
     moveFocus.current = false;
@@ -912,13 +914,21 @@ function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, on
   const check = ready && !many ? checkMove(from, at, taken, ready.locked) : undefined;
   const manyCheck = ready && many ? checkMoveMany(folder, names, at, taken, ready.locked) : undefined;
   const manyRefused = Boolean(manyCheck && (manyCheck.blocked || manyCheck.refusals.length > 0));
-  const go = (next: string) => { moveFocus.current = true; setProblem(undefined); setListing(undefined); setAt(next); };
+  // The control pressed (a folder, Up, a step of the path) leaves the page
+  // with the old list. Focus is put on the label first: when a focused
+  // control is removed, the dialog takes focus for itself twice, the second
+  // time some 40 ms later, from wherever focus is by then (the first folder
+  // of a list that arrived quickly, or Move here after a quick Tab).
+  const go = (next: string, pressedStays = false) => {
+    if (!pressedStays) whereRef.current?.focus();
+    moveFocus.current = true; setProblem(undefined); setListing(undefined); setAt(next);
+  };
   const openTyped = (event: FormEvent) => {
     event.preventDefault();
     const next = typedFolder(typed);
     if (next === undefined) { setTypedError("That is not a folder path the server accepts: names joined by /, none of them empty, . or .."); return; }
     setTypedError(undefined);
-    go(next);
+    go(next, true);
   };
   const send = async () => {
     if (!ready || check || manyRefused) return;
@@ -943,7 +953,7 @@ function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, on
       <DialogDescription>Choose the folder to move {many && entries.length > 1 ? "them" : "it"} to. Open a folder to go inside it.</DialogDescription>
     </DialogHeader>
     <div className="flex min-w-0 flex-col gap-2">
-      <span className="text-sm font-medium text-foreground" id={`${id}-where`}>Destination</span>
+      <span ref={whereRef} tabIndex={-1} className="text-sm font-medium text-foreground outline-none" id={`${id}-where`}>Destination</span>
       <nav aria-labelledby={`${id}-where`} className="min-w-0">
         <ol className="flex min-w-0 flex-wrap items-center gap-1 text-sm" data-testid="move-trail">
           {trail.map((step, index) => <li key={step.path} className="flex min-w-0 items-center gap-1">

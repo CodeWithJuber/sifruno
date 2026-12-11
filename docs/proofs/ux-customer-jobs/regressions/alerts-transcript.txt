@@ -1,0 +1,163 @@
+PASS  admin 390: Settings has "Alerts" right after "Your business"  [Your business | Alerts | AI spending | December 2026 | Other settings]
+PASS  admin 390: it says how many things need attention and when it last checked  [3 things need attention. Last checked 3 minutes ago.]
+PASS  admin 390: three findings are listed
+PASS  admin 390: each finding says what it is  [The last backup of blog.example.com failed|The certificate of shop.example.com expires in 9 days|Volume 1 is 91% full]
+PASS  admin 390: each finding says since when  [Since Dec 11, 2026, 2:45 AM|Since Dec 10, 2026, 9:00 AM|Since Dec 11, 2026, 11:20 AM]
+PASS  admin 390: the backup finding links to the website's Backups tab  [{"href":"/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups","text":"Open its Backups tab"}]
+PASS  admin 390: the certificate finding links to its Domains and SSL tab  [{"href":"/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains","text":"Open its Domains and SSL tab"}]
+PASS  admin 390: the disk finding links to Server, Storage  [{"href":"/server/storage","text":"Open Server, Storage"}]
+PASS  admin 390: what is checked is listed with its thresholds  [What is checkedA disk volume is 85% full or more.A website's certificate ends within 14 days, or has ended.A website's last backup failed.]
+PASS  admin 390: it says what a webhook is and where one comes from, without brands
+PASS  admin 390: with no address it says alerts are shown here only
+PASS  admin 390: "Send a test alert" waits for a saved address
+PASS  admin 390: no "undefined" on the page
+PASS  admin 390: no page overflow (findings)
+PASS  admin 390: nothing sticks out of the findings list sideways
+PASS  admin 390: nothing sticks out of the form sideways
+PASS  admin 390: Tab reaches the webhook address (17 presses)
+PASS  admin 390: Tab moves to the Send alerts switch  [alerts-enabled]
+PASS  admin 390: Space turns it on
+PASS  admin 390: before saving it says "Not saved yet."
+PASS  admin 390: Tab moves on to Save
+PASS  admin 390: one save was sent  [1]
+PASS  admin 390: the save is POST /api/v1/alerts with enabled, the address and expected_revision 0, as AlertsBody takes  [{"method":"POST","path":"/api/v1/alerts","body":{"enabled":true,"webhook":"https://hooks.example.test/services/SYNTHETIC-[token]","expected_revision":0},"csrf":"[redacted]"}]
+PASS  admin 390: the save carries the session's CSRF header
+      sent: {"method":"POST","path":"/api/v1/alerts","body":{"enabled":true,"webhook":"https://hooks.example.test/services/SYNTHETIC-[token]","expected_revision":0},"csrf":"[redacted]"}
+PASS  admin 390: it says it saved and where alerts go  [Saved. Alerts are on: the panel tells hooks.example.test when something starts or stops needing attention.]
+PASS  admin 390: it shows "Set: hooks.example.test (the address is hidden)"
+PASS  admin 390: the address field is gone
+PASS  admin 390: the page holds the address nowhere (text, attributes, inputs)
+PASS  admin 390: Replace and Remove are offered
+PASS  admin 390: no page overflow (saved)
+PASS  admin 390: nothing sticks out of the form sideways
+PASS  admin 390: Tab reaches "Send a test alert"
+PASS  admin 390: the test is POST /api/v1/alerts/test with {} and the CSRF header  [{"method":"POST","path":"/api/v1/alerts/test","body":{},"csrf":"[redacted]"}]
+PASS  admin 390: it says the test was delivered and what the receiver answered  [Test alert, Dec 11, 2026, 12:08 PM: delivered.Delivered: the receiver answered HTTP 200.]
+PASS  admin 390: the page still holds the address nowhere
+PASS  admin 390: no page overflow (test delivered)
+PASS  admin 390: nothing sticks out of the test section sideways
+PASS  admin 390: a refused test says it was not delivered, why and what to do  [Test alert, Dec 11, 2026, 12:08 PM: not delivered.Not delivered: the receiver refused it (HTTP 404). The webhook may have been removed or its address copied wrong; make a new one and save its address.]
+PASS  admin 390: no page overflow (test refused)
+PASS  admin 390: nothing sticks out of the test section sideways
+PASS  admin 390: the certificate link opens shop.example.com's Domains and SSL tab
+PASS  admin 390: the disk link opens Server, Storage
+PASS  admin 1440: Settings has "Alerts" right after "Your business"  [Your business | Alerts | AI spending | December 2026 | Other settings]
+PASS  admin 1440: it says how many things need attention and when it last checked  [3 things need attention. Last checked 3 minutes ago.]
+PASS  admin 1440: three findings are listed
+PASS  admin 1440: each finding says what it is  [The last backup of blog.example.com failed|The certificate of shop.example.com expires in 9 days|Volume 1 is 91% full]
+PASS  admin 1440: each finding says since when  [Since Dec 11, 2026, 2:45 AM|Since Dec 10, 2026, 9:00 AM|Since Dec 11, 2026, 11:20 AM]
+PASS  admin 1440: the backup finding links to the website's Backups tab  [{"href":"/websites/sites/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/backups","text":"Open its Backups tab"}]
+PASS  admin 1440: the certificate finding links to its Domains and SSL tab  [{"href":"/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/domains","text":"Open its Domains and SSL tab"}]
+PASS  admin 1440: the disk finding links to Server, Storage  [{"href":"/server/storage","text":"Open Server, Storage"}]
+PASS  admin 1440: what is checked is listed with its thresholds  [What is checkedA disk volume is 85% full or more.A website's certificate ends within 14 days, or has ended.A website's last backup failed.]
+PASS  admin 1440: it says what a webhook is and where one comes from, without brands
+PASS  admin 1440: with no address it says alerts are shown here only
+PASS  admin 1440: "Send a test alert" waits for a saved address
+PASS  admin 1440: no "undefined" on the page
+PASS  admin 1440: no page overflow (findings)
+PASS  admin 1440: nothing sticks out of the findings list sideways
+PASS  admin 1440: nothing sticks out of the form sideways
+PASS  admin 1440: Tab reaches the webhook address (32 presses)
+PASS  admin 1440: Tab moves to the Send alerts switch  [alerts-enabled]
+PASS  admin 1440: Space turns it on
+PASS  admin 1440: before saving it says "Not saved yet."
+PASS  admin 1440: Tab moves on to Save
+PASS  admin 1440: one save was sent  [1]
+PASS  admin 1440: the save is POST /api/v1/alerts with enabled, the address and expected_revision 0, as AlertsBody takes  [{"method":"POST","path":"/api/v1/alerts","body":{"enabled":true,"webhook":"https://hooks.example.test/services/SYNTHETIC-[token]","expected_revision":0},"csrf":"[redacted]"}]
+PASS  admin 1440: the save carries the session's CSRF header
+      sent: {"method":"POST","path":"/api/v1/alerts","body":{"enabled":true,"webhook":"https://hooks.example.test/services/SYNTHETIC-[token]","expected_revision":0},"csrf":"[redacted]"}
+PASS  admin 1440: it says it saved and where alerts go  [Saved. Alerts are on: the panel tells hooks.example.test when something starts or stops needing attention.]
+PASS  admin 1440: it shows "Set: hooks.example.test (the address is hidden)"
+PASS  admin 1440: the address field is gone
+PASS  admin 1440: the page holds the address nowhere (text, attributes, inputs)
+PASS  admin 1440: Replace and Remove are offered
+PASS  admin 1440: no page overflow (saved)
+PASS  admin 1440: nothing sticks out of the form sideways
+PASS  admin 1440: Tab reaches "Send a test alert"
+PASS  admin 1440: the test is POST /api/v1/alerts/test with {} and the CSRF header  [{"method":"POST","path":"/api/v1/alerts/test","body":{},"csrf":"[redacted]"}]
+PASS  admin 1440: it says the test was delivered and what the receiver answered  [Test alert, Dec 11, 2026, 12:08 PM: delivered.Delivered: the receiver answered HTTP 200.]
+PASS  admin 1440: the page still holds the address nowhere
+PASS  admin 1440: no page overflow (test delivered)
+PASS  admin 1440: nothing sticks out of the test section sideways
+PASS  admin 1440: a refused test says it was not delivered, why and what to do  [Test alert, Dec 11, 2026, 12:08 PM: not delivered.Not delivered: the receiver refused it (HTTP 404). The webhook may have been removed or its address copied wrong; make a new one and save its address.]
+PASS  admin 1440: no page overflow (test refused)
+PASS  admin 1440: nothing sticks out of the test section sideways
+PASS  admin 1440: the certificate link opens shop.example.com's Domains and SSL tab
+PASS  admin 1440: the disk link opens Server, Storage
+PASS  replace 390: a saved address shows only its host
+PASS  replace 390: Replace opens an empty field, focused
+PASS  replace 390: the field is labelled "New webhook address"
+PASS  replace 390: Replace sends the new address over revision 4  [{"method":"POST","path":"/api/v1/alerts","body":{"enabled":true,"webhook":"https://chat.example.test/hooks/SYNTHETIC-[token]","expected_revision":4},"csrf":"[redacted]"}]
+PASS  replace 390: it now shows the new host only
+PASS  replace 390: turning alerts off sends enabled false and no address  [{"method":"POST","path":"/api/v1/alerts","body":{"enabled":false,"expected_revision":5},"csrf":"[redacted]"}]
+PASS  replace 390: it says nothing is sent while off
+PASS  replace 390: Remove says the address goes when you save
+PASS  replace 390: "Keep it" takes it back
+PASS  replace 390: Remove sends webhook "" over revision 6  [{"method":"POST","path":"/api/v1/alerts","body":{"enabled":false,"webhook":"","expected_revision":6},"csrf":"[redacted]"}]
+PASS  replace 390: after removing, the address field is back and empty
+PASS  replace 390: no page overflow
+PASS  replace 390: nothing sticks out of the form sideways
+PASS  replace 1440: a saved address shows only its host
+PASS  replace 1440: Replace opens an empty field, focused
+PASS  replace 1440: the field is labelled "New webhook address"
+PASS  replace 1440: Replace sends the new address over revision 4  [{"method":"POST","path":"/api/v1/alerts","body":{"enabled":true,"webhook":"https://chat.example.test/hooks/SYNTHETIC-[token]","expected_revision":4},"csrf":"[redacted]"}]
+PASS  replace 1440: it now shows the new host only
+PASS  replace 1440: turning alerts off sends enabled false and no address  [{"method":"POST","path":"/api/v1/alerts","body":{"enabled":false,"expected_revision":5},"csrf":"[redacted]"}]
+PASS  replace 1440: it says nothing is sent while off
+PASS  replace 1440: Remove says the address goes when you save
+PASS  replace 1440: "Keep it" takes it back
+PASS  replace 1440: Remove sends webhook "" over revision 6  [{"method":"POST","path":"/api/v1/alerts","body":{"enabled":false,"webhook":"","expected_revision":6},"csrf":"[redacted]"}]
+PASS  replace 1440: after removing, the address field is back and empty
+PASS  replace 1440: no page overflow
+PASS  replace 1440: nothing sticks out of the form sideways
+PASS  fine 390: it says everything checked is fine and when
+PASS  fine 390: no findings list
+PASS  fine 390: no page overflow
+PASS  fine 1440: it says everything checked is fine and when
+PASS  fine 1440: no findings list
+PASS  fine 1440: no page overflow
+PASS  never checked 1440: it says the first check is coming
+PASS  refused 390: an http:// address is refused when the field is left, saying why  [Error: The address must be a whole https:// address, such as https://hooks.example.com/services/…, without a user name or password.]
+PASS  refused 390: the field is marked invalid
+PASS  refused 390: Save sends nothing while the address is refused
+PASS  refused 390: Save moves focus to the address
+PASS  refused 390: a space is refused in plain words
+PASS  refused 390: no page overflow
+PASS  refused 390: nothing sticks out of the form sideways
+PASS  refused 390: the server's refusal shows under the address
+PASS  refused 390: focus goes back to the address  [alerts-webhook-input]
+PASS  refused 390: the refused address is still in the field to correct
+PASS  stale 390: it says nothing was changed because someone saved first  [The alert settings were not savedSomeone saved the alert settings after this page loaded them, so nothing was changed.Next step: Load what is saved now, check it, then make your change again.Technical detailsPOST /api/v1/alerts returned HTTP 409Load what is saved now]
+PASS  stale 390: it offers "Load what is saved now"
+PASS  stale 390: no page overflow
+PASS  stale 390: nothing sticks out of the problem sideways
+PASS  stale 390: after loading, it shows the newer settings (host only)
+PASS  stale 390: the problem is gone
+PASS  stale 1440: it says nothing was changed because someone saved first  [The alert settings were not savedSomeone saved the alert settings after this page loaded them, so nothing was changed.Next step: Load what is saved now, check it, then make your change again.Technical detailsPOST /api/v1/alerts returned HTTP 409Load what is saved now]
+PASS  stale 1440: it offers "Load what is saved now"
+PASS  stale 1440: no page overflow
+PASS  stale 1440: nothing sticks out of the problem sideways
+PASS  stale 1440: after loading, it shows the newer settings (host only)
+PASS  stale 1440: the problem is gone
+PASS  read fails 390: it says alerts could not be loaded, why, and the next step  [Alerts could not be loadedThe alert settings could not be read: the file that keeps them is damaged, so no checks run and no alerts are sent. Nothing was changed. Move the file named under Technical details out of the way, then set alerts up again.Next step: Try again in a minute. If it keeps failing, check the Sifruno service log.Technical detailsGET /api/v1/alerts returned HTTP 503; /var/lib/sifruno/alerts/alerts.json: alerts: the saved record could not be read: not the panel's JSONTry again]
+PASS  read fails 390: the file's path is under Technical details  [Technical detailsGET /api/v1/alerts returned HTTP 503; /var/lib/sifruno/alerts/alerts.json: alerts: the saved record could not be read: not the panel's JSON]
+PASS  read fails 390: it offers Try again
+PASS  read fails 390: Your business and AI spending still show
+PASS  read fails 390: no page overflow
+PASS  read fails 390: nothing sticks out of the problem (details open) sideways
+PASS  read fails 1440: it says alerts could not be loaded, why, and the next step  [Alerts could not be loadedThe alert settings could not be read: the file that keeps them is damaged, so no checks run and no alerts are sent. Nothing was changed. Move the file named under Technical details out of the way, then set alerts up again.Next step: Try again in a minute. If it keeps failing, check the Sifruno service log.Technical detailsGET /api/v1/alerts returned HTTP 503; /var/lib/sifruno/alerts/alerts.json: alerts: the saved record could not be read: not the panel's JSONTry again]
+PASS  read fails 1440: the file's path is under Technical details  [Technical detailsGET /api/v1/alerts returned HTTP 503; /var/lib/sifruno/alerts/alerts.json: alerts: the saved record could not be read: not the panel's JSON]
+PASS  read fails 1440: it offers Try again
+PASS  read fails 1440: Your business and AI spending still show
+PASS  read fails 1440: no page overflow
+PASS  read fails 1440: nothing sticks out of the problem (details open) sideways
+PASS  viewing as 390: Settings shows no Alerts section
+PASS  viewing as 390: the page never asked for alerts  [0]
+PASS  viewing as 390: nothing was sent
+PASS  viewing as 390: no page overflow
+PASS  viewing as 1440: Settings shows no Alerts section
+PASS  viewing as 1440: the page never asked for alerts  [0]
+PASS  viewing as 1440: nothing was sent
+PASS  viewing as 1440: no page overflow
+
+159 PASS, 0 FAIL, 0 page errors

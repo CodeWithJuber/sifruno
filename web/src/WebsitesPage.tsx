@@ -32,6 +32,8 @@ import type { RowAccess, RowCustomers, RowEntry } from "@/lib/website-rows";
 import { contactHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { LimitsSection } from "@/websites/LimitsSection";
+import { BusyButton } from "@/websites/busy-button";
+import { DeleteWebsite } from "@/websites/DeleteWebsite";
 import { useSiteActions } from "@/websites/use-site-actions";
 import type { SiteAction } from "@/websites/use-site-actions";
 import { problemFrom, useAnnouncer, useChange, useHostName, useRead } from "@/websites/state";
@@ -563,14 +565,8 @@ function ReasonWarning({ text, testId }: { text: string; testId: string }) {
   </Alert>;
 }
 
-// A button that says it is working and cannot be pressed twice. It stays
-// focusable while busy, so focus is not lost.
-export function BusyButton({ busy, busyLabel, children, className = "", disabled, ...props }: ComponentProps<typeof Button> & { busy: boolean; busyLabel: string }) {
-  return <Button {...props} className={className} disabled={busy || disabled} focusableWhenDisabled={busy}>
-    {busy && <progress className="wizard-spinner" aria-hidden="true" />}
-    {busy ? busyLabel : children}
-  </Button>;
-}
+// The websites' tabs import it from here.
+export { BusyButton };
 
 // One setting: what it is and its state on the start side, its control on
 // the end side; they stack on a phone.
@@ -713,7 +709,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
         </div>
       </div>}
       {can.delete && <div data-testid="site-action-delete">
-        <SettingRow title="Delete website" state={<span data-testid="delete-website-hint">{s.partly ? "Its database is still on this server. Delete again to remove it." : "Removes its files, databases and hosting account. Cannot be undone."}</span>}>
+        <SettingRow title="Delete website" state={<span data-testid="delete-website-hint">{s.partly ? "Its database is still on this server. Delete again to remove it." : "Removes its files, its database and its hosting account. Cannot be undone."}</span>}>
           <Button variant="destructive" disabled={busy} onClick={() => s.setDialog(true)} data-testid="delete-website">Delete website…</Button>
         </SettingRow>
       </div>}
@@ -721,30 +717,7 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
       <SuspendDialog open={suspending} onOpenChange={setSuspending} domain={site.domain} onConfirm={s.toggleState} />
       <SuspendDialog open={changingReason} onOpenChange={setChangingReason} domain={site.domain} current={site.suspension?.reason ?? ""} onConfirm={s.changeReason} />
 
-      <Dialog open={s.confirming} onOpenChange={s.setDialog}>
-        <DialogContent className="sm:max-w-md" showCloseButton={false} initialFocus={confirmRef} data-testid="delete-website-dialog">
-          <form className="contents" onSubmit={s.removeSite} noValidate>
-            <DialogHeader>
-              <DialogTitle className="wrap-anywhere leading-snug">Delete {site.domain}?</DialogTitle>
-              <DialogDescription className="text-start">
-                {s.partly ? "This removes its database. It cannot be undone."
-                  : <>This removes its files, its databases and the hosting account <code>{site.username}</code>. It cannot be undone.</>}
-              </DialogDescription>
-            </DialogHeader>
-            <Field>
-              <FieldLabel htmlFor={`${ids}-confirm`} className="flex-wrap gap-x-1">Type <span className="font-mono wrap-anywhere">{site.domain}</span> to confirm</FieldLabel>
-              <Input id={`${ids}-confirm`} ref={confirmRef} type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253}
-                aria-describedby={`${ids}-confirm-hint`} value={s.typed} readOnly={s.busy === "delete"} onChange={(event) => s.setTyped(event.target.value.trim().toLowerCase())} data-testid="confirm-domain" />
-              <FieldDescription id={`${ids}-confirm-hint`}>Delete works once the domain matches.</FieldDescription>
-            </Field>
-            {s.failed("delete") && <ProblemAlert problem={s.failed("delete")!} testId="site-action-problem" />}
-            <DialogFooter>
-              <DialogClose render={<Button type="button" variant="outline" />} disabled={s.busy === "delete"} data-testid="cancel-delete">Keep the website</DialogClose>
-              <BusyButton type="submit" variant="destructive" busy={s.busy === "delete"} busyLabel="Deleting…" disabled={!s.matches} data-testid="confirm-delete">Delete website</BusyButton>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {can.delete && <DeleteWebsite site={site} s={s} confirmRef={confirmRef} />}
     </section>}
   </>;
 }

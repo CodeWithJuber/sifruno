@@ -4,6 +4,17 @@
 
 ### Changed
 
+- Delete website says what it does before it does it. The dialog lists
+  what is deleted for good (the files and hosting account, the database
+  made with the website, its other domains and redirects, its
+  certificate, cron jobs and SFTP keys) and what stays (its backups on
+  the backup storage when it has some, the customer logins that opened
+  it, its Activity entries and its DNS records), with the website's other
+  domains, disk use and newest backup. "Back up first" makes a backup
+  from the dialog; the delete waits while it runs and a failed backup
+  says why. After the delete, the page says that any backups the website
+  had are still on the backup storage and that the panel no longer lists
+  them. On a phone the dialog opens at its top.
 - The admin's Home lists what the server's checks found. "Needs
   attention" now includes a website whose last backup failed, beside the
   disk and certificate problems Home already showed, each once and with a
@@ -306,6 +317,37 @@
 
 ### Added
 
+- Suspend or resume all of one customer's websites. A customer's row in
+  Customers offers "Suspend websites…" and "Resume websites…". The dialog
+  lists the customer's websites with the live ones ticked, leaves a
+  website another customer login also opens unticked and says who else
+  opens it, and takes one reason for all of them. The panel changes them
+  one after another and reports each: a website the server refused is
+  named with the server's words and what to do next, Stop ends the run
+  after the request in flight, and the rest are listed as not tried.
+  When the panel cannot tell whether a change was made, the run stops
+  there, reads the website again and reports what it found, or says the
+  website could not be checked; it does not call that "refused". A run
+  that stops says why it stopped.
+  Turning a customer's sign-in off still leaves their websites as they
+  are, and now says so. The search (Ctrl+K) finds the job.
+- Move several websites from one cPanel server as one list. After signing
+  in to WHM, an admin filters the accounts, ticks up to 50 and reads one
+  review for all: what will not be carried, which accounts cannot be
+  moved and why, and which need a PHP choice. The list copies one account
+  at a time and asks for the WHM login again before each next account,
+  because the server makes one website at a time and each move ends its
+  own connection. It ends with one report; a failed account is named and
+  the list goes on. No website is switched over by the list: compare,
+  mark ready and the DNS change stay on each move's own page. Stop
+  finishes the running copy, and a reload brings the list back. The list
+  waits for each move's last steps before it starts the next account;
+  when the server is still busy it waits and asks again by itself. When
+  the server no longer accepts a connection, the list says why and asks
+  for the WHM login again. A read of the moves that fails is said and
+  tried again less often, and an ended sign-in offers "Sign in again"
+  with the list kept. With the list open in two tabs, one tab runs it
+  and the other follows.
 - A reason for a suspension. When an admin suspends a website, the
   dialog asks for a "Reason, shown to the customer" (up to 200 letters,
   optional). The customer reads it in the admin's own words on Home, on
@@ -843,6 +885,12 @@
 
 ### Fixed
 
+- In Files, the Move form keeps the keyboard where it belongs when a
+  folder is opened by keyboard. Some of the time focus used to jump back
+  to the dialog itself, or away from a control the person had already
+  tabbed to (such as "Move here"). It now waits on "Destination" while
+  the folder is read, then goes to the first folder inside, and focus
+  the person has moved meanwhile stays where they put it.
 - Restoring a backup, or moving a website here, no longer fails on a
   database dump that has no `SET NAMES` line and holds a 4-byte character
   such as an emoji (`ERROR 1366 Incorrect string value`). The dump is now

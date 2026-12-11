@@ -1,0 +1,49 @@
+--- docs/proofs/ux-alerts/u03-files-several/files-several-proof.mjs
++++ probe (slow list): the keyboard part only, repeated, with focus events logged
+@@ -267,7 +267,7 @@
+ const pubJson = makeTree()["public_html"].entries.filter((e) => e.name.endsWith(".json")).map((e) => e.name);
+
+ for (const width of [1440, 390]) {
+-  for (const [who, sessionValue] of [["admin", adminSession], ["customer", customerSession]]) {
++  for (const [who, sessionValue] of []) {
+     const tag = `${who} ${width}`;
+     const server = makeServer(sessionValue);
+     const { context, page } = await open(server, width, "public_html");
+@@ -565,10 +565,15 @@
+   }
+
+   // ---- The whole several-entries move by keyboard only -------------------------
+-  {
+-    const tag = `keyboard ${width}`;
++  for (let rep = 0; rep < Number(process.env.REPS || 6); rep += 1) {
++    const tag = `keyboard ${width} #${rep}`;
+     const server = makeServer(customerSession);
+     const { context, page } = await open(server, width, "public_html");
++    await page.evaluate(() => {
++      window.__flog = [];
++      const name = (el) => el ? (el.getAttribute?.("data-testid") || el.getAttribute?.("data-slot") || el.tagName) : "null";
++      for (const type of ["focusin", "focusout"]) document.addEventListener(type, (e) => window.__flog.push(`${Math.round(performance.now())} ${type} ${name(e.target)} rel=${name(e.relatedTarget)}`), true);
++    });
+     const at = (want) => page.evaluate((w) => { const a = document.activeElement; return Boolean(a && a.matches(w)); }, want);
+     const tabTo = async (want, limit = 80, key = "Tab") => {
+       for (let i = 0; i < limit; i += 1) {
+@@ -596,6 +601,7 @@
+     // The folder's list is slow here, so Tab gets to Move here before the
+     // list arrives: the button is not usable yet, and focus must stay on it.
+     server.listDelayMs = 1200;
++    await page.evaluate(() => { window.__flog.push(`${Math.round(performance.now())} ---- ENTER on images`); });
+     await page.keyboard.press("Enter");
+     await page.waitForFunction(() => document.querySelector('[data-testid="move-current"]')?.textContent === "images");
+     check(`${tag}: Tab reaches Move here`, await tabTo('[data-testid="move-submit"]', 20));
+@@ -603,7 +609,10 @@
+     await page.waitForFunction(() => document.querySelector('[data-testid="move-submit"]')?.getAttribute("aria-disabled") !== "true" && document.querySelectorAll('[data-testid="move-folder"]').length > 0, undefined, { timeout: 10000 });
+     server.listDelayMs = 0;
+     await settled(page);
+-    check(`${tag}: when the folder's list arrives, focus stays on Move here`, (await activeTestId(page)) === "move-submit", await activeTestId(page));
++    const okFocus = (await activeTestId(page)) === "move-submit";
++    check(`${tag}: when the folder's list arrives, focus stays on Move here`, okFocus, await activeTestId(page));
++    console.log((await page.evaluate(() => window.__flog.slice(window.__flog.findIndex((l) => l.includes('ENTER'))))).map((l) => "    " + l).join("\n"));
++    if (!okFocus) { await context.close(); continue; }
+     await page.keyboard.press("Enter");
+     await runFinished(page);
+     check(`${tag}: three requests by keyboard`, JSON.stringify(changes(server).map((c) => c.body.path)) === JSON.stringify(["public_html/cache-010.html", "public_html/cache-011.json", "public_html/cache-012.php"]));

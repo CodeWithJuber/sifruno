@@ -172,6 +172,7 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     ...(can("new-website") ? [{ id: "new-website", label: "New website", hint: "Action", search: "new website create add site wordpress php", to: "/websites/new" }] : []),
     ...(can("move-website") ? [{ id: "move-website", label: "Move a website here", hint: "Action", search: "move a website here cpanel copy migrate bring", to: "/websites/move" }] : []),
     ...(input.admin && can("customers") ? [{ id: "customer-login", label: "Give a customer a login", hint: "Action", search: "give a customer a login customer login setup link new customer", to: "/customers" }] : []),
+    ...(input.admin && can("customers") ? [{ id: "customer-websites", label: "Suspend or resume a customer's websites", hint: "Action", search: "suspend or resume a customer's websites pause unpaid take offline bring online customer", to: "/customers" }] : []),
     ...(input.admin && can("api-tokens") ? [{ id: "api-token", label: "Create an API token", hint: "Action", search: "create an api token whmcs billing key", to: "/security/api-tokens" }] : []),
     ...(input.admin && can("backup-storage") ? [{ id: "backups", label: "Set up or check backups", hint: "Action", search: "backups backup storage restore test", to: "/server/backups" }] : []),
     { id: "theme", label: input.theme === "light" ? "Switch to dark theme" : "Switch to light theme", hint: "Action", search: "theme dark light appearance", run: "theme" },

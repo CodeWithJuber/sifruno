@@ -1,0 +1,163 @@
+PASS  admin 390: Settings opens with "Your business" first
+PASS  admin 390: not set, it says customers see "your host" without a name or contact
+PASS  admin 390: it says where customers see it
+PASS  admin 390: the empty preview says "your host"
+PASS  admin 390: no "undefined" on the page
+PASS  admin 390: no page overflow (empty)
+PASS  admin 390: nothing sticks out of the preview sideways
+PASS  admin 390: Tab reaches Business name (9 presses)
+PASS  admin 390: Tab moves to email  [your-business-email]
+PASS  admin 390: Tab moves to phone  [your-business-phone]
+PASS  admin 390: Tab moves to url  [your-business-url]
+PASS  admin 390: the preview shows the name as it is typed, trimmed  [HostLelo]
+PASS  admin 390: the preview's support page opens in a new tab, noopener noreferrer  [{"href":"https://example.com/support","target":"_blank","rel":"noopener noreferrer","text":"Support page (opens in a new tab)"}]
+PASS  admin 390: before saving it says "Not saved yet."
+PASS  admin 390: one save was sent  [1]
+PASS  admin 390: the save is POST /api/v1/host-contact with the trimmed values and expected_revision 0, as HostContactBody takes  [{"name":"HostLelo","email":"support@example.com","phone":"+1 (555) 010-0199","url":"https://example.com/support","expected_revision":0}]
+PASS  admin 390: the save carries the session's CSRF header
+      sent: {"method":"POST","path":"/api/v1/host-contact","body":{"name":"HostLelo","email":"support@example.com","phone":"+1 (555) 010-0199","url":"https://example.com/support","expected_revision":0},"csrf":"[redacted]"}
+PASS  admin 390: it says it saved, naming the host as customers see it  [Saved. Customers now see HostLelo (your host) and how to reach you.]
+PASS  admin 390: the "not set" line is gone
+PASS  admin 390: the form shows the saved, trimmed name
+PASS  admin 390: no page overflow (saved)
+PASS  admin 390: nothing sticks out of the preview sideways
+PASS  admin 390: nothing sticks out of the form sideways
+PASS  admin 1440: Settings opens with "Your business" first
+PASS  admin 1440: not set, it says customers see "your host" without a name or contact
+PASS  admin 1440: it says where customers see it
+PASS  admin 1440: the empty preview says "your host"
+PASS  admin 1440: no "undefined" on the page
+PASS  admin 1440: no page overflow (empty)
+PASS  admin 1440: nothing sticks out of the preview sideways
+PASS  admin 1440: Tab reaches Business name (24 presses)
+PASS  admin 1440: Tab moves to email  [your-business-email]
+PASS  admin 1440: Tab moves to phone  [your-business-phone]
+PASS  admin 1440: Tab moves to url  [your-business-url]
+PASS  admin 1440: the preview shows the name as it is typed, trimmed  [HostLelo]
+PASS  admin 1440: the preview's support page opens in a new tab, noopener noreferrer  [{"href":"https://example.com/support","target":"_blank","rel":"noopener noreferrer","text":"Support page (opens in a new tab)"}]
+PASS  admin 1440: before saving it says "Not saved yet."
+PASS  admin 1440: one save was sent  [1]
+PASS  admin 1440: the save is POST /api/v1/host-contact with the trimmed values and expected_revision 0, as HostContactBody takes  [{"name":"HostLelo","email":"support@example.com","phone":"+1 (555) 010-0199","url":"https://example.com/support","expected_revision":0}]
+PASS  admin 1440: the save carries the session's CSRF header
+      sent: {"method":"POST","path":"/api/v1/host-contact","body":{"name":"HostLelo","email":"support@example.com","phone":"+1 (555) 010-0199","url":"https://example.com/support","expected_revision":0},"csrf":"[redacted]"}
+PASS  admin 1440: it says it saved, naming the host as customers see it  [Saved. Customers now see HostLelo (your host) and how to reach you.]
+PASS  admin 1440: the "not set" line is gone
+PASS  admin 1440: the form shows the saved, trimmed name
+PASS  admin 1440: no page overflow (saved)
+PASS  admin 1440: nothing sticks out of the preview sideways
+PASS  admin 1440: nothing sticks out of the form sideways
+PASS  refused 390: an http:// address is refused when the field is left, saying why  [Error: The support page must be a whole https:// address, such as https://example.com/support, without a user name or password.]
+PASS  refused 390: the field is marked invalid
+PASS  refused 390: the preview leaves the address out (no link)
+PASS  refused 390: Save sends nothing while a field is refused
+PASS  refused 390: Save moves focus to the refused field
+PASS  refused 390: a control character is refused
+PASS  refused 390: a name of 81 bytes is refused
+PASS  refused 390: a name of 80 bytes is taken
+PASS  refused 390: no page overflow
+PASS  refused 390: nothing sticks out of the form sideways
+PASS  refused 390: the server's refusal shows under the field it names  [Error: The support email must be one email address, such as support@example.com. Nothing was saved. Correct it, then save again.]
+PASS  refused 390: focus goes to that field
+PASS  stale 390: it says nothing was changed because someone saved first  [Your business details were not savedSomeone saved these details after this page loaded them, so nothing was changed.Next step: Load what is saved now, check it, then make your change again.Technical detailsPOST /api/v1/host-contact returned HTTP 409Load what is saved now]
+PASS  stale 390: it offers "Load what is saved now"
+PASS  stale 390: it warns that loading replaces what was typed
+PASS  stale 390: what was typed is still there
+PASS  stale 390: no page overflow
+PASS  stale 390: after loading, the form holds the newer record
+PASS  stale 390: the problem is gone
+PASS  customer 390: Home shows the host under "Your host" without a click
+PASS  customer 390: customer-host names the host  [HostLelo]
+PASS  customer 390: customer-host's name is in <bdi translate=no>
+PASS  customer 390: customer-host email is a mailto: link  [{"href":"mailto:support@example.com","target":null,"rel":null,"text":"Email support@example.com"}]
+PASS  customer 390: customer-host phone is a tel: link  [{"href":"tel:+15550100199","target":null,"rel":null,"text":"Call +1 (555) 010-0199"}]
+PASS  customer 390: customer-host support page opens https in a new tab, noopener noreferrer  [{"href":"https://example.com/support","target":"_blank","rel":"noopener noreferrer","text":"Support page (opens in a new tab)"}]
+PASS  customer 390: the help line names the host  [Your hostHostLeloEmail support@example.comCall +1 (555) 010-0199Support page (opens in a new tab)Need another website, more disk space or a backup restored? Contact HostLelo (your host). Your username is alice.]
+PASS  customer 390: the host was read once  [1]
+PASS  customer 390: no page overflow (Home)
+PASS  customer 390: nothing sticks out of the At a glance column sideways
+PASS  customer 390: on /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa the menu is closed
+PASS  customer 390: on /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa the host is at the menu's foot after 1 click(s)
+PASS  customer 390 /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sidebar-host names the host  [HostLelo]
+PASS  customer 390 /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sidebar-host's name is in <bdi translate=no>
+PASS  customer 390 /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sidebar-host email is a mailto: link  [{"href":"mailto:support@example.com","target":null,"rel":null,"text":"Email support@example.com"}]
+PASS  customer 390 /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sidebar-host phone is a tel: link  [{"href":"tel:+15550100199","target":null,"rel":null,"text":"Call +1 (555) 010-0199"}]
+PASS  customer 390 /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sidebar-host support page opens https in a new tab, noopener noreferrer  [{"href":"https://example.com/support","target":"_blank","rel":"noopener noreferrer","text":"Support page (opens in a new tab)"}]
+PASS  customer 390: still one read after moving page  [1]
+PASS  customer 390: no page overflow (/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)
+PASS  customer 390: nothing sticks out of the menu's host block sideways
+PASS  customer 390: nothing sticks out of the menu sheet sideways
+PASS  customer 1440: Home shows the host under "Your host" without a click
+PASS  customer 1440: customer-host names the host  [HostLelo]
+PASS  customer 1440: customer-host's name is in <bdi translate=no>
+PASS  customer 1440: customer-host email is a mailto: link  [{"href":"mailto:support@example.com","target":null,"rel":null,"text":"Email support@example.com"}]
+PASS  customer 1440: customer-host phone is a tel: link  [{"href":"tel:+15550100199","target":null,"rel":null,"text":"Call +1 (555) 010-0199"}]
+PASS  customer 1440: customer-host support page opens https in a new tab, noopener noreferrer  [{"href":"https://example.com/support","target":"_blank","rel":"noopener noreferrer","text":"Support page (opens in a new tab)"}]
+PASS  customer 1440: the help line names the host  [Your hostHostLeloEmail support@example.comCall +1 (555) 010-0199Support page (opens in a new tab)Need another website, more disk space or a backup restored? Contact HostLelo (your host). Your username is alice.]
+PASS  customer 1440: the host was read once  [1]
+PASS  customer 1440: no page overflow (Home)
+PASS  customer 1440: nothing sticks out of the At a glance column sideways
+PASS  customer 1440: on /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa the host is at the menu's foot after 0 click(s)
+PASS  customer 1440 /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sidebar-host names the host  [HostLelo]
+PASS  customer 1440 /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sidebar-host's name is in <bdi translate=no>
+PASS  customer 1440 /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sidebar-host email is a mailto: link  [{"href":"mailto:support@example.com","target":null,"rel":null,"text":"Email support@example.com"}]
+PASS  customer 1440 /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sidebar-host phone is a tel: link  [{"href":"tel:+15550100199","target":null,"rel":null,"text":"Call +1 (555) 010-0199"}]
+PASS  customer 1440 /websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sidebar-host support page opens https in a new tab, noopener noreferrer  [{"href":"https://example.com/support","target":"_blank","rel":"noopener noreferrer","text":"Support page (opens in a new tab)"}]
+PASS  customer 1440: still one read after moving page  [1]
+PASS  customer 1440: no page overflow (/websites/sites/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)
+PASS  customer 1440: nothing sticks out of the menu's host block sideways
+PASS  customer 1440: nothing sticks out of the sidebar sideways
+PASS  http address 390: Home shows the name and email
+PASS  http address 390: no support page link on Home
+PASS  http address 390: no link anywhere to the http address
+PASS  http address 390: no support page link in the menu
+PASS  nothing set 390: the host was read
+PASS  nothing set 390: no host lines on Home
+PASS  nothing set 390: no host block in the menu
+PASS  nothing set 390: "Your host" keeps its words
+PASS  nothing set 390: no "undefined" and no empty link
+PASS  nothing set 390: no page overflow
+PASS  read fails 390: the host was asked
+PASS  read fails 390: no error is shown to the customer
+PASS  read fails 390: no host lines, today's words
+PASS  read fails 390: no page overflow
+PASS  http address 1440: Home shows the name and email
+PASS  http address 1440: no support page link on Home
+PASS  http address 1440: no link anywhere to the http address
+PASS  http address 1440: no support page link in the menu
+PASS  nothing set 1440: the host was read
+PASS  nothing set 1440: no host lines on Home
+PASS  nothing set 1440: no host block in the menu
+PASS  nothing set 1440: "Your host" keeps its words
+PASS  nothing set 1440: no "undefined" and no empty link
+PASS  nothing set 1440: no page overflow
+PASS  read fails 1440: the host was asked
+PASS  read fails 1440: no error is shown to the customer
+PASS  read fails 1440: no host lines, today's words
+PASS  read fails 1440: no page overflow
+PASS  viewing as 390: customer-host names the host  [HostLelo]
+PASS  viewing as 390: customer-host's name is in <bdi translate=no>
+PASS  viewing as 390: customer-host email is a mailto: link  [{"href":"mailto:support@example.com","target":null,"rel":null,"text":"Email support@example.com"}]
+PASS  viewing as 390: customer-host phone is a tel: link  [{"href":"tel:+15550100199","target":null,"rel":null,"text":"Call +1 (555) 010-0199"}]
+PASS  viewing as 390: customer-host support page opens https in a new tab, noopener noreferrer  [{"href":"https://example.com/support","target":"_blank","rel":"noopener noreferrer","text":"Support page (opens in a new tab)"}]
+PASS  viewing as 390: Settings shows no Your business form
+PASS  viewing as 390: nothing was sent
+PASS  viewing as 1440: customer-host names the host  [HostLelo]
+PASS  viewing as 1440: customer-host's name is in <bdi translate=no>
+PASS  viewing as 1440: customer-host email is a mailto: link  [{"href":"mailto:support@example.com","target":null,"rel":null,"text":"Email support@example.com"}]
+PASS  viewing as 1440: customer-host phone is a tel: link  [{"href":"tel:+15550100199","target":null,"rel":null,"text":"Call +1 (555) 010-0199"}]
+PASS  viewing as 1440: customer-host support page opens https in a new tab, noopener noreferrer  [{"href":"https://example.com/support","target":"_blank","rel":"noopener noreferrer","text":"Support page (opens in a new tab)"}]
+PASS  viewing as 1440: sidebar-host names the host  [HostLelo]
+PASS  viewing as 1440: sidebar-host's name is in <bdi translate=no>
+PASS  viewing as 1440: sidebar-host email is a mailto: link  [{"href":"mailto:support@example.com","target":null,"rel":null,"text":"Email support@example.com"}]
+PASS  viewing as 1440: sidebar-host phone is a tel: link  [{"href":"tel:+15550100199","target":null,"rel":null,"text":"Call +1 (555) 010-0199"}]
+PASS  viewing as 1440: sidebar-host support page opens https in a new tab, noopener noreferrer  [{"href":"https://example.com/support","target":"_blank","rel":"noopener noreferrer","text":"Support page (opens in a new tab)"}]
+PASS  viewing as 1440: Settings shows no Your business form
+PASS  viewing as 1440: nothing was sent
+PASS  admin 1440: the admin's menu has no host block
+PASS  admin 1440 preview: your-business-preview-lines names the host  [HostLelo]
+PASS  admin 1440 preview: your-business-preview-lines's name is in <bdi translate=no>
+PASS  admin 1440 preview: your-business-preview-lines email is a mailto: link  [{"href":"mailto:support@example.com","target":null,"rel":null,"text":"Email support@example.com"}]
+PASS  admin 1440 preview: your-business-preview-lines phone is a tel: link  [{"href":"tel:+15550100199","target":null,"rel":null,"text":"Call +1 (555) 010-0199"}]
+PASS  admin 1440 preview: your-business-preview-lines support page opens https in a new tab, noopener noreferrer  [{"href":"https://example.com/support","target":"_blank","rel":"noopener noreferrer","text":"Support page (opens in a new tab)"}]
+
+159 PASS, 0 FAIL, 0 page errors

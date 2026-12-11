@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useLocation } from "@tanstack/react-router";
 import { CircleCheck, LoaderCircle, RotateCcw } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
-  changedSentence, changeSiteLimits, defaultLimits, defaultReason, draftOf, limitsChange, limitsEffect, limitsInForce, limitsPreview,
+  changedSentence, changeSiteLimits, defaultLimits, defaultReason, draftOf, limitsAnchor, limitsChange, limitsEffect, limitsInForce, limitsPreview,
   noteLimit, noteProblem, readAccountPlan, readDraft, sameLimits,
 } from "@/lib/site-limits";
 import type { LimitField, LimitsDraft } from "@/lib/site-limits";
@@ -18,8 +19,8 @@ import { useChange, useRead } from "./state";
 // much CPU a website may use at one time, with the form that changes them.
 // The website page shows it to a viewer who may change an account's plan
 // (the server's admin). What the form checks, sends and says is in
-// lib/site-limits.ts; this file is the layout. The section's id, "limits",
-// is the target of a link to it.
+// lib/site-limits.ts; this file is the layout. The section's id, limitsAnchor,
+// is the target of the Overview's link to it.
 export interface LimitsSectionProps {
   site: WebsiteDetail;
   // The website as the server now has it, after a change.
@@ -30,7 +31,7 @@ export interface LimitsSectionProps {
 }
 
 // The same panel as the other Settings sections (WebsitesPage.tsx, panel).
-const sectionClass = "rounded-lg border border-border bg-card flex flex-col gap-4 p-4 md:p-6";
+const sectionClass = "rounded-lg border border-border bg-card flex scroll-mt-20 flex-col gap-4 p-4 md:p-6";
 
 const fields: { name: LimitField; label: string; hint?: string; mode: "numeric" | "decimal" }[] = [
   { name: "processes", label: "Processes", mode: "numeric" },
@@ -58,6 +59,10 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
   // Where focus goes once the form closes: the heading after a change, the
   // button that opened it after Cancel.
   const after = useRef<"heading" | "button" | undefined>(undefined);
+
+  // Arriving from a link to this section: bring it into view.
+  const hash = useLocation({ select: (location) => location.hash });
+  useEffect(() => { if (hash === limitsAnchor) headingRef.current?.focus(); }, [hash]);
 
   useEffect(() => {
     if (open) { inputs.current.processes?.focus(); return; }
@@ -106,8 +111,8 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
   const reloadable = Boolean(failed && (failed.status === 409 || failed.status === 0 || failed.status >= 500));
   const notice = c.said("limits");
 
-  return <section id="limits" className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="site-limits" data-open={String(open)} data-busy={busy ? "limits" : ""}>
-    <h2 id={`${ids}-heading`} ref={headingRef} tabIndex={-1} className="sr-only outline-none">Limits</h2>
+  return <section id={limitsAnchor} className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="site-limits" data-open={String(open)} data-busy={busy ? "limits" : ""}>
+    <h2 id={`${ids}-heading`} ref={headingRef} tabIndex={-1} className="sr-only scroll-mt-24 outline-none">Limits</h2>
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div className="flex min-w-0 grow basis-64 flex-col gap-1">
         <h3>Limits</h3>

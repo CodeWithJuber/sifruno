@@ -16,6 +16,10 @@ import type { WebsiteDetail, WebsiteLimits } from "./websites-api";
 // (a website's revision is its account's); reason, 1 to 500 bytes, likewise
 // untrimmed text. It answers the hosting account.
 
+// The Limits section's address on the Settings tab (#limits), which the
+// Overview's Limits line links to.
+export const limitsAnchor = "limits";
+
 export const defaultLimits: WebsiteLimits = { processes: 100, memory_mib: 1024, cpu_percent: 100 };
 export const limitBounds = {
   processes: { min: 32, max: 4096 },
@@ -134,7 +138,7 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 export function noteProblem(note: string): string | undefined {
   const text = note.trim();
   if (/\p{Cc}/u.test(text)) return "Use letters, numbers and punctuation only.";
-  if (bytes(text) > noteLimit) return `Keep the note to ${noteLimit} characters or fewer.`;
+  if (bytes(text) > noteLimit) return `The note is too long: use at most ${noteLimit} bytes. Letters with accents or from other scripts take 2 to 4 bytes each.`;
   return undefined;
 }
 

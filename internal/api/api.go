@@ -15,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"sifruno/internal/alerts"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
 	"sifruno/internal/hostaccounts"
@@ -80,6 +81,9 @@ type Options struct {
 	// HostContact keeps the host's name and support contact, which
 	// customers see (host_contact.go). Nil answers 503 on its routes.
 	HostContact *hostcontact.Store
+	// Alerts runs the checks and keeps the alert settings and findings
+	// (alerts.go). Nil answers 503 on its routes.
+	Alerts *alerts.Evaluator
 }
 type statusOutput struct{ Body compat.Report }
 type trailBody struct {
@@ -116,6 +120,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerPHPVersions(api, o)
 	registerUpdates(api, o)
 	registerHostContact(api, o)
+	registerAlerts(api, o)
 	registerWebsiteDomains(api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
@@ -283,7 +288,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !origins[origin] && !(remote && origin == "https://"+r.Host) {
-			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) {
+			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) {
 				operator.WriteError(w, 403, "origin_not_allowed", "Origin not allowed")
 				return
 			}
@@ -315,7 +320,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -325,7 +330,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
-		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) {
+		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) {
 			if o.Operator == nil {
 				operator.WriteError(w, 503, "operator_unavailable", "Operator authentication unavailable")
 				return
@@ -453,6 +458,29 @@ func build(o Options) (http.Handler, *routeMux) {
 					return
 				}
 			}
+		}
+		if isAlertsPath(r.URL.Path) {
+			// An admin's own session; the customer table refuses a
+			// restricted one on all three (adminOnly). Each POST also needs
+			// Origin and CSRF and only its own keys (the test: none),
+			// rechecked after the body is read. A test waits up to 10
+			// seconds for the receiver.
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+			if mutation {
+				fields := alertsFields
+				if r.URL.Path == alertsTestPath {
+					fields = nil
+				}
+				if !prepareStrictJSONWithin(w, r, fields, 8192) {
+					return
+				}
+				if r, ok = admit(w, r, true); !ok {
+					return
+				}
+			}
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
 		}
 		// The host name the request came to, already checked: a panel host
 		// name over HTTPS (operator.Remote), else loopback.

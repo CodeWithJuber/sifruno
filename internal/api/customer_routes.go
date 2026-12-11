@@ -163,6 +163,13 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/host-contact":  customerOpen,
 	"POST /api/v1/host-contact": adminOnly,
 
+	// Alerts (alerts.go): what needs attention names every website on the
+	// server, and the settings hold the webhook address, a secret. Admin
+	// only, reading included.
+	"GET /api/v1/alerts":       adminOnly,
+	"POST /api/v1/alerts":      adminOnly,
+	"POST /api/v1/alerts/test": adminOnly,
+
 	// Hosting accounts: create, suspend, plans, delete, previews.
 	"GET /api/v1/accounts":              adminOnly,
 	"POST /api/v1/accounts":             adminOnly,

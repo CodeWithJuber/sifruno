@@ -1194,7 +1194,7 @@ function SftpAccess({ site }: { site: Website }) {
       </ProblemAlert>}
     </>}
     {/* The guide reads sensibly without the API's answer, so it shows while loading and after a failure too. */}
-    <SftpGuide sftp={data} domain={site.domain} failed={Boolean(sftp.problem)} changeable={changeable} restricted={viewer.restricted} hostName={hostName} />
+    <SftpGuide sftp={data} domain={site.domain} failedStatus={sftp.problem?.status} changeable={changeable} restricted={viewer.restricted} hostName={hostName} />
 
     {data && <AddKeyDialog open={adding} onOpenChange={setAdding} kept={sftp.lines} busy={sftp.busy === "add"} problem={sftp.failed("add")}
       finalFocus={() => addRef.current ?? headingRef.current ?? true}

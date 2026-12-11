@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
-import { formatWhen } from "@/lib/site-backups-api";
+import { afterDeleteBackups, afterDeleteTechnical } from "@/lib/delete-website";
+import { formatWhen, getBackupStorage } from "@/lib/site-backups-api";
 import type { SiteBackups } from "@/lib/site-backups-api";
 import { limitsAnchor } from "@/lib/site-limits";
 import { healthChecklist, recentActivity, siteTab, tabFromPath, tabRoute } from "@/lib/site-page";
@@ -23,7 +24,7 @@ import { useShell } from "@/shell/context";
 import { LoadingState } from "@/shell/views";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { WebsiteCustomers } from "@/websites/use-website";
-import { useHostName } from "@/websites/state";
+import { useHostName, useRead } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
 import { switchedHere, takeSwitched, WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
 import { DiskMeter, SiteCronSection, SiteLogsSection, trafficText } from "./SiteTools";
@@ -123,6 +124,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
     <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`}>
       <h1 ref={deletedRef} tabIndex={-1} className="wrap-anywhere outline-none">{w.deleted.domain} was deleted</h1>
       <div className="text-sm text-foreground" data-testid="website-deleted-summary">{deletedSummary(w.deleted)}</div>
+      <DeletedBackups accountId={accountId} />
       <Link to="/websites" className={linkButton("default", "w-fit")}>Back to all websites</Link>
     </section>
     {announcer}
@@ -229,6 +231,25 @@ function CustomerLine({ customers }: { customers: WebsiteCustomers }) {
 
 // The sections: a row of tabs where they fit, else one "Section" button that
 // opens the list. Never sticky, so it does not stack under the shell's bar.
+// After a delete: where the website's backups are. The panel can no longer
+// list them, so an admin whose server has backup storage is told that they
+// stay there, with the storage's own words under Technical details. Read
+// only by an admin's own session; nothing shows while it is not known.
+function DeletedBackups({ accountId }: { accountId: string }) {
+  const { viewer } = useShell();
+  const allowed = !viewer.restricted && viewer.can("GET /api/v1/websites/backup-storage");
+  const storage = useRead(undefined, (signal) => getBackupStorage({ signal }), "The backup storage could not be read.", allowed);
+  const line = afterDeleteBackups(storage.data?.configured);
+  if (!line) return null;
+  return <div className="flex flex-col gap-2 text-sm text-foreground" data-testid="website-deleted-backups">
+    <div className="wrap-anywhere">{line} <Link to="/server/backups" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="website-deleted-backups-link">Open Backups</Link></div>
+    <details>
+      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
+      <div translate="no" className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground" data-testid="website-deleted-backups-technical">{afterDeleteTechnical(accountId)}</div>
+    </details>
+  </div>;
+}
+
 function SectionNav({ accountId, tabs, current }: { accountId: string; tabs: SiteTab[]; current?: SiteTabId }) {
   const id = useId();
   const [open, setOpen] = useState(false);

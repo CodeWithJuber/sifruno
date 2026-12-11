@@ -194,7 +194,7 @@ export function backupFailedProblem(result: ResultSeen): { what: string; why: st
 // Where the backups of a deleted website are found: the panel cannot list
 // them once the website is gone, so the admin reads them from the storage.
 export function afterDeleteBackups(configured: boolean | undefined): string {
-  return configured ? "Its backups stay on your backup storage (see Backups for where). The panel no longer lists them; restoring one needs the backup password you saved." : "";
+  return configured ? "Its backups stay on your backup storage. The panel no longer lists them; restoring one needs the backup password you saved." : "";
 }
 // Technical details for that line: the repository's own words.
 export const afterDeleteTechnical = (accountId: string) => `restic snapshots tagged acct-${accountId}, host sifruno`;

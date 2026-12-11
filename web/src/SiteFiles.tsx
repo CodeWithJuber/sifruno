@@ -883,6 +883,7 @@ function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, on
   const [problem, setProblem] = useState<Problem>();
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
 
   useEffect(() => {
@@ -896,10 +897,14 @@ function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, on
 
   const ready = listing && listing.path === at ? listing : undefined;
   // After opening a folder the button pressed is gone: focus goes to the
-  // first folder inside, or to Move here when there is none.
+  // first folder inside, or to Move here when there is none. Focus the
+  // person has moved to another control while the folder was being read
+  // (Move here, Cancel, the path field) stays where they put it.
   useEffect(() => {
     if (!ready || !moveFocus.current) return;
     moveFocus.current = false;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && formRef.current?.contains(active) && active.matches("button, a[href], input")) return;
     (listRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])") ?? document.getElementById(`${id}-submit`))?.focus();
   }, [ready, id]);
   const taken = useMemo(() => new Set(ready?.entries.map((item) => item.name) ?? []), [ready]);
@@ -932,7 +937,7 @@ function MoveForm({ accountId, entries, folder, onMoved, onStart, onLeaveOut, on
     }
   };
   const trail = pathTrail(at);
-  return <div className="flex min-w-0 flex-col gap-4" data-testid="move-form">
+  return <div ref={formRef} className="flex min-w-0 flex-col gap-4" data-testid="move-form">
     <DialogHeader>
       <DialogTitle className="wrap-anywhere">{many ? `Move ${countWords(entries, formatNumber)}` : `Move ${entry.name}`}</DialogTitle>
       <DialogDescription>Choose the folder to move {many && entries.length > 1 ? "them" : "it"} to. Open a folder to go inside it.</DialogDescription>

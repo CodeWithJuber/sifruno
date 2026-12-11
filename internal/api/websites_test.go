@@ -233,6 +233,15 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 		}
 		delete(item, "suspension")
 	}
+	// point_to is there in a site's read when the panel has a public
+	// address, with exactly its two keys.
+	if raw, ok := item["point_to"]; ok {
+		var to map[string]string
+		if json.Unmarshal(raw, &to) != nil || len(to) != 2 || (to["type"] != "A" && to["type"] != "AAAA") || to["address"] == "" {
+			t.Fatalf("point_to %s", raw)
+		}
+		delete(item, "point_to")
+	}
 	// suspension_warning is in the state action's answer only, when a
 	// reason could not be kept.
 	if raw, ok := item["suspension_warning"]; ok {

@@ -607,3 +607,41 @@ func TestWebsitePointTo(t *testing.T) {
 		}
 	}
 }
+
+// A website's read names the record its domains need when the panel has a
+// public address, for an admin and for the website's own customer, and a
+// change's answer keeps it. With the dev default or another address
+// visitors cannot reach, the field is left out.
+func TestWebsiteReadNamesWhereItsDomainsPoint(t *testing.T) {
+	for _, c := range []struct {
+		address string
+		want    *WebsitePointTo
+	}{
+		{"203.0.113.10", &WebsitePointTo{Type: "A", Address: "203.0.113.10"}},
+		{"2001:db8::10", &WebsitePointTo{Type: "AAAA", Address: "2001:db8::10"}},
+		{"127.0.0.1", nil},
+		{"10.0.0.5", nil},
+		{"0.0.0.0", nil},
+		{"", nil},
+	} {
+		t.Run(c.address, func(t *testing.T) {
+			f, _, _, site, _ := domainsFixtureAt(t, c.address)
+			cookie, csrf := websiteSignIn(t, f)
+			check := func(who string, w *httptest.ResponseRecorder) {
+				t.Helper()
+				got := decodeDetail(t, w)
+				if !reflect.DeepEqual(got.PointTo, c.want) {
+					t.Fatalf("%s: point_to %+v, want %+v", who, got.PointTo, c.want)
+				}
+				if c.want == nil && strings.Contains(w.Body.String(), `"point_to"`) {
+					t.Fatalf("%s: point_to is in the answer: %s", who, w.Body.String())
+				}
+			}
+			path := "/api/v1/websites/sites/" + site.AccountID
+			check("admin", websiteRequest(f.handler, "GET", path, nil, cookie, ""))
+			customer, _ := customerSession(t, f, cookie, csrf, "bakery", loopback(f), site.AccountID)
+			check("customer", websiteRequest(f.handler, "GET", path, nil, customer, ""))
+			check("domain change", websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": "www.example.com", "expected_revision": site.Revision}, cookie, csrf))
+		})
+	}
+}

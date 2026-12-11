@@ -86,6 +86,8 @@ type WebsiteDetail struct {
 	Redirects      []WebsiteRedirect `json:"redirects" doc:"The website's redirects: whole domains first, then paths. Empty when the account service did not answer for them; redirect_count still says how many there are."`
 	// AccessRules come from the broker's access-rules read (access.go).
 	AccessRules *WebsiteAccessRules `json:"access_rules,omitempty" doc:"The access rules the website applies from the .htaccess files its plugins ship, and the files whose access rules it does not apply. Left out until the account service has checked the site's current public_html, or when it did not answer."`
+	// PointTo comes from the panel's --dns-ip (websites_domains.go).
+	PointTo *WebsitePointTo `json:"point_to,omitempty" doc:"The DNS record the website's domains need to reach this server: its public address and the record type. Left out when the panel was not given a public address (its --dns-ip is loopback, private, unspecified or not set), so the page cannot name one."`
 	// SuspensionWarning is set by the state action only.
 	SuspensionWarning string `json:"suspension_warning,omitempty" doc:"In the state action's answer only: the website is suspended, but the reason given could not be kept. Says what the customer sees now and what to do."`
 }
@@ -239,7 +241,7 @@ func websiteAction(path string) string {
 
 // websiteDetail is a site with the PHP versions installed here and those
 // this server can install.
-func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAccessRules) WebsiteDetail {
+func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAccessRules, pointTo *WebsitePointTo) WebsiteDetail {
 	installed := installedPHP()
 	installable := []string{}
 	for _, v := range websitePHP {
@@ -247,7 +249,7 @@ func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAcc
 			installable = append(installable, v)
 		}
 	}
-	return WebsiteDetail{Website: site, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects, AccessRules: access}
+	return WebsiteDetail{Website: site, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects, AccessRules: access, PointTo: pointTo}
 }
 
 // websiteAccessRules reads what the site's .htaccess files give it from
@@ -298,7 +300,7 @@ func registerWebsites(a huma.API, o Options) {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/" + action, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
 	detail := func(ctx context.Context, site Website) *websiteOutput {
-		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site))}
+		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
 	}
 	huma.Register(a, op("list-websites", "/api/v1/websites/sites"), func(ctx context.Context, _ *struct{}) (*websiteListOutput, error) {
 		p, admitted := requestPrincipal(ctx)

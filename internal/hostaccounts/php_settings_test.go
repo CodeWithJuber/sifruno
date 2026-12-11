@@ -725,6 +725,19 @@ func TestPHPSettingsHTTP(t *testing.T) {
 			t.Errorf("%s: %d %s", name, code, out)
 		}
 	}
+	// The wire shape is refused before the set's own check: an entry needs
+	// both keys, though an empty name or value would fail that check too.
+	for name, entry := range map[string]string{"no value": `{"name":"max_input_vars"}`, "no name": `{"value":"3000"}`} {
+		req := httptest.NewRequest("POST", "http://unix/v1/accounts/"+id+"/php-settings", strings.NewReader(wrap(fmt.Sprintf(`{"settings":[%s],"expected_revision":%d,"reason":"x"}`, entry, rev))))
+		req.Header.Set("Content-Type", "application/json")
+		var in struct {
+			Input PHPSettingsInput `json:"input"`
+			Actor string           `json:"actor"`
+		}
+		if decodeBody(httptest.NewRecorder(), req, &in, []string{"settings", "expected_revision", "reason"}) == nil {
+			t.Errorf("%s: decoded %+v", name, in.Input)
+		}
+	}
 	if code, out := call("POST", wrap(fmt.Sprintf(`{"settings":[{"name":"max_input_vars","value":"3000"}],"expected_revision":%d,"reason":"x"}`, rev))); code != 200 || !strings.Contains(out, fmt.Sprintf(`"revision":%d`, rev+1)) {
 		t.Fatalf("good: %d %s", code, out)
 	}

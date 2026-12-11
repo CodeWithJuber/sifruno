@@ -33,7 +33,7 @@ export function siteNextStep(status: number, code: string): string {
   if (status === 403) return "Reload the page, sign in again, then try again.";
   if (status === 404) return "Use Refresh backup records and choose the website again.";
   if (status === 409) return "Use Refresh backup records, review the current revision, then try again.";
-  if (status === 413) return "Choose a smaller native ZIP file.";
+  if (status === 413) return "Choose a smaller static site ZIP.";
   if (status === 422) return "Check the values and the static-file limits, then try again.";
   if (status === 429) return "Wait a minute before signing in again.";
   if (status === 503) return "Use Refresh backup records. If it keeps failing, check this server's panel log.";
@@ -141,7 +141,7 @@ export default function BackupSchedule({ site, session, active, fresh: siteFresh
   return <section className={`${panel} flex min-w-0 flex-col gap-4 p-4`} aria-labelledby="backup-schedule-heading" data-testid="backup-schedule" data-fresh={fresh}>
     <div className="flex flex-wrap items-start gap-3">
       <CalendarClock className="translate-y-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <div className="min-w-0 flex-1 basis-56"><h2 id="backup-schedule-heading" className="text-base wrap-anywhere">Scheduled ZIP backups</h2><div className="mt-1 text-sm text-muted-foreground">ZIP backups of this site's saved files.</div></div>
+      <div className="min-w-0 flex-1 basis-56"><h2 id="backup-schedule-heading" className="text-base wrap-anywhere">Scheduled ZIP backups</h2><div className="mt-1 text-sm text-muted-foreground">ZIP backups of this static site's saved files.</div></div>
       <Button variant="ghost" size="sm" className="ms-auto" disabled={parentBusy || saving || loading} onClick={onRefresh}><RefreshCw aria-hidden="true" />Refresh schedule<span className="sr-only"> and website records</span></Button>
     </div>
     {error && <ProblemAlert problem={problems.current.get(error) ?? { what: "The backup schedule did not update.", why: error, next: "Use Refresh backup records and try again.", technical: "", status: 0 }} testId="backup-schedule-problem" />}
@@ -169,7 +169,7 @@ export default function BackupSchedule({ site, session, active, fresh: siteFresh
         </div>
       </form>
       {fresh && !loading && !changed && !draftDirty && <div className="text-xs text-muted-foreground">Change the interval or Enable to save a new schedule.</div>}
-      <details className="text-xs text-muted-foreground"><summary className="w-fit cursor-pointer hover:text-foreground">Limits</summary><div className="mt-2">One schedule per website, up to 100. Manual and scheduled ZIP backups share the limit of 8 and 128 MiB; old ones are not deleted for you. Only the site's saved files are backed up: no server, database, email or cPanel data.</div></details>
+      <details className="text-xs text-muted-foreground"><summary className="w-fit cursor-pointer hover:text-foreground">Limits</summary><div className="mt-2">One schedule per website, up to 100. Manual and scheduled ZIP backups share the limit of 8 and 128 MiB; old ones are not deleted for you. Only the static site's saved files are backed up: no server, database, email or cPanel data.</div></details>
     </> : !loading && <div className="text-sm text-muted-foreground">{error ? "Schedule records are unavailable. Refresh to retry." : "Waiting for current website records."}</div>}
     <dialog ref={dialog} className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-auto overscroll-contain rounded-lg border border-border bg-popover p-6 text-popover-foreground shadow-lg backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-black/30" data-testid="backup-schedule-confirm" aria-labelledby="backup-schedule-title" aria-describedby="backup-schedule-description" onCancel={(event) => { if (saving) event.preventDefault(); else setConfirmation(undefined); }}>{confirmation && <div className="flex flex-col gap-3">
       <h2 id="backup-schedule-title">{confirmation.enabled ? "Save and enable backup schedule?" : schedule?.enabled ? "Pause backup schedule?" : "Save the paused schedule?"}</h2>

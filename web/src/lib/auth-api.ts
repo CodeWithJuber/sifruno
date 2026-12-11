@@ -45,14 +45,17 @@ async function request<T>(path: string, validate: (v: unknown) => v is T, option
     try { value = raw ? JSON.parse(raw) : undefined; } catch { value = undefined; }
     if (!response.ok) {
       const code = object(value) && text(value.error) && /^[a-z_]+$/.test(value.error) ? value.error : "request_failed";
-      const detail = object(value) && text(value.detail) && value.detail.length < 300 ? value.detail : "The server did not accept the request. Try again.";
+      // A blank detail would leave the "why" empty: the panel's own words then.
+      const detail = object(value) && text(value.detail) && value.detail.trim() !== "" && value.detail.length < 300 ? value.detail : "The server did not accept the request. Try again.";
       throw new AuthError(response.status, code, detail);
     }
     if (!validate(value)) throw new AuthError(0, "invalid_response", "The server's answer was not what the panel expected. Reload the page and try again.");
     return value;
   } catch (error) {
     if (error instanceof AuthError) throw error;
-    throw new AuthError(0, "connection_failed", "The panel could not reach its server. Check that Sifruno is running, then try again.");
+    // Read before anyone is known to be signed in, by an admin or a
+    // customer: why, in words true for both. Each form adds the next step.
+    throw new AuthError(0, "connection_failed", "The panel could not reach its server. This device may be offline, or the server may be down or restarting.");
   } finally { clearTimeout(timer); }
 }
 

@@ -478,8 +478,10 @@ function Freshness({ resource, tour }: { resource?: Resource<unknown>; tour: boo
 
 // The panel could not ask the server who is signed in, so it cannot tell
 // whether to show the sign-in form or the page.
+// Shown before anyone is known to be signed in, to an admin or a customer:
+// a step either can take.
 function SignInCheckProblem({ error }: { error: string }) {
-  return <div className="mb-4"><ProblemAlert problem={{ what: "The panel could not check your sign-in", why: error, next: "Check that this computer is online and the panel is running, then reload the page.", technical: "", status: 0 }} testId="sign-in-check-problem" /></div>;
+  return <div className="mb-4"><ProblemAlert problem={{ what: "The panel could not check your sign-in", why: error, next: "Check that this device is online, then reload the page in a minute.", technical: "", status: 0 }} testId="sign-in-check-problem" /></div>;
 }
 
 // While an admin views the panel as a customer: whose account this is, that

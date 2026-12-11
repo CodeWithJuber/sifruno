@@ -166,21 +166,23 @@ export function outcome(e: Pick<ActivityEntry, "status">): "Refused" | "Failed" 
 
 // What the change was about, from the ids in its address. A website is
 // shown by its domain when the websites list has it ("website"), as "a
-// deleted website" when not ("gone"). Other ids are named in words; the
+// deleted website" when the list does not ("gone"), and as "a website"
+// when the list could not be read (domains undefined: "unlisted"). Other ids are named in words; the
 // rest (a session's or a job's number) go under Technical details only.
 export type Target =
   | { kind: "website"; accountId: string; domain: string }
   | { kind: "gone"; accountId: string }
+  | { kind: "unlisted"; accountId: string }
   | { kind: "named"; label: string; value: string };
 
 const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user" };
 
-export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: ReadonlyMap<string, string>): Target[] {
+export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: ReadonlyMap<string, string> | undefined): Target[] {
   const out: Target[] = [];
   const account = e.ids.account_id ?? (e.route.startsWith("/api/v1/accounts/") ? e.ids.id : undefined);
   if (account) {
-    const domain = domains.get(account);
-    out.push(domain ? { kind: "website", accountId: account, domain } : { kind: "gone", accountId: account });
+    const domain = domains?.get(account);
+    out.push(domain ? { kind: "website", accountId: account, domain } : domains ? { kind: "gone", accountId: account } : { kind: "unlisted", accountId: account });
   }
   for (const key of ["username", "name", "user"]) {
     const value = e.ids[key];
@@ -198,10 +200,19 @@ export function technical(e: ActivityEntry): string {
 // The search field: every word typed must appear in who, what, the domain
 // or a named id, ignoring case. Plain substring checks in one pass each:
 // nothing typed is turned into a pattern.
-export function matches(e: ActivityEntry, typed: string, domains: ReadonlyMap<string, string>): boolean {
+export function targetText(t: Target): string {
+  switch (t.kind) {
+    case "website": return t.domain;
+    case "gone": return "a deleted website";
+    case "unlisted": return "a website";
+    case "named": return `${t.label} ${t.value}`;
+  }
+}
+
+export function matches(e: ActivityEntry, typed: string, domains: ReadonlyMap<string, string> | undefined): boolean {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 20);
   if (words.length === 0) return true;
-  const parts = [who(e), what(e), ...targets(e, domains).map((t) => t.kind === "website" ? t.domain : t.kind === "gone" ? "a deleted website" : `${t.label} ${t.value}`)];
+  const parts = [who(e), what(e), ...targets(e, domains).map(targetText)];
   const haystack = parts.join(" \n ").toLowerCase();
   return words.every((w) => haystack.includes(w));
 }

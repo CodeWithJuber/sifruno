@@ -72,12 +72,14 @@ export function requestText(input: RestoreRequestInput, note: string): string {
     "",
     "Technical details",
     `Backup id: ${input.backupId}`,
-    `Backup time (UTC): ${utc(input.time)}`,
+    `Backup time (UTC): ${utcTime(input.time)}`,
   );
   return lines.join("\n");
 }
 
-function utc(time: string): string {
+// The backup's time in UTC, for the host to match it whatever its time
+// zone; a time that cannot be read stays as the server gave it.
+export function utcTime(time: string): string {
   const when = new Date(time);
   return Number.isNaN(when.getTime()) ? time : when.toISOString().replace(/\.000Z$/, "Z");
 }

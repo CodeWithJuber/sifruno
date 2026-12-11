@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { contactView, hasWayToReach } from "@/lib/host-contact";
-import { capNotice, copiedText, prepareRequest } from "@/lib/restore-request";
+import { capNotice, copiedText, prepareRequest, utcTime } from "@/lib/restore-request";
 import { formatBytes } from "@/lib/format";
 import { checkConfirmDomain, formatWhen, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
@@ -153,7 +153,7 @@ function AskRestoreDialog({ data, snapshot, login, onClose }: { data: Backups; s
           <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">The whole request</summary>
           <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-border bg-muted p-3 text-xs whitespace-pre-wrap wrap-anywhere text-foreground" dir="auto" data-testid="ask-restore-text">{prepared.text}</div>
         </details>
-        <TechnicalDetails>{`backup id: ${snapshot.id}\nbackup time (UTC): ${new Date(snapshot.time).toISOString()}`}</TechnicalDetails>
+        <TechnicalDetails>{`backup id: ${snapshot.id}\nbackup time (UTC): ${utcTime(snapshot.time)}`}</TechnicalDetails>
         <section aria-labelledby={`${ids}-send`} className="flex min-w-0 flex-col gap-2" data-testid="ask-restore-send">
           <h3 id={`${ids}-send`} className="text-sm font-medium">Send it</h3>
           {!hasWayToReach(view) && <p className="text-sm text-foreground" data-testid="ask-restore-no-contact">

@@ -99,3 +99,12 @@ test("the subject's domain is escaped too", () => {
   const d = decode(r.prepareRequest({ ...base, domain: "xn--bcher-kva.example" }, email).mail.href);
   assert.equal(d.subject, "Please restore xn--bcher-kva.example from a backup");
 });
+
+test("the backup's time in UTC: whole seconds without .000, and a time that cannot be read stays as given", () => {
+  assert.equal(r.utcTime("2026-12-10T02:30:00Z"), "2026-12-10T02:30:00Z");
+  assert.equal(r.utcTime("2026-12-10T08:00:00+05:30"), "2026-12-10T02:30:00Z");
+  assert.equal(r.utcTime("2026-12-10T02:30:00.250Z"), "2026-12-10T02:30:00.250Z");
+  // The dialog writes this under Technical details: it must not throw.
+  assert.equal(r.utcTime("not a time"), "not a time");
+  assert.equal(r.utcTime(""), "");
+});

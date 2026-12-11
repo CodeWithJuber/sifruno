@@ -21,6 +21,7 @@ import { adminSuspendedState, changeReasonHint, noReasonGiven, reasonBody, reaso
 import { SuspensionReason } from "@/websites/SuspensionReason";
 import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
+import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import type { Website, WebsiteDeleted, WebsiteDetail, WebsiteSuspension } from "@/lib/websites-api";
 import {
   certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, stateFact, websiteFilterActive, websiteFilterWords,
@@ -32,6 +33,7 @@ import type { RowAccess, RowCustomers, RowEntry } from "@/lib/website-rows";
 import { contactHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { LimitsSection } from "@/websites/LimitsSection";
+import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { BusyButton } from "@/websites/busy-button";
 import { DeleteWebsite } from "@/websites/DeleteWebsite";
 import { useSiteActions } from "@/websites/use-site-actions";
@@ -592,7 +594,7 @@ function SuspendedState({ suspension }: { suspension?: WebsiteSuspension }) {
   </span>;
 }
 
-// The Settings tab: PHP version, Limits, then Suspend and Delete. The folder notice
+// The Settings tab: PHP version, PHP settings, Limits, then Suspend and Delete. The folder notice
 // shows only when the website's folder was changed from inside the hosting
 // account.
 export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }: {
@@ -607,6 +609,8 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
     php: viewer.can("POST /api/v1/websites/sites/{account_id}/php"),
     // Installing a PHP version changes the server: admins only.
     install: viewer.can("POST /api/v1/websites/php-versions"),
+    // The website's PHP settings: the admin changes them, others read them.
+    phpSettings: viewer.can(phpSettingsRoutes.read),
     // Limits are part of the hosting account's plan: admins only.
     limits: viewer.can("POST /api/v1/accounts/{id}/plan"),
     state: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
@@ -680,6 +684,8 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
         </div>
       </details>}
     </section>}
+
+    {can.phpSettings && !s.partly && <PhpSettingsSection site={site} onChanged={onChanged} onReload={onReload} announcer={announcer} />}
 
     {can.limits && <LimitsSection site={site} onChanged={onChanged} onReload={onReload} announcer={announcer} />}
 

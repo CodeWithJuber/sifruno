@@ -85,15 +85,18 @@ type websiteLogOutput struct{ Body WebsiteLog }
 type websiteUsageOutput struct{ Body WebsiteUsage }
 
 const (
-	siteToolsMissing   = "This server's account service does not offer scheduled jobs, logs and usage. Update and restart the account service, then try again."
-	siteToolsNoWeb     = "The account service cannot read logs or usage, because its web operation is off (hostbroker runs without --web-user). Ask whoever runs this server to turn it on."
-	siteToolsNoAnswer  = "The account service did not answer, so the panel cannot show this. Reload the page to try again."
-	cronDamaged        = "The account service's record of this site's scheduled jobs does not check out, so it shows none. Ask whoever runs this server to check the hosting account."
-	cronNotWritten     = "The account service could not write the scheduled jobs, or did not answer, so the panel cannot tell whether they changed. Reload the page to see the jobs as they are now."
+	siteToolsMissing   = "This server does not offer cron jobs, logs and usage for websites, so they cannot be shown or changed."
+	siteToolsOff       = "The server's tools for reading a website are turned off, or did not answer, so this cannot be shown. Reload the page to try again."
+	siteToolsNoAnswer  = "The server did not answer, so the panel cannot show this. Reload the page to try again."
+	cronDamaged        = "This website's saved cron jobs do not check out, so none are shown. Ask whoever runs this server to check the hosting account."
+	cronNotWritten     = "The cron jobs could not be saved, or the server did not answer, so the panel cannot tell whether they changed. Reload the page to see the jobs as they are now."
+	siteLogKinds       = "A website has an access log and an error log; there is no other."
 	websiteCronChanged = "Scheduled jobs changed on the website's page"
 	cronBodyLimit      = 64 << 10
 	usageListWait      = 4 * time.Second
 )
+
+var cronTooMany = fmt.Sprintf("A website can have at most %d cron jobs.", hostaccounts.MaxCronJobs)
 
 var cronPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/cron$`)
 
@@ -215,7 +218,7 @@ func registerSiteTools(a huma.API, o Options) {
 		}
 		t, ok := o.Accounts.(hostaccounts.SiteToolsService)
 		if !ok {
-			return nil, Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(siteToolsMissing)
+			return nil, Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(siteToolsMissing, errors.New("account service: no cron, log and usage operations; update Sifruno, then restart the account service (sifruno-broker)"))
 		}
 		return t, site, account, nil
 	}
@@ -241,9 +244,9 @@ func registerSiteTools(a huma.API, o Options) {
 		case in.Body.ExpectedRevision != account.Revision:
 			return nil, huma.Error409Conflict(websiteStale)
 		case account.State == "recovery_required":
-			return nil, huma.Error503ServiceUnavailable(websiteRecovery)
+			return nil, huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 		case len(in.Body.Jobs) > hostaccounts.MaxCronJobs:
-			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("A website can have at most %d scheduled jobs.", hostaccounts.MaxCronJobs))
+			return nil, huma.Error422UnprocessableEntity(cronTooMany)
 		}
 		jobs := make([]hostaccounts.CronJob, len(in.Body.Jobs))
 		for i, j := range in.Body.Jobs {
@@ -263,7 +266,7 @@ func registerSiteTools(a huma.API, o Options) {
 	})
 	huma.Register(a, get("get-website-log", "/api/v1/websites/sites/{account_id}/logs/{kind}"), func(ctx context.Context, in *websiteLogInput) (*websiteLogOutput, error) {
 		if in.Kind != "access" && in.Kind != "error" {
-			return nil, huma.Error404NotFound("A site has an access log and an error log; there is no other.")
+			return nil, huma.Error404NotFound(siteLogKinds)
 		}
 		t, _, account, err := tools(ctx, in.AccountID)
 		if err != nil {
@@ -298,7 +301,9 @@ func siteToolsReadError(err error, recovery string) error {
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(recovery, technical)
 	case errors.Is(err, hostaccounts.ErrUnavailable):
-		return huma.Error503ServiceUnavailable(siteToolsNoWeb+" Or it did not answer: reload the page to try again.", technical)
+		// Its web operation is off (hostbroker runs without --web-user), or
+		// it did not answer: Technical details say which to look for.
+		return huma.Error503ServiceUnavailable(siteToolsOff, errors.New("account service: "+err.Error()+"; its web operation may be off (hostbroker runs without --web-user)"))
 	default:
 		return huma.Error503ServiceUnavailable(siteToolsNoAnswer, technical)
 	}

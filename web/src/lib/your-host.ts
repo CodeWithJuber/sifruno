@@ -53,6 +53,15 @@ export function onlyYourHostCan(action: string, name?: string): string {
   return `Only ${hostLabel(name)} can ${action.trim().replace(/\.+$/, "")}.`;
 }
 
+// A server's reason as a customer reads it. Where only an admin can act, the
+// server hands the step to "whoever runs this server", after the sentence
+// that says what happened; to a customer that is the host, by its name when
+// the admin set one: "Ask your host to free space.", "Your host can resume
+// it." Only that phrase changes; the rest is the server's own words.
+export function serverWordsForCustomer(text: string, name?: string): string {
+  return text.replace(/\b([Ww])hoever runs this server\b/g, (_, w: string) => w === "W" ? hostLabelStart(name) : hostLabel(name));
+}
+
 // The next step after a problem. restricted is the shell's viewer.restricted:
 // a customer's session, or an admin viewing as a customer. The admin gets
 // the step that names its own screens; a customer gets one it can take.

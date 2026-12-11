@@ -16,9 +16,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { contactView, hasWayToReach } from "@/lib/host-contact";
 import { capNotice, copiedText, prepareRequest, utcTime } from "@/lib/restore-request";
 import { formatBytes } from "@/lib/format";
-import { checkConfirmDomain, formatWhen, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
+import { checkConfirmDomain, formatWhen, listFailure, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
-import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
+import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
 import { TechnicalDetails } from "@/BackupParts";
 import type { Problem } from "@/websites/state";
 import { useShell } from "@/shell/context";
@@ -235,6 +235,10 @@ export function SiteBackups({ accountId }: { accountId: string }) {
 
   const focusStatus = (ok: boolean) => { if (ok) window.requestAnimationFrame(() => statusRef.current?.focus()); };
   const drill = data.last_drill && data.last_drill.account_id === accountId ? data.last_drill : null;
+  // Why the backups could not be listed: the server's reason, the step for
+  // who is reading, and the admin's step and internal names under Technical
+  // details.
+  const listed = listFailure(data);
 
   return <div className="flex w-full flex-col gap-4" data-testid="site-backups" data-account-id={accountId}>
     <h2 id="backups-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none">Backups</h2>
@@ -292,7 +296,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           {/* A customer sees its backups but cannot use them itself: say who can. */}
           {viewer.restricted && !can.restore && <div className="text-sm text-foreground wrap-anywhere" data-testid="backups-host-only">{onlyYourHostCan("restore a backup or run one now", hostName)}</div>}
           {data.snapshots_error
-            ? <ProblemAlert problem={{ what: "The backups could not be listed", why: data.snapshots_error, next: nextStepFor(viewer.restricted, "Check that the backup storage answers, then try again.", `Try again. If it keeps failing, contact ${hostLabel(hostName)}.`), technical: "", status: 0 }} onRetry={b.reload} testId="snapshots-error" />
+            ? <ProblemAlert problem={{ what: "The backups could not be listed", why: viewer.restricted ? serverWordsForCustomer(listed.why, hostName) : listed.why, next: nextStepFor(viewer.restricted, listed.adminNext, `Try again. If it keeps failing, contact ${hostLabel(hostName)}.`), technical: listed.technical, status: 0 }} onRetry={b.reload} testId="snapshots-error" />
             : data.snapshots.length === 0
               ? <div className="text-sm text-muted-foreground" data-testid="snapshots-empty">No backups yet. The first runs tonight{can.backUp ? ", or choose Back up now" : ""}.</div>
               : <Table aria-labelledby="backups-list-heading" data-testid="snapshots-table">

@@ -13,11 +13,11 @@ export function validArchiveRestorePreview(value: unknown): value is ArchiveRest
 }
 type Input = { site: Site; archive: File; csrf: string; isLive: () => boolean };
 function current(input: Input) {
-  if (!input.isLive()) throw new SiteApiError(0, "context_changed", "The website or operator session changed. Review a fresh preview.");
+  if (!input.isLive()) throw new SiteApiError(0, "context_changed", "The website or your session changed. Review a fresh preview.");
 }
 async function transfer(input: Input, preview?: ArchiveRestorePreview): Promise<unknown> {
   current(input);
-  if (!/^[a-f0-9]{32}$/.test(input.site.id) || !Number.isSafeInteger(input.site.revision) || input.site.revision < 1 || !input.csrf || !input.archive || input.archive.size < 1 || input.archive.size > 34 << 20) throw new SiteApiError(422, "invalid_request", "Choose a native Sifruno ZIP up to 34 MiB and an available website.");
+  if (!/^[a-f0-9]{32}$/.test(input.site.id) || !Number.isSafeInteger(input.site.revision) || input.site.revision < 1 || !input.csrf || !input.archive || input.archive.size < 1 || input.archive.size > 34 << 20) throw new SiteApiError(422, "invalid_request", "Choose a static site ZIP made by Sifruno, up to 34 MiB, and an available website.");
   if (preview && (!validArchiveRestorePreview(preview) || preview.site_id !== input.site.id || preview.current_revision !== input.site.revision || input.site.revision >= Number.MAX_SAFE_INTEGER)) throw new SiteApiError(0, "invalid_preview", "Review a fresh preview before replacing files.");
   const form = new FormData();
   form.append("archive", input.archive.slice(0, input.archive.size, "application/zip"), input.archive.name || "site.zip");

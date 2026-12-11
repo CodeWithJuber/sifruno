@@ -51,7 +51,7 @@ export function putBackupSchedule(siteId: string, input: BackupScheduleInput, cs
 }
 export function backupScheduleError(failure: unknown): string {
   if (failure instanceof SiteApiError) {
-    if (failure.status === 401) return "Your local operator session expired or was revoked. Sign in again to manage schedules.";
+    if (failure.status === 401) return "Your sign-in has ended. Sign in again to manage backup schedules.";
     if (failure.status === 403) return "Your session or request origin was rejected. Refresh your session before saving.";
     if (failure.status === 409) return "The website or schedule changed. Your interval and enabled draft is kept. Refresh both records, review the latest schedule, then confirm again.";
     if (failure.status === 503) return "Scheduling is unavailable, the runner is disabled, or interrupted recovery needs review. No save was confirmed; your draft is kept. This page does not automatically retry or delete recovery evidence. Refresh both website and schedule records before reviewing another save.";

@@ -67,9 +67,11 @@ const (
 	// folds into it.
 	RunMax = time.Hour
 	// Burst is how many lines a customer's login can write at once, and
-	// Refill how often it may write one more.
+	// Refill how often it may write one more. At one a minute, a login
+	// that makes different changes as fast as it can needs more than three
+	// days to push PerFile lines of other people's changes out.
 	Burst  = 300
-	Refill = 10 * time.Second
+	Refill = time.Minute
 	// maxBudgets bounds how many logins' budgets are kept in memory.
 	maxBudgets = 4096
 	// customerActor starts the actor of a customer's own session.

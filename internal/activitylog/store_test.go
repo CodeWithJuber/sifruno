@@ -570,7 +570,7 @@ func TestACustomersBudget(t *testing.T) {
 	if len(page.Items) != PageMax || page.Items[0].Seq != Burst {
 		t.Fatalf("written up to %d", page.Items[0].Seq)
 	}
-	// Ten seconds later one more line: it carries the 40 not written.
+	// One Refill later one more line: it carries the 40 not written.
 	c.add(Refill)
 	record(s, distinct("customer:bakery", 1000), distinct("customer:bakery", 1001))
 	page, _ = s.List(Query{Limit: 2})
@@ -578,8 +578,8 @@ func TestACustomersBudget(t *testing.T) {
 		t.Fatalf("%+v", page.Items)
 	}
 	// The one after it found the budget empty again; it is carried by the
-	// next line, 25 seconds on (two more allowed).
-	c.add(25 * time.Second)
+	// next line, two and a half Refills on (two more allowed).
+	c.add(2*Refill + Refill/2)
 	record(s, distinct("customer:bakery", 2000), distinct("customer:bakery", 2001), distinct("customer:bakery", 2002))
 	page, _ = s.List(Query{Limit: 3})
 	if fmt.Sprint(seqs(page.Items)) != fmt.Sprint([]uint64{Burst + 3, Burst + 2, Burst + 1}) || page.Items[1].Skipped != 1 || page.Items[0].Skipped != 0 {

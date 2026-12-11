@@ -334,7 +334,7 @@ export const emptyText = "No changes recorded yet. Changes made from now on appe
 // What the record keeps, and for how long, in plain words.
 export const keptText = [
   "Kept here: each change made through this panel, by a signed-in admin or customer or an API token, and whether it worked. Not kept: what was only looked at, sign-ins, and what a change contained (no passwords, file contents or settings).",
-  "The newest 5,000 to 10,000 changes are kept; older ones are deleted as new ones come in, so how far back this goes depends on how busy the server is. The same change made several times in a row, within an hour, is listed once, with how many times. A customer's login has up to 300 changes listed at once, then one more every 10 seconds; the rest are counted, not listed.",
+  "The newest 5,000 to 10,000 changes are kept; older ones are deleted as new ones come in, so how far back this goes depends on how busy the server is. The same change made several times in a row, within an hour, is listed once, with how many times. A customer's login has up to 300 changes listed at once, then one more every minute; the rest are counted, not listed.",
 ] as const;
 
 // The line under the last entry when nothing older is kept.

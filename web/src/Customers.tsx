@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Menu } from "@base-ui/react/menu";
-import { Check, CircleCheck, Copy, Ellipsis, Eye, Globe, Info, Link2, LoaderCircle, Pause, Play, Plus, Power, RefreshCw, Search, SearchX, Trash2, UserRound, Users } from "lucide-react";
+import { Check, CircleCheck, Copy, Ellipsis, Eye, Globe, Info, Link2, LoaderCircle, LogOut, Pause, Play, Plus, Power, RefreshCw, Search, SearchX, Trash2, UserRound, Users } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -33,6 +33,8 @@ import { CustomerWebsitesDialog, JobNotice } from "@/customers/CustomerWebsites"
 import type { CustomerWebsitesJob, JobOutcome } from "@/customers/CustomerWebsites";
 import { canChangeCustomerWebsites, jobsFor, mergeSites, menuLabel } from "@/lib/customer-websites";
 import type { Job } from "@/lib/customer-websites";
+import { canCloseCustomer, CloseCustomerDialog, CloseNoticeAlert, closeMenuLabel } from "@/customers/CloseCustomer";
+import type { CloseNotice } from "@/customers/CloseCustomer";
 
 // Customers: the list of Customer logins first, one line each: its
 // websites by name, how many, the disk they use together and whether the
@@ -528,7 +530,7 @@ function ChangeForm({ change, sites, info, sitesRead, unowned, apply, onDone, on
 // dialog (overlay surface, border, 8px corners).
 const menuItemBase = "flex min-h-9 cursor-default items-center gap-2 rounded-lg px-3 text-sm outline-none select-none data-highlighted:bg-muted pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0";
 const menuItem = `${menuItemBase} text-foreground`;
-function RowMenu({ login, disabled, onChange, onTurnOn, jobs, onJob }: { login: CustomerLogin; disabled: boolean; onChange: (change: Change) => void; onTurnOn: () => void; jobs?: { suspend: number; resume: number }; onJob: (job: Job) => void }) {
+function RowMenu({ login, disabled, onChange, onTurnOn, jobs, onJob, onClose }: { login: CustomerLogin; disabled: boolean; onChange: (change: Change) => void; onTurnOn: () => void; jobs?: { suspend: number; resume: number }; onJob: (job: Job) => void; onClose?: () => void }) {
   return <Menu.Root>
     <Menu.Trigger render={<Button variant="outline" size="icon-sm" disabled={disabled} data-testid="login-actions" />}>
       <Ellipsis aria-hidden="true" /><span className="sr-only">More actions for {login.username}</span>
@@ -543,6 +545,7 @@ function RowMenu({ login, disabled, onChange, onTurnOn, jobs, onJob }: { login: 
           {login.disabled
             ? <Menu.Item className={menuItem} onClick={onTurnOn} data-testid="turn-on"><Power aria-hidden="true" />Turn on sign-in</Menu.Item>
             : <Menu.Item className={menuItem} onClick={() => onChange({ kind: "off", login })} data-testid="turn-off"><Power aria-hidden="true" />Turn off sign-in</Menu.Item>}
+          {onClose && <Menu.Item className={`${menuItemBase} text-destructive`} onClick={onClose} data-testid="close-customer"><LogOut aria-hidden="true" />{closeMenuLabel}</Menu.Item>}
           <Menu.Item className={`${menuItemBase} text-destructive`} onClick={() => onChange({ kind: "remove", login })} data-testid="remove-login"><Trash2 aria-hidden="true" />Remove login</Menu.Item>
         </Menu.Popup>
       </Menu.Positioner>
@@ -574,11 +577,13 @@ function LoginSites({ login, info, read }: { login: CustomerLogin; info: LoginWe
 // itself because the column heading is gone. In a card the sign-in state sits
 // beside the name and moves under it when the two do not fit on one line. A
 // name is never split unless it is longer than its column can spare.
-function LoginTable({ rows, sitesRead, busy, onViewAs, onTurnOn, onChange, jobsOf, onJob }: {
+function LoginTable({ rows, sitesRead, busy, onViewAs, onTurnOn, onChange, jobsOf, onJob, onClose }: {
   rows: readonly { login: CustomerLogin; info: LoginWebsites }[]; sitesRead: boolean; busy: string;
   onViewAs: (login: CustomerLogin) => void; onTurnOn: (login: CustomerLogin) => void; onChange: (change: Change) => void;
   // Suspend or Resume websites, for an admin's own session once the websites were read.
   jobsOf?: (login: CustomerLogin) => { suspend: number; resume: number }; onJob: (job: Job, login: CustomerLogin) => void;
+  // Close customer, for an admin's own session once the websites were read.
+  onClose?: (login: CustomerLogin) => void;
 }) {
   return <div className="@container">
     <table className="w-full text-sm @max-3xl:block" aria-labelledby="logins-heading" data-testid="logins-list">
@@ -616,7 +621,7 @@ function LoginTable({ rows, sitesRead, busy, onViewAs, onTurnOn, onChange, jobsO
                 <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => onViewAs(login)} data-testid="view-as">
                   {busy === login.username ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}View as customer<span className="sr-only"> {login.username}</span>
                 </Button>
-                <RowMenu login={login} disabled={Boolean(busy)} onChange={onChange} onTurnOn={() => onTurnOn(login)} jobs={jobsOf?.(login)} onJob={(job) => onJob(job, login)} />
+                <RowMenu login={login} disabled={Boolean(busy)} onChange={onChange} onTurnOn={() => onTurnOn(login)} jobs={jobsOf?.(login)} onJob={(job) => onJob(job, login)} onClose={onClose ? () => onClose(login) : undefined} />
               </span>
             </td>
           </tr>;
@@ -661,6 +666,13 @@ export function Customers() {
   const logins = list?.items;
   const jobsOf = useCallback((login: CustomerLogin) => jobsFor(login.username, logins ?? [], model.siteOf), [logins, model.siteOf]);
   const openJob = (job: Job, login: CustomerLogin) => { setJobOutcome(undefined); setWebsitesJob({ job, login }); setWebsitesOpen(true); };
+  // Close customer: an admin's own session only, once the websites were read.
+  const canClose = canCloseCustomer(viewer) && sitesRead;
+  const [closing, setClosing] = useState<CustomerLogin>();
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [closeNotice, setCloseNotice] = useState<CloseNotice>();
+  const openClose = (login: CustomerLogin) => { setCloseNotice(undefined); setJobOutcome(undefined); setClosing(login); setCloseOpen(true); };
+  const closeButton = useCallback(() => closing ? document.querySelector<HTMLElement>(`[data-testid="login-row"][data-username="${CSS.escape(closing.username)}"] [data-testid="login-actions"]`) ?? listHeading.current : null, [closing]);
   // Focus goes back to the row's menu button the job was opened from.
   const rowButton = () => websitesJob ? document.querySelector<HTMLElement>(`[data-testid="login-row"][data-username="${CSS.escape(websitesJob.login.username)}"] [data-testid="login-actions"]`) : null;
   const navigate = useNavigate();
@@ -700,6 +712,7 @@ export function Customers() {
       </div>
       {full && <Alert variant="info"><Users aria-hidden="true" /><AlertTitle>This panel keeps at most {list?.capacity} logins. Remove an unused one to add another.</AlertTitle></Alert>}
       {jobOutcome && <JobNotice outcome={jobOutcome} />}
+      {closeNotice && <CloseNoticeAlert notice={closeNotice} />}
       {notice && <Alert variant="success" role="status" data-testid="customers-notice">
         <CircleCheck aria-hidden="true" />
         <AlertTitle className="wrap-anywhere">{notice.text}</AlertTitle>
@@ -738,7 +751,7 @@ export function Customers() {
               <EmptyContent><Button type="button" variant="outline" onClick={() => setQuery("")} data-testid="logins-clear-empty">Clear search</Button></EmptyContent>
             </Empty>
             : <LoginTable rows={rows} sitesRead={sitesRead} busy={busy} onViewAs={(login) => void model.viewAs(login)} onTurnOn={(login) => void model.turnOn(login)} onChange={(change) => open({ view: "change", change })}
-              jobsOf={canJob ? jobsOf : undefined} onJob={openJob} />}
+              jobsOf={canJob ? jobsOf : undefined} onJob={openJob} onClose={canClose ? openClose : undefined} />}
     </section>
     {/* The link view keeps the dialog open against a stray click outside. */}
     <Dialog open={dialogOpen} disablePointerDismissal={dialog?.view === "link"} onOpenChange={(next) => { if (!next) close(); }} onOpenChangeComplete={(next) => { if (!next) setDialog(undefined); }}>
@@ -753,5 +766,7 @@ export function Customers() {
     </Dialog>
     {canJob && <CustomerWebsitesDialog asked={websitesJob} open={websitesOpen} logins={logins ?? []} siteOf={model.siteOf}
       onOpenChange={(next) => { setWebsitesOpen(next); if (!next && jobOutcome) model.reload(); }} onChanged={model.applySite} onFinished={setJobOutcome} returnFocus={rowButton} />}
+    {canClose && <CloseCustomerDialog login={closing} open={closeOpen} logins={logins ?? []} siteOf={model.siteOf}
+      onOpenChange={(next) => { setCloseOpen(next); if (!next && closeNotice) model.reload(); }} onFinished={setCloseNotice} returnFocus={closeButton} />}
   </div>;
 }

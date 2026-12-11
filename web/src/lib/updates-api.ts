@@ -12,7 +12,7 @@ export type RunState = "running" | "succeeded" | "failed" | "interrupted";
 export interface Installed { version: string; release: boolean; commit?: string }
 export interface LatestRelease { state: LatestState; tag?: string; published_at?: string; notes_url?: string; installable: boolean; checked_at: string; detail?: string }
 export interface UpdateRun { state: RunState; tag: string; started_at?: string; finished_at?: string; exit_status?: number; log?: string }
-export interface UpdatesReport { installed: Installed; latest: LatestRelease | null; update_available: boolean; can_update: boolean; run: UpdateRun | null; run_problem?: string }
+export interface UpdatesReport { installed: Installed; latest: LatestRelease | null; update_available: boolean; release_installable: boolean; can_update: boolean; run: UpdateRun | null; run_problem?: string }
 
 export const readTimeoutMs = 25000;
 export const startTimeoutMs = 60000;
@@ -89,16 +89,20 @@ function parseRun(v: unknown): UpdateRun | null | undefined {
 }
 
 export function parseUpdatesReport(v: unknown): UpdatesReport | undefined {
-  if (!object(v) || !keysWithin(v, ["installed", "latest", "update_available", "can_update", "run", "run_problem"])) return undefined;
+  if (!object(v) || !keysWithin(v, ["installed", "latest", "update_available", "release_installable", "can_update", "run", "run_problem"])) return undefined;
   if (!Object.hasOwn(v, "latest") || !Object.hasOwn(v, "run")) return undefined;
   const installed = parseInstalled(v.installed);
   const latest = parseLatest(v.latest);
   const run = parseRun(v.run);
-  if (!installed || latest === undefined || run === undefined || !flag(v.update_available) || !flag(v.can_update)) return undefined;
+  if (!installed || latest === undefined || run === undefined || !flag(v.update_available) || !flag(v.release_installable) || !flag(v.can_update)) return undefined;
   if (v.run_problem !== undefined && !printable(v.run_problem, 600)) return undefined;
   // Only a found, installable release can be an update.
   if (v.update_available && !(latest?.state === "found" && latest.installable)) return undefined;
-  return { installed, latest, update_available: v.update_available, can_update: v.can_update, run, ...(v.run_problem !== undefined ? { run_problem: v.run_problem as string } : {}) };
+  // A development build is never told a release is an update; a release can
+  // replace it, as a separate action, and a release install has no such action.
+  if (v.update_available && !installed.release) return undefined;
+  if (v.release_installable && !(latest?.state === "found" && latest.installable && !installed.release && !v.update_available)) return undefined;
+  return { installed, latest, update_available: v.update_available, release_installable: v.release_installable, can_update: v.can_update, run, ...(v.run_problem !== undefined ? { run_problem: v.run_problem as string } : {}) };
 }
 
 // ---- What the page says -----------------------------------------------------
@@ -116,6 +120,9 @@ export interface Problem { what: string; why: string; next: string; technical: s
 // What the page says about the latest release, from GitHub's answer.
 export type ReleaseView =
   | { kind: "available"; tag: string }
+  // A development build: Sifruno cannot tell whether this release is newer
+  // or older, so it is no update; installing it is its own action.
+  | { kind: "replaceable"; tag: string }
   | { kind: "current"; tag: string }
   | { kind: "not-installable"; tag: string }
   | { kind: "none" }
@@ -129,6 +136,7 @@ export function releaseView(report: UpdatesReport): ReleaseView {
   switch (latest.state) {
     case "found":
       if (!latest.installable) return { kind: "not-installable", tag: latest.tag ?? "" };
+      if (report.release_installable) return { kind: "replaceable", tag: latest.tag ?? "" };
       return report.update_available ? { kind: "available", tag: latest.tag ?? "" } : { kind: "current", tag: latest.tag ?? "" };
     case "none": return { kind: "none" };
     case "unreachable": return { kind: "problem", problem: { what: "The panel could not ask GitHub for the latest release", why: "GitHub did not answer this server in time, or the server could not connect to it.", next: "Check that this server can reach api.github.com over HTTPS (port 443), then press Check again.", technical, status: 0 } };
@@ -278,8 +286,11 @@ export async function getUpdates(options: { refresh?: boolean; signal?: AbortSig
 }
 
 // Starts the update to tag, which must be the latest release the page
-// showed. Nothing has been sent when the tag or the session check fails.
-export async function startUpdate(tag: string, options: { signal?: AbortSignal } = {}): Promise<UpdatesReport> {
+// showed. replaceDevelopmentBuild says, as its own explicit choice, that the
+// release replaces a development build and may be older than it; the server
+// refuses a development build without it. Nothing has been sent when the tag
+// or the session check fails.
+export async function startUpdate(tag: string, options: { signal?: AbortSignal; replaceDevelopmentBuild?: boolean } = {}): Promise<UpdatesReport> {
   if (!isReleaseTag(tag)) throw new UpdatesApiError(422, whatFailed.start, "The release to install is not a version number such as v1.2.3.", lookAgain, "not sent: the tag failed the panel's check");
   const ended = (technical: string) => new UpdatesApiError(401, whatFailed.start, "Your sign-in has ended.", "Sign in again, then press Update now again.", technical);
   let session: unknown;
@@ -290,7 +301,7 @@ export async function startUpdate(tag: string, options: { signal?: AbortSignal }
     throw error;
   }
   if (!validSession(session) || !session.authenticated) throw ended("GET /api/v1/session: not signed in; nothing was sent");
-  const report = parseUpdatesReport(await request("start", updatesURL, { method: "POST", body: { tag }, csrf: session.csrf_token, timeoutMs: startTimeoutMs, signal: options.signal }));
+  const report = parseUpdatesReport(await request("start", updatesURL, { method: "POST", body: options.replaceDevelopmentBuild ? { tag, replace_development_build: true } : { tag }, csrf: session.csrf_token, timeoutMs: startTimeoutMs, signal: options.signal }));
   if (!report) throw unexpected("start", `POST ${updatesURL}`);
   return report;
 }

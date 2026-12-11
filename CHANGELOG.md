@@ -512,6 +512,18 @@
   outside it, takes an optional note for the server's history, and says
   what saving does to the running website. The Overview's Limits line
   links to it. A customer sees the limits and cannot change them.
+- Releases are built and published by a workflow. When the maintainer
+  pushes a version tag such as `v0.2.0`, GitHub runs every source check on
+  that commit, builds the release with the pinned Go and Node versions,
+  checks that its programs say they are that version, and publishes the
+  tarball with its SHA-256 and this changelog's section as notes. A tag
+  that is not a commit of `main`, is not newer than the last release, or
+  has no changelog section, or a commit with entries still under
+  "Unreleased", is refused before anything is built. The publish step
+  waits for the maintainer's approval in the `release` environment, and
+  checks that the tag still names the commit that was built.
+  CONTRIBUTING.md ("Releases") has the steps and the repository settings
+  to turn on first. Until now a release was built and uploaded by hand.
 - Updates: an admin opens **Updates** and sees which Sifruno the server
   runs and the latest release on GitHub, with a link to what's new.
   **Update now** asks first (the panel restarts and may not answer for a
@@ -957,6 +969,16 @@
 
 - On a phone, an error with a long line under Technical details no
   longer pushes the page sideways.
+- A development build is no longer told that a release is an update.
+  The Updates page offered "Update available: v0.1.0" to any server that
+  runs a build made from source, even one far ahead of that release, and
+  Update now would have installed the older release over it. A build's
+  commit cannot be ordered against a release offline, so the page now
+  says that, keeps the build and commit under Technical details, and
+  offers the latest release as its own choice, "Install vX instead",
+  whose question says the release may be older than this build. The API
+  refuses that install unless the request says
+  `replace_development_build: true`.
 - In Files, the Move form keeps the keyboard where it belongs when a
   folder is opened by keyboard. Some of the time focus used to jump back
   to the dialog itself, or away from a control the person had already

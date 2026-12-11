@@ -138,6 +138,8 @@ function answer(s) {
     if (url.pathname === "/api/v1/websites/jobs") return json(200, { jobs: [] });
     if (url.pathname === "/api/v1/websites/backup-storage") return json(200, backupStorage);
     if (url.pathname === "/api/v1/session/customers") return json(200, customerList);
+    // Home reads the API tokens too (for any about to end), so the all-clear waits for them.
+    if (url.pathname === "/api/v1/session/tokens" && method === "GET") return json(200, { items: [], capacity: 20 });
     if (url.pathname === "/api/v1/host-contact" && method === "GET") return json(200, { name: "", email: "", phone: "", url: "", revision: 0 });
     if (url.pathname === "/api/v1/budget") return json(200, budget);
     return json(404, { type: "about:blank", title: "Not Found", status: 404, detail: "", error: "not_found" }, "application/problem+json");

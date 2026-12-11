@@ -28,6 +28,7 @@ import (
 	"sifruno/internal/dbhost"
 	"sifruno/internal/dnshost"
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/hostcontact"
 	"sifruno/internal/hostpkgs"
 	"sifruno/internal/mailhost"
 	"sifruno/internal/migrateverify"
@@ -139,6 +140,12 @@ func run() error {
 		return err
 	}
 	access, err := operator.Open(filepath.Join(dir, "operator"))
+	if err != nil {
+		return err
+	}
+	// The host's name and support contact, set on Settings and shown to
+	// customers.
+	hostContact, err := hostcontact.Open(filepath.Join(dir, "host-contact"))
 	if err != nil {
 		return err
 	}
@@ -471,7 +478,7 @@ func run() error {
 	if certificates != nil {
 		siteCertificates = certificates
 	}
-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil)})
+	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.

@@ -59,6 +59,10 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
   // Where focus goes once the form closes: the heading after a change, the
   // button that opened it after Cancel.
   const after = useRef<"heading" | "button" | undefined>(undefined);
+  // Pressing one of the form's buttons blurs the field first. Marking the
+  // field then would show its message, move the button down and lose the
+  // click; the button's own action checks every field anyway.
+  const pressing = useRef(false);
 
   // Arriving from a link to this section: bring it into view.
   const hash = useLocation({ select: (location) => location.hash });
@@ -128,7 +132,9 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
       <CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />{notice}
     </div>}
 
-    {open && <form className="flex flex-col gap-4 border-t border-border pt-4" onSubmit={save} noValidate aria-label={`Change the limits of ${site.domain}`} data-testid="site-limits-form">
+    {open && <form className="flex flex-col gap-4 border-t border-border pt-4" onSubmit={save} noValidate
+      onPointerDownCapture={(event) => { pressing.current = event.target instanceof Element && event.target.closest("button") !== null; }}
+      onClickCapture={() => { pressing.current = false; }} aria-label={`Change the limits of ${site.domain}`} data-testid="site-limits-form">
       <div className="grid gap-4 sm:grid-cols-3">
         {fields.map((f) => {
           const error = shown(f.name);
@@ -138,7 +144,7 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
             <Input id={`${ids}-${f.name}`} ref={(el) => { inputs.current[f.name] = el; }}
               type="text" inputMode={f.mode} autoComplete="off" spellCheck={false} maxLength={12}
               value={draft[f.name]} readOnly={busy} aria-invalid={error ? true : undefined} aria-describedby={describedBy}
-              onChange={(event) => edit(f.name, event.target.value)} onBlur={() => setTouched((t) => ({ ...t, [f.name]: true }))}
+              onChange={(event) => edit(f.name, event.target.value)} onBlur={() => { if (pressing.current) { pressing.current = false; return; } setTouched((t) => ({ ...t, [f.name]: true })); }}
               data-testid={`limits-${f.name}`} />
             {f.hint && <FieldDescription id={`${ids}-${f.name}-hint`}>{f.hint}</FieldDescription>}
             {error && <FieldError id={`${ids}-${f.name}-error`} data-testid={`limits-${f.name}-error`}>{error}</FieldError>}

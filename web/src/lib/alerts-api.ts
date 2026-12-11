@@ -62,7 +62,8 @@ export function fixLink(f: Finding): FixLink | undefined {
 export function when(iso: string, locale?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "an unknown time";
-  return d.toLocaleString(locale, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  // The panel's one style for a date with its time (formatDateTime in format.ts).
+  return d.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 }
 
 // How long ago, in minutes, hours or days; "just now" under a minute.

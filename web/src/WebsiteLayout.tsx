@@ -22,6 +22,7 @@ import { useShell } from "@/shell/context";
 import { LoadingState } from "@/shell/views";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { WebsiteCustomers } from "@/websites/use-website";
+import { useHostName } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
 import { switchedHere, takeSwitched, WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
 import { DiskMeter, SiteCronSection, SiteLogsSection, trafficText } from "./SiteTools";
@@ -263,6 +264,7 @@ function Gone({ tab }: { tab: SiteTabId }) {
   const { site } = useWebsiteContext();
   const { setPageResource, viewer } = useShell();
   const canDelete = viewer.can("POST /api/v1/websites/sites/{account_id}/delete");
+  const hostName = useHostName();
   useEffect(() => { setPageResource(tabPages[tab], { data: site, loading: false, loadedAt: new Date() }); }, [tab, site, setPageResource]);
   return <Alert variant="info" data-testid="site-tab-gone">
     <CircleAlert aria-hidden="true" />
@@ -271,7 +273,7 @@ function Gone({ tab }: { tab: SiteTabId }) {
       <div className="text-foreground">The hosting account was deleted with its files, domains, cron jobs and logs. The database is still on this server.</div>
       {canDelete
         ? <Link to={tabRoute("settings")} params={{ accountId: site.account_id }} className={linkButton("outline", "w-fit", "sm")}>Open Settings to delete the rest</Link>
-        : <div className="text-foreground">{onlyYourHostCan("delete the rest")}</div>}
+        : <div className="text-foreground wrap-anywhere">{onlyYourHostCan("delete the rest", hostName)}</div>}
     </AlertDescription>
   </Alert>;
 }
@@ -303,6 +305,7 @@ function TabBody({ testId, children }: { testId: string; children: ReactNode }) 
 export function WebsiteOverviewTab() {
   const { site, usage, usageFailed, backups, backupsFailed, backupsReading } = useWebsiteContext();
   const { viewer } = useShell();
+  const hostName = useHostName();
   const ids = useId();
   const partly = site.state === "partly_deleted";
   const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted), site.created_at);
@@ -317,7 +320,7 @@ export function WebsiteOverviewTab() {
         {attention.map((line) => <li key={line.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 first:pt-0 last:pb-0" data-testid="health-line" data-check={line.id} data-state={line.state}>
           <div className="flex min-w-0 grow basis-64 flex-col gap-1">
             <StatusLight fact={{ tone: line.state === "problem" ? "problem" : "attention", text: line.label }} className="font-medium" />
-            <span className="ps-4 text-sm text-muted-foreground" data-testid="health-detail">{line.detail}{line.host && <> <span className="text-foreground" data-testid="health-host">{onlyYourHostCan(line.host)}</span></>}</span>
+            <span className="ps-4 text-sm text-muted-foreground" data-testid="health-detail">{line.detail}{line.host && <> <span className="text-foreground" data-testid="health-host">{onlyYourHostCan(line.host, hostName)}</span></>}</span>
             {line.technical && <details className="ps-4 text-sm" data-testid="health-technical">
               <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
               <div translate="no" className="mt-2 font-mono text-xs break-words text-foreground">{line.technical}</div>
@@ -412,13 +415,14 @@ function DetailsSection() {
 export function WebsiteSettingsTab() {
   const { site, replace, reload, announcer, onDeleted } = useWebsiteContext();
   const { viewer } = useShell();
+  const hostName = useHostName();
   const ids = useId();
   return <TabBody testId="site-settings">
     <h2 id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">Settings</h2>
     {siteActionsFor(viewer.can)
       ? <SiteActions site={site} onChanged={replace} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
       // Reached by its address with nothing here for this login.
-      : <div className="text-sm text-foreground" data-testid="site-settings-none">{onlyYourHostCan("change the PHP version, suspend or delete this website")}</div>}
+      : <div className="text-sm text-foreground wrap-anywhere" data-testid="site-settings-none">{onlyYourHostCan("change the PHP version, suspend or delete this website", hostName)}</div>}
   </TabBody>;
 }
 

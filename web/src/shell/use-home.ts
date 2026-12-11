@@ -11,6 +11,7 @@ import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { listWebsiteJobs } from "@/lib/wordpress-api";
 import type { WebsiteJob } from "@/lib/wordpress-api";
+import { hostNameOf } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { customerHome, homeModel } from "@/shell/home-model";
 import { pickWorkingSite, workingSiteKey } from "@/shell/tools";
@@ -76,15 +77,17 @@ export function useHome({ revision, server, origin, restricted = false }: { revi
 // traffic. The read is reported to the shell as Home's, as every page that
 // reads for itself does.
 export function useCustomerHome(): CustomerHomeModel & { retry: () => void; reading: boolean; username?: string } {
-  const { viewer } = useShell();
+  const { viewer, hostContact } = useShell();
   const session = viewer.session;
   const list = useRead("home", readWebsites, "Your websites could not be loaded.");
   // While an admin views as a customer, the login in question is that customer's.
   const username = session?.view_as ?? session?.username;
+  // The host by its name in Home's sentences, when the admin set one.
+  const hostName = hostNameOf(hostContact);
   // viewer.can answers from the session's routes, so the session is what the model depends on.
-  const model = useMemo(() => customerHome({ websites: list.data, problem: list.problem, can: viewer.can, username }),
+  const model = useMemo(() => customerHome({ websites: list.data, problem: list.problem, can: viewer.can, username, hostName }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list.data, list.problem, session, username]);
+    [list.data, list.problem, session, username, hostName]);
   return { ...model, retry: list.retry, reading: list.loading, ...(username ? { username } : {}) };
 }
 

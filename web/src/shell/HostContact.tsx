@@ -67,7 +67,7 @@ export function HomeHostContact({ className }: { className?: string }) {
 // ---- The admin's form -------------------------------------------------------
 
 const hints: Record<ContactField, string> = {
-  name: `As your customers know you. At most ${maxBytes.name} bytes.`,
+  name: `As your customers know you. Up to ${maxBytes.name} letters; fewer in scripts such as Arabic or Hindi.`,
   email: "Where customers write for help, such as support@example.com.",
   phone: "Digits, spaces and + - ( ) . only.",
   url: "Your help or contact page, an https:// address.",

@@ -122,6 +122,13 @@ test("a customer with one website: each tool opens its place for it", () => {
   // An admin's search has no Tools group.
   const admin = palette.paletteGroups({ pages: pages.visiblePages(false, "admin"), placeLabel: (p) => pages.pagePlace(p, "admin"), admin: true, signedIn: true, theme: "light", websites: [bakery], services: [] });
   assert.ok(!admin.some((g) => g.value === "Tools"));
+  // "suspend" finds the job on Customers for an admin; a customer has no such action.
+  const action = (list, query) => list.find((g) => g.value === "Actions")?.items.find((c) => palette.paletteMatch(c.search, query));
+  assert.deepEqual([action(admin, "suspend")?.label, action(admin, "suspend")?.to], ["Suspend or resume a customer's websites", "/customers"]);
+  assert.equal(action(admin, "unpaid")?.id, "customer-websites");
+  // "back" stays the word for Backups: the first action it finds is the backups one.
+  assert.equal(action(admin, "back")?.id, "backups");
+  assert.equal(groups.flatMap((g) => g.items).find((c) => c.id === "customer-websites"), undefined);
 });
 
 test("several websites: File manager asks which, the other tools open the first website and name it", () => {

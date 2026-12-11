@@ -446,7 +446,7 @@ function changeWords({ kind, login }: Change): { title: string; done: string; ke
     case "link": return reset
       ? { title: "Reset sign-in for", done: "Reset and make link", keep: "Cancel", description: "The customer's password, authenticator app and passkeys stop working and their sessions end. They choose new ones from a setup link, which you send them." }
       : { title: "New setup link for", done: "Make new link", keep: "Cancel", description: "The old link stops working." };
-    case "off": return { title: "Turn off sign-in for", done: "Turn off sign-in", keep: "Keep sign-in on", description: "The customer is signed out now and cannot sign in to the panel until you turn sign-in on again." };
+    case "off": return { title: "Turn off sign-in for", done: "Turn off sign-in", keep: "Keep sign-in on", description: "The customer is signed out now and cannot sign in to the panel until you turn sign-in on again. Their websites are not changed." };
     case "remove": return { title: "Remove the login of", done: "Remove login", keep: "Keep the login", description: "The customer is signed out and cannot sign in again." };
   }
 }

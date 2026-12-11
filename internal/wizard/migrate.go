@@ -1218,6 +1218,70 @@ func gateFor(m *Migration) string {
 	return GateClosed
 }
 
+// What a move's record says of the steps the panel was in, or had not
+// reached, when it stopped after the copy had ended.
+const (
+	restartVerdict    = "The comparison did not finish: the panel restarted first."
+	restartVerifyWhy  = "The panel stopped before the comparison ended, so the copy has not been compared with the old site."
+	restartVerifyNext = "Press Compare again."
+	restartKey        = "The panel restarted before it ended the migration, so the key was not removed. The account service ends the migration 24 hours after you connected and removes the line then, or lists it for you to remove."
+	restartArchive    = "The panel restarted before it deleted the uploaded backup file. The account service deletes it 24 hours after the upload."
+	restartStep       = "The panel restarted before this step finished."
+)
+
+// closedAfterRestart closes what a move left open when the panel stopped
+// after the copy had ended. A move saves "succeeded" or "failed" first and
+// only then compares the copy and removes its key, and Compare again marks
+// its comparison as running; a panel that stops in between leaves a step
+// running or pending, or a comparison running, in a job whose own state is
+// final. Nothing runs those after a restart, so they are closed here as
+// not done, with what to do. The job's state, result and error stay as
+// they are: the copy is where it was. It reports whether it changed the
+// job.
+func closedAfterRestart(j Job, now string) (Job, bool) {
+	if j.Migration == nil || j.State == StateRunning {
+		return j, false
+	}
+	open := j.Migration.Verify != nil && j.Migration.Verify.Running
+	for _, s := range j.Steps {
+		open = open || s.State == StepRunning || s.State == StepPending
+	}
+	if !open {
+		return j, false
+	}
+	j = j.clone()
+	m := j.Migration
+	// stopped is set when the restart cut a comparison short: the move's
+	// own, or one a person asked for with Compare again.
+	stopped := m.Verify != nil && m.Verify.Running
+	for i := range j.Steps {
+		s := &j.Steps[i]
+		if s.State != StepRunning && s.State != StepPending {
+			continue
+		}
+		switch s.Name {
+		case StepVerify:
+			s.Message = restartVerdict
+			stopped = true
+		case StepKey:
+			s.Message = restartArchive
+			if m.Via != hostaccounts.ViaArchive {
+				// The same line removeKey gives when the key stays.
+				s.Message = restartKey + " Remove the line ending in sifruno-migration-" + m.Source + " from /root/.ssh/authorized_keys on " + m.SourceHost + "."
+			}
+		default:
+			s.Message = restartStep
+		}
+		s.State, s.FinishedAt = StepFailed, now
+	}
+	if stopped {
+		m.Verify = &VerifySummary{Verdict: restartVerdict, Problems: []string{}, Lines: []string{}, FinishedAt: now, Why: restartVerifyWhy, Next: restartVerifyNext}
+		m.Gate = gateFor(m)
+	}
+	j.UpdatedAt = now
+	return j, true
+}
+
 // removeKey ends the migration at the broker: the key leaves the old
 // server and this one, after a success or a failure alike.
 func (j *run) removeKey() {

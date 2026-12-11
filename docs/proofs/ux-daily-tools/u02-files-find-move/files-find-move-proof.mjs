@@ -97,7 +97,7 @@ const problem = (status, title, detail) => ({ type: "about:blank", title, status
 const said = {
   inside: "The new path is the same as the old one, or inside it. Choose another place.",
   siteFolder: "public_html is the folder the website serves, so the file manager does not delete, rename or change the permissions of it. Change what is inside it instead.",
-  lsns: ".lsns is OpenLiteSpeed's working folder for this website: the site's PHP keeps its temporary files in .lsns/tmp, and the web server makes the folder again whenever it is gone. So the file manager does not rename, move, delete or change it, or anything in it. Nothing was changed. Your website's files are in public_html.",
+  lsns: ".lsns is OpenLiteSpeed's working folder for this website: the website's PHP keeps its temporary files in .lsns/tmp, and the web server makes the folder again whenever it is gone. So the file manager does not rename, move, delete or change it, or anything in it. Nothing was changed. Your website's files are in public_html.",
   notFound: "That file or folder is not there: it may have been moved or deleted meanwhile. Reload the folder and choose it again.",
   exists: "A file or folder with that name is already there, so nothing was replaced. Choose another name, or delete the other one first.",
   permission: "The website's own permissions do not allow this: the file or folder is not readable or writable by the website's user. Change its permissions in the file manager, then try again.",

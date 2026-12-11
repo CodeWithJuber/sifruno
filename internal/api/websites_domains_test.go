@@ -136,11 +136,18 @@ func (c *certificatesFake) last(t *testing.T) acme.Site {
 
 func domainsFixture(t *testing.T) (siteFixture, *domainsBroker, *certificatesFake, Website, Website) {
 	t.Helper()
+	return domainsFixtureAt(t, "")
+}
+
+// domainsFixtureAt is domainsFixture with the panel's --dns-ip set to
+// address.
+func domainsFixtureAt(t *testing.T, address string) (siteFixture, *domainsBroker, *certificatesFake, Website, Website) {
+	t.Helper()
 	f, runner, broker, _, site := actionsFixture(t)
 	other := makeSite(t, runner, "other.example", "8.3")
 	d := &domainsBroker{sitesBroker: broker}
 	certs := &certificatesFake{waiting: map[string][]string{}, done: make(chan struct{}, 10)}
-	f.handler = New(Options{Operator: f.manager, Accounts: d, Wizard: runner, Certificates: certs, PanelHosts: []string{"panel.example.org"}, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	f.handler = New(Options{Operator: f.manager, Accounts: d, Wizard: runner, Certificates: certs, PanelHosts: []string{"panel.example.org"}, ServerAddress: address, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	broker.mu.Lock()
 	broker.changes = nil
 	otherAccount := broker.accounts[1]
@@ -564,5 +571,77 @@ func TestWebsiteAlwaysHTTPSNeedsTheOperation(t *testing.T) {
 	// Without a session nothing is read.
 	if w := websiteRequest(f.handler, "POST", sitePath(site, "always-https"), map[string]any{"always_https": false, "expected_revision": site.Revision}, nil, ""); w.Code != 401 {
 		t.Fatalf("no session: %d", w.Code)
+	}
+}
+
+// The address a website's domains point at is offered only when visitors
+// can reach it: the dev default and the installer's refusals give none.
+func TestWebsitePointTo(t *testing.T) {
+	for _, c := range []struct{ in, kind, address string }{
+		{"203.0.113.10", "A", "203.0.113.10"},
+		{" 198.51.100.7 ", "A", "198.51.100.7"},
+		{"::ffff:203.0.113.10", "A", "203.0.113.10"},
+		{"2001:db8::10", "AAAA", "2001:db8::10"},
+		{"2001:DB8:0:0::10", "AAAA", "2001:db8::10"},
+		{"100.63.255.1", "A", "100.63.255.1"},
+		{"100.128.0.1", "A", "100.128.0.1"},
+		{"223.255.255.1", "A", "223.255.255.1"},
+	} {
+		got := websitePointTo(c.in)
+		if got == nil || got.Type != c.kind || got.Address != c.address {
+			t.Errorf("websitePointTo(%q) = %+v, want %s %s", c.in, got, c.kind, c.address)
+		}
+	}
+	for _, in := range []string{
+		"", "not-an-address", "203.0.113", "203.0.113.010",
+		"127.0.0.1", "127.8.8.8", "::1", // loopback (127.0.0.1 is the dev default)
+		"0.0.0.0", "::", "0.1.2.3", // unspecified, "this network"
+		"10.0.0.5", "172.16.0.1", "172.31.255.254", "192.168.1.10", "fd00::1", "fc12::1", // private
+		"169.254.1.1", "fe80::1", "fe80::1%eth0", // link-local, a zone
+		"100.64.0.1", "100.127.255.254", // shared (carrier NAT)
+		"224.0.0.1", "240.0.0.1", "255.255.255.255", "ff02::1", // multicast, reserved, broadcast
+		"::ffff:10.0.0.5", "::ffff:127.0.0.1",
+	} {
+		if got := websitePointTo(in); got != nil {
+			t.Errorf("websitePointTo(%q) = %+v, want none", in, got)
+		}
+	}
+}
+
+// A website's read names the record its domains need when the panel has a
+// public address, for an admin and for the website's own customer, and a
+// change's answer keeps it. With the dev default or another address
+// visitors cannot reach, the field is left out.
+func TestWebsiteReadNamesWhereItsDomainsPoint(t *testing.T) {
+	for _, c := range []struct {
+		address string
+		want    *WebsitePointTo
+	}{
+		{"203.0.113.10", &WebsitePointTo{Type: "A", Address: "203.0.113.10"}},
+		{"2001:db8::10", &WebsitePointTo{Type: "AAAA", Address: "2001:db8::10"}},
+		{"127.0.0.1", nil},
+		{"10.0.0.5", nil},
+		{"0.0.0.0", nil},
+		{"", nil},
+	} {
+		t.Run(c.address, func(t *testing.T) {
+			f, _, _, site, _ := domainsFixtureAt(t, c.address)
+			cookie, csrf := websiteSignIn(t, f)
+			check := func(who string, w *httptest.ResponseRecorder) {
+				t.Helper()
+				got := decodeDetail(t, w)
+				if !reflect.DeepEqual(got.PointTo, c.want) {
+					t.Fatalf("%s: point_to %+v, want %+v", who, got.PointTo, c.want)
+				}
+				if c.want == nil && strings.Contains(w.Body.String(), `"point_to"`) {
+					t.Fatalf("%s: point_to is in the answer: %s", who, w.Body.String())
+				}
+			}
+			path := "/api/v1/websites/sites/" + site.AccountID
+			check("admin", websiteRequest(f.handler, "GET", path, nil, cookie, ""))
+			customer, _ := customerSession(t, f, cookie, csrf, "bakery", loopback(f), site.AccountID)
+			check("customer", websiteRequest(f.handler, "GET", path, nil, customer, ""))
+			check("domain change", websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": "www.example.com", "expected_revision": site.Revision}, cookie, csrf))
+		})
 	}
 }

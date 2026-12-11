@@ -101,13 +101,13 @@ type siteDatabaseNameBody struct {
 type siteDatabaseNameOutput struct{ Body siteDatabaseNameBody }
 
 const (
-	databasesNotSetUp    = "Databases are not set up on this server. The panel needs the account service and the database service for them."
-	databasesNoBroker    = "The account service did not answer, so the panel cannot tell which databases belong to this website."
+	databasesNotSetUp    = "Databases are not set up on this server, so the panel cannot show or change them."
+	databasesNoBroker    = "The server did not answer with this website's hosting account, so the panel cannot tell which databases belong to it."
 	databaseSiteNotFound = "That website was not found. It may have been removed."
-	databaseOwnerUnknown = "The account service gave this website a hosting account name the panel cannot use, so its databases cannot be told apart from other websites'."
+	databaseOwnerUnknown = "This website's hosting account has a name the panel cannot use, so its databases cannot be told apart from other websites'."
 	databaseNotFound     = "That database was not found on this website. It may have been deleted."
 	databaseUserNotFound = "That database user was not found on this website. It may have been deleted."
-	databaseServerDown   = "The database server is not answering. Check that it is running, then try again."
+	databaseServerDown   = "The database server is not answering. Try again in a minute; if it keeps failing, ask whoever runs this server to check that the database server is running."
 	databaseRefused      = "The database server refused the request. Open Technical details to see why."
 	databaseSuffixRule   = "name_suffix must be 1 to 16 characters: lowercase letters, numbers and underscores."
 	databasePasswordRule = "password must be 12 to 128 characters, with no control characters and no space at the start or end."
@@ -350,14 +350,14 @@ func siteDatabaseOwner(ctx context.Context, o Options, accountID string) (string
 // of the broker's other accounts, which a create needs.
 func siteDatabaseOwners(ctx context.Context, o Options, accountID string) (owner string, others []string, err error) {
 	if o.Databases == nil || o.Accounts == nil {
-		return "", nil, huma.Error503ServiceUnavailable(databasesNotSetUp)
+		return "", nil, huma.Error503ServiceUnavailable(databasesNotSetUp, errors.New("the panel runs without the account service or the database service, which databases need"))
 	}
 	if !websiteAccountID.MatchString(accountID) {
 		return "", nil, huma.Error404NotFound(databaseSiteNotFound)
 	}
 	accounts, err := o.Accounts.List(ctx)
 	if err != nil {
-		return "", nil, huma.Error503ServiceUnavailable(databasesNoBroker)
+		return "", nil, huma.Error503ServiceUnavailable(databasesNoBroker, errors.New("account service: "+err.Error()))
 	}
 	found := false
 	for _, a := range accounts {
@@ -366,7 +366,7 @@ func siteDatabaseOwners(ctx context.Context, o Options, accountID string) (owner
 			continue
 		}
 		if !databaseOwner.MatchString(a.Username) {
-			return "", nil, huma.Error503ServiceUnavailable(databaseOwnerUnknown)
+			return "", nil, huma.Error503ServiceUnavailable(databaseOwnerUnknown, errors.New("account service: the account's username does not match "+databaseOwner.String()))
 		}
 		owner, found = a.Username, true
 	}
@@ -480,9 +480,9 @@ func databaseCreateFailure(kind, name string, removed bool, err error, secrets .
 		// A plain message only: whose the name is stays unsaid.
 		return huma.Error409Conflict("A " + kind + " named " + name + " already exists on this server. Choose another name.")
 	case errors.Is(err, dbhost.ErrNotRegistered) && removed:
-		return huma.Error500InternalServerError("The database server made the "+kind+" "+name+", but the panel could not record it, so the panel removed it again. Check that the panel's state directory can be written, then try again.", databaseTechnical(err, secrets...))
+		return huma.Error500InternalServerError("The database server made the "+kind+" "+name+", but the panel could not record it, so the panel removed it again. Try again; if it keeps failing, ask whoever runs this server to check that the panel's state folder can be written.", databaseTechnical(err, secrets...))
 	case errors.Is(err, dbhost.ErrNotRegistered):
-		return huma.Error500InternalServerError("The database server made the "+kind+" "+name+", but the panel could not record it and could not remove it again. Check that the panel's state directory can be written, then delete it here if it is listed.", databaseTechnical(err, secrets...))
+		return huma.Error500InternalServerError("The database server made the "+kind+" "+name+", but the panel could not record it and could not remove it again. Delete it here if it is listed; ask whoever runs this server to check that the panel's state folder can be written.", databaseTechnical(err, secrets...))
 	default:
 		return databaseFailure(err, secrets...)
 	}

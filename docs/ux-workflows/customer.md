@@ -44,7 +44,7 @@ The comment at customer_routes.go:20-29 lists the allowed jobs:
 
 The same comment lists what a customer may not do: create, suspend, resume or delete a website; change its PHP version, folder, plan or limits; take or restore a backup. It adds: "(PHP version and the folder repair stay admin-only: Jev, 0.82.)"
 
-Every refused route returns this text (customer_routes.go:282): "Your login cannot use this part of the panel. It manages your own websites; ask whoever runs this server for anything else."
+Every refused route returns this text (customer_routes.go:282): "Your login cannot use this part of the panel. It manages your own websites; ask your host for anything else."
 
 The menu by role [E]:
 - `customerPage()` (pages.ts:105-107) allows home, websites, files, account and setup, plus `/websites/sites/*`.

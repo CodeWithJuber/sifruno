@@ -30,7 +30,7 @@ const backups: Pick<SiteBackup, "id" | "created_at" | "bytes" | "files" | "sha25
 ];
 const modules = [
   { id: "files", name: "File Manager", icon: Folder, description: "A clear path from folders to file content." },
-  { id: "backups", name: "Backups", icon: Archive, description: "Native static-site snapshots, with details at a glance." },
+  { id: "backups", name: "Backups", icon: Archive, description: "Static site snapshots, with details at a glance." },
   { id: "websites", name: "Websites", icon: Globe, description: "Website state and configuration in one place." },
 ] as const;
 const formatDate = (value: string) => formatDateTime(value, "date");
@@ -84,7 +84,7 @@ function FileGallery() {
   const crumb = "rounded-lg py-1 text-xs text-primary underline-offset-4 hover:underline";
   return <Workspace>
     <Card>
-      <CardHeading title="Files" note="Studio website · sample inventory"><Count>5 files</Count></CardHeading>
+      <CardHeading title="Files" note="Studio website · sample files"><Count>5 files</Count></CardHeading>
       <div className="relative mx-4 mt-4">
         <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input type="search" name="sample-file-search" autoComplete="off" spellCheck={false} aria-label="Search sample files" placeholder="Search sample files…" value={query} onChange={(event) => setQuery(event.target.value)} data-testid="preview-file-search" className="ps-9" />
@@ -135,7 +135,7 @@ function BackupGallery() {
         <Fact label="Size">{formatBytes(selected.bytes)}</Fact>
       </Facts>
       <div className="px-4 pb-4"><TechnicalDetails>Revision {selected.revision}{"\n"}Illustrative SHA-256{"\n"}{selected.sha256}</TechnicalDetails></div>
-      <ContextNote icon={<Layers aria-hidden="true" />}>Private Backups manages native Sifruno static-site ZIPs. This tour displays sample records only.</ContextNote>
+      <ContextNote icon={<Layers aria-hidden="true" />}>In the private panel, Backups manages static site ZIPs made by Sifruno. This tour displays sample records only.</ContextNote>
     </Card>
   </Workspace>;
 }
@@ -145,7 +145,7 @@ function WebsiteGallery() {
   const state = (site: typeof selected) => site.state === "active" ? "Active" : "Suspended";
   return <Workspace>
     <Card>
-      <CardHeading title="Websites" note="Sample workspace inventory"><Count>2 websites</Count></CardHeading>
+      <CardHeading title="Websites" note="Sample website list"><Count>2 websites</Count></CardHeading>
       <div className="grid gap-1 p-3" role="group" aria-label="Sample websites">{sites.map((site) => <button type="button" key={site.id} className={row} onClick={() => setSelected(site)} aria-pressed={selected.id === site.id} data-testid="preview-site-row">
         <Globe aria-hidden="true" /><span className="min-w-0 flex-1 wrap-anywhere">{site.name}<small className={cn("mt-1 block", muted)}>{site.domain}</small></span><Badge variant={site.state === "active" ? "secondary" : "outline"} className={site.state === "active" ? "text-primary" : "text-muted-foreground"}>{state(site)}</Badge>
       </button>)}</div>
@@ -157,10 +157,10 @@ function WebsiteGallery() {
         <Fact label="Sample domain" wide><code>{selected.domain}</code></Fact>
         <Fact label="Website state">{state(selected)}</Fact>
         <Fact label="Content type">Static files</Fact>
-        <Fact label="Workspace">App-owned site</Fact>
+        <Fact label="Workspace">Static site (old)</Fact>
       </Facts>
       <div className="px-4 pb-4"><TechnicalDetails>Revision {selected.revision}</TechnicalDetails></div>
-      <ContextNote icon={<Folder aria-hidden="true" />}>The private Websites view connects site records, file content and native ZIP snapshots.</ContextNote>
+      <ContextNote icon={<Folder aria-hidden="true" />}>In the private panel, Websites connects website records, file content and ZIP snapshots.</ContextNote>
     </Card>
   </Workspace>;
 }

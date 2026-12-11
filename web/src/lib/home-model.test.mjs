@@ -510,7 +510,8 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
   const label = (to) => groupsFor("").find((g) => g.value === "Pages").items.find((c) => c.to === to)?.label;
   assert.equal(label("/server/backups"), "Server › Backups");
   assert.equal(label("/server/storage"), "Server › Storage");
-  assert.equal(label("/server"), "Server");
+  // The server's own page is the Health entry under the Server heading (ux-batch-q).
+  assert.equal(label("/server"), "Server › Health");
   assert.equal(label("/customers"), "Websites and customers › Customers");
   assert.equal(label("/security/api-tokens"), "This panel › API tokens");
   assert.equal(label("/activity"), "More › Activity");
@@ -520,13 +521,13 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
 
 test("the sidebar: eight jobs under their headings, the older screens under More, Account at the foot", () => {
   const admin = pages.sidebarMenu(false, "admin");
-  assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Files", "Customers", "Backups", "Server", "Security", "Settings", "Updates"]);
+  assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Files", "Customers", "Backups", "Health", "Security", "Settings", "Updates"]);
   assert.deepEqual(admin.more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   assert.equal(admin.account?.label, "Account");
   const customer = pages.sidebarMenu(false, "customer");
   assert.deepEqual(customer.main.map((p) => p.label), ["Home", "Websites", "Files", "Email"]);
   assert.deepEqual(customer.more, []);
-  assert.deepEqual(pages.sidebarMenu(true).main.map((p) => p.label), ["Home", "Panel tour", "Server"]);
+  assert.deepEqual(pages.sidebarMenu(true).main.map((p) => p.label), ["Home", "Panel tour", "Health"]);
   // A page lights its own entry or the nearest one above it.
   assert.equal(pages.menuEntry(pages.pageById("storage")), "server");
   assert.equal(pages.menuEntry(pages.pageById("site-domains")), "websites");

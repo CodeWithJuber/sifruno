@@ -141,6 +141,10 @@ func registerAccounts(a huma.API, o Options) {
 		if err != nil {
 			return nil, accountError(err)
 		}
+		// This older screen takes no reason for the customer. Whatever
+		// reason the website's page kept belongs to a suspension that this
+		// change ended or replaced, so it goes (websites.go).
+		forgetSuspension(o, in.ID)
 		return &accountOutput{Body: v}, nil
 	})
 	huma.Register(a, op("set-account-plan", "POST", "/api/v1/accounts/{id}/plan"), func(ctx context.Context, in *accountPlanInput) (*accountOutput, error) {
@@ -162,6 +166,7 @@ func registerAccounts(a huma.API, o Options) {
 			return nil, accountError(err)
 		}
 		forgetWebsite(o, in.ID)
+		forgetSuspension(o, in.ID)
 		return &accountOutput{Body: v}, nil
 	})
 	// An admin's way out of a create that no start can finish: the broker
@@ -188,6 +193,7 @@ func registerAccounts(a huma.API, o Options) {
 			return nil, accountError(err)
 		}
 		forgetWebsite(o, in.ID)
+		forgetSuspension(o, in.ID)
 		return &accountOutput{Body: v}, nil
 	})
 	// An admin's way out of a delete that no start can finish: the broker
@@ -215,6 +221,7 @@ func registerAccounts(a huma.API, o Options) {
 			return nil, accountError(err)
 		}
 		forgetWebsite(o, in.ID)
+		forgetSuspension(o, in.ID)
 		return &accountOutput{Body: v}, nil
 	})
 }

@@ -300,6 +300,32 @@ func TestSuspendReasonForgottenWhenResumedElsewhere(t *testing.T) {
 	}
 }
 
+// The Hosting accounts screen changes the state on its own route, which
+// takes no reason for the customer. Resumed and suspended again there, with
+// no read of the website in between, the reason kept before is gone: it
+// belonged to a suspension that has ended.
+func TestSuspendReasonForgottenOnTheAccountsRoute(t *testing.T) {
+	f, _, _, store, site := suspendNoteFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	got := decodeDetail(t, websiteRequest(f.handler, "POST", sitePath(site, "state"), stateBody("suspended", site.Revision, "Invoice 1042 is unpaid"), cookie, csrf))
+	revision := got.Revision
+	for _, state := range []string{"active", "suspended"} {
+		w := websiteRequest(f.handler, "POST", "/api/v1/accounts/"+site.AccountID+"/state", map[string]any{"state": state, "expected_revision": revision, "reason": "billing"}, cookie, csrf)
+		if w.Code != 200 {
+			t.Fatalf("%s on the accounts route: %d %s", state, w.Code, w.Body.String())
+		}
+		var account hostaccounts.Account
+		if err := json.Unmarshal(w.Body.Bytes(), &account); err != nil {
+			t.Fatal(err)
+		}
+		revision = account.Revision
+		noNote(t, store, site.AccountID)
+	}
+	if one := decodeDetail(t, websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+site.AccountID, nil, cookie, "")); one.State != "suspended" || one.Suspension != nil {
+		t.Fatalf("suspended on the accounts route shows %q %+v", one.State, one.Suspension)
+	}
+}
+
 // A customer reads its own website's reason, without who suspended it, and
 // never another website's: not in the list, not by its address. It cannot
 // suspend or change a reason; neither can an admin viewing as it.

@@ -25,6 +25,7 @@ type backupBroker struct {
 	targetErr  error
 	targets    []hostaccounts.BackupTargetInput
 	snapshots  []hostaccounts.Snapshot
+	listErr    error
 	backups    []hostaccounts.BackupInput
 	restores   []hostaccounts.RestoreInput
 	gate       chan struct{}
@@ -89,6 +90,9 @@ func (b *backupBroker) BackupAccount(_ context.Context, _ string, in hostaccount
 func (b *backupBroker) ListBackups(context.Context, string) ([]hostaccounts.Snapshot, error) {
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
+	if b.listErr != nil {
+		return nil, b.listErr
+	}
 	return slices.Clone(b.snapshots), nil
 }
 func (b *backupBroker) RestoreAccount(_ context.Context, _ string, in hostaccounts.RestoreInput, _ string) (hostaccounts.RestoreResult, error) {
@@ -316,6 +320,34 @@ func TestBackupsNotSetUp(t *testing.T) {
 		}
 		if w := websiteRequest(f.handler, c.method, c.path, body, cookie, csrf); w.Code != 503 || problemDetail(t, w) != backupsNotSetUp {
 			t.Errorf("%s %s: %d %s", c.method, c.path, w.Code, w.Body)
+		}
+	}
+}
+
+// A list that fails gives the plain reason in snapshots_error, which both
+// readers see, and the step, the admin's step and the account service's
+// words in snapshots_error_technical, which the panel shows under Technical
+// details. A list that works sends no technical part.
+func TestSiteBackupsListFailureKeepsItsTechnicalPart(t *testing.T) {
+	f, b, _, site := backupsFixture(t)
+	cookie, _ := websiteSignIn(t, f)
+	path := "/api/v1/websites/sites/" + site.AccountID + "/backups"
+	b.configured = true
+	if w := websiteRequest(f.handler, "GET", path, nil, cookie, ""); w.Code != 200 || strings.Contains(w.Body.String(), "snapshots_error_technical") {
+		t.Fatalf("a working list %d: %s", w.Code, w.Body)
+	}
+	b.listErr = &hostaccounts.BackupError{Step: "connect", Detail: "ssh: connect to host backup.example.com port 22: Connection refused"}
+	var got SiteBackups
+	w := websiteRequest(f.handler, "GET", path, nil, cookie, "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("a failed list %d: %s", w.Code, w.Body)
+	}
+	if got.SnapshotsError != "The backup storage server could not be reached, so the backups cannot be listed." {
+		t.Fatalf("reason %q", got.SnapshotsError)
+	}
+	for _, want := range []string{"step: connect", "host key under Backups", "Connection refused"} {
+		if !strings.Contains(got.SnapshotsErrorTechnical, want) {
+			t.Fatalf("technical part lacks %q: %q", want, got.SnapshotsErrorTechnical)
 		}
 	}
 }

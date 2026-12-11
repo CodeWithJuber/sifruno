@@ -163,7 +163,7 @@ export const guideApps: readonly GuideApp[] = [
     connect: [
       ["Open ", ui("File › Site Manager"), " and press ", ui("New Site"), "."],
       [ui("Protocol"), ": ", ui("SFTP – SSH File Transfer Protocol"), "."],
-      [ui("Host"), ": ", v("host"), ". ", ui("Port"), ": leave it empty for the usual port, 22, or type the one your host gave you."],
+      [ui("Host"), ": ", v("host"), ". ", ui("Port"), ": leave it empty for the usual port, 22. If this server's SSH uses another port, type that one."],
       [ui("Logon Type"), ": ", ui("Key file"), ". ", ui("User"), ": ", v("username"), "."],
       [ui("Key file"), ": press Browse and choose the private key, ", code("id_ed25519"), " (not the .pub file). ", ...hiddenFolder, " When FileZilla offers to convert the key to its own .ppk format, accept and save the new file."],
       ["Press ", ui("Connect"), ". If the key has a passphrase, FileZilla asks for it."],
@@ -189,7 +189,7 @@ export const guideApps: readonly GuideApp[] = [
     ],
     connect: [
       ["In the Login dialog, select ", ui("New Site"), ". ", ui("File protocol"), ": ", ui("SFTP"), "."],
-      [ui("Hostname"), ": ", v("host"), ". ", ui("Port number"), ": WinSCP fills in 22, the usual port; change it only if your host gave you another."],
+      [ui("Hostname"), ": ", v("host"), ". ", ui("Port number"), ": WinSCP fills in 22, the usual port; change it only if this server's SSH uses another."],
       [ui("Username"), ": ", v("username"), ". Leave ", ui("Password"), " empty."],
       ["Press ", ui("Advanced"), ", open ", ui("SSH › Authentication"), ", and in ", ui("Private key file"), " choose your private key. Press ", ui("OK"), "."],
       ["Press ", ui("Login"), ", or ", ui("Save"), " first to keep the site."],
@@ -216,7 +216,7 @@ export const guideApps: readonly GuideApp[] = [
       [ui("SSH Private Key"), ": choose ", code("id_ed25519"), " in the .ssh folder of your home folder. ", ...hiddenFolder, " Leave ", ui("Password"), " empty."],
       ["Press ", ui("Connect"), ". If the key has a passphrase, Cyberduck asks for it."],
       // Cyberduck's pages name no port field in this window; they do say it reads Port from ~/.ssh/config.
-      ["Another port from your host: if the window has a ", ui("Port"), " box, type it there. Cyberduck also reads a ", code("Port"), " line for this server in ", code("~/.ssh/config"), " (its SFTP help page says how)."],
+      ["If this server's SSH uses another port and the window has a ", ui("Port"), " box, type it there. Cyberduck also reads a ", code("Port"), " line for this server in ", code("~/.ssh/config"), " (its SFTP help page says how)."],
     ],
     sources: [
       "https://docs.cyberduck.io/protocols/sftp/",
@@ -233,7 +233,7 @@ export const guideApps: readonly GuideApp[] = [
     publicHalf: opensshPublic,
     connect: [
       ["Run ", { command: "connect" }, ". sftp finds ", code("id_ed25519"), " in .ssh by itself."],
-      ["A key kept elsewhere: add ", code("-i"), " and the private key's path. Another port from your host: add ", code("-P"), " and the port."],
+      ["A key kept elsewhere: add ", code("-i"), " and the private key's path. If this server's SSH uses another port, add ", code("-P"), " and the port."],
       ["Then ", code("cd public_html"), " opens the website's files, ", code("put"), " uploads a file, ", code("get"), " downloads one, ", code("ls"), " lists the folder and ", code("exit"), " ends."],
     ],
     sources: [

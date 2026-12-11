@@ -69,6 +69,17 @@ test("the apps' own field and button names", () => {
   assert.match(text(guide.appById("filezilla").connect), /hidden on macOS and Linux/);
 });
 
+// An admin and a customer read the same app steps, so a step about the
+// port leaves "your host" to the Port line, which is said by who is reading.
+test("no app step hands the port to \"your host\"", () => {
+  for (const app of guide.guideApps) {
+    const words = text([...app.key, ...app.publicHalf, ...app.connect]);
+    assert.doesNotMatch(words, /your host/i, app.id);
+  }
+  assert.match(text(guide.appById("filezilla").connect), /usual port, 22\. If this server's SSH uses another port, type that one\./);
+  assert.match(text(guide.appById("terminal").connect), /If this server's SSH uses another port, add -P and the port\./);
+});
+
 test("PuTTYgen makes an Ed25519 key of 255 bits, never Ed448", () => {
   const key = text(guide.appById("winscp").key);
   assert.match(key, /255 bits \(Ed25519\)/);

@@ -75,12 +75,16 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/session/passkeys/begin":       customerOpen,
 	"POST /api/v1/session/passkeys/finish":      customerOpen,
 	"POST /api/v1/session/passkeys/{id}/remove": customerOpen,
+	// Where the person is signed in, and signing other browsers out. The
+	// operator gives a customer the sessions of its own login only, answers
+	// another person's session as one that does not exist, and refuses an
+	// admin viewing as a customer: the customer's sessions are its own.
+	"GET /api/v1/session/sessions":              customerOpen,
+	"POST /api/v1/session/sessions/{id}/revoke": customerOpen,
+	"POST /api/v1/session/revoke-others":        customerOpen,
 	// The panel's own management: admins only. A customer's name and
 	// contact email (profile) are the admin's records: the customer neither
 	// reads nor changes them.
-	"GET /api/v1/session/sessions":                         adminOnly,
-	"POST /api/v1/session/sessions/{id}/revoke":            adminOnly,
-	"POST /api/v1/session/revoke-others":                   adminOnly,
 	"POST /api/v1/session/setup/totp":                      adminOnly,
 	"POST /api/v1/session/setup/admin":                     adminOnly,
 	"GET /api/v1/session/tokens":                           adminOnly,

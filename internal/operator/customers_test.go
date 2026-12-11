@@ -430,6 +430,8 @@ func TestCustomerLoginsNeedAnAdmin(t *testing.T) {
 	created := createLogin(t, h, adminCookie, csrf, "alice", siteA)
 	_, cookie, session := setUpCustomer(t, h, linkToken(t, created.SetupLink), clock.now)
 
+	// The session list and its sign-outs are open to a customer for its own
+	// login's sessions (TestSessionsAreEachPersonsOwn, sessions_test.go).
 	for _, route := range []struct{ method, path, body string }{
 		{"GET", "/api/v1/session/customers", ""},
 		{"POST", "/api/v1/session/customers", jsonBody(map[string]any{"username": "eve", "websites": []string{siteB}})},
@@ -439,8 +441,6 @@ func TestCustomerLoginsNeedAnAdmin(t *testing.T) {
 		{"POST", "/api/v1/session/view-as/end", `{}`},
 		{"GET", "/api/v1/session/tokens", ""},
 		{"POST", "/api/v1/session/tokens", `{"name":"mine"}`},
-		{"GET", "/api/v1/session/sessions", ""},
-		{"POST", "/api/v1/session/revoke-others", `{}`},
 	} {
 		w := opRequest(h, route.method, route.path, route.body, cookie, session.CSRFToken)
 		if w.Code != 403 || problemCode(t, w.Body.Bytes()) != "admin_only" {

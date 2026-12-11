@@ -40,6 +40,10 @@ test("the customer's view: where email lives, what to check in DNS first, websit
   assert.match(all, /Before you change anything, look at your domain's MX record/);
   assert.match(all, /If it names your domain itself \(such as example\.com\), or a name that is an alias \(CNAME\) of it, first give your mail server a name of its own/);
   assert.match(all, /Point the MX record at that name\. Only then change the website's records\./);
+  // A name email programs use that is an alias of the domain follows it too.
+  assert.match(all, /such as mail\.example\.com, webmail\.example\.com or autodiscover\.example\.com, can be aliases \(CNAME\) of your domain as well\. An alias follows your domain to this server, so change each one you use to an A record/);
+  assert.match(email.emailSentences(email.emailPage("admin", named)).join("\n"), /such as mail or webmail, follows the domain too when it is an alias \(CNAME\) of it; it needs an A record with the mail server's address instead\./);
+  assert.match(read("../MoveWebsite.tsx"), /follows the domain here as well when it is an alias \(CNAME\) of it: give it an A record with that address instead\./);
   assert.match(all, /SPF record .* that says a or mx/);
   assert.match(all, /cannot tell you whether your email keeps arriving/);
   assert.doesNotMatch(all, /Change only that record|needs one DNS record|leave (the )?MX/i);

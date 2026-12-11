@@ -120,7 +120,9 @@ function customerPage(host: HostFacts): EmailPage {
             "If the MX record names your email provider's own server (a name ending in your provider's domain), leave it as it is.",
             "If it names your domain itself (such as example.com), or a name that is an alias (CNAME) of it, first give your mail server a name of its own: for example mail.example.com, with an A record holding the address of the server your email is on now. Point the MX record at that name. Only then change the website's records.",
             "If your domain has an SPF record (a TXT record starting with v=spf1) that says a or mx, it trusts the servers those records name. After the change, those include this server, so ask your email provider what the SPF record should say.",
-            "Leave the other email records as they are: DKIM and DMARC (TXT records), and names such as autodiscover or webmail.",
+            // General DNS: an alias (CNAME) of the domain resolves to wherever the domain points.
+            "Names your email programs or webmail use, such as mail.example.com, webmail.example.com or autodiscover.example.com, can be aliases (CNAME) of your domain as well. An alias follows your domain to this server, so change each one you use to an A record holding the address of the server your email is on now.",
+            "Leave the other email records as they are, such as DKIM and DMARC (TXT records).",
           ], testId: "email-dns-check" },
           { kind: "p", text: "This page cannot see your DNS, so it cannot tell you whether your email keeps arriving. If you are unsure, send this section to whoever manages your DNS, or ask your email provider.", testId: "email-dns-unsure" },
           { kind: "p", text: "If you move your domain's DNS to another company, copy the MX and TXT records across first.", testId: "email-dns-move" },
@@ -183,7 +185,7 @@ function adminPage(host: HostFacts): EmailPage {
         blocks: [
           // zone.go NewDefaultZone.
           { kind: "p", text: "In a zone made the cPanel way, the MX record names the domain itself and SPF says +a +mx. Point that domain's A record here and its incoming email follows it to this server, where it is not received.", testId: "email-dns-cpanel-zone" },
-          { kind: "p", text: "So before a domain points here, check where its MX record goes. If it names the domain, or an alias of it, give the mail server a name of its own with an A record holding the mail server's address, point the MX record at that name, and check SPF with whoever runs the mail.", testId: "email-dns-admin-check" },
+          { kind: "p", text: "So before a domain points here, check where its MX record goes. If it names the domain, or an alias of it, give the mail server a name of its own with an A record holding the mail server's address, point the MX record at that name, and check SPF with whoever runs the mail. A name email programs use, such as mail or webmail, follows the domain too when it is an alias (CNAME) of it; it needs an A record with the mail server's address instead.", testId: "email-dns-admin-check" },
         ],
       },
       {

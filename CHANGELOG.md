@@ -940,6 +940,14 @@
   such as an emoji (`ERROR 1366 Incorrect string value`). The dump is now
   read as utf8mb4, the character set Sifruno writes its own dumps in. A
   dump that names its own character set is read as before.
+- A panel restart while a website move was in its last steps (comparing
+  the copy with the old site, or removing the migration key) no longer
+  leaves that step shown as running for ever, with "Compare again" greyed
+  out for good. When the panel starts, such a step is recorded as not
+  done, with what to do next: press Compare again, or remove the key line
+  the message names (the account service also ends the migration 24 hours
+  after you connected). The copy and the move's own result stay as they
+  were.
 - On a phone, an error's Technical details no longer run past the error
   box and widen the page when they hold a long URL or path: the text now
   wraps inside the box, on every page.

@@ -289,6 +289,11 @@ func OpenStore(dir string) (*Store, error) {
 		if s.jobs[i].State == StateRunning {
 			s.jobs[i] = interrupted(s.jobs[i], now)
 			changed = true
+			continue
+		}
+		if closed, ok := closedAfterRestart(s.jobs[i], now); ok {
+			s.jobs[i] = closed
+			changed = true
 		}
 	}
 	if s.trimLocked() {

@@ -93,6 +93,50 @@ public repository; [AGENTS.md](AGENTS.md) lists them.
   proof on the AlmaLinux 9 dev VM, and either is fine to report as long as it
   is clear which one you ran.
 
+## Releases
+
+The maintainer cuts a release by pushing a version tag. Nobody builds or
+uploads one by hand:
+[.github/workflows/release.yml](.github/workflows/release.yml) runs every
+source check on the tagged commit, builds the tarball with the pinned Go and
+Node versions, checks it and publishes it with its checksum and the
+changelog's section as notes.
+
+A published release is what `get.sh` installs on a new server and what the
+panel's **Updates** page offers to an installed one. Merging to `main` does
+not make one: until a tag is pushed, both keep showing the previous release,
+however far `main` has moved.
+
+1. Open a pull request named "Release X.Y.Z" that does two things:
+   - In [CHANGELOG.md](CHANGELOG.md), add the heading
+     `## [X.Y.Z] - YYYY-MM-DD` directly under `## [Unreleased]`. The entries
+     below it become this release's, and "Unreleased" starts empty.
+   - Raise the version in the package files: run
+     `npm version X.Y.Z --no-git-tag-version` in the repository's root and
+     again in `web/`.
+2. After it is merged, tag the merged commit on `main` and push the tag:
+
+   ```bash
+   git switch main && git pull --ff-only
+   bash scripts/ci/release.sh check vX.Y.Z
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+
+   `release.sh check` is the workflow's first step. It refuses a tag that is
+   not a commit of `main`, is not newer than the last release, or comes
+   without its changelog section and package versions, and says what to do.
+3. Watch the **Release** run in the Actions tab. When it is green, the release
+   is on the [Releases page](https://github.com/CodeWithJuber/sifruno/releases),
+   and a server's **Updates** page offers it within a few minutes.
+
+Before 1.0.0, raise the middle number for a release with new features and the
+last number for one with fixes only. A published release is never replaced,
+because servers may have installed it: to ship a fix, release the next
+version. The one-line installer at get.hostlelo.com serves `get.sh` from a
+pinned tag; [its README](deploy/cloudflare/get-hostlelo/README.md) ("Update
+it") says when to move the pin.
+
 ## Licence and the Contributor License Agreement
 
 Sifruno is licensed under the [GNU AGPL version 3 only](LICENSE). Before your

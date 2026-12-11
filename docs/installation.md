@@ -107,7 +107,7 @@ npm --prefix web ci --ignore-scripts --no-audit --no-fund
 scripts/install/build-release.sh
 ```
 
-This writes `artifacts/release/sifruno-linux-amd64.tar.gz` and `sifruno-linux-amd64.tar.gz.sha256`. The tarball holds the programs (with the updater `sifruno-update` and the `get.sh` it runs), the panel UI, `install.sh` and a `SHA256SUMS` of those files.
+This writes `artifacts/release/sifruno-linux-amd64.tar.gz` and `sifruno-linux-amd64.tar.gz.sha256`. The published releases are built the same way, by the Release workflow (`.github/workflows/release.yml`) when the maintainer pushes a version tag. The tarball holds the programs (with the updater `sifruno-update` and the `get.sh` it runs), the panel UI, `install.sh` and a `SHA256SUMS` of those files.
 
 The programs say which Sifruno they are (`sifruno --version`, and the panel's **Updates** page). A release is built from its tag: on a clean checkout whose commit carries a tag such as `v1.2.3`, or with `SIFRUNO_RELEASE_TAG=v1.2.3 scripts/install/build-release.sh`. Any other build says `dev (<commit>)`. `SIFRUNO_RELEASE_TAG` is taken as given, also on a checkout with changes the tag's commit does not hold, so set it only when you build that tag's commit.
 

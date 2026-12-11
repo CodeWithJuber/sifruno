@@ -8,6 +8,7 @@ package sitesource
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"path"
 	"regexp"
 	"regexp/syntax"
@@ -469,26 +470,107 @@ func ParseApacheMain(inc *ApacheIncludes, out []byte) (*ApacheMain, error) {
 // in. A list Apache did not print, or ApacheModules{}, leaves them not
 // known, as ParseApacheMain does.
 func ParseApacheMainLoaded(inc *ApacheIncludes, out []byte, mods ApacheModules) (*ApacheMain, error) {
-	m := &ApacheMain{vhosts: map[string]*apacheTLSLines{}, mods: mods, vhostPHP: map[string]sitemodel.Item{}, vars: map[string]map[int]apacheVarLine{}}
+	return ParseApacheMainDefined(inc, out, mods, ApacheDefineTable{})
+}
+
+// ParseApacheMainDefined is ParseApacheMainLoaded for an Apache whose table
+// of Define variables httpd -S printed (ParseApacheDefineTable, from
+// ApacheVhostsCommand's answer): a variable whose value the walk does not
+// know where it stands takes the table's value where nothing Apache read
+// after that line can have changed it (apacheWalk.lookup), and a note on
+// one it still does not know says what the table holds and why that is
+// not taken. The walk reads the files twice then: the first time to learn
+// where the last Define or UnDefine line for each variable, and the last
+// line or file it could not read, stand; the second with the table. An
+// empty table reads as ParseApacheMainLoaded does.
+func ParseApacheMainDefined(inc *ApacheIncludes, out []byte, mods ApacheModules, table ApacheDefineTable) (*ApacheMain, error) {
 	if inc == nil || len(inc.roots) == 0 {
-		return m, nil
+		return newApacheMain(mods), nil
 	}
-	m.listed = true
 	asked := inc.readable()
 	files, err := apacheMainAnswer(out, asked)
 	if err != nil {
 		return nil, err
 	}
+	w := walkApacheMain(inc, asked, files, mods, nil)
+	if table.vars == nil || !w.missed {
+		return w.m, nil
+	}
+	second := walkApacheMain(inc, asked, files, mods, &apacheFinal{table: table, named: w.named, blocked: w.blocked, doubtSeq: w.doubtSeq, doubtLater: w.doubtLater, flagged: w.flagged})
+	// The second reading is the first up to the first line that takes a
+	// value from the table, which stands after every line the first named
+	// in doubtSeq and named. A value it puts in can change how the walk
+	// reads what follows (an <IfModule> it now decides): where it then
+	// meets a line or file it cannot read, or a Define or UnDefine line,
+	// later than the first reading did, a value taken before that may not
+	// be the one Apache put in, and the first reading stands. (A Define
+	// line the first reading did not run at all would need a section it
+	// took for skipped and the second for read, which a value from the
+	// table does not bring about: an <IfModule> whose name is not known is
+	// one the first reading does not decide. The check stays all the
+	// same.)
+	if second.doubtSeq != w.doubtSeq {
+		return w.m, nil
+	}
+	for k, n := range second.named {
+		if old, ok := w.named[k]; !ok || n.seq > old.seq {
+			return w.m, nil
+		}
+	}
+	for k := range second.blocked {
+		if w.blocked[k] == "" {
+			return w.m, nil
+		}
+	}
+	return second.m, nil
+}
+
+func newApacheMain(mods ApacheModules) *ApacheMain {
+	return &ApacheMain{vhosts: map[string]*apacheTLSLines{}, mods: mods, vhostPHP: map[string]sitemodel.Item{}, vars: map[string]map[int]apacheVarLine{}}
+}
+
+// walkApacheMain reads the list's files (files, those asked for) into a new
+// ApacheMain, with what a first reading learned for Apache's table of
+// Define variables (final; nil for the first reading).
+func walkApacheMain(inc *ApacheIncludes, asked []string, files map[string][]byte, mods ApacheModules, final *apacheFinal) *apacheWalk {
+	m := newApacheMain(mods)
+	m.listed = true
 	w := &apacheWalk{m: m, asked: asked, answer: files, confs: map[string]*apacheConf{}, budget: maxApacheWalk, loads: map[string]bool{},
-		defs: apacheDefines{vars: map[string]apacheDefine{}}, unresolved: map[*htaccess.Node]*apacheUnknown{}}
+		defs: apacheDefines{vars: map[string]apacheDefine{}}, unresolved: map[*htaccess.Node]*apacheUnknown{}, named: map[string]apacheNamed{}, blocked: map[string]string{}, final: final}
 	for _, r := range inc.roots {
 		w.file(r, apacheAt{}, r.file)
 	}
 	if inc.clipped || w.budget == 0 {
-		m.main.doubtful(sitemodel.Item{Part: "rule", Text: "Apache reads more configuration than Sifruno follows (more than " + fmt.Sprint(maxApacheIncludes) + " files, or " + fmt.Sprint(maxApacheWalk) + " lines in all), so a certificate, key, chain or CA file set outside the virtual host, which it would inherit, is not known." + untrustedNote, Where: inc.roots[0].file})
-		m.php.unread.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: "Apache reads more configuration than Sifruno follows (more than " + fmt.Sprint(maxApacheIncludes) + " files, or " + fmt.Sprint(maxApacheWalk) + " lines in all), so a handler it sets for PHP files outside the virtual host is not known." + handlerAdvice, Where: inc.roots[0].file}})
+		more := "Apache reads more configuration than Sifruno follows (more than " + fmt.Sprint(maxApacheIncludes) + " files, or " + fmt.Sprint(maxApacheWalk) + " lines in all)"
+		m.main.doubtful(sitemodel.Item{Part: "rule", Text: more + ", so a certificate, key, chain or CA file set outside the virtual host, which it would inherit, is not known." + untrustedNote, Where: inc.roots[0].file})
+		m.php.unread.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: more + ", so a handler it sets for PHP files outside the virtual host is not known." + handlerAdvice, Where: inc.roots[0].file}})
+		w.doubtSeq, w.doubtLater = math.MaxInt, more
 	}
-	return m, nil
+	return w
+}
+
+// apacheFinal is what the first reading of the files learned, for the
+// second (ParseApacheMainDefined): Apache's table of Define variables
+// (table), the last Define or UnDefine line Apache may have run for each
+// variable (named), the variables whose value in the table counts nowhere,
+// with why (blocked), where the last line or file Apache read that
+// Sifruno could not stands (doubtSeq, apacheWalk.seq), and what it was
+// (doubtLater), and the first such inside an <IfDefine> (flagged).
+type apacheFinal struct {
+	table      ApacheDefineTable
+	named      map[string]apacheNamed
+	blocked    map[string]string
+	doubtSeq   int
+	doubtLater string
+	flagged    string
+}
+
+// apacheNamed is where the last Define or UnDefine line Sifruno read for a
+// variable stands (seq, apacheWalk.seq), and why it keeps the table's
+// value from counting at a line at or before it.
+type apacheNamed struct {
+	seq int
+	why string
 }
 
 // apacheWalk reads the list's files in the order Apache read them.
@@ -511,6 +593,48 @@ type apacheWalk struct {
 	// (resolve).
 	defs       apacheDefines
 	unresolved map[*htaccess.Node]*apacheUnknown
+	// seq counts the lines read, in the order Apache read them; doubtSeq
+	// is seq at the last line or file Apache read that Sifruno could not
+	// (doubt), doubtLater says what that was, and flagged, when not "",
+	// is the first such inside an <IfDefine>. named are the Define and
+	// UnDefine lines read, by the variable's name in lower case, and
+	// blocked the variables whose value in the table counts nowhere
+	// (apacheFinal); missed says a variable's value was not known
+	// somewhere. final is what the first reading learned, nil on the
+	// first.
+	seq, doubtSeq int
+	doubtLater    string
+	flagged       string
+	named         map[string]apacheNamed
+	blocked       map[string]string
+	missed        bool
+	final         *apacheFinal
+}
+
+// doubt records a line or file Apache read that Sifruno could not, which
+// may have set any variable or taken it away (apacheDefines.doubtAll, for
+// why), where the walk stands (at); later says what it was, for a note on
+// a line Apache read before it (apacheWalk.lookup). One inside an
+// <IfDefine> makes Apache's table of Define variables count nowhere
+// (flagged): httpd -S may not have read it as the running Apache did.
+func (w *apacheWalk) doubt(at apacheAt, why, later string) {
+	w.defs.doubtAll(why)
+	w.doubtSeq, w.doubtLater = w.seq, later
+	if at.dflag != nil && w.flagged == "" {
+		w.flagged = later + ", inside " + sectionAt(at.dflag, at.dflagFile)
+	}
+}
+
+// name records a Define or UnDefine line for the variable key (in lower
+// case) where the walk stands (apacheNamed).
+func (w *apacheWalk) name(key, why string) {
+	w.named[key] = apacheNamed{seq: w.seq, why: why}
+}
+
+// block keeps the table's value for the variable key (in lower case) from
+// counting anywhere, for why, unless an earlier line did.
+func (w *apacheWalk) block(key, why string) {
+	w.blocked[key] = cmp.Or(w.blocked[key], why)
 }
 
 // apacheConf is one file of the list as read: its sections and lines
@@ -542,7 +666,9 @@ type apacheIncludeLine struct {
 // For a Define or UnDefine line (apacheWalk.define), in the main server or
 // a virtual host alike: dskip says Apache does not read the lines here, so
 // it never ran one; dcond is the outermost section around them whose
-// condition Sifruno does not decide, in dcondFile; and lost, when not "",
+// condition Sifruno does not decide, in dcondFile; dflag the outermost
+// <IfDefine> around them, in dflagFile, which httpd -S may decide
+// otherwise than the running Apache (apacheFinal); and lost, when not "",
 // says Apache read a file somewhere in this one that Sifruno could not
 // place, so no variable is known here (apachePlace.unplaced).
 type apacheAt struct {
@@ -558,6 +684,8 @@ type apacheAt struct {
 	dskip     bool
 	dcond     *htaccess.Node
 	dcondFile string
+	dflag     *htaccess.Node
+	dflagFile string
 	lost      string
 }
 
@@ -670,7 +798,8 @@ func (w *apacheWalk) file(f *apacheInclude, at apacheAt, from string) {
 	c := w.conf(f.file)
 	if c.why != "" {
 		w.unread(f.file, from, c.why, at)
-		w.defs.doubtAll("Apache read " + clip(f.file) + " before the line, and Sifruno did not read it: " + c.why + ". A Define or UnDefine line there may have set the variable or taken it away")
+		w.doubt(at, "Apache read "+clip(f.file)+" before the line, and Sifruno did not read it: "+c.why+". A Define or UnDefine line there may have set the variable or taken it away",
+			"Apache read "+clip(f.file)+", and Sifruno did not read it ("+c.why+")")
 		return
 	}
 	p := &apachePlace{f: f, conf: c}
@@ -683,7 +812,9 @@ func (w *apacheWalk) file(f *apacheInclude, at apacheAt, from string) {
 		w.unread(lost.file, f.file, "Sifruno could not tell which line of "+clip(f.file)+" includes it", at)
 	}
 	if lost != nil {
-		w.defs.doubtAll(at.lost)
+		// Apache may have read the file at any line of this one: the walk
+		// takes it for read at the last.
+		w.doubt(at, at.lost, "Apache read "+clip(lost.file)+" somewhere in "+clip(f.file)+", and Sifruno could not tell which line of it includes that file")
 	}
 }
 
@@ -693,6 +824,7 @@ func (w *apacheWalk) nodes(p *apachePlace, nodes []*htaccess.Node, at apacheAt) 
 			return
 		}
 		w.budget--
+		w.seq++
 		// Apache puts each variable in as it reads the line (resolve); r
 		// is the line so, or n where a variable is not known.
 		r, vars := w.resolve(n, at)
@@ -700,7 +832,8 @@ func (w *apacheWalk) nodes(p *apachePlace, nodes []*htaccess.Node, at apacheAt) 
 		if vars != nil && vars.unknown[0] != nil && !at.dskip {
 			// The line's directive is not known: it may be a Define or an
 			// UnDefine.
-			w.defs.doubtAll(clip(n.Name+" "+strings.Join(n.Args, " ")) + " (" + fmt.Sprintf("%s line %d", p.f.file, n.Line) + ") names its directive with ${" + clip(vars.unknown[0].name) + "}, which Sifruno did not know there, so it may have set the variable or taken it away")
+			line := clip(n.Name+" "+strings.Join(n.Args, " ")) + " (" + fmt.Sprintf("%s line %d", p.f.file, n.Line) + ") names its directive with ${" + clip(vars.unknown[0].name) + "}, which Sifruno did not know there"
+			w.doubt(at, line+", so it may have set the variable or taken it away", line)
 		}
 		if n.Kind == htaccess.KindSection {
 			inner := w.enter(p.f.file, r, name, at)
@@ -714,7 +847,8 @@ func (w *apacheWalk) nodes(p *apachePlace, nodes []*htaccess.Node, at apacheAt) 
 			if (at.skip || at.dskip) && len(kids) > 0 {
 				// Apache listed the files, so it read them, and the Define
 				// lines in them ran.
-				w.defs.doubtAll("Apache read " + clip(kids[0].file) + ", which " + clip(p.f.file) + " includes at line " + strconv.Itoa(l.end) + " in a section Sifruno takes for one Apache skipped, and Sifruno did not read it there. A Define or UnDefine line in it may have set the variable or taken it away")
+				read := "Apache read " + clip(kids[0].file) + ", which " + clip(p.f.file) + " includes at line " + strconv.Itoa(l.end) + " in a section Sifruno takes for one Apache skipped, and Sifruno did not read it there"
+				w.doubt(at, read+". A Define or UnDefine line in it may have set the variable or taken it away", read)
 			}
 			if at.skip {
 				continue
@@ -733,7 +867,8 @@ func (w *apacheWalk) nodes(p *apachePlace, nodes []*htaccess.Node, at apacheAt) 
 		case name == "use" && !at.dskip:
 			// mod_macro's Use reads a macro's lines in its place, with its
 			// own words put in; Sifruno does not follow them.
-			w.defs.doubtAll(clip(n.Name+" "+strings.Join(n.Args, " ")) + " (" + fmt.Sprintf("%s line %d", p.f.file, n.Line) + ") reads the lines of a macro (mod_macro), which Sifruno does not follow. A Define or UnDefine line among them may have set the variable or taken it away")
+			use := clip(n.Name+" "+strings.Join(n.Args, " ")) + " (" + fmt.Sprintf("%s line %d", p.f.file, n.Line) + ") reads the lines of a macro (mod_macro), which Sifruno does not follow"
+			w.doubt(at, use+". A Define or UnDefine line among them may have set the variable or taken it away", use)
 		case apacheMainLines[name]:
 			w.line(p.f.file, r, name, at)
 		case apacheHandlerLines[name]:
@@ -851,7 +986,7 @@ func (w *apacheWalk) enter(file string, n *htaccess.Node, name string, at apache
 		key := vhostKey(file, n.Line)
 		lines := &apacheTLSLines{}
 		w.m.vhosts[key] = lines
-		return apacheAt{vhost: lines, key: key, vfile: file, dskip: at.dskip, dcond: at.dcond, dcondFile: at.dcondFile, lost: at.lost}
+		return apacheAt{vhost: lines, key: key, vfile: file, dskip: at.dskip, dcond: at.dcond, dcondFile: at.dcondFile, dflag: at.dflag, dflagFile: at.dflagFile, lost: at.lost}
 	case dirSections[name]:
 		w.sections++
 		at.sections = append(slices.Clip(at.sections), apacheSection{n: n, file: file, seq: w.sections})
@@ -2307,7 +2442,7 @@ func (s *ApacheSite) note(item sitemodel.Item) {
 //     (ap_build_config_sub in server/config.c calls ap_resolve_env on the
 //     whole line; RESOLVE_ENV_PER_TOKEN is not defined). A line starting
 //     with # is a comment and read no further.
-//   - ap_resolve_env (server/util.c) reads the line once, left to right:
+//   - ap_resolve_env (server/core.c) reads the line once, left to right:
 //     for each "${" it takes the name up to the next "}" in the rest of the
 //     line, and puts in the value the name has in the table of Define
 //     lines (server_config_defined_vars, an apr_table, so the name's case
@@ -2354,6 +2489,29 @@ func (s *ApacheSite) note(item sitemodel.Item) {
 // none of which a move carries) and RHEL's systemd unit
 // /etc/sysconfig/httpd. Nor does it know a -C or -c line given on
 // httpd's command line.
+//
+// Where the walk does not know a variable, httpd -S, which the move runs
+// already (ApacheVhostsCommand), prints the table Apache holds once it has
+// read its whole configuration (ApacheDefineTable), and apacheWalk.lookup
+// takes the value from it where that is certainly the value Apache put in
+// at the line. What that leaves not known:
+//
+//   - a variable only Apache's environment holds: the table holds the
+//     values of Define lines alone;
+//   - what the running Apache did otherwise than the -S run. The -S run
+//     adds the -D names DUMP_VHOSTS and DUMP_RUN_CFG (main in
+//     server/main.c). Debian's apache2ctl reads envvars and passes
+//     APACHE_ARGUMENTS to -S as to start (apache2.service runs apachectl
+//     start), so its names are otherwise the same; RHEL's httpd.service
+//     starts httpd with $OPTIONS -DFOREGROUND, which -S does not get. The
+//     environment of the -S run is the move's SSH session's, not the
+//     service's, but for what envvars sets on Debian. So no <IfDefine> is
+//     decided from the table, a variable whose Define or UnDefine line
+//     stands in one, or takes in a variable not known, keeps its note, and
+//     so does every variable once a file Sifruno did not read stands in
+//     one; and a file Sifruno did not read whose lines differ in the two
+//     runs (an <IfDefine> of its own, or a variable of the environment in
+//     a value) is out of reach.
 type apacheDefines struct {
 	vars map[string]apacheDefine
 	any  string
@@ -2367,6 +2525,13 @@ type apacheDefine struct {
 	value, from, why string
 	none             bool
 }
+
+// sRunNames says how the httpd -S run (ApacheVhostsCommand) may differ
+// from the running Apache in the names an <IfDefine> reads: main in
+// server/main.c defines DUMP_VHOSTS and DUMP_RUN_CFG for -S, and RHEL's
+// systemd unit starts httpd with $OPTIONS -DFOREGROUND, which the command
+// does not pass (Debian's apache2ctl passes APACHE_ARGUMENTS to both).
+const sRunNames = "httpd -S runs Apache with -D names of its own (DUMP_VHOSTS and DUMP_RUN_CFG, and on RHEL without the OPTIONS and -DFOREGROUND its systemd unit adds)"
 
 // envTail ends the reason for a name Apache's table of Define lines holds
 // no value for.
@@ -2391,10 +2556,102 @@ func (d *apacheDefines) lookup(name string) (value, why string) {
 		return "", "no Define line Apache read before the line gives it a value" + envTail
 	case v.why != "":
 		return "", v.why
-	case strings.ContainsAny(v.value, " \t\r\n\f\v\"'") || strings.Contains(v.value, `\\`) || strings.HasSuffix(v.value, `\`):
+	case escapes(v.value):
 		return "", "its value, from " + v.from + ", holds a space, a quote, or a backslash Apache may read as an escape, and Apache splits the line into words only after it puts the value in"
 	}
 	return v.value, ""
+}
+
+// escapes reports a value Apache may split or unescape once it has put it
+// in a line (apacheDefines.lookup).
+func escapes(value string) bool {
+	return strings.ContainsAny(value, " \t\r\n\f\v\"'") || strings.Contains(value, `\\`) || strings.HasSuffix(value, `\`)
+}
+
+// lookup is the value Apache put in for ${name} where the walk stands
+// (apacheDefines.lookup; lost, when not "", says no variable is known in
+// this file, apacheAt.lost), or why it is not known.
+//
+// On the second reading (final, ParseApacheMainDefined) a variable the walk
+// does not know takes the value of Apache's table of Define variables
+// where that is certainly the value Apache put in at this line:
+//   - no Define or UnDefine line Sifruno read for it stands at or after
+//     this one, and nothing Sifruno could not read does (named, doubtSeq),
+//     so the value Apache holds at the end is the one it held here;
+//   - httpd -S read what the running Apache read up to here: no Define or
+//     UnDefine line for it stands in an <IfDefine> or takes in a variable
+//     Sifruno did not know (blocked), and nothing Sifruno could not read
+//     stands in an <IfDefine> (flagged), as -S runs Apache with -D names
+//     and an environment of its own (sRunNames);
+//   - the table says the value for certain (ParseApacheDefineTable)
+//     in a form Apache puts in as it is: no "${" left in it, and nothing
+//     Apache splits or unescapes once it is in (escapes).
+//
+// A variable the table names without a value had none here either, then.
+// Where the walk knows the variable had no value here, the table's value
+// came from a line after it. Otherwise the note says what the table
+// prints for it and why that is not taken. What stays out of reach: a
+// line Sifruno could not read that takes in a variable of Apache's
+// environment, or stands in an <IfDefine> of its own, may have run
+// otherwise in httpd -S than in the running Apache; Sifruno cannot see
+// that.
+func (w *apacheWalk) lookup(name, lost string) (string, string) {
+	value, why := "", lost
+	if lost == "" {
+		value, why = w.defs.lookup(name)
+	}
+	if why == "" {
+		return value, ""
+	}
+	w.missed = true
+	f := w.final
+	if f == nil {
+		return "", why
+	}
+	key := asciiLower(name)
+	t, ok := f.table.vars[key]
+	if !ok {
+		return "", why
+	}
+	v, walked := w.defs.vars[key]
+	none := lost == "" && (walked && v.none || !walked && w.defs.any == "")
+	later := ""
+	switch n, ok := f.named[key]; {
+	case ok && n.seq >= w.seq:
+		later = n.why
+	case f.blocked[key] != "":
+		later = f.blocked[key]
+	case w.seq <= f.doubtSeq:
+		later = "Apache may have changed it after it put it in here: " + f.doubtLater
+	case f.flagged != "":
+		later = sRunNames + ", so it may not have read what the running Apache read: " + f.flagged
+	}
+	if t.bare != "" {
+		switch {
+		case none:
+			return "", why
+		case later != "":
+			return "", why + ". httpd -S names it without a value (Define: " + clip(t.bare) + ") once Apache has read its whole configuration, but " + later
+		}
+		return "", "httpd -S names it without a value (Define: " + clip(t.bare) + ") once Apache has read its whole configuration, and no line Apache read at or after this one changes that: it had none here either" + envTail
+	}
+	if !t.valued {
+		return "", why
+	}
+	shown := why + ". httpd -S prints Define: " + clip(t.line) + " from the Define variables Apache holds once it has read its whole configuration, but "
+	switch {
+	case t.doubt != "":
+		return "", shown + t.doubt
+	case none:
+		return "", shown + "it had no value at this line, so a line Apache read after it set that value"
+	case later != "":
+		return "", shown + later
+	case strings.Contains(t.value, "${"):
+		return "", shown + "its value keeps a variable as written, as Apache does where it had no value for that variable when httpd -S ran, and the running Apache may have had one"
+	case escapes(t.value):
+		return "", shown + "its value holds a space, a quote, or a backslash Apache may read as an escape, and Apache splits the line into words only after it puts the value in"
+	}
+	return t.value, ""
 }
 
 // set gives name the value v from a Define line that ran (maybe "") or
@@ -2576,11 +2833,7 @@ func (w *apacheWalk) resolve(n *htaccess.Node, at apacheAt) (*htaccess.Node, *ap
 		return n, nil
 	}
 	words := nodeWords(n)
-	lookup := w.defs.lookup
-	if at.lost != "" {
-		lookup = func(string) (string, string) { return "", at.lost }
-	}
-	l := resolveWords(words, lookup)
+	l := resolveWords(words, func(name string) (string, string) { return w.lookup(name, at.lost) })
 	if u := l.first(); u != nil {
 		w.unresolved[n] = u
 		return n, &l
@@ -2635,6 +2888,9 @@ func (w *apacheWalk) defineAt(file string, n *htaccess.Node, name string, at apa
 	default:
 		return at
 	}
+	if name == "ifdefine" && at.dflag == nil {
+		at.dflag, at.dflagFile = n, file
+	}
 	if at.dcond == nil {
 		at.dcond, at.dcondFile = n, file
 	}
@@ -2671,10 +2927,28 @@ func (w *apacheWalk) define(file string, n *htaccess.Node, l *apacheVarLine, nam
 		return
 	case unknown[0] != nil:
 		// The line may set or take away any variable.
-		w.defs.doubtAll(from + " sets or takes away a variable whose name takes in ${" + clip(unknown[0].name) + "}, which Sifruno did not know there, so it may be this one")
+		why := from + " sets or takes away a variable whose name takes in ${" + clip(unknown[0].name) + "}, which Sifruno did not know there"
+		w.doubt(at, why+", so it may be this one", why)
 		return
 	case args[0] == "" || strings.Contains(args[0], ":"):
 		return
+	}
+	// Apache's table of Define variables (apacheFinal) does not count for a
+	// variable at a line before one Apache may have run for it; nor
+	// anywhere for one that httpd -S prints like this line, or may have
+	// run otherwise than the running Apache did.
+	key := asciiLower(args[0])
+	w.name(key, "Sifruno read "+from+", which sets it or takes it away, and Apache ran it after it put the value in here")
+	if before, _, ok := strings.Cut(key, "="); ok && before != "" {
+		w.block(before, "Sifruno read "+from+", whose name holds =, and httpd -S prints such a name as if it were a name and a value")
+	}
+	if at.dflag != nil {
+		w.block(key, "Sifruno read "+from+" inside "+sectionAt(at.dflag, at.dflagFile)+", and "+sRunNames+", so whether that line ran as it did in the running Apache is not known")
+	}
+	if len(args) == 2 && unknown[1] != nil {
+		w.block(key, "Sifruno read "+from+", whose value takes in ${"+clip(unknown[1].name)+"}, which Sifruno did not know there and which may come from Apache's environment, and httpd -S does not run with the running Apache's environment")
+	}
+	switch {
 	case name == "undefine":
 		w.defs.undefine(args[0], from, maybe)
 	case len(args) == 1 || args[1] == "" && unknown[1] == nil:

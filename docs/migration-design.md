@@ -1035,7 +1035,7 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   `<FilesMatch>` sections, and the `php_*` lines. Apache puts the value in
   as it reads each line, before it cuts the line into words
   (`ap_build_config_sub` in `server/config.c`, `ap_resolve_env` in
-  `server/util.c`): one pass from the left, the name ends at the first
+  `server/core.c`): one pass from the left, the name ends at the first
   `}`, its case does not count, and `Define` and `UnDefine` run as they
   are read, so a `Define` counts only for the lines after it, wherever it
   stands (`set_define` in `server/core.c`); `Define NAME ""` gives no value,
@@ -1052,6 +1052,39 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   server. Seen on Apache 2.4.58 with mod_php 8.3.6 on Ubuntu 24.04 and on
   Apache 2.4.62 with mod_php 8.2.36 on AlmaLinux 9.9, 23 of 23 checks on
   each (`docs/proofs/server-move-modphp-define`).
+- **`Define` values from `httpd -S`** (2026-12-11). Where the move cannot
+  follow a `Define` (it stands in a file the move does not read, or a
+  macro's `Use` runs it), it takes the value from the table that `httpd -S`,
+  which the move already runs to list the virtual hosts, prints at its end:
+  `Define: NAME=VALUE` for a name with a value and `Define: NAME` for one
+  without (`core_dump_config` in `server/core.c`, the same in each of the 28
+  releases from 2.4.0 to 2.4.66 read for it). The table holds the values
+  Apache had once it read its whole configuration, so the move takes one
+  only at a line after which nothing can change it: no `Define` or
+  `UnDefine` the move read for that name, and no file or line the move could
+  not read, stands at or after the line. It takes none that a
+  `-D NAME=VALUE` on Apache's command line could have printed (those come
+  before `Define: DUMP_RUN_CFG`), none Apache warned it had no value for
+  (`AH00111`), none the table prints two values for (a name that holds `=`
+  prints like a name and a value), and none that holds a space, a quote, a
+  backslash Apache may read as an escape, or a `${` kept as written. A name
+  the table prints without a value had none at the line either. `httpd -S`
+  does not run as the service does: it adds the names `DUMP_VHOSTS` and
+  `DUMP_RUN_CFG`; on RHEL it runs without the `OPTIONS` and `-DFOREGROUND`
+  the systemd unit adds; and it runs with the move's SSH session's
+  environment (Debian's `apache2ctl` reads `/etc/apache2/envvars` and passes
+  `APACHE_ARGUMENTS` to `-S` as to `start`, so those are the same there). So
+  the move decides no `<IfDefine>` from the table, and takes no value for a
+  name whose `Define` stands in an `<IfDefine>` or takes in a variable the
+  move does not know, nor for any name once a file it could not read stands
+  in an `<IfDefine>`. Each note on a variable the table holds says what it
+  prints and why that was not taken. Out of reach still: a file the move
+  does not read whose lines run otherwise under the service than under
+  `httpd -S` (an `<IfDefine>` on a name only the service passes, or a
+  variable of the service's environment in a `Define` value), and a `Define`
+  there whose name holds `=` when Apache gave no warning for it. Seen on
+  Apache 2.4.58 on Ubuntu 24.04, with `apache2 -S` and `apache2ctl -S` from
+  test configurations; not yet run on AlmaLinux 9.
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its
@@ -1066,10 +1099,12 @@ Linux server still leaves behind, each named in the plan:
   and a folder's `.htaccess` PHP lines, which the scan still refuses;
 - an Apache line whose variable the move cannot give a value: one set
   only in Apache's environment (Debian's `/etc/apache2/envvars`, RHEL's
-  `/etc/sysconfig/httpd`, or `-D` on the command line), or after an
-  `Include` of a file the move does not read, such as certbot's
-  `options-ssl-apache.conf`; `httpd -S`, which prints the values Apache
-  holds, is not asked yet;
+  `/etc/sysconfig/httpd`), or by a `Define` the table `httpd -S` prints
+  cannot vouch for at that line: one where a file the move does not read
+  comes later, such as certbot's `options-ssl-apache.conf`, which each
+  virtual host certbot set up includes, so every line before the last of
+  those keeps its note; one in an `<IfDefine>`; or one the move read
+  after the line;
 - a pool behind an include line the move does not follow (outside the
   folders only root writes, in a DirectAdmin user's own file, or a
   relative one in Plesk's per-domain `php-fpm.conf`), and the

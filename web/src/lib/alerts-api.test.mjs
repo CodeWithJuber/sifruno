@@ -1,0 +1,156 @@
+// Alerts: the wording, the webhook check, where each finding is fixed,
+// the answer's shape, and the three requests, with synthetic values and
+// fetch answers; no server or state.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+const source = readFileSync(new URL("./alerts-api.ts", import.meta.url), "utf8");
+const al = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`);
+
+const hook = "https://hooks.example.test/services/SYNTHETIC";
+const csrf = "c".repeat(43);
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
+const disk = { key: "disk:disk-1", kind: "disk", title: "Volume 1 is 91% full", detail: "9.0 GB of 100.0 GB is free.", since: "2026-12-11T12:00:00Z" };
+const siteId = "a".repeat(32);
+const cert = { key: `certificate:${siteId}`, kind: "certificate", title: "The certificate of shop.example.com expires in 9 days", detail: "It ends on 20 December 2026 (UTC).", since: "2026-12-11T12:00:00Z", website: siteId };
+const state = (over = {}) => ({ enabled: true, webhook_set: true, webhook_host: "hooks.example.test", findings: [disk, cert], checked_at: "2026-12-11T12:05:00Z", last_delivery: null, revision: 3, ...over });
+
+async function withFetch(mock, operation) {
+  const original = globalThis.fetch; globalThis.fetch = mock;
+  try { await operation(); } finally { globalThis.fetch = original; }
+}
+
+test("the checks are stated with their thresholds", () => {
+  assert.deepEqual([...al.whatIsChecked], [
+    "A disk volume is 85% full or more.",
+    "A website's certificate ends within 14 days, or has ended.",
+    "A website's last backup failed.",
+  ]);
+  assert.match(al.webhookHelp, /incoming webhook/);
+  assert.doesNotMatch(al.webhookHelp, /Slack|Discord|Teams|Zapier/);
+});
+
+test("each finding links to the screen that fixes it", () => {
+  assert.deepEqual(al.fixLink(disk), { page: "storage", label: "Open Server, Storage" });
+  assert.deepEqual(al.fixLink(cert), { page: "site-domains", accountId: siteId, label: "Open its Domains and SSL tab" });
+  assert.deepEqual(al.fixLink({ ...cert, kind: "backup", key: `backup:${siteId}` }), { page: "site-backups", accountId: siteId, label: "Open its Backups tab" });
+  assert.equal(al.fixLink({ ...cert, website: undefined }), undefined);
+});
+
+test("the status line and the sending line", () => {
+  const now = new Date("2026-12-11T12:08:30Z");
+  assert.equal(al.statusLine({ findings: [], checked_at: null }, now), "Not checked yet. The first check runs within a minute of the panel starting, then every 5 minutes.");
+  assert.equal(al.statusLine({ findings: [], checked_at: "2026-12-11T12:05:00Z" }, now), "Everything checked is fine. Last checked 3 minutes ago.");
+  assert.equal(al.statusLine({ findings: [disk], checked_at: "2026-12-11T12:08:00Z" }, now), "1 thing needs attention. Last checked just now.");
+  assert.equal(al.statusLine({ findings: [disk, cert], checked_at: "2026-12-11T11:07:00Z" }, now), "2 things need attention. Last checked 1 hour ago.");
+  assert.equal(al.ago("2026-12-08T12:00:00Z", now), "3 days ago");
+  assert.equal(al.ago("not a time", now), "at an unknown time");
+  assert.equal(al.sendingLine({ enabled: true, webhook_set: false, webhook_host: "" }), "No address is set, so alerts are shown here only.");
+  assert.equal(al.sendingLine({ enabled: false, webhook_set: true, webhook_host: "hooks.example.test" }), "Alerts are off: nothing is sent to hooks.example.test. Turn them on to be told.");
+  assert.match(al.sendingLine({ enabled: true, webhook_set: true, webhook_host: "hooks.example.test" }), /^Alerts are on: the panel tells hooks.example.test/);
+});
+
+test("the last delivery in words", () => {
+  const d = al.deliveryLine({ at: "2026-12-11T12:00:00Z", test: true, delivered: true, status: 200, reason: "Delivered: the receiver answered HTTP 200." }, "en-GB");
+  assert.equal(d.ok, true);
+  assert.match(d.headline, /^Test alert, .*2026.*: delivered\.$/);
+  const f = al.deliveryLine({ at: "2026-12-11T12:00:00Z", test: false, delivered: false, status: 404, reason: "Not delivered: the receiver refused it (HTTP 404)." });
+  assert.equal(f.ok, false);
+  assert.match(f.headline, /^Last alert, .*: not delivered\.$/);
+});
+
+test("the webhook address is checked as the server checks it", () => {
+  for (const ok of [hook, "https://10.0.0.5:8443/hook", "https://chat.example.com/hooks/abc?x=1"]) assert.equal(al.webhookProblem(ok), "", ok);
+  for (const bad of ["http://hooks.example.test/x", "ftp://x", "https://", "https:///x", "https://@hooks.example.test/x", "https://u:p@hooks.example.test/x", "https://hooks.example.test\\x", "javascript:alert(1)"]) {
+    assert.match(al.webhookProblem(bad), /whole https:\/\/ address/, bad);
+  }
+  assert.match(al.webhookProblem("https://hooks.example.test/a b"), /space or a line break/);
+  assert.match(al.webhookProblem("https://hooks.example.test/a\nb"), /space or a line break/);
+  assert.match(al.webhookProblem("https://hooks.example.test/a\u0085b"), /space or a line break/);
+  assert.equal(al.webhookProblem(`https://h.example.test/${"a".repeat(2048 - 23)}`), "");
+  assert.match(al.webhookProblem(`https://h.example.test/${"a".repeat(2049 - 23)}`), /longer than 2048 characters/);
+  assert.equal(al.webhookProblem(""), "Enter the webhook address, or choose Cancel.");
+  // A long hostile value is answered at once.
+  const start = performance.now();
+  al.webhookProblem(`https://${"@".repeat(200000)}`);
+  al.webhookProblem("https://" + "a/".repeat(200000));
+  assert.ok(performance.now() - start < 500);
+});
+
+test("the save body sends the address only when it changes", () => {
+  assert.deepEqual(al.saveBody(true, undefined, 3), { enabled: true, expected_revision: 3 });
+  assert.deepEqual(al.saveBody(false, "", 3), { enabled: false, webhook: "", expected_revision: 3 });
+  assert.deepEqual(al.saveBody(true, hook, 0), { enabled: true, webhook: hook, expected_revision: 0 });
+});
+
+test("the answer's shape", () => {
+  assert.deepEqual(al.parseAlerts({ $schema: "x", ...state() }), state());
+  assert.deepEqual(al.parseAlerts(state({ findings: [], checked_at: null })), state({ findings: [], checked_at: null }));
+  const delivered = { at: "2026-12-11T12:00:00Z", test: true, delivered: true, status: 200, reason: "Delivered." };
+  assert.deepEqual(al.parseAlerts(state({ last_delivery: delivered })).last_delivery, delivered);
+  for (const bad of [
+    null, [], state({ webhook: hook }), state({ enabled: "yes" }), state({ revision: -1 }), state({ checked_at: 5 }),
+    state({ findings: [{ ...disk, kind: "cpu" }] }), state({ findings: [{ ...cert, website: "../x" }] }), state({ findings: [{ ...cert, website: "A".repeat(32) }] }), state({ findings: [{ ...disk, extra: 1 }] }),
+    state({ last_delivery: { ...delivered, status: "200" } }), state({ last_delivery: undefined }),
+  ]) assert.equal(al.parseAlerts(bad), undefined, JSON.stringify(bad));
+});
+
+test("read: the answer, and a failure in the house form", async () => {
+  await withFetch(async (url, init) => {
+    assert.equal(url, "/api/v1/alerts"); assert.equal(init.method, "GET"); assert.equal(init.body, undefined);
+    return json(state());
+  }, async () => assert.deepEqual(await al.getAlerts(), state()));
+  await withFetch(async () => json({ status: 403, error: "customer_not_allowed", detail: "x" }, 403), async () => {
+    await assert.rejects(al.getAlerts(), (e) => e instanceof al.AlertsError && e.message === "Alerts could not be loaded" && e.why === "Only an admin of this server can see and change alerts." && e.technical.includes("HTTP 403 (customer_not_allowed)"));
+  });
+  await withFetch(async () => json({ webhook: hook }), async () => {
+    await assert.rejects(al.getAlerts(), (e) => e.why === "The server's answer was not in the form the panel expects.");
+  });
+  await withFetch(async () => { throw new TypeError("offline"); }, async () => {
+    await assert.rejects(al.getAlerts(), (e) => e.status === 0 && e.why === "The panel could not reach its server.");
+  });
+});
+
+test("save: what is sent, and what is not", async () => {
+  const sent = [];
+  await withFetch(async (url, init) => { sent.push({ url, method: init.method, body: JSON.parse(init.body), csrf: init.headers["X-CSRF-Token"] }); return json(state({ revision: 4 })); }, async () => {
+    const saved = await al.saveAlerts(true, hook, 3, csrf);
+    assert.equal(saved.revision, 4);
+    await al.saveAlerts(false, undefined, 4, csrf);
+    await al.saveAlerts(true, "", 4, csrf);
+  });
+  assert.deepEqual(sent, [
+    { url: "/api/v1/alerts", method: "POST", body: { enabled: true, webhook: hook, expected_revision: 3 }, csrf },
+    { url: "/api/v1/alerts", method: "POST", body: { enabled: false, expected_revision: 4 }, csrf },
+    { url: "/api/v1/alerts", method: "POST", body: { enabled: true, webhook: "", expected_revision: 4 }, csrf },
+  ]);
+  let called = false;
+  await withFetch(async () => { called = true; return json(state()); }, async () => {
+    await assert.rejects(al.saveAlerts(true, "http://hooks.example.test/x", 3, csrf), (e) => e.status === 422 && e.field === "webhook" && !e.technical.includes("hooks.example.test"));
+    await assert.rejects(al.saveAlerts(true, hook, 3, ""), (e) => e.status === 401);
+  });
+  assert.equal(called, false);
+});
+
+test("save: a stale save and a refused address", async () => {
+  await withFetch(async () => json({ status: 409, detail: "Someone saved." }, 409), async () => {
+    await assert.rejects(al.saveAlerts(true, undefined, 1, csrf), (e) => e.stale && e.message === "The alert settings were not saved" && e.next.startsWith("Load what is saved now"));
+  });
+  await withFetch(async () => json({ status: 422, detail: "The webhook address was not saved: the address must be a whole https:// address.", errors: [{ message: "alerts: the address failed the shape check", location: "body.webhook" }] }, 422), async () => {
+    await assert.rejects(al.saveAlerts(true, hook, 1, csrf), (e) => e.field === "webhook" && e.why.startsWith("The webhook address was not saved"));
+  });
+});
+
+test("test: what is sent, a delivered and a refused test", async () => {
+  const sent = [];
+  const delivered = { at: "2026-12-11T12:00:00Z", test: true, delivered: true, status: 200, reason: "Delivered: the receiver answered HTTP 200." };
+  await withFetch(async (url, init) => { sent.push({ url, method: init.method, body: init.body }); return json(state({ last_delivery: delivered })); }, async () => {
+    assert.deepEqual((await al.sendTestAlert(csrf)).last_delivery, delivered);
+  });
+  assert.deepEqual(sent, [{ url: "/api/v1/alerts/test", method: "POST", body: "{}" }]);
+  await withFetch(async () => json({ status: 422, detail: "There is no address to send alerts to, so no test was sent." }, 422), async () => {
+    await assert.rejects(al.sendTestAlert(csrf), (e) => e.message === "The test alert was not sent" && e.why.startsWith("There is no address") && e.next === "Save a webhook address first, then send a test.");
+  });
+});

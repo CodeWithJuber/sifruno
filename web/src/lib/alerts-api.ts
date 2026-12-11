@@ -1,0 +1,286 @@
+// Alerts (GET and POST /api/v1/alerts, POST /api/v1/alerts/test): what
+// needs attention on the server, and one webhook address the panel tells
+// when something starts or stops needing attention. Only an admin's own
+// session reaches these routes. The webhook address is a secret: the
+// server never answers it, only whether one is set and its host name, and
+// nothing here keeps or shows it after it is sent. The shape check is the
+// server's (internal/alerts), so the form says what is wrong before it
+// sends; the server stays the authority. Pure pieces and the three
+// requests; no React.
+
+export type FindingKind = "disk" | "certificate" | "backup";
+export interface Finding { key: string; kind: FindingKind; title: string; detail: string; since: string; website?: string }
+export interface Delivery { at: string; test: boolean; delivered: boolean; status: number; reason: string }
+export interface AlertsState {
+  enabled: boolean; webhook_set: boolean; webhook_host: string;
+  findings: Finding[]; checked_at: string | null; last_delivery: Delivery | null; revision: number;
+}
+
+export const alertsURL = "/api/v1/alerts";
+export const testURL = "/api/v1/alerts/test";
+export const readRoute = "GET /api/v1/alerts";
+export const saveRoute = "POST /api/v1/alerts";
+export const testRoute = "POST /api/v1/alerts/test";
+
+// ---- What is checked ----------------------------------------------------------
+
+export const diskFullPercent = 85;
+export const certificateDays = 14;
+export const checkMinutes = 5;
+
+// The fixed list, in the words Settings shows.
+export const whatIsChecked: readonly string[] = [
+  `A disk volume is ${diskFullPercent}% full or more.`,
+  `A website's certificate ends within ${certificateDays} days, or has ended.`,
+  "A website's last backup failed.",
+];
+
+// What a webhook is, and where one comes from, without naming brands.
+export const webhookHelp = "A webhook is a web address that turns a message into a post somewhere you read. Chat tools give one for a channel (look for “incoming webhook” in the channel's settings), and so do automation and on-call tools. The panel sends one message when something starts needing attention and one when it is resolved.";
+
+// ---- Where each finding is fixed ---------------------------------------------
+
+// A website's id, as the server makes it: 32 lowercase hex characters.
+const websiteId = /^[a-f0-9]{32}$/;
+
+export type FixLink =
+  | { page: "storage"; label: string }
+  | { page: "site-domains" | "site-backups"; accountId: string; label: string };
+
+// The screen that fixes the finding, or undefined when the finding names
+// no website it could open.
+export function fixLink(f: Finding): FixLink | undefined {
+  switch (f.kind) {
+    case "disk": return { page: "storage", label: "Open Server, Storage" };
+    case "certificate": return f.website ? { page: "site-domains", accountId: f.website, label: "Open its Domains and SSL tab" } : undefined;
+    case "backup": return f.website ? { page: "site-backups", accountId: f.website, label: "Open its Backups tab" } : undefined;
+  }
+}
+
+// ---- Words for times ------------------------------------------------------------
+
+export function when(iso: string, locale?: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "an unknown time";
+  return d.toLocaleString(locale, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+// How long ago, in minutes, hours or days; "just now" under a minute.
+export function ago(iso: string, now: Date): string {
+  const minutes = Math.floor((now.getTime() - new Date(iso).getTime()) / 60000);
+  if (!Number.isFinite(minutes)) return "at an unknown time";
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} days ago`;
+}
+
+// The line under "Needs attention now".
+export function statusLine(state: Pick<AlertsState, "findings" | "checked_at">, now: Date): string {
+  if (!state.checked_at) return `Not checked yet. The first check runs within a minute of the panel starting, then every ${checkMinutes} minutes.`;
+  const n = state.findings.length;
+  const last = `Last checked ${ago(state.checked_at, now)}.`;
+  if (n === 0) return `Everything checked is fine. ${last}`;
+  return `${n} ${n === 1 ? "thing needs" : "things need"} attention. ${last}`;
+}
+
+// Whether alerts can reach anyone, in one sentence.
+export function sendingLine(state: Pick<AlertsState, "enabled" | "webhook_set" | "webhook_host">): string {
+  if (!state.webhook_set) return "No address is set, so alerts are shown here only.";
+  if (!state.enabled) return `Alerts are off: nothing is sent to ${state.webhook_host}. Turn them on to be told.`;
+  return `Alerts are on: the panel tells ${state.webhook_host} when something starts or stops needing attention.`;
+}
+
+// The last delivery, as a headline and the panel's reason.
+export function deliveryLine(d: Delivery, locale?: string): { headline: string; reason: string; ok: boolean } {
+  const what = d.test ? "Test alert" : "Last alert";
+  return { headline: `${what}, ${when(d.at, locale)}: ${d.delivered ? "delivered" : "not delivered"}.`, reason: d.reason, ok: d.delivered };
+}
+
+// ---- The webhook address ----------------------------------------------------------
+
+export const maxWebhookBytes = 2048;
+const byteLength = (s: string) => new TextEncoder().encode(s).length;
+// Go's unicode.IsSpace and unicode.IsControl, which the server's check uses.
+const spaceOrControl = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\u0000-\u001f\u007f-\u009f]/;
+
+// Why the address cannot be saved, as a sentence, or "" when it can.
+// "" (no address) is for Remove, not for this check.
+export function webhookProblem(value: string): string {
+  const why = "The address must be a whole https:// address, such as https://hooks.example.com/services/…, without a user name or password.";
+  if (value === "") return "Enter the webhook address, or choose Cancel.";
+  if (spaceOrControl.test(value)) return "The address has a space or a line break. Copy it again from the tool that gave it.";
+  if (byteLength(value) > maxWebhookBytes) return `The address is longer than ${maxWebhookBytes} characters.`;
+  if (!value.startsWith("https://") || value.includes("\\")) return why;
+  // Go reads "https://@host" as having a user and "https:///x" as having
+  // no host; the URL parser reads neither so.
+  const authority = value.slice("https://".length).split(/[/?#]/)[0];
+  if (authority === "" || authority.includes("@")) return why;
+  let u: URL;
+  try { u = new URL(value); } catch { return why; }
+  if (u.protocol !== "https:" || u.username !== "" || u.password !== "" || u.hostname === "") return why;
+  return "";
+}
+
+// The body a save sends: on/off, the revision it replaces, and the address
+// only when it changes (a string; "" removes it). Left out, the saved one
+// is kept.
+export function saveBody(enabled: boolean, webhook: string | undefined, expectedRevision: number) {
+  return webhook === undefined
+    ? { enabled, expected_revision: expectedRevision }
+    : { enabled, webhook, expected_revision: expectedRevision };
+}
+
+// ---- Reading the server's answer ------------------------------------------------
+
+type ObjectValue = Record<string, unknown>;
+const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== null && !Array.isArray(v);
+const text = (v: unknown, max = 4096): v is string => typeof v === "string" && v.length <= max;
+const keysWithin = (v: ObjectValue, allowed: readonly string[]) => Object.keys(v).every((key) => allowed.includes(key) || (key === "$schema" && text(v[key])));
+const kinds: readonly string[] = ["disk", "certificate", "backup"];
+const count = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
+
+function parseFinding(v: unknown): Finding | undefined {
+  if (!object(v) || !keysWithin(v, ["key", "kind", "title", "detail", "since", "website"])) return undefined;
+  if (!text(v.key, 200) || !text(v.kind) || !kinds.includes(v.kind) || !text(v.title, 500) || !text(v.detail) || !text(v.since, 64)) return undefined;
+  if (v.website !== undefined && (!text(v.website) || !websiteId.test(v.website))) return undefined;
+  return { key: v.key, kind: v.kind as FindingKind, title: v.title, detail: v.detail, since: v.since, ...(v.website !== undefined ? { website: v.website as string } : {}) };
+}
+
+function parseDelivery(v: unknown): Delivery | null | undefined {
+  if (v === null) return null;
+  if (!object(v) || !keysWithin(v, ["at", "test", "delivered", "status", "reason"])) return undefined;
+  if (!text(v.at, 64) || typeof v.test !== "boolean" || typeof v.delivered !== "boolean" || !count(v.status) || !text(v.reason, 1000)) return undefined;
+  return { at: v.at, test: v.test, delivered: v.delivered, status: v.status as number, reason: v.reason };
+}
+
+export function parseAlerts(v: unknown): AlertsState | undefined {
+  if (!object(v) || !keysWithin(v, ["enabled", "webhook_set", "webhook_host", "findings", "checked_at", "last_delivery", "revision"])) return undefined;
+  if (typeof v.enabled !== "boolean" || typeof v.webhook_set !== "boolean" || !text(v.webhook_host, 255) || !Array.isArray(v.findings) || !count(v.revision)) return undefined;
+  if (!(v.checked_at === null || text(v.checked_at, 64))) return undefined;
+  const findings = v.findings.map(parseFinding);
+  if (findings.some((f) => f === undefined)) return undefined;
+  const last = parseDelivery(v.last_delivery);
+  if (last === undefined) return undefined;
+  return { enabled: v.enabled, webhook_set: v.webhook_set, webhook_host: v.webhook_host, findings: findings as Finding[], checked_at: v.checked_at as string | null, last_delivery: last, revision: v.revision as number };
+}
+
+// ---- Errors -------------------------------------------------------------------
+
+export type Operation = "read" | "save" | "test";
+export const whatFailed: Record<Operation, string> = {
+  read: "Alerts could not be loaded",
+  save: "The alert settings were not saved",
+  test: "The test alert was not sent",
+};
+
+// message is what happened; why and next are shown under it; technical
+// goes under "Technical details". stale: someone saved after the page
+// loaded the settings. field: the server refused the webhook address.
+export class AlertsError extends Error {
+  readonly status: number;
+  readonly why: string;
+  readonly next: string;
+  readonly technical: string;
+  readonly stale: boolean;
+  readonly field?: "webhook";
+  constructor(status: number, what: string, why: string, next: string, technical: string, field?: "webhook") {
+    super(what);
+    this.name = "AlertsError";
+    this.status = status; this.why = why; this.next = next; this.technical = technical;
+    this.stale = status === 409;
+    if (field) this.field = field;
+  }
+}
+
+function serverText(v: unknown, limit: number): string {
+  return typeof v === "string" ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, limit) : "";
+}
+
+export function explain(operation: Operation, status: number, code: string, detail: string): { why: string; next: string } {
+  const sent = operation !== "read";
+  switch (status) {
+    case 401: return { why: "Your sign-in has ended.", next: sent ? "Sign in again, then try again." : "Sign in again." };
+    case 403: return code === "customer_not_allowed" || code === "token_not_allowed"
+      ? { why: "Only an admin of this server can see and change alerts.", next: "Sign in as an admin." }
+      : { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
+    case 409: return { why: "Someone saved the alert settings after this page loaded them, so nothing was changed.", next: "Load what is saved now, check it, then make your change again." };
+    case 413: case 422: return { why: detail || "The server did not accept the request.", next: operation === "test" ? "Save a webhook address first, then send a test." : "Correct the address, then save again." };
+    case 429: return { why: "Too many requests in a short time.", next: "Wait a minute, then try again." };
+    case 503: return { why: detail || "The panel cannot keep alert settings right now.", next: "Try again in a minute. If it keeps failing, check the Sifruno service log." };
+    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
+  }
+}
+
+// ---- Requests -------------------------------------------------------------------
+
+// A test waits up to 10 seconds for the receiver.
+export const timeoutMs = 25000;
+
+async function request(operation: Operation, options: { url: string; method: "GET" | "POST"; body?: unknown; csrf?: string; signal?: AbortSignal }): Promise<AlertsState> {
+  const where = `${options.method} ${options.url}`;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  const cancel = () => controller.abort();
+  if (options.signal?.aborted) controller.abort();
+  options.signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    let response: Response;
+    try {
+      response = await fetch(options.url, {
+        method: options.method, credentials: "same-origin", cache: "no-store", signal: controller.signal,
+        headers: { Accept: "application/json", ...(options.method === "POST" ? { "Content-Type": "application/json" } : {}), ...(options.csrf ? { "X-CSRF-Token": options.csrf } : {}) },
+        ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+      });
+    } catch {
+      const seconds = Math.round(timeoutMs / 1000);
+      const sent = options.method === "POST";
+      const what = operation === "save" ? "The panel could not confirm that the alert settings were saved" : operation === "test" ? "The panel could not confirm whether the test alert was sent" : whatFailed.read;
+      const next = sent ? "Reload the page to see what is saved and the last result." : "Check that Sifruno is running and this computer is online, then try again.";
+      if (timedOut) throw new AlertsError(0, what, `The server did not answer within ${seconds} seconds.`, next, `${where}: no answer within ${seconds} s`);
+      const cancelled = Boolean(options.signal?.aborted);
+      throw new AlertsError(0, what, cancelled ? "The request was cancelled." : "The panel could not reach its server.", next, `${where}: ${cancelled ? "cancelled" : "network error"}`);
+    }
+    const value: unknown = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      const problem = object(value) ? value : {};
+      const code = typeof problem.error === "string" && /^[a-z_]+$/.test(problem.error) ? problem.error : "";
+      const first = Array.isArray(problem.errors) && object(problem.errors[0]) ? problem.errors[0] : {};
+      const technicalDetail = serverText(first.message, 600);
+      const { why, next } = explain(operation, response.status, code, serverText(problem.detail, 900));
+      const field = first.location === "body.webhook" ? "webhook" as const : undefined;
+      throw new AlertsError(response.status, whatFailed[operation], why, next,
+        `${where} returned HTTP ${response.status}${code ? ` (${code})` : ""}${technicalDetail ? `; ${technicalDetail}` : ""}`, field);
+    }
+    const state = parseAlerts(value);
+    if (!state) throw new AlertsError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the alerts contract`);
+    return state;
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", cancel);
+  }
+}
+
+export const getAlerts = (options: { signal?: AbortSignal } = {}) => request("read", { url: alertsURL, method: "GET", signal: options.signal });
+
+// Saves on/off and, when webhook is a string, the address ("" removes
+// it). Nothing is sent when the new address fails the check or there is
+// no CSRF value.
+export async function saveAlerts(enabled: boolean, webhook: string | undefined, expectedRevision: number, csrf: string, options: { signal?: AbortSignal } = {}): Promise<AlertsState> {
+  if (webhook !== undefined && webhook !== "") {
+    const why = webhookProblem(webhook);
+    if (why) throw new AlertsError(422, whatFailed.save, why, "Correct it, then save again.", "not sent: the address failed the panel's check", "webhook");
+  }
+  if (!csrf) throw new AlertsError(401, whatFailed.save, "Your sign-in has ended.", "Sign in again, then save again.", "not sent: no session");
+  return request("save", { url: alertsURL, method: "POST", body: saveBody(enabled, webhook, expectedRevision), csrf, signal: options.signal });
+}
+
+// Sends a test to the saved address; the answer carries its result as the
+// last delivery.
+export async function sendTestAlert(csrf: string, options: { signal?: AbortSignal } = {}): Promise<AlertsState> {
+  if (!csrf) throw new AlertsError(401, whatFailed.test, "Your sign-in has ended.", "Sign in again, then send a test again.", "not sent: no session");
+  return request("test", { url: testURL, method: "POST", body: {}, csrf, signal: options.signal });
+}

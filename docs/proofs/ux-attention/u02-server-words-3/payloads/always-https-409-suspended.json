@@ -1,0 +1,11 @@
+{
+  "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+  "detail": "This website is suspended, so Always use HTTPS cannot change. Whoever runs this server can resume it.",
+  "errors": [
+    {
+      "message": "the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again"
+    }
+  ],
+  "status": 409,
+  "title": "Conflict"
+}

@@ -1,0 +1,26 @@
+{
+  "last_backup": {
+    "actor": "local-operator",
+    "detail": "ssh: connect to host backup.example.com port 22: Connection refused Fatal: unable to open repository at sftp:sifbackup@backup.example.com:/srv/restic",
+    "finished_at": "2026-12-11T21:15:26.97944651Z",
+    "kind": "backup",
+    "message": "The panel could not reach the backup storage server, so nothing was backed up. Check its address, user and host key, and that this server's backup key is installed for that user, then try again.",
+    "started_at": "2026-12-11T21:15:26.979407776Z",
+    "status": "failed",
+    "step": "connect"
+  },
+  "last_drill": null,
+  "last_restore": {
+    "actor": "local-operator",
+    "detail": "ERROR 1064 (42000) at line 3",
+    "finished_at": "2026-12-11T21:15:26.979773501Z",
+    "kind": "restore",
+    "message": "The database could not be loaded from the backup, so it may be partly restored. Open Technical details, fix the cause, then restore the database again.",
+    "snapshot": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "started_at": "2026-12-11T21:15:26.979760139Z",
+    "status": "failed",
+    "step": "import",
+    "what": "both"
+  },
+  "running": null
+}

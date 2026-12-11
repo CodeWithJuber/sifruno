@@ -1,0 +1,97 @@
+# u01-customer-home: "/" as each role, phase "after", build served at http://127.0.0.1:4451, opened at http://panel.example.test:4451
+# Stand-in API answers (synthetic JSON answered in the browser). No panel server, no root broker, no dev VM.
+
+## the admin, 390 px
+PASS  admin 390: Home still shows "This server", Get started and "New website"
+FAIL  admin 390: a "before" run to compare with (run phase before first)
+PASS  admin 390: no sideways scroll
+
+## the admin, 1440 px
+PASS  admin 1440: Home still shows "This server", Get started and "New website"
+FAIL  admin 1440: a "before" run to compare with (run phase before first)
+PASS  admin 1440: no sideways scroll
+
+## a customer with two websites, one suspended, 390 px
+PASS  customer-two 390: "/" shows the customer's Home
+PASS  customer-two 390: no "New website" control
+PASS  customer-two 390: no server readings ("This server")
+PASS  customer-two 390: no Get started steps
+PASS  customer-two 390: no "Move a website"
+PASS  customer-two 390: nothing about other customers or the admin's screens in the words
+PASS  customer-two 390: Home asked for no admin-only route
+PASS  customer-two 390: Home asked only for routes in the customer table
+PASS  customer-two 390: the help line says who to ask ("Contact your host.")
+PASS  customer-two 390: no sideways scroll
+PASS  customer-two 390: every link in the page goes to a page a customer can open (9 addresses)
+PASS  customer-two 390: no link to Settings, Server, Customers, Security, New website or Move
+PASS  customer-two 390: links that leave the panel go only to the customer's own websites (2)
+PASS  customer-two 390: both websites are listed with their state in words
+PASS  customer-two 390: the suspended website says only your host can resume it
+PASS  customer-two 390: the suspended website offers no button to resume it
+PASS  customer-two 390: a website at 88% of its disk space is in Needs attention, with what to do
+FAIL  customer-two 390: Usage shows each website's disk space and traffic in words
+FAIL  customer-two 390: Usage marks the website at 88% as a warning and the other as fine
+FAIL  customer-two 390: the running website has a files link straight to that tab
+FAIL  customer-two 390: the running website has a databases link straight to that tab
+FAIL  customer-two 390: the running website has a backups link straight to that tab
+FAIL  customer-two 390: the running website has a domains link straight to that tab
+PASS  customer-two 390: dark theme: no sideways scroll
+PASS  customer-two 390: right-to-left (dir="rtl" on the page): no sideways scroll
+
+## a customer with two websites, one suspended, 1440 px
+PASS  customer-two 1440: "/" shows the customer's Home
+PASS  customer-two 1440: no "New website" control
+PASS  customer-two 1440: no server readings ("This server")
+PASS  customer-two 1440: no Get started steps
+PASS  customer-two 1440: no "Move a website"
+PASS  customer-two 1440: nothing about other customers or the admin's screens in the words
+PASS  customer-two 1440: Home asked for no admin-only route
+PASS  customer-two 1440: Home asked only for routes in the customer table
+PASS  customer-two 1440: the help line says who to ask ("Contact your host.")
+PASS  customer-two 1440: no sideways scroll
+PASS  customer-two 1440: every link in the page goes to a page a customer can open (9 addresses)
+PASS  customer-two 1440: no link to Settings, Server, Customers, Security, New website or Move
+PASS  customer-two 1440: links that leave the panel go only to the customer's own websites (2)
+PASS  customer-two 1440: both websites are listed with their state in words
+PASS  customer-two 1440: the suspended website says only your host can resume it
+PASS  customer-two 1440: the suspended website offers no button to resume it
+PASS  customer-two 1440: a website at 88% of its disk space is in Needs attention, with what to do
+FAIL  customer-two 1440: Usage shows each website's disk space and traffic in words
+FAIL  customer-two 1440: Usage marks the website at 88% as a warning and the other as fine
+FAIL  customer-two 1440: the running website has a files link straight to that tab
+FAIL  customer-two 1440: the running website has a databases link straight to that tab
+FAIL  customer-two 1440: the running website has a backups link straight to that tab
+FAIL  customer-two 1440: the running website has a domains link straight to that tab
+PASS  customer-two 1440: dark theme: no sideways scroll
+PASS  customer-two 1440: right-to-left (dir="rtl" on the page): no sideways scroll
+PASS  customer-two 1440: following each of the 9 links opens its page, never "This page is for the server's admin"
+
+## a customer with one website, 390 px
+PASS  customer-one 390: "/" shows the customer's Home
+PASS  customer-one 390: no "New website" control
+PASS  customer-one 390: no server readings ("This server")
+PASS  customer-one 390: no Get started steps
+PASS  customer-one 390: no "Move a website"
+PASS  customer-one 390: nothing about other customers or the admin's screens in the words
+PASS  customer-one 390: Home asked for no admin-only route
+PASS  customer-one 390: Home asked only for routes in the customer table
+PASS  customer-one 390: the help line says who to ask ("Contact your host.")
+PASS  customer-one 390: no sideways scroll
+PASS  customer-one 390: every link in the page goes to a page a customer can open (8 addresses)
+PASS  customer-one 390: no link to Settings, Server, Customers, Security, New website or Move
+PASS  customer-one 390: links that leave the panel go only to the customer's own websites (4)
+FAIL  customer-one 390: the one website is the centre of the page, not a one-row list
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+locator.innerText: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for getByTestId('customer-one-website')[22m
+
+    at /home/user/sifruno-uxk/docs/proofs/ux-flows-a/u01-customer-home/home-proof.mjs:331:76 {
+  log: [ "  - waiting for getByTestId('customer-one-website')" ],
+  name: 'TimeoutError'
+}
+
+Node.js v22.23.5

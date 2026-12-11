@@ -1,0 +1,133 @@
+PASS  [0s] customer 390 list: three sessions, all alice's own
+PASS  [0s] customer 390 list: this browser first, then newest first
+PASS  [0s] customer 390 list: this browser is marked current and kept signed in
+PASS  [0s] customer 390 list: this browser says when it signed in and when it ends
+PASS  [0s] customer 390 list: a 12-hour session ends after 30 minutes unused, by its hard limit today
+PASS  [0s] customer 390 list: a kept session ends after 1 day unused
+PASS  [0s] customer 390 list: kept and not kept are marked
+PASS  [0s] customer 390 list: a Sign out button on each other session only
+PASS  [0s] customer 390 list: Sign out everywhere else is on
+PASS  [0s] customer 390 list: each Sign out names its session for a screen reader
+PASS  [0s] customer 390 list: no other person's session is read
+PASS  [0s] customer 390 list: the heading is "Where you are signed in"
+PASS  [0s] customer 390 list: the admin's line and the view-as line are not shown
+PASS  [0s] customer 390 list: no horizontal overflow
+PASS  [0s] customer 390 list: buttons are at least 44 px tall on a touch screen
+PASS  [0s] customer 390 list: "How sessions end" gives the rules
+PASS  [1s] customer 390 list: one list read, nothing sent
+PASS  [1s] customer 390 list: every request is one the patched table lets a customer make
+PASS  [1s] customer 390 list: every request was answered, but for the shell's first-paint readings
+PASS  [7s] customer 390 list: the shell sent none of its server readings, at first paint or after (seen: none)
+PASS  [7s] customer 1440 list: three sessions, all alice's own
+PASS  [7s] customer 1440 list: this browser first, then newest first
+PASS  [7s] customer 1440 list: this browser is marked current and kept signed in
+PASS  [7s] customer 1440 list: this browser says when it signed in and when it ends
+PASS  [7s] customer 1440 list: a 12-hour session ends after 30 minutes unused, by its hard limit today
+PASS  [7s] customer 1440 list: a kept session ends after 1 day unused
+PASS  [7s] customer 1440 list: kept and not kept are marked
+PASS  [7s] customer 1440 list: a Sign out button on each other session only
+PASS  [7s] customer 1440 list: Sign out everywhere else is on
+PASS  [7s] customer 1440 list: each Sign out names its session for a screen reader
+PASS  [7s] customer 1440 list: no other person's session is read
+PASS  [7s] customer 1440 list: the heading is "Where you are signed in"
+PASS  [7s] customer 1440 list: the admin's line and the view-as line are not shown
+PASS  [7s] customer 1440 list: no horizontal overflow
+PASS  [7s] customer 1440 list: "How sessions end" gives the rules
+PASS  [8s] customer 1440 list: one list read, nothing sent
+PASS  [8s] customer 1440 list: every request is one the patched table lets a customer make
+PASS  [8s] customer 1440 list: every request was answered, but for the shell's first-paint readings
+PASS  [9s] customer 390 sign out one: the confirmation asks and names the session
+PASS  [9s] customer 390 sign out one: the safe button has focus
+PASS  [9s] customer 390 sign out one: the dialog's buttons are at least 44 px tall on a touch screen
+PASS  [9s] customer 390 sign out one: Keep it signed in sends nothing
+PASS  [9s] customer 390 sign out one: and focus is back on that Sign out
+PASS  [9s] customer 390 sign out one: one revoke for that session's handle, with the CSRF token
+PASS  [9s] customer 390 sign out one: the notice says what happened
+PASS  [9s] customer 390 sign out one: the list is read again and has two sessions
+PASS  [9s] customer 390 sign out one: focus is on the section's heading
+PASS  [9s] customer 390 sign out one: bob, the admin and the viewing session are untouched
+PASS  [9s] customer 390 sign out one: no horizontal overflow
+PASS  [10s] customer 390 sign out one: every request is one the patched table lets a customer make
+PASS  [10s] customer 1440 sign out one: the confirmation asks and names the session
+PASS  [10s] customer 1440 sign out one: the safe button has focus
+PASS  [11s] customer 1440 sign out one: Keep it signed in sends nothing
+PASS  [11s] customer 1440 sign out one: and focus is back on that Sign out
+PASS  [11s] customer 1440 sign out one: one revoke for that session's handle, with the CSRF token
+PASS  [11s] customer 1440 sign out one: the notice says what happened
+PASS  [11s] customer 1440 sign out one: the list is read again and has two sessions
+PASS  [11s] customer 1440 sign out one: focus is on the section's heading
+PASS  [11s] customer 1440 sign out one: bob, the admin and the viewing session are untouched
+PASS  [11s] customer 1440 sign out one: no horizontal overflow
+PASS  [11s] customer 1440 sign out one: every request is one the patched table lets a customer make
+PASS  [12s] customer 390 everywhere else: the confirmation counts the others
+PASS  [12s] customer 390 everywhere else: one revoke-others with the CSRF token
+PASS  [12s] customer 390 everywhere else: the notice counts them
+PASS  [12s] customer 390 everywhere else: only this browser is left, and said so
+PASS  [12s] customer 390 everywhere else: Sign out everywhere else is now off
+PASS  [12s] customer 390 everywhere else: other people's sessions are untouched
+PASS  [12s] customer 390 everywhere else: focus is on the section's heading
+PASS  [12s] customer 390 everywhere else: no horizontal overflow
+PASS  [12s] customer 390 everywhere else: every request is one the patched table lets a customer make
+PASS  [13s] customer 1440 everywhere else: the confirmation counts the others
+PASS  [13s] customer 1440 everywhere else: one revoke-others with the CSRF token
+PASS  [13s] customer 1440 everywhere else: the notice counts them
+PASS  [13s] customer 1440 everywhere else: only this browser is left, and said so
+PASS  [13s] customer 1440 everywhere else: Sign out everywhere else is now off
+PASS  [13s] customer 1440 everywhere else: other people's sessions are untouched
+PASS  [13s] customer 1440 everywhere else: focus is on the section's heading
+PASS  [13s] customer 1440 everywhere else: no horizontal overflow
+PASS  [14s] customer 1440 everywhere else: every request is one the patched table lets a customer make
+PASS  [14s] customer 1440 list fails: what happened
+PASS  [14s] customer 1440 list fails: why, and the next step names the host
+PASS  [14s] customer 1440 list fails: the request is under Technical details
+PASS  [14s] customer 1440 list fails: no admin's words
+PASS  [15s] customer 1440 list fails: Try again reads the list
+PASS  [15s] customer 390 already gone: what happened
+PASS  [15s] customer 390 already gone: why and next
+PASS  [15s] customer 390 already gone: Technical details
+PASS  [15s] customer 390 already gone: the list was read again
+PASS  [15s] customer 390 already gone: no horizontal overflow
+PASS  [17s] customer 1440 refused: what happened
+PASS  [17s] customer 1440 refused: why, and a step the customer can take, then its host
+PASS  [17s] customer 1440 refused: Technical details
+PASS  [17s] customer 1440 refused: nothing ended
+PASS  [18s] customer 390 no answer: why and next
+PASS  [18s] customer 390 no answer: Technical details
+PASS  [18s] customer 1440 websites and passkeys fail: the websites list's next step names the host
+PASS  [18s] customer 1440 websites and passkeys fail: the passkeys' next step names the host
+PASS  [19s] admin 1440 passkeys fail: an admin reads a step it can take itself
+PASS  [20s] admin 390: one line points to Security
+PASS  [20s] admin 390: no session list on Account
+PASS  [20s] admin 390: Account sends no request for sessions
+PASS  [20s] admin 390: no horizontal overflow
+PASS  [21s] admin 390: the link opens Security
+PASS  [21s] admin 1440: one line points to Security
+PASS  [21s] admin 1440: no session list on Account
+PASS  [21s] admin 1440: Account sends no request for sessions
+PASS  [21s] admin 1440: no horizontal overflow
+PASS  [22s] admin 1440: the link opens Security
+PASS  [22s] view-as 390: one line says the sessions are the customer's own
+PASS  [22s] view-as 390: the customer's name is in <bdi>
+PASS  [22s] view-as 390: no list and no Sign out buttons
+PASS  [22s] view-as 390: no request for sessions
+PASS  [22s] view-as 390: every request is one the patched table lets a viewing admin make
+PASS  [22s] view-as 390: no horizontal overflow
+PASS  [23s] view-as 1440: one line says the sessions are the customer's own
+PASS  [23s] view-as 1440: the customer's name is in <bdi>
+PASS  [23s] view-as 1440: no list and no Sign out buttons
+PASS  [23s] view-as 1440: no request for sessions
+PASS  [23s] view-as 1440: every request is one the patched table lets a viewing admin make
+PASS  [23s] view-as 1440: no horizontal overflow
+PASS  [24s] customer 1440 base table: the section says how to sign out elsewhere without the list
+PASS  [24s] customer 1440 base table: no request for sessions, so nothing is refused
+PASS  [25s] keyboard 1440: Tab reaches Sign out everywhere else
+PASS  [25s] keyboard 1440: the next Tab is the first session's Sign out
+PASS  [25s] keyboard 1440: Enter opens the confirmation with focus on Keep
+PASS  [25s] keyboard 1440: Escape closes it, sends nothing, and focus returns
+PASS  [25s] keyboard 1440: Tab moves to Sign it out
+PASS  [25s] keyboard 1440: Enter signs it out
+PASS  [25s] keyboard 1440: focus lands on the heading, not on nothing
+PASS  [25s] keyboard 1440: a focused button shows a ring
+PASS  [26s] rtl 390: no horizontal overflow with dir=rtl
+
+TOTAL  131 PASS, 0 FAIL

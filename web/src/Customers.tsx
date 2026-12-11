@@ -380,7 +380,7 @@ function NewLoginForm({ sites, sitesRead, logins, capacity, preset, create, fres
     setStop({ problem: { ...outcome.problem, what: `The login ${made} is made, but no setup link was made.` }, testId: "made-no-link", made });
   };
 
-  return <form method="post" noValidate onSubmit={(event) => void submit(event)} className="grid gap-5" aria-labelledby="new-login-title" data-testid="create-login">
+  return <form method="post" noValidate onSubmit={(event) => void submit(event)} className="grid grid-cols-[minmax(0,1fr)] gap-5" aria-labelledby="new-login-title" data-testid="create-login">
     <DialogHeader>
       <JobSteps at="form" />
       <DialogTitle id="new-login-title">New customer</DialogTitle>
@@ -407,12 +407,12 @@ function NewLoginForm({ sites, sitesRead, logins, capacity, preset, create, fres
         <AlertTitle>{sites.length === 0 ? "There is no website to give yet" : "Every website already has a customer"}</AlertTitle>
         <AlertDescription className="flex flex-col items-start gap-2">
           <div>{sites.length === 0 ? "Make this customer's website first." : "You can share one of them below, or make this customer a website of their own."} You come back here with it picked and the username kept.</div>
-          <Button type="button" variant="outline" size="sm" onClick={makeWebsite} data-testid="make-website-for-customer"><Plus aria-hidden="true" data-icon="inline-start" />Make a new website for this customer</Button>
+          <Button type="button" variant="outline" size="sm" className="h-auto max-w-full shrink py-1.5 text-start whitespace-normal" onClick={makeWebsite} data-testid="make-website-for-customer"><Plus aria-hidden="true" data-icon="inline-start" />Make a new website for this customer</Button>
         </AlertDescription>
       </Alert>}
       {ordered.length > 0 && <WebsitePicker sites={ordered} selected={picked} noteOf={noteOf} legend="Websites for this customer" onChange={(next) => { setPicked(next); if (sitesError) setSitesError(checkWebsites(next)); }} error={sitesError} />}
       {sites.length === 0 && sitesError && <FieldError data-testid="no-website-error">{sitesError}</FieldError>}
-      {!nothingFree && sitesRead && !stop?.made && <Button type="button" variant="link" size="sm" className="h-auto w-fit justify-start px-0" onClick={makeWebsite} data-testid="make-website-for-customer">Or make a new website for this customer</Button>}
+      {!nothingFree && sitesRead && !stop?.made && <Button type="button" variant="link" size="sm" className="h-auto w-fit max-w-full shrink justify-start px-0 text-start whitespace-normal" onClick={makeWebsite} data-testid="make-website-for-customer">Or make a new website for this customer</Button>}
     </section>
     {stop && <ProblemAlert problem={stop.problem} testId={stop.testId}>
       {stop.made && <Button type="button" variant="outline" size="sm" onClick={() => void linkAgain()} data-testid="make-link-again"><RefreshCw aria-hidden="true" data-icon="inline-start" />Make the link again</Button>}

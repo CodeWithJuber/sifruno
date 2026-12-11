@@ -9,6 +9,8 @@ import type { CustomerList } from "@/lib/customers-api";
 import type { Reading } from "@/lib/get-started";
 import { getBackupStorage } from "@/lib/site-backups-api";
 import type { BackupStorage } from "@/lib/site-backups-api";
+import { listApiTokens } from "@/lib/tokens-api";
+import type { TokenList } from "@/lib/tokens-api";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { listWebsiteJobs } from "@/lib/wordpress-api";
@@ -21,7 +23,7 @@ import type { CustomerHomeModel, HomeModel } from "@/shell/home-model";
 import { useRead } from "@/websites/state";
 
 // Home's behaviour behind one call. The admin's (useHome): it reads the five
-// sources, and the server's checks when the viewer may, again when Home opens and on Refresh, folds them with the server's
+// sources, and the server's checks and the API tokens when the viewer may, again when Home opens and on Refresh, folds them with the server's
 // readings into what Home shows (home-model.ts), and offers the one thing
 // Home changes: hiding Get started once it is complete. That choice is this
 // browser's only; the list comes back if a step stops being done. A
@@ -38,15 +40,18 @@ function writeHidden() {
 const loading = { loading: true } as const;
 const failed = (error: unknown): { error: string } => ({ error: error instanceof Error ? error.message : "The panel could not read this. Refresh to try again." });
 
-function useReading<T>(read: (signal: AbortSignal) => Promise<T>, revision: number): Reading<T> {
+// allowed false: never asked for (a source this viewer may not read); the
+// caller leaves the reading out.
+function useReading<T>(read: (signal: AbortSignal) => Promise<T>, revision: number, allowed = true): Reading<T> {
   const [reading, setReading] = useState<Reading<T>>(loading);
   useEffect(() => {
+    if (!allowed) return;
     const controller = new AbortController();
     read(controller.signal)
       .then((data) => { if (!controller.signal.aborted) setReading({ data }); })
       .catch((error: unknown) => { if (!controller.signal.aborted) setReading(failed(error)); });
     return () => controller.abort();
-  }, [read, revision]);
+  }, [read, revision, allowed]);
   return reading;
 }
 
@@ -56,6 +61,7 @@ const readWebsites = (signal: AbortSignal): Promise<Website[]> => listWebsites({
 const readJobs = (signal: AbortSignal): Promise<WebsiteJob[]> => listWebsiteJobs({ signal });
 const readBackups = (signal: AbortSignal): Promise<BackupStorage> => getBackupStorage({ signal });
 const readCustomers = (signal: AbortSignal): Promise<CustomerList> => listCustomers({ signal });
+const readTokens = (signal: AbortSignal): Promise<TokenList> => listApiTokens({ signal });
 
 // The server's checks (GET /api/v1/alerts), for a viewer that may read them;
 // never asked for otherwise. Read on its own, so a slow answer holds back
@@ -79,17 +85,23 @@ function useAlertsReading(allowed: boolean, revision: number): { reading?: Readi
 // The admin's Home. Four of its five sources are refused to a customer's
 // login, so a restricted viewer gets useCustomerHome instead (Home.tsx);
 // restricted is passed on so that no Get started step is ever worked out
-// for one.
-export function useHome({ revision, server, origin, restricted = false, alerts: alertsAllowed = false }: { revision: number; server?: ServerReport; origin: string; restricted?: boolean; alerts?: boolean }): HomeModel & { hideSetup: () => void; retryAlerts: () => void; alertsRetrying: boolean } {
+// for one. tokens: whether the viewer may read the API tokens (viewer.can
+// of their route); never asked for otherwise, and a read that fails only
+// leaves their items out.
+export function useHome({ revision, server, origin, restricted = false, alerts: alertsAllowed = false, tokens: tokensAllowed = false }: { revision: number; server?: ServerReport; origin: string; restricted?: boolean; alerts?: boolean; tokens?: boolean }): HomeModel & { hideSetup: () => void; retryAlerts: () => void; alertsRetrying: boolean } {
   const address = useReading(readAddress, revision);
   const websites = useReading(readWebsites, revision);
   const jobs = useReading(readJobs, revision);
   const backups = useReading(readBackups, revision);
   const customers = useReading(readCustomers, revision);
+  const readsTokens = tokensAllowed && !restricted;
+  const tokenReading = useReading(readTokens, revision, readsTokens);
+  const tokens = readsTokens ? tokenReading : undefined;
   const { reading: alerts, retry: retryAlerts, retrying: alertsRetrying } = useAlertsReading(alertsAllowed && !restricted, revision);
   const [setupHidden, setSetupHidden] = useState(readHidden);
   const hideSetup = useCallback(() => { writeHidden(); setSetupHidden(true); }, []);
-  const model = useMemo(() => homeModel({ address, websites, jobs, backups, customers, origin, server, setupHidden, restricted, ...(alerts ? { alerts } : {}) }), [address, websites, jobs, backups, customers, origin, server, setupHidden, restricted, alerts]);
+  const model = useMemo(() => homeModel({ address, websites, jobs, backups, customers, origin, server, setupHidden, restricted, ...(alerts ? { alerts } : {}), ...(tokens ? { tokens } : {}) }),
+    [address, websites, jobs, backups, customers, origin, server, setupHidden, restricted, alerts, tokens]);
   return { ...model, hideSetup, retryAlerts, alertsRetrying };
 }
 

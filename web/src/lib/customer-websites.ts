@@ -328,7 +328,7 @@ function explained(job: Job, kind: OutcomeKind, problem: Problem): Problem {
   if (kind === "noReasonStore") return {
     ...problem,
     why: "This panel cannot keep a suspension's reason, so the server refused the suspension and nothing changed.",
-    next: `Empty the reason and open ${menuLabel(job, 2)} again to suspend them without one (the customer then reads no reason), or ask whoever runs this server to let the panel keep suspension reasons.`,
+    next: `Empty the reason and open ${menuLabel(job, 2)} again to suspend them without one (the customer then reads no reason), or check the panel's state folder on the server so it can keep suspension reasons (Technical details).`,
     technical: said(problem),
   };
   return problem;

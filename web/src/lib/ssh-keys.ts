@@ -258,7 +258,7 @@ function serverText(v: unknown, limit = 500): string {
   return text(v) ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, limit) : "";
 }
 
-function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
+function explain(operation: Operation, status: number, detail: string): { why: string; next: string; internal?: string } {
   const change = operation === "save";
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
@@ -266,7 +266,7 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 404: return { why: detail || "That website was not found.", next: "Go back to Websites and choose it again." };
     case 409: return { why: detail || "The website changed or was busy.", next: readAgain };
     case 400: case 413: case 415: case 422: return { why: detail || "The server did not accept the keys.", next: "Correct the key named above, then try again." };
-    case 503: return { why: detail || "The account service is not available right now.", next: change ? changeUnknown : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
+    case 503: return { why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service is not running" }), next: change ? changeUnknown : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
     default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: change ? changeUnknown : "Try again. If it keeps failing, check the Sifruno service log." };
   }
 }
@@ -308,8 +308,8 @@ async function request(operation: Operation, url: string, options: { method?: "G
     if (!response.ok) {
       const problem = object(value) ? value : {};
       const first = Array.isArray(problem.errors) && object(problem.errors[0]) ? serverText(problem.errors[0].message, 300) : "";
-      const { why, next } = explain(operation, response.status, serverText(problem.detail, 900));
-      throw new SftpApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${first ? `; ${first}` : ""}`);
+      const { why, next, internal } = explain(operation, response.status, serverText(problem.detail, 900));
+      throw new SftpApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${first ? `; ${first}` : ""}${internal ? `; ${internal}` : ""}`);
     }
     return value;
   } finally {

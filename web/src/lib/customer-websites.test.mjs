@@ -380,7 +380,7 @@ test("a panel that cannot keep reasons stops at the first website with the true 
   assert.equal(a.result, "failed");
   assert.equal(a.problem.what, "The website was not suspended.");
   assert.equal(a.problem.why, "This panel cannot keep a suspension's reason, so the server refused the suspension and nothing changed.");
-  assert.equal(a.problem.next, "Empty the reason and open Suspend websites… again to suspend them without one (the customer then reads no reason), or ask whoever runs this server to let the panel keep suspension reasons.");
+  assert.equal(a.problem.next, "Empty the reason and open Suspend websites… again to suspend them without one (the customer then reads no reason), or check the panel's state folder on the server so it can keep suspension reasons (Technical details).");
   assert.match(a.problem.technical, /suspend-notes/);
   assert.equal(end.halted, "the panel cannot keep a suspension's reason, so each website would be refused the same way");
   assert.equal(cw.runSummary("suspend", "alice", cw.tallyOf(end, 5)), "No website of alice was suspended. 1 was not suspended; it is listed below with why. 4 were not tried because the panel cannot keep a suspension's reason, so each website would be refused the same way.");

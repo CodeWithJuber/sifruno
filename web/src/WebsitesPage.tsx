@@ -26,6 +26,7 @@ import {
 import type { Fact, Tone, WebsiteCustomerFilter, WebsiteListFilter, WebsiteStatusFilter } from "@/lib/website-view";
 import { contactYourHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
+import { LimitsSection } from "@/websites/LimitsSection";
 import { useSiteActions } from "@/websites/use-site-actions";
 import type { SiteAction } from "@/websites/use-site-actions";
 import { problemFrom, useRead } from "@/websites/state";
@@ -420,7 +421,7 @@ function SettingRow({ title, state, children, testId }: { title: string; state: 
   </div>;
 }
 
-// The Settings tab: PHP version, then Suspend and Delete. The folder notice
+// The Settings tab: PHP version, Limits, then Suspend and Delete. The folder notice
 // shows only when the website's folder was changed from inside the hosting
 // account.
 export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }: {
@@ -434,6 +435,8 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
     php: viewer.can("POST /api/v1/websites/sites/{account_id}/php"),
     // Installing a PHP version changes the server: admins only.
     install: viewer.can("POST /api/v1/websites/php-versions"),
+    // Limits are part of the hosting account's plan: admins only.
+    limits: viewer.can("POST /api/v1/accounts/{id}/plan"),
     state: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
     delete: viewer.can("POST /api/v1/websites/sites/{account_id}/delete"),
   };
@@ -503,6 +506,8 @@ export function SiteActions({ site, onChanged, onDeleted, onReload, announcer }:
         </div>
       </details>}
     </section>}
+
+    {can.limits && <LimitsSection site={site} onChanged={onChanged} onReload={onReload} announcer={announcer} />}
 
     {(can.state || can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
       {can.state && <div data-testid="site-action-state">

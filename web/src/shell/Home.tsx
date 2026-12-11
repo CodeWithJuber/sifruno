@@ -71,8 +71,8 @@ function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primar
       : sites.rows.length === 0 ? <div className="flex items-center gap-3 border-t border-border px-4 py-4 text-sm text-muted-foreground md:px-6"><Globe className="size-5 shrink-0" aria-hidden="true" />No websites yet.</div>
       : <ul role="list" className="border-t border-border">
         {sites.rows.map((site) => <li key={site.id} className="border-t border-border first:border-t-0">
-          <Link to={site.to} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 md:grid-cols-[minmax(0,1fr)_8rem_auto] md:px-6" data-testid="home-website">
-            <span className="min-w-0">
+          <Link to={site.to} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 md:grid md:grid-cols-[minmax(0,1fr)_8rem_auto] md:px-6" data-testid="home-website">
+            <span className="min-w-0 flex-1 basis-48">
               <span className="block font-medium wrap-anywhere text-foreground" translate="no">{site.domain}</span>
               <span className="block text-xs text-muted-foreground md:hidden">{site.kind}</span>
             </span>

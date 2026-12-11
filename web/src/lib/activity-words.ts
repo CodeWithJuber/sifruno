@@ -34,8 +34,8 @@ export interface ActivityEntry {
 // words:start
 export const sentences: Readonly<Record<string, string>> = {
   // Websites
-  "create-wordpress-website": "Created a WordPress website",
-  "create-php-website": "Created a PHP website",
+  "create-wordpress-website": "Started creating a WordPress website",
+  "create-php-website": "Started creating a PHP website",
   "set-website-state": "Suspended or resumed a website",
   "set-website-state:suspended": "Suspended a website",
   "set-website-state:active": "Resumed a website",
@@ -65,10 +65,10 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-site-database-user-password": "Changed a database user's password",
   "open-site-phpmyadmin": "Opened phpMyAdmin",
   // Backups
-  "back-up-website": "Backed up a website",
-  "restore-website-backup": "Restored a website from a backup",
-  "drill-website-backup": "Tested restoring a website's backup",
-  "export-website": "Made a cPanel backup file of a website",
+  "back-up-website": "Started a backup of a website",
+  "restore-website-backup": "Started restoring a website from a backup",
+  "drill-website-backup": "Started a restore test of a website's backup",
+  "export-website": "Started making a cPanel backup file of a website",
   "set-backup-storage": "Changed the backup storage",
   "show-backup-password": "Showed the backup storage password",
   "confirm-backup-password-saved": "Confirmed the backup password is kept safe",
@@ -183,13 +183,17 @@ export function outcome(e: Pick<ActivityEntry, "status">): "Refused" | "Failed" 
   return e.status === 401 || e.status === 403 ? "Refused" : "Failed";
 }
 
-// What the change was about, from the ids in its address. A website is
-// shown by its domain when the websites list has it ("website"), as "a
-// deleted website" when the list does not ("gone"), and as "a website"
-// when the list could not be read (domains undefined: "unlisted"). Other ids are named in words; the
+// What the change was about, from the entry's ids. A website is shown by
+// its domain, as a link, when the websites list has it ("website"). When
+// the list does not, the entry's own domain is shown as plain text
+// ("domain": what the server called it when the change was made, which is
+// how a website deleted since is still named); an entry without one reads
+// "a deleted website" ("gone"), or "a website" when the list could not be
+// read (domains undefined: "unlisted"). Other ids are named in words; the
 // rest (a session's or a job's number) go under Technical details only.
 export type Target =
   | { kind: "website"; accountId: string; domain: string }
+  | { kind: "domain"; domain: string }
   | { kind: "gone"; accountId: string }
   | { kind: "unlisted"; accountId: string }
   | { kind: "named"; label: string; value: string };
@@ -199,9 +203,18 @@ const named: Readonly<Record<string, string>> = { username: "Customer login", na
 export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: ReadonlyMap<string, string> | undefined): Target[] {
   const out: Target[] = [];
   const account = e.ids.account_id ?? (e.route.startsWith("/api/v1/accounts/") ? e.ids.id : undefined);
+  const recorded = e.ids.domain;
   if (account) {
     const domain = domains?.get(account);
-    out.push(domain ? { kind: "website", accountId: account, domain } : domains ? { kind: "gone", accountId: account } : { kind: "unlisted", accountId: account });
+    if (domain) out.push({ kind: "website", accountId: account, domain });
+    else if (recorded) out.push({ kind: "domain", domain: recorded });
+    else out.push(domains ? { kind: "gone", accountId: account } : { kind: "unlisted", accountId: account });
+  } else if (recorded) {
+    // A create names no account yet: link the website that has this domain
+    // now, if there is one.
+    let made: string | undefined;
+    for (const [id, domain] of domains ?? []) if (domain === recorded) made = id;
+    out.push(made ? { kind: "website", accountId: made, domain: recorded } : { kind: "domain", domain: recorded });
   }
   for (const key of ["username", "name", "user"]) {
     const value = e.ids[key];
@@ -227,6 +240,7 @@ export function technical(e: ActivityEntry): string {
 export function targetText(t: Target): string {
   switch (t.kind) {
     case "website": return t.domain;
+    case "domain": return t.domain;
     case "gone": return "a deleted website";
     case "unlisted": return "a website";
     case "named": return `${t.label} ${t.value}`;

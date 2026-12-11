@@ -60,6 +60,15 @@ test("what a change was about: a website by its domain, a deleted one, named ids
   assert.deepEqual(aw.targets(entry(), domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
   assert.deepEqual(aw.targets(entry({ ids: { account_id: gone } }), domains), [{ kind: "gone", accountId: gone }]);
   assert.equal(aw.targetText(aw.targets(entry({ ids: { account_id: gone } }), domains)[0]), "a deleted website");
+  // An entry carries the domain the server had when the change was made: a website deleted since is still named, without a link.
+  assert.deepEqual(aw.targets(entry({ ids: { account_id: gone, domain: "old.example.com" } }), domains), [{ kind: "domain", domain: "old.example.com" }]);
+  assert.deepEqual(aw.targets(entry({ ids: { account_id: gone, domain: "old.example.com" } }), undefined), [{ kind: "domain", domain: "old.example.com" }]);
+  // The list's own name wins while the website exists (its domain may have changed since).
+  assert.deepEqual(aw.targets(entry({ ids: { account_id: siteId, domain: "before.example.com" } }), domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
+  // A create names no account yet: the website that has the domain now is linked, else the domain is plain text.
+  assert.deepEqual(aw.targets(entry({ route: "/api/v1/websites/wordpress", ids: { domain: "bakery.example.com" } }), domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
+  assert.deepEqual(aw.targets(entry({ route: "/api/v1/websites/wordpress", ids: { domain: "new.example.com" } }), domains).map(aw.targetText), ["new.example.com"]);
+  assert.ok(aw.matches(entry({ ids: { account_id: gone, domain: "old.example.com" } }), "old.example", domains));
   // The list could not be read: not called deleted.
   assert.deepEqual(aw.targets(entry(), undefined), [{ kind: "unlisted", accountId: siteId }]);
   assert.deepEqual(aw.targets(entry({ route: "/api/v1/accounts/{id}/state", ids: { id: siteId } }), domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);

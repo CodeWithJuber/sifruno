@@ -32,6 +32,7 @@ function TargetView({ target }: { target: Target }) {
     return <Link to="/websites/sites/$accountId" params={{ accountId: target.accountId }} translate="no"
       className="min-w-0 text-primary underline-offset-4 wrap-anywhere hover:underline" data-testid="activity-website">{target.domain}</Link>;
   }
+  if (target.kind === "domain") return <span className="min-w-0 wrap-anywhere" translate="no" data-testid="activity-domain">{target.domain}</span>;
   return <span className="min-w-0 wrap-anywhere" data-testid={target.kind === "named" ? "activity-named" : "activity-website-gone"}>{targetText(target)}</span>;
 }
 
@@ -63,7 +64,7 @@ function Entry({ entry, domains, now, focusRef }: { entry: ActivityEntry; domain
       </div>
       <div className="min-w-0 text-xs text-muted-foreground wrap-anywhere md:contents">
         <div className="inline md:flex md:min-w-0 md:flex-wrap md:gap-x-3 md:gap-y-1 md:text-sm md:text-foreground">
-          {about.map((t) => <Fragment key={`${t.kind}:${"accountId" in t ? t.accountId : t.value}`}>
+          {about.map((t) => <Fragment key={`${t.kind}:${"accountId" in t ? t.accountId : t.kind === "domain" ? t.domain : `${t.label}:${t.value}`}`}>
             <TargetView target={t} /><span className="md:hidden" aria-hidden="true">{" · "}</span>
           </Fragment>)}
         </div>

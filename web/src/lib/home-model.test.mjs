@@ -215,7 +215,8 @@ test("Nothing needs attention: only when Home's own checks are clean and the ser
     ["clean, checks with a finding", clean, alertsAnswer([finding.backup(1)]), false, "read"],
     ["clean, checks unreadable", clean, { error: "Alerts could not be loaded" }, false, "unread"],
     ["clean, checks still loading", clean, { loading: true }, false, "loading"],
-    ["clean, checks not for this viewer", clean, undefined, false, "none"],
+    // A viewer that does not read the checks is told what Home's own readings say, as before.
+    ["clean, checks not for this viewer", clean, undefined, true, "none"],
     ["a failed setup, checks empty", { ...clean, jobs: ok([job(3, { state: "failed" })]) }, alertsAnswer([]), false, "read"],
     ["websites still loading, checks empty", { ...clean, websites: { loading: true } }, alertsAnswer([]), false, "read"],
     ["backups unreadable, checks empty", { ...clean, backups: { error: "timed out" } }, alertsAnswer([]), false, "read"],

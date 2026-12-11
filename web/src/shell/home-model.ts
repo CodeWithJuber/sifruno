@@ -103,7 +103,8 @@ export interface HomeModel {
   alerts: HomeAlerts;
   // "Nothing needs attention": Home's own readings arrived and found nothing,
   // Get started is not shown, AND the server's checks were read and found
-  // nothing. Not while anything is still reading or could not be read.
+  // nothing (or this viewer does not read them). Not while anything is still
+  // reading or could not be read.
   allClear: boolean;
 }
 
@@ -305,7 +306,7 @@ export function homeModel(input: HomeInput): HomeModel {
     sites: { rows, total: sites.length, loading: "loading" in input.websites, error: failed(input.websites) },
     primary,
     alerts,
-    allClear: attention.length === 0 && !setupShown && ownRead && alerts.state === "read",
+    allClear: attention.length === 0 && !setupShown && ownRead && (alerts.state === "read" || alerts.state === "none"),
   };
 }
 

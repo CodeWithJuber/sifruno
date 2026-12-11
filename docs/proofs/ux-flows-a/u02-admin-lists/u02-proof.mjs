@@ -129,6 +129,8 @@ function scenario({ role = "admin", customers = "ok", sites, logins } = {}) {
         return json(route, 200, { items: state.logins, capacity: 500 });
       }
       if (path === "/api/v1/accounts/capability") return json(route, 200, { available: true, reason: "", backend: "linux-local", restrictions: [] });
+      // The host's name and contact (added by ux-customer-help): none set.
+      if (path === "/api/v1/host-contact") return json(route, 200, { name: "", email: "", phone: "", url: "", revision: 1 });
       if (path === "/api/v1/accounts") return json(route, 200, { items: accounts });
       const one = /^\/api\/v1\/websites\/sites\/([a-f0-9]{32})$/.exec(path);
       if (one) {

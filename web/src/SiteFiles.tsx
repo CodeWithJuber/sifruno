@@ -30,9 +30,9 @@ import { formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { checkPastedKey, limitReached, looksPrivate, rsaKeyBits, typeName } from "@/lib/ssh-keys";
 import type { PublicKey } from "@/lib/ssh-keys";
-import { nextStepFor, onlyYourHostCan, yourHost } from "@/lib/your-host";
+import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
-import { useProblemFrom } from "@/websites/state";
+import { useHostName, useProblemFrom } from "@/websites/state";
 import type { Problem } from "@/websites/state";
 import { keyName, useSiteSftp } from "@/websites/use-site-sftp";
 import { ActionMenu, BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
@@ -101,6 +101,7 @@ interface Editing { path: string; version: string; saved: string; draft: string;
 export function SiteFiles({ accountId, path }: { accountId: string; path: string }) {
   const navigate = useNavigate();
   const { viewer } = useShell();
+  const hostName = useHostName();
   const problemFrom = useProblemFrom();
   const [site, setSite] = useState<Website>();
   const [folder, setFolder] = useState<FolderList>();
@@ -117,8 +118,6 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const uploadInput = useRef<HTMLInputElement>(null);
   const uploadSeq = useRef(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  // Find in this folder: kept on the page, not in the address, and emptied
-  // when another folder opens.
   // Find in this folder: kept in the address beside the folder (?find=), so
   // a reload or a shared link shows the same filtered folder. Opening
   // another folder empties it, as its address has none.
@@ -137,6 +136,9 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const [selectSpoken, setSelectSpoken] = useState("");
   const selectAllRef = useRef<HTMLElement>(null);
   const [run, setRun] = useState<Run>();
+  // The last run's summary when it left entries behind: the status line
+  // then shows it with a warning mark, not the mark for done.
+  const [leftBehind, setLeftBehind] = useState("");
   const stopRun = useRef(false);
   const focusAfterRun = useRef(false);
   // The last move, for the status line's link to where it went. After a
@@ -148,7 +150,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   // and Move are one route; a viewer who may not call it is offered neither.
   const rights = useMemo(() => fileRights(viewer.can), [viewer.can]);
   const mayRename = rights.rename;
-  const limits = rightsNote(rights);
+  const limits = rightsNote(rights, hostName);
 
   const say = useCallback((message: string) => { setNotice(message); setSpoken(""); window.setTimeout(() => setSpoken(message), 150); }, []);
   const reload = useCallback(() => setRound((value) => value + 1), []);
@@ -229,13 +231,16 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   // React gets to them, interruptibly.
   const rowsSelected = useDeferredValue(selected);
   const sayCount = useCallback((n: number) => { setSelectSpoken(""); window.setTimeout(() => setSelectSpoken(selectionAnnouncement(n, formatNumber)), 100); }, []);
+  // The selection as last set. A tick works out the next one from it, so
+  // the count is said once for each change.
+  const selectedNow = useRef(selected);
+  selectedNow.current = selected;
   const toggle = useCallback((name: string, on: boolean) => {
-    setSelected((now) => {
-      const next = new Set(now);
-      if (on) next.add(name); else next.delete(name);
-      sayCount(next.size);
-      return next;
-    });
+    const next = new Set(selectedNow.current);
+    if (on) next.add(name); else next.delete(name);
+    selectedNow.current = next;
+    setSelected(next);
+    sayCount(next.size);
   }, [sayCount]);
   const toggleAll = () => { const next = toggleAllShown(selectableShown, selected); setSelected(next); sayCount(next.size); };
   const clearSelection = () => { setSelected(new Set()); sayCount(0); selectAllRef.current?.focus(); };
@@ -297,6 +302,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
     const done = results.filter((r) => r.ok).length;
     const summary = runSummary({ kind, total: names.length, done, failed: results.length - done, notTried: untried.length, stopped: stopRun.current && !halted, halted, to }, formatNumber);
     setRun((now) => now && { ...now, results: [...results], untried, halted, finished: true, stopping: false });
+    setLeftBehind(done === names.length ? "" : summary);
     say(summary);
     reload();
   };
@@ -367,8 +373,8 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
       <AlertTitle>{site.state === "suspended" ? "Suspended: files are read-only" : "Files are read-only for now"}</AlertTitle>
       {/* An admin resumes or checks it; a customer is told who can. */}
       <AlertDescription>{site.state === "suspended"
-        ? nextStepFor(viewer.restricted, "Resume the website in its Settings tab to change them.", `This website was suspended by ${yourHost}. ${onlyYourHostCan("resume it")}`)
-        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings tab says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check")}`)}</AlertDescription>
+        ? nextStepFor(viewer.restricted, "Resume the website in its Settings tab to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
+        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings tab says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
     </Alert>}
 
     {actionProblem && <ProblemAlert problem={actionProblem} testId="files-action-problem">
@@ -413,7 +419,9 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
               <span translate="yes">Open </span>{folderLabel(moved.folder)}
             </Link>
           </div>
-          : <Outcome text={notice} testId="files-notice" />}
+          : notice && notice === leftBehind
+            ? <div className="flex items-start gap-2 text-sm text-foreground" data-testid="files-notice" data-tone="attention"><CircleAlert className="size-4 shrink-0 translate-y-0.5 text-warning" aria-hidden="true" />{notice}</div>
+            : <Outcome text={notice} testId="files-notice" />}
         {limits && <div className="flex items-start gap-2 text-sm text-foreground" data-testid="files-login-limits">
           <LockKeyhole className="size-4 shrink-0 translate-y-0.5 text-muted-foreground" aria-hidden="true" />
           <span>{limits}</span>
@@ -601,7 +609,7 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, accountId
   const remove = can.remove && rights.remove;
   // The lines under the name start where the name does.
   const indent = ticking ? "ps-12" : "ps-6";
-  return <TableRow className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto] has-[[data-testid=file-select][data-checked]]:bg-muted/60 @max-xl:flex @max-xl:flex-col" data-testid="file-row" data-name={entry.name} data-type={entry.type}>
+  return <TableRow className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto] has-[[data-slot=checkbox][data-checked]]:bg-muted/60 @max-xl:flex @max-xl:flex-col" data-testid="file-row" data-name={entry.name} data-type={entry.type}>
     <TableCell className="ps-3 @max-xl:block @max-xl:pe-3">
       <div className="flex min-w-0 items-center gap-2">
         {ticking && (tickable
@@ -1067,6 +1075,7 @@ const sftpAnchor = "sftp-access";
 function SftpAccess({ site }: { site: Website }) {
   const ids = useId();
   const { viewer } = useShell();
+  const hostName = useHostName();
   const sftp = useSiteSftp(site);
   const [adding, setAdding] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -1172,7 +1181,7 @@ function SftpAccess({ site }: { site: Website }) {
         <div className="mt-2 flex flex-col gap-1 text-muted-foreground">
           <span>Connect with an SFTP app such as FileZilla, or with <code dir="ltr" translate="no" className="wrap-anywhere">sftp {data.username}@{data.host}</code>, using the private key that matches. It stays on your computer.</span>
           {/* The API reports SSH's standard port; the panel cannot see a port moved on the server. */}
-          <span data-testid="sftp-port">SFTP uses the server's SSH port, normally <span className="tabular-nums">{data.port}</span>. {nextStepFor(viewer.restricted, "If SSH was moved to another port on this server, use that one.", `If that port does not answer, ask ${yourHost} which one to use.`)} A key opens the files only, never a shell.</span>
+          <span data-testid="sftp-port">SFTP uses the server's SSH port, normally <span className="tabular-nums">{data.port}</span>. {nextStepFor(viewer.restricted, "If SSH was moved to another port on this server, use that one.", `If that port does not answer, ask ${hostLabel(hostName)} which one to use.`)} A key opens the files only, never a shell.</span>
           <span>No key yet? Make one with <code dir="ltr" translate="no">ssh-keygen -t ed25519</code> and add the line from its .pub file.</span>
         </div>
       </details>
@@ -1348,6 +1357,7 @@ function Editor({ accountId, editing, onChange, onClose, readOnly = false }: { a
 export function FilesSitePicker() {
   // A customer's login neither makes websites nor reaches the old static sites.
   const { viewer } = useShell();
+  const hostName = useHostName();
   const problemFrom = useProblemFrom();
   const canCreate = viewer.can("POST /api/v1/websites/wordpress");
   const canStatic = viewer.can("GET /api/v1/sites");
@@ -1367,7 +1377,7 @@ export function FilesSitePicker() {
     {sites && <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="files-sites-heading">
       <h2 id="files-sites-heading">Choose a website</h2>
       {usable.length === 0
-        ? <Empty className="border border-border py-8"><EmptyHeader><EmptyMedia variant="icon"><Folder aria-hidden="true" /></EmptyMedia><EmptyTitle>No websites yet</EmptyTitle><EmptyDescription>{canCreate ? "Create a website first; its files then appear here." : `Your login has no websites at the moment. ${onlyYourHostCan("add a website to it")}`}</EmptyDescription></EmptyHeader>{canCreate && <EmptyContent><Link to="/websites/new" className={linkButton("default")} data-testid="files-sites-new">New website</Link></EmptyContent>}</Empty>
+        ? <Empty className="border border-border py-8"><EmptyHeader><EmptyMedia variant="icon"><Folder aria-hidden="true" /></EmptyMedia><EmptyTitle>No websites yet</EmptyTitle><EmptyDescription>{canCreate ? "Create a website first; its files then appear here." : `Your login has no websites at the moment. ${onlyYourHostCan("add a website to it", hostName)}`}</EmptyDescription></EmptyHeader>{canCreate && <EmptyContent><Link to="/websites/new" className={linkButton("default")} data-testid="files-sites-new">New website</Link></EmptyContent>}</Empty>
         : <ul role="list" className="flex flex-col gap-2">
           {usable.map((site) => <li key={site.account_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3" data-testid="files-site">
             <div className="flex min-w-0 flex-col">

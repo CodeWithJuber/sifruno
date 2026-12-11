@@ -9,7 +9,8 @@ const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const sitesURL = moduleURL(read("./sites-api.ts"));
 const formatURL = moduleURL(read("./format.ts"));
 const filesURL = moduleURL(read("./files-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
-const select = await import(moduleURL(read("./files-select.ts").replaceAll('"./files-api"', JSON.stringify(filesURL))));
+const hostURL = moduleURL(read("./your-host.ts"));
+const select = await import(moduleURL(read("./files-select.ts").replaceAll('"./files-api"', JSON.stringify(filesURL)).replaceAll('"./your-host"', JSON.stringify(hostURL))));
 const table = JSON.parse(read("./customer-routes.json"));
 
 test("every route the page gates is one the server's customer table names", () => {
@@ -33,6 +34,9 @@ test("the limits line says what the login cannot do, and who can change that", (
   // The SFTP key route alone is not a file change.
   assert.equal(select.rightsNote(can(["sftpKeys"])), undefined);
   assert.equal(select.rightsNote(can(["remove"])), "Your login cannot delete here. Only your host can change what your login may do.");
+  // With the host's name set, the line names it.
+  assert.equal(select.rightsNote(can(["remove"]), "HostLelo"), "Your login cannot delete here. Only HostLelo (your host) can change what your login may do.");
+  assert.equal(select.rightsNote(can([]), "HostLelo"), undefined);
   assert.equal(select.rightsNote(can(["remove", "permissions"])), "Your login cannot delete or change permissions here. Only your host can change what your login may do.");
   assert.equal(select.rightsNote(can(["upload", "remove", "permissions"])), "Your login cannot upload files, delete or change permissions here. Only your host can change what your login may do.");
   const readOnly = ["upload", "newFolder", "save", "rename", "remove", "permissions"];

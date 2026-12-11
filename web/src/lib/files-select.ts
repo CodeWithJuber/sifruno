@@ -1,5 +1,6 @@
 import type { FileEntry, MoveCheck } from "./files-api";
 import { checkMove, folderLabel, inSiteFolder, joinPath, lsnsFolder, siteFolder } from "./files-api";
+import { onlyYourHostCan } from "./your-host";
 
 // A website's Files page acting on several entries at once, and offering
 // only what the login may do. Pure pieces, so node tests check which
@@ -51,10 +52,11 @@ const joinWords = (words: readonly string[], last = "or") => words.length < 2 ? 
 
 // The line that says what the login cannot do here and who can change that,
 // or undefined when it may do everything. An admin may always do all.
-export function rightsNote(rights: FileRights): string | undefined {
+// hostName names the host when the admin set one (useHostName).
+export function rightsNote(rights: FileRights, hostName?: string): string | undefined {
   const missing = changeWords.filter(([key]) => !rights[key]).map(([, words]) => words);
   if (missing.length === 0) return undefined;
-  const who = "Only your host can change what your login may do.";
+  const who = onlyYourHostCan("change what your login may do", hostName);
   if (missing.length === changeWords.length) {
     const look = rights.download ? "open and download these files" : "open these files";
     return `Your login can ${look}, but not change them. ${who}`;

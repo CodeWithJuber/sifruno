@@ -13,7 +13,7 @@ import { checkWHMAddress, checkWHMSecret, preferredHostKey } from "@/lib/migrati
 import type { SourceAccount } from "@/lib/migration-api";
 import type { PhpChoice } from "@/lib/migration-php";
 import { groupNotes, notePart } from "@/lib/move-page";
-import { countLines, nextIndex, notCarriedBefore, queueLine, queueOver, queueSummary, reportNotCarried, resumeNote, reviewSelection, reviewTitle, runningIndex, startChoice } from "@/lib/move-queue";
+import { busyRetryMs, countLines, nextIndex, notCarriedBefore, queueLine, queueOver, queueSummary, reportNotCarried, resumeNote, reviewSelection, reviewTitle, runningIndex, startChoice, waitingLine } from "@/lib/move-queue";
 import type { LineState, QueueItem } from "@/lib/move-queue";
 import { NoteGroups, ProblemBox, StopConfirm, focusFirst, movePanel } from "@/MoveParts";
 import type { useMoveQueue } from "@/move-state";
@@ -138,7 +138,9 @@ function NextLogin({ mq, domain }: { mq: Queue; domain: string }) {
     <div className="flex flex-col gap-1">
       <h3 ref={headingRef} tabIndex={-1} className="text-base break-words outline-none">Sign in to WHM again for <bdi translate="no">{domain}</bdi></h3>
       <p className="text-sm">The connection to the old server ended with the last copy: Sifruno removes its key from the old server after each website. Your login is sent once for this website and not kept.</p>
+      {!mq.driving && <p className="text-sm" data-testid="move-queue-other-tab">Another tab, or this one before a reload, ran this list. Signing in here runs it from this tab.</p>}
     </div>
+    {mq.dropped && !mq.problem && <div data-testid="move-queue-dropped"><ProblemBox problem={mq.dropped} /></div>}
     {mq.certificate && <Alert variant="warning" data-testid="move-queue-certificate">
       <ShieldAlert aria-hidden="true" />
       <AlertTitle ref={certificateRef} tabIndex={-1} className="outline-none">Check WHM's certificate</AlertTitle>
@@ -219,9 +221,20 @@ export function QueueRun({ mq }: { mq: Queue }) {
     {mq.resumed && !over && <Alert variant="info" data-testid="move-queue-resumed"><AlertDescription>{resumeNote(q)}</AlertDescription></Alert>}
     {over ? <QueueReport mq={mq} /> : <>
       {mq.refused && next >= 0 && <ProblemBox problem={mq.refused}>
-        <Button size="sm" onClick={mq.retryStart} data-testid="move-queue-retry">Try again</Button>
-        <Button size="sm" variant="outline" onClick={mq.leaveOut} data-testid="move-queue-leave-out">Leave it out and go on</Button>
+        {mq.refused.status === 401
+          // The panel's sign-in ended: reloading shows the sign-in form, and this browser kept the list.
+          ? <Button size="sm" onClick={() => window.location.reload()} data-testid="move-queue-sign-in">Sign in again</Button>
+          : <>
+            <Button size="sm" onClick={mq.retryStart} data-testid="move-queue-retry">Try again</Button>
+            <Button size="sm" variant="outline" onClick={mq.leaveOut} data-testid="move-queue-leave-out">Leave it out and go on</Button>
+          </>}
       </ProblemBox>}
+      {mq.readProblem && <div data-testid="move-queue-read-problem" data-status={mq.readProblem.status}>
+        <ProblemBox problem={mq.readProblem}>
+          {mq.readProblem.status === 401 && <Button size="sm" onClick={() => window.location.reload()} data-testid="move-queue-sign-in">Sign in again</Button>}
+        </ProblemBox>
+      </div>}
+      {mq.slotWait && next >= 0 && <Alert variant="info" data-testid="move-queue-waiting"><LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" /><AlertDescription>{waitingLine(q.items[next].domain || q.items[next].user, busyRetryMs / 1000)}</AlertDescription></Alert>}
       {mq.ask === "login" && next >= 0 && <NextLogin mq={mq} domain={q.items[next].domain || q.items[next].user} />}
       {mq.ask === "confirm" && <OtherKey mq={mq} />}
       <QueueLines mq={mq} next={running < 0 ? next : -1} />

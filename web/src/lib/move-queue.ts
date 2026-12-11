@@ -13,8 +13,12 @@
 //   removeKey, migrate.go:1223; whmsource/sessions.go:125 Finish). The next account needs a new
 //   connection, so the admin signs in to WHM again for it; the page does
 //   not keep the login to do it for them;
-// - the server keeps the newest 50 jobs that did not succeed (job.go:163),
-//   so a list holds at most 50 accounts and the report reads each back.
+// - the server keeps the newest 50 jobs that did not succeed, of every
+//   kind, and up to 2000 that succeeded (job.go:163-164); its list answers
+//   the newest 20 (job.go:165, runner.go:152). A list holds at most 50
+//   accounts, so the list's own failures alone never push one of its
+//   failed moves out of that record before the report reads it back
+//   (other jobs that fail meanwhile still can: the line then says so).
 import type { SourceAccount } from "./migration-api";
 import type { MovePhp, PhpChoice } from "./migration-php";
 import type { WebsiteJob } from "./wordpress-api";
@@ -64,7 +68,7 @@ export function listCount(total: number, shown: number, selected: number): strin
 // Why the list's button cannot start a review yet, or undefined.
 export function selectionProblem(selected: number): string | undefined {
   if (selected === 0) return "Tick at least one hosting account.";
-  if (selected > maxQueue) return `Select at most ${maxQueue} at a time. The server keeps the record of the newest ${maxQueue} moves, and the report reads each one back.`;
+  if (selected > maxQueue) return `Select at most ${maxQueue} at a time. The server keeps the record of only the newest ${maxQueue} jobs that did not succeed, so in a longer list a failed move's record could be gone before the report reads it back.`;
   return undefined;
 }
 
@@ -130,30 +134,46 @@ export function reviewTitle(r: QueueReview): string {
 // failed come from the job, which the server keeps.
 export type QueueState = "waiting" | "skipped" | "stopped" | "refused";
 export interface QueueItem { user: string; domain: string; php?: PhpChoice; job?: string; state: QueueState; why?: string }
-export interface MoveQueue { host: string; address: string; ssh_port: string; started: string; items: QueueItem[]; stopping: boolean }
+// driver: the browser tab that runs the list (starts its moves); other tabs
+// show it and follow its changes. A random name for the tab, not a secret.
+export interface MoveQueue { host: string; address: string; ssh_port: string; started: string; items: QueueItem[]; stopping: boolean; driver?: string }
 
 // A job read back from the server, or "missing" when the server no longer
 // has it.
 export type JobRead = WebsiteJob | "missing";
 
-// A move still holds the server's one job slot while its copy, its first
-// comparison or its key step runs.
-export const copyRunning = (job: Pick<WebsiteJob, "state" | "steps">) => job.state === "running" || job.steps.some((s) => s.state === "running");
+// The words job.go:157 writes into a job the panel's restart cut short.
+export const restartWhat = "The panel restarted while this website was being created.";
+
+// A move holds the server's one job slot until its last step, the key
+// step, has ended. The server saves "succeeded" before the comparison and
+// the key step run (migrate.go:485-500), and a failure saves "failed" with
+// the key step skipped before removeKey runs it (runner.go:847-867,
+// migrate.go:1223); the slot is released only after that (migrate.go:421).
+// A job a restart cut short (job.go:362) never runs its key step.
+export function holdsSlot(job: Pick<WebsiteJob, "state" | "steps"> & { error?: { what?: string } | null }): boolean {
+  if (job.state === "running" || job.steps.some((s) => s.state === "running")) return true;
+  const key = job.steps.find((s) => s.name === "key");
+  if (!key || key.state === "done" || key.state === "failed") return false;
+  return !(job.state === "failed" && job.error?.what === restartWhat);
+}
 
 export type LineState = "waiting" | "copying" | "copied" | "failed" | "skipped" | "stopped" | "unknown";
 export interface QueueLine { state: LineState; label: string; detail: string; tone: "info" | "success" | "warning" | "danger" | "neutral" }
 
 export function queueLine(item: QueueItem, job: JobRead | undefined, current = false): QueueLine {
   if (item.job) {
-    if (job === "missing") return { state: "unknown", label: "Not known", detail: "The server no longer keeps this move's record (it keeps the newest 50).", tone: "warning" };
+    if (job === "missing") return { state: "unknown", label: "Not known", detail: "The server no longer keeps this move's record: it keeps the newest 50 that did not succeed and up to 2000 that did.", tone: "warning" };
     if (!job) return { state: "unknown", label: "Reading…", detail: "", tone: "neutral" };
-    if (copyRunning(job)) {
+    const busy = holdsSlot(job);
+    if (busy && job.state !== "failed") {
       const at = job.steps.findIndex((s) => s.state === "running" || s.state === "pending");
       const step = job.steps[at >= 0 ? at : job.steps.length - 1];
-      return { state: "copying", label: "Copying", detail: at >= 0 ? `Step ${at + 1} of ${job.steps.length}: ${step.title}` : "Finishing", tone: "info" };
+      return { state: "copying", label: job.state === "running" ? "Copying" : "Finishing", detail: at >= 0 ? `Step ${at + 1} of ${job.steps.length}: ${step.title}` : "Finishing", tone: "info" };
     }
     if (job.state === "succeeded") return { state: "copied", label: "Copied", detail: "Ready for its last steps.", tone: "success" };
-    return { state: "failed", label: "Failed", detail: job.error?.why || job.error?.what || "The move stopped.", tone: "danger" };
+    const why = job.error?.why || job.error?.what || "The move stopped.";
+    return { state: "failed", label: "Failed", detail: busy ? `${why} The server is still removing its key from the old server.` : why, tone: "danger" };
   }
   switch (item.state) {
     case "skipped": return { state: "skipped", label: "Left out", detail: item.why ?? "", tone: "neutral" };
@@ -173,8 +193,78 @@ export function nextIndex(q: Pick<MoveQueue, "items" | "stopping">): number {
 export function runningIndex(q: Pick<MoveQueue, "items">, jobs: Readonly<Record<string, JobRead>>): number {
   return q.items.findIndex((i) => {
     const job = i.job ? jobs[i.job] : undefined;
-    return Boolean(job && job !== "missing" && copyRunning(job));
+    return Boolean(job && job !== "missing" && holdsSlot(job));
   });
+}
+
+// The moves to read (again): those not read yet, and those that still
+// hold the slot. A move whose key step ended does not change for the list.
+export function idsToRead(q: { items: readonly { job?: string }[] }, jobs: Readonly<Record<string, JobRead>>): string[] {
+  return q.items.flatMap((i) => {
+    if (!i.job) return [];
+    const job = jobs[i.job];
+    return !job || (job !== "missing" && holdsSlot(job)) ? [i.job] : [];
+  });
+}
+
+// ---- A start the server refused ----------------------------------------------------
+
+// What a refused start means, from the HTTP status and the server's own
+// detail (wizardError, internal/api/wordpress.go:122, sends a wizard
+// conflict as 409 with its text as the detail; there is no code):
+// - busy: runner.go:238, the one slot is taken; the list waits and asks again;
+// - ended: migrate.go:366, the broker no longer knows the connection;
+// - login: migrate.go:374, the panel restarted and lost the WHM login;
+// - signed-out: the panel's own sign-in ended (401).
+export type StartRefusal = "busy" | "ended" | "login" | "signed-out" | "other";
+export function startRefusal(status: number, detail: string): StartRefusal {
+  if (status === 401) return "signed-out";
+  if (status !== 409) return "other";
+  if (detail.startsWith("Another website is being created right now.")) return "busy";
+  if (detail.startsWith("That connection to the old server has ended")) return "ended";
+  if (detail.startsWith("This panel no longer holds the WHM login for that connection")) return "login";
+  return "other";
+}
+
+// How often the list asks again while the server's slot is taken.
+export const busyRetryMs = 10_000;
+
+export function waitingLine(domain: string, seconds: number): string {
+  return `Waiting: the server makes one website at a time and is still busy, with the previous copy's last steps (comparing it and removing its key) or another website. ${domain} starts by itself when the server is free; this page asks again every ${seconds} seconds.`;
+}
+
+export interface QueueProblem { what: string; why: string; next: string; technical: string; status: number }
+
+// A connection the server will not start a move on any more: the list
+// drops it and asks for the WHM login again, saying why. The server's own
+// "Press Stop" is left out: Stop here ends the list, not the connection.
+export function droppedConnection(kind: "ended" | "login", technical: string): QueueProblem {
+  const why = kind === "ended"
+    ? "The connection to the old server lasts 24 hours, and this one is over, so the server would not start a move on it."
+    : "This panel keeps the WHM login in memory only, and the panel restarted, so it no longer holds the login for that connection. Sifruno asked the old server to remove that connection's key.";
+  return { what: "The next website's move was not started.", why, next: "Sign in to WHM again below; the list goes on with the same website.", technical, status: 409 };
+}
+
+// ---- Reading the moves back ---------------------------------------------------------
+
+// Every 2 seconds while all is well; after failed reads, twice as long
+// each time, at most a minute.
+export function readDelay(failures: number): number {
+  return Math.min(2000 * 2 ** Math.max(0, failures), 60_000);
+}
+
+// A read of the moves that failed, in the list's words. A 401 stops the
+// reading: the person signs in again, and the list (kept in this browser)
+// picks up where it was.
+export function readFailure(problem: QueueProblem, failures: number): QueueProblem {
+  if (problem.status === 401) return { what: "Your sign-in has ended.", why: "The list stopped reading its moves; the copy that runs goes on on the server.", next: "Sign in again. This browser kept the list, and it picks up where it was.", technical: problem.technical, status: 401 };
+  return { what: "The list could not read its moves from the server.", why: problem.why, next: `It tries again by itself in ${Math.round(readDelay(failures) / 1000)} seconds, less often while it keeps failing. If it keeps failing, check that Sifruno is running and this computer is online.`, technical: problem.technical, status: problem.status };
+}
+
+// Whether this tab runs the list: the tab named as its driver, or any tab
+// for a list kept before tabs were named.
+export function drives(q: Pick<MoveQueue, "driver">, me: string): boolean {
+  return !q.driver || q.driver === me;
 }
 
 // The list is over when nothing runs and nothing waits (or Stop was pressed),
@@ -251,7 +341,7 @@ export const queueStorageKey = "sifruno.move-queue.v1";
 
 export function storeQueue(q: MoveQueue): string {
   return JSON.stringify({
-    host: q.host, address: q.address, ssh_port: q.ssh_port, started: q.started, stopping: q.stopping,
+    host: q.host, address: q.address, ssh_port: q.ssh_port, started: q.started, stopping: q.stopping, ...(q.driver ? { driver: q.driver } : {}),
     items: q.items.map((i) => ({ user: i.user, domain: i.domain, state: i.state, ...(i.php ? { php: i.php } : {}), ...(i.job ? { job: i.job } : {}), ...(i.why ? { why: i.why } : {}) })),
   });
 }
@@ -268,6 +358,7 @@ export function readQueue(raw: string | null): MoveQueue | undefined {
   let v: unknown;
   try { v = JSON.parse(raw); } catch { return undefined; }
   if (!object(v) || !text(v.host, 253) || !v.host || !text(v.address, 2048) || /\s/.test(v.address) || !text(v.ssh_port, 5) || !/^(?:[1-9][0-9]{0,4})?$/.test(v.ssh_port) || !text(v.started, 40) || !Number.isFinite(Date.parse(v.started)) || typeof v.stopping !== "boolean") return undefined;
+  if (!(v.driver === undefined || (text(v.driver, 32) && /^[a-z0-9]{8,32}$/.test(v.driver)))) return undefined;
   if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > maxQueue) return undefined;
   const items: QueueItem[] = [];
   for (const i of v.items) {
@@ -275,14 +366,17 @@ export function readQueue(raw: string | null): MoveQueue | undefined {
     if (!(i.php === undefined || i.php === "install" || i.php === "nearest") || !(i.job === undefined || (text(i.job, 32) && /^[a-f0-9]{32}$/.test(i.job))) || !(i.why === undefined || text(i.why, 1000))) return undefined;
     items.push({ user: i.user, domain: i.domain, state: i.state as QueueState, ...(i.php ? { php: i.php as PhpChoice } : {}), ...(i.job ? { job: i.job as string } : {}), ...(i.why ? { why: i.why as string } : {}) });
   }
-  return { host: v.host, address: v.address, ssh_port: v.ssh_port, started: v.started, stopping: v.stopping, items };
+  return { host: v.host, address: v.address, ssh_port: v.ssh_port, started: v.started, stopping: v.stopping, items, ...(v.driver ? { driver: v.driver as string } : {}) };
 }
 
 // After a reload, a move this browser started but did not get to note (the
 // page closed between the start and its answer) is found in the server's
 // list of moves: same old server, same account, started after the list.
+// The server writes created_at to the second (job.go:170, RFC3339) and
+// the list's start has milliseconds, so the list's start is cut to its
+// second: a move made in the same second counts.
 export function adoptJobs(q: MoveQueue, jobs: readonly WebsiteJob[]): MoveQueue {
-  const started = Date.parse(q.started);
+  const started = Math.floor(Date.parse(q.started) / 1000) * 1000;
   const taken = new Set(q.items.map((i) => i.job).filter(Boolean));
   let changed = false;
   const items = q.items.map((i) => {

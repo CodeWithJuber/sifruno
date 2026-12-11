@@ -163,3 +163,85 @@ test("after a reload, a move started but not noted is found in the server's list
   assert.equal(q.resumeNote(queue([{ user: "beta", domain: "", state: "waiting" }, { user: "gamma", domain: "", state: "waiting" }])),
     "No move had started yet. The 2 accounts still waiting were kept by this browser only, with their PHP choice; the server does not know them yet. Sign in to WHM again to go on.");
 });
+
+// ---- Review findings (fix round) ------------------------------------------------
+
+const keyStep = (state) => step("key", state);
+const migration = { source: "e".repeat(32), source_host: "old.example.com", source_user: "alpha", notes: [], gate: "closed" };
+
+test("a move holds the server's one slot until its key step has ended, as migrate.go saves it", () => {
+  // migrate.go:485-500: succeeded is saved, then verify runs, then the key step.
+  const between = job("1".repeat(32), "succeeded", { steps: [step("source", "done"), step("verify", "done"), keyStep("pending")] });
+  assert.equal(q.holdsSlot(between), true, "succeeded, verify done, key not begun yet");
+  const verifying = job("1".repeat(32), "succeeded", { steps: [step("source", "done"), step("verify", "running"), keyStep("pending")] });
+  assert.equal(q.holdsSlot(verifying), true);
+  // runner.go:847 fail skips every later step (the key step too) and saves failed; removeKey then runs it.
+  const failing = job("1".repeat(32), "failed", { steps: [step("source", "done"), step("files", "failed"), step("verify", "skipped"), keyStep("skipped")], error: { step: "files", what: "x", why: "y", next: "", technical: "" } });
+  assert.equal(q.holdsSlot(failing), true, "failed, key step not run yet");
+  assert.equal(q.holdsSlot({ ...failing, steps: [...failing.steps.slice(0, 3), keyStep("failed")] }), false, "key step ended (failed)");
+  assert.equal(q.holdsSlot({ ...between, steps: [...between.steps.slice(0, 2), keyStep("done")] }), false, "key step ended (done)");
+  // job.go:362 interrupted: a restart marks the rest skipped for good.
+  const restarted = { ...failing, error: { step: "files", what: "The panel restarted while this website was being created.", why: "", next: "", technical: "" } };
+  assert.equal(q.holdsSlot(restarted), false, "a restart's key step never runs");
+  // The list keeps reading such a move, does not start the next, and says it is finishing.
+  const list = queue([{ user: "alpha", domain: "alpha.example.com", state: "waiting", job: "1".repeat(32) }, { user: "beta", domain: "beta.example.com", state: "waiting" }]);
+  assert.equal(q.runningIndex(list, { ["1".repeat(32)]: between }), 0);
+  assert.equal(q.queueOver(list, { ["1".repeat(32)]: between }), false);
+  assert.deepEqual(q.idsToRead(list, { ["1".repeat(32)]: between }), ["1".repeat(32)]);
+  assert.deepEqual(q.idsToRead(list, { ["1".repeat(32)]: { ...between, steps: [...between.steps.slice(0, 2), keyStep("done")] } }), [], "an ended move is not read again");
+  assert.deepEqual(q.queueLine(list.items[0], verifying), { state: "copying", label: "Finishing", detail: "Step 2 of 3: Step verify", tone: "info" });
+  assert.match(q.queueLine(list.items[0], failing).detail, /still removing its key/);
+});
+
+test("a refused start is told apart by the status and the server's own words", () => {
+  assert.equal(q.startRefusal(409, "Another website is being created right now. Wait for it to finish, then try again."), "busy");
+  assert.equal(q.startRefusal(409, "That connection to the old server has ended (it lasts 24 hours). Connect to the old server again."), "ended");
+  assert.equal(q.startRefusal(409, "This panel no longer holds the WHM login for that connection: it keeps it in memory only, and the panel restarted. Press Stop and remove the key, then connect with the WHM login again."), "login");
+  assert.equal(q.startRefusal(409, "This server already has an account named alpha."), "other");
+  assert.equal(q.startRefusal(503, "Another website is being created right now."), "other");
+  assert.equal(q.startRefusal(401, ""), "signed-out");
+  const ended = q.droppedConnection("ended", "POST x returned HTTP 409");
+  assert.match(ended.why, /24 hours/);
+  assert.match(ended.next, /Sign in to WHM again/);
+  assert.doesNotMatch(q.droppedConnection("login", "").next, /Press Stop/, "Stop ends the list here, not the connection");
+  assert.match(q.waitingLine("beta.example.com", 10), /^Waiting: .*one website at a time.*beta\.example\.com starts by itself.*every 10 seconds\.$/);
+});
+
+test("after a reload, a move made in the same second as the list is adopted (the server writes seconds)", () => {
+  const list = queue([{ user: "beta", domain: "beta.example.com", state: "waiting" }], { started: "2026-12-01T10:00:00.700Z" });
+  const server = [job("3".repeat(32), "running", { created_at: "2026-12-01T10:00:00Z", migration: { ...migration, source_user: "beta" } })];
+  assert.equal(q.adoptJobs(list, server).items[0].job, "3".repeat(32));
+  assert.equal(q.adoptJobs(list, [{ ...server[0], created_at: "2026-12-01T09:59:59Z" }]).items[0].job, undefined, "the second before is older");
+});
+
+test("a read that keeps failing backs off, says what happened, and a 401 stops reading", () => {
+  assert.equal(q.readDelay(0), 2000);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 10].map(q.readDelay), [4000, 8000, 16000, 32000, 60000, 60000, 60000]);
+  const p = { what: "x", why: "The panel could not reach its server.", next: "n", technical: "GET /x: network error", status: 0 };
+  const shown = q.readFailure(p, 3);
+  assert.equal(shown.what, "The list could not read its moves from the server.");
+  assert.equal(shown.why, p.why);
+  assert.match(shown.next, /tries again by itself in 16 seconds/);
+  assert.equal(shown.technical, p.technical);
+  const ended = q.readFailure({ ...p, status: 401 }, 1);
+  assert.equal(ended.status, 401);
+  assert.equal(ended.what, "Your sign-in has ended.");
+  assert.match(ended.next, /Sign in again/);
+  assert.doesNotMatch(ended.next, /tries again/);
+});
+
+test("the words about what the server keeps say what job.go keeps", () => {
+  assert.match(q.selectionProblem(51), /newest 50 jobs that did not succeed/);
+  assert.doesNotMatch(q.selectionProblem(51), /newest 50 moves/);
+  const missing = q.queueLine({ user: "a1x", domain: "", state: "waiting", job: "1".repeat(32) }, "missing").detail;
+  assert.match(missing, /newest 50 that did not succeed and up to 2000 that did/);
+});
+
+test("the browser keeps which tab drives the list; another tab follows it", () => {
+  const list = queue([{ user: "alpha", domain: "alpha.example.com", state: "waiting" }], { driver: "tab0a1b2c3d" });
+  assert.equal(q.readQueue(q.storeQueue(list)).driver, "tab0a1b2c3d");
+  assert.equal(q.readQueue(q.storeQueue({ ...list, driver: "../x" })), undefined);
+  assert.equal(q.drives(list, "tab0a1b2c3d"), true);
+  assert.equal(q.drives(list, "tab9z9z9z9z"), false);
+  assert.equal(q.drives({ ...list, driver: undefined }, "tab9z9z9z9z"), true, "a list kept before drivers: whoever has a connection");
+});

@@ -20,14 +20,37 @@ export function foldName(value: string): string {
 
 const wildcard = /[*?]/;
 
+// Whether name matches a pattern of plain characters, * and ?, as a whole.
+// It walks both once and, on a mismatch, goes back only to the last *, so
+// the work is at most name length times pattern length. A regular
+// expression built from the pattern (".*" for each *) is not used: with
+// several * it can take minutes on one long name and freeze the page.
+export function wildcardMatch(pattern: readonly string[], name: readonly string[]): boolean {
+  let p = 0;
+  let n = 0;
+  let star = -1;
+  let resume = 0;
+  while (n < name.length) {
+    if (p < pattern.length && pattern[p] === "*") { star = p; p += 1; resume = n; continue; }
+    if (p < pattern.length && (pattern[p] === "?" || pattern[p] === name[n])) { p += 1; n += 1; continue; }
+    if (star < 0) return false;
+    // The last * takes one more character of the name.
+    p = star + 1;
+    resume += 1;
+    n = resume;
+  }
+  while (p < pattern.length && pattern[p] === "*") p += 1;
+  return p === pattern.length;
+}
+
 // A test for one name, or undefined when nothing was typed (all match).
 export function nameMatcher(query: string): ((name: string) => boolean) | undefined {
   const wanted = foldName(query.trim());
   if (!wanted) return undefined;
   if (!wildcard.test(wanted)) return (name) => foldName(name).includes(wanted);
-  const source = Array.from(wanted, (char) => char === "*" ? ".*" : char === "?" ? "." : char.replace(/[\\^$.|+()[\]{}]/g, "\\$&")).join("");
-  const pattern = new RegExp(`^${source}$`, "su");
-  return (name) => pattern.test(foldName(name));
+  // By character, not by UTF-16 unit, so ? is one emoji as well as one letter.
+  const pattern = Array.from(wanted);
+  return (name) => wildcardMatch(pattern, Array.from(foldName(name)));
 }
 
 // The entries whose names match, in the order given.

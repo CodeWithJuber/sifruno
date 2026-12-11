@@ -64,3 +64,42 @@ test("a big folder filters quickly", () => {
   assert.equal(find.filterEntries(many, "*9.php").length, 500);
   assert.ok(performance.now() - started < 200);
 });
+
+test("a pattern with several * stays quick on a long name", () => {
+  // Built as a regular expression (".*" for each *), this took 19 seconds
+  // for one name with four *, and did not end with five.
+  const name = "a".repeat(255);
+  for (const stars of [4, 8, 16]) {
+    const started = performance.now();
+    assert.equal(find.nameMatcher(`${"*a".repeat(stars)}*b`)(name), false);
+    assert.equal(find.nameMatcher(`${"*a".repeat(stars)}*`)(name), true);
+    assert.ok(performance.now() - started < 200, `${stars} stars`);
+  }
+  const many = Array.from({ length: 5000 }, () => ({ name }));
+  const started = performance.now();
+  assert.equal(find.filterEntries(many, "*a*a*a*a*a*b").length, 0);
+  assert.ok(performance.now() - started < 2000);
+});
+
+test("* and ? by character: edges", () => {
+  const match = (pattern, name) => find.nameMatcher(pattern)(name);
+  assert.equal(match("*", ""), true);
+  assert.equal(match("?", ""), false);
+  assert.equal(match("a*", "a"), true);
+  assert.equal(match("a*b", "ab"), true);
+  assert.equal(match("a*b", "aXXb"), true);
+  assert.equal(match("a*b", "aXXbc"), false);
+  assert.equal(match("a**b", "ab"), true);
+  assert.equal(match("*a*b*", "xxaxxbxx"), true);
+  assert.equal(match("*ab", "aab"), true);
+  assert.equal(match("*aab", "aaab"), true);
+  assert.equal(match("a?c", "abc"), true);
+  assert.equal(match("a?c", "ac"), false);
+  // One ? is one character, also outside the basic plane.
+  assert.equal(match("?.png", "\u{1F600}.png"), true);
+  assert.equal(match("??.png", "\u{1F600}.png"), false);
+  // Regular-expression characters in a pattern are plain text.
+  assert.equal(match("*.t+t", "a.t+t"), true);
+  assert.equal(match("*.t+t", "a.ttt"), false);
+  assert.equal(match("(*)", "(1)"), true);
+});

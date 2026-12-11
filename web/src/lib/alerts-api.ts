@@ -57,6 +57,73 @@ export function fixLink(f: Finding): FixLink | undefined {
   }
 }
 
+// The address of the screen that fixes it, for a link that takes a string.
+export function fixHref(link: FixLink): string {
+  if (link.page === "storage") return "/server/storage";
+  return `/websites/sites/${link.accountId}/${link.page === "site-domains" ? "domains" : "backups"}`;
+}
+
+// ---- A finding on Home -------------------------------------------------------------
+//
+// Home's "Needs attention" list carries each finding as one item: its title,
+// a short detail (the long text stays on Settings, Alerts) and one action.
+
+// Settings at its Alerts section: where the findings, the checks and the
+// webhook are. SettingsNav reads the hash.
+export const alertSettings = { to: "/settings", hash: "alerts" } as const;
+
+export const homeAlertWords = {
+  settingsLink: "Alert settings",
+  // When there are findings and no webhook address is saved.
+  offerLead: "These are shown in the panel only.",
+  offerLink: "Get these as messages",
+  // When the read failed: Home still shows its own checks.
+  unread: "The server checks (disk space, certificates, backups) could not be read, so this list may be missing something.",
+  tryAgain: "Try again",
+  trying: "Trying…",
+  // A finding that names no screen of its own.
+  openAlerts: "Open Alerts",
+} as const;
+
+// At most this many letters of a finding's detail on Home.
+export const shortDetailLetters = 140;
+
+// The finding's detail, short: its first sentence, cut at a word to at most
+// shortDetailLetters letters ("…" marks a cut). One pass over the text; no
+// pattern built from it.
+export function shortDetail(f: Pick<Finding, "detail">, limit = shortDetailLetters): string {
+  const text = f.detail.trim();
+  let end = text.length;
+  for (let i = 0; i < text.length - 1; i++) {
+    const c = text[i];
+    if ((c === "." || c === "!" || c === "?") && (text[i + 1] === " " || text[i + 1] === "\n")) { end = i + 1; break; }
+  }
+  const first = text.slice(0, end);
+  const letters = Array.from(first);
+  if (letters.length <= limit) return first;
+  const cut = letters.slice(0, limit - 1).join("");
+  const space = cut.lastIndexOf(" ");
+  return `${(space > limit / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/u, "")}…`;
+}
+
+// What a finding puts at risk, which orders Home's list (home-model.ts
+// attentionOrder): an expired certificate stops visitors (a security
+// warning or plain http://); a failed backup loses data if the website is
+// lost; a full disk and a certificate that ends soon need a look soon. The
+// server words an expired certificate's title "… has expired"
+// (internal/alerts/checks.go); the finding has no end date of its own.
+export type FindingImpact = "visitors" | "data" | "soon";
+export function findingImpact(f: Pick<Finding, "kind" | "title">): FindingImpact {
+  if (f.kind === "backup") return "data";
+  if (f.kind === "certificate" && f.title.endsWith(" has expired")) return "visitors";
+  return "soon";
+}
+export const findingTone = (f: Pick<Finding, "kind" | "title">): "danger" | "warning" => findingImpact(f) === "soon" ? "warning" : "danger";
+
+// Whether Home offers "Get these as messages": something needs attention
+// and no webhook address is saved. Nothing when all is fine.
+export const offerMessages = (state: Pick<AlertsState, "findings" | "webhook_set">): boolean => state.findings.length > 0 && !state.webhook_set;
+
 // ---- Words for times ------------------------------------------------------------
 
 export function when(iso: string, locale?: string): string {

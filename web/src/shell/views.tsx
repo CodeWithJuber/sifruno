@@ -14,6 +14,8 @@ import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
 import { YourBusiness } from "@/shell/HostContact";
 import { pageById, serverTabs } from "@/shell/pages";
+import { SettingsNav, useSectionJump } from "@/shell/SettingsNav";
+import { sectionsFor } from "@/lib/settings-sections";
 import type { PageId } from "@/shell/pages";
 
 const HomeScreen = lazy(() => import("@/shell/Home").then((m) => ({ default: m.HomeScreen })));
@@ -134,29 +136,36 @@ export function ActivityView() {
   </div>;
 }
 
+// Settings: Your business, Alerts, AI spending and Other settings, with the
+// list of them at the top (SettingsNav). Each section has the id its
+// address names (/settings#alerts) and a heading that can take focus.
 export function SettingsView() {
   const shell = useShell();
   const budget = useResource("/api/v1/budget", validBudget, shell.revision);
   useReport("settings", budget);
-  return <div className="flex flex-col gap-8">
-    <YourBusiness />
-    <AlertsSettings />
-    <section aria-labelledby="ai-spending-heading" className="flex flex-col gap-3">
-      <div><h2 id="ai-spending-heading">AI spending</h2><div className="mt-1 text-sm text-muted-foreground">Paid AI work stops at this month's limit.</div></div>
-      <DataState resource={budget} retry={shell.refresh}>{budget.data && <Budget report={budget.data} />}</DataState>
-    </section>
-    {/* Where the other settings an admin looks for live. */}
-    <nav aria-labelledby="other-settings-heading" className="flex flex-col gap-2">
-      <h2 id="other-settings-heading">Other settings</h2>
-      <ul role="list" className="flex flex-col">
-        {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, API tokens"], ["backup-storage", "Backup storage and schedule"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
-          <Link to={pageById(id).path} className="flex items-center gap-3 py-3 text-sm hover:text-primary">
-            <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">{pageById(id).label}</span><span className="text-muted-foreground">{what}</span></span>
-            <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
-          </Link>
-        </li>)}
-      </ul>
-    </nav>
+  const current = useSectionJump();
+  return <div className="flex min-w-0 flex-col gap-6 lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:items-start lg:gap-8">
+    <SettingsNav sections={sectionsFor(shell.viewer.can)} current={current} />
+    <div className="flex min-w-0 flex-col gap-8">
+      <YourBusiness />
+      <AlertsSettings />
+      <section id="ai-spending" aria-labelledby="ai-spending-heading" className="flex scroll-mt-20 flex-col gap-3">
+        <div><h2 id="ai-spending-heading" tabIndex={-1} className="outline-none">AI spending</h2><div className="mt-1 text-sm text-muted-foreground">Paid AI work stops at this month's limit.</div></div>
+        <DataState resource={budget} retry={shell.refresh}>{budget.data && <Budget report={budget.data} />}</DataState>
+      </section>
+      {/* Where the other settings an admin looks for live. */}
+      <nav id="other-settings" aria-labelledby="other-settings-heading" className="flex scroll-mt-20 flex-col gap-2">
+        <h2 id="other-settings-heading" tabIndex={-1} className="outline-none">Other settings</h2>
+        <ul role="list" className="flex flex-col">
+          {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, API tokens"], ["backup-storage", "Backup storage and schedule"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
+            <Link to={pageById(id).path} className="flex items-center gap-3 py-3 text-sm hover:text-primary">
+              <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">{pageById(id).label}</span><span className="text-muted-foreground">{what}</span></span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
+            </Link>
+          </li>)}
+        </ul>
+      </nav>
+    </div>
   </div>;
 }
 

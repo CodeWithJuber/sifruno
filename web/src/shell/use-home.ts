@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ServerReport } from "@/lib/api";
+import { getAlerts } from "@/lib/alerts-api";
+import type { AlertsState } from "@/lib/alerts-api";
 import { passkeyLoginStatus } from "@/lib/auth-api";
 import type { PasskeyStatus } from "@/lib/auth-api";
 import { listCustomers } from "@/lib/customers-api";
@@ -19,7 +21,7 @@ import type { CustomerHomeModel, HomeModel } from "@/shell/home-model";
 import { useRead } from "@/websites/state";
 
 // Home's behaviour behind one call. The admin's (useHome): it reads the five
-// sources again when Home opens and on Refresh, folds them with the server's
+// sources, and the server's checks when the viewer may, again when Home opens and on Refresh, folds them with the server's
 // readings into what Home shows (home-model.ts), and offers the one thing
 // Home changes: hiding Get started once it is complete. That choice is this
 // browser's only; the list comes back if a step stops being done. A
@@ -55,20 +57,40 @@ const readJobs = (signal: AbortSignal): Promise<WebsiteJob[]> => listWebsiteJobs
 const readBackups = (signal: AbortSignal): Promise<BackupStorage> => getBackupStorage({ signal });
 const readCustomers = (signal: AbortSignal): Promise<CustomerList> => listCustomers({ signal });
 
+// The server's checks (GET /api/v1/alerts), for a viewer that may read them;
+// never asked for otherwise. Read on its own, so a slow answer holds back
+// nothing else on Home. "Try again" reads it once more.
+// retrying: "Try again" was pressed and its answer has not come yet.
+function useAlertsReading(allowed: boolean, revision: number): { reading?: Reading<AlertsState>; retry: () => void; retrying: boolean } {
+  const [tries, setTries] = useState(0);
+  const [reading, setReading] = useState<Reading<AlertsState>>(loading);
+  const [retrying, setRetrying] = useState(false);
+  useEffect(() => {
+    if (!allowed) return;
+    const controller = new AbortController();
+    const done = (next: Reading<AlertsState>) => { if (!controller.signal.aborted) { setReading(next); setRetrying(false); } };
+    getAlerts({ signal: controller.signal }).then((data) => done({ data }), (error: unknown) => done(failed(error)));
+    return () => controller.abort();
+  }, [allowed, revision, tries]);
+  const retry = useCallback(() => { setReading(loading); setRetrying(true); setTries((n) => n + 1); }, []);
+  return allowed ? { reading, retry, retrying } : { retry, retrying: false };
+}
+
 // The admin's Home. Four of its five sources are refused to a customer's
 // login, so a restricted viewer gets useCustomerHome instead (Home.tsx);
 // restricted is passed on so that no Get started step is ever worked out
 // for one.
-export function useHome({ revision, server, origin, restricted = false }: { revision: number; server?: ServerReport; origin: string; restricted?: boolean }): HomeModel & { hideSetup: () => void } {
+export function useHome({ revision, server, origin, restricted = false, alerts: alertsAllowed = false }: { revision: number; server?: ServerReport; origin: string; restricted?: boolean; alerts?: boolean }): HomeModel & { hideSetup: () => void; retryAlerts: () => void; alertsRetrying: boolean } {
   const address = useReading(readAddress, revision);
   const websites = useReading(readWebsites, revision);
   const jobs = useReading(readJobs, revision);
   const backups = useReading(readBackups, revision);
   const customers = useReading(readCustomers, revision);
+  const { reading: alerts, retry: retryAlerts, retrying: alertsRetrying } = useAlertsReading(alertsAllowed && !restricted, revision);
   const [setupHidden, setSetupHidden] = useState(readHidden);
   const hideSetup = useCallback(() => { writeHidden(); setSetupHidden(true); }, []);
-  const model = useMemo(() => homeModel({ address, websites, jobs, backups, customers, origin, server, setupHidden, restricted }), [address, websites, jobs, backups, customers, origin, server, setupHidden, restricted]);
-  return { ...model, hideSetup };
+  const model = useMemo(() => homeModel({ address, websites, jobs, backups, customers, origin, server, setupHidden, restricted, ...(alerts ? { alerts } : {}) }), [address, websites, jobs, backups, customers, origin, server, setupHidden, restricted, alerts]);
+  return { ...model, hideSetup, retryAlerts, alertsRetrying };
 }
 
 // A customer's Home: the website list, read again on Refresh and on "Try

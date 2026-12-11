@@ -184,3 +184,34 @@ export function shownCards<T extends { id: string }>(sites: readonly T[], picked
   const pick = sites.find((s) => s.id === picked);
   return pick ? [...sites.slice(0, limit - 1), pick] : first;
 }
+
+// ---- The admin's Settings, by its parts -------------------------------------------
+//
+// Search also opens Settings at one of its sections ("webhook" finds
+// Settings › Alerts). The list is here, beside the customer's tools, so
+// palette.ts reads it from the one module it already imports; the page's
+// own rules for it (which sections a viewer gets, the address, the jump)
+// are lib/settings-sections.ts. `id` is the section element's id and the
+// address's hash (/settings#alerts), `heading` its heading's id.
+
+export type SettingsSectionId = "your-business" | "alerts" | "ai-spending" | "other-settings";
+
+export interface SettingsSection {
+  id: SettingsSectionId;
+  label: string;
+  heading: string;
+  // Other words people search for it with. Only words for this section: an
+  // entry here is listed ahead of the pages, so "disk" or "password" must
+  // still find Storage and Account first.
+  keywords: string;
+  // The route the section reads to show itself; a viewer that may not use
+  // it does not get the section (Alerts draws nothing then).
+  needs?: string;
+}
+
+export const settingsSections: readonly SettingsSection[] = [
+  { id: "your-business", label: "Your business", heading: "your-business-heading", keywords: "host name support email phone contact page help what customers see" },
+  { id: "alerts", label: "Alerts", heading: "alerts-heading", keywords: "alert webhook notifications notify messages server checks", needs: "GET /api/v1/alerts" },
+  { id: "ai-spending", label: "AI spending", heading: "ai-spending-heading", keywords: "ai budget monthly limit cost paid" },
+  { id: "other-settings", label: "Other settings", heading: "other-settings-heading", keywords: "more settings elsewhere" },
+];

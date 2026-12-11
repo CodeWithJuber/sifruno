@@ -1,12 +1,12 @@
 import type { MenuSection, Page } from "./pages";
-import { customerTools, toolExternal, toolHref, toolSearchText } from "./tools";
+import { customerTools, settingsSections, toolExternal, toolHref, toolSearchText } from "./tools";
 import type { Tool } from "./tools";
 import type { SiteTabId } from "../lib/site-page";
 
 // Search, in two places: Ctrl+K's lists (the actions people come to do,
 // each website by its domain, for the admin each customer login by its
 // username and its websites' domains, a customer's tools, every page under
-// its sidebar heading, the server's services) and the filter at the top of
+// its sidebar heading, for the admin each part of Settings, the server's services) and the filter at the top of
 // the sidebar. Pure, so the lists and their search words are tested without
 // a browser (home-model.test.mjs, admin-nav.test.mjs, website-rows.test.mjs).
 // Both match what is
@@ -150,6 +150,21 @@ export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAc
   });
 }
 
+// The admin's Settings by its parts, one entry each: "Settings › Alerts".
+// The shell opens to with toSearch as the address's search part (it passes
+// no hash); Settings then moves the address to /settings#<id>
+// (SettingsNav.tsx).
+export function settingsCommands(): PaletteCommand[] {
+  return settingsSections.map((section) => ({
+    id: `settings-${section.id}`,
+    label: `Settings › ${section.label}`,
+    hint: "Settings",
+    search: `${section.label} settings ${section.keywords}`,
+    to: "/settings",
+    toSearch: { section: section.id },
+  }));
+}
+
 export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   const can = (page: string) => input.pages.some((p) => p.id === page);
   const actions: PaletteCommand[] = [
@@ -175,6 +190,11 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     ];
   });
   const tools = input.tools ? toolCommands(input.websites, input.tools) : [];
+  // The admin's Settings by its parts ("webhook" finds Settings › Alerts),
+  // only those that match what is typed, ahead of the pages so Enter opens
+  // the part.
+  const typed = input.query ?? "";
+  const settings = input.admin && can("settings") && word ? settingsCommands().filter((c) => paletteMatch(c.search, typed)) : [];
   const customers = input.admin && input.customers ? customerCommands(input.customers, input.websites, input.query ?? "") : [];
   const pageCommands = input.pages.map((p) => {
     const place = input.placeLabel(p);
@@ -188,6 +208,7 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     { value: "Actions", items: actions },
     ...(sites.length ? [{ value: "Websites", items: sites }] : []),
     ...(customers.length ? [{ value: "Customers", items: customers }] : []),
+    ...(settings.length ? [{ value: "Settings", items: settings }] : []),
     { value: "Pages", items: pageCommands },
     ...(services.length ? [{ value: "Services", items: services }] : []),
   ];

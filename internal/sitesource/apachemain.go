@@ -207,6 +207,11 @@ type ApacheMain struct {
 	phpLines   []apacheMainPHPLine
 	phpClipped bool
 	phpDoubts  apacheDoubts
+	// vars are how Apache read each line of a virtual host's own file that
+	// holds a variable (${NAME}), by the virtual host's vhostKey and then
+	// the line (apacheWalk.record): Inherit reads the virtual host again
+	// with them (variables).
+	vars map[string]map[int]apacheVarLine
 }
 
 // apacheMainPHPLine is one of the main server's PHP lines that the walk
@@ -464,7 +469,7 @@ func ParseApacheMain(inc *ApacheIncludes, out []byte) (*ApacheMain, error) {
 // in. A list Apache did not print, or ApacheModules{}, leaves them not
 // known, as ParseApacheMain does.
 func ParseApacheMainLoaded(inc *ApacheIncludes, out []byte, mods ApacheModules) (*ApacheMain, error) {
-	m := &ApacheMain{vhosts: map[string]*apacheTLSLines{}, mods: mods, vhostPHP: map[string]sitemodel.Item{}}
+	m := &ApacheMain{vhosts: map[string]*apacheTLSLines{}, mods: mods, vhostPHP: map[string]sitemodel.Item{}, vars: map[string]map[int]apacheVarLine{}}
 	if inc == nil || len(inc.roots) == 0 {
 		return m, nil
 	}
@@ -474,7 +479,8 @@ func ParseApacheMainLoaded(inc *ApacheIncludes, out []byte, mods ApacheModules) 
 	if err != nil {
 		return nil, err
 	}
-	w := &apacheWalk{m: m, asked: asked, answer: files, confs: map[string]*apacheConf{}, budget: maxApacheWalk, loads: map[string]bool{}}
+	w := &apacheWalk{m: m, asked: asked, answer: files, confs: map[string]*apacheConf{}, budget: maxApacheWalk, loads: map[string]bool{},
+		defs: apacheDefines{vars: map[string]apacheDefine{}}, unresolved: map[*htaccess.Node]*apacheUnknown{}}
 	for _, r := range inc.roots {
 		w.file(r, apacheAt{}, r.file)
 	}
@@ -499,6 +505,12 @@ type apacheWalk struct {
 	// sections counts the main server's sections the walk entered
 	// (apacheSection.seq).
 	sections int
+	// defs are the variables the Define lines read so far set
+	// (apacheDefines), and unresolved the lines the walk left as written
+	// because a variable in them is not known, with that variable
+	// (resolve).
+	defs       apacheDefines
+	unresolved map[*htaccess.Node]*apacheUnknown
 }
 
 // apacheConf is one file of the list as read: its sections and lines
@@ -524,16 +536,29 @@ type apacheIncludeLine struct {
 // outermost section whose condition is not known (cond, in condFile; for
 // an <IfModule>, condWhy says why), or in the main server's sections that
 // apply their lines to some requests only (sections, dirSections, from the
-// outermost in).
+// outermost in). vfile is the file of the virtual host's <VirtualHost>
+// line.
+//
+// For a Define or UnDefine line (apacheWalk.define), in the main server or
+// a virtual host alike: dskip says Apache does not read the lines here, so
+// it never ran one; dcond is the outermost section around them whose
+// condition Sifruno does not decide, in dcondFile; and lost, when not "",
+// says Apache read a file somewhere in this one that Sifruno could not
+// place, so no variable is known here (apachePlace.unplaced).
 type apacheAt struct {
-	vhost    *apacheTLSLines
-	key      string
-	included bool
-	skip     bool
-	cond     *htaccess.Node
-	condFile string
-	condWhy  string
-	sections []apacheSection
+	vhost     *apacheTLSLines
+	key       string
+	vfile     string
+	included  bool
+	skip      bool
+	cond      *htaccess.Node
+	condFile  string
+	condWhy   string
+	sections  []apacheSection
+	dskip     bool
+	dcond     *htaccess.Node
+	dcondFile string
+	lost      string
 }
 
 // apacheSection is a section the walk stands in, and the file it is in;
@@ -645,12 +670,20 @@ func (w *apacheWalk) file(f *apacheInclude, at apacheAt, from string) {
 	c := w.conf(f.file)
 	if c.why != "" {
 		w.unread(f.file, from, c.why, at)
+		w.defs.doubtAll("Apache read " + clip(f.file) + " before the line, and Sifruno did not read it: " + c.why + ". A Define or UnDefine line there may have set the variable or taken it away")
 		return
 	}
 	p := &apachePlace{f: f, conf: c}
+	lost := p.unplaced()
+	if lost != nil {
+		at.lost = "Apache read " + clip(lost.file) + " somewhere in " + clip(f.file) + ", and Sifruno could not tell which line of it includes that file, so a Define or UnDefine line there may have set the variable or taken it away before the line"
+	}
 	w.nodes(p, c.nodes, at)
 	for _, lost := range f.children[p.next:] {
 		w.unread(lost.file, f.file, "Sifruno could not tell which line of "+clip(f.file)+" includes it", at)
+	}
+	if lost != nil {
+		w.defs.doubtAll(at.lost)
 	}
 }
 
@@ -660,13 +693,29 @@ func (w *apacheWalk) nodes(p *apachePlace, nodes []*htaccess.Node, at apacheAt) 
 			return
 		}
 		w.budget--
-		name := strings.ToLower(n.Name)
+		// Apache puts each variable in as it reads the line (resolve); r
+		// is the line so, or n where a variable is not known.
+		r, vars := w.resolve(n, at)
+		name := strings.ToLower(r.Name)
+		if vars != nil && vars.unknown[0] != nil && !at.dskip {
+			// The line's directive is not known: it may be a Define or an
+			// UnDefine.
+			w.defs.doubtAll(clip(n.Name+" "+strings.Join(n.Args, " ")) + " (" + fmt.Sprintf("%s line %d", p.f.file, n.Line) + ") names its directive with ${" + clip(vars.unknown[0].name) + "}, which Sifruno did not know there, so it may have set the variable or taken it away")
+		}
 		if n.Kind == htaccess.KindSection {
-			w.nodes(p, n.Children, w.enter(p.f.file, n, name, at))
+			inner := w.enter(p.f.file, r, name, at)
+			w.record(inner, p.f.file, n, vars)
+			w.nodes(p, n.Children, inner)
 			continue
 		}
+		w.record(at, p.f.file, n, vars)
 		if l, ok := p.conf.include(n); ok {
 			kids := p.place(l)
+			if (at.skip || at.dskip) && len(kids) > 0 {
+				// Apache listed the files, so it read them, and the Define
+				// lines in them ran.
+				w.defs.doubtAll("Apache read " + clip(kids[0].file) + ", which " + clip(p.f.file) + " includes at line " + strconv.Itoa(l.end) + " in a section Sifruno takes for one Apache skipped, and Sifruno did not read it there. A Define or UnDefine line in it may have set the variable or taken it away")
+			}
 			if at.skip {
 				continue
 			}
@@ -679,12 +728,18 @@ func (w *apacheWalk) nodes(p *apachePlace, nodes []*htaccess.Node, at apacheAt) 
 		}
 		switch {
 		case n.Kind != htaccess.KindDirective:
+		case name == "define" || name == "undefine":
+			w.define(p.f.file, n, vars, name, at)
+		case name == "use" && !at.dskip:
+			// mod_macro's Use reads a macro's lines in its place, with its
+			// own words put in; Sifruno does not follow them.
+			w.defs.doubtAll(clip(n.Name+" "+strings.Join(n.Args, " ")) + " (" + fmt.Sprintf("%s line %d", p.f.file, n.Line) + ") reads the lines of a macro (mod_macro), which Sifruno does not follow. A Define or UnDefine line among them may have set the variable or taken it away")
 		case apacheMainLines[name]:
-			w.line(p.f.file, n, name, at)
+			w.line(p.f.file, r, name, at)
 		case apacheHandlerLines[name]:
-			w.handler(p.f.file, n, name, at)
+			w.handler(p.f.file, r, name, at)
 		case apachePHPLines[name]:
-			w.phpLine(p.f.file, n, at)
+			w.phpLine(p.f.file, r, at)
 		}
 	}
 }
@@ -722,6 +777,23 @@ func (p *apachePlace) place(l apacheIncludeLine) []*apacheInclude {
 	kids := ch[p.next:j]
 	p.next = j
 	return kids
+}
+
+// unplaced is the first of the file's files that no Include line of it
+// takes, as the walk will place them (place, for each Include line in the
+// order the walk meets them), or nil. Apache read that file at a line of
+// this one Sifruno does not know, so a Define line in it may count from any
+// line of this file on (apacheAt.lost); the walk asks before it reads the
+// file.
+func (p *apachePlace) unplaced() *apacheInclude {
+	q := &apachePlace{f: p.f, conf: p.conf}
+	for _, l := range p.conf.includes {
+		q.place(l)
+	}
+	if q.next < len(p.f.children) {
+		return p.f.children[q.next]
+	}
+	return nil
 }
 
 // laterFirst reports a file that may be the first file of a later Include
@@ -765,6 +837,7 @@ func includeNames(pattern, file string) bool {
 
 // enter is where the lines of section n stand.
 func (w *apacheWalk) enter(file string, n *htaccess.Node, name string, at apacheAt) apacheAt {
+	at = w.defineAt(file, n, name, at)
 	switch {
 	case at.skip || at.vhost != nil:
 		// A virtual host's lines count in any section, as apacheSite
@@ -778,7 +851,7 @@ func (w *apacheWalk) enter(file string, n *htaccess.Node, name string, at apache
 		key := vhostKey(file, n.Line)
 		lines := &apacheTLSLines{}
 		w.m.vhosts[key] = lines
-		return apacheAt{vhost: lines, key: key}
+		return apacheAt{vhost: lines, key: key, vfile: file, dskip: at.dskip, dcond: at.dcond, dcondFile: at.dcondFile, lost: at.lost}
 	case dirSections[name]:
 		w.sections++
 		at.sections = append(slices.Clip(at.sections), apacheSection{n: n, file: file, seq: w.sections})
@@ -1102,8 +1175,10 @@ func withinDir(folder, dir string) bool {
 
 // dirFolder is the folder a <Directory> section names as written
 // (literalDir), or, for one whose path has a wildcard, the folder its path
-// names before the first part with a wildcard or variable ("/home" for
-// Debian's <Directory /home/*/public_html>); "" for any other section.
+// names before the first part with a wildcard ("/home" for Debian's
+// <Directory /home/*/public_html>); "" for any other section, and for a
+// path with a variable Sifruno does not know (${NAME}, whose value may
+// hold ".." or a wildcard).
 // ap_directory_walk matches a wildcard section against as many parts of a
 // file's path as the section's path has, part by part (apr_fnmatch with
 // APR_FNM_PATHNAME, server/request.c of github.com/apache/httpd, 2.4.58),
@@ -1112,7 +1187,7 @@ func dirFolder(sec *htaccess.Node) string {
 	if d := literalDir(sec); d != "" {
 		return d
 	}
-	if !strings.EqualFold(sec.Name, "directory") || len(sec.Args) != 1 || !strings.HasPrefix(sec.Args[0], "/") {
+	if !strings.EqualFold(sec.Name, "directory") || len(sec.Args) != 1 || !strings.HasPrefix(sec.Args[0], "/") || strings.Contains(sec.Args[0], "${") {
 		return ""
 	}
 	var parts []string
@@ -1167,9 +1242,17 @@ func (w *apacheWalk) phpLine(file string, n *htaccess.Node, at apacheAt) {
 	}
 	text := n.Name + " " + clip(strings.Join(n.Args, " ")) + ": Apache's main server sets this "
 	const again = " It is not carried; if the site needs the setting, set it again in the website's PHP settings."
+	// unknown is the first section around the line whose own line holds a
+	// variable Sifruno does not know.
+	unknown := slices.IndexFunc(at.sections, func(s apacheSection) bool { return w.unresolved[s.n] != nil })
 	switch {
 	case at.cond != nil:
 		m.phpDoubts.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: text + "inside " + at.condText() + "." + again, Where: where}, dir: dir})
+	case unknown >= 0:
+		sec := at.sections[unknown]
+		m.phpDoubts.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: text + "in " + sectionAt(sec.n, sec.file) + ". " + w.unresolved[sec.n].known() + ". So whether the line applied to the website is not known." + again, Where: where}, dir: dir})
+	case w.unresolved[n] != nil:
+		m.phpDoubts.note(apacheDoubt{item: sitemodel.Item{Part: "php", Text: text + "with ${" + clip(w.unresolved[n].name) + "} in the line. " + w.unresolved[n].known() + "." + again, Where: where}, dir: dir})
 	case len(at.sections) == 0 || len(at.sections) == 1 && literalDir(at.sections[0].n) != "":
 		if len(m.phpLines) == maxMainPHPLines {
 			m.phpClipped = true
@@ -1240,6 +1323,9 @@ func (w *apacheWalk) handler(file string, n *htaccess.Node, name string, at apac
 	}
 	// unknown says why a line Sifruno would take is not known.
 	unknown := "with a value Apache works out from a variable (${NAME}) or for each request (%{NAME}), so which handler it names is not known"
+	if u := w.unresolved[n]; u != nil {
+		unknown = "with ${" + clip(u.name) + "} in the line. " + u.known() + ". So which handler it names is not known"
+	}
 	if at.cond != nil {
 		unknown = "inside " + at.condText()
 	}
@@ -1333,6 +1419,8 @@ func (w *apacheWalk) setHandler(n *htaccess.Node, where string, at apacheAt, sur
 		php.files, php.doubts[doubtFiles] = h, apacheDoubts{}
 	case files != nil && len(at.sections) == 1 && filesFor(files.n) == filesAll:
 		doubt(doubtFiles, "in "+sectionAt(files.n, files.file)+", "+unknown)
+	case files != nil && len(at.sections) == 1 && w.unresolved[files.n] != nil:
+		doubt(doubtFiles, "in "+sectionAt(files.n, files.file)+". "+w.unresolved[files.n].known()+". Sifruno takes it for a section that may name some PHP files and not others, so which handler ran each of the website's PHP files is not known")
 	case files != nil && len(at.sections) == 1:
 		doubt(doubtFiles, "in "+sectionAt(files.n, files.file)+", which may name some PHP files and not others, so which handler ran each of the website's PHP files is not known")
 	case files != nil:
@@ -1608,11 +1696,14 @@ func filesTails(re *syntax.Regexp) (tails []regexTail, ok bool) {
 }
 
 // Inherit gives each site what holds for it from outside its own lines:
-// the handler Apache's main server hands its PHP files to (handler), the
-// main server's PHP lines (mainPHP), the PHP version the name of the
-// library Apache loads mod_php from says, for a site whose virtual host
-// shows mod_php (vhostModPHP), and the TLS lines, as mod_ssl merges them
-// (ApacheMain), in three steps.
+// before all else the values of the variables (${NAME}) in its virtual
+// host's lines, as the Define lines Apache read before each line gave
+// them (variables, apacheDefines), with which it reads the virtual host
+// again; then the handler Apache's main server hands its PHP files to
+// (handler), the main server's PHP lines (mainPHP), the PHP version the
+// name of the library Apache loads mod_php from says, for a site whose
+// virtual host shows mod_php (vhostModPHP), and the TLS lines, as mod_ssl
+// merges them (ApacheMain), in three steps.
 //
 // First the certificate and key (certificate). A virtual host that turns
 // TLS on (SSLEngine On or Optional, its own or the main server's) and
@@ -1657,6 +1748,7 @@ func (m *ApacheMain) Inherit(sites []ApacheSite) {
 	}
 	for i := range sites {
 		s := &sites[i]
+		m.variables(s)
 		m.handler(s)
 		m.mainPHP(s)
 		m.vhostModPHP(s)
@@ -2201,4 +2293,427 @@ func (s *ApacheSite) note(item sitemodel.Item) {
 	if !slices.Contains(s.Notes, item) {
 		s.Notes = append(s.Notes, item)
 	}
+}
+
+// apacheDefines are the variables the Define lines Apache read so far set,
+// as the walk reads them (apacheWalk.define), by their name in lower case
+// (asciiLower); any, when not "", says why a name no Define line Sifruno
+// read gave a value may hold one all the same (doubtAll).
+//
+// How Apache reads a variable (github.com/apache/httpd, 2.4.58):
+//
+//   - It reads its configuration a line at a time and, before it splits a
+//     line into words, puts in the value of every ${NAME} in it
+//     (ap_build_config_sub in server/config.c calls ap_resolve_env on the
+//     whole line; RESOLVE_ENV_PER_TOKEN is not defined). A line starting
+//     with # is a comment and read no further.
+//   - ap_resolve_env (server/util.c) reads the line once, left to right:
+//     for each "${" it takes the name up to the next "}" in the rest of the
+//     line, and puts in the value the name has in the table of Define
+//     lines (server_config_defined_vars, an apr_table, so the name's case
+//     does not count), else the one it has in Apache's environment
+//     (getenv), else it keeps the text as written, with the warning
+//     AH00111 for a name without ":". The text it puts in is not read
+//     again, so a ${NAME} in a value stays as written. A "$" without "{"
+//     after it is kept, so "$${A}" is "$" and A's value, and a "${" with no
+//     "}" after it anywhere on the line is kept as written.
+//   - Define, UnDefine, Include, LoadModule, ServerRoot and the <IfModule>,
+//     <IfDefine>, <IfVersion>, <IfFile>, <IfDirective> and <IfSection>
+//     sections run as Apache reads them (EXEC_ON_READ), in the order it
+//     reads them, wherever they stand: in a <VirtualHost>, a <Directory>
+//     or an <If> alike, so a variable is always global ("The variable is
+//     always globally defined and not limited to the scope of the
+//     surrounding config section", httpd.apache.org/docs/2.4/mod/
+//     core.html#define). A section of these Apache skips it does not read
+//     at all (ap_soak_end_container): no variable is put in there and no
+//     Define line in it runs. A <Macro> section (mod_macro) keeps its lines
+//     for its Use lines, which read them in their place.
+//   - Define NAME VALUE (set_define in server/core.c, TAKE12) sets NAME's
+//     value; Define NAME alone adds NAME to the list <IfDefine> reads and
+//     leaves the value NAME had, or none; a NAME with ":" is refused.
+//     UnDefine NAME (unset_define, TAKE1) takes NAME off that list and its
+//     value away. -D NAME on httpd's command line only adds NAME to the
+//     list. A Define line's own variables are put in before it runs, so
+//     its value is the one they had there.
+//
+// Apache 2.4.58, run from a configuration of its own (apache2 -S, which
+// prints the final Define lines and each virtual host's names as read),
+// read exactly this: ${MIXED} put in the value of Define Mixed; a Define
+// without a value kept the earlier value; Define A pre-${B}-post took B's
+// value at that line; Define L ${NotYet}, with NotYet defined later, kept
+// ${NotYet} as written; a variable after UnDefine, used before its Define,
+// or defined only in an <IfModule> for a module not loaded stayed as
+// written; a Define in a <Directory> and in a <VirtualHost> held for the
+// lines after them elsewhere; $${B} read as "$" and B's value, and ${B
+// with no "}" as written.
+//
+// Sifruno does not read Apache's environment, so a name no Define line it
+// read gave a value is not known: Debian's apache2ctl reads
+// /etc/apache2/envvars (APACHE_RUN_USER, APACHE_LOG_DIR and the like, which
+// its apache2.conf uses for User, Group, logs, its pid file and Mutex,
+// none of which a move carries) and RHEL's systemd unit
+// /etc/sysconfig/httpd. Nor does it know a -C or -c line given on
+// httpd's command line.
+type apacheDefines struct {
+	vars map[string]apacheDefine
+	any  string
+}
+
+// apacheDefine is a variable's value after the Define lines read so far,
+// and the Define line that gave it (from, "Define NAME VALUE (FILE line
+// N)"). why, when not "", says the value is not known; none says Apache's
+// table holds no value for the name (why then says so too).
+type apacheDefine struct {
+	value, from, why string
+	none             bool
+}
+
+// envTail ends the reason for a name Apache's table of Define lines holds
+// no value for.
+const envTail = ", so Apache took the value from its environment, or kept the text as written where that has none, and Sifruno does not read Apache's environment (Debian's apache2ctl fills it from /etc/apache2/envvars)"
+
+// lookup is the value Apache put in for ${name} where the walk stands, or
+// why it is not known. A value with a space, a quote, two backslashes or
+// a backslash at its end is not known either: Apache splits the line into
+// words after it puts the value in, reading a backslash before a
+// backslash, or before the quote of a quoted word, as an escape
+// (ap_getword_conf and substring_conf in server/util.c), and Sifruno,
+// which reads lines split already (htaccess.Parse, which leaves "\\" as
+// written), does not know how the word it stood in was quoted. A lone
+// backslash before another character (\.php$) Apache keeps, as Sifruno
+// does.
+func (d *apacheDefines) lookup(name string) (value, why string) {
+	v, ok := d.vars[asciiLower(name)]
+	switch {
+	case !ok && d.any != "":
+		return "", d.any
+	case !ok:
+		return "", "no Define line Apache read before the line gives it a value" + envTail
+	case v.why != "":
+		return "", v.why
+	case strings.ContainsAny(v.value, " \t\r\n\f\v\"'") || strings.Contains(v.value, `\\`) || strings.HasSuffix(v.value, `\`):
+		return "", "its value, from " + v.from + ", holds a space, a quote, or a backslash Apache may read as an escape, and Apache splits the line into words only after it puts the value in"
+	}
+	return v.value, ""
+}
+
+// set gives name the value v from a Define line that ran (maybe "") or
+// that stands where Sifruno does not know whether Apache read it (maybe
+// says why): such a line leaves the value not known unless it gives the
+// value the name had already.
+func (d *apacheDefines) set(name string, v apacheDefine, maybe string) {
+	key := asciiLower(name)
+	old, ok := d.vars[key]
+	switch {
+	case maybe == "":
+		d.vars[key] = v
+	case ok && old.why == "" && v.why == "" && old.value == v.value:
+	default:
+		d.vars[key] = apacheDefine{from: v.from, why: maybe}
+	}
+}
+
+// bare runs Define NAME without a value (from): it gives a name that had
+// no value none still, and leaves any other value as it was.
+func (d *apacheDefines) bare(name, from, maybe string) {
+	key := asciiLower(name)
+	old, ok := d.vars[key]
+	if maybe == "" && (!ok && d.any == "" || ok && old.none) {
+		d.vars[key] = apacheDefine{from: from, none: true, why: from + " names it without a value, which gives it none" + envTail}
+	}
+}
+
+// undefine runs UnDefine NAME (from).
+func (d *apacheDefines) undefine(name, from, maybe string) {
+	key := asciiLower(name)
+	old, ok := d.vars[key]
+	switch {
+	case maybe == "":
+		d.vars[key] = apacheDefine{from: from, none: true, why: from + " took it away before the line" + envTail}
+	case ok && !old.none:
+		d.vars[key] = apacheDefine{from: from, why: maybe}
+	}
+}
+
+// doubtAll makes every variable not known from here on: a line Apache read
+// that Sifruno did not (why) may have set any of them or taken it away.
+func (d *apacheDefines) doubtAll(why string) {
+	for k, v := range d.vars {
+		d.vars[k] = apacheDefine{from: v.from, why: why}
+	}
+	d.any = cmp.Or(d.any, why)
+}
+
+// apacheUnknown is a variable (${NAME}) Apache put in as it read a line,
+// whose value Sifruno does not know, and why.
+type apacheUnknown struct{ name, why string }
+
+// known says so, for a note, without a final period.
+func (u *apacheUnknown) known() string {
+	return "Apache puts in the value of ${" + clip(u.name) + "} as it reads the line, and Sifruno does not know that value: " + u.why
+}
+
+// apacheVarLine is how Apache read a line, or a section's opening line,
+// that holds a variable: written are its words as written, its directive
+// or section name first, args the same words as Apache read them, and
+// unknown, by word, the first variable in it whose value Sifruno does not
+// know (nil for a word read whole); such a word stays as written in args.
+type apacheVarLine struct {
+	written, args []string
+	unknown       []*apacheUnknown
+}
+
+// first is the first variable of the line whose value is not known, nil
+// when Sifruno read the whole line as Apache did.
+func (l apacheVarLine) first() *apacheUnknown {
+	for _, u := range l.unknown {
+		if u != nil {
+			return u
+		}
+	}
+	return nil
+}
+
+// nodeWords are a line's words as written, its directive or section name
+// first.
+func nodeWords(n *htaccess.Node) []string {
+	return append([]string{n.Name}, n.Args...)
+}
+
+// hasVariable reports words that may hold a variable.
+func hasVariable(words []string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(w, "${") })
+}
+
+// holdsVariable reports a line or section that holds a variable, in its
+// own words or in a line within it.
+func holdsVariable(n *htaccess.Node) bool {
+	return (n.Kind == htaccess.KindDirective || n.Kind == htaccess.KindSection) && hasVariable(nodeWords(n)) || slices.ContainsFunc(n.Children, holdsVariable)
+}
+
+// unknownLine is a line each of whose words with a variable is not known,
+// for why.
+func unknownLine(words []string, why string) apacheVarLine {
+	l := apacheVarLine{written: words, args: words, unknown: make([]*apacheUnknown, len(words))}
+	for i, w := range words {
+		if j := strings.Index(w, "${"); j >= 0 {
+			name, _, _ := strings.Cut(w[j+2:], "}")
+			l.unknown[i] = &apacheUnknown{name: name, why: why}
+		}
+	}
+	return l
+}
+
+// resolveWords puts each variable's value (lookup, which says why when it
+// is not known) in a line's words (written) as ap_resolve_env does
+// (apacheDefines). Apache reads the line before it splits it into words,
+// so a "${" whose name runs on past its word to a "}" in a later word
+// leaves that word and the rest not known, and a name with a quote or a
+// backslash, which Apache reads before it takes the line's quotes off,
+// is not known either. A word a value leaves empty is not known: Apache
+// would not have read a word there unless it was quoted.
+func resolveWords(written []string, lookup func(name string) (value, why string)) apacheVarLine {
+	l := apacheVarLine{written: written, args: slices.Clone(written), unknown: make([]*apacheUnknown, len(written))}
+	for i, w := range written {
+		var b strings.Builder
+		var u *apacheUnknown
+		name := ""
+		rest := w
+		for u == nil {
+			j := strings.Index(rest, "${")
+			if j < 0 {
+				b.WriteString(rest)
+				break
+			}
+			b.WriteString(rest[:j])
+			k := strings.IndexByte(rest[j+2:], '}')
+			if k < 0 {
+				if slices.ContainsFunc(written[i+1:], func(s string) bool { return strings.Contains(s, "}") }) {
+					u = &apacheUnknown{name: rest[j+2:] + " …", why: "its name runs on past a space or a quote to a } in a later word, which Sifruno does not read as Apache does"}
+					for x := i; x < len(written); x++ {
+						l.unknown[x] = u
+					}
+					return l
+				}
+				b.WriteString(rest[j:])
+				break
+			}
+			name = rest[j+2 : j+2+k]
+			rest = rest[j+3+k:]
+			if strings.ContainsAny(name, "\"'\\") {
+				u = &apacheUnknown{name: name, why: "its name holds a quote or a backslash, which Apache reads before it takes the line's quotes off, so the name Apache looked up is not known"}
+				break
+			}
+			value, why := lookup(name)
+			if why != "" {
+				u = &apacheUnknown{name: name, why: why}
+				break
+			}
+			b.WriteString(value)
+		}
+		switch {
+		case u != nil:
+			l.unknown[i] = u
+		case b.Len() == 0 && w != "":
+			l.unknown[i] = &apacheUnknown{name: name, why: "the value Apache puts in leaves the word empty, and Apache splits the line into words only after it puts the values in, so whether it read a word there is not known"}
+		default:
+			l.args[i] = b.String()
+		}
+	}
+	return l
+}
+
+// resolve is line n as Apache read it where the walk stands: with each
+// variable's value put in (resolveWords), a copy of n; or n itself when it
+// holds no variable, or when a variable in it is not known, which
+// unresolved then keeps for its notes. l is how Apache read it, nil for a
+// line without a variable.
+func (w *apacheWalk) resolve(n *htaccess.Node, at apacheAt) (*htaccess.Node, *apacheVarLine) {
+	if n.Kind != htaccess.KindDirective && n.Kind != htaccess.KindSection {
+		return n, nil
+	}
+	if !strings.Contains(n.Name, "${") && !hasVariable(n.Args) {
+		return n, nil
+	}
+	words := nodeWords(n)
+	lookup := w.defs.lookup
+	if at.lost != "" {
+		lookup = func(string) (string, string) { return "", at.lost }
+	}
+	l := resolveWords(words, lookup)
+	if u := l.first(); u != nil {
+		w.unresolved[n] = u
+		return n, &l
+	}
+	r := *n
+	r.Name, r.Args = l.args[0], l.args[1:]
+	return &r, &l
+}
+
+// record keeps how Apache read line n (l) of a virtual host's own file, in
+// the virtual host the walk stands in, for ApacheMain.variables. A line
+// Apache read more than once with other values is not known.
+func (w *apacheWalk) record(at apacheAt, file string, n *htaccess.Node, l *apacheVarLine) {
+	if l == nil || at.vhost == nil || at.included || file != at.vfile {
+		return
+	}
+	lines := w.m.vars[at.key]
+	if lines == nil {
+		lines = map[int]apacheVarLine{}
+		w.m.vars[at.key] = lines
+	}
+	old, ok := lines[n.Line]
+	switch {
+	case !ok:
+		lines[n.Line] = *l
+	case !slices.Equal(old.args, l.args) || (old.first() == nil) != (l.first() == nil):
+		lines[n.Line] = unknownLine(l.written, "Apache reads this virtual host more than once, with other values for its variables each time, so which one the line has is not known")
+	}
+}
+
+// defineAt is where the Define lines of section n (name in lower case,
+// resolved) stand (apacheAt's dskip and dcond): Apache skips the lines of
+// an <IfModule> whose module the list of loaded modules decides it does
+// not read (ifModule), and of a <Macro>, whose lines its Use lines read;
+// whether it read those of another <IfModule>, <IfDefine>, <IfVersion>,
+// <IfFile>, <IfDirective> or <IfSection> Sifruno does not decide. Every
+// other section's lines it reads where they stand.
+func (w *apacheWalk) defineAt(file string, n *htaccess.Node, name string, at apacheAt) apacheAt {
+	switch {
+	case at.dskip:
+		return at
+	case name == "macro":
+		at.dskip = true
+		return at
+	case name == "ifmodule" && len(n.Args) == 1:
+		module, not := strings.CutPrefix(n.Args[0], "!")
+		if loaded, why := w.ifModule(module); why == "" {
+			at.dskip = loaded == not
+			return at
+		}
+	case name == "ifmodule", name == "ifdefine", name == "ifversion", name == "iffile", name == "ifdirective", name == "ifsection":
+	default:
+		return at
+	}
+	if at.dcond == nil {
+		at.dcond, at.dcondFile = n, file
+	}
+	return at
+}
+
+// define runs a Define or UnDefine line (name in lower case; l how Apache
+// read it, nil for a line without a variable) as Apache ran it where it
+// stands (apacheDefines). A line Apache refuses (a wrong number of words,
+// or a name with ":") is left out: Apache would not have started.
+func (w *apacheWalk) define(file string, n *htaccess.Node, l *apacheVarLine, name string, at apacheAt) {
+	if at.dskip {
+		return
+	}
+	args := n.Args
+	unknown := make([]*apacheUnknown, len(args))
+	if l != nil {
+		args, unknown = l.args[1:], l.unknown[1:]
+	}
+	from := clip(n.Name+" "+strings.Join(n.Args, " ")) + " (" + fmt.Sprintf("%s line %d", file, n.Line) + ")"
+	maybe := ""
+	if at.dcond != nil {
+		maybe = from + " stands inside " + sectionAt(at.dcond, at.dcondFile) + ", whose condition Sifruno does not decide, so whether Apache read it is not known"
+	}
+	switch {
+	case name == "define" && (len(args) < 1 || len(args) > 2), name == "undefine" && len(args) != 1:
+		return
+	case unknown[0] != nil:
+		// The line may set or take away any variable.
+		w.defs.doubtAll(from + " sets or takes away a variable whose name takes in ${" + clip(unknown[0].name) + "}, which Sifruno did not know there, so it may be this one")
+		return
+	case strings.Contains(args[0], ":"):
+		return
+	case name == "undefine":
+		w.defs.undefine(args[0], from, maybe)
+	case len(args) == 1:
+		w.defs.bare(args[0], from, maybe)
+	case unknown[1] != nil:
+		w.defs.set(args[0], apacheDefine{from: from, why: "its value, from " + from + ", takes in ${" + clip(unknown[1].name) + "}, which Sifruno did not know there"}, maybe)
+	default:
+		w.defs.set(args[0], apacheDefine{value: args[1], from: from}, maybe)
+	}
+}
+
+// apacheVars is how Apache read each line of a virtual host that holds a
+// variable (apacheSite).
+type apacheVars func(n *htaccess.Node) apacheVarLine
+
+// firstVars is how ParseApacheLoaded reads a virtual host's variables:
+// none is known until ApacheMain.Inherit reads them where Apache does
+// (variables).
+func firstVars(n *htaccess.Node) apacheVarLine {
+	return unknownLine(nodeWords(n), "Sifruno did not read Apache's configuration in the order Apache reads it (httpd -t -D DUMP_INCLUDES), so which Define lines Apache read before the line is not known")
+}
+
+// variables reads the site's virtual host again with its variables as the
+// walk read them where Apache reads them (apacheWalk.record), when it
+// holds one; a line the walk did not read, of a virtual host the walk did
+// not read, or of an Apache that did not list its files, keeps its
+// variables not known.
+func (m *ApacheMain) variables(s *ApacheSite) {
+	if s.node == nil || !holdsVariable(s.node) {
+		return
+	}
+	key := vhostKey(s.File, s.Line)
+	lines := m.vars[key]
+	walked := m.vhosts[key] != nil
+	*s = apacheSite(s.File, s.node, s.php.mods, func(n *htaccess.Node) apacheVarLine {
+		words := nodeWords(n)
+		why := "Sifruno did not read this line where Apache reads it, so which Define lines Apache read before it is not known"
+		switch {
+		case !m.listed:
+			why = "Apache did not list the files it reads (httpd -t -D DUMP_INCLUDES, from Apache 2.4.23), so which Define lines it read before the line is not known"
+		case !walked:
+			why = "Sifruno did not read this virtual host where Apache reads it (httpd -t -D DUMP_INCLUDES), so which Define lines Apache read before the line is not known"
+		}
+		if l, ok := lines[n.Line]; ok && walked && m.listed && slices.Equal(l.written, words) {
+			return l
+		}
+		return unknownLine(words, why)
+	})
 }

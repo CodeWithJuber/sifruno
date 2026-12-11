@@ -6,9 +6,17 @@
 #   artifacts/release/sifruno-linux-amd64.tar.gz.sha256
 #
 # The tarball unpacks to sifruno-linux-amd64/ with bin/ (sifruno, hostbroker,
-# hostsetup, panelctl, sifruno-files), ui/ (the built panel), phpmyadmin/
+# hostsetup, panelctl, sifruno-files, and the updater sifruno-update with the
+# get.sh it runs), ui/ (the built panel), phpmyadmin/
 # (phpMyAdmin's configuration and sign-in script), install.sh and a
 # SHA256SUMS of those files. Set SIFRUNO_RELEASE_OUT to write somewhere else.
+#
+# The programs say which Sifruno they are (sifruno --version, the panel's
+# Updates page). A release is built from its tag: SIFRUNO_RELEASE_TAG=v1.2.3,
+# or a clean checkout whose HEAD carries a vMAJOR.MINOR.PATCH tag. Any other
+# build is a development build and says "dev (<commit>)". SIFRUNO_RELEASE_TAG
+# is taken as given, also in a checkout with changes the tag's commit does
+# not hold, so set it only when building that tag's commit.
 set -euo pipefail
 umask 022
 
@@ -31,6 +39,36 @@ if [ ! -d "$REPO/node_modules" ] || [ ! -d "$REPO/web/node_modules" ]; then
   npm --prefix web ci --ignore-scripts --no-audit --no-fund"
 fi
 
+# The release tag must be vMAJOR.MINOR.PATCH: the panel compares it with
+# GitHub's latest release, and the broker's update operation accepts no
+# other form.
+release_tag='^v[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$'
+tag="${SIFRUNO_RELEASE_TAG:-}"
+if [ -n "$tag" ]; then
+  [[ "$tag" =~ $release_tag ]] || die "SIFRUNO_RELEASE_TAG must look like v1.2.3, not: $tag"
+elif git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 &&
+  [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+  for candidate in $(git -C "$REPO" tag --points-at HEAD 2>/dev/null); do
+    if [[ "$candidate" =~ $release_tag ]]; then
+      tag="$candidate"
+      break
+    fi
+  done
+fi
+if [ -n "$tag" ]; then
+  stamp="-X sifruno/internal/version.Tag=$tag"
+  echo "Version: $tag"
+elif commit="$(git -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null)"; then
+  if [ -n "$(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    commit="$commit-dirty"
+  fi
+  stamp="-X sifruno/internal/version.Commit=$commit"
+  echo "Version: dev ($commit), a development build: no release tag"
+else
+  stamp=""
+  echo "Version: unknown (not a Git checkout and no SIFRUNO_RELEASE_TAG)"
+fi
+
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
 root="$stage/$NAME"
@@ -41,7 +79,7 @@ echo "Building the programs (linux/amd64, CGO off, -trimpath)"
 # site's user (internal/sitefiles).
 for program in sifruno hostbroker hostsetup panelctl sifruno-files; do
   (cd "$REPO" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
-    go build -mod=readonly -trimpath -buildvcs=false -o "$root/bin/$program" "./cmd/$program")
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags "$stamp" -o "$root/bin/$program" "./cmd/$program")
 done
 
 echo "Building the panel UI"
@@ -49,6 +87,9 @@ echo "Building the panel UI"
 [ -f "$REPO/web/dist/index.html" ] || die "npm run panel:build left no web/dist/index.html"
 cp -R -- "$REPO/web/dist" "$root/ui"
 cp -- "$HERE/install.sh" "$root/install.sh"
+# The panel's updater (scripts/install/sifruno-update) and the one-line
+# installer it runs; install.sh installs both next to the programs.
+cp -- "$HERE/sifruno-update" "$HERE/get.sh" "$root/bin/"
 # phpMyAdmin's configuration and Sifruno's sign-in script for it; the
 # installer downloads phpMyAdmin itself and checks it against its pin.
 mkdir -p "$root/phpmyadmin"

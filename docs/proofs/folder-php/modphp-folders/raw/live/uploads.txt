@@ -1,0 +1,5 @@
+<?php
+header("Content-Type: text/plain");
+foreach (["memory_limit", "upload_max_filesize", "post_max_size", "max_input_vars", "max_execution_time", "max_input_nesting_level", "max_file_uploads", "max_input_time", "default_socket_timeout", "display_errors", "session.cookie_lifetime", "session.gc_maxlifetime", "pcre.recursion_limit"] as $n) {
+    echo $n, "=", var_export(ini_get($n), true), "\n";
+}

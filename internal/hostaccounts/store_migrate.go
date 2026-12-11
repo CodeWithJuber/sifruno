@@ -19,6 +19,7 @@ import (
 	"sifruno/internal/cpsource"
 	"sifruno/internal/htaccess"
 	"sifruno/internal/olsweb"
+	"sifruno/internal/sitemodel"
 )
 
 // Migrations are not written to the accounts' journal, as backups are not:
@@ -759,17 +760,26 @@ func (s *store) planDatabases(ctx context.Context, m migrationRecord, plan *Migr
 	if err != nil {
 		return err
 	}
-	dbs, err := cpsource.ParseDatabases(out, plan.Username)
+	dbs, leftDBs, err := cpsource.ParseDatabases(out, plan.Username)
 	if err != nil {
-		return unreadable(err, "databases (uapi Mysql list_databases)")
+		return unreadable("databases (uapi Mysql list_databases)")
 	}
 	command, _ = cpsource.DatabaseUsersCommand(plan.Username)
 	if out, err = s.cpanelAnswer(ctx, m, answers, func(a *CPanelAnswers) json.RawMessage { return a.DatabaseUsers }, command); err != nil {
 		return err
 	}
-	users, err := cpsource.ParseDatabaseUsers(out, plan.Username)
+	users, leftUsers, err := cpsource.ParseDatabaseUsers(out, plan.Username)
 	if err != nil {
-		return unreadable(err, "database users (uapi Mysql list_users)")
+		return unreadable("database users (uapi Mysql list_users)")
+	}
+	// A database or user whose name Sifruno cannot hold stays on the old
+	// server, said once in the plan; the rest moves.
+	listed := map[cpsource.LeftOut]bool{}
+	for _, l := range append(leftDBs, leftUsers...) {
+		if !listed[l] {
+			listed[l] = true
+			plan.NotCarried = append(plan.NotCarried, sitemodel.Item{Part: "database", Text: l.Text(plan.Username)})
+		}
 	}
 	names := make([]string, 0, len(dbs))
 	for _, d := range dbs {
@@ -799,10 +809,7 @@ func (s *store) planDatabases(ctx context.Context, m migrationRecord, plan *Migr
 	return nil
 }
 
-func unreadable(err error, what string) error {
-	if errors.Is(err, cpsource.ErrUnprefixed) {
-		return &MigrationError{Step: "source", Detail: installDetail([]byte(err.Error())) + ". Rename it on the old server to start with the account's name and _ first."}
-	}
+func unreadable(what string) error {
 	return &MigrationError{Step: "cpanel_output", Detail: "The old server's " + what + " could not be read."}
 }
 
@@ -1232,9 +1239,16 @@ func (s *store) sourceDatabase(ctx context.Context, m migrationRecord, r record,
 	if err != nil {
 		return "", err
 	}
-	dbs, err := cpsource.ParseDatabases(out, r.Account.Username)
+	dbs, left, err := cpsource.ParseDatabases(out, r.Account.Username)
 	if err != nil {
-		return "", unreadable(err, "databases (uapi Mysql list_databases)")
+		return "", unreadable("databases (uapi Mysql list_databases)")
+	}
+	// The database asked for is one whose name Sifruno cannot hold: say so,
+	// not that the account has no such database.
+	for _, l := range left {
+		if !l.User && l.Name == in.Database {
+			return "", &MigrationError{Step: "database", Detail: l.Text(r.Account.Username)}
+		}
 	}
 	if !slices.ContainsFunc(dbs, func(d cpsource.Database) bool { return d.Name == in.Database }) {
 		return "", &MigrationError{Step: "database", Detail: "The old server's account " + r.Account.Username + " has no database " + in.Database + "."}

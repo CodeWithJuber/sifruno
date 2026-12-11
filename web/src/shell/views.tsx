@@ -28,6 +28,7 @@ const MoveJob = lazy(() => import("@/MoveWebsite").then((m) => ({ default: m.Mov
 const WebsitesList = lazy(() => import("@/WebsitesPage").then((m) => ({ default: m.WebsitesList })));
 const WebsiteLayout = lazy(() => import("@/WebsiteLayout").then((m) => ({ default: m.WebsiteLayout })));
 const BackupStorage = lazy(() => import("@/BackupStorage").then((m) => ({ default: m.BackupStorage })));
+const Updates = lazy(() => import("@/Updates").then((m) => ({ default: m.Updates })));
 const FilesSitePicker = lazy(() => import("@/SiteFiles").then((m) => ({ default: m.FilesSitePicker })));
 const Customers = lazy(() => import("@/Customers").then((m) => ({ default: m.Customers })));
 const CustomerAccount = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerAccount })));
@@ -114,6 +115,10 @@ export function NetworkView() {
 
 export function BackupStorageView() {
   return <BackupStorage />;
+}
+
+export function UpdatesView() {
+  return <Updates />;
 }
 
 export function ActivityView() {

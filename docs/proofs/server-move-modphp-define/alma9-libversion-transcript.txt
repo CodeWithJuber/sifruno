@@ -1,0 +1,55 @@
+# 2026-12-08T21:55:21Z on AlmaLinux 9.9 (Chartreuse Bobcat), RPM version 4.16.1.3, grep (GNU grep) 3.6, uid 0
+# command sha256 8bb33aec0c542dd5f05f5561c65e99743d93abb080edc228d70b328bbbc6b675
+
+## 1. The real packages only
+$ sh -c ls -l /etc/httpd/modules/libphp* /usr/lib64/httpd/modules/libphp* /usr/lib/apache2/modules 2>&1
+ls: cannot access '/usr/lib/apache2/modules': No such file or directory
+-rwxr-xr-x 1 root root 5587952 Nov 18 07:51 /etc/httpd/modules/libphp.so
+lrwxrwxrwx 1 root root      54 Nov 18 07:56 /etc/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+-rwxr-xr-x 1 root root 5587952 Nov 18 07:51 /usr/lib64/httpd/modules/libphp.so
+lrwxrwxrwx 1 root root      54 Nov 18 07:56 /usr/lib64/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+[exit 2]
+$ bash -c "$(cat command-u01.txt)"
+[exit 0]
+== /etc/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+php 8.2.36
+X-Powered-By: PHP/8.2.36
+== /etc/httpd/modules/libphp82.so /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+php82-php 8.2.36
+X-Powered-By: PHP/8.2.36
+== /usr/lib64/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+php 8.2.36
+X-Powered-By: PHP/8.2.36
+== /usr/lib64/httpd/modules/libphp82.so /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+php82-php 8.2.36
+X-Powered-By: PHP/8.2.36
+--- stderr: 0 bytes
+
+## 2. Plus a copy of libphp.so that no package owns (/usr/lib64/httpd/modules/libphpcustom.so)
+$ cp /usr/lib64/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphpcustom.so
+[exit 0]
+[exit 0]
+== /etc/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+php 8.2.36
+X-Powered-By: PHP/8.2.36
+== /etc/httpd/modules/libphp82.so /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+php82-php 8.2.36
+X-Powered-By: PHP/8.2.36
+== /etc/httpd/modules/libphpcustom.so /usr/lib64/httpd/modules/libphpcustom.so
+file /usr/lib64/httpd/modules/libphpcustom.so is not owned by any package
+X-Powered-By: PHP/8.2.36
+== /usr/lib64/httpd/modules/libphp.so /usr/lib64/httpd/modules/libphp.so
+php 8.2.36
+X-Powered-By: PHP/8.2.36
+== /usr/lib64/httpd/modules/libphp82.so /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so
+php82-php 8.2.36
+X-Powered-By: PHP/8.2.36
+== /usr/lib64/httpd/modules/libphpcustom.so /usr/lib64/httpd/modules/libphpcustom.so
+file /usr/lib64/httpd/modules/libphpcustom.so is not owned by any package
+X-Powered-By: PHP/8.2.36
+--- stderr: 0 bytes, answer 842 bytes (bound 16384)
+$ rm -- /usr/lib64/httpd/modules/libphpcustom.so
+[exit 0]
+$ sh -c ls /usr/lib64/httpd/modules/ | grep -c libphp
+2
+[exit 0]

@@ -562,54 +562,111 @@ func uapiResult(out []byte, data any) error {
 }
 
 // ParseDatabases reads uapi Mysql list_databases: data is a list of
-// {database, disk_usage, users}. Every name must carry the account's
-// "<user>_" prefix, as Sifruno's databases do.
-func ParseDatabases(out []byte, user string) ([]Database, error) {
+// {database, disk_usage, users}. A database moves only when its name
+// carries the account's "<user>_" prefix and holds only letters, digits
+// and _, as Sifruno's databases do; any other stays on the old server and
+// is listed in left, as is a user any database names that fails the same
+// rule. One such name never stops the move of the rest (an accidental
+// "Restore a MySQL Database" upload in cPanel makes names such as
+// user_backup-1.2.2024_x.tar).
+func ParseDatabases(out []byte, user string) (dbs []Database, left []LeftOut, err error) {
 	var items []struct {
 		Database string   `json:"database"`
 		Users    []string `json:"users"`
 	}
 	if err := uapiResult(out, &items); err != nil || len(items) > MaxDatabases {
-		return nil, ErrOutput
+		return nil, nil, ErrOutput
 	}
-	dbs := make([]Database, 0, len(items))
+	dbs = make([]Database, 0, len(items))
+	seen := map[string]bool{}
 	for _, d := range items {
-		if !DatabasePattern.MatchString(d.Database) || !strings.HasPrefix(d.Database, user+"_") {
-			return nil, fmt.Errorf("%w: the database %q does not carry the account's %s_ prefix", ErrUnprefixed, clean(d.Database, 64), user)
+		if l, ok := leftOut(d.Database, user, false); !ok {
+			left = append(left, l)
+			continue
 		}
 		users := []string{}
 		for _, u := range d.Users {
-			if !DatabasePattern.MatchString(u) || len(u) > 47 || !strings.HasPrefix(u, user+"_") {
-				return nil, fmt.Errorf("%w: the database user %q does not carry the account's %s_ prefix", ErrUnprefixed, clean(u, 64), user)
+			if l, ok := leftOut(u, user, true); !ok {
+				if !seen[u] {
+					seen[u] = true
+					left = append(left, l)
+				}
+				continue
 			}
 			users = append(users, u)
 		}
 		dbs = append(dbs, Database{Name: d.Database, Users: users})
 	}
-	return dbs, nil
+	return dbs, left, nil
 }
 
-// ErrUnprefixed is a database or database user without the account's
-// prefix: Sifruno ties every database to its account by that prefix.
-var ErrUnprefixed = errors.New("a database name lacks the account's prefix")
+// LeftOut is a database or database user the move leaves on the old
+// server, because Sifruno cannot hold its name.
+type LeftOut struct {
+	// User: a database user; otherwise a database.
+	User bool
+	// Name is the name as the old server gave it, printable characters
+	// only, at most 64.
+	Name string
+	// Unprefixed: the name is one Sifruno could hold but for the account's
+	// "<user>_" prefix. Otherwise it holds other characters than letters,
+	// digits and _, or is too long.
+	Unprefixed bool
+}
+
+// leftOut checks one database (or, with isUser, database user) name of the
+// account user: ok when the move can carry it.
+func leftOut(name, user string, isUser bool) (LeftOut, bool) {
+	l := LeftOut{User: isUser, Name: clean(name, 64)}
+	fits := DatabasePattern.MatchString(name) && (!isUser || len(name) <= 47)
+	if fits && strings.HasPrefix(name, user+"_") {
+		return l, true
+	}
+	l.Unprefixed = fits
+	return l, false
+}
+
+// Text says what stays on the old server, why, and what to do, for the
+// account user.
+func (l LeftOut) Text(user string) string {
+	what, why, kind := "The database \""+l.Name+"\"", "its name holds characters other than letters, digits and _, which a database name here cannot hold", "database name"
+	if l.User {
+		what = "The database user \"" + l.Name + "\""
+		why = "its name holds characters other than letters, digits and _, or is longer than 47 characters, which a database user name here cannot"
+		kind = "database user name"
+	}
+	if l.Unprefixed {
+		why = "its name does not start with the account's name and _ (" + user + "_), as every " + kind + " here does"
+	}
+	if l.User {
+		return what + " is not copied, nor its grants: " + why + ". If a website signs in with it, make a database user on the website's Databases tab, grant it the database, and put the new name and password in the website's settings (wp-config.php for WordPress)."
+	}
+	next := "export it there (phpMyAdmin, Export) and import it into a new database on the website's Databases tab"
+	if l.Unprefixed {
+		next = "rename it on the old server to start with " + user + "_ and move the website again, or " + next
+	}
+	return what + " stays on the old server and is not copied: " + why + ". The rest of the website moves without it. If a website uses it, " + next + "."
+}
 
 // ParseDatabaseUsers reads uapi Mysql list_users: data is a list of {user,
-// shortuser, databases}. It returns the full user names.
-func ParseDatabaseUsers(out []byte, user string) ([]string, error) {
+// shortuser, databases}. It returns the full user names the move carries,
+// and in left those it leaves on the old server (ParseDatabases' rule).
+func ParseDatabaseUsers(out []byte, user string) (names []string, left []LeftOut, err error) {
 	var items []struct {
 		User string `json:"user"`
 	}
 	if err := uapiResult(out, &items); err != nil || len(items) > MaxUsers {
-		return nil, ErrOutput
+		return nil, nil, ErrOutput
 	}
-	names := make([]string, 0, len(items))
+	names = make([]string, 0, len(items))
 	for _, u := range items {
-		if !DatabasePattern.MatchString(u.User) || len(u.User) > 47 || !strings.HasPrefix(u.User, user+"_") {
-			return nil, fmt.Errorf("%w: the database user %q does not carry the account's %s_ prefix", ErrUnprefixed, clean(u.User, 64), user)
+		if l, ok := leftOut(u.User, user, true); !ok {
+			left = append(left, l)
+			continue
 		}
 		names = append(names, u.User)
 	}
-	return names, nil
+	return names, left, nil
 }
 
 func sqlString(s string) string {

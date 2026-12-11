@@ -281,7 +281,20 @@ type OLSSite struct {
 	// them with each request (PHPConfig::buildLsapiEnv).
 	PHP        []htaccess.PoolLine
 	PHPClipped bool
-	TLS        *TLSFiles
+	// PHPFolders are the PHP settings of the virtual host's contexts that
+	// set nothing else for a folder below the document root (olsPHPOnly),
+	// one for each folder, sorted by path and bounded
+	// (htaccess.BoundFolderPHP): each context's phpIniOverride lines read as
+	// the virtual host's are (htaccess.OLSPHPSettings), without a php_value
+	// or php_flag line for a setting a php_admin line of the virtual host
+	// or of a context above it locked, which did nothing there
+	// (src/http/phpconfig.cpp PHPConfig::merge keeps the parent's
+	// PHP_CONF_SYSTEM value over a child's other one). The lines that do
+	// not carry are Notes, and PHPFolderWarnings name the files such a
+	// context made PHP run before or after every script in its folder.
+	PHPFolders        []htaccess.FolderPHP
+	PHPFolderWarnings []htaccess.FileWarning
+	TLS               *TLSFiles
 	// Htaccess says OpenLiteSpeed acted on the rewrite rules of the
 	// website's .htaccess files: rewrite on and autoLoadHtaccess on, in the
 	// virtual host or, for autoLoadHtaccess, the server.
@@ -1168,6 +1181,7 @@ func (srv *olsServer) site(vh *olsNode, l *olsLoader) OLSSite {
 	}
 	var vhssl, rewrite, handler, phpIni, alias *olsNode
 	var webapps []string
+	var phpContexts []*olsNode
 	apps := map[string]*olsNode{}
 	first := func(n **olsNode, c *olsNode) {
 		if *n == nil {
@@ -1200,7 +1214,11 @@ func (srv *olsServer) site(vh *olsNode, l *olsLoader) OLSSite {
 				}
 				continue
 			}
-			at.context(n, v)
+			if olsPHPOnly(n, v) {
+				phpContexts = append(phpContexts, n)
+			} else {
+				at.context(n, v)
+			}
 		case "module":
 			if !strings.EqualFold(strings.TrimSpace(n.Value), "cache") {
 				at.refuse(n.Line, "module "+clip(n.Value)+": Sifruno does not convert this module's settings in a virtual host.")
@@ -1242,6 +1260,7 @@ func (srv *olsServer) site(vh *olsNode, l *olsLoader) OLSSite {
 	if phpIni != nil {
 		r.phpLines(phpIni, v)
 	}
+	r.phpFolders(phpContexts, v)
 	if vhssl != nil {
 		r.tls(vhssl, v)
 	}
@@ -1382,6 +1401,14 @@ func olsOpenAccess(n *olsNode) bool {
 // from another file is refused: the lines are read as the virtual host
 // file's own (OLSSite.Config).
 func (r *olsReader) phpLines(n *olsNode, v olsVars) {
+	r.s.PHP, r.s.PHPClipped, _ = r.overrideLines(n, v, "the virtual host's")
+}
+
+// overrideLines reads the PHP lines of one phpIniOverride block, whose
+// (the virtual host's, or a context's) it is: at most MaxPoolPHPLines, and
+// clipped says there were more. ok is false, after a refusal, when a line
+// stands in another file: lines are then those before it.
+func (r *olsReader) overrideLines(n *olsNode, v olsVars, whose string) (lines []htaccess.PoolLine, clipped, ok bool) {
 	for _, c := range n.Children {
 		switch c.Key {
 		case "php_value", "php_flag", "php_admin_value", "php_admin_flag":
@@ -1389,8 +1416,8 @@ func (r *olsReader) phpLines(n *olsNode, v olsVars) {
 			continue
 		}
 		if c.File != r.s.Config {
-			r.in(c).refuse(c.Line, "phpIniOverride: some of the virtual host's PHP settings are in "+clip(c.File)+", and this version reads them only in the virtual host's own file, so what its PHP was set to is not known.")
-			return
+			r.in(c).refuse(c.Line, "phpIniOverride: some of "+whose+" PHP settings are in "+clip(c.File)+", and this version reads them only in the virtual host's own file, so what its PHP was set to is not known.")
+			return lines, clipped, false
 		}
 		name, value := c.Value, ""
 		if i := strings.IndexAny(c.Value, " \t="); i >= 0 {
@@ -1399,12 +1426,169 @@ func (r *olsReader) phpLines(n *olsNode, v olsVars) {
 		if name == "" || len(name) > 128 {
 			continue
 		}
-		if len(r.s.PHP) == MaxPoolPHPLines {
-			r.s.PHPClipped = true
+		if len(lines) == MaxPoolPHPLines {
+			clipped = true
 			continue
 		}
-		r.s.PHP = append(r.s.PHP, htaccess.PoolLine{Line: c.Line, Directive: c.Key, Name: name, Value: v.expand(value, true)})
+		lines = append(lines, htaccess.PoolLine{Line: c.Line, Directive: c.Key, Name: name, Value: v.expand(value, true)})
 	}
+	return lines, clipped, true
+}
+
+// olsPHPOnly reports a context that only sets PHP for a folder below the
+// document root, which the site's PHPFolders carry (phpFolders): a static
+// context (no type, or "null": src/http/handlertype.cpp, a "static" one
+// skips the script handlers) for a plain URI that names a folder
+// ("/blog/", not "exp:" and not the root), served from that folder below
+// the document root (no location, an empty one, or one that names the
+// same folder: src/http/httpvhost.cpp configContext defaults it to
+// $DOC_ROOT and the URI, and reads a relative one below $DOC_ROOT), with
+// one phpIniOverride block and nothing else that changes what the folder
+// does. These lines change nothing there and are allowed
+// (src/http/httpcontext.cpp HttpContext::config, v1.9.5): allowBrowse 1,
+// OpenLiteSpeed's default; addDefaultCharset off, OpenLiteSpeed's default,
+// which CyberPanel writes in each context it makes and the copy's
+// virtual host does not change; and an empty rewrite block, as CyberPanel
+// writes one, which sets no rewrite setting (its enable, inherit, base
+// and rules are each read only when present). Any other line keeps the
+// context refused (context).
+func olsPHPOnly(n *olsNode, v olsVars) bool {
+	uri := strings.TrimSpace(n.Value)
+	if !n.Block || len(uri) < 3 || uri[0] != '/' || !strings.HasSuffix(uri, "/") || v.docRoot == "" {
+		return false
+	}
+	php := false
+	for _, c := range n.Children {
+		value := strings.TrimSpace(c.Value)
+		switch c.Key {
+		case "phpinioverride":
+			if php || !c.Block {
+				return false
+			}
+			php = true
+		case "allowbrowse":
+			if value != "1" {
+				return false
+			}
+		case "type":
+			if !strings.EqualFold(value, "null") {
+				return false
+			}
+		case "adddefaultcharset":
+			if !strings.EqualFold(value, "off") {
+				return false
+			}
+		case "rewrite":
+			if !c.Block || value != "" || len(c.Children) > 0 {
+				return false
+			}
+		case "location":
+			if value != "" && value[0] != '$' && value[0] != '/' {
+				value = "$DOC_ROOT/" + value
+			}
+			if at := v.path(value, true); value != "" && (at == "" || at != v.path("$DOC_ROOT"+uri, true)) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return php
+}
+
+// phpFolders reads the contexts that only set PHP (olsPHPOnly) into the
+// site's PHPFolders, in path order, so a context's lines are read after
+// those of the contexts above it. OpenLiteSpeed merges a context's
+// phpIniOverride over its parent's, the virtual host's or the context
+// above it (src/http/httpcontext.cpp inherit, phpconfig.cpp
+// PHPConfig::merge): a context's own line wins for its name, unless the
+// parent's is a php_admin line and its own is not, and the copy's
+// contexts do the same (olsweb phpfolders.go). So a context's php_value
+// or php_flag line for a setting the virtual host or a context above it
+// locks did nothing there, and is a note; a php_admin line carries,
+// locked. Each line that does not carry is a note too, and a context
+// whose engine line turned PHP off refuses the site, as the virtual
+// host's does (discover.go olsBlock). Two contexts for one path refuse
+// it: configVHContextList sorts the contexts by URI with a sort that need
+// not keep their order, and addContext keeps only the first, so which one
+// held is not known.
+func (r *olsReader) phpFolders(contexts []*olsNode, v olsVars) {
+	if len(contexts) == 0 {
+		return
+	}
+	uri := func(n *olsNode) string { return strings.TrimSpace(n.Value) }
+	slices.SortStableFunc(contexts, func(a, b *olsNode) int { return strings.Compare(uri(a), uri(b)) })
+	vhost, _ := htaccess.OLSPHPSettings(r.s.Config, r.s.PHP)
+	locks := map[string][]string{}
+	var folders []htaccess.FolderPHP
+	for i, n := range contexts {
+		at, path := r.in(n), uri(n)
+		of := "the virtual host's context for the folder " + clip(path)
+		if i > 0 && path == uri(contexts[i-1]) || i+1 < len(contexts) && path == uri(contexts[i+1]) {
+			at.refuse(n.Line, "context "+clip(path)+": the virtual host has more than one context for this path, and which one OpenLiteSpeed kept is not known, so what the website's PHP was set to there is not known. Keep one of them on the old server, then move the website again.")
+			continue
+		}
+		if r.s.PHPClipped {
+			at.note("php", n.Line, "The PHP settings of "+of+" are not carried: the virtual host sets more PHP settings than Sifruno reads ("+strconv.Itoa(MaxPoolPHPLines)+"), so which of them it locked is not known. If the folder's scripts need them, set them again after the move.")
+			continue
+		}
+		lines, clipped, ok := r.overrideLines(n.child("phpinioverride"), v, "the context's")
+		switch {
+		case !ok:
+			continue
+		case clipped:
+			at.note("php", n.Line, "The PHP settings of "+of+" are not carried: it sets more PHP settings than Sifruno reads ("+strconv.Itoa(MaxPoolPHPLines)+"). If the folder's scripts need them, set them again after the move.")
+			continue
+		}
+		php, off := htaccess.OLSPHPSettings(r.s.Config, lines)
+		if off != nil {
+			r.refuse(off.Line, "context "+clip(path)+": "+clip(off.Directive+" engine "+off.Value)+": the old server's LSPHP answered every PHP file in this folder with \"Forbidden\", and this server would run them. Sifruno does not move a website whose scripts were off in a folder.")
+			continue
+		}
+		folder := htaccess.FolderPHP{Path: path}
+		for _, s := range php.Settings {
+			above := ""
+			for p, names := range locks {
+				if strings.HasPrefix(path, p) && slices.Contains(names, s.Name) && (above == "" || len(p) > len(above)) {
+					above = p
+				}
+			}
+			switch {
+			case s.Admin:
+			case slices.Contains(vhost.Locked, s.Name):
+				r.note("php", s.Line, "The PHP setting "+s.Name+" in "+of+" is not carried: the virtual host sets it with a php_admin line, which a context's "+olsKind(lines, s)+" line cannot change, so the line did nothing there.")
+				continue
+			case above != "":
+				r.note("php", s.Line, "The PHP setting "+s.Name+" in "+of+" is not carried: the virtual host's context for the folder "+clip(above)+" sets it with a php_admin line, which a context below it cannot change with a "+olsKind(lines, s)+" line, so the line did nothing there.")
+				continue
+			}
+			folder.Settings = append(folder.Settings, s)
+		}
+		locks[path] = php.Locked
+		for _, w := range php.NotCarried {
+			r.note("php", w.Line, "The PHP setting "+clip(w.Directive)+" in "+of+" is not carried: "+strings.TrimSuffix(w.Reason, ".")+".")
+		}
+		if len(php.Own) > 0 {
+			at.note("info", n.Line, "The "+strings.TrimPrefix(of, "the ")+" told PHP where the old server keeps its error log, sessions, caches or temporary files ("+clip(strings.Join(php.Own, ", "))+"); this server's PHP keeps the website's in folders of its own.")
+		}
+		r.s.PHPFolderWarnings = append(r.s.PHPFolderWarnings, php.Warnings...)
+		folders = append(folders, folder)
+	}
+	kept, notes := htaccess.BoundFolderPHP(folders)
+	for _, n := range notes {
+		r.s.Notes = olsAddItem(r.s.Notes, sitemodel.Item{Part: "php", Text: n.Text, Where: n.Where})
+	}
+	r.s.PHPFolders = kept
+}
+
+// olsKind is the kind of the line s was read from: php_value or php_flag.
+func olsKind(lines []htaccess.PoolLine, s htaccess.PHPSetting) string {
+	for _, l := range lines {
+		if l.Line == s.Line {
+			return l.Directive
+		}
+	}
+	return "php_value"
 }
 
 // context refuses a context block, other than the one CyberPanel puts in

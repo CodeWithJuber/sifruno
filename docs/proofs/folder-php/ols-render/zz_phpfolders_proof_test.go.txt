@@ -1,0 +1,50 @@
+package olsweb
+
+// Live-proof helper, not committed: renders one site with PHP folders as
+// the broker would, for run.sh. PROOF_DOCROOT, PROOF_USER and PROOF_OUT
+// come from run.sh; without them the test is skipped.
+
+import (
+	"os"
+	"testing"
+)
+
+func TestZZRenderForLiveProof(t *testing.T) {
+	doc, user, out := os.Getenv("PROOF_DOCROOT"), os.Getenv("PROOF_USER"), os.Getenv("PROOF_OUT")
+	if doc == "" || user == "" || out == "" {
+		t.Skip("run by run.sh only")
+	}
+	set := func(name, value string, flag, admin bool) PHPSetting {
+		return PHPSetting{Name: name, Value: value, Flag: flag, Admin: admin}
+	}
+	s := Server{
+		Listeners: []Listener{{Name: "http", Address: "*", Port: 80}},
+		Sites: []Site{{
+			Name: "shop", Username: user, Group: user,
+			Domains: []string{"shop.example.com"}, DocRoot: doc, PHPVersion: "8.3",
+			Limits: Limits{PHPChildren: 4, MemoryMiB: 1024},
+			PHPSettings: []PHPSetting{set("memory_limit", "256M", false, false), set("post_max_size", "16M", false, true)},
+			Folders: []Folder{
+				{Path: "/blog/members/", Hosts: HostsAll, Realm: &FolderRealm{Name: "Members", UserFile: RealmRoot + "/shop/realm1.htpasswd"}},
+				{Path: "/old/", Hosts: HostsNone},
+				{Path: "/staff/", Hosts: HostsOnly, Networks: []string{"127.0.0.0/8"}},
+			},
+			PHPFolders: []PHPFolder{
+				{Path: "/blog/", Settings: []PHPSetting{set("max_execution_time", "60", false, false), set("session.gc_maxlifetime", "4444", false, true), set("upload_max_filesize", "32M", false, false)}},
+				{Path: "/blog/members/", Settings: []PHPSetting{set("session.gc_maxlifetime", "5555", false, false), set("upload_max_filesize", "64M", false, false)}},
+				{Path: "/blog/wp-admin/", Settings: []PHPSetting{set("memory_limit", "512M", false, false)}},
+				{Path: "/old/", Settings: []PHPSetting{set("max_input_vars", "3000", false, false)}},
+				{Path: "/staff/", Settings: []PHPSetting{set("display_errors", "off", true, true)}},
+				{Path: "/staff/reports/", Settings: []PHPSetting{set("max_execution_time", "300", false, false)}},
+			},
+		}},
+	}
+	files, err := Render(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, files[VhostConfigPath("shop")], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("shadowed: %v", ShadowedPHPFolders(s.Sites[0]))
+}

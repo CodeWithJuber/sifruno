@@ -1,0 +1,12 @@
+./plain/index.php
+./www/blog/public/adminhtaccess/.htaccess
+./www/blog/public/adminhtaccess/index.php
+./www/blog/public/index.php
+./www/blog/public/other/index.php
+./www/blog/public/sub/.htaccess
+./www/blog/public/sub/deep/.htaccess
+./www/blog/public/sub/deep/index.php
+./www/blog/public/sub/index.php
+./www/blog/public/uploads/index.php
+./www/blog/public/uploads/keep/.htaccess
+./www/blog/public/uploads/keep/index.php

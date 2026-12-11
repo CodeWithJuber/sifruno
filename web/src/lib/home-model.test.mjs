@@ -406,7 +406,7 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
 
 test("the sidebar: eight jobs under their headings, the older screens under More, Account at the foot", () => {
   const admin = pages.sidebarMenu(false, "admin");
-  assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Files", "Customers", "Backups", "Server", "Security", "Settings"]);
+  assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Files", "Customers", "Backups", "Server", "Security", "Settings", "Updates"]);
   assert.deepEqual(admin.more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   assert.equal(admin.account?.label, "Account");
   const customer = pages.sidebarMenu(false, "customer");

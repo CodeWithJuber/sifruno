@@ -1,0 +1,281 @@
+package sitesource
+
+// Temporary proof test for u03-modphp-folders (run.sh copies it into
+// internal/sitesource as zz_folderphp_proof_test.go and removes it). It
+// reads what the live Apache listed (httpd -t -D DUMP_INCLUDES, httpd -M)
+// and the files it read, with the run's conf folder named /etc/apache2,
+// parses them as the move does, reads each .htaccess below the site's
+// DocumentRoot as the scan finds them, merges the folders
+// (ModPHPFolders), and compares, folder by folder and name by name, what
+// the copy would give each folder (its own settings laid over the site's
+// as OpenLiteSpeed's contexts cascade: deeper wins, a php_admin line above
+// locks) with what PHP printed in that folder on the live Apache.
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"sifruno/internal/htaccess"
+	"sifruno/internal/olsweb"
+)
+
+func zzfLive(t *testing.T, file string) map[string]string {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{}
+	for _, l := range strings.Split(string(b), "\n") {
+		name, rest, ok := strings.Cut(l, "=")
+		if !ok || strings.ContainsAny(name, " <") {
+			continue
+		}
+		values[name] = strings.Trim(rest, "'")
+	}
+	return values
+}
+
+func TestZZFolderPHPProof(t *testing.T) {
+	run, www := os.Getenv("PROOF_RUN"), os.Getenv("PROOF_WWW")
+	if run == "" || www == "" {
+		t.Skip("PROOF_RUN and PROOF_WWW not set")
+	}
+	conf := run + "/conf"
+	etc := func(s string) string { return strings.ReplaceAll(s, conf, "/etc/apache2") }
+	w := func(s string) string { return strings.ReplaceAll(s, www, "W") }
+	list, err := os.ReadFile(run + "/includes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods, err := os.ReadFile(run + "/modules.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{}
+	for _, l := range strings.Split(string(list), "\n") {
+		if i := strings.Index(l, conf+"/"); i >= 0 {
+			b, err := os.ReadFile(strings.TrimSpace(l[i:]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			texts[etc(strings.TrimSpace(l[i:]))] = etc(string(b))
+		}
+	}
+	inc, err := ParseApacheIncludes([]byte(etc(string(list))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadedMods := ParseApacheModules(mods)
+	m, err := ParseApacheMainLoaded(inc, answerFor(inc, texts), loadedMods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := "/etc/apache2/sites/blog.conf"
+	sites, err := ParseApacheLoaded(site, []byte(texts[site]), loadedMods)
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("%v %+v", err, sites)
+	}
+	m.Inherit(sites)
+	s := sites[0]
+	t.Logf("parser: names %q, DocumentRoot %q", s.Names, w(s.Root))
+	t.Logf("parser: ModPHP %q, mod_php %v, %d refused", w(s.ModPHP), s.PHPValue.ModPHP, len(s.Refused))
+	for _, p := range s.PHPValue.Settings {
+		t.Logf("parser: site setting %s=%s admin=%v flag=%v from %s line %d", p.Name, p.Value, p.Admin, p.Flag, p.File, p.Line)
+	}
+	for _, l := range s.FolderPHP {
+		t.Logf("parser: folder line %s %s %s %s (%s line %d, in %s)", l.Path, l.Directive, l.Name, l.Value, l.File, l.Line, w(l.Section))
+	}
+	for _, n := range s.Notes {
+		t.Logf("parser: note [%s] %s: %s", n.Part, n.Where, w(n.Text))
+	}
+	for _, n := range s.Refused {
+		t.Logf("parser: refused %s: %s", n.Where, w(n.Text))
+	}
+
+	// The scan's view of the folders' .htaccess files: the file's path
+	// below the DocumentRoot and the folder's URL path.
+	lines := slices.Clone(s.FolderPHP)
+	var files []string
+	err = filepath.WalkDir(s.Root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != ".htaccess" {
+			return err
+		}
+		rel, _ := filepath.Rel(s.Root, p)
+		urlPath := "/"
+		if dir := filepath.Dir(rel); dir != "." {
+			urlPath = "/" + filepath.ToSlash(dir) + "/"
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		f, err := htaccess.Parse(b)
+		if err != nil {
+			return err
+		}
+		got := htaccess.HtaccessFolderPHPLines(f, filepath.ToSlash(rel), urlPath)
+		files = append(files, rel)
+		for _, l := range got {
+			t.Logf("scan: %s line %d: %s %s %s (folder %s)", l.File, l.Line, l.Directive, l.Name, l.Value, l.Path)
+		}
+		lines = append(lines, got...)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(files)
+	t.Logf("scan: .htaccess files below the DocumentRoot: %s", strings.Join(files, ", "))
+
+	folders, notes, warnings := ModPHPFolders(lines, s.PHPValue.Settings, s.PHPValue.AdminNotCarried)
+	for _, f := range folders {
+		for _, p := range f.Settings {
+			t.Logf("carried: folder %s: %s=%s admin=%v flag=%v from %s line %d", f.Path, p.Name, p.Value, p.Admin, p.Flag, p.File, p.Line)
+		}
+	}
+	for _, n := range notes {
+		t.Logf("folder note [%s] %s: %s", n.Part, n.Where, w(n.Text))
+	}
+	for _, x := range warnings {
+		t.Logf("folder warning %s line %d %s: %s", x.File, x.Line, x.Directive, x.Reason)
+	}
+
+	pass, noted, fail := 0, 0, 0
+	check := func(ok bool, what string) {
+		if ok {
+			t.Logf("PASS   %s", w(what))
+			pass++
+			return
+		}
+		t.Logf("FAIL   %s", w(what))
+		fail++
+	}
+	// The render's own check of what the copy would write.
+	var ols []olsweb.PHPFolder
+	for _, f := range folders {
+		of := olsweb.PHPFolder{Path: f.Path}
+		for _, p := range f.Settings {
+			of.Settings = append(of.Settings, olsweb.PHPSetting{Name: p.Name, Value: p.Value, Flag: p.Flag, Admin: p.Admin})
+		}
+		ols = append(ols, of)
+	}
+	err = olsweb.CheckPHPFolders(ols, 0)
+	check(err == nil, "olsweb.CheckPHPFolders accepts the folders the move carries (err: "+func() string {
+		if err != nil {
+			return err.Error()
+		}
+		return "none"
+	}()+")")
+	var paths []string
+	for _, f := range folders {
+		paths = append(paths, f.Path)
+	}
+	check(slices.Equal(paths, []string{"/sub/", "/sub/deep/", "/uploads/keep/"}), "folders carried: "+strings.Join(paths, ", ")+" (want /sub/, /sub/deep/, /uploads/keep/)")
+	check(s.PHPValue.ModPHP && s.ModPHP != "" && len(s.Refused) == 0, "the site's PHP is mod_php (the main server's SetHandler), nothing refused")
+
+	// effective is what the copy gives a folder: the site's settings, then
+	// each carried folder from the top down, a php_admin line above
+	// keeping its name.
+	effective := func(urlPath string) map[string]htaccess.PHPSetting {
+		eff := map[string]htaccess.PHPSetting{}
+		for _, p := range s.PHPValue.Settings {
+			eff[p.Name] = p
+		}
+		for _, f := range folders {
+			if !strings.HasPrefix(urlPath, f.Path) {
+				continue
+			}
+			for _, p := range f.Settings {
+				if prev, ok := eff[p.Name]; ok && prev.Admin && !p.Admin {
+					continue
+				}
+				eff[p.Name] = p
+			}
+		}
+		return eff
+	}
+	allNotes := slices.Concat(s.Notes, notes)
+	noteOn := func(name string) string {
+		for _, n := range allNotes {
+			if strings.Contains(n.Text, " "+name+" ") || strings.Contains(n.Text, " "+name+":") {
+				return n.Where + ": " + n.Text
+			}
+		}
+		return ""
+	}
+	flag := func(v string) string {
+		switch strings.ToLower(v) {
+		case "on", "1":
+			return "1"
+		case "off", "0", "":
+			return "0"
+		}
+		return v
+	}
+	plain := zzfLive(t, run+"/live/plain.txt")
+	status := func(name string) string {
+		b, _ := os.ReadFile(run + "/live/" + name + ".status")
+		return strings.TrimSpace(string(b))
+	}
+	for _, folder := range []struct{ url, page string }{{"/", "root"}, {"/sub/", "sub"}, {"/sub/deep/", "sub-deep"}, {"/uploads/keep/", "uploads-keep"}, {"/other/", "other"}} {
+		live := zzfLive(t, run+"/live/"+folder.page+".txt")
+		check(status(folder.page) == "200" && len(live) == 13, "folder "+folder.url+": PHP ran (HTTP "+status(folder.page)+", 13 settings printed)")
+		eff := effective(folder.url)
+		var names []string
+		for n := range live {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			got, from := plain[n], "php.ini's own (plain.test)"
+			isFlag := false
+			if p, ok := eff[n]; ok {
+				got, from, isFlag = p.Value, p.File+" line "+strconv.Itoa(p.Line), p.Flag
+			}
+			lv := live[n]
+			if isFlag {
+				got, lv = flag(got), flag(lv)
+			}
+			what := "folder " + folder.url + " " + n + ": live " + live[n] + ", the copy " + got + " (" + from + ")"
+			switch {
+			case got == lv:
+				check(true, what)
+			case noteOn(n) != "":
+				t.Logf("NOTED  %s; the plan names it: %s", w(what), w(noteOn(n)))
+				noted++
+			default:
+				check(false, what+", and no note names it")
+			}
+		}
+	}
+	// engine off: PHP did not run in /uploads; the move does not carry it
+	// and says so.
+	up, _ := os.ReadFile(run + "/live/uploads.txt")
+	engineNote := ""
+	for _, n := range notes {
+		if strings.Contains(n.Text, "engine off for the folder /uploads/") {
+			engineNote = n.Text
+		}
+	}
+	check(status("uploads") == "200" && strings.HasPrefix(string(up), "<?php") && !slices.Contains(paths, "/uploads/") && engineNote != "", "folder /uploads/: live sent index.php as its source text (engine off); the move carries nothing for it and its note says so")
+	// php_admin_value in a .htaccess: Apache refused the folder; the move
+	// reads no line from it.
+	var fromAdmin []htaccess.FolderPHPLine
+	for _, l := range lines {
+		if l.Path == "/adminhtaccess/" {
+			fromAdmin = append(fromAdmin, l)
+		}
+	}
+	check(status("adminhtaccess") == "500" && len(fromAdmin) == 0, "folder /adminhtaccess/: live HTTP "+status("adminhtaccess")+" (Apache refuses php_admin_value in a .htaccess); the move reads no line from that file")
+	t.Logf("%d passed, %d noted (the copy differs and the plan names the line), %d failed", pass, noted, fail)
+	if fail > 0 {
+		t.Fail()
+	}
+}

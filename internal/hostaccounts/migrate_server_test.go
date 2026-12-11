@@ -628,3 +628,95 @@ func TestServerPlanCarriesThePoolsPHPSettings(t *testing.T) {
 		}
 	}
 }
+
+// scannedTree scans a document root holding files in folders below it.
+func scannedTree(t *testing.T, files map[string]string) htaccess.SiteResult {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := htaccess.Scan(dir, htaccess.LayoutSingle, htaccess.DefaultLimits())
+	if err != nil || len(report.Sites) != 1 {
+		t.Fatalf("scan: %v %+v", err, report)
+	}
+	return report.Sites[0]
+}
+
+// A PHP-FPM site's .user.ini files below the document root carry for
+// their own folders, except what the pool's php_admin lines or nginx's
+// PHP_ADMIN_VALUE locked, which the plan names; a site whose PHP read no
+// .user.ini carries none of them and the plan says so; an OpenLiteSpeed
+// site that reads none keeps its contexts' folders.
+func TestServerPHPSettingsCarryFolderUserINIs(t *testing.T) {
+	site := scannedTree(t, map[string]string{
+		".user.ini":          "memory_limit = 256M\n",
+		"sub/.user.ini":      "memory_limit = 512M\nmax_execution_time = 90\npost_max_size = 20M\n",
+		"sub/deep/.user.ini": "upload_max_filesize = 8M\n",
+	})
+	nginx := sitesource.ServerSite{Server: "nginx", PHPPass: "unix:/run/php-fpm/www.sock",
+		PHPValue: htaccess.PHPValueSettings("conf.d/blog.conf", 6, "post_max_size=16M"),
+		PoolPHP:  htaccess.PoolPHP{Locked: []string{"max_execution_time"}}}
+	nginx.PHPValue.Settings[0].Admin = true
+	conv := htaccess.ConvertSite(site)
+	items := serverPHPSettings(&conv, site, nginx)
+	want := []htaccess.FolderPHP{
+		{Path: "/sub/", Settings: []htaccess.PHPSetting{{File: "sub/.user.ini", Line: 1, Name: "memory_limit", Value: "512M"}}},
+		{Path: "/sub/deep/", Settings: []htaccess.PHPSetting{{File: "sub/deep/.user.ini", Line: 1, Name: "upload_max_filesize", Value: "8M"}}},
+	}
+	if !reflect.DeepEqual(conv.PHPFolders, want) {
+		t.Fatalf("folders = %+v", conv.PHPFolders)
+	}
+	for _, name := range []string{"max_execution_time", "post_max_size"} {
+		if !slices.ContainsFunc(items, func(i sitemodel.Item) bool {
+			return strings.Contains(i.Text, name) && strings.Contains(i.Text, "cannot change") && strings.HasPrefix(i.Where, "sub/.user.ini line ")
+		}) {
+			t.Errorf("no lock note for %s: %+v", name, items)
+		}
+	}
+
+	// mod_php reads no .user.ini, at any level.
+	conv = htaccess.ConvertSite(site)
+	items = serverPHPSettings(&conv, site, sitesource.ServerSite{Server: "apache", ModPHP: "/etc/apache2/mods-enabled/php8.3.conf line 2", PHPValue: htaccess.PHPINI{ModPHP: true}})
+	if len(conv.PHPFolders) != 0 || !slices.ContainsFunc(items, func(i sitemodel.Item) bool {
+		return strings.HasPrefix(i.Text, "The website's .user.ini files (in its document root or folders below it) set PHP settings, but the old server ran the website's PHP in Apache's mod_php, which does not read those files")
+	}) {
+		t.Fatalf("mod_php: %+v %+v", conv.PHPFolders, items)
+	}
+
+	// An OpenLiteSpeed site whose LSPHP reads no .user.ini: its contexts'
+	// folders carry, and the files below say they did nothing.
+	ctx := []htaccess.FolderPHP{{Path: "/blog/", Settings: []htaccess.PHPSetting{{File: "vhconf.conf", Line: 40, Name: "memory_limit", Value: "384M"}}}}
+	conv = htaccess.ConvertSite(site)
+	items = serverPHPSettings(&conv, site, sitesource.ServerSite{Server: "openlitespeed", PHPSource: "lsphp83", PHPFolders: ctx})
+	if !reflect.DeepEqual(conv.PHPFolders, ctx) || !slices.ContainsFunc(items, func(i sitemodel.Item) bool {
+		return strings.HasPrefix(i.Text, "The website's .user.ini files (in its document root or folders below it) set PHP settings, but the old server's LSPHP reads those files only when")
+	}) {
+		t.Fatalf("openlitespeed: %+v %+v", conv.PHPFolders, items)
+	}
+}
+
+// The plan lists each folder's carried PHP settings after the site's, with
+// the folder and the file each came from, and a locked one says so.
+func TestMigrationMovedListsFolderPHP(t *testing.T) {
+	conv := htaccess.SiteConversion{
+		PHPSettings: []htaccess.PHPSetting{{File: ".user.ini", Line: 1, Name: "memory_limit", Value: "256M"}},
+		PHPFolders: []htaccess.FolderPHP{{Path: "/sub/", Settings: []htaccess.PHPSetting{
+			{File: "sub/.user.ini", Line: 1, Name: "memory_limit", Value: "512M"},
+			{File: "/etc/apache2/sites-enabled/blog.conf", Line: 9, Name: "upload_max_filesize", Value: "32M", Admin: true},
+		}}},
+	}
+	want := []MigrationFolder{
+		{File: ".user.ini", Path: "memory_limit", Rule: "PHP setting 256M"},
+		{File: "sub/.user.ini", Path: "memory_limit", Rule: "PHP setting 512M for the folder /sub/ and the folders below it"},
+		{File: "/etc/apache2/sites-enabled/blog.conf", Path: "upload_max_filesize", Rule: "PHP setting 32M for the folder /sub/ and the folders below it" + lockedPHPText},
+	}
+	if got := migrationMoved(conv); !reflect.DeepEqual(got, want) {
+		t.Fatalf("moved = %+v", got)
+	}
+}

@@ -60,14 +60,17 @@ func TestModPHPVirtualHostCarriesItsTopLevelPHPLines(t *testing.T) {
 	notes := items(a.Notes)
 	for _, line := range []string{
 		file + " line 7: The PHP setting open_basedir in the website's virtual host is not carried: open_basedir is a security setting this server keeps for itself; a website does not set it here.",
-		file + " line 10: php_value memory_limit: it is inside <Directory /var/www/blog/sub> (" + file + " line 9), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.",
 	} {
 		if !strings.Contains(notes, line) {
 			t.Errorf("notes lack %q:\n%s", line, notes)
 		}
 	}
-	if n := strings.Count(notes, "\n") + 1; n != 2 {
+	if n := strings.Count(notes, "\n") + 1; n != 1 {
 		t.Errorf("%d notes:\n%s", n, notes)
+	}
+	// The <Directory> line for one folder is kept for that folder.
+	if got := folderLinesText(a.FolderPHP); got != "/sub/ 10 memory_limit=133M" {
+		t.Errorf("folder lines %q", got)
 	}
 	// The site hands them on to the move.
 	site := siteNamed(t, ServerSites(nil, sites, nil), "blog.example.test")
@@ -291,6 +294,9 @@ func TestModPHPLinesInSectionsForTheWholeSite(t *testing.T) {
 		body     []string
 		modPHP   bool
 		settings string
+		// folders are the lines kept for one folder below the document
+		// root (folderLinesText).
+		folders string
 		// notes are "LINE: text" for each note the site has; refused the
 		// same for its one refusal.
 		notes   []string
@@ -389,10 +395,9 @@ func TestModPHPLinesInSectionsForTheWholeSite(t *testing.T) {
 		// whole site too, and a path counts as Apache cleans it
 		// (apachevhostdir_test.go has their cases).
 		{name: "other folders", body: []string{met, "<Directory /var/www/blo>", mem, "</Directory>", "<Directory /var/www/blog/sub>", "    php_value upload_max_filesize 64M", "</Directory>", "<Directory /var/www>", "    php_value post_max_size 70M", "</Directory>"},
-			modPHP: true, settings: "4 max_execution_time=21, 12 post_max_size=70M",
+			modPHP: true, settings: "4 max_execution_time=21, 12 post_max_size=70M", folders: "/sub/ 9 upload_max_filesize=64M",
 			notes: []string{
 				"6: php_value memory_limit: it is inside <Directory /var/www/blo> (" + at(5) + ")" + partOnly,
-				"9: php_value upload_max_filesize: it is inside <Directory /var/www/blog/sub> (" + at(8) + ")" + partOnly,
 			}},
 		{name: "the document root written with //", body: []string{met, "<Directory /var/www/blog//>", mem, "</Directory>"},
 			modPHP: true, settings: "4 max_execution_time=21, 6 memory_limit=144M"},
@@ -428,6 +433,9 @@ func TestModPHPLinesInSectionsForTheWholeSite(t *testing.T) {
 			a := phpSectionVhost(t, root, tc.body)
 			if a.PHPValue.ModPHP != tc.modPHP || phpSettingsText(a.PHPValue) != tc.settings {
 				t.Errorf("mod_php %v, settings %q; want %v, %q", a.PHPValue.ModPHP, phpSettingsText(a.PHPValue), tc.modPHP, tc.settings)
+			}
+			if got := folderLinesText(a.FolderPHP); got != tc.folders {
+				t.Errorf("folder lines %q, want %q", got, tc.folders)
 			}
 			notes := items(a.Notes)
 			for _, want := range tc.notes {
@@ -609,4 +617,14 @@ func TestVirtualHostAddTypeForModPHP(t *testing.T) {
 			t.Errorf("%s: refused %v", line, s.Refused)
 		}
 	}
+}
+
+// folderLinesText is a site's folder lines as "PATH LINE name=value",
+// joined by ", ".
+func folderLinesText(lines []htaccess.FolderPHPLine) string {
+	var out []string
+	for _, l := range lines {
+		out = append(out, fmt.Sprintf("%s %d %s=%s", l.Path, l.Line, l.Name, l.Value))
+	}
+	return strings.Join(out, ", ")
 }

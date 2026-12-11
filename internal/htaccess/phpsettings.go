@@ -101,6 +101,25 @@ type PHPSetting struct {
 // MaxSitePHPSettings bounds the settings one site carries; more refuse.
 const MaxSitePHPSettings = 32
 
+// FolderPHP is the PHP settings the old server gave one folder below the
+// document root only, over what the folder above it (or the site) already
+// had: Path as a protected folder's ("/blog/wp-admin/"), Settings each
+// once, by name, with the file and line each came from. The copy writes
+// them into an OpenLiteSpeed context for the folder (olsweb phpfolders.go).
+type FolderPHP struct {
+	Path     string       `json:"path"`
+	Settings []PHPSetting `json:"settings"`
+}
+
+// MaxSitePHPFolders bounds the folders one site carries PHP settings for,
+// and MaxSiteFolderPHPSettings their settings together; the plan names
+// what is over them and does not carry it (olsweb's MaxPHPFolders and
+// MaxPHPFolderSettings).
+const (
+	MaxSitePHPFolders        = 16
+	MaxSiteFolderPHPSettings = 128
+)
+
 type phpShape int
 
 const (

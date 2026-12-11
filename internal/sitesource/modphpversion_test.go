@@ -2,6 +2,7 @@ package sitesource
 
 import (
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -9,8 +10,9 @@ import (
 
 // The PHP version of a mod_php site on RHEL, whose modules/libphp.so names
 // none, comes from the package that installed that file
-// (ModPHPPackagesCommand, ModPHPPackage); the PHP-FPM guess
-// (modPHPVersion) is left for when the package does not say.
+// (ModPHPPackagesCommand, ModPHPPackage), or else from the version PHP
+// built into it (libversion_test.go); the PHP-FPM guess (modPHPVersion) is
+// left for when neither says.
 
 const (
 	rhelPHPLoad = "/etc/httpd/conf.modules.d/20-php.conf"
@@ -122,14 +124,14 @@ func TestParseModPHPPackages(t *testing.T) {
 		name, out string
 		want      []ModPHPFile
 	}{
-		{"RHEL", rhelPackages("php 8.2.27"), []ModPHPFile{{rhelLib, rhelRealLib, []RPMPackage{{"php", "8.2.27"}}}, {rhelRealLib, rhelRealLib, []RPMPackage{{"php", "8.2.27"}}}}},
-		{"Remi's collection", "== /etc/httpd/modules/libphp82.so " + scl + "\r\nphp82-php 8.2.36\r\n", []ModPHPFile{{"/etc/httpd/modules/libphp82.so", scl, []RPMPackage{{"php82-php", "8.2.36"}}}}},
+		{"RHEL", rhelPackages("php 8.2.27"), []ModPHPFile{{Path: rhelLib, Real: rhelRealLib, Packages: []RPMPackage{{"php", "8.2.27"}}}, {Path: rhelRealLib, Real: rhelRealLib, Packages: []RPMPackage{{"php", "8.2.27"}}}}},
+		{"Remi's collection", "== /etc/httpd/modules/libphp82.so " + scl + "\r\nphp82-php 8.2.36\r\n", []ModPHPFile{{Path: "/etc/httpd/modules/libphp82.so", Real: scl, Packages: []RPMPackage{{"php82-php", "8.2.36"}}}}},
 		{"no rpm", "", nil},
 		{"not owned", "== " + rhelLib + " " + rhelRealLib + "\nfile " + rhelRealLib + " is not owned by any package\n", []ModPHPFile{{Path: rhelLib, Real: rhelRealLib}}},
-		{"two owners", "== " + rhelLib + " " + rhelRealLib + "\nphp 8.2.27\nhttpd 2.4.62\n", []ModPHPFile{{rhelLib, rhelRealLib, []RPMPackage{{"php", "8.2.27"}, {"httpd", "2.4.62"}}}}},
+		{"two owners", "== " + rhelLib + " " + rhelRealLib + "\nphp 8.2.27\nhttpd 2.4.62\n", []ModPHPFile{{Path: rhelLib, Real: rhelRealLib, Packages: []RPMPackage{{"php", "8.2.27"}, {"httpd", "2.4.62"}}}}},
 		{"junk", "php 8.2.27\n== " + rhelLib + "\nphp 8.1.1\n== " + rhelLib + " modules/libphp.so\nphp 8.1.2\n== " + rhelLib + " /usr/lib64/httpd/modules/lib php.so\nphp 8.1.3\n== " + rhelLib + " " + rhelRealLib + "\nphp  8.2.27\nphp 8.2.27 x86_64\nphp 8.2.27\n== " + rhelLib + " /x\nphp 1.0.0\n",
-			[]ModPHPFile{{rhelLib, rhelRealLib, []RPMPackage{{"php", "8.2.27"}}}}},
-		{"package lines past the bound", "== " + rhelLib + " " + rhelRealLib + "\na 1\nb 2\nc 3\nd 4\ne 5\n", []ModPHPFile{{rhelLib, rhelRealLib, []RPMPackage{{"a", "1"}, {"b", "2"}, {"c", "3"}, {"d", "4"}}}}},
+			[]ModPHPFile{{Path: rhelLib, Real: rhelRealLib, Packages: []RPMPackage{{"php", "8.2.27"}}}}},
+		{"package lines past the bound", "== " + rhelLib + " " + rhelRealLib + "\na 1\nb 2\nc 3\nd 4\ne 5\n", []ModPHPFile{{Path: rhelLib, Real: rhelRealLib, Packages: []RPMPackage{{"a", "1"}, {"b", "2"}, {"c", "3"}, {"d", "4"}}}}},
 	} {
 		if got := ParseModPHPPackages([]byte(tc.out)); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s:\n%+v\nwant\n%+v", tc.name, got, tc.want)
@@ -145,16 +147,24 @@ func TestParseModPHPPackages(t *testing.T) {
 }
 
 // The command is fixed, reads with absolute programs, holds its bounds,
-// and asks about each folder ModPHPPackage names in its notes; an answer
-// for its every file fits the bound the broker reads.
+// asks rpm about each folder ModPHPPackage names in its notes and reads
+// the version built into the files there and in Debian's folder, but asks
+// rpm nothing about Debian's; an answer for its every file, with every
+// owner and version line, fits the bound the broker reads.
 func TestModPHPPackagesCommand(t *testing.T) {
 	c := ModPHPPackagesCommand
-	for _, part := range []string{"export LC_ALL=C; ", " /usr/bin/rpm -qf --qf '%{NAME} %{VERSION}\\n' -- \"$r\" 2>/dev/null | /usr/bin/head -n " + strconv.Itoa(maxModPHPOwners) + ";", "r=$(/usr/bin/readlink -f -- \"$f\")", `[ "$n" -gt ` + strconv.Itoa(maxModPHPFiles) + " ] && break;"} {
+	for _, part := range []string{
+		"export LC_ALL=C; [ -x /usr/bin/readlink ] || exit 0; ",
+		"r=$(/usr/bin/readlink -f -- \"$f\")",
+		`[ "$n" -gt ` + strconv.Itoa(maxModPHPFiles) + " ] && break;",
+		"case $f in " + debianModPHPDir + "/*) ;; *) [ -x /usr/bin/rpm ] && /usr/bin/rpm -qf --qf '%{NAME} %{VERSION}\\n' -- \"$r\" 2>/dev/null | /usr/bin/head -n " + strconv.Itoa(maxModPHPOwners) + ";; esac;",
+		" [ -x /usr/bin/grep ] && /usr/bin/grep -a -o -e '" + modPHPHeader + "[0-9][0-9.]\\{0,15\\}' -- \"$r\" 2>/dev/null | /usr/bin/sort -u | /usr/bin/head -n " + strconv.Itoa(maxModPHPVersions) + ";",
+	} {
 		if !strings.Contains(c, part) {
 			t.Errorf("the command lacks %q", part)
 		}
 	}
-	for _, dir := range modPHPDirs {
+	for _, dir := range append(slices.Clone(modPHPDirs), debianModPHPDir) {
 		if !strings.Contains(c, " "+dir+"/libphp*.so") {
 			t.Errorf("the command does not ask about %s", dir)
 		}
@@ -164,9 +174,11 @@ func TestModPHPPackagesCommand(t *testing.T) {
 	}
 	var answer string
 	for i := range maxModPHPFiles {
-		answer += "== /usr/lib64/httpd/modules/libphp" + strconv.Itoa(80+i) + ".so /opt/remi/php" + strconv.Itoa(80+i) + "/root/usr/lib64/httpd/modules/libphp.so\n" + strings.Repeat("php"+strconv.Itoa(80+i)+"-php 8.10.100\n", maxModPHPOwners)
+		answer += "== /usr/lib64/httpd/modules/libphp" + strconv.Itoa(80+i) + ".so /opt/remi/php" + strconv.Itoa(80+i) + "/root/usr/lib64/httpd/modules/libphp.so\n" + strings.Repeat("php"+strconv.Itoa(80+i)+"-php 8.10.100\n", maxModPHPOwners) +
+			modPHPHeader + "8.10.100.1234567\n" + modPHPHeader + "8.10.100.1234568\n"
 	}
-	if len(answer) > MaxModPHPAnswer || len(ParseModPHPPackages([]byte(answer))) != maxModPHPFiles {
+	files := ParseModPHPPackages([]byte(answer))
+	if len(answer) > MaxModPHPAnswer || len(files) != maxModPHPFiles || len(files[maxModPHPFiles-1].Versions) != maxModPHPVersions {
 		t.Errorf("a full answer is %d bytes, over %d", len(answer), MaxModPHPAnswer)
 	}
 }
@@ -187,6 +199,11 @@ func TestModPHPPackageGivesTheVersion(t *testing.T) {
 	loads := "The website's PHP ran in Apache's mod_php. Apache loads it from " + rhelLib + " (LoadModule in " + rhelLoadAt + "), and the old server's package manager (rpm) "
 	installed := loads + "says package php 8.2.27 installed the file it leads to (" + rhelRealLib + ")"
 	guess := " The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover."
+	// The version built into the file did not decide either
+	// (libversion_test.go): the answer did not hold the file, or the file
+	// held none.
+	notRead := " The old server's answer did not hold the version PHP built into that file either."
+	noBuilt := " The file it leads to (" + rhelRealLib + ") itself holds no version PHP built into it (X-Powered-By: PHP/X.Y.Z) either."
 	for _, tc := range []struct {
 		name   string
 		lib    ModPHPLibrary
@@ -201,19 +218,19 @@ func TestModPHPPackageGivesTheVersion(t *testing.T) {
 		{"found by the file a link leads to", ModPHPLibrary{Written: scl, At: rhelLoadAt, File: scl, Major: 8, Files: ParseModPHPPackages([]byte("== /etc/httpd/modules/libphp82.so " + scl + "\nphp82-php 8.2.36\n"))},
 			"php8.2-fpm", "Apache loads it from " + scl + " (LoadModule in " + rhelLoadAt + "), and the old server's package manager (rpm) says package php82-php 8.2.36 installed that file, so PHP 8.2 is the website's version."},
 		{"twice the same package", rhel(8, "php 8.2.27", "php 8.2.27"), "php8.2-fpm", installed + ", so PHP 8.2 is the website's version."},
-		{"no rpm", ModPHPLibrary{Written: "modules/libphp.so", At: rhelLoadAt, File: rhelLib, Major: 8}, "php8.3-fpm", loads + "did not name a package that installed that file." + guess},
-		{"not owned", rhel(8), "php8.3-fpm", loads + "did not name a package that installed that file." + guess},
-		{"another package", rhel(8, "httpd 2.4.62"), "php8.3-fpm", loads + "says package httpd 2.4.62 installed the file it leads to (" + rhelRealLib + "). httpd is not PHP's package (php, or Remi's phpXY-php for PHP X.Y), so its version is not taken." + guess},
-		{"not X.Y.Z", rhel(8, "php 8.4.0~RC1"), "php8.3-fpm", "8.4.0~RC1 is not a PHP version as Sifruno reads one (X.Y.Z), so it is not taken." + guess},
+		{"no rpm", ModPHPLibrary{Written: "modules/libphp.so", At: rhelLoadAt, File: rhelLib, Major: 8}, "php8.3-fpm", loads + "did not name a package that installed that file." + notRead + guess},
+		{"not owned", rhel(8), "php8.3-fpm", loads + "did not name a package that installed that file." + noBuilt + guess},
+		{"another package", rhel(8, "httpd 2.4.62"), "php8.3-fpm", loads + "says package httpd 2.4.62 installed the file it leads to (" + rhelRealLib + "). httpd is not PHP's package (php, or Remi's phpXY-php for PHP X.Y), so its version is not taken." + noBuilt + guess},
+		{"not X.Y.Z", rhel(8, "php 8.4.0~RC1"), "php8.3-fpm", "8.4.0~RC1 is not a PHP version as Sifruno reads one (X.Y.Z), so it is not taken." + noBuilt + guess},
 		{"not X.Y.Z either", rhel(8, "php 8.2"), "php8.3-fpm", "8.2 is not a PHP version as Sifruno reads one (X.Y.Z)"},
 		{"another version's collection", rhel(8, "php81-php 8.2.27"), "php8.3-fpm", "php81-php is the package of another PHP version than 8.2.27, so its version is not taken."},
-		{"two packages", rhel(8, "php 8.2.27", "php82-php 8.2.36"), "php8.3-fpm", "says more than one package installed the file it leads to (" + rhelRealLib + "): php 8.2.27, php82-php 8.2.36. So which PHP it is is not known." + guess},
+		{"two packages", rhel(8, "php 8.2.27", "php82-php 8.2.36"), "php8.3-fpm", "says more than one package installed the file it leads to (" + rhelRealLib + "): php 8.2.27, php82-php 8.2.36. So which PHP it is is not known." + noBuilt + guess},
 		// httpd -M names PHP 8's module (php_module), and the package is
 		// PHP 7's: the old server's only PHP-FPM of major version 8 is
 		// taken.
-		{"another major version", rhel(8, "php 7.4.33"), "php8.3-fpm", loads + "says package php 7.4.33 installed the file it leads to (" + rhelRealLib + "). That is PHP 7, while the old server's Apache loads PHP 8's module (php_module), so the package's version is not taken." + guess},
+		{"another major version", rhel(8, "php 7.4.33"), "php8.3-fpm", loads + "says package php 7.4.33 installed the file it leads to (" + rhelRealLib + "). That is PHP 7, while the old server's Apache loads PHP 8's module (php_module), so the package's version is not taken." + noBuilt + guess},
 		{"a file not asked about", ModPHPLibrary{Written: "/usr/local/lib/libphp.so", At: rhelLoadAt, File: "/usr/local/lib/libphp.so", Major: 8, Files: ParseModPHPPackages([]byte(rhelPackages("php 8.2.27")))},
-			"php8.3-fpm", "Apache loads it from /usr/local/lib/libphp.so (LoadModule in " + rhelLoadAt + "), and Sifruno asks the old server's package manager only about the libphp*.so files in /etc/httpd/modules, /usr/lib64/httpd/modules and /usr/lib/httpd/modules, so it did not ask which PHP installed that file." + guess},
+			"php8.3-fpm", "Apache loads it from /usr/local/lib/libphp.so (LoadModule in " + rhelLoadAt + "), and Sifruno asks the old server's package manager only about the libphp*.so files in /etc/httpd/modules, /usr/lib64/httpd/modules and /usr/lib/httpd/modules, so it did not ask which PHP installed that file. Sifruno reads the version PHP built into a library only for the libphp*.so files in /etc/httpd/modules, /usr/lib64/httpd/modules, /usr/lib/httpd/modules and /usr/lib/apache2/modules, so it did not read that file's either." + guess},
 		{"no ServerRoot", ModPHPLibrary{Written: "modules/libphp.so", At: rhelLoadAt, Major: 8, noRoot: "the configuration sets no ServerRoot before that line, so Apache read it below the one it was started with or built with, which Sifruno does not know"},
 			"php8.3-fpm", "The website's PHP ran in Apache's mod_php. Its LoadModule line (" + rhelLoadAt + ") names modules/libphp.so, which Apache reads below its ServerRoot, and the configuration sets no ServerRoot before that line, so Apache read it below the one it was started with or built with, which Sifruno does not know, so Sifruno did not ask the old server's package manager which PHP installed that file." + guess},
 		{"no LoadModule line", ModPHPLibrary{}, "php8.3-fpm", "The website's PHP ran in Apache's mod_php. Sifruno found no LoadModule line for it that Apache surely read, so it did not ask the old server's package manager which PHP installed it." + guess},
@@ -230,7 +247,7 @@ func TestModPHPPackageGivesTheVersion(t *testing.T) {
 	s := ServerSite{Server: "apache", ModPHP: rhelPHP + " line 42", modPHP: 8, Where: rhelBlog + " line 1"}
 	s.ModPHPPackage(rhel(8, "php 7.4.33"))
 	s.ResolvePHP(nil, nil)
-	if want := "That is PHP 7, while the old server's Apache loads PHP 8's module (php_module), so the package's version is not taken. The old server runs no PHP-FPM whose version Sifruno could read either, so which PHP version the website ran is not known, and this server's default PHP version is taken."; s.PHPSource != "" || len(s.Notes) != 1 || !strings.Contains(s.Notes[0].Text, want) {
+	if want := "That is PHP 7, while the old server's Apache loads PHP 8's module (php_module), so the package's version is not taken." + noBuilt + " The old server runs no PHP-FPM whose version Sifruno could read either, so which PHP version the website ran is not known, and this server's default PHP version is taken."; s.PHPSource != "" || len(s.Notes) != 1 || !strings.Contains(s.Notes[0].Text, want) {
 		t.Errorf("no PHP-FPM: source %q notes:\n%s", s.PHPSource, items(s.Notes))
 	}
 	// A site whose version is named, or whose PHP is not mod_php, is left
@@ -276,7 +293,8 @@ func TestRHELModPHPSiteTakesItsPackagesVersion(t *testing.T) {
 	lib.Files = nil
 	site.ModPHPPackage(lib)
 	site.ResolvePHP(pools, versions)
-	if want := "Apache loads it from " + rhelLib + " (LoadModule in " + rhelLoadAt + "), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version"; site.PHPSource != "php8.3-fpm" || !strings.Contains(items(site.Notes), want) {
+	notRead := " The old server's answer did not hold the version PHP built into that file either."
+	if want := "Apache loads it from " + rhelLib + " (LoadModule in " + rhelLoadAt + "), and the old server's package manager (rpm) did not name a package that installed that file." + notRead + " The old server's PHP-FPM is PHP 8.3, the only one of that major version"; site.PHPSource != "php8.3-fpm" || !strings.Contains(items(site.Notes), want) {
 		t.Errorf("no answer: source %q notes:\n%s", site.PHPSource, items(site.Notes))
 	}
 
@@ -304,7 +322,7 @@ func TestRHELModPHPSiteTakesItsPackagesVersion(t *testing.T) {
 	lib.Files = nil
 	site.ModPHPPackage(lib)
 	site.ResolvePHP(pools, versions)
-	want := rhelBlog + " line 1: The website's PHP ran in Apache's mod_php. Apache loads it from " + rhelLib + " (LoadModule in " + rhelLoadAt + "), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover."
+	want := rhelBlog + " line 1: The website's PHP ran in Apache's mod_php. Apache loads it from " + rhelLib + " (LoadModule in " + rhelLoadAt + "), and the old server's package manager (rpm) did not name a package that installed that file." + notRead + " The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover."
 	if notes := items(site.Notes); site.PHPSource != "php8.3-fpm" || notes != want {
 		t.Errorf("virtual host, no answer: source %q notes:\n%s\nwant\n%s", site.PHPSource, notes, want)
 	}
@@ -313,7 +331,7 @@ func TestRHELModPHPSiteTakesItsPackagesVersion(t *testing.T) {
 	site = ServerSites(nil, []ApacheSite{a}, nil)[0]
 	site.ModPHPPackage(lib)
 	site.ResolvePHP(nil, map[string]string{"/usr/sbin/php-fpm": "7.4"})
-	want = rhelBlog + " line 1: The website's PHP ran in Apache's mod_php. Apache loads it from " + rhelLib + " (LoadModule in " + rhelLoadAt + "), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM programs are PHP 7.4, none of them PHP 8, the module's major version, so which PHP version the website ran is not known, and this server's default PHP version is taken. Check the old server's (php -v there) and set the same here before cutover."
+	want = rhelBlog + " line 1: The website's PHP ran in Apache's mod_php. Apache loads it from " + rhelLib + " (LoadModule in " + rhelLoadAt + "), and the old server's package manager (rpm) did not name a package that installed that file." + notRead + " The old server's PHP-FPM programs are PHP 7.4, none of them PHP 8, the module's major version, so which PHP version the website ran is not known, and this server's default PHP version is taken. Check the old server's (php -v there) and set the same here before cutover."
 	if notes := items(site.Notes); site.PHPSource != "" || notes != want {
 		t.Errorf("virtual host, PHP 7.4 only: source %q notes:\n%s\nwant\n%s", site.PHPSource, notes, want)
 	}

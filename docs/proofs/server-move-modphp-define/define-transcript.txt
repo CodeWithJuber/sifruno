@@ -1,0 +1,223 @@
+## Apache's Define variables in what a move carries (live Apache + mod_php)
+date: 2026-12-08T22:03:40Z
+commit: f5189c6 (5 changed files; sha256 of internal/sitesource/apachemain.go d8d3cf919b2748b4)
+  Server version: Apache/2.4.58 (Ubuntu)
+  PHP 8.3.6 (cli) (built: Nov 18 2026 23:42:07) (NTS) (mod_php is libapache2-mod-php8.3, 8.3.6-0ubuntu0.24.04.14)
+R = run folder (conf/run/logs), W = /tmp/b10u02-www-head (pages; Apache's children run as nobody)
+
+--- conf/httpd.conf
+ServerRoot R/conf
+ServerName localhost
+Listen 127.0.0.1:53431
+PidFile R/run/httpd.pid
+DefaultRuntimeDir R/run
+Mutex file:R/run default
+ErrorLog R/logs/error.log
+LogLevel warn
+User nobody
+Group nogroup
+StartServers 1
+MinSpareServers 1
+MaxSpareServers 2
+Define WEB /tmp/b10u02-www-head/www
+LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so
+LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+TypesConfig /etc/mime.types
+DirectoryIndex index.php
+IncludeOptional mods/*.load
+IncludeOptional conf.d/*.conf
+IncludeOptional sites/*.conf
+# Read after the sites: the virtual host's ${LATE} came before it.
+Define LATE late-agent
+--- conf/conf.d/00-defines.conf
+Define BLOGNAME blog.test
+# A variable in a Define's value, put in as Apache reads the line.
+Define SITE ${WEB}/blog
+Define DOCROOT ${SITE}/public
+# A second Define: the last one read before the line holds.
+Define MEM 150M
+Define MEM 160M
+# Used as ${MIXED}: the name's case does not count.
+Define Mixed 4444
+Define GONE 7
+UnDefine GONE
+Define PHPHANDLER application/x-httpd-php
+# rewrite_module is not loaded: Apache skips this section, Define and all.
+<IfModule rewrite_module>
+    Define MEM 999M
+</IfModule>
+--- conf/conf.d/php.conf
+# mod_php's handler, as Debian's php8.3.conf sets it, named by a variable.
+<FilesMatch ".+\.ph(?:ar|p|tml)$">
+    SetHandler ${PHPHANDLER}
+</FilesMatch>
+--- conf/conf.d/admin.conf
+# The main server's <Directory> for the folder above the DocumentRoot,
+# named by a variable; a Define inside it holds everywhere after it.
+<Directory ${SITE}>
+    php_value upload_max_filesize 30M
+    Define NESTED 13
+</Directory>
+# GONE was taken away: Apache keeps ${GONE} as written.
+php_value max_input_time ${GONE}
+--- conf/sites/blog.conf
+<VirtualHost 127.0.0.1:53431>
+    ServerName ${BLOGNAME}
+    ServerAlias www.${BLOGNAME}
+    DocumentRoot ${DOCROOT}
+    php_value post_max_size 41M
+    <Directory ${DOCROOT}>
+        php_value memory_limit ${MEM}
+        php_value max_input_vars ${MIXED}
+        php_value max_file_uploads ${NESTED}
+        php_value user_agent ${LATE}
+        php_value max_input_nesting_level ${GONE}
+    </Directory>
+    <Directory ${SITE}/public/sub>
+        php_value default_socket_timeout 66
+    </Directory>
+</VirtualHost>
+--- conf/sites/plain.conf
+<VirtualHost 127.0.0.1:53431>
+    ServerName plain.test
+    DocumentRoot /tmp/b10u02-www-head/plain
+</VirtualHost>
+
+--- apache2 -t (AH00111 is Apache keeping a variable it has no value for as written)
+  [Tue Dec 08 22:03:40.622431 2026] [core:warn] [pid 6203] AH00111: Config variable ${GONE} is not defined
+  [Tue Dec 08 22:03:40.622509 2026] [core:warn] [pid 6203] AH00111: Config variable ${LATE} is not defined
+  [Tue Dec 08 22:03:40.622511 2026] [core:warn] [pid 6203] AH00111: Config variable ${GONE} is not defined
+  Syntax OK
+--- apache2 -S (the names as Apache read them, and its Define lines at the end)
+  [Tue Dec 08 22:03:40.682438 2026] [core:warn] [pid 6207] AH00111: Config variable ${GONE} is not defined
+  [Tue Dec 08 22:03:40.682535 2026] [core:warn] [pid 6207] AH00111: Config variable ${LATE} is not defined
+  [Tue Dec 08 22:03:40.682538 2026] [core:warn] [pid 6207] AH00111: Config variable ${GONE} is not defined
+  VirtualHost configuration:
+  127.0.0.1:53431        is a NameVirtualHost
+           default server blog.test (R/conf/sites/blog.conf:1)
+           port 53431 namevhost blog.test (R/conf/sites/blog.conf:1)
+                   alias www.blog.test
+           port 53431 namevhost plain.test (R/conf/sites/plain.conf:1)
+  ServerRoot: "R/conf"
+  Main DocumentRoot: "/var/www/html"
+  Main ErrorLog: "R/logs/error.log"
+  Mutex default: dir="R/run" mechanism=fcntl
+  Mutex mpm-accept: using_defaults
+  Mutex watchdog-callback: using_defaults
+  PidFile: "R/run/httpd.pid"
+  Define: DUMP_VHOSTS
+  Define: DUMP_RUN_CFG
+  Define: WEB=/tmp/b10u02-www-head/www
+  Define: BLOGNAME=blog.test
+  Define: SITE=/tmp/b10u02-www-head/www/blog
+  Define: DOCROOT=/tmp/b10u02-www-head/www/blog/public
+  Define: MEM=160M
+  Define: Mixed=4444
+  Define: PHPHANDLER=application/x-httpd-php
+  Define: NESTED=13
+  Define: LATE=late-agent
+  User: name="nobody" id=65534
+  Group: name="nogroup" id=65534
+[Tue Dec 08 22:03:40.701997 2026] [core:warn] [pid 6209] AH00111: Config variable ${GONE} is not defined
+[Tue Dec 08 22:03:40.702074 2026] [core:warn] [pid 6209] AH00111: Config variable ${LATE} is not defined
+[Tue Dec 08 22:03:40.702076 2026] [core:warn] [pid 6209] AH00111: Config variable ${GONE} is not defined
+--- started: pid 6210 (from R/run/httpd.pid), listening on 127.0.0.1:53431
+--- GET blog.test /index.php (a page at the DocumentRoot: what PHP applied)
+  DOCUMENT_ROOT='/tmp/b10u02-www-head/www/blog/public'
+  memory_limit='160M'
+  max_input_vars='4444'
+  max_file_uploads='13'
+  post_max_size='41M'
+  upload_max_filesize='30M'
+  default_socket_timeout='60'
+  user_agent='${LATE}'
+  max_input_nesting_level='${GONE}'
+  max_input_time='${GONE}'
+--- GET www.blog.test /sub/index.php (the alias, a page below the DocumentRoot)
+  DOCUMENT_ROOT='/tmp/b10u02-www-head/www/blog/public'
+  memory_limit='160M'
+  max_input_vars='4444'
+  max_file_uploads='13'
+  post_max_size='41M'
+  upload_max_filesize='30M'
+  default_socket_timeout='66'
+  user_agent='${LATE}'
+  max_input_nesting_level='${GONE}'
+  max_input_time='${GONE}'
+--- GET plain.test /index.php (php.ini's own values: no PHP line holds there)
+  DOCUMENT_ROOT='/tmp/b10u02-www-head/plain'
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_file_uploads='20'
+  post_max_size='8M'
+  upload_max_filesize='2M'
+  default_socket_timeout='60'
+  user_agent=''
+  max_input_nesting_level='64'
+  max_input_time='${GONE}'
+--- error.log
+  [Tue Dec 08 22:03:40.705625 2026] [core:warn] [pid 6209] AH00111: Config variable ${GONE} is not defined
+  [Tue Dec 08 22:03:40.705677 2026] [core:warn] [pid 6209] AH00111: Config variable ${LATE} is not defined
+  [Tue Dec 08 22:03:40.705680 2026] [core:warn] [pid 6209] AH00111: Config variable ${GONE} is not defined
+  [Tue Dec 08 22:03:40.728366 2026] [mpm_prefork:notice] [pid 6210] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Tue Dec 08 22:03:40.728376 2026] [core:notice] [pid 6210] AH00094: Command line: 'apache2 -f R/conf/httpd.conf'
+  [Tue Dec 08 22:03:40.819095 2026] [php:warn] [pid 6213] [client 127.0.0.1:35672] PHP Warning:  Invalid "max_input_time" setting. Invalid quantity "${GONE}": no valid leading digits, interpreting as "0" for backwards compatibility in Unknown on line 0
+  [Tue Dec 08 22:03:40.819153 2026] [php:warn] [pid 6213] [client 127.0.0.1:35672] PHP Warning:  Invalid "max_input_nesting_level" setting. Invalid quantity "${GONE}": no valid leading digits, interpreting as "0" for backwards compatibility in Unknown on line 0
+  [Tue Dec 08 22:03:40.827287 2026] [php:warn] [pid 6213] [client 127.0.0.1:35676] PHP Warning:  Invalid "max_input_time" setting. Invalid quantity "${GONE}": no valid leading digits, interpreting as "0" for backwards compatibility in Unknown on line 0
+  [Tue Dec 08 22:03:40.827305 2026] [php:warn] [pid 6213] [client 127.0.0.1:35676] PHP Warning:  Invalid "max_input_nesting_level" setting. Invalid quantity "${GONE}": no valid leading digits, interpreting as "0" for backwards compatibility in Unknown on line 0
+  [Tue Dec 08 22:03:40.833609 2026] [php:warn] [pid 6213] [client 127.0.0.1:35682] PHP Warning:  Invalid "max_input_time" setting. Invalid quantity "${GONE}": no valid leading digits, interpreting as "0" for backwards compatibility in Unknown on line 0
+--- stopped 6210 (by R/run/httpd.pid)
+
+### What the move's code makes of the same files (internal/sitesource, temporary zz_define_proof_test.go)
+parser: names ["blog.test" "www.blog.test"], DocumentRoot "W/www/blog/public"
+parser: ModPHP "/etc/apache2/conf.d/php.conf line 3" PHPHandler "" mod_php true, 0 refused
+parser: carried upload_max_filesize=30M from /etc/apache2/conf.d/admin.conf line 4
+parser: carried post_max_size=41M from /etc/apache2/sites/blog.conf line 5
+parser: carried memory_limit=160M from /etc/apache2/sites/blog.conf line 7
+parser: carried max_input_vars=4444 from /etc/apache2/sites/blog.conf line 8
+parser: carried max_file_uploads=13 from /etc/apache2/sites/blog.conf line 9
+parser: note [php] /etc/apache2/sites/blog.conf line 10: php_value user_agent: Apache puts in the value of ${LATE} as it reads the line, and Sifruno does not know that value: no Define line Apache read before the line gives it a value, so Apache took the value from its environment, or kept the text as written where that has none, and Sifruno does not read Apache's environment (Debian's apache2ctl fills it from /etc/apache2/envvars). It is not carried; if the site needs the setting, set it again in the website's PHP settings.
+parser: note [php] /etc/apache2/sites/blog.conf line 11: php_value max_input_nesting_level: Apache puts in the value of ${GONE} as it reads the line, and Sifruno does not know that value: UnDefine GONE (/etc/apache2/conf.d/00-defines.conf line 11) took it away before the line, so Apache took the value from its environment, or kept the text as written where that has none, and Sifruno does not read Apache's environment (Debian's apache2ctl fills it from /etc/apache2/envvars). It is not carried; if the site needs the setting, set it again in the website's PHP settings.
+parser: note [php] /etc/apache2/sites/blog.conf line 14: php_value default_socket_timeout: it is inside <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 13), so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+parser: note [php] /etc/apache2/conf.d/admin.conf line 8: php_value max_input_time ${GONE}: Apache's main server sets this with ${GONE} in the line. Apache puts in the value of ${GONE} as it reads the line, and Sifruno does not know that value: UnDefine GONE (/etc/apache2/conf.d/00-defines.conf line 11) took it away before the line, so Apache took the value from its environment, or kept the text as written where that has none, and Sifruno does not read Apache's environment (Debian's apache2ctl fills it from /etc/apache2/envvars). It is not carried; if the site needs the setting, set it again in the website's PHP settings.
+PASS  names blog.test, www.blog.test: Apache served blog.test and www.blog.test from this virtual host
+PASS  DocumentRoot W/www/blog/public: PHP saw DOCUMENT_ROOT W/www/blog/public
+PASS  the site's PHP is mod_php, from the main server's SetHandler ${PHPHANDLER}, nothing refused
+PASS  not carried default_socket_timeout: PHP applied the same to plain.test, a site with no PHP line of its own (60)
+PASS  carried max_file_uploads=13: PHP applied 13
+PASS  not carried max_input_nesting_level, named in a note: PHP applied ${GONE} (php.ini's own 64); the move names the line and does not carry it
+PASS  not carried max_input_time: PHP applied the same to plain.test, a site with no PHP line of its own (${GONE})
+PASS  carried max_input_vars=4444: PHP applied 4444
+PASS  carried memory_limit=160M: PHP applied 160M
+PASS  carried post_max_size=41M: PHP applied 41M
+PASS  carried upload_max_filesize=30M: PHP applied 30M
+PASS  not carried user_agent, named in a note: PHP applied ${LATE} (php.ini's own ); the move names the line and does not carry it
+PASS  expected carried memory_limit=160M from /etc/apache2/sites/blog.conf line 7: ${MEM}: the second Define (160M), not the first (150M) nor the one in the skipped <IfModule rewrite_module> (999M), in <Directory ${DOCROOT}>, DOCROOT from ${SITE} from ${WEB} (live 160M)
+PASS  expected carried max_input_vars=4444 from /etc/apache2/sites/blog.conf line 8: ${MIXED} from Define Mixed: the name's case does not count (live 4444)
+PASS  expected carried max_file_uploads=13 from /etc/apache2/sites/blog.conf line 9: ${NESTED} from a Define inside the main server's <Directory ${SITE}> (live 13)
+PASS  expected carried post_max_size=41M from /etc/apache2/sites/blog.conf line 5: the virtual host's top-level line, of a site whose DocumentRoot is ${DOCROOT} (live 41M)
+PASS  expected carried upload_max_filesize=30M from /etc/apache2/conf.d/admin.conf line 4: the main server's <Directory ${SITE}>, above the DocumentRoot (live 30M)
+PASS  expected not carried, variable not known: user_agent (used before its Define: Apache kept ${LATE} as written; PHP shows ${LATE}, php.ini's )
+PASS  expected not carried, variable not known: max_input_nesting_level (after UnDefine: Apache kept ${GONE} as written; PHP shows ${GONE}, php.ini's 64)
+PASS  expected not carried, variable not known: max_input_time (the main server's line after UnDefine; PHP shows ${GONE}, php.ini's ${GONE})
+PASS  expected not carried, part of the site only: default_socket_timeout in <Directory ${SITE}/public/sub> (live: 60 at the DocumentRoot, 66 in /sub)
+PASS  live: user_agent is ${LATE} as written: the Define LATE after the sites came too late
+PASS  live: <Directory ${SITE}/public/sub> applied in /sub only
+23 passed, 0 failed
+--- PASS: TestZZDefineProof (0.00s)
+PASS
+ok  	sifruno/internal/sitesource	0.011s
+--- removed the temporary test: gone
+git status of the worktree:
+   M internal/sitesource/apache.go
+   M internal/sitesource/apachemain.go
+   M internal/sitesource/apachevhostdir_test.go
+  ?? internal/hostaccounts/migrate_define_test.go
+  ?? internal/sitesource/apachedefine_test.go
+
+### Processes left
+$ pgrep -a -f apache2
+  (none)
+go test exit: 0

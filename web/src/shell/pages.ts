@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, Layers, ListChecks, Network, Plus, ScrollText, Server, Settings, ShieldCheck, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
+import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, Layers, ListChecks, Network, Plus, ScrollText, Server, Settings, ShieldCheck, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 // One list drives the sidebar, the command palette, the breadcrumb and the
@@ -8,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
 // signed-in person's Account at its foot. testId keeps the ids the browser
 // QA scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "hosting-accounts" | "account" | "setup" | "server" | "storage" | "network" | "backup-storage" | "security" | "api-tokens" | "settings" | "tour";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "hosting-accounts" | "account" | "setup" | "server" | "storage" | "network" | "backup-storage" | "security" | "api-tokens" | "settings" | "updates" | "tour";
 
 export interface Page {
   id: PageId;
@@ -52,9 +52,9 @@ export type MenuGroupId = "hosting" | "server" | "panel";
 export const menuGroups: readonly { id: MenuGroupId; label: string }[] = [
   { id: "hosting", label: "Websites and customers" },
   { id: "server", label: "Server" },
-  // Security and Settings are about the panel itself (who is signed in to
-  // it, what its AI may spend), so they share one heading rather than each
-  // sitting under a heading that repeats its own name.
+  // Security, Settings and Updates are about the panel itself (who is signed
+  // in to it, what its AI may spend, which Sifruno it runs), so they share one
+  // heading rather than each sitting under a heading that repeats its own name.
   { id: "panel", label: "This panel" },
 ];
 
@@ -89,6 +89,8 @@ export const pages: readonly Page[] = [
   { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", audience: "private", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
   { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", audience: "private", parent: "security", keywords: "whmcs billing api key" },
   { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", audience: "private", menu: "main", group: "panel", keywords: "ai spending budget limit" },
+  // Updating Sifruno itself: admins only (the server refuses customers).
+  { id: "updates", path: "/updates", label: "Updates", title: "Updates", subtitle: "Which Sifruno this server runs, and the latest release.", icon: CircleArrowUp, testId: "nav-updates", audience: "private", menu: "main", group: "panel", keywords: "update upgrade version release new sifruno" },
   { id: "activity", path: "/activity", label: "Activity", title: "Activity", subtitle: "", icon: History, testId: "nav-trail", audience: "private", menu: "more", keywords: "changes history recovery" },
   // The older hosting-accounts screen; it keeps the nav id the QA scripts click.
   { id: "hosting-accounts", path: "/customers/accounts", label: "Hosting accounts", title: "Hosting accounts", subtitle: "Linux accounts on this server and their home folders.", icon: Users, testId: "nav-accounts", audience: "private", menu: "more" },

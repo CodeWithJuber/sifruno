@@ -233,6 +233,44 @@
 
 ### Added
 
+- Updates: an admin opens **Updates** and sees which Sifruno the server
+  runs and the latest release on GitHub, with a link to what's new.
+  **Update now** asks first (the panel restarts and may not answer for a
+  minute or two; websites keep running), then follows the update and says
+  how it went: "Sifruno v1.3.0 is installed", or what failed, why and
+  what to do, with the log's last lines under Technical details. With no
+  release published, or one that is not newer, it says so and offers
+  Check again. Customers get neither the page nor its API.
+
+  The panel asks GitHub's latest release with a 10-second timeout, a
+  1 MiB limit and a 5-minute cache (`GET /api/v1/updates`, admins only).
+  The broker's one update operation takes a validated release tag and
+  starts `/usr/local/lib/sifruno/bin/sifruno-update` in the transient
+  unit `sifruno-update.service`, one at a time. The updater runs that
+  release's get.sh with the options `install.sh` recorded in
+  `/etc/sifruno/install-options` and keeps its state and log in
+  `/var/lib/sifruno-update`. `sifruno --version` prints the release, which
+  `build-release.sh` stamps from the tag. docs/installation.md (Update
+  Sifruno) covers updating from the panel and from the command line.
+
+- A website moved from another Linux server keeps the PHP settings the old
+  server gave single folders below its document root:
+  - an Apache `<Directory>` section for a folder, when the site's PHP ran in
+    mod_php;
+  - a `.user.ini` in a folder, when the site's PHP read `.user.ini` files
+    (PHP-FPM, or LSPHP with `LSPHP_ENABLE_USER_INI=on`);
+  - an OpenLiteSpeed context that only sets PHP.
+
+  They are laid together as the old server applied them. A deeper folder
+  wins, and a `php_admin` line or nginx's `PHP_ADMIN_VALUE` keeps its lock;
+  each line that did nothing or does not carry is named in the plan. The
+  plan lists each folder's settings ("PHP setting 512M for the folder /sub/
+  and the folders below it"). The copy writes them as one OpenLiteSpeed
+  context per folder, at most 16 folders and 128 settings, and only while
+  the folder exists. Live runs on Apache with mod_php, on nginx with
+  PHP-FPM and on OpenLiteSpeed are in `docs/proofs/folder-php`. A folder's
+  `.htaccess` PHP lines are still not converted, as before.
+
 - Install with one command: `curl -fsSL https://get.hostlelo.com | sudo bash`
   runs `scripts/install/get.sh` on a fresh AlmaLinux 9 server. It checks
   the server, then downloads the latest release (or the tag `--version`
@@ -326,6 +364,24 @@
   names folders with a wildcard or a regular expression is no longer
   said to apply "there only": the plan says whether it applied to the
   website is not known and asks you to set the setting again if needed.
+- Move a website here, from another Linux server: an Apache website whose
+  PHP ran in mod_php from a library no package installed, such as a PHP
+  built from source or a copied `libphp.so`, now keeps its PHP version:
+  the move reads the version PHP built into that file. Before, with no
+  package to ask, it took the old server's PHP-FPM of that major version,
+  which may be another one.
+- Move a website here, from another Linux server: an Apache website
+  whose configuration uses variables, such as `Define SITE /var/www/blog`
+  with `DocumentRoot ${SITE}/public` and `<Directory ${SITE}>`, now moves
+  with its folder, its names and its PHP settings. The move puts in each
+  variable's value as Apache does, from the `Define` lines Apache read
+  before the line. Before, such a website was listed as `${blogname}`,
+  its folder was refused, and the PHP lines under `<Directory ${SITE}>`
+  were left behind. Where the move cannot know a value (the variable is
+  set after the line, taken away by `UnDefine`, or set only in Apache's
+  environment), it guesses nothing: the plan names the line and the
+  variable, and a website whose folder depends on one does not move
+  until the old server's line is changed.
 - SFTP keys: a website's Files tab has an SFTP access section with the
   server, username and website folder to copy, and its SSH keys (type,
   comment, fingerprint). Add SSH key takes a pasted public key and says
@@ -620,6 +676,24 @@
 
 ### Fixed
 
+- On a phone, an error's Technical details no longer run past the error
+  box and widen the page when they hold a long URL or path: the text now
+  wraps inside the box, on every page.
+- Moving a website from a cPanel server no longer stops when one of the
+  account's databases has a name Sifruno cannot hold, such as
+  `user_backup-5.26.2024_17-48-04_x.tar`, which cPanel's "Restore a MySQL
+  Database" makes when it is given a whole backup file. That database (or
+  database user) stays on the old server, the plan says so with what to do,
+  and the rest of the website moves. Before, the whole move failed with "a
+  database name lacks the account's prefix", although the name had the
+  prefix.
+
+- The panel sends its scripts as `text/javascript` on every server. Its
+  file server took the type from the host's MIME table, and AlmaLinux 9's
+  `/etc/mime.types` (from `mailcap`, which Apache installs) says
+  `application/javascript`, so the same build went out with another type
+  there than on Ubuntu. Scripts, stylesheets, SVG and JSON now carry the
+  panel's own types, whatever the host's table says.
 - A move's comparison lines keep the site's own words: a page title in any
   script, an accented letter or a typographic dash, and the arrow in
   "status 200 → 404", where they used to lose every character that was not

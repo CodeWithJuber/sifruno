@@ -351,6 +351,54 @@ func pinnedMigration(t *testing.T, s *store) Migration {
 	return m
 }
 
+// A database whose name Sifruno cannot hold (here one cPanel's "Restore a
+// MySQL Database" made from a whole backup file, as a real account had)
+// stays on the old server with a note in the plan; the rest of the account
+// still plans and moves. Before, the plan stopped with "a database name
+// lacks the account's prefix", although the name had the prefix.
+func TestMigrationPlanLeavesOutADatabaseItCannotName(t *testing.T) {
+	s, f, _ := migrateStore(t)
+	ctx := context.Background()
+	m := pinnedMigration(t, s)
+	odd := "fixtureacct_backup-5.26.2024_17-48-04_other1.tar"
+	f.answers["/usr/local/cpanel/bin/uapi --output=json --user=fixtureacct Mysql list_databases"] = `{"result":{"data":[` +
+		`{"database":"fixtureacct_wp","users":["fixtureacct_wpu"]},{"database":"` + odd + `","users":["fixtureacct_wpu","fixtureacct_old-user"]}],"status":1}}`
+	f.answers["/usr/local/cpanel/bin/uapi --output=json --user=fixtureacct Mysql list_users"] = `{"result":{"data":[{"user":"fixtureacct_wpu"},{"user":"fixtureacct_old-user"}],"status":1}}`
+	plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", Reason: "Move a website here"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(plan.Databases, []cpsource.Database{{Name: "fixtureacct_wp", Users: []string{"fixtureacct_wpu"}}}) || len(plan.Users) != 1 || plan.Users[0].Name != "fixtureacct_wpu" {
+		t.Fatalf("what moves: %+v %+v", plan.Databases, plan.Users)
+	}
+	var notes []string
+	for _, item := range plan.NotCarried {
+		if item.Part == "database" {
+			notes = append(notes, item.Text)
+		}
+	}
+	if len(notes) != 2 || !strings.HasPrefix(notes[0], `The database "`+odd+`" stays on the old server`) || !strings.HasPrefix(notes[1], `The database user "fixtureacct_old-user" is not copied`) {
+		t.Fatalf("notes, each said once: %q", notes)
+	}
+	// The SQL the source answers for users names only the users that move.
+	for _, c := range f.commands {
+		if strings.Contains(c, "old-user") {
+			t.Errorf("a command names the user left out: %s", c)
+		}
+	}
+	// Asked for by name, that database is refused with the same reason,
+	// not as one the account does not have.
+	rec, err := s.lockedMigration(m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.sourceDatabase(ctx, rec, record{Account: Account{Username: "fixtureacct"}}, MigrateDatabaseInput{Database: odd})
+	var failed *MigrationError
+	if !errors.As(err, &failed) || failed.Step != "database" || !strings.HasPrefix(failed.Detail, `The database "`+odd+`" stays on the old server`) {
+		t.Fatalf("the left-out database asked for: %v", err)
+	}
+}
+
 func TestMigrationPlanReadsTheAccount(t *testing.T) {
 	s, f, b := migrateStore(t)
 	ctx := context.Background()

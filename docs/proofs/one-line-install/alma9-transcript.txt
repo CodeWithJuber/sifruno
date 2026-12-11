@@ -1,0 +1,436 @@
+
+### Machine and inputs
+2026-12-08T22:40:53Z
+AlmaLinux 9.9 (Chartreuse Bobcat), x86_64, kernel 6.8.0-151-generic
+GNU bash, version 5.1.8(1)-release (x86_64-redhat-linux-gnu)
+curl 7.76.1 (x86_64-redhat-linux-gnu) libcurl/7.76.1 OpenSSL/3.5.9 zlib/1.2.11 nghttp2/1.43.0
+OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)
+Python 3.9.25
+get.sh sha256 c8164d2ea5d9a58f7d2533a4cc909a5333da265942e76902e4c0ed73c0579377, 20636 bytes
+real release: 2e6c7fc819e09054920615ff1b864c8f311a8cde03e1d847bd402cd1cb029339  sifruno-linux-amd64.tar.gz
+
+### Setup: a stand-in release, a throwaway CA and an HTTPS server on 127.0.0.1
+stand-in release: 3cafbf3346296eec5d6cfd116944819143941828c4989b08aafebf00bb5f7c29, 141 files in SHA256SUMS, install.sh replaced by the stub
+tampered copy: one byte changed at offset 20000000: www/good/sifruno-linux-amd64.tar.gz www/tampered/sifruno-linux-amd64.tar.gz differ: char 20000001, line 72683
+HTTPS server: python3 http.server, pid 20261, https://127.0.0.1:34067/ with the throwaway CA
+
+### Syntax and help
+PASS  bash -n get.sh
+$ bash get.sh --help
+Sifruno's one-line installer for a fresh AlmaLinux 9 server (x86_64).
+
+  curl -fsSL https://get.hostlelo.com | sudo bash
+  curl -fsSL https://get.hostlelo.com | sudo bash -s -- [OPTIONS]
+  sudo bash get.sh [OPTIONS]
+
+It downloads the latest Sifruno release from GitHub over HTTPS, checks its
+SHA-256 and every file in it against the release's SHA256SUMS, and runs the
+release's install.sh as root.
+
+Options for get.sh:
+  --version TAG       install the release with this tag, such as v0.1.0,
+                      instead of the latest one (or SIFRUNO_VERSION=TAG)
+  --release-url URL   install the tarball at this https:// address instead;
+                      its checksum must be at URL.sha256 (or
+                      SIFRUNO_RELEASE_URL=URL)
+  --sha256 HEX        also require the tarball's SHA-256 to be HEX, as
+                      published somewhere you trust (or SIFRUNO_SHA256=HEX)
+  -h, --help          show this help
+
+Every other option goes to install.sh unchanged:
+  --panel-host NAME   also serve the panel over HTTPS on port 8443 for this
+                      host name or IP (several: comma-separated)
+  --acme-email ADDR   turn on Let's Encrypt certificates for websites and the
+                      panel; accepts the certificate authority's terms
+  --public-ip ADDR    this server's public IP address, for DNS records
+  --no-start          install everything, but leave the Sifruno units off
+  --no-firewall       leave firewalld as it is
+  --dry-run           check the server and print the plan; change nothing
+
+Guide: https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md
+PASS  --help exits 0 and names get.sh's options and install.sh's
+
+### A good run: download over HTTPS, both checksums, install.sh with the options passed through
+$ bash get.sh --release-url https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz --panel-host panel.example.com --public-ip 203.0.113.10 --no-firewall --dry-run
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz
+ok: the tarball's SHA-256 is 3cafbf3346296eec5d6cfd116944819143941828c4989b08aafebf00bb5f7c29, as its .sha256 file says
+ok: all 141 files match the release's SHA256SUMS
+== Running the release's install.sh with: --panel-host panel.example.com --public-ip 203.0.113.10 --no-firewall --dry-run
+
+stub install.sh: ran from $T/tmp/sifruno-get.tJCBtGxz/release/sifruno-linux-amd64 as root, umask 0022
+stub install.sh: get.sh's folder is 700, owner root
+stub install.sh: 6 arguments: [--panel-host] [panel.example.com] [--public-ip] [203.0.113.10] [--no-firewall] [--dry-run]
+(exit 0)
+PASS  exit 0
+PASS  the tarball's SHA-256 checked before unpacking
+PASS  every file checked against SHA256SUMS
+PASS  install.sh got exactly the options get.sh did not know
+PASS  install.sh ran as root with umask 022 from the unpacked release
+PASS  get.sh's folder was root's alone (0700) while install.sh ran
+PASS  the temporary folder is gone afterwards
+The server's log for this run:
+server: "GET /good/sifruno-linux-amd64.tar.gz HTTP/1.1" 200 -
+server: "GET /good/sifruno-linux-amd64.tar.gz.sha256 HTTP/1.1" 200 -
+
+### The one-line form: curl ... | bash -s -- OPTIONS
+$ curl -fsSL https://127.0.0.1:34067/get.sh | bash -s -- --release-url https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz --sha256 3cafbf3346296eec5d6cfd116944819143941828c4989b08aafebf00bb5f7c29 --no-start
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz
+ok: the tarball's SHA-256 is 3cafbf3346296eec5d6cfd116944819143941828c4989b08aafebf00bb5f7c29, as its .sha256 file says and as --sha256 asked
+ok: all 141 files match the release's SHA256SUMS
+== Running the release's install.sh with: --no-start
+
+stub install.sh: ran from $T/tmp/sifruno-get.d94pM7eZ/release/sifruno-linux-amd64 as root, umask 0022
+stub install.sh: get.sh's folder is 700, owner root
+stub install.sh: 1 arguments: [--no-start]
+(exit 0)
+PASS  exit 0
+PASS  --sha256 checked as well
+PASS  install.sh got --no-start alone
+PASS  the temporary folder is gone afterwards
+
+### The release named by SIFRUNO_RELEASE_URL instead of the option
+$ SIFRUNO_RELEASE_URL=https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz bash get.sh
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz
+ok: the tarball's SHA-256 is 3cafbf3346296eec5d6cfd116944819143941828c4989b08aafebf00bb5f7c29, as its .sha256 file says
+ok: all 141 files match the release's SHA256SUMS
+== Running the release's install.sh
+
+stub install.sh: ran from $T/tmp/sifruno-get.GQt0QmAB/release/sifruno-linux-amd64 as root, umask 0022
+stub install.sh: get.sh's folder is 700, owner root
+stub install.sh: 0 arguments:
+(exit 0)
+PASS  exit 0, and install.sh got no options
+PASS  the temporary folder is gone afterwards
+
+### A tampered tarball is refused before it is unpacked
+$ STUB_MARKER=$T/ran bash get.sh --release-url https://127.0.0.1:34067/tampered/sifruno-linux-amd64.tar.gz
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/tampered/sifruno-linux-amd64.tar.gz
+
+get.sh: The downloaded tarball does not match its SHA-256, so get.sh stopped before unpacking it.
+  Why: The download was damaged or cut short, or the file is not the one the release published.
+  What to do: Run get.sh again. If it fails again, do not install it; report it privately: https://github.com/CodeWithJuber/sifruno/security/advisories/new
+  Technical details: expected 3cafbf3346296eec5d6cfd116944819143941828c4989b08aafebf00bb5f7c29, got 426748679f02cb4c7d8b2401b66c435b73ef880a09fcec3d5834c35c2a72915c, from https://127.0.0.1:34067/tampered/sifruno-linux-amd64.tar.gz
+(exit 1)
+PASS  exit 1
+PASS  says the tarball does not match its SHA-256
+PASS  names both SHA-256 values under Technical details
+PASS  install.sh did not run
+PASS  the temporary folder is gone afterwards
+
+### A .sha256 with another SHA-256 is refused
+$ STUB_MARKER=$T/ran bash get.sh --release-url https://127.0.0.1:34067/wrongsum/sifruno-linux-amd64.tar.gz
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/wrongsum/sifruno-linux-amd64.tar.gz
+
+get.sh: The downloaded tarball does not match its SHA-256, so get.sh stopped before unpacking it.
+  Why: The download was damaged or cut short, or the file is not the one the release published.
+  What to do: Run get.sh again. If it fails again, do not install it; report it privately: https://github.com/CodeWithJuber/sifruno/security/advisories/new
+  Technical details: expected 4d402deda937cca9ab7dc4a3ea02fa1ebf9b6818850decbd942aef26dfff62b0, got 3cafbf3346296eec5d6cfd116944819143941828c4989b08aafebf00bb5f7c29, from https://127.0.0.1:34067/wrongsum/sifruno-linux-amd64.tar.gz
+(exit 1)
+PASS  exit 1
+PASS  says the tarball does not match its SHA-256
+PASS  install.sh did not run
+PASS  the temporary folder is gone afterwards
+
+### A .sha256 that names another file is refused (sha256sum -c would have checked that file instead)
+$ cat othername/sifruno-linux-amd64.tar.gz.sha256
+250534b8575529308e0304cb8f03935a07730ee990209d315b2798cc845b9c00  decoy
+$ STUB_MARKER=$T/ran bash get.sh --release-url https://127.0.0.1:34067/othername/sifruno-linux-amd64.tar.gz
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/othername/sifruno-linux-amd64.tar.gz
+
+get.sh: The checksum file of the release at https://127.0.0.1:34067/othername/sifruno-linux-amd64.tar.gz is not the one line a release has.
+  Why: A release's .sha256 holds one line: the tarball's SHA-256 and the name sifruno-linux-amd64.tar.gz. Without it the download cannot be checked, so get.sh stopped before unpacking anything.
+  What to do: Run get.sh again. If it fails again, install from a release you build yourself (https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md).
+  Technical details: https://127.0.0.1:34067/othername/sifruno-linux-amd64.tar.gz.sha256
+(exit 1)
+PASS  exit 1
+PASS  says the checksum file is not a release's one line
+PASS  install.sh did not run
+PASS  the temporary folder is gone afterwards
+
+### A tarball that differs from the SHA-256 given with --sha256 is refused
+$ STUB_MARKER=$T/ran bash get.sh --release-url https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz --sha256 0000000000000000000000000000000000000000000000000000000000000000
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz
+
+get.sh: The downloaded tarball does not match the SHA-256 you gave with --sha256, so get.sh stopped before unpacking it.
+  Why: It matches the release's own .sha256 file, but not the value you trust, so the release may not be the one you meant.
+  What to do: Check the value and the release tag. Do not install a tarball whose SHA-256 differs from the published one.
+  Technical details: expected 0000000000000000000000000000000000000000000000000000000000000000, got 3cafbf3346296eec5d6cfd116944819143941828c4989b08aafebf00bb5f7c29, from https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz
+(exit 1)
+PASS  exit 1
+PASS  says it does not match the SHA-256 given with --sha256
+PASS  install.sh did not run
+PASS  the temporary folder is gone afterwards
+
+### A file changed after SHA256SUMS was made is refused, though the tarball matches its .sha256
+$ STUB_MARKER=$T/ran bash get.sh --release-url https://127.0.0.1:34067/innerbad/sifruno-linux-amd64.tar.gz
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/innerbad/sifruno-linux-amd64.tar.gz
+ok: the tarball's SHA-256 is a77e43a7cbeddbad110412ce71816768014cac8a2c846c1e9eb36855ca57189c, as its .sha256 file says
+
+get.sh: A file in the release does not match its SHA256SUMS.
+  Why: The tarball matched its checksum, so the release was damaged before it was published.
+  What to do: Do not install it. Install from a release you build yourself (https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md).
+  Technical details: ui/index.html: FAILED
+(exit 1)
+PASS  exit 1
+PASS  says a file does not match SHA256SUMS, and which
+PASS  install.sh did not run
+PASS  the temporary folder is gone afterwards
+
+### A tarball with an entry outside sifruno-linux-amd64/ is refused before it is unpacked
+$ STUB_MARKER=$T/ran bash get.sh --release-url https://127.0.0.1:34067/outside/sifruno-linux-amd64.tar.gz
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/outside/sifruno-linux-amd64.tar.gz
+ok: the tarball's SHA-256 is 79e18e10b9e6d334647ebf232f9f92f5575419414aed51336f3c3f5ed5a3d878, as its .sha256 file says
+
+get.sh: The tarball holds entries outside sifruno-linux-amd64/.
+  Why: A release unpacks into sifruno-linux-amd64/ only, so this is not one get.sh will unpack.
+  What to do: Install from a release you build yourself (https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md).
+  Technical details: evil.txt
+(exit 1)
+PASS  exit 1
+PASS  says the tarball holds entries outside the folder, and names one
+PASS  install.sh did not run
+PASS  the temporary folder is gone afterwards
+
+### A tarball with a link in it is refused before it is unpacked
+$ STUB_MARKER=$T/ran bash get.sh --release-url https://127.0.0.1:34067/symlink/sifruno-linux-amd64.tar.gz
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/symlink/sifruno-linux-amd64.tar.gz
+ok: the tarball's SHA-256 is 49a4ea5d823a733d516fa669829dacd1edb588e319faefd9bdee6a40f3e5c445, as its .sha256 file says
+
+get.sh: The tarball holds a link or a special file.
+  Why: A release holds plain files and folders only, and install.sh refuses anything else.
+  What to do: Install from a release you build yourself (https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md).
+(exit 1)
+PASS  exit 1
+PASS  says the tarball holds a link
+PASS  install.sh did not run
+PASS  the temporary folder is gone afterwards
+
+### Plain http is refused, as an address and after a redirect
+$ bash get.sh --release-url http://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz
+get.sh: --release-url takes an https:// address of a release tarball, not: http://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz
+Run get.sh --help to see the options.
+(exit 2)
+PASS  an http:// address: exit 2 before anything is downloaded
+$ STUB_MARKER=$T/ran bash get.sh --release-url https://127.0.0.1:34067/to-http/sifruno-linux-amd64.tar.gz
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/to-http/sifruno-linux-amd64.tar.gz
+
+get.sh: Downloading the release tarball failed (HTTP 302).
+  Why: The server did not hand out the file over HTTPS.
+  What to do: Run get.sh again in a few minutes.
+  Technical details: https://127.0.0.1:34067/to-http/sifruno-linux-amd64.tar.gz: curl: (1) Protocol "http" not supported or disabled in libcurl
+(exit 1)
+PASS  a redirect to http: exit 1, curl refused to follow it
+PASS  install.sh did not run
+PASS  the temporary folder is gone afterwards
+
+### A download cut off part-way runs nothing
+get.sh is 20636 bytes; its last line, the call to main, is 60 bytes:
+{ [ "${SIFRUNO_GET_FUNCTIONS_ONLY:-}" = 1 ] || main "$@"; }
+cut after 5120 bytes, ending [ASS+=("$@"); break ;;\n      *) PASS+=("$]:
+  bash: line 127: unexpected EOF while looking for matching `"'
+cut after 20596 bytes, ending [uns nothing at all.\n{ [ "${SIFRUNO_GET_F]:
+  bash: line 485: unexpected EOF while looking for matching `}'
+cut after 20634 bytes, ending [_FUNCTIONS_ONLY:-}" = 1 ] || main "$@"; ]:
+  bash: line 486: syntax error: unexpected end of file
+140 cut points: every 256 bytes up to the last line, then every byte of the last line before its closing brace
+PASS  no cut ran install.sh
+PASS  no cut started main (no '== ' line printed)
+PASS  no cut made a temporary folder
+PASS  the whole script without its final newline runs, as the whole file does
+
+### Not root: refused before anything is downloaded
+$ runuser -u nobody -- bash -s -- --release-url ... < get.sh
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+
+get.sh: This is not running as root (you are nobody).
+  Why: Sifruno's installer adds packages, a system user, systemd units and host policy, which only root can do.
+  What to do: Run it as root: curl -fsSL https://get.hostlelo.com | sudo bash (or sudo bash get.sh).
+(exit 1)
+PASS  exit 1, says it is not root and how to run it
+PASS  nothing was downloaded
+
+### This machine's own os-release (AlmaLinux 9) is accepted; stand-ins that are not AlmaLinux 9 are refused
+$ bash get.sh --dry-run   (reading this container's /etc/os-release)
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.9 (Chartreuse Bobcat), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Asking GitHub for the latest Sifruno release
+
+get.sh: Sifruno has no published release on GitHub yet.
+  Why: get.sh installs a release from https://github.com/CodeWithJuber/sifruno/releases, and GitHub has none there.
+  What to do: Build the release yourself and install it as the guide describes ("Build the release", then "Install"): https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md. This command works once the first release is published.
+(exit 1)
+PASS  this AlmaLinux 9 is accepted, and get.sh goes on to ask GitHub
+$ bash get.sh   (os-release of alma8)
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+
+get.sh: This server runs AlmaLinux 8.10 (Cerulean Leopard), not AlmaLinux 9.
+  Why: Sifruno's repositories, packages and host policy are built and tested for AlmaLinux 9 only.
+  What to do: Install on a fresh AlmaLinux 9 server. To try the panel on another Linux machine, build it from source: https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md#run-from-source-on-your-own-machine
+(exit 1)
+PASS  alma8 refused with exit 1
+$ bash get.sh   (os-release of rocky9)
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+
+get.sh: This server runs Rocky Linux 9.6 (Blue Onyx), not AlmaLinux 9.
+  Why: Sifruno's repositories, packages and host policy are built and tested for AlmaLinux 9 only.
+  What to do: Install on a fresh AlmaLinux 9 server. To try the panel on another Linux machine, build it from source: https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md#run-from-source-on-your-own-machine
+(exit 1)
+PASS  rocky9 refused with exit 1
+PASS  no temporary folder was made
+
+### No tar on a minimal image: a dry run stops with the command, a real run installs it with dnf
+$ PATH=$T/fakebin bash get.sh --release-url https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz --dry-run
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+
+get.sh: This server has no tar.
+  Why: The release is a .tar.gz file, and minimal images such as Linode's AlmaLinux 9 come without tar. A dry run changes nothing, so get.sh does not install them.
+  What to do: Run dnf -y install tar, then run get.sh again.
+(exit 1)
+PASS  dry run: exit 1, names tar and the dnf command, installs nothing
+$ PATH=$T/fakebin bash get.sh --release-url https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz --no-start
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+== Installing tar with dnf: the release is a .tar.gz file, and this minimal image has no tar
+stub dnf: -y -q install tar
+== Downloading the release at https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz
+ok: the tarball's SHA-256 is 3cafbf3346296eec5d6cfd116944819143941828c4989b08aafebf00bb5f7c29, as its .sha256 file says
+ok: all 141 files match the release's SHA256SUMS
+== Running the release's install.sh with: --no-start
+
+stub install.sh: ran from $T/tmp/sifruno-get.q4UV71b9/release/sifruno-linux-amd64 as root, umask 0022
+stub install.sh: get.sh's folder is 700, owner root
+stub install.sh: 1 arguments: [--no-start]
+(exit 0)
+PASS  real run: dnf -y -q install tar, then the install goes on
+PASS  the temporary folder is gone afterwards
+
+### The real dnf on this AlmaLinux 9: the tar package is removed, and get.sh has dnf install it again
+$ rpm -q tar; rpm -e --nodeps tar
+tar-1.34-13.el9_8.x86_64
+PASS  tar is gone from this machine
+$ bash get.sh --release-url https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz --dry-run
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+
+get.sh: This server has no tar.
+  Why: The release is a .tar.gz file, and minimal images such as Linode's AlmaLinux 9 come without tar. A dry run changes nothing, so get.sh does not install them.
+  What to do: Run dnf -y install tar, then run get.sh again.
+(exit 1)
+PASS  dry run: exit 1, names tar and the dnf command, installs nothing
+$ bash get.sh --release-url https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz --no-start
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+== Installing tar with dnf: the release is a .tar.gz file, and this minimal image has no tar
+
+Installed:
+  tar-2:1.34-13.el9_8.x86_64
+
+== Downloading the release at https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz
+ok: the tarball's SHA-256 is 3cafbf3346296eec5d6cfd116944819143941828c4989b08aafebf00bb5f7c29, as its .sha256 file says
+ok: all 141 files match the release's SHA256SUMS
+== Running the release's install.sh with: --no-start
+
+stub install.sh: ran from $T/tmp/sifruno-get.VCGj7EJj/release/sifruno-linux-amd64 as root, umask 0022
+stub install.sh: get.sh's folder is 700, owner root
+stub install.sh: 1 arguments: [--no-start]
+(exit 0)
+$ rpm -q tar
+tar-1.34-13.el9_8.x86_64
+PASS  real run: dnf installed tar, and the install went on with it
+PASS  the temporary folder is gone afterwards
+
+### install.sh fails: get.sh passes its exit status on, says so, and still cleans up
+$ STUB_EXIT=3 bash get.sh --release-url https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading the release at https://127.0.0.1:34067/good/sifruno-linux-amd64.tar.gz
+ok: the tarball's SHA-256 is 3cafbf3346296eec5d6cfd116944819143941828c4989b08aafebf00bb5f7c29, as its .sha256 file says
+ok: all 141 files match the release's SHA256SUMS
+== Running the release's install.sh
+
+stub install.sh: ran from $T/tmp/sifruno-get.BaUwMO9Z/release/sifruno-linux-amd64 as root, umask 0022
+stub install.sh: get.sh's folder is 700, owner root
+stub install.sh: 0 arguments:
+
+get.sh: install.sh ended with exit status 3. Its messages above say what happened and what to do.
+get.sh removes the downloaded release now. Once you have fixed the cause, run the same command again.
+(exit 3)
+PASS  exit 3, the stand-in's status
+PASS  says install.sh ended with exit status 3
+PASS  the temporary folder is gone afterwards
+
+### The real GitHub: no published release yet
+$ bash get.sh --dry-run   (asks https://api.github.com/repos/CodeWithJuber/sifruno/releases/latest)
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Asking GitHub for the latest Sifruno release
+
+get.sh: Sifruno has no published release on GitHub yet.
+  Why: get.sh installs a release from https://github.com/CodeWithJuber/sifruno/releases, and GitHub has none there.
+  What to do: Build the release yourself and install it as the guide describes ("Build the release", then "Install"): https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md. This command works once the first release is published.
+(exit 1)
+PASS  exit 1, says there is no published release and points to the guide
+$ bash get.sh --version v0.1.0 --dry-run
+== Sifruno's installer checks this server, downloads the release, verifies it and runs its install.sh
+ok: running as root on AlmaLinux 9.6 (Sage Margay), x86_64
+ok: curl, sha256sum, tar and gzip are here
+== Downloading Sifruno v0.1.0
+
+get.sh: There is no release tarball at https://github.com/CodeWithJuber/sifruno/releases/download/v0.1.0/sifruno-linux-amd64.tar.gz (HTTP 404).
+  Why: That release has no such file, or the tag or address is wrong.
+  What to do: Check the tag at https://github.com/CodeWithJuber/sifruno/releases (or the address you gave), then run get.sh again.
+(exit 1)
+PASS  a tag with no release: exit 1, HTTP 404 from GitHub's download address
+PASS  the temporary folder is gone afterwards
+
+### Functions: the tag from GitHub's answer, and the real release from build-release.sh
+tags read: [v0.1.0][v0.2.0-rc.1][]
+PASS  tag_name read from indented and compact JSON, nothing from an answer without one
+$ get.sh's checks on the real release (verify_tarball, check_entries, unpack, verify_tree; install.sh not run)
+ok: the tarball's SHA-256 is 2e6c7fc819e09054920615ff1b864c8f311a8cde03e1d847bd402cd1cb029339, as its .sha256 file says
+ok: all 141 files match the release's SHA256SUMS
+entries: 153
+PASS  the real release passes every check get.sh makes before install.sh
+
+### Clean-up
+PASS  the HTTPS server (pid 20261) is stopped
+PASS  nothing listens on port 34067
+
+75 passed, 0 failed

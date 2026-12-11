@@ -26,7 +26,10 @@
 //     root .htaccess as a phpIniOverride block (phpini.go), namespace 2 and
 //     cgroups 2 when an active site asks for
 //     them, a static context that maps /.well-known/acme-challenge/ to
-//     ACMEChallengeDir, a "module cache" block, and a rewrite
+//     ACMEChallengeDir, an active site's protected folders (access.go), one
+//     plain static context with its own phpIniOverride for each PHP folder
+//     a migration carried that no protected folder covers (phpfolders.go),
+//     a "module cache" block, and a rewrite
 //     block with .htaccess autoload plus vhost-level deny rules, then the
 //     site's redirects (redirect.go: a domain redirect is two RewriteCond
 //     lines, on the Host header and leaving the challenge path alone, and a

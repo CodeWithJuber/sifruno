@@ -278,8 +278,35 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
   written; a `[PATH=]` or `[HOST=]` section is not carried. Only when the
   old server's PHP for the site is PHP-FPM (`ServerSite.PHPSource` or
   `PHPPass`): mod_php never read it, so the plan then says it was not
-  carried. The preflight fetches it with the `.htaccess` files
-  (`--include=/.user.ini`).
+  carried. The preflight fetches it, and every folder's `.user.ini`, with
+  the `.htaccess` files.
+- PHP settings for single folders below the document root (2026-12-09),
+  `htaccess.FolderPHP`, one set per folder path. There are three sources:
+  - mod_php: the virtual host's literal `<Directory>` sections for a folder
+    (`sitesource.ModPHPFolders`), merged in Apache's order: shorter path
+    first, a folder's sections in configuration order;
+  - PHP-FPM, or LSPHP with `LSPHP_ENABLE_USER_INI=on`: each folder's
+    `.user.ini` (`htaccess.UserINIFolderPHP`, at most 64 files read);
+  - OpenLiteSpeed: a context for a folder below the document root whose
+    only setting is `phpIniOverride` (`OLSSite.PHPFolders`).
+
+  A `php_admin` line, the pool's, the virtual host's or a folder's above,
+  and nginx's `PHP_ADMIN_VALUE` lock their setting. A `.user.ini` line
+  for a locked setting did nothing and is noted. For OpenLiteSpeed, a
+  `.user.ini` at or above a context's folder beats the context's
+  `php_value` (`htaccess.LayFolderPHP`, as LSPHP applies them).
+  `htaccess.BoundFolderPHP` keeps at most 16 folders and 128 settings and
+  names the rest. The plan lists each folder's settings, and the copy
+  writes one OpenLiteSpeed context per folder, only while the folder
+  exists (`olsweb` phpfolders.go; the broker's check in
+  `hostaccounts/phpfolders_web*.go`).
+
+  Seen on:
+  - Apache 2.4.58 with mod_php 8.3.6;
+  - nginx 1.24 with PHP-FPM 8.3.6;
+  - OpenLiteSpeed 1.9.5 with LSPHP 8.3
+
+  (`docs/proofs/folder-php`).
 - The website's PHP-FPM pool's `php_value`, `php_flag`, `php_admin_value`
   and `php_admin_flag` lines (`htaccess.FPMPoolSettings`, 2026-12-08).
   The pool is the one that listens where `fastcgi_pass` or the Apache
@@ -982,24 +1009,75 @@ Choices made for the SSH adapter (2026-11-27), each reversible:
   the note now says whether it applied is not known, as the main server's
   note does. Seen on Apache 2.4.58 with mod_php 8.3.6
   (`docs/proofs/server-move-modphp-notes`).
+- **mod_php's version from the version PHP built into its library**
+  (2026-12-08). When rpm names no PHP package for the `libphp*.so` Apache
+  loads (a PHP built from source, or a copy no package owns), the move now
+  reads the version PHP built into that file. PHP sends
+  `X-Powered-By: PHP/X.Y.Z` from `SAPI_PHP_VERSION_HEADER` in
+  `main/SAPI.h`, a string compiled into the library. The read command
+  prints, for each file `readlink -f` leads to, at most two distinct such
+  strings (`grep -a -o`). It also lists Debian's `/usr/lib/apache2/modules`,
+  where a PHP built from source installs `libphp.so`, `libphp7.so` or
+  `libphp5.so`, for this string only. rpm's package still decides first. The
+  website takes PHP X.Y when the file holds exactly one string, it reads as
+  X.Y.Z, and X is the major version of the module Apache lists; the note
+  names the file and its `LoadModule` line. Otherwise the earlier rule
+  holds, and its note says why the file did not decide. Seen on AlmaLinux
+  9.9 with Remi's `php` and `php82-php` 8.2.36 and a copy of their
+  `libphp.so` that no package owns; batch 8's rpm read, run on the same
+  machine, named both real packages as its stand-ins did
+  (`docs/proofs/server-move-modphp-define`).
+- **Apache's `Define` variables** (2026-12-08). `${NAME}` in the lines a
+  move reads now takes the value Apache gave it: a `<Directory>` path (the
+  main server's and a virtual host's), a virtual host's `DocumentRoot`,
+  `ServerName` and `ServerAlias`, the handler lines (`SetHandler`,
+  `AddHandler`, `RemoveHandler`, `AddType`) with their `<Files>` and
+  `<FilesMatch>` sections, and the `php_*` lines. Apache puts the value in
+  as it reads each line, before it cuts the line into words
+  (`ap_build_config_sub` in `server/config.c`, `ap_resolve_env` in
+  `server/util.c`): one pass from the left, the name ends at the first
+  `}`, its case does not count, and `Define` and `UnDefine` run as they
+  are read, so a `Define` counts only for the lines after it, wherever it
+  stands (`set_define` in `server/core.c`). The move follows the same
+  order through the files Apache read. Where it cannot know the value,
+  the line is read as written, as before, and the note names the variable
+  and the reason: used before its `Define`, taken away by `UnDefine`, set
+  only in Apache's environment, defined in a section whose condition the
+  move does not decide or inside `<Macro>`, in a file Apache read and the
+  move did not, or a value Apache would split or unescape after putting it
+  in. A `DocumentRoot` whose variable is not known is never guessed: the
+  website does not move, and the note says which line to change on the old
+  server. Seen on Apache 2.4.58 with mod_php 8.3.6 on Ubuntu 24.04 and on
+  Apache 2.4.62 with mod_php 8.2.36 on AlmaLinux 9.9, 23 of 23 checks on
+  each (`docs/proofs/server-move-modphp-define`).
 
 Not built yet: the panel API clients for DirectAdmin and CyberPanel
 (CyberPanel publishes no API for listing websites; the move reads its
 OpenLiteSpeed configuration instead). PHP settings a move from another
 Linux server still leaves behind, each named in the plan:
 
-- an Apache virtual host's PHP lines in a section for part of the site or
-  under a condition other than PHP's module;
-- a `.user.ini` below the document root, which applied to its folder only;
+- an Apache virtual host's PHP lines in a section for part of the site
+  other than a literal `<Directory>` for a folder below the document root
+  (`<DirectoryMatch>`, a wildcard, `<Location>`, a section inside a
+  folder's `<Directory>`), or under a condition other than PHP's module;
+  the main server's `<Directory>` for a folder below the document root;
+  and a folder's `.htaccess` PHP lines, which the scan still refuses;
+- an Apache line whose variable the move cannot give a value: one set
+  only in Apache's environment (Debian's `/etc/apache2/envvars`, RHEL's
+  `/etc/sysconfig/httpd`, or `-D` on the command line), or after an
+  `Include` of a file the move does not read, such as certbot's
+  `options-ssl-apache.conf`; `httpd -S`, which prints the values Apache
+  holds, is not asked yet;
 - a pool behind an include line the move does not follow (outside the
   folders only root writes, in a DirectAdmin user's own file, or a
   relative one in Plesk's per-domain `php-fpm.conf`), and the
   `etc/php.ini` Plesk starts a domain's own PHP-FPM with, whose own lines
   cannot be told from the server's;
 - PHP's version for mod_php where Apache loads it from a file without
-  one (RHEL's `modules/libphp.so`) and the old server's package manager
-  names no PHP package for that file, on a server with several PHP-FPM
-  versions of its major version.
+  one (RHEL's `modules/libphp.so`), the old server's package manager
+  names no PHP package for that file and the file holds no single
+  version of the module's major version, on a server with several
+  PHP-FPM versions of that major version.
 
 ## Not in this design yet
 

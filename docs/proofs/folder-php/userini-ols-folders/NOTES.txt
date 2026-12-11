@@ -1,0 +1,30 @@
+u04 live proofs: notes
+
+Evidence (seen), both runs against the u04 worktree with its changes:
+
+- run-fpm.sh -> transcript-fpm.txt (2026-12-08T23:58Z): PHP-FPM 8.3.6 + nginx 1.24.0 on
+  127.0.0.1:18741 (site) and 18742 (baseline, no .user.ini), Ubuntu 24.04.
+  71 passed, 0 failed. Processes stopped by PID; /var/www/u04-userini-proof removed.
+  user_ini.cache_ttl: set to 0 in the pool (php_admin_value), and every .user.ini was
+  written before PHP-FPM started; the pages print user_ini.cache_ttl = 0.
+- run-ols.sh -> transcript-ols.txt (2026-12-09T00:01Z): OpenLiteSpeed 1.9.5 + LSPHP 8.3,
+  vhost on 127.0.0.1:18095, LSPHP_ENABLE_USER_INI=on. 46 passed, 0 failed. Run only
+  after pgrep showed no OpenLiteSpeed process. Conf folder backed up (cert/, htpasswd,
+  htgroup left out, never read) and restored; diff -rq said identical. User u04olsp and
+  /home/u04olsp removed. .user.ini files were written before OpenLiteSpeed started
+  (LSPHP's user_ini.cache_ttl left at its default 300; nothing was changed after start).
+
+transcript-fpm-first-run.txt: the first run of run-fpm.sh, 66 passed, 5 failed. The 5
+were the script's comparison, not the reader: it took every name the reader does not
+carry as "the line did nothing", but `precision` is a setting Sifruno does not carry
+(the reader's note says so), so the old server applied it and the copy will not. The
+script now tells three cases apart: carried (live = reader's value), locked (live =
+baseline, and a note says the line did nothing), and not carried by this server (a note
+for that file and line must exist). Nothing in the repo changed between the two runs.
+
+Left behind, not removed: /tmp/lshttpd/lshttpd.pid and the .rtreport/.status links in
+/tmp/lshttpd, which OpenLiteSpeed writes on every start (the folder and its bak_core and
+swap entries predate this run; u01's run left the same kind).
+
+Not run: AlmaLinux 9, the broker or the plan screen (the integrator's plumbing is not
+there yet), a CyberPanel or DirectAdmin server itself (their vhost files' shape only).

@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -130,6 +131,50 @@ func TestStaticGzipWhenAccepted(t *testing.T) {
 	svg := staticRequest(h, http.MethodGet, "/brand/logos/sifruno.svg", "Accept-Encoding", "gzip")
 	if svg.Header().Get("Content-Encoding") != "gzip" || svg.Header().Get("Cache-Control") != "no-store" || !varies(svg) {
 		t.Fatalf("logo: encoding %q, Cache-Control %q", svg.Header().Get("Content-Encoding"), svg.Header().Get("Cache-Control"))
+	}
+}
+
+// The host's mime.types must not change the panel's types. AlmaLinux 9's
+// /etc/mime.types (mailcap 2.1.49) says application/javascript for js, and
+// Go's mime package takes the host's types over its own; this sets the same
+// line, and one for svg, for the test, and puts the old ones back.
+func TestStaticTypesDoNotFollowTheHostsMimeTypes(t *testing.T) {
+	for ext, host := range map[string]string{".js": "application/javascript", ".svg": "image/svg"} {
+		before := mime.TypeByExtension(ext)
+		if err := mime.AddExtensionType(ext, host); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { mime.AddExtensionType(ext, before) })
+		if got := mime.TypeByExtension(ext); got != host {
+			t.Fatalf("%s: the host's type did not take: %q", ext, got)
+		}
+	}
+	ui, _, _ := staticFS()
+	h := New(Options{UI: ui})
+	for _, c := range []struct {
+		path, want string
+		headers    []string
+	}{
+		{"/assets/index-AbC123.js", "text/javascript; charset=utf-8", []string{"Accept-Encoding", "gzip"}},
+		{"/assets/index-AbC123.js", "text/javascript; charset=utf-8", nil},
+		{"/assets/index-AbC123.js", "text/javascript; charset=utf-8", []string{"Accept-Encoding", "gzip", "Range", "bytes=0-9"}},
+		{"/assets/index-DeF456.css", "text/css; charset=utf-8", []string{"Accept-Encoding", "gzip"}},
+		{"/assets/index-DeF456.css", "text/css; charset=utf-8", nil},
+		{"/brand/logos/sifruno.svg", "image/svg+xml", []string{"Accept-Encoding", "gzip"}},
+	} {
+		w := staticRequest(h, http.MethodGet, c.path, c.headers...)
+		if w.Code != http.StatusOK && w.Code != http.StatusPartialContent {
+			t.Fatalf("%s %v: code %d", c.path, c.headers, w.Code)
+		}
+		if got := w.Header().Get("Content-Type"); got != c.want {
+			t.Fatalf("%s %v: Content-Type %q, want %q", c.path, c.headers, got, c.want)
+		}
+	}
+	// A 304 has no body, so no type.
+	when := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC).Format(http.TimeFormat)
+	w := staticRequest(h, http.MethodGet, "/assets/index-AbC123.js", "Accept-Encoding", "gzip", "If-Modified-Since", when)
+	if w.Code != http.StatusNotModified || w.Header().Get("Content-Type") != "" {
+		t.Fatalf("304: code %d, Content-Type %q", w.Code, w.Header().Get("Content-Type"))
 	}
 }
 

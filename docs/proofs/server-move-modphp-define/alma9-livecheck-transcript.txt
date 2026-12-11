@@ -1,0 +1,43 @@
+# batch 8's rpm-livecheck (docs/proofs/server-move-modphp-version/rpm-livecheck.go.txt), built from 72e39ba (u01) and from its base f5189c6,
+# reading u01's real AlmaLinux 9 answer (u01-answer-custom.txt) with Remi's 20-php.conf changed to load modules/libphpcustom.so,
+# a copy of libphp.so (PHP 8.2.36) that no package owns, and Remi's conf.d/php.conf; the stand-in old server's only PHP-FPM is 8.3.
+
+## 72e39ba (u01)
+LoadModule line: /etc/httpd/conf.modules.d/20-phpcustom.conf line 10 names modules/libphpcustom.so
+file Apache opens: /etc/httpd/modules/libphpcustom.so (PHP 8's module)
+parsed answer:
+  /etc/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.36}]
+  /etc/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+  /etc/httpd/modules/libphpcustom.so -> /usr/lib64/httpd/modules/libphpcustom.so: []
+  /usr/lib64/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.36}]
+  /usr/lib64/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+  /usr/lib64/httpd/modules/libphpcustom.so -> /usr/lib64/httpd/modules/libphpcustom.so: []
+
+with the live answer: ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.2-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphpcustom.so (LoadModule in /etc/httpd/conf.modules.d/20-phpcustom.conf line 10), and the old server's package manager (rpm) did not name a package that installed that file. The file it leads to (/usr/lib64/httpd/modules/libphpcustom.so) itself holds the version PHP built into it, in the header it sends (X-Powered-By: PHP/8.2.36), so PHP 8.2 is the website's version.
+
+without an answer (the old guess): ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.3-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphpcustom.so (LoadModule in /etc/httpd/conf.modules.d/20-phpcustom.conf line 10), and the old server's package manager (rpm) did not name a package that installed that file. The old server's answer did not hold the version PHP built into that file either. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover.
+[exit 0]
+
+## f5189c6 (base)
+LoadModule line: /etc/httpd/conf.modules.d/20-phpcustom.conf line 10 names modules/libphpcustom.so
+file Apache opens: /etc/httpd/modules/libphpcustom.so (PHP 8's module)
+parsed answer:
+  /etc/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.36}]
+  /etc/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+  /etc/httpd/modules/libphpcustom.so -> /usr/lib64/httpd/modules/libphpcustom.so: []
+  /usr/lib64/httpd/modules/libphp.so -> /usr/lib64/httpd/modules/libphp.so: [{Name:php Version:8.2.36}]
+  /usr/lib64/httpd/modules/libphp82.so -> /opt/remi/php82/root/usr/lib64/httpd/modules/libphp.so: [{Name:php82-php Version:8.2.36}]
+  /usr/lib64/httpd/modules/libphpcustom.so -> /usr/lib64/httpd/modules/libphpcustom.so: []
+
+with the live answer: ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.3-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphpcustom.so (LoadModule in /etc/httpd/conf.modules.d/20-phpcustom.conf line 10), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover.
+
+without an answer (the old guess): ModPHP "/etc/httpd/conf.d/php.conf line 32", PHP source "php8.3-fpm"
+  note (info, /etc/httpd/conf.d/php.conf line 47): Apache's main server on the old server told PHP where the old server keeps its error log, sessions, caches or temporary files (session.save_handler, session.save_path, soap.wsdl_cache_dir); this server's PHP keeps the website's in folders of its own.
+  note (info, /etc/httpd/conf.d/blog.conf line 1): The website's PHP ran in Apache's mod_php. Apache loads it from /etc/httpd/modules/libphpcustom.so (LoadModule in /etc/httpd/conf.modules.d/20-phpcustom.conf line 10), and the old server's package manager (rpm) did not name a package that installed that file. The old server's PHP-FPM is PHP 8.3, the only one of that major version, so that is taken as the website's version: check that mod_php was PHP 8.3 too (php -v on the old server) before cutover.
+[exit 0]

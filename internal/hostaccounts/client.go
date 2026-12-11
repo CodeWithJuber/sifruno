@@ -292,6 +292,29 @@ func (c *client) InstallPHP(ctx context.Context, in PHPInstallInput, actor strin
 	return out, err
 }
 
+// UpdateStatus reads the running or last update of Sifruno.
+func (c *client) UpdateStatus(ctx context.Context) (UpdateStatus, error) {
+	var out UpdateStatus
+	err := c.request(ctx, "GET", "/v1/update", nil, &out)
+	return out, err
+}
+
+// StartUpdate starts the update to one release and answers the status
+// once the updater runs. One that did not start comes back as an
+// *UpdateStartError; one already running is ErrConflict; a release not
+// newer than the broker's is ErrUpdateNotNewer.
+func (c *client) StartUpdate(ctx context.Context, in UpdateInput, actor string) (UpdateStatus, error) {
+	if !validUpdate(in, actor) {
+		return UpdateStatus{}, ErrInvalid
+	}
+	var out UpdateStatus
+	err := c.request(ctx, "POST", "/v1/update", struct {
+		Input UpdateInput `json:"input"`
+		Actor string      `json:"actor"`
+	}{in, actor}, &out)
+	return out, err
+}
+
 func (c *client) BackupStatus(ctx context.Context) (BackupStatus, error) {
 	var out BackupStatus
 	err := c.request(ctx, "GET", "/v1/backup", nil, &out)
@@ -521,6 +544,10 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrPHPMissing
 		case "php_install_failed":
 			return &PHPInstallError{Detail: installDetail([]byte(failure.Detail))}
+		case "update_not_started":
+			return &UpdateStartError{Detail: installDetail([]byte(failure.Detail))}
+		case "update_not_newer":
+			return ErrUpdateNotNewer
 		case "certificate_rejected":
 			return ErrCertificateRejected
 		case "install_failed":

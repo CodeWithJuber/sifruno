@@ -48,7 +48,7 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
     ["", [["Home"]]],
     ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Files"], ["Customers"]]],
     ["Server", [["Backups"], ["Server"]]],
-    ["This panel", [["Security"], ["Settings"]]],
+    ["This panel", [["Security"], ["Settings"], ["Updates"]]],
   ]);
   assert.deepEqual(adminMenu("").more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   // A customer's menu stays short, with no heading and no jobs under Websites.

@@ -1,0 +1,354 @@
+## mod_php's PHP settings for single folders in what a move carries (live Apache + mod_php)
+date: 2026-12-09T00:04:45Z
+commit: 0ca2ebc + working tree (5 changed files; sha256 of internal/htaccess/folderphp.go 494b1d133dcfa71f, internal/sitesource/apachefolderphp.go 05e840a4c5592301, internal/sitesource/apache.go 0a87929d4d5932af)
+  Server version: Apache/2.4.58 (Ubuntu)
+  PHP 8.3.6 (cli) (built: Nov 18 2026 23:42:07) (NTS) (mod_php is libapache2-mod-php8.3, 8.3.6-0ubuntu0.24.04.14)
+R = run folder (conf/run/logs), W = /tmp/u03-folderphp-www (pages; Apache's children run as nobody)
+
+--- R/conf/httpd.conf
+     1	ServerRoot R/conf
+     2	ServerName localhost
+     3	Listen 127.0.0.1:42655
+     4	PidFile R/run/httpd.pid
+     5	DefaultRuntimeDir R/run
+     6	Mutex file:R/run default
+     7	ErrorLog R/logs/error.log
+     8	LogLevel warn
+     9	User nobody
+    10	Group nogroup
+    11	StartServers 1
+    12	MinSpareServers 1
+    13	MaxSpareServers 2
+    14	LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so
+    15	LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+    16	LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+    17	LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+    18	TypesConfig /etc/mime.types
+    19	DirectoryIndex index.php
+    20	IncludeOptional mods/*.load
+    21	IncludeOptional conf.d/*.conf
+    22	IncludeOptional sites/*.conf
+--- R/conf/conf.d/php.conf
+     1	# mod_php's handler, as Debian's php8.3.conf sets it.
+     2	<FilesMatch ".+\.ph(?:ar|p|tml)$">
+     3	    SetHandler application/x-httpd-php
+     4	</FilesMatch>
+--- R/conf/conf.d/admin.conf
+     1	# The main server's <Directory> for a folder below the site's
+     2	# DocumentRoot: this unit leaves it a note (apachemain.go untouched).
+     3	<Directory W/www/blog/public/sub>
+     4	    php_value pcre.recursion_limit 4444
+     5	</Directory>
+--- R/conf/sites/blog.conf
+     1	<VirtualHost 127.0.0.1:42655>
+     2	    ServerName blog.test
+     3	    DocumentRoot W/www/blog/public
+     4	    php_value memory_limit 160M
+     5	    php_admin_value max_execution_time 45
+     6	    php_value max_input_vars 1500
+     7	    <Directory W/www/blog/public>
+     8	        AllowOverride All
+     9	        php_value post_max_size 41M
+    10	    </Directory>
+    11	    <Directory W/www/blog/public/sub>
+    12	        php_value memory_limit 256M
+    13	        php_admin_value upload_max_filesize 32M
+    14	        php_value max_input_vars 2000
+    15	        php_value max_execution_time 90
+    16	        <IfModule mod_php.c>
+    17	            php_value max_input_nesting_level 77
+    18	        </IfModule>
+    19	        <IfModule mod_php7.c>
+    20	            php_value max_file_uploads 7
+    21	        </IfModule>
+    22	    </Directory>
+    23	    <Directory W/www/blog/public/sub>
+    24	        php_value memory_limit 300M
+    25	    </Directory>
+    26	    <Directory W/www/blog/public/sub/deep>
+    27	        php_value default_socket_timeout 66
+    28	    </Directory>
+    29	    <Directory W/www/blog/public/uploads>
+    30	        php_flag engine off
+    31	    </Directory>
+    32	    <DirectoryMatch "^W/www/blog/public/sub/deep">
+    33	        php_value session.gc_maxlifetime 999
+    34	    </DirectoryMatch>
+    35	</VirtualHost>
+--- R/conf/sites/plain.conf
+     1	<VirtualHost 127.0.0.1:42655>
+     2	    ServerName plain.test
+     3	    DocumentRoot W/plain
+     4	</VirtualHost>
+--- W/www/blog/public/sub/.htaccess
+     1	# Applied after the <Directory> sections for /sub.
+     2	php_value max_input_vars 2500
+     3	php_value session.cookie_lifetime 600
+--- W/www/blog/public/sub/deep/.htaccess
+     1	php_value memory_limit 96M
+     2	# Locked by php_admin_value in <Directory .../sub>: does nothing.
+     3	php_value upload_max_filesize 8M
+     4	php_flag display_errors on
+     5	<IfModule mod_php.c>
+     6	    php_value max_input_time 120
+     7	</IfModule>
+     8	<IfModule !mod_php.c>
+     9	    php_value max_input_time 5
+    10	</IfModule>
+    11	<Files nothere.php>
+    12	    php_value max_input_time 7
+    13	</Files>
+--- W/www/blog/public/uploads/keep/.htaccess
+     1	php_flag engine on
+     2	php_value memory_limit 64M
+--- W/www/blog/public/adminhtaccess/.htaccess
+     1	# Apache refuses php_admin_value in a .htaccess: every request here is 500.
+     2	php_admin_value memory_limit 512M
+
+--- apache2 -t
+  Syntax OK
+--- started: pid 24452 (from R/run/httpd.pid), listening on 127.0.0.1:42655
+--- GET blog.test /index.php: HTTP 200
+  memory_limit='160M'
+  upload_max_filesize='2M'
+  post_max_size='41M'
+  max_input_vars='1500'
+  max_execution_time='45'
+  max_input_nesting_level='64'
+  max_file_uploads='20'
+  max_input_time='60'
+  default_socket_timeout='60'
+  display_errors=''
+  session.cookie_lifetime='0'
+  session.gc_maxlifetime='1440'
+  pcre.recursion_limit='100000'
+--- GET blog.test /sub/index.php: HTTP 200
+  memory_limit='300M'
+  upload_max_filesize='32M'
+  post_max_size='41M'
+  max_input_vars='2500'
+  max_execution_time='45'
+  max_input_nesting_level='77'
+  max_file_uploads='20'
+  max_input_time='60'
+  default_socket_timeout='60'
+  display_errors=''
+  session.cookie_lifetime='600'
+  session.gc_maxlifetime='1440'
+  pcre.recursion_limit='4444'
+--- GET blog.test /sub/deep/index.php: HTTP 200
+  memory_limit='96M'
+  upload_max_filesize='32M'
+  post_max_size='41M'
+  max_input_vars='2500'
+  max_execution_time='45'
+  max_input_nesting_level='77'
+  max_file_uploads='20'
+  max_input_time='120'
+  default_socket_timeout='66'
+  display_errors='1'
+  session.cookie_lifetime='600'
+  session.gc_maxlifetime='999'
+  pcre.recursion_limit='4444'
+--- GET blog.test /uploads/index.php: HTTP 200
+  <?php
+  header("Content-Type: text/plain");
+  foreach (["memory_limit", "upload_max_filesize", "post_max_size", "max_input_vars", "max_execution_time", "max_input_nesting_level", "max_file_uploads", "max_input_time", "default_socket_timeout", "display_errors", "session.cookie_lifetime", "session.gc_maxlifetime", "pcre.recursion_limit"] as $n) {
+      echo $n, "=", var_export(ini_get($n), true), "\n";
+  }
+--- GET blog.test /uploads/keep/index.php: HTTP 200
+  memory_limit='64M'
+  upload_max_filesize='2M'
+  post_max_size='41M'
+  max_input_vars='1500'
+  max_execution_time='45'
+  max_input_nesting_level='64'
+  max_file_uploads='20'
+  max_input_time='60'
+  default_socket_timeout='60'
+  display_errors=''
+  session.cookie_lifetime='0'
+  session.gc_maxlifetime='1440'
+  pcre.recursion_limit='100000'
+--- GET blog.test /adminhtaccess/index.php: HTTP 500
+  <!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">
+  <html><head>
+  <title>500 Internal Server Error</title>
+  </head><body>
+  <h1>Internal Server Error</h1>
+  <p>The server encountered an internal error or
+  misconfiguration and was unable to complete
+  your request.</p>
+  <p>Please contact the server administrator at
+   [no address given] to inform them of the time this error occurred,
+   and the actions you performed just before this error.</p>
+  <p>More information about this error may be available
+  in the server error log.</p>
+  </body></html>
+--- GET blog.test /other/index.php: HTTP 200
+  memory_limit='160M'
+  upload_max_filesize='2M'
+  post_max_size='41M'
+  max_input_vars='1500'
+  max_execution_time='45'
+  max_input_nesting_level='64'
+  max_file_uploads='20'
+  max_input_time='60'
+  default_socket_timeout='60'
+  display_errors=''
+  session.cookie_lifetime='0'
+  session.gc_maxlifetime='1440'
+  pcre.recursion_limit='100000'
+--- GET plain.test /index.php (php.ini's own values: no PHP line holds there)
+  memory_limit='128M'
+  upload_max_filesize='2M'
+  post_max_size='8M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  max_input_nesting_level='64'
+  max_file_uploads='20'
+  max_input_time='60'
+  default_socket_timeout='60'
+  display_errors=''
+  session.cookie_lifetime='0'
+  session.gc_maxlifetime='1440'
+  pcre.recursion_limit='100000'
+--- error.log
+  [Wed Dec 09 00:04:45.924235 2026] [mpm_prefork:notice] [pid 24452] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Wed Dec 09 00:04:45.924260 2026] [core:notice] [pid 24452] AH00094: Command line: 'apache2 -f R/conf/httpd.conf'
+  [Wed Dec 09 00:04:46.053876 2026] [core:alert] [pid 24455] [client 127.0.0.1:39414] W/www/blog/public/adminhtaccess/.htaccess: php_admin_value not allowed here
+--- stopped 24452 (by R/run/httpd.pid)
+
+### What the move's code makes of the same files (internal/sitesource, temporary zz_folderphp_proof_test.go)
+parser: names ["blog.test"], DocumentRoot "W/www/blog/public"
+parser: ModPHP "/etc/apache2/conf.d/php.conf line 3", mod_php true, 0 refused
+parser: site setting memory_limit=160M admin=false flag=false from /etc/apache2/sites/blog.conf line 4
+parser: site setting max_execution_time=45 admin=true flag=false from /etc/apache2/sites/blog.conf line 5
+parser: site setting max_input_vars=1500 admin=false flag=false from /etc/apache2/sites/blog.conf line 6
+parser: site setting post_max_size=41M admin=false flag=false from /etc/apache2/sites/blog.conf line 9
+parser: folder line /sub/ php_value memory_limit 256M (/etc/apache2/sites/blog.conf line 12, in <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 11))
+parser: folder line /sub/ php_admin_value upload_max_filesize 32M (/etc/apache2/sites/blog.conf line 13, in <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 11))
+parser: folder line /sub/ php_value max_input_vars 2000 (/etc/apache2/sites/blog.conf line 14, in <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 11))
+parser: folder line /sub/ php_value max_execution_time 90 (/etc/apache2/sites/blog.conf line 15, in <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 11))
+parser: folder line /sub/ php_value max_input_nesting_level 77 (/etc/apache2/sites/blog.conf line 17, in <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 11))
+parser: folder line /sub/ php_value memory_limit 300M (/etc/apache2/sites/blog.conf line 24, in <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 23))
+parser: folder line /sub/deep/ php_value default_socket_timeout 66 (/etc/apache2/sites/blog.conf line 27, in <Directory W/www/blog/public/sub/deep> (/etc/apache2/sites/blog.conf line 26))
+parser: folder line /uploads/ php_flag engine off (/etc/apache2/sites/blog.conf line 30, in <Directory W/www/blog/public/uploads> (/etc/apache2/sites/blog.conf line 29))
+parser: note [php] /etc/apache2/sites/blog.conf line 20: php_value max_file_uploads: it is inside <IfModule mod_php7.c> (/etc/apache2/sites/blog.conf line 19), which Apache reads only when PHP 7's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server. It is not carried.
+parser: note [php] /etc/apache2/sites/blog.conf line 33: php_value session.gc_maxlifetime: the virtual host sets this in <DirectoryMatch ^W/www/blog/public/sub/deep> (/etc/apache2/sites/blog.conf line 32), which names folders with a wildcard or a regular expression, and Sifruno does not match those against the website's folder, so whether the line applied to the website is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.
+parser: note [php] /etc/apache2/conf.d/admin.conf line 4: php_value pcre.recursion_limit 4444: Apache's main server sets this in <Directory W/www/blog/public/sub> (/etc/apache2/conf.d/admin.conf line 3), a folder of the website, so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+scan: sub/.htaccess line 2: php_value max_input_vars 2500 (folder /sub/)
+scan: sub/.htaccess line 3: php_value session.cookie_lifetime 600 (folder /sub/)
+scan: sub/deep/.htaccess line 1: php_value memory_limit 96M (folder /sub/deep/)
+scan: sub/deep/.htaccess line 3: php_value upload_max_filesize 8M (folder /sub/deep/)
+scan: sub/deep/.htaccess line 4: php_flag display_errors on (folder /sub/deep/)
+scan: sub/deep/.htaccess line 6: php_value max_input_time 120 (folder /sub/deep/)
+scan: uploads/keep/.htaccess line 1: php_flag engine on (folder /uploads/keep/)
+scan: uploads/keep/.htaccess line 2: php_value memory_limit 64M (folder /uploads/keep/)
+scan: .htaccess files below the DocumentRoot: adminhtaccess/.htaccess, sub/.htaccess, sub/deep/.htaccess, uploads/keep/.htaccess
+carried: folder /sub/: max_input_nesting_level=77 admin=false flag=false from /etc/apache2/sites/blog.conf line 17
+carried: folder /sub/: max_input_vars=2500 admin=false flag=false from sub/.htaccess line 2
+carried: folder /sub/: memory_limit=300M admin=false flag=false from /etc/apache2/sites/blog.conf line 24
+carried: folder /sub/: session.cookie_lifetime=600 admin=false flag=false from sub/.htaccess line 3
+carried: folder /sub/: upload_max_filesize=32M admin=true flag=false from /etc/apache2/sites/blog.conf line 13
+carried: folder /sub/deep/: default_socket_timeout=66 admin=false flag=false from /etc/apache2/sites/blog.conf line 27
+carried: folder /sub/deep/: display_errors=on admin=false flag=true from sub/deep/.htaccess line 4
+carried: folder /sub/deep/: max_input_time=120 admin=false flag=false from sub/deep/.htaccess line 6
+carried: folder /sub/deep/: memory_limit=96M admin=false flag=false from sub/deep/.htaccess line 1
+carried: folder /uploads/keep/: memory_limit=64M admin=false flag=false from uploads/keep/.htaccess line 2
+folder note [php] /etc/apache2/sites/blog.conf line 12: The PHP setting memory_limit for the folder /sub/, in the virtual host's <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 11), is not carried: line 24 in the virtual host's <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 23) sets it again for the folder, and Apache applies the <Directory> sections for one folder in the order they stand.
+folder note [php] /etc/apache2/sites/blog.conf line 14: The PHP setting max_input_vars for the folder /sub/, in the virtual host's <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 11), is not carried: line 2 in the folder's .htaccess (sub/.htaccess line 2) sets it again for the folder, and Apache applies a folder's .htaccess after its <Directory> sections.
+folder note [php] /etc/apache2/sites/blog.conf line 15: The PHP setting max_execution_time for the folder /sub/, in the virtual host's <Directory W/www/blog/public/sub> (/etc/apache2/sites/blog.conf line 11), is not carried: the old server locks it for the whole website with a php_admin line (/etc/apache2/sites/blog.conf line 5), which a php_value line for the folder cannot change, so the line did nothing there.
+folder note [php] /etc/apache2/sites/blog.conf line 30: php_flag engine off for the folder /uploads/ (in the virtual host's <Directory W/www/blog/public/uploads> (/etc/apache2/sites/blog.conf line 29)): the old server's mod_php ran no PHP file in that folder or below it, and Apache sent such a file as it is, as text. It is not carried: OpenLiteSpeed would answer such a file with 403 Forbidden instead, which is stricter, so on the copy the folder's PHP files run. Before cutover, check that the folder holds no PHP file that should not run (an uploads folder should hold none), and delete any you find.
+folder note [php] sub/deep/.htaccess line 3: The PHP setting upload_max_filesize for the folder /sub/deep/, in the folder's .htaccess (sub/deep/.htaccess line 3), is not carried: the folder /sub/ above it locks it with a php_admin line (/etc/apache2/sites/blog.conf line 13), which a php_value line for the folder cannot change, so the line did nothing there.
+PASS   olsweb.CheckPHPFolders accepts the folders the move carries (err: none)
+PASS   folders carried: /sub/, /sub/deep/, /uploads/keep/ (want /sub/, /sub/deep/, /uploads/keep/)
+PASS   the site's PHP is mod_php (the main server's SetHandler), nothing refused
+PASS   folder /: PHP ran (HTTP 200, 13 settings printed)
+PASS   folder / default_socket_timeout: live 60, the copy 60 (php.ini's own (plain.test))
+PASS   folder / display_errors: live , the copy  (php.ini's own (plain.test))
+PASS   folder / max_execution_time: live 45, the copy 45 (/etc/apache2/sites/blog.conf line 5)
+PASS   folder / max_file_uploads: live 20, the copy 20 (php.ini's own (plain.test))
+PASS   folder / max_input_nesting_level: live 64, the copy 64 (php.ini's own (plain.test))
+PASS   folder / max_input_time: live 60, the copy 60 (php.ini's own (plain.test))
+PASS   folder / max_input_vars: live 1500, the copy 1500 (/etc/apache2/sites/blog.conf line 6)
+PASS   folder / memory_limit: live 160M, the copy 160M (/etc/apache2/sites/blog.conf line 4)
+PASS   folder / pcre.recursion_limit: live 100000, the copy 100000 (php.ini's own (plain.test))
+PASS   folder / post_max_size: live 41M, the copy 41M (/etc/apache2/sites/blog.conf line 9)
+PASS   folder / session.cookie_lifetime: live 0, the copy 0 (php.ini's own (plain.test))
+PASS   folder / session.gc_maxlifetime: live 1440, the copy 1440 (php.ini's own (plain.test))
+PASS   folder / upload_max_filesize: live 2M, the copy 2M (php.ini's own (plain.test))
+PASS   folder /sub/: PHP ran (HTTP 200, 13 settings printed)
+PASS   folder /sub/ default_socket_timeout: live 60, the copy 60 (php.ini's own (plain.test))
+PASS   folder /sub/ display_errors: live , the copy  (php.ini's own (plain.test))
+PASS   folder /sub/ max_execution_time: live 45, the copy 45 (/etc/apache2/sites/blog.conf line 5)
+PASS   folder /sub/ max_file_uploads: live 20, the copy 20 (php.ini's own (plain.test))
+PASS   folder /sub/ max_input_nesting_level: live 77, the copy 77 (/etc/apache2/sites/blog.conf line 17)
+PASS   folder /sub/ max_input_time: live 60, the copy 60 (php.ini's own (plain.test))
+PASS   folder /sub/ max_input_vars: live 2500, the copy 2500 (sub/.htaccess line 2)
+PASS   folder /sub/ memory_limit: live 300M, the copy 300M (/etc/apache2/sites/blog.conf line 24)
+NOTED  folder /sub/ pcre.recursion_limit: live 4444, the copy 100000 (php.ini's own (plain.test)); the plan names it: /etc/apache2/conf.d/admin.conf line 4: php_value pcre.recursion_limit 4444: Apache's main server sets this in <Directory W/www/blog/public/sub> (/etc/apache2/conf.d/admin.conf line 3), a folder of the website, so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+PASS   folder /sub/ post_max_size: live 41M, the copy 41M (/etc/apache2/sites/blog.conf line 9)
+PASS   folder /sub/ session.cookie_lifetime: live 600, the copy 600 (sub/.htaccess line 3)
+PASS   folder /sub/ session.gc_maxlifetime: live 1440, the copy 1440 (php.ini's own (plain.test))
+PASS   folder /sub/ upload_max_filesize: live 32M, the copy 32M (/etc/apache2/sites/blog.conf line 13)
+PASS   folder /sub/deep/: PHP ran (HTTP 200, 13 settings printed)
+PASS   folder /sub/deep/ default_socket_timeout: live 66, the copy 66 (/etc/apache2/sites/blog.conf line 27)
+PASS   folder /sub/deep/ display_errors: live 1, the copy 1 (sub/deep/.htaccess line 4)
+PASS   folder /sub/deep/ max_execution_time: live 45, the copy 45 (/etc/apache2/sites/blog.conf line 5)
+PASS   folder /sub/deep/ max_file_uploads: live 20, the copy 20 (php.ini's own (plain.test))
+PASS   folder /sub/deep/ max_input_nesting_level: live 77, the copy 77 (/etc/apache2/sites/blog.conf line 17)
+PASS   folder /sub/deep/ max_input_time: live 120, the copy 120 (sub/deep/.htaccess line 6)
+PASS   folder /sub/deep/ max_input_vars: live 2500, the copy 2500 (sub/.htaccess line 2)
+PASS   folder /sub/deep/ memory_limit: live 96M, the copy 96M (sub/deep/.htaccess line 1)
+NOTED  folder /sub/deep/ pcre.recursion_limit: live 4444, the copy 100000 (php.ini's own (plain.test)); the plan names it: /etc/apache2/conf.d/admin.conf line 4: php_value pcre.recursion_limit 4444: Apache's main server sets this in <Directory W/www/blog/public/sub> (/etc/apache2/conf.d/admin.conf line 3), a folder of the website, so on the old server it applied there only, and this server sets PHP options for the whole site. It is not carried.
+PASS   folder /sub/deep/ post_max_size: live 41M, the copy 41M (/etc/apache2/sites/blog.conf line 9)
+PASS   folder /sub/deep/ session.cookie_lifetime: live 600, the copy 600 (sub/.htaccess line 3)
+NOTED  folder /sub/deep/ session.gc_maxlifetime: live 999, the copy 1440 (php.ini's own (plain.test)); the plan names it: /etc/apache2/sites/blog.conf line 33: php_value session.gc_maxlifetime: the virtual host sets this in <DirectoryMatch ^W/www/blog/public/sub/deep> (/etc/apache2/sites/blog.conf line 32), which names folders with a wildcard or a regular expression, and Sifruno does not match those against the website's folder, so whether the line applied to the website is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.
+PASS   folder /sub/deep/ upload_max_filesize: live 32M, the copy 32M (/etc/apache2/sites/blog.conf line 13)
+PASS   folder /uploads/keep/: PHP ran (HTTP 200, 13 settings printed)
+PASS   folder /uploads/keep/ default_socket_timeout: live 60, the copy 60 (php.ini's own (plain.test))
+PASS   folder /uploads/keep/ display_errors: live , the copy  (php.ini's own (plain.test))
+PASS   folder /uploads/keep/ max_execution_time: live 45, the copy 45 (/etc/apache2/sites/blog.conf line 5)
+PASS   folder /uploads/keep/ max_file_uploads: live 20, the copy 20 (php.ini's own (plain.test))
+PASS   folder /uploads/keep/ max_input_nesting_level: live 64, the copy 64 (php.ini's own (plain.test))
+PASS   folder /uploads/keep/ max_input_time: live 60, the copy 60 (php.ini's own (plain.test))
+PASS   folder /uploads/keep/ max_input_vars: live 1500, the copy 1500 (/etc/apache2/sites/blog.conf line 6)
+PASS   folder /uploads/keep/ memory_limit: live 64M, the copy 64M (uploads/keep/.htaccess line 2)
+PASS   folder /uploads/keep/ pcre.recursion_limit: live 100000, the copy 100000 (php.ini's own (plain.test))
+PASS   folder /uploads/keep/ post_max_size: live 41M, the copy 41M (/etc/apache2/sites/blog.conf line 9)
+PASS   folder /uploads/keep/ session.cookie_lifetime: live 0, the copy 0 (php.ini's own (plain.test))
+PASS   folder /uploads/keep/ session.gc_maxlifetime: live 1440, the copy 1440 (php.ini's own (plain.test))
+PASS   folder /uploads/keep/ upload_max_filesize: live 2M, the copy 2M (php.ini's own (plain.test))
+PASS   folder /other/: PHP ran (HTTP 200, 13 settings printed)
+PASS   folder /other/ default_socket_timeout: live 60, the copy 60 (php.ini's own (plain.test))
+PASS   folder /other/ display_errors: live , the copy  (php.ini's own (plain.test))
+PASS   folder /other/ max_execution_time: live 45, the copy 45 (/etc/apache2/sites/blog.conf line 5)
+PASS   folder /other/ max_file_uploads: live 20, the copy 20 (php.ini's own (plain.test))
+PASS   folder /other/ max_input_nesting_level: live 64, the copy 64 (php.ini's own (plain.test))
+PASS   folder /other/ max_input_time: live 60, the copy 60 (php.ini's own (plain.test))
+PASS   folder /other/ max_input_vars: live 1500, the copy 1500 (/etc/apache2/sites/blog.conf line 6)
+PASS   folder /other/ memory_limit: live 160M, the copy 160M (/etc/apache2/sites/blog.conf line 4)
+PASS   folder /other/ pcre.recursion_limit: live 100000, the copy 100000 (php.ini's own (plain.test))
+PASS   folder /other/ post_max_size: live 41M, the copy 41M (/etc/apache2/sites/blog.conf line 9)
+PASS   folder /other/ session.cookie_lifetime: live 0, the copy 0 (php.ini's own (plain.test))
+PASS   folder /other/ session.gc_maxlifetime: live 1440, the copy 1440 (php.ini's own (plain.test))
+PASS   folder /other/ upload_max_filesize: live 2M, the copy 2M (php.ini's own (plain.test))
+PASS   folder /uploads/: live sent index.php as its source text (engine off); the move carries nothing for it and its note says so
+PASS   folder /adminhtaccess/: live HTTP 500 (Apache refuses php_admin_value in a .htaccess); the move reads no line from that file
+72 passed, 3 noted (the copy differs and the plan names the line), 0 failed
+--- PASS: TestZZFolderPHPProof (0.00s)
+PASS
+ok  	sifruno/internal/sitesource	0.013s
+--- removed the temporary test: gone
+git status of the worktree:
+   M internal/sitesource/apache.go
+  ?? internal/htaccess/folderphp.go
+  ?? internal/htaccess/folderphp_test.go
+  ?? internal/sitesource/apachefolderphp.go
+  ?? internal/sitesource/apachefolderphp_test.go
+
+### Processes left
+$ pgrep -a -f apache2
+  (none)
+go test exit: 0

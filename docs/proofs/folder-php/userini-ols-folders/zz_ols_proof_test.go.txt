@@ -1,0 +1,116 @@
+package sitesource
+
+// Live-proof helper for batch folder-php u04, not committed: reads the
+// proof's OpenLiteSpeed virtual host with ParseOLS (this worktree), scans
+// its document root's .user.ini files with internal/htaccess, lays them
+// over the contexts as LSPHP applies them (htaccess.LayFolderPHP), and
+// writes what the copy would give each folder run-ols.sh fetches. Run
+// only by run-ols.sh.
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"sifruno/internal/htaccess"
+)
+
+func TestZZOLSFoldersForLiveProof(t *testing.T) {
+	httpd, vhconf, out := os.Getenv("PROOF_HTTPD"), os.Getenv("PROOF_VHCONF"), os.Getenv("PROOF_OUT")
+	if httpd == "" || vhconf == "" || out == "" {
+		t.Skip("run by run-ols.sh only")
+	}
+	var answer strings.Builder
+	for _, f := range [][2]string{{olsServerConfig, httpd}, {vhconf, vhconf}} {
+		data, err := os.ReadFile(f[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer.WriteString("== " + f[0] + "\n" + base64.StdEncoding.EncodeToString(data) + "\n")
+	}
+	sites, err := ParseOLS([]byte(answer.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sites) != 1 {
+		t.Fatalf("%d sites", len(sites))
+	}
+	s := sites[0]
+	if len(s.Refused) != 0 {
+		t.Fatalf("refused: %+v", s.Refused)
+	}
+	vhost, _ := htaccess.OLSPHPSettings(s.Config, s.PHP)
+	locked := map[string]string{}
+	for _, n := range vhost.Locked {
+		locked[n] = "the website's OpenLiteSpeed virtual host on the old server sets it with a php_admin line, which a .user.ini cannot change, so the line did nothing there"
+	}
+	report, err := htaccess.Scan(s.Root, htaccess.LayoutSingle, htaccess.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	scanned := report.Sites[0]
+	var rootRead []htaccess.PHPSetting
+	var notes []string
+	for _, p := range scanned.UserINIPHP.Settings {
+		if why, ok := locked[p.Name]; ok {
+			notes = append(notes, fmt.Sprintf("%s line %d: (root .user.ini) %s: %s", p.File, p.Line, p.Name, why))
+			continue
+		}
+		rootRead = append(rootRead, p)
+	}
+	if !s.UserINI {
+		t.Fatal("the reader says LSPHP reads no .user.ini")
+	}
+	read := htaccess.UserINIFolderPHP(scanned.UserINIFolders, scanned.UserINIFoldersOver, locked)
+	folders, laid := htaccess.LayFolderPHP(s.PHPFolders, read.Folders, rootRead)
+	for _, n := range s.Notes {
+		notes = append(notes, n.Where+": "+n.Text)
+	}
+	for _, n := range append(read.Notes, laid...) {
+		notes = append(notes, n.Where+": "+n.Text)
+	}
+	// The site's own settings: the virtual host's, the root .user.ini's
+	// over its php_value lines (serverPHPSettings).
+	site := htaccess.MergePHPSettings(nil, vhost.Settings, rootRead)
+	type setting struct {
+		Value string `json:"value"`
+		Flag  bool   `json:"flag"`
+		Admin bool   `json:"admin"`
+		From  string `json:"from"`
+	}
+	expect := map[string]map[string]setting{}
+	for _, f := range strings.Fields(os.Getenv("PROOF_FOLDERS")) {
+		got := map[string]setting{}
+		for _, p := range site {
+			got[p.Name] = setting{p.Value, p.Flag, p.Admin, fmt.Sprintf("site: %s line %d", p.File, p.Line)}
+		}
+		for _, pf := range folders {
+			if !strings.HasPrefix(f, pf.Path) {
+				continue
+			}
+			for _, p := range pf.Settings {
+				if had, ok := got[p.Name]; ok && had.Admin && !p.Admin {
+					t.Errorf("%s: %s %s over a locked one: the reader should have dropped it", pf.Path, p.Name, p.Value)
+				}
+				got[p.Name] = setting{p.Value, p.Flag, p.Admin, fmt.Sprintf("%s: %s line %d", pf.Path, p.File, p.Line)}
+			}
+		}
+		expect[f] = got
+	}
+	data, err := json.MarshalIndent(map[string]any{
+		"site":        site,
+		"php_folders": folders,
+		"notes":       notes,
+		"warnings":    append(read.Warnings, s.PHPFolderWarnings...),
+		"expect":      expect,
+	}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, append(data, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

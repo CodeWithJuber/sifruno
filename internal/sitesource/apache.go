@@ -41,6 +41,12 @@ type ApacheSite struct {
 	// php_admin settings are locked (Admin), and ModPHP is set. It is
 	// empty for any other site: its PHP lines are notes.
 	PHPValue htaccess.PHPINI
+	// FolderPHP are the PHP lines mod_php applied to one folder below the
+	// document root only, for a site whose PHP was mod_php (PHPValue.ModPHP):
+	// those of the virtual host's <Directory> sections for such a folder,
+	// with the same judgement of their conditions (readPHP,
+	// apachefolderphp.go). ModPHPFolders carries them per folder.
+	FolderPHP []htaccess.FolderPHPLine
 	// ModPHP is where the old server's own Apache configuration hands the
 	// site's PHP files to mod_php ("FILE line N"), when ApacheMain.Inherit
 	// found such a line that holds for the site: its PHP was mod_php, not
@@ -68,6 +74,13 @@ type ApacheSite struct {
 	// its own handler lines, so ApacheMain.Inherit can judge them again
 	// once the main server's handler for PHP files is known.
 	php *apacheSitePHP
+	// node is the <VirtualHost> section as written, which
+	// ApacheMain.Inherit reads again once it knows the variables Apache
+	// put in its lines (ApacheMain.variables); vars are the lines, as
+	// apacheSite read them, that hold a variable whose value is not known,
+	// with how Apache read them (apacheVarLine).
+	node *htaccess.Node
+	vars map[*htaccess.Node]apacheVarLine
 }
 
 // apacheSitePHP is a virtual host's PHP lines and handler lines as apacheSite
@@ -135,6 +148,10 @@ var (
 		// SSLRequireSSL refuses plain http, which a TLS virtual host
 		// never gets.
 		"sslrequiressl": true,
+		// Define and UnDefine set the variables Apache puts in the lines
+		// it reads after them, which Sifruno puts in itself
+		// (apacheDefines); they serve nothing else.
+		"define": true, "undefine": true,
 	}
 	// authorizationToPHP is the line Apache + PHP-FPM setups add so PHP
 	// sees the browser's Authorization header, which mod_proxy_fcgi leaves
@@ -161,6 +178,14 @@ func ParseApache(name string, data []byte) ([]ApacheSite, error) {
 // modules (ParseApacheModules) has been read: the PHP lines in its
 // virtual hosts' <IfModule> sections for PHP's module are then carried or
 // not as that list decides (readPHP).
+//
+// A variable (${NAME}) in a line of a virtual host is not known here:
+// Apache puts in the value the Define lines it read before the line gave
+// it (apacheDefines), which ApacheMain.Inherit reads where Apache reads
+// them and then reads the virtual host again with (variables). Until then
+// a line that matters to the move and holds one (ServerName, ServerAlias,
+// DocumentRoot, a handler line, a PHP line, or a section around one)
+// stays as written, with a note naming the variable (apacheSite).
 func ParseApacheLoaded(name string, data []byte, mods ApacheModules) ([]ApacheSite, error) {
 	f, err := htaccess.Parse(data)
 	if err != nil {
@@ -177,7 +202,7 @@ func ParseApacheLoaded(name string, data []byte, mods ApacheModules) ([]ApacheSi
 				continue
 			}
 			if strings.EqualFold(n.Name, "VirtualHost") {
-				out = append(out, apacheSite(name, n, mods))
+				out = append(out, apacheSite(name, n, mods, firstVars))
 				continue
 			}
 			if strings.EqualFold(n.Name, "IfModule") || strings.EqualFold(n.Name, "IfDefine") {
@@ -189,8 +214,21 @@ func ParseApacheLoaded(name string, data []byte, mods ApacheModules) ([]ApacheSi
 	return out, nil
 }
 
-func apacheSite(file string, vh *htaccess.Node, mods ApacheModules) ApacheSite {
-	s := ApacheSite{File: file, Line: vh.Line}
+// apacheSite reads one virtual host, vh, with each line's variables as
+// vars says Apache read them (apacheVars). A line whose variables are all
+// known is read as Apache read it; one with a variable whose value is not
+// known stays as written, as Sifruno read every line before it read
+// variables, and where that matters to the move it gets a note that names
+// the variable and says why it is not known (apacheUnknown): a ServerName
+// or a ServerAlias name is not added, a DocumentRoot leaves the website's
+// folder not known, so the website does not move (ValidDocRoot), a
+// handler line and a <Files> or <FilesMatch> section around one may hand
+// some of the website's PHP files to a handler Sifruno does not know, and
+// a PHP line, or one in a section that holds such a variable, is not
+// carried (readPHP).
+func apacheSite(file string, vh *htaccess.Node, mods ApacheModules, vars apacheVars) ApacheSite {
+	s := ApacheSite{File: file, Line: vh.Line, node: vh, vars: map[*htaccess.Node]apacheVarLine{}}
+	vh = s.resolve(vh, vars)
 	for _, a := range vh.Args {
 		if len(s.Addresses) < maxAddresses && len(a) <= 64 {
 			s.Addresses = append(s.Addresses, strings.ToLower(a))
@@ -208,6 +246,9 @@ func apacheSite(file string, vh *htaccess.Node, mods ApacheModules) ApacheSite {
 	// the virtual host names (phpModules).
 	var php []phpLine
 	var other *htaccess.Node
+	// rootNote is the note on a DocumentRoot whose variable is not known,
+	// while it is the last DocumentRoot line, which Apache takes.
+	var rootNote *sitemodel.Item
 	versions := map[int]bool{}
 	s.php = &apacheSitePHP{file: file, versions: versions, mods: mods}
 	var visit func([]*htaccess.Node, apacheScope)
@@ -249,15 +290,41 @@ func apacheSite(file string, vh *htaccess.Node, mods ApacheModules) ApacheSite {
 				}
 				return ""
 			}
+			// unknown is the first variable in the line whose value is not
+			// known; written is the line as written, for a note.
+			unknown := s.unknownIn(n)
+			written := n.Name + " " + clip(strings.Join(n.Args, " "))
+			switch name {
+			case "sethandler", "addhandler", "removehandler", "addtype":
+				s.handlerVars(n, unknown, sc)
+			}
 			switch name {
 			case "servername":
+				if unknown != nil {
+					s.Notes = append(s.Notes, sitemodel.Item{Part: "domain", Text: written + ": " + unknown.known() + ". So the name is not known, and it is not added here.", Where: at(n)})
+					continue
+				}
 				s.Names = append([]string{strings.ToLower(hostOnly(arg(0)))}, s.Names...)
 			case "serveralias":
-				for _, a := range n.Args {
+				// Each name is one word, so one whose variable is not known
+				// leaves the others.
+				l, some := s.vars[n]
+				for i, a := range n.Args {
+					if some && l.unknown[i+1] != nil {
+						s.Notes = append(s.Notes, sitemodel.Item{Part: "domain", Text: n.Name + " " + clip(a) + ": " + l.unknown[i+1].known() + ". So the name is not known, and it is not added here.", Where: at(n)})
+						continue
+					}
+					if some {
+						a = l.args[i+1]
+					}
 					aliases = append(aliases, strings.ToLower(a))
 				}
 			case "documentroot":
 				s.Root = arg(0)
+				rootNote = nil
+				if unknown != nil {
+					rootNote = &sitemodel.Item{Part: "file", Text: written + ": " + unknown.known() + ". So the website's folder is not known, and the website does not move. Name the folder in full in the DocumentRoot line, or set the variable with a Define line before it, on the old server, then try again.", Where: at(n)}
+				}
 			case "suexecusergroup", "assignuserid":
 				s.User = arg(0)
 			case "sslcertificatefile", "sslcertificatekeyfile":
@@ -371,6 +438,9 @@ func apacheSite(file string, vh *htaccess.Node, mods ApacheModules) ApacheSite {
 		}
 	}
 	visit(vh.Children, apacheScope{})
+	if rootNote != nil {
+		s.Notes = append(s.Notes, *rootNote)
+	}
 	s.php.lines = php
 	run := phpRun{fpm: s.PHPHandler}
 	if other != nil {
@@ -423,6 +493,60 @@ func (sc apacheScope) within(n *htaccess.Node) apacheScope {
 func (sc apacheScope) under(n *htaccess.Node) apacheScope {
 	sc.conds = append(slices.Clip(sc.conds), n)
 	return sc
+}
+
+// resolve is the virtual host's line or section n with the variables in
+// it and in the lines within it put in as vars says Apache read them: a
+// copy of each line that holds one, read as Apache read it, or kept as
+// written, in vars, when a variable in it is not known. n itself when it
+// holds none.
+func (s *ApacheSite) resolve(n *htaccess.Node, vars apacheVars) *htaccess.Node {
+	if !holdsVariable(n) {
+		return n
+	}
+	r := *n
+	if (n.Kind == htaccess.KindDirective || n.Kind == htaccess.KindSection) && hasVariable(nodeWords(n)) {
+		l := vars(n)
+		if l.first() == nil {
+			r.Name, r.Args = l.args[0], l.args[1:]
+		} else {
+			s.vars[&r] = l
+		}
+	}
+	if len(n.Children) > 0 {
+		r.Children = make([]*htaccess.Node, len(n.Children))
+		for i, c := range n.Children {
+			r.Children[i] = s.resolve(c, vars)
+		}
+	}
+	return &r
+}
+
+// unknownIn is the first variable in line n of the virtual host (as
+// resolve gave it) whose value is not known, nil for none.
+func (s *ApacheSite) unknownIn(n *htaccess.Node) *apacheUnknown {
+	if l, ok := s.vars[n]; ok {
+		return l.first()
+	}
+	return nil
+}
+
+// handlerVars notes a SetHandler, AddHandler, RemoveHandler or AddType
+// line n of the virtual host with a variable whose value is not known
+// (unknown), and the <Files> or <FilesMatch> sections around it with one
+// (filesFor takes such a section for one that names some PHP files and
+// not others). Sifruno reads the line, or the section, as written.
+func (s *ApacheSite) handlerVars(n *htaccess.Node, unknown *apacheUnknown, sc apacheScope) {
+	at := func(n *htaccess.Node) string { return fmt.Sprintf("%s line %d", s.File, n.Line) }
+	const check = "check which PHP ran the website, and its PHP settings, before cutover."
+	if unknown != nil {
+		s.note(sitemodel.Item{Part: "php", Text: n.Name + " " + clip(strings.Join(n.Args, " ")) + ": " + unknown.known() + ". Sifruno reads the line as written, so which handler it names, and for which files, is not known: " + check, Where: at(n)})
+	}
+	for _, sec := range sc.sections {
+		if u := s.unknownIn(sec); u != nil && (strings.EqualFold(sec.Name, "files") || strings.EqualFold(sec.Name, "filesmatch")) {
+			s.note(sitemodel.Item{Part: "php", Text: "<" + sec.Name + " " + clip(strings.Join(sec.Args, " ")) + ">: " + u.known() + ". Sifruno takes it for a section that may name some of the website's PHP files and not others: " + check, Where: at(sec)})
+		}
+	}
 }
 
 // phpModules are the names <IfModule> matches for PHP's Apache module
@@ -674,7 +798,9 @@ func patternDir(n *htaccess.Node) bool {
 // of a virtual host, and where it stands. For a line mod_php applied to
 // the whole site (readPHP), folder is the folder its <Directory> section
 // names, as Apache cleans it (siteDir), "" at the virtual host's top
-// level, and above says that folder is one above the document root.
+// level, and above says that folder is one above the document root; for a
+// line mod_php applied to one folder below the document root, folder is
+// that folder (folderBelowRoot).
 type phpLine struct {
 	n      *htaccess.Node
 	scope  apacheScope
@@ -853,7 +979,7 @@ func phpExtension(exts []string) bool {
 
 // rejudge judges the site's PHP lines again against run (readPHP), first
 // taking away what the last judgement added to Notes, Refused and
-// PHPValue.
+// PHPValue (readPHP sets FolderPHP afresh).
 func (s *ApacheSite) rejudge(run phpRun) {
 	p := s.php
 	for _, item := range p.notes {
@@ -966,9 +1092,14 @@ func (s *ApacheSite) rejudge(run phpRun) {
 // several sections count only when all of them held.
 //
 // A line in any other section (apacheScope) applied to that part of the
-// site only, so it is not carried: Apache 2.4.58 with mod_php 8.3.6 did not
-// apply a <Directory> line for a folder below the document root to a page
-// at the document root, however its path was written. Nor is one in a
+// site only, so it is not carried for the whole site: Apache 2.4.58 with
+// mod_php 8.3.6 did not apply a <Directory> line for a folder below the
+// document root to a page at the document root, however its path was
+// written. A line whose one section is a <Directory> for a folder below
+// the document root that names one folder as written (folderBelowRoot)
+// gets the same judgement of its conditions as a line for the whole site,
+// and one that applied is kept for that folder (FolderPHP) when the site's
+// PHP was mod_php, and is a note otherwise. Nor is one in a
 // section (<Files>, <If>) within a <Directory> section that applies to the
 // whole site, or in a <Directory> section for a folder above the document
 // root when the document root is not one folder as written. A line in a
@@ -1044,7 +1175,7 @@ func (s *ApacheSite) readPHP(run phpRun) {
 	// the version instead, and nothing is taken from the sections.
 	loaded := false
 	for _, l := range lines {
-		loaded = loaded || run.fpm == "" && run.other == "" && part(l.scope) == nil && len(l.scope.conds) == 0 && len(l.n.Args) == 2
+		loaded = loaded || run.fpm == "" && run.other == "" && part(l.scope) == nil && len(l.scope.conds) == 0 && (len(l.n.Args) == 2 || s.unknownIn(l.n) != nil)
 	}
 	version := 0
 	switch {
@@ -1060,13 +1191,18 @@ func (s *ApacheSite) readPHP(run phpRun) {
 	if version != 0 {
 		loads = "names " + phpVersionOf(version) + " module, " + phpModuleName(version)
 	}
-	// whole are the lines mod_php applied to the whole site, and older the
+	// whole are the lines mod_php applied to the whole site, folders those
+	// it applied to one folder below the document root, and older the
 	// first <IfModule> for PHP 5's or 7's module around one of them. The
 	// live proof ran a virtual host written for PHP 7 on PHP 8, where
 	// <IfModule mod_php7.c> did not hold and its lines did nothing, so a
 	// site whose PHP is taken from such a section is told to check it.
-	var whole []phpLine
+	var whole, folders []phpLine
 	var older *htaccess.Node
+	// took says Apache took a line for the whole site whose variable is
+	// not known, which shows mod_php ran the site's PHP as a carried line
+	// does.
+	took := false
 	for _, l := range lines {
 		n, sc := l.n, l.scope
 		// off is the outermost condition around the line that did not
@@ -1083,6 +1219,12 @@ func (s *ApacheSite) readPHP(run phpRun) {
 			}
 		}
 		in := part(sc)
+		// A line for one folder below the document root is judged as a
+		// line for the whole site, and kept for its folder.
+		folder := s.folderBelowRoot(sc)
+		if folder != "" {
+			in = nil
+		}
 		switch {
 		case run.fpm != "" && run.main:
 			note(n, "the old server's own Apache configuration hands PHP files to PHP-FPM ("+clip(run.fpm)+", "+run.where+"), which does not read Apache's PHP lines, and mod_php runs only the scripts handed to it, so the line did nothing on the old server. It is not carried.")
@@ -1092,6 +1234,8 @@ func (s *ApacheSite) readPHP(run phpRun) {
 			note(n, "the old server's own Apache configuration hands PHP files to "+clip(run.other)+" ("+run.where+"), not to mod_php, the one PHP that reads these lines, so what the line did on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case run.other != "":
 			note(n, "the virtual host hands PHP files to "+clip(run.other)+" ("+run.where+"), not to mod_php, the one PHP that reads these lines, so what the line did on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+		case in != nil && s.unknownIn(in) != nil:
+			note(n, "it is inside "+section(in)+". "+s.unknownIn(in).known()+". So whether the line applied to the website is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case in != nil && patternDir(in):
 			note(n, "the virtual host sets this in "+section(in)+", which names folders with a wildcard or a regular expression, and Sifruno does not match those against the website's folder, so whether the line applied to the website is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case in != nil:
@@ -1120,8 +1264,17 @@ func (s *ApacheSite) readPHP(run phpRun) {
 			note(n, "it is inside "+section(unknown)+", which Apache reads only when that module is loaded (or, with !, is not), and "+why+", so whether the line applied is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
 		case unknown != nil:
 			note(n, "it is inside "+section(unknown)+", which Apache reads only when its condition holds, and whether it held on the old server is not known. It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+		case s.unknownIn(n) != nil:
+			// Apache took the line (it holds for the whole site, outside
+			// every condition), so mod_php was loaded, but what it set is
+			// not known.
+			note(n, s.unknownIn(n).known()+". It is not carried; if the site needs the setting, set it again in the website's PHP settings.")
+			took = true
 		case len(n.Args) != 2:
 			note(n, "a line without a setting name and one value, which Apache refuses. It is not carried.")
+		case folder != "":
+			l.folder = folder
+			folders = append(folders, l)
 		default:
 			if len(sc.sections) > 0 {
 				l.folder, l.above, _ = s.siteDir(sc.sections[0])
@@ -1132,19 +1285,30 @@ func (s *ApacheSite) readPHP(run phpRun) {
 			}
 		}
 	}
-	if older != nil {
-		notes = append(notes, lined{older.Line, sitemodel.Item{Part: "info", Text: "Sifruno counts the PHP lines in the virtual host's <IfModule> sections for " + phpVersionOf(version) + " module, the first " + section(older) + ", as applied: Apache reads them only when that module is loaded, the virtual host names no other PHP version's module, and the old server's Apache did not list the modules it loads (httpd -M), so Sifruno takes the old server's PHP to be PHP " + strconv.Itoa(version) + ". If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover.", Where: at(older)}})
-	}
 	// mod says the website's PHP was mod_php: the main server hands its PHP
 	// files to it (ModPHP), or Apache took the virtual host's own PHP lines
 	// with no other handler for them. Only then do the main server's PHP
 	// lines count (mainPHP).
-	mod := run.fpm == "" && run.other == "" && (s.ModPHP != "" || len(whole) > 0)
+	mod := run.fpm == "" && run.other == "" && (s.ModPHP != "" || len(whole) > 0 || took)
 	var main []apacheMainPHPLine
 	var mainNotes []sitemodel.Item
 	if mod {
 		main = p.main
 		mainNotes = slices.Clone(p.mainNotes)
+	}
+	s.FolderPHP = nil
+	for _, l := range folders {
+		if !mod {
+			note(l.n, "it is inside "+section(l.scope.sections[0])+", so on the old server it applied to that folder only. Sifruno carries PHP settings for one folder only from a site whose PHP ran in mod_php, and nothing in the old server's configuration shows that for this site. It is not carried: check that folder's pages on the copy before cutover.")
+			continue
+		}
+		s.FolderPHP = append(s.FolderPHP, s.folderLine(l))
+		if len(l.scope.conds) > 0 && version < 8 && !mods.Known {
+			older = cmp.Or(older, l.scope.conds[0])
+		}
+	}
+	if older != nil {
+		notes = append(notes, lined{older.Line, sitemodel.Item{Part: "info", Text: "Sifruno counts the PHP lines in the virtual host's <IfModule> sections for " + phpVersionOf(version) + " module, the first " + section(older) + ", as applied: Apache reads them only when that module is loaded, the virtual host names no other PHP version's module, and the old server's Apache did not list the modules it loads (httpd -M), so Sifruno takes the old server's PHP to be PHP " + strconv.Itoa(version) + ". If it ran a later PHP, whose module has other names (PHP 8's is php_module in mod_php.c), those lines did nothing there: check the carried PHP settings before cutover.", Where: at(older)}})
 	}
 	mainNotCarried := func(file string, line int, name, why string) {
 		mainNotes = append(mainNotes, sitemodel.Item{Part: "php", Text: "The PHP setting " + clip(name) + " in Apache's main server configuration is not carried: " + strings.TrimSuffix(why, ".") + ".", Where: fmt.Sprintf("%s line %d", file, line)})

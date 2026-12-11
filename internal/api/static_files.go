@@ -18,9 +18,23 @@ import (
 // handler's no-store, because it also carries this server's meta tag.
 const hashedCache = "public, max-age=31536000, immutable"
 
-// compressible are the text formats in a built panel. Images and fonts are
-// compressed already, and gzip would only make them bigger.
-var compressible = map[string]bool{".js": true, ".mjs": true, ".css": true, ".svg": true, ".json": true}
+// textTypes are the text formats in a built panel and the Content-Type each
+// goes out with. Only these are compressed: images and fonts are compressed
+// already, and gzip would only make them bigger.
+//
+// The type is set here, not looked up, because Go's mime package lets the
+// host's own mime.types override its built-in table. AlmaLinux 9's
+// /etc/mime.types (from mailcap, which httpd installs) says
+// application/javascript for .js, so the same panel sent its scripts with a
+// different type on each server. These are Go's built-in values;
+// text/javascript is the type RFC 9239 names for scripts.
+var textTypes = map[string]string{
+	".js":   "text/javascript; charset=utf-8",
+	".mjs":  "text/javascript; charset=utf-8",
+	".css":  "text/css; charset=utf-8",
+	".svg":  "image/svg+xml",
+	".json": "application/json",
+}
 
 // staticFiles serves the panel's own built files (Options.UI). On Slow 3G
 // the uncompressed scripts took most of a first paint, so text files go out
@@ -55,10 +69,14 @@ func (s *staticFiles) serve(w http.ResponseWriter, r *http.Request, name string,
 	if strings.HasPrefix(name, "assets/") {
 		w.Header().Set("Cache-Control", hashedCache)
 	}
-	if !compressible[strings.ToLower(path.Ext(name))] {
+	ctype, text := textTypes[strings.ToLower(path.Ext(name))]
+	if !text {
 		s.plain(w, r, name)
 		return
 	}
+	// ServeContent and FileServer keep a Content-Type already set, and drop
+	// it from a 304.
+	w.Header().Set("Content-Type", ctype)
 	w.Header().Add("Vary", "Accept-Encoding")
 	// A range counts bytes of the file as it is on disk, so a Range request
 	// gets the plain file, which http.FileServer cuts correctly.
@@ -71,8 +89,8 @@ func (s *staticFiles) serve(w http.ResponseWriter, r *http.Request, name string,
 		s.plain(w, r, name)
 		return
 	}
-	// ServeContent answers HEAD and If-Modified-Since, and sets the type
-	// from the name and the length of the gzip bytes.
+	// ServeContent answers HEAD and If-Modified-Since, and sets the length
+	// of the gzip bytes.
 	http.ServeContent(gzipEncoded{w}, r, name, info.ModTime(), bytes.NewReader(data))
 }
 

@@ -21,7 +21,7 @@ test("the admin's sidebar has Home on top, then its jobs under three headings", 
     ["top", "", ["home"]],
     ["hosting", "Websites and customers", ["websites", "files", "customers"]],
     ["server", "Server", ["backup-storage", "server"]],
-    ["panel", "This panel", ["security", "settings"]],
+    ["panel", "This panel", ["security", "settings", "updates"]],
   ]);
   // Every main-menu page is in exactly one section, so none is lost.
   const shown = sections.flatMap((s) => s.pages.map((p) => p.id)).sort();

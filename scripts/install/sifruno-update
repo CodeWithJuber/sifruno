@@ -1,0 +1,124 @@
+#!/usr/bin/bash
+# sifruno-update updates this server to one Sifruno release. install.sh
+# installs it in /usr/local/lib/sifruno/bin (root's, 0755), next to the
+# get.sh of the same release. The broker's update operation starts it as
+# root in a transient systemd unit of its own, so it keeps running while the
+# release's install.sh restarts the broker and the panel:
+#
+#   systemd-run --unit=sifruno-update.service ... -- /usr/local/lib/sifruno/bin/sifruno-update v1.2.3
+#
+# What it runs, and nothing else: that get.sh, with the tag and the options
+# this server was installed with (/etc/sifruno/install-options, which
+# install.sh writes). get.sh downloads the release with that tag from
+# GitHub over HTTPS, checks the tarball's SHA-256 and every file against the
+# release's SHA256SUMS, and only then runs the release's install.sh.
+#
+# It keeps what happened in /var/lib/sifruno-update (root's, 0700), which
+# the broker reads for the panel:
+#   status      state=running, succeeded or failed; the tag; when it started
+#               and finished (UTC); and get.sh's exit status
+#   update.log  what get.sh and install.sh printed in this run
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C LC_ALL=C
+unset SIFRUNO_VERSION SIFRUNO_RELEASE_URL SIFRUNO_SHA256 SIFRUNO_GET_OS_RELEASE SIFRUNO_GET_FUNCTIONS_ONLY
+
+readonly GET=/usr/local/lib/sifruno/bin/get.sh
+readonly OPTIONS=/etc/sifruno/install-options
+readonly STATE_DIR=/var/lib/sifruno-update
+readonly STATUS="$STATE_DIR/status"
+readonly LOG="$STATE_DIR/update.log"
+
+TAG=""
+STARTED=""
+INSTALL_OPTIONS=()
+
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+# write_status STATE [EXIT-STATUS]: replaces the status file in one rename,
+# so the broker never reads half of it.
+write_status() {
+  {
+    printf 'state=%s\ntag=%s\nstarted=%s\n' "$1" "$TAG" "$STARTED"
+    if [ "$1" != running ]; then
+      printf 'finished=%s\nexit=%s\n' "$(now)" "$2"
+    fi
+  } >"$STATUS.new"
+  mv -f -- "$STATUS.new" "$STATUS"
+}
+
+finish() { # finish EXIT-STATUS: the EXIT trap
+  if [ "$1" -eq 0 ]; then
+    echo "sifruno-update: Sifruno $TAG is installed."
+    write_status succeeded 0
+  else
+    echo "sifruno-update: the update to Sifruno $TAG ended with exit status $1. The messages above say what happened and what to do."
+    write_status failed "$1"
+  fi
+}
+
+# read_options turns install-options into install.sh's options. It accepts
+# only the keys install.sh writes, each once, in values made of the
+# characters those options take; install.sh checks each value again.
+read_options() {
+  local line key value seen=" "
+  if [ ! -f "$OPTIONS" ] || [ -L "$OPTIONS" ]; then
+    echo "sifruno-update: $OPTIONS is missing."
+    echo "  Why: it holds the options this server was installed with, and the update runs install.sh with the same ones."
+    echo "  What to do: update once from the command line with your options, as docs/installation.md describes (\"Update Sifruno\"); that run writes the file."
+    exit 1
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in '' | '#'*) continue ;; esac
+    key="${line%%=*}"
+    value="${line#*=}"
+    if [ "$key" = "$line" ] || [[ "$seen" == *" $key "* ]] || ! [[ "$value" =~ ^[A-Za-z0-9._+@:,-]{1,253}$ ]]; then
+      echo "sifruno-update: $OPTIONS has a line it does not accept: $line"
+      echo "  Why: install.sh writes one key=value line per option, and nothing else."
+      echo "  What to do: update once from the command line with your options, as docs/installation.md describes; that run writes the file again."
+      exit 1
+    fi
+    seen="$seen$key "
+    case "$key" in
+      panel_host) INSTALL_OPTIONS+=(--panel-host "$value") ;;
+      acme_email) INSTALL_OPTIONS+=(--acme-email "$value") ;;
+      public_ip) INSTALL_OPTIONS+=(--public-ip "$value") ;;
+      firewall)
+        [ "$value" = no ] || { echo "sifruno-update: firewall=$value in $OPTIONS; only firewall=no is written."; exit 1; }
+        INSTALL_OPTIONS+=(--no-firewall)
+        ;;
+      *)
+        echo "sifruno-update: $OPTIONS names an option it does not know: $key"
+        exit 1
+        ;;
+    esac
+  done <"$OPTIONS"
+}
+
+main() {
+  if [ $# -ne 1 ] || ! [[ "$1" =~ ^v[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$ ]]; then
+    echo "usage: sifruno-update vMAJOR.MINOR.PATCH" >&2
+    exit 2
+  fi
+  TAG="$1"
+  if [ "$(id -u)" -ne 0 ]; then
+    echo "sifruno-update: run it as root." >&2
+    exit 1
+  fi
+  if [ -L "$STATE_DIR" ]; then
+    echo "sifruno-update: $STATE_DIR is a link; remove it, then try again." >&2
+    exit 1
+  fi
+  install -d -o root -g root -m 0700 "$STATE_DIR"
+  STARTED="$(now)"
+  exec >"$LOG" 2>&1
+  write_status running
+  trap 'finish $?' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  echo "sifruno-update: updating this server to Sifruno $TAG ($STARTED)"
+  read_options
+  /usr/bin/bash "$GET" --version "$TAG" -- ${INSTALL_OPTIONS[@]+"${INSTALL_OPTIONS[@]}"}
+}
+
+main "$@"

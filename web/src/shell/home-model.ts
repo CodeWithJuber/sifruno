@@ -363,6 +363,9 @@ export interface CustomerAttention {
   detail: string;
   // What to do, or who can.
   next: string;
+  // A suspended website's reason, in its host's own words: drawn as quoted
+  // text of its own (websites/SuspensionReason.tsx), between the two.
+  reason?: string;
   // A page this login may open. Left out where only the host can act.
   action?: { label: string; to: string };
 }
@@ -517,7 +520,7 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   for (const site of sorted) {
     const name = site.domain;
     if (site.state === "suspended") {
-      add(0, { id: `suspended-${site.account_id}`, tone: "warning", title: `${name} is suspended`, detail: "Visitors see an error page instead of the website.", next: onlyYourHostCan("resume this website", host) });
+      add(0, { id: `suspended-${site.account_id}`, tone: "warning", title: `${name} is suspended`, detail: "Visitors see an error page instead of the website.", next: onlyYourHostCan("resume this website", host), ...(site.suspension?.reason ? { reason: site.suspension.reason } : {}) });
     } else if (site.state === "recovery_required") {
       add(0, { id: `check-${site.account_id}`, tone: "danger", title: `${name} needs a check`, detail: "The panel found a change to its hosting account that it did not make or did not finish, and refuses changes to the hosting account until it is checked.", next: `${onlyYourHostCan("check this website", host)} ${contactYourHost}` });
     } else if (site.state === "partly_deleted") {

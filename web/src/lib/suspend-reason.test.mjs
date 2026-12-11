@@ -87,9 +87,11 @@ test("a customer reads who suspended it, the reason in quotes, and who to contac
   for (const screen of ["Settings", "Server", "Customers", "Security"]) assert.ok(!words.customerSuspendedNext("HostLelo").includes(screen));
 });
 
-test("the admin's Settings row says since when, and what a save did", () => {
+test("the admin's Settings row says since when, who, and what a save did", () => {
   assert.equal(words.adminSuspendedState("11 Dec 2026"), "Suspended since 11 Dec 2026: visitors see an error page.");
   assert.equal(words.adminSuspendedState(), "Suspended: visitors see an error page.");
+  // The journal's own name for the panel's admin names no person.
+  assert.deepEqual(["local-operator", "admin:sam", "sam"].map(words.suspendedBy), ["By an admin", "By admin sam", "By sam"]);
   assert.equal(words.reasonSaved("example.com", "Abuse report 77"), "The reason was saved. example.com stays suspended, and its customer sees the new reason.");
   assert.equal(words.reasonSaved("example.com", ""), "The reason was removed. example.com stays suspended.");
 });

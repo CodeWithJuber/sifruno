@@ -289,6 +289,11 @@ test("a customer with two websites, one suspended: its websites, what needs atte
   assert.equal(suspended.next, yourHost.onlyYourHostCan("resume this website"));
   assert.equal(suspended.next, "Only your host can resume this website.");
   assert.equal(suspended.action, undefined);
+  // No reason was kept for it, so none is shown; one that was kept is carried in the admin's own words.
+  assert.equal(suspended.reason, undefined);
+  const told = customer([own(2, "shop.example.com", { ...php, state: "suspended", suspension: { reason: "Invoice 1042 is unpaid", suspended_at: "2026-12-09T08:15:00Z" } })]).attention[0];
+  assert.deepEqual([told.title, told.reason, told.next], ["shop.example.com is suspended", "Invoice 1042 is unpaid", "Only your host can resume this website."]);
+  assert.equal(customer([own(2, "shop.example.com", { ...php, state: "suspended", suspension: { reason: "", suspended_at: "2026-12-09T08:15:00Z" } })]).attention[0].reason, undefined);
   // 88% of its disk space: a warning with what the customer can do, and what only the host can.
   assert.equal(disk.tone, "warning");
   assert.equal(disk.title, "bakery.example.com has used 88% of its disk space");

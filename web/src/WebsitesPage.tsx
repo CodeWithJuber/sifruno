@@ -17,7 +17,8 @@ import type { StatusTone } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { dateLabel } from "@/lib/api";
 import { listCustomers } from "@/lib/customers-api";
-import { adminSuspendedState, changeReasonHint, noReasonGiven, reasonBody, reasonCount, reasonHint, reasonLabel, reasonPrefix, reasonProblem } from "@/lib/suspend-reason";
+import { adminSuspendedState, changeReasonHint, noReasonGiven, reasonBody, reasonCount, reasonHint, reasonLabel, reasonProblem, suspendedBy } from "@/lib/suspend-reason";
+import { SuspensionReason } from "@/websites/SuspensionReason";
 import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
 import type { Website, WebsiteDeleted, WebsiteDetail, WebsiteSuspension } from "@/lib/websites-api";
@@ -103,15 +104,9 @@ export function StatusBadge({ state }: { state: string }) {
   return <span data-testid="website-status" data-state={state}><StatusLight fact={stateFact(state)} /></span>;
 }
 
-// The admin's reason for a suspension, as its customer reads it: "Reason:"
-// then the admin's own words in quotes. They are user text: isolated with
-// dir="auto" so Arabic or Urdu reads in its own direction, wrapped
-// anywhere so a long word never widens a row or a dialog, drawn as text.
-export function SuspensionReason({ reason, className = "", testId = "suspension-reason" }: { reason: string; className?: string; testId?: string }) {
-  return <span className={cn("block min-w-0 wrap-anywhere", className)} data-testid={testId}>
-    {reasonPrefix} “<bdi dir="auto" data-testid={`${testId}-text`}>{reason}</bdi>”
-  </span>;
-}
+// The admin's reason for a suspension (websites/SuspensionReason.tsx),
+// passed on to the screens that took it from here.
+export { SuspensionReason };
 
 // External links name the website, so each is distinct for a screen reader,
 // and say that they open a new tab.
@@ -597,7 +592,7 @@ function SuspendedState({ suspension }: { suspension?: WebsiteSuspension }) {
     {suspension?.reason
       ? <SuspensionReason reason={suspension.reason} className="text-foreground" testId="settings-suspension-reason" />
       : <span data-testid="settings-no-reason">{noReasonGiven}</span>}
-    {suspension?.suspended_by && <span className="text-xs" data-testid="suspended-by">By <bdi translate="no">{suspension.suspended_by}</bdi></span>}
+    {suspension?.suspended_by && <span className="text-xs wrap-anywhere" data-testid="suspended-by">{suspendedBy(suspension.suspended_by)}</span>}
   </span>;
 }
 

@@ -90,6 +90,14 @@ export function adminSuspendedState(since?: string): string {
 }
 export const noReasonGiven = "No reason given. The customer sees only that the website is suspended.";
 
+// Who suspended it or last changed the reason, in a person's words. The
+// panel's journal names its admin "local-operator" (an API token acts as
+// the admin too); any other name is shown as the journal has it.
+export function suspendedBy(actor: string): string {
+  if (actor === "local-operator") return "By an admin";
+  return `By ${actor.startsWith("admin:") ? `admin ${actor.slice("admin:".length)}` : actor}`;
+}
+
 // What Saving the reason said.
 export function reasonSaved(domain: string, reason: string): string {
   return reason ? `The reason was saved. ${domain} stays suspended, and its customer sees the new reason.` : `The reason was removed. ${domain} stays suspended.`;

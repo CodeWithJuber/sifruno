@@ -75,7 +75,9 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/session/passkeys/begin":       customerOpen,
 	"POST /api/v1/session/passkeys/finish":      customerOpen,
 	"POST /api/v1/session/passkeys/{id}/remove": customerOpen,
-	// The panel's own management: admins only.
+	// The panel's own management: admins only. A customer's name and
+	// contact email (profile) are the admin's records: the customer neither
+	// reads nor changes them.
 	"GET /api/v1/session/sessions":                         adminOnly,
 	"POST /api/v1/session/sessions/{id}/revoke":            adminOnly,
 	"POST /api/v1/session/revoke-others":                   adminOnly,
@@ -87,6 +89,7 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/session/customers":                        adminOnly,
 	"POST /api/v1/session/customers":                       adminOnly,
 	"POST /api/v1/session/customers/{username}/websites":   adminOnly,
+	"POST /api/v1/session/customers/{username}/profile":    adminOnly,
 	"POST /api/v1/session/customers/{username}/state":      adminOnly,
 	"POST /api/v1/session/customers/{username}/setup-link": adminOnly,
 	"POST /api/v1/session/customers/{username}/delete":     adminOnly,

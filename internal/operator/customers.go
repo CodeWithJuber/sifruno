@@ -6,7 +6,10 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Customer logins. A customer (a site owner) signs in like an admin, with a
@@ -34,6 +37,10 @@ const (
 	// setupLinkLifetime: a link is a credential sent over mail or chat, so it
 	// works for a day only (Jev, 0.75). The admin can make a new one.
 	setupLinkLifetime = 24 * time.Hour
+	// maxCustomerName and maxCustomerEmail bound the admin's record of who
+	// a customer is, in characters (Unicode code points).
+	maxCustomerName  = 100
+	maxCustomerEmail = 254
 )
 
 var accountIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -47,8 +54,17 @@ type setupLink struct {
 
 // customerRecord: Password and TOTP are set together once setup is done;
 // until then Setup holds the link. Exactly one of the two is present.
+//
+// Name and Email are the admin's record of who the customer is: a person or
+// a business, and an address to reach them. Both are optional and decide
+// nothing: sign-in, setup and access never read them, the customer's own
+// session is never given them, and the panel sends no email. They are left
+// out of the file while empty, so a file with no name or email set is the
+// one an earlier panel wrote and reads.
 type customerRecord struct {
 	Username  string        `json:"username"`
+	Name      string        `json:"name,omitempty"`
+	Email     string        `json:"email,omitempty"`
 	Websites  []string      `json:"websites"`
 	Password  *passwordHash `json:"password,omitempty"`
 	TOTP      *adminTOTP    `json:"totp,omitempty"`
@@ -121,6 +137,33 @@ func normalWebsites(ids []string) ([]string, bool) {
 	return slices.Compact(out), true
 }
 
+// normalName trims a customer's name and reports whether it can be kept: at
+// most 100 characters, on one line, with no control characters. Empty means
+// no name.
+func normalName(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	return s, utf8.ValidString(s) && utf8.RuneCountInString(s) <= maxCustomerName && !strings.ContainsFunc(s, unicode.IsControl)
+}
+
+// normalEmail trims a contact address and reports whether it is one address
+// of the form local@domain: at most 254 characters, one @ with text on each
+// side, and no spaces or control characters. It is kept as typed otherwise;
+// whether it receives mail is the admin's to know. Empty means no address.
+func normalEmail(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", true
+	}
+	local, domain, found := strings.Cut(s, "@")
+	switch {
+	case !found || local == "" || domain == "" || strings.Contains(domain, "@"):
+		return s, false
+	case !utf8.ValidString(s) || utf8.RuneCountInString(s) > maxCustomerEmail:
+		return s, false
+	}
+	return s, !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+}
+
 func (f customerFile) validate(admins adminFile) error {
 	if f.Version != 1 || len(f.Customers) > maxCustomers {
 		return errors.New("unsupported customer file")
@@ -136,6 +179,13 @@ func (f customerFile) validate(admins adminFile) error {
 		websites, ok := normalWebsites(c.Websites)
 		_, isAdmin := admins.find(c.Username)
 		if !validUsername(c.Username) || seen[c.Username] || isAdmin || c.CreatedAt.IsZero() || !ok || !slices.Equal(websites, c.Websites) {
+			return errors.New("invalid customer record")
+		}
+		// A name and an email are stored as a change leaves them: trimmed
+		// and within their rules.
+		name, nameOK := normalName(c.Name)
+		email, emailOK := normalEmail(c.Email)
+		if !nameOK || !emailOK || name != c.Name || email != c.Email {
 			return errors.New("invalid customer record")
 		}
 		switch {

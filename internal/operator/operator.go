@@ -664,6 +664,7 @@ func (m *Manager) Register(mux interface {
 		{"GET /api/v1/session/customers", m.listCustomers},
 		{"POST /api/v1/session/customers", m.createCustomer},
 		{"POST /api/v1/session/customers/{username}/websites", m.setCustomerWebsites},
+		{"POST /api/v1/session/customers/{username}/profile", m.setCustomerProfile},
 		{"POST /api/v1/session/customers/{username}/state", m.setCustomerState},
 		{"POST /api/v1/session/customers/{username}/setup-link", m.newCustomerSetupLink},
 		{"POST /api/v1/session/customers/{username}/delete", m.deleteCustomer},

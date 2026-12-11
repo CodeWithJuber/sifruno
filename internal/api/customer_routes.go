@@ -20,8 +20,9 @@ import (
 // A customer may list and open its websites, change their domains,
 // redirects and Always use HTTPS, databases (phpMyAdmin included), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
-// their logs and usage, see their backups, and download their website as a
-// cPanel backup file, and read the host's name and contact. It may not
+// their logs and usage, check where their domains point, see their
+// backups, and download their website as a cPanel backup file, and read
+// the host's name and contact. It may not
 // change the host's contact, create, suspend,
 // resume or delete a website, change its PHP version, folder, plan or
 // limits, take or restore a backup, set up backup storage, see the server,
@@ -99,7 +100,9 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/session/customers/{username}/delete":     adminOnly,
 	"POST /api/v1/session/view-as":                         adminOnly,
 
-	// Websites: the list and one website's page.
+	// Websites: the list and one website's page. dns-check is the Main
+	// domain card's "Check now": a read that looks up only the website's
+	// own domain and its www, limited per website (dns_check.go).
 	"GET /api/v1/websites/sites":                                               ownWebsites,
 	"GET /api/v1/websites/sites/{account_id}":                                  ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/domain-add":                      ownWebsite,
@@ -107,6 +110,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/redirect-add":                    ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/redirect-remove":                 ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/always-https":                    ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/dns-check":                        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/php":                             adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/state":                           adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/folder":                          adminOnly,

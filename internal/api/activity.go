@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,9 +26,12 @@ import (
 // What an entry holds: when, the principal's actor as the gate has it,
 // whether an API token sent it, the route's operation id (or its method
 // and pattern), the values the address held for the pattern's {names}
-// (activitylog.CleanID), and the status answered. Never a body, query
-// string, header, cookie or CSRF value; so never a password, setup link,
-// webhook address, file content or a file's path inside a website.
+// (activitylog.CleanID), and the status answered. A handler may add two
+// kinds of fixed fact: an id the address does not hold (the website a
+// create made: noteActivityID) and a variant word from activityVariants
+// (noteActivityVariant). Never a body, query string, header, cookie or
+// CSRF value; so never a password, setup link, webhook address, file
+// content or a file's path inside a website.
 
 const activityPath = "/api/v1/activity"
 
@@ -41,18 +46,23 @@ type ActivityEntry struct {
 	Operation string            `json:"operation" doc:"The route's operation id, or its method and pattern when it has none."`
 	Method    string            `json:"method"`
 	Route     string            `json:"route" doc:"The route's pattern, with {names} where the address holds an id."`
-	IDs       map[string]string `json:"ids" doc:"The ids the address held, by the pattern's names (account_id, username, name, ...)."`
+	IDs       map[string]string `json:"ids" doc:"The ids the address held, by the pattern's names (account_id, username, name, ...), and any the change's handler added."`
+	Variant   string            `json:"variant" doc:"A word that says which kind of this operation it was (suspended, active), when the operation has kinds; empty otherwise."`
 	Status    int               `json:"status" doc:"The HTTP status answered."`
+	Count     int               `json:"count" doc:"How many times this same change was made in a row; at is the latest and since the first."`
+	Since     time.Time         `json:"since" doc:"When the first of count was made; the same as at when count is 1."`
+	Skipped   int               `json:"skipped" doc:"Changes by this customer login before this one that were not listed: too many in a short time."`
 }
 
 type ActivityPage struct {
-	Items      []ActivityEntry `json:"items" doc:"Newest first, at most 200."`
+	Items      []ActivityEntry `json:"items" doc:"Newest first, at most limit."`
 	NextCursor string          `json:"next_cursor" doc:"The cursor for the older entries; empty when there are none."`
 }
 
 type activityInput struct {
 	Cursor string `query:"cursor" doc:"next_cursor of the page before; empty for the newest."`
 	Failed bool   `query:"failed" doc:"Only changes that were refused or failed."`
+	Limit  int    `query:"limit" minimum:"1" maximum:"200" default:"50" doc:"The most entries to answer, 1 to 200."`
 }
 type activityOutput struct{ Body ActivityPage }
 
@@ -66,7 +76,7 @@ const (
 func registerActivity(a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "get-activity", Method: http.MethodGet, Path: activityPath,
 		Summary:     "Who changed what, and when",
-		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). The changes the panel admitted, newest first, 200 at a time; next_cursor asks for older ones, failed=true for only refused or failed ones. No body, query or header of a change is kept."},
+		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). The changes the panel admitted, newest first, limit at a time (50 unless asked, at most 200); next_cursor asks for older ones, failed=true for only refused or failed ones. A change repeated in a row is one entry with a count. No body, query or header of a change is kept."},
 		func(ctx context.Context, in *activityInput) (*activityOutput, error) {
 			if o.Activity == nil {
 				return nil, huma.Error503ServiceUnavailable(activityUnavailable)
@@ -84,7 +94,11 @@ func registerActivity(a huma.API, o Options) {
 				}
 				before = n
 			}
-			page, err := o.Activity.List(activitylog.Query{Before: before, Failed: in.Failed})
+			limit := in.Limit
+			if limit < 1 || limit > activitylog.PageMax {
+				limit = 50
+			}
+			page, err := o.Activity.List(activitylog.Query{Before: before, Failed: in.Failed, Limit: limit})
 			if err != nil {
 				return nil, huma.Error503ServiceUnavailable(activityUnreadable)
 			}
@@ -94,7 +108,8 @@ func registerActivity(a huma.API, o Options) {
 				if ids == nil {
 					ids = map[string]string{}
 				}
-				out.Items = append(out.Items, ActivityEntry{ID: e.Seq, At: e.At, Actor: e.Actor, Token: e.Token, Operation: e.Operation, Method: e.Method, Route: e.Route, IDs: ids, Status: e.Status})
+				out.Items = append(out.Items, ActivityEntry{ID: e.Seq, At: e.At, Actor: e.Actor, Token: e.Token, Operation: e.Operation, Method: e.Method,
+					Route: e.Route, IDs: ids, Variant: e.Variant, Status: e.Status, Count: e.Times(), Since: e.First(), Skipped: e.Skipped})
 			}
 			if page.Next != 0 {
 				out.NextCursor = strconv.FormatUint(page.Next, 10)
@@ -114,19 +129,64 @@ func activityChange(r *http.Request) bool {
 // activityNote is where the gate notes who a change acts for, as soon as
 // it knows, so an entry names them even when the change is refused after
 // that. No principal noted, no entry: a request without a session or a
-// valid token cannot add to the record.
+// valid token cannot add to the record. The change's handler may add ids
+// and a variant to it. mu guards it: the gate, the handler and the
+// recorder each reach it.
 type activityNoteKey struct{}
 type activityNote struct {
+	mu        sync.Mutex
 	principal operator.Principal
 	token     bool
 	known     bool
+	ids       map[string]string
+	variant   string
 }
 
 // noteActivity notes the principal on a request the record watches; on any
 // other request it does nothing.
 func noteActivity(r *http.Request, p operator.Principal) {
 	if n, _ := r.Context().Value(activityNoteKey{}).(*activityNote); n != nil {
+		n.mu.Lock()
 		n.principal, n.token, n.known = p, len(r.Header.Values("Authorization")) > 0, true
+		n.mu.Unlock()
+	}
+}
+
+// activityVariants lists, per operation, the variant words a handler may
+// note: what the body chose that the sentence needs. Any other word is
+// dropped. The Activity page has a sentence for each
+// ("operation:variant" in web/src/lib/activity-words.ts).
+var activityVariants = map[string][]string{
+	"set-website-state": {"suspended", "active"},
+	"set-account-state": {"suspended", "active"},
+}
+
+// noteActivityID adds to the change's entry an id its address does not
+// hold, such as the account id of the website a create made, or a new
+// database's name. It is kept only as activitylog.CleanID keeps a value,
+// under a name of 1 to 32 letters, digits or '_'; an id the address holds
+// under the same name wins. Outside a recorded change it does nothing.
+func noteActivityID(ctx context.Context, name, value string) {
+	n, _ := ctx.Value(activityNoteKey{}).(*activityNote)
+	v := activitylog.CleanID(value)
+	if n == nil || v == "" || !activitylog.CleanIDName(name) {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.ids == nil {
+		n.ids = map[string]string{}
+	}
+	n.ids[name] = v
+}
+
+// noteActivityVariant sets the change's variant word. It is kept only when
+// activityVariants lists it for the change's operation.
+func noteActivityVariant(ctx context.Context, word string) {
+	if n, _ := ctx.Value(activityNoteKey{}).(*activityNote); n != nil {
+		n.mu.Lock()
+		n.variant = word
+		n.mu.Unlock()
 	}
 }
 
@@ -228,7 +288,10 @@ func (rec *activityRecorder) watch(w http.ResponseWriter, r *http.Request) (http
 }
 
 func (rec *activityRecorder) record(r *http.Request, note *activityNote, status int) {
-	if !note.known {
+	note.mu.Lock()
+	known, principal, token, extra, variant := note.known, note.principal, note.token, maps.Clone(note.ids), note.variant
+	note.mu.Unlock()
+	if !known {
 		return
 	}
 	_, pattern := rec.mux.Handler(r)
@@ -254,5 +317,13 @@ func (rec *activityRecorder) record(r *http.Request, note *activityNote, status 
 			}
 		}
 	}
-	rec.store.Record(activitylog.Entry{At: time.Now(), Actor: note.principal.Actor, Token: note.token, Operation: operation, Method: r.Method, Route: route, IDs: ids, Status: status})
+	for name, value := range extra {
+		if _, held := ids[name]; !held {
+			ids[name] = value
+		}
+	}
+	if !slices.Contains(activityVariants[operation], variant) {
+		variant = ""
+	}
+	rec.store.Record(activitylog.Entry{At: time.Now(), Actor: principal.Actor, Token: token, Operation: operation, Method: r.Method, Route: route, IDs: ids, Variant: variant, Status: status})
 }

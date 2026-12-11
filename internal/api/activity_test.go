@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"sifruno/internal/activitylog"
 	"sifruno/internal/operator"
 )
@@ -443,13 +447,26 @@ func TestActivityWordsCoverEveryChange(t *testing.T) {
 		keys[m[1]] = true
 	}
 	var missing, stale []string
-	for _, op := range ops {
+	// And one for each variant a handler may note ("operation:variant").
+	want := slices.Clone(ops)
+	for op, words := range activityVariants {
+		if !slices.Contains(ops, op) {
+			t.Errorf("activityVariants lists %q, which is no change route", op)
+		}
+		for _, word := range words {
+			if activitylog.CleanVariant(word) != word {
+				t.Errorf("activityVariants: %q is not a word the record keeps", word)
+			}
+			want = append(want, op+":"+word)
+		}
+	}
+	for _, op := range want {
 		if !keys[op] {
 			missing = append(missing, op)
 		}
 	}
 	for key := range keys {
-		if !slices.Contains(ops, key) {
+		if !slices.Contains(want, key) {
 			stale = append(stale, key)
 		}
 	}
@@ -462,4 +479,104 @@ func TestActivityWordsCoverEveryChange(t *testing.T) {
 		t.Fatalf("only %d operations found", len(ops))
 	}
 	t.Logf("%d operations, each with a sentence", len(ops))
+}
+
+// A change's handler can add an id its address does not hold and a variant
+// word; the recorder keeps them as the record allows.
+func TestActivityHandlerNotes(t *testing.T) {
+	store, err := activitylog.Open(filepath.Join(realTempDir(t), "activity"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := newRouteMux()
+	a := humago.New(mux, huma.DefaultConfig("test", "0"))
+	type stateIn struct {
+		AccountID string `path:"account_id"`
+		Body      struct {
+			State string `json:"state"`
+		}
+	}
+	huma.Register(a, huma.Operation{OperationID: "set-website-state", Method: "POST", Path: "/api/v1/websites/sites/{account_id}/state"},
+		func(ctx context.Context, in *stateIn) (*struct{}, error) {
+			noteActivityVariant(ctx, in.Body.State)
+			// The address's id wins over one a handler notes by its name.
+			noteActivityID(ctx, "account_id", "someoneelse")
+			return nil, nil
+		})
+	huma.Register(a, huma.Operation{OperationID: "create-database", Method: "POST", Path: "/api/v1/databases"},
+		func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+			noteActivityID(ctx, "name", "shop_db")
+			noteActivityID(ctx, "account_id", "acc00000000000000000000000000001")
+			// Not kept: a value the record does not keep, a bad name, a
+			// token, and a variant this operation does not list.
+			noteActivityID(ctx, "path", "/home/shop/secret.txt")
+			noteActivityID(ctx, "bad name", "x")
+			noteActivityID(ctx, "token", "sfr_"+strings.Repeat("a", 32))
+			noteActivityVariant(ctx, "suspended")
+			return nil, nil
+		})
+	rec := &activityRecorder{store: store, mux: mux, api: a}
+	serve := func(method, path, body string) {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w, r, done := rec.watch(httptest.NewRecorder(), r)
+		defer done()
+		noteActivity(r, operator.Principal{Actor: "local-operator"})
+		mux.ServeHTTP(w, r)
+	}
+	serve("POST", "/api/v1/websites/sites/acc00000000000000000000000000002/state", `{"state":"suspended"}`)
+	serve("POST", "/api/v1/websites/sites/acc00000000000000000000000000002/state", `{"state":"active"}`)
+	serve("POST", "/api/v1/websites/sites/acc00000000000000000000000000002/state", `{"state":"deleted"}`)
+	serve("POST", "/api/v1/databases", `{}`)
+	// Outside a recorded change the notes do nothing.
+	noteActivityID(context.Background(), "name", "x")
+	noteActivityVariant(context.Background(), "active")
+	store.Sync()
+	page, _ := store.List(activitylog.Query{})
+	if len(page.Items) != 4 {
+		t.Fatalf("%+v", page.Items)
+	}
+	db, other, active, suspended := page.Items[0], page.Items[1], page.Items[2], page.Items[3]
+	if suspended.Variant != "suspended" || active.Variant != "active" || other.Variant != "" || suspended.IDs["account_id"] != "acc00000000000000000000000000002" {
+		t.Fatalf("variants: %+v %+v %+v", suspended, active, other)
+	}
+	want := map[string]string{"name": "shop_db", "account_id": "acc00000000000000000000000000001"}
+	if db.Operation != "create-database" || db.Variant != "" || len(db.IDs) != 2 || db.IDs["name"] != want["name"] || db.IDs["account_id"] != want["account_id"] {
+		t.Fatalf("create: %+v", db)
+	}
+}
+
+// The read route answers count, since, variant and skipped, and limit.
+func TestActivityReadCountAndLimit(t *testing.T) {
+	a := newActivityFixture(t)
+	cookie, csrf := websiteSignIn(t, a.siteFixture)
+	for i := 0; i < 4; i++ {
+		websiteRequest(a.handler, "POST", sitePath(a.site, "state"), map[string]any{"state": "suspended", "expected_revision": 999}, cookie, csrf)
+	}
+	a.store.Sync()
+	page := activityRead(t, a.handler, "", cookie)
+	if len(page.Items) != 1 || page.Items[0].Count != 4 || page.Items[0].Since.After(page.Items[0].At) || page.Items[0].Variant != "" || page.Items[0].Skipped != 0 {
+		t.Fatalf("repeats: %+v", page)
+	}
+	// Different changes, to page through.
+	for i := 0; i < 60; i++ {
+		other := a.site
+		other.AccountID = fmt.Sprintf("acc%029d", i+100)
+		websiteRequest(a.handler, "POST", sitePath(other, "state"), map[string]any{"state": "active"}, cookie, csrf)
+	}
+	a.store.Sync()
+	if got := activityRead(t, a.handler, "", cookie); len(got.Items) != 50 || got.NextCursor == "" || got.Items[0].Count != 1 || !got.Items[0].Since.Equal(got.Items[0].At) {
+		t.Fatalf("default limit: %d next %q", len(got.Items), got.NextCursor)
+	}
+	if got := activityRead(t, a.handler, "?limit=7", cookie); len(got.Items) != 7 {
+		t.Fatalf("limit 7: %d", len(got.Items))
+	}
+	if got := activityRead(t, a.handler, "?limit=200", cookie); len(got.Items) != 61 || got.NextCursor != "" {
+		t.Fatalf("limit 200: %d", len(got.Items))
+	}
+	for _, bad := range []string{"?limit=0", "?limit=201", "?limit=-3", "?limit=abc"} {
+		if w := websiteRequest(a.handler, "GET", activityPath+bad, nil, cookie, ""); w.Code != 422 {
+			t.Fatalf("%s: %d", bad, w.Code)
+		}
+	}
 }

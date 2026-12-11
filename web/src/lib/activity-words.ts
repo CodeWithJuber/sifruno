@@ -26,6 +26,8 @@ export const sentences: Readonly<Record<string, string>> = {
   "create-wordpress-website": "Created a WordPress website",
   "create-php-website": "Created a PHP website",
   "set-website-state": "Suspended or resumed a website",
+  "set-website-state:suspended": "Suspended a website",
+  "set-website-state:active": "Resumed a website",
   "delete-website": "Deleted a website",
   "set-website-php": "Changed a website's PHP version",
   "use-website-folder": "Repaired a website's folder",
@@ -74,6 +76,8 @@ export const sentences: Readonly<Record<string, string>> = {
   // Hosting accounts
   "create-account": "Created a hosting account",
   "set-account-state": "Suspended or resumed a hosting account",
+  "set-account-state:suspended": "Suspended a hosting account",
+  "set-account-state:active": "Resumed a hosting account",
   "set-account-plan": "Changed a hosting account's plan and limits",
   "delete-account": "Deleted a hosting account",
   "abandon-account-create": "Cleaned up a hosting account that was not finished",

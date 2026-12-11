@@ -132,6 +132,8 @@ func (s *Store) Read() (Record, error) {
 // SaveSettings sets on/off and, when webhook is not nil, the address (""
 // removes it), if expected is the saved revision. It answers the record at
 // the next revision; a stale revision is ErrStale with the record as it is.
+// A changed address forgets what was reported: the new receiver has been
+// told nothing, so the next run tells it everything that needs attention.
 func (s *Store) SaveSettings(enabled bool, webhook *string, expected uint64) (Record, error) {
 	if webhook != nil && *webhook != "" {
 		if err := ValidWebhook(*webhook); err != nil {
@@ -144,6 +146,9 @@ func (s *Store) SaveSettings(enabled bool, webhook *string, expected uint64) (Re
 		}
 		r.Enabled = enabled
 		if webhook != nil {
+			if *webhook != r.Webhook {
+				r.Reported = nil
+			}
 			r.Webhook = *webhook
 		}
 		r.Revision++

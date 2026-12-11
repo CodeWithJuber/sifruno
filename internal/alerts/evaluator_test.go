@@ -207,3 +207,57 @@ func TestRunStops(t *testing.T) {
 		t.Fatal("Run did not stop")
 	}
 }
+
+// A changed address is a receiver that has been told nothing: the next run
+// tells it everything that needs attention now. Saving the same address
+// again, or only on/off, does not send what was already delivered.
+func TestEvaluatorTellsANewAddressWhatNeedsAttention(t *testing.T) {
+	s := openStore(t)
+	if _, err := s.SaveSettings(true, ptr(secretHook), 0); err != nil {
+		t.Fatal(err)
+	}
+	clock := now
+	m, d := &fakeMonitor{percent: 95}, &recorder{}
+	e := evaluator(t, s, m, d, &clock)
+	e.RunOnce(t.Context())
+	if d.count() != 1 || d.to[0] != secretHook {
+		t.Fatalf("first: %d %v", d.count(), d.to)
+	}
+	// The same address saved again, then alerts off and on: nothing more.
+	if _, err := s.SaveSettings(true, ptr(secretHook), 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveSettings(false, nil, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveSettings(true, nil, 3); err != nil {
+		t.Fatal(err)
+	}
+	e.RunOnce(t.Context())
+	if d.count() != 1 {
+		t.Fatalf("the same receiver was told again: %d", d.count())
+	}
+	// Another address: it gets the finding that is still there.
+	const other = "https://chat.example.test/hooks/SYNTHETIC-OTHER"
+	r, err := s.SaveSettings(true, ptr(other), 4)
+	if err != nil || len(r.Reported) != 0 {
+		t.Fatalf("replace: %+v %v", r, err)
+	}
+	e.RunOnce(t.Context())
+	if d.count() != 2 || d.to[1] != other || len(d.last().New) != 1 || d.last().New[0].Key != "disk:disk-1" || len(d.last().Resolved) != 0 {
+		t.Fatalf("new address: %d %v %+v", d.count(), d.to, d.last())
+	}
+	// Removed and set again: told again, once.
+	if _, err := s.SaveSettings(true, ptr(""), 5); err != nil {
+		t.Fatal(err)
+	}
+	e.RunOnce(t.Context())
+	if _, err := s.SaveSettings(true, ptr(other), 6); err != nil {
+		t.Fatal(err)
+	}
+	e.RunOnce(t.Context())
+	e.RunOnce(t.Context())
+	if d.count() != 3 || d.to[2] != other || len(d.last().New) != 1 {
+		t.Fatalf("set again: %d %v", d.count(), d.to)
+	}
+}

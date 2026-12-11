@@ -676,6 +676,10 @@ What these runs do not show:
 - a website whose document root depends on a variable the move cannot know: unit tests check that it does not move and that the note names the line;
 - the panel's screens for these notes.
 
+## A move from another Linux server: a `Define` value from `httpd -S`
+
+Run 2026-12-11, as root, in a throwaway Ubuntu 24.04 container with Apache 2.4.58 and Go 1.27.1, on branch `claude/move-apache-define-table`. No Apache process was started: every command was a configuration test. Two scratch `/etc/apache2` trees keep their `Define` lines in a file the move does not read. On them, the move now reads a website's folder and name from the table `httpd -S` prints, where nothing Apache reads later can change the value. Before, the website stayed as `${SITEROOT}/public` and did not move. Where certbot's file, a later `Define` line, a command-line name, Apache's own warning or a space stands in the way, the move leaves the value alone and its note says why. 13 checks passed, none failed, and the tests caught 15 of 16 mutations. Not run: AlmaLinux 9 or RHEL's `httpd`, a move over SSH, the dev VM. The script, the configurations, Apache's answers and the transcript: [move-define-table/](move-define-table/).
+
 ## A database dump is loaded as utf8mb4
 
 A throwaway MariaDB 10.11.14 on a private socket, 2026-12-11, no broker and no dev VM: three small dumps loaded with the broker's import arguments before and after `--default-character-set=utf8mb4` was added. A dump with no `SET NAMES` line and an emoji stopped with `ERROR 1366 Incorrect string value` before and loads after; a dump that names utf8mb4 or latin1 stores the same bytes both times. 6 PASS, 0 FAIL. Not run: AlmaLinux 9's MariaDB, and a restore or a move through the broker. The script, its transcript and the notes: [import-charset/](import-charset/).

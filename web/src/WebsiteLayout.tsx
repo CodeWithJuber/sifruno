@@ -23,6 +23,7 @@ import { LoadingState } from "@/shell/views";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { WebsiteCustomers } from "@/websites/use-website";
 import type { Announcer } from "@/websites/state";
+import { switchedHere, takeSwitched, WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
 import { DiskMeter, SiteCronSection, SiteLogsSection, trafficText } from "./SiteTools";
 import { linkButton, panel, ProblemAlert, SiteActions, SiteLink, StatusLight } from "./WebsitesPage";
 import "./website-tabs.css";
@@ -86,6 +87,18 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 
   // Arriving from the list: start at the website's name.
   useEffect(() => { if (domain) headingRef.current?.focus(); }, [domain]);
+  // Arriving from "Switch website": also say the new website's name, since
+  // a tab may move focus to its own heading once it has read.
+  const switched = useRef(switchedHere(accountId));
+  const { announcer: say } = w;
+  useEffect(() => {
+    if (!domain || !switched.current) return;
+    switched.current = false;
+    takeSwitched(accountId);
+    say.say("switch", `Switched to ${domain}, ${siteTab(tab).label}.`, 700);
+    // Once, when the new website's name is known.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [domain]);
   // Name the browser tab after the website and the section. The shell names
   // it after the page in its own effect, which runs after this one.
   useEffect(() => {
@@ -129,7 +142,8 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
     <div className="flex w-full max-w-5xl min-w-0 flex-col gap-4" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
       {back}
       {w.problem && <ProblemAlert problem={{ ...w.problem, next: `${w.problem.next} What is shown is from the last successful read.` }} onRetry={w.retry} />}
-      <WebsiteHeader site={site} facts={w.facts} usage={w.usage} customers={w.customers} headingRef={headingRef} />
+      <WebsiteHeader site={site} facts={w.facts} usage={w.usage} customers={w.customers} headingRef={headingRef}
+        switcher={<WebsiteSwitcher accountId={site.account_id} tab={tab} siteActions={siteActionsFor(viewer.can)} />} />
       <SectionNav accountId={site.account_id} tabs={w.sections} current={shown ? tab : undefined} />
       <Suspense fallback={<LoadingState label="Loading this section" />}>
         {shown ? <Outlet /> : <Gone tab={tab} />}
@@ -141,11 +155,15 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 
 // The website as an object: its name, its lights and the way to open it. The
 // one rich block on the page; each section below has its own action.
-function WebsiteHeader({ site, facts, usage, customers, headingRef }: { site: WebsiteDetail; facts: Fact[]; usage?: WebsiteUsage; customers?: WebsiteCustomers; headingRef: Ref<HTMLHeadingElement> }) {
+// switcher: "Switch website", beside the name, to the same tab of another.
+function WebsiteHeader({ site, facts, usage, customers, headingRef, switcher }: { site: WebsiteDetail; facts: Fact[]; usage?: WebsiteUsage; customers?: WebsiteCustomers; headingRef: Ref<HTMLHeadingElement>; switcher?: ReactNode }) {
   const partly = site.state === "partly_deleted";
   return <header className={`${panel} flex flex-col gap-4 p-4 md:p-5`} data-testid="website-header">
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-      <h1 ref={headingRef} tabIndex={-1} className="min-w-0 wrap-anywhere outline-none" data-testid="website-domain">{site.domain}</h1>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 ref={headingRef} tabIndex={-1} className="min-w-0 wrap-anywhere outline-none" data-testid="website-domain">{site.domain}</h1>
+        {switcher}
+      </div>
       {/* A partly deleted website no longer serves, so it has nothing to open. */}
       {!partly && <div className="flex flex-wrap gap-2">
         <SiteLink href={site.url} label="Visit website" domain={site.domain} variant="outline" size="sm" testId="open-site" />

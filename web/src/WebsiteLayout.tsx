@@ -263,7 +263,16 @@ function Gone({ tab }: { tab: SiteTabId }) {
 function TabBody({ testId, children }: { testId: string; children: ReactNode }) {
   const { navigated } = useWebsiteContext();
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (navigated) ref.current?.querySelector<HTMLElement>("h2[tabindex]")?.focus(); }, [navigated]);
+  const anchor = useRouterState({ select: (s) => s.location.hash });
+  useEffect(() => {
+    if (!navigated) return;
+    // An address that names a section of this tab (#limits) leaves focus to
+    // that section, which takes it itself.
+    if (anchor && ref.current?.querySelector(`#${CSS.escape(anchor)}`)) return;
+    ref.current?.querySelector<HTMLElement>("h2[tabindex]")?.focus();
+    // On arrival at the tab only; a later change of the address is the section's concern.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigated]);
   return <div ref={ref} className="flex w-full flex-col gap-4" data-testid={testId}>{children}</div>;
 }
 

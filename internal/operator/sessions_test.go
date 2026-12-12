@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -372,5 +373,193 @@ func TestManagementAuthorizerExpiresDuringBodyRead(t *testing.T) {
 	}
 	if sessionState(h, b) != signedIn {
 		t.Fatal("expired authorizer removed target")
+	}
+}
+
+// Two customers, two admins and an admin viewing the panel as the first
+// customer. Each person's session list and sign-outs reach that person's
+// own sessions: a customer's, its own login's only (never an admin's,
+// another customer's, or the admin's viewing as it); an admin's, every
+// session that is not a customer's, as before. An admin viewing as a
+// customer is refused. A handle the caller does not manage answers as one
+// that does not exist.
+func TestSessionsAreEachPersonsOwn(t *testing.T) {
+	m, h, clock, adminCookie, adminCSRF := customerFixture(t)
+	aliceLink := createLogin(t, h, adminCookie, adminCSRF, "alice", siteA)
+	bobLink := createLogin(t, h, adminCookie, adminCSRF, "bob", siteB)
+	aliceSecret, alice, aliceSession := setUpCustomer(t, h, linkToken(t, aliceLink.SetupLink), clock.now)
+	_, bob, bobSession := setUpCustomer(t, h, linkToken(t, bobLink.SetupLink), clock.now)
+	signInAlice := func(kept bool) *http.Cookie {
+		t.Helper()
+		clock.now = clock.now.Add(30 * time.Second)
+		refillLoginBuckets(m)
+		body := adminLoginBody("alice", customerPassword, codeAt(t, aliceSecret, clock.now))
+		if kept {
+			body = keepSignedInBody("alice", customerPassword, codeAt(t, aliceSecret, clock.now))
+		}
+		w := opRequest(h, "POST", "/api/v1/session/login", body, nil, "")
+		if w.Code != 200 || len(w.Result().Cookies()) != 1 {
+			t.Fatalf("alice signs in: %d %s", w.Code, w.Body.String())
+		}
+		return w.Result().Cookies()[0]
+	}
+	aliceKept := signInAlice(true)
+	aliceThird := signInAlice(false)
+	admin2, _ := adminAgain(t, m, h)
+	viewer, viewerCSRF := adminAgain(t, m, h)
+
+	ids := map[string]string{}
+	for name, c := range map[string]*http.Cookie{"alice": alice, "alice kept": aliceKept, "alice third": aliceThird, "bob": bob, "admin": adminCookie, "admin 2": admin2, "viewer": viewer} {
+		ids[name] = currentID(t, h, c)
+	}
+	// The viewer's handle was read before it started viewing; view-as keeps it.
+	if w := opRequest(h, "POST", "/api/v1/session/view-as", `{"username":"alice"}`, viewer, viewerCSRF); w.Code != 200 {
+		t.Fatalf("view as alice: %d %s", w.Code, w.Body.String())
+	}
+	handles := func(names ...string) []string {
+		out := make([]string, len(names))
+		for i, name := range names {
+			out[i] = ids[name]
+		}
+		slices.Sort(out)
+		return out
+	}
+	everyone := []*http.Cookie{alice, aliceKept, aliceThird, bob, adminCookie, admin2, viewer}
+	allSignedIn := func(step string, except ...*http.Cookie) {
+		t.Helper()
+		for _, c := range everyone {
+			want := signedIn
+			if slices.Contains(except, c) {
+				want = signedOut
+			}
+			if got := sessionState(h, c); got != want {
+				t.Fatalf("%s: a session is %s, wanted %s", step, got, want)
+			}
+		}
+	}
+
+	// The lists.
+	for _, tc := range []struct {
+		name     string
+		cookie   *http.Cookie
+		want     []string
+		capacity int
+	}{
+		{"alice", alice, handles("alice", "alice kept", "alice third"), maxSessionsPerCustomer},
+		{"alice kept", aliceKept, handles("alice", "alice kept", "alice third"), maxSessionsPerCustomer},
+		{"bob", bob, handles("bob"), maxSessionsPerCustomer},
+		{"admin", adminCookie, handles("admin", "admin 2", "viewer"), maxSessions},
+		{"admin 2", admin2, handles("admin", "admin 2", "viewer"), maxSessions},
+	} {
+		t.Run("list "+tc.name, func(t *testing.T) {
+			v := inventoryFor(t, h, tc.cookie)
+			var got []string
+			current := ""
+			for _, s := range v.Items {
+				got = append(got, s.ID)
+				if s.Current {
+					current = s.ID
+				}
+				if s.KeptSignedIn != (s.ID == ids["alice kept"]) {
+					t.Fatalf("kept flag of %s: %v", s.ID, s.KeptSignedIn)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) || current != ids[tc.name] {
+				t.Fatalf("lists %v (current %s), wanted %v (current %s)", got, current, tc.want, ids[tc.name])
+			}
+			if v.Capacity != tc.capacity || v.IdleSeconds != 1800 || v.KeptIdleSeconds != 86400 {
+				t.Fatalf("bounds: %+v", v)
+			}
+		})
+	}
+
+	// An admin viewing as alice gets today's refusal on all three, and
+	// nothing changes.
+	for _, route := range []struct{ method, path, body string }{
+		{"GET", inventoryPath, ""},
+		{"POST", revokePath(ids["alice third"]), "{}"},
+		{"POST", revokePath(ids["admin"]), "{}"},
+		{"POST", "/api/v1/session/revoke-others", "{}"},
+	} {
+		w := opRequest(h, route.method, route.path, route.body, viewer, viewerCSRF)
+		if w.Code != 403 || problemCode(t, w.Body.Bytes()) != "admin_only" || !strings.Contains(w.Body.String(), viewingAsRefusal) {
+			t.Fatalf("viewing as alice, %s %s: %d %s", route.method, route.path, w.Code, w.Body.String())
+		}
+	}
+	allSignedIn("after the viewer's refusals")
+
+	// A handle alice does not manage answers exactly as one that does not
+	// exist; so does one of alice's to bob and to an admin.
+	unknown := opRequest(h, "POST", revokePath(strings.Repeat("0", 32)), "{}", alice, aliceSession.CSRFToken)
+	if unknown.Code != 404 || problemCode(t, unknown.Body.Bytes()) != "session_not_found" {
+		t.Fatalf("unknown handle: %d %s", unknown.Code, unknown.Body.String())
+	}
+	for _, tc := range []struct {
+		name, target string
+		cookie       *http.Cookie
+		csrf         string
+	}{
+		{"alice ends bob's", ids["bob"], alice, aliceSession.CSRFToken},
+		{"alice ends an admin's", ids["admin"], alice, aliceSession.CSRFToken},
+		{"alice ends the admin's viewing as her", ids["viewer"], alice, aliceSession.CSRFToken},
+		{"bob ends alice's", ids["alice third"], bob, bobSession.CSRFToken},
+		{"an admin ends alice's", ids["alice third"], adminCookie, adminCSRF},
+	} {
+		w := opRequest(h, "POST", revokePath(tc.target), "{}", tc.cookie, tc.csrf)
+		if w.Code != unknown.Code || w.Body.String() != unknown.Body.String() {
+			t.Fatalf("%s: %d %s", tc.name, w.Code, w.Body.String())
+		}
+	}
+	allSignedIn("after the refused sign-outs")
+
+	// Alice signs out one of her own, not her current one.
+	if w := opRequest(h, "POST", revokePath(ids["alice"]), "{}", alice, aliceSession.CSRFToken); w.Code != 409 || problemCode(t, w.Body.Bytes()) != "current_session" {
+		t.Fatalf("alice ends her current session: %d %s", w.Code, w.Body.String())
+	}
+	if w := opRequest(h, "POST", revokePath(ids["alice third"]), "{}", alice, aliceSession.CSRFToken); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"revoked_count":1}` {
+		t.Fatalf("alice ends her third session: %d %s", w.Code, w.Body.String())
+	}
+	allSignedIn("after alice ended one", aliceThird)
+	if w := opRequest(h, "POST", revokePath(ids["alice third"]), "{}", alice, aliceSession.CSRFToken); w.Code != 404 {
+		t.Fatalf("an ended session again: %d", w.Code)
+	}
+
+	// Everywhere else: alice's kept session goes; bob's, the admins' and
+	// the admin's view of alice stay.
+	if w := opRequest(h, "POST", "/api/v1/session/revoke-others", "{}", alice, aliceSession.CSRFToken); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"revoked_count":1}` {
+		t.Fatalf("alice signs out everywhere else: %d %s", w.Code, w.Body.String())
+	}
+	allSignedIn("after alice's sign out everywhere else", aliceThird, aliceKept)
+	if s := decodeBody[Session](t, opRequest(h, "GET", "/api/v1/session", "", viewer, "").Body.Bytes()); s.ViewAs != "alice" {
+		t.Fatalf("the admin's view of alice: %+v", s)
+	}
+	if v := inventoryFor(t, h, alice); len(v.Items) != 1 || v.Items[0].ID != ids["alice"] || !v.Items[0].Current {
+		t.Fatalf("alice's list after: %+v", v.Items)
+	}
+	if w := opRequest(h, "POST", "/api/v1/session/revoke-others", "{}", alice, aliceSession.CSRFToken); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"revoked_count":0}` {
+		t.Fatalf("nothing left to end: %d %s", w.Code, w.Body.String())
+	}
+
+	// An admin's "everywhere else" is as before: the other admins' sessions,
+	// the one viewing as alice included, and no customer's.
+	if w := opRequest(h, "POST", "/api/v1/session/revoke-others", "{}", adminCookie, adminCSRF); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"revoked_count":2}` {
+		t.Fatalf("admin signs out everywhere else: %d %s", w.Code, w.Body.String())
+	}
+	allSignedIn("after the admin's sign out everywhere else", aliceThird, aliceKept, admin2, viewer)
+
+	// A customer whose login can no longer act is answered as on its other
+	// routes, and its session ends.
+	m.adminMu.Lock()
+	next := m.customers.Load().clone()
+	i, _ := next.find("bob")
+	next.Customers[i].Disabled = true
+	m.customers.Store(&next)
+	m.adminMu.Unlock()
+	if w := opRequest(h, "GET", inventoryPath, "", bob, ""); w.Code != 401 || problemCode(t, w.Body.Bytes()) != "login_disabled" {
+		t.Fatalf("a turned-off login's list: %d %s", w.Code, w.Body.String())
+	}
+	if got := sessionState(h, bob); got != signedOut {
+		t.Fatalf("the turned-off login's session: %s", got)
 	}
 }

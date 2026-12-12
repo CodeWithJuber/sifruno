@@ -43,8 +43,14 @@ import (
 //	               RedirectTemp 301/302, ErrorDocument code    (redirect.go)
 //	               /path, at the top of the root .htaccess
 //	             php_value, php_flag of a listed setting with  the vhost's phpIniOverride
-//	               a checked value, at the top of the root     carries them (phpsettings.go)
-//	               .htaccess
+//	               a checked value, at the top of the root     carries them (phpsettings.go);
+//	               .htaccess, or in an <IfModule> that is      a move from another server
+//	               not negated and does not name LiteSpeed     only where its old server's
+//	                                                           PHP applied them (RootLines)
+//	             php_value, php_flag at the top of a folder's  a move carries them into the
+//	               .htaccess, or in an <IfModule> that is      folder's context where the old
+//	               not negated and does not name LiteSpeed     server's PHP applied them, and
+//	                                                           names them otherwise (folderphp.go)
 //	warning      Header on CORS headers or X-Robots-Tag        the vhost cannot send them yet
 //	             SetEnvIf*/BrowserMatch* setting only          they condition headers that are
 //	               variables Header lines test (env=)          not sent here either
@@ -61,7 +67,11 @@ const (
 	HandlingSifruno Handling = "handled"
 	// HandlingConverted: OpenLiteSpeed does not read it from .htaccess, and
 	// the root broker writes the same rule into the site's vhost
-	// (SiteConversion.Redirects, ErrorPages and PHPSettings).
+	// (SiteConversion.Redirects, ErrorPages and PHPSettings; a move from
+	// another server keeps the root PHP lines its old server applied,
+	// SiteConversion.RootLines), or a move writes a folder's PHP line into
+	// the folder's context where the old server applied it
+	// (SiteConversion.FolderLines).
 	HandlingConverted Handling = "converted"
 	// HandlingWarning: OpenLiteSpeed does not apply it and Sifruno does not
 	// convert it, but losing it opens nothing. The site moves, and the

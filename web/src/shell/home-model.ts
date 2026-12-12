@@ -1,10 +1,12 @@
 import type { ServerReport } from "../lib/api";
 import { alertSettings, findingImpact, findingTone, fixHref, fixLink, homeAlertWords, offerMessages, shortDetail } from "../lib/alerts-api";
 import type { AlertsState, FindingImpact } from "../lib/alerts-api";
+import type { CustomerLogin } from "../lib/customers-api";
 import { getStartedProgress, getStartedSteps, nextStep } from "../lib/get-started";
 import type { Reading, ServerState, Step, StepId } from "../lib/get-started";
 import { siteTab } from "../lib/site-page";
 import { diskUse, monthLabel } from "../lib/site-tools-api";
+import type { ApiToken, TokenList } from "../lib/tokens-api";
 import { limitsSummary } from "../lib/websites-api";
 import type { Website, WebsiteUsage } from "../lib/websites-api";
 import type { WebsiteJob } from "../lib/wordpress-api";
@@ -55,10 +57,11 @@ export interface Attention {
 // The order of "Needs attention": what stops visitors reaching a website
 // first (a website that needs repair, an expired certificate), then what
 // loses data or stops it being kept (no backups, a failed backup or
-// restore test, a disk about to fill), then a setup or move that failed,
-// then what needs a look soon (a disk getting full, a certificate not
-// renewed, a website with none). Within each, problems before warnings, then
-// the order they were found.
+// restore test, a disk about to fill, a website out of disk space), then a
+// setup or move that failed, then what needs a look soon (a disk or a
+// website getting full, a certificate not renewed, a website with none, an
+// API token or a setup link that ends or ended). Within each, problems
+// before warnings, then the order they were found.
 export type Impact = FindingImpact | "failed";
 export const attentionOrder: readonly Impact[] = ["visitors", "data", "failed", "soon"];
 export function orderAttention(items: readonly Attention[]): Attention[] {
@@ -91,6 +94,9 @@ export interface HomeInput extends ServerState {
   // The server's checks (GET /api/v1/alerts); left out for a viewer that
   // may not read them.
   alerts?: Reading<AlertsState>;
+  // The API tokens (GET /api/v1/session/tokens), for the ones about to
+  // end; left out for a viewer that may not read them.
+  tokens?: Reading<TokenList>;
 }
 
 export interface HomeModel {
@@ -104,7 +110,8 @@ export interface HomeModel {
   // "Nothing needs attention": Home's own readings arrived and found nothing,
   // Get started is not shown, AND the server's checks were read and found
   // nothing (or this viewer does not read them). Not while anything is still
-  // reading or could not be read.
+  // reading or could not be read: the websites, the jobs, backup storage,
+  // the customer logins, and the API tokens when this viewer reads them.
   allClear: boolean;
 }
 
@@ -120,6 +127,50 @@ export const renewalOverdueDays = 14;
 // it is about to fill up.
 export const diskWarnPercent = 85;
 export const diskBadPercent = 95;
+// An API token that ends within this many days needs a new one made and
+// put in the programs that use it.
+export const tokenWarnDays = 14;
+// At most this many names in an item that groups several.
+export const namesShown = 3;
+
+// "a", "a and b", "a, b and c", "a, b, c and 2 more".
+export function nameList(names: readonly string[], shown = namesShown): string {
+  const rest = names.length - shown;
+  const parts = rest > 0 ? [...names.slice(0, shown), `${formatNumber(rest)} more`] : [...names];
+  return parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+// A website that has reached the line the website page warns from
+// (site-tools-api.ts diskUse: usageWarningPercent of its own disk limit,
+// not rounded, so 79.6% is not yet 80%), fullest first. A partly deleted
+// website has no hosting account left to fill; no limit, nothing to reach.
+export function websitesNearDiskLimit(sites: readonly Website[]): { site: Website; disk: ReturnType<typeof diskUse>; share: number }[] {
+  return sites.flatMap((site) => {
+    if (site.state === "partly_deleted" || !site.usage) return [];
+    const disk = diskUse(site.usage);
+    return disk.near ? [{ site, disk, share: site.usage.disk_used_bytes / site.usage.disk_limit_bytes }] : [];
+  }).sort((a, b) => b.share - a.share);
+}
+
+// An API token that has ended and is still listed (the server keeps it
+// until it is revoked), or that ends within tokenWarnDays: the first to end
+// first.
+export function tokensEnding(tokens: readonly ApiToken[], now: Date): { token: ApiToken; ended: boolean }[] {
+  return tokens.flatMap((token) => {
+    const ends = Date.parse(token.expires_at);
+    if (!token.expired && !(ends - now.getTime() <= tokenWarnDays * dayMs)) return [];
+    return [{ token, ended: token.expired || ends <= now.getTime() }];
+  }).sort((a, b) => Date.parse(a.token.expires_at) - Date.parse(b.token.expires_at));
+}
+
+// A customer login whose setup link ran out before the customer used it,
+// as the Customers page marks it ("Setup link expired"). A login whose
+// sign-in the admin turned off is left out, as Customers and Get started
+// leave it out.
+export function setupLinksExpired(logins: readonly CustomerLogin[], now: Date): CustomerLogin[] {
+  return logins.filter((login) => !login.disabled && login.setup !== "done"
+    && (login.setup === "expired" || (login.setup_expires_at !== null && Date.parse(login.setup_expires_at) <= now.getTime())));
+}
 
 export function certificateOf(site: Pick<Website, "https">, now: Date): { state: "none" | "valid" | "ending" | "expired"; until?: Date } {
   if (!site.https.on) return { state: "none" };
@@ -261,11 +312,47 @@ export function homeModel(input: HomeInput): HomeModel {
     add({ id: `disk-${d.id}`, tone: bad ? "danger" : "warning", impact: bad ? "data" : "soon", title: `${diskName(d, index)} is ${Math.round(d.used_percent)}% full`,
       detail: gib(d.free_bytes), action: { label: "Open Storage", to: "/server/storage" } }, `disk:${d.id}`);
   });
+  // A website near its own disk limit, at the website page's line: its page,
+  // or the list (whose Disk column shows each) when several are.
+  const filling = websitesNearDiskLimit(sites);
+  if (filling.length) {
+    const full = filling.filter((f) => f.disk.full).length;
+    const one = filling.length === 1 ? filling[0] : undefined;
+    add({ id: "website-disk", tone: full ? "danger" : "warning", impact: full ? "data" : "soon",
+      title: one ? (one.disk.full ? `${one.site.domain} has used all of its disk space` : `${one.site.domain} has used ${one.disk.percent}% of its disk space`)
+        : full === filling.length ? `${filling.length} websites have used all of their disk space`
+        : full ? `${filling.length} websites are at or near their disk limit` : `${filling.length} websites are near their disk limit`,
+      detail: one ? `${one.disk.used} of ${one.disk.limit}. ${one.disk.full ? "Uploads and updates of the website can fail until there is room." : "When it is full, uploads and updates of the website can fail."}`
+        : `${nameList(filling.map((f) => `${f.site.domain} (${f.disk.full ? "full" : `${f.disk.percent}%`})`))}. A website whose disk space is full cannot take uploads or updates.`,
+      action: one ? { label: "Open the website", to: sitePage(one.site) } : { label: "Open Websites", to: "/websites" } });
+  }
   if (storage && !storage.configured && sites.length) add({ id: "backups-off", tone: "danger", impact: "data", title: "No website is backed up", detail: "Backup storage is not set up.", action: { label: "Set up backups", to: "/server/backups" } });
   if (drill && !drill.passed) add({ id: "drill-failed", tone: "danger", impact: "data", title: `Restore test failed on ${drill.domain || "a website"}`, detail: day(drill.checked_at), action: { label: "Open Backups", to: "/server/backups" } });
   const none = certs.filter((c) => c.state === "none").map((c) => c.site);
   if (none.length) add({ id: "no-certificate", tone: "warning", impact: "soon", title: none.length === 1 ? `${none[0].domain} has no certificate` : `${none.length} websites have no certificate`,
     detail: "It comes once the domain points here.", action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : { label: "Open Websites", to: "/websites" } });
+  // An API token about to end, or ended and still listed: one item each,
+  // with its name and day. Only for a viewer that reads the tokens.
+  const tokens = input.tokens && !input.restricted ? data(input.tokens)?.items ?? [] : [];
+  for (const { token, ended } of tokensEnding(tokens, now)) {
+    add({ id: `token-${token.id}`, tone: "warning", impact: "soon",
+      title: ended ? `The API token ${token.name} ended on ${day(token.expires_at)}` : `The API token ${token.name} ends on ${day(token.expires_at)}`,
+      detail: ended ? "Programs that still use it are refused. Make a new token for them, then revoke this one."
+        : "Programs that use it stop working then. Make a new token and put it in them before that day.",
+      action: { label: "Open API tokens", to: "/security/api-tokens" } });
+  }
+  // A customer's setup link that ran out: the customer cannot sign in until
+  // the admin makes a new one. One item, naming each login.
+  const lapsed = input.restricted ? [] : setupLinksExpired(data(input.customers)?.items ?? [], now);
+  if (lapsed.length) {
+    const only = lapsed.length === 1 ? lapsed[0] : undefined;
+    const when = only?.setup_expires_at ? `It ended ${day(only.setup_expires_at)}, so ` : "";
+    add({ id: "setup-link", tone: "warning", impact: "soon",
+      title: only ? `The setup link for ${only.username} has expired` : `${lapsed.length} setup links have expired`,
+      detail: only ? `${when}${only.username} cannot sign in yet. Make a new setup link on Customers and send it to them.`
+        : `${nameList(lapsed.map((l) => l.username))} cannot sign in yet. Make each a new setup link on Customers and send it to them.`,
+      action: { label: "Open Customers", to: "/customers" } });
+  }
 
   // The server's checks, each finding one item, unless one of Home's own
   // covers the same disk or the same website's certificate: Home's item is
@@ -298,7 +385,7 @@ export function homeModel(input: HomeInput): HomeModel {
   const alerts: HomeAlerts = !input.alerts ? { state: "none", offerMessages: false }
     : alertsState ? { state: "read", offerMessages: offerMessages(alertsState) }
     : { state: "loading" in input.alerts ? "loading" : "unread", offerMessages: false };
-  const ownRead = [input.websites, input.jobs, input.backups].every((r) => "data" in r);
+  const ownRead = [input.websites, input.jobs, input.backups, input.customers, ...(input.tokens ? [input.tokens] : [])].every((r) => "data" in r);
   return {
     strip: [websites, certificates, backups, disk],
     attention,

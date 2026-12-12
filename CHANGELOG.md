@@ -2,12 +2,197 @@
 
 ## [Unreleased]
 
+### Changed
+
+- A customer's setup ends on a welcome instead of jumping to Websites.
+  "Your login is ready" shows the panel's address in full with Copy
+  address and a line to bookmark it, what each sign-in needs (the
+  username, the password and the authenticator app's code; a passkey can
+  be added on Account), who to ask when the phone or password is lost
+  (the host, by name when set), and buttons to Websites and Account. A
+  reload or Back in that tab shows it again; a new setup link, another
+  login or signing out ends it. Setup refusals name the host. (Needs
+  human review: the setup page, `web/src/CustomerLogin.tsx`, and the
+  sign-out in `web/src/shell/AppShell.tsx`.)
+
+- A customer whose login was turned off or removed while signed in is
+  told to ask its host to turn it on again or to send a new setup link.
+  It used to say "whoever gave you the login". (Needs human review:
+  `internal/operator/principal.go`.)
+
+- An admin's Home warns before something runs out. "Needs attention"
+  lists a website at or past 80% of its own disk limit (a problem once
+  it is full), an API token that ends within 14 days or has ended, with
+  its name and the day, and a customer login whose setup link expired
+  (a turned-off login is left out). Several websites near their limit
+  are one item, fullest first, linking to Websites; each token opens API
+  tokens; each expired setup link says to make a new one on Customers.
+  "Nothing needs attention" now waits for the customer logins and, when
+  the admin may read them, the API tokens. A customer's Home is
+  unchanged.
+
+- A failed backup or restore on a website's Backups tab says what
+  happened in plain words for both readers. It used to show the admin's
+  step ("check the storage server's address, user and host key under
+  Backups"), which a customer cannot take. That step and the account
+  service's own words now sit under Technical details, an admin is told
+  to open them, and a customer is told to wait for tonight's backup or
+  ask its host to restore again. Only what the panel shows changes; the
+  stored record keeps its words.
+
+- A failed cPanel backup file says what to do next for each problem,
+  such as waiting for the file being made, making the file again without
+  the certificate, or making a website that is too large smaller, in a
+  new optional `next` field of the problem. The message keeps to what
+  happened and why, and a step only an admin can take is handed to
+  whoever runs the server, which the panel words as the customer's host.
+
+- When Always use HTTPS is refused because the website was suspended
+  or changed meanwhile, the panel shows the server's reason instead of
+  a general sentence, and says it has read the website again.
+
+- When the panel cannot reach its server while checking the sign-in, it
+  says why in words true for an admin and a customer ("This device may
+  be offline, or the server may be down or restarting") and gives a
+  step either can take. It used to tell everyone to check that Sifruno
+  is running. A customer's page load no longer asks for the server's
+  readings before the sign-in check answers, so it sends none of the
+  requests the server refuses a customer. (Needs human review: the
+  sign-in wording in `web/src/lib/auth-api.ts`.)
+
+- A failure to list a website's backups says why in plain words, such as
+  "The backup storage server could not be reached, so the backups cannot
+  be listed." It used to name `journalctl` and `restic` and send the
+  reader to the installer or to "Set it up under Backups", which a
+  customer cannot open. The step, the admin's next step and the account
+  service's own words now sit under Technical details
+  (`snapshots_error_technical`), and a customer is told to try again and
+  then contact their host. Refusals to add or remove a domain or a
+  redirect, to change Always use HTTPS, and to make a cPanel backup file
+  say what happened in the same plain words; the admin's step (update
+  Sifruno and restart the account service, or resume the website on its
+  Settings tab) moved under Technical details.
+
+- A failed change on Account (the password, the authenticator app or a
+  passkey) ends with the reader's own next step: a customer is told to
+  contact their host, by name when the admin has set one, and an admin
+  to check the Sifruno services on this server. It used to say "tell
+  whoever runs this server" to both.
+
+- A customer reads its own line under the page title: "Your websites on
+  this server." on Websites, and "Your password, authenticator app,
+  passkeys and where you are signed in." on Account.
+
+### Added
+
+- "Check now" on a website's Main domain card, for an admin and the
+  website's customer: the panel asks DNS, from this server, where the
+  website's domain and its www point right now and says, under each
+  record, Points here, Points here and somewhere else, Points somewhere
+  else (with the addresses), No record yet, or Could not be checked
+  (why under Technical details), with the time. Only the website's own
+  names are looked up, never one from the request; a website may check
+  once every 5 seconds and the server runs at most 8 at once (429 with
+  Retry-After). `GET /api/v1/websites/sites/{account_id}/dns-check`.
+  (Needs human review: the customer route table.)
+
+- "Copy message" on the setup link step of New customer, New setup link
+  and Reset sign-in: a message ready to send to the customer, with a
+  greeting by name, the setup link on its own line, that it works once
+  and for 24 hours, to have an authenticator app ready, the username,
+  and where to sign in afterwards. The link's own Copy still copies the
+  link alone.
+
+- A name and a contact email on a customer login, for the admin's
+  records. New customer asks for both, optional, beside the username (its
+  first step is now "Customer"), and a customer's row in Customers offers
+  "Edit name and email". The list shows the name beside the username and
+  the email under it; the filter and the search (Ctrl+K) find a customer
+  by either. The panel sends no email to the address, and the customer
+  never sees either value. Once a login has one, a panel older than this
+  one refuses its customer logins file at start; remove the `name` and
+  `email` fields to go back. (Needs human review: customer login data and
+  the admin-only route `POST /api/v1/session/customers/{username}/profile`.)
+
+- Where you are signed in, on a customer's Account. A customer sees each
+  browser its login is signed in on (this browser first, when each signed
+  in, and which are kept signed in), signs one out, or signs out
+  everywhere else, while this browser stays signed in. It was an admin's
+  list only; a customer could end its other sessions only by changing its
+  password. A customer sees and ends only its own sessions, and its login
+  keeps at most 4 of them, as before. An admin's Account points to
+  Security, where its own sessions are; an admin viewing as a customer
+  reads that the sessions are the customer's own, and the panel does not
+  ask for them. (Needs human review: the session routes are open to a
+  customer's login, each scoped to the caller's own sessions.)
+
 ### Fixed
+
+- On Move a website here, Mark ready, Accept and Compare again no longer
+  get lost when they are pressed while the move is still running its last
+  steps (comparing the copy, or removing its key from the old server).
+  The move saves "copied" before those steps end and used to write its
+  older record over the action: the page said ready or accepted, and on
+  the next read the cutover gate was back to open or closed and the DNS
+  records were gone. A website deleted during those steps came back in
+  Websites the same way. Now the panel refuses the three actions while
+  the move's steps still run, says that nothing was changed and to wait
+  until every step has ended, and keeps a delete's marks. Two actions
+  pressed together no longer drop each other's change, and pressing
+  Compare again twice starts one comparison. Mark ready waits for a
+  running comparison, whose result decides whether the gate stays open.
 
 - The SFTP guide on a website's Files tab no longer tells an admin to
   use "the port your host gave you". Its app steps now say, to every
   reader, to type another port only if this server's SSH uses one; the
   Port line above them still says who to ask.
+
+- Moves from Apache: a website whose folder or names use a
+  `${VARIABLE}` set by a `Define` in a file the move does not read now
+  moves with the value Apache itself prints in `httpd -S`, where nothing
+  Apache reads later can change it. Where that is not certain, the
+  plan's note says what Apache printed and why the move did not take it.
+  `Define NAME ""` now counts as no value, as it does in Apache.
+- Moves: a `php_value` or `php_flag` line in a folder's `.htaccess` no
+  longer keeps a website off OpenLiteSpeed. A move from
+  another Linux server carries it into that folder's own PHP settings
+  where the old server's PHP module applied it, merged with the virtual
+  host's lines in Apache's order. Where it did nothing on the old server
+  (PHP-FPM, another PHP version's `<IfModule>`), or gave Apache's
+  "Invalid command" error, the plan says so and carries nothing. A move
+  from cPanel names each such file in its plan, because the move does not
+  read which PHP handler ran the website.
+- Moves: a folder's `.htaccess` PHP lines carry only where the old
+  server's Apache read them. A move from another Linux server reads
+  Apache's `AllowOverride` and `AllowOverrideList` for each folder. Where
+  `AllowOverride None` held, Apache never read the file, so nothing from
+  it carries and the plan says why; if the file holds other rules, the
+  plan warns that the copy would apply them. Where the file was read but
+  `Options` was not allowed, Apache answered that folder with an error,
+  and the plan warns. Where Sifruno cannot tell, the lines carry as
+  before, with a note.
+
+- Moves: the root `.htaccess`'s `php_value` and `php_flag` lines are
+  judged as a folder's are. A move from another Linux server used to
+  carry them always. Now they carry only where the old server's Apache
+  read the file, let it hold them, and applied them through mod_php.
+  Under PHP-FPM, inside an `<IfModule>` for another PHP version's
+  module, or where `AllowOverride` kept Apache from reading them, they
+  carry nothing and the plan says why. Where Apache answered the website
+  with an error because of such a line, the plan warns. Where Sifruno
+  cannot tell (an unknown PHP handler, a module list it could not
+  read), they carry as before, with a note. A move from cPanel is
+  unchanged.
+
+- Moves from another Linux server: the plan now warns about a folder's
+  or the website's `.htaccess` whose other rules the old server's
+  Apache did not let it hold. Examples are a `RewriteRule` under
+  `AllowOverride AuthConfig`, and an `ExpiresActive` line where
+  mod_expires was not loaded. Apache answered that folder with 500,
+  and the copy applies the rules. A line that `Nonfatal` made Apache
+  skip did nothing there, and gets a warning too. Each warning names
+  the line and the `AllowOverride` line that held, and asks for a
+  check before cutover. What the move carries is unchanged.
 
 - Certificate renewal no longer orders a certificate for a website the
   web server does not serve (its PHP is off or its folder was changed).

@@ -1,0 +1,242 @@
+## Mutations: break one rule at a time, run the tests that cover it, put the file back
+commit: 30f5aa4
+
+### 1. sort by depth
+mutated internal/sitesource/apacheoverride.go:
+  - slices.SortStableFunc(o.lines, func(a, b apacheOverride) int { return cmp.Compare(dirDepth(a.dir), dirDepth(b.dir)) })
+  + _ = cmp.Compare[int]
+go test -run 'TestEffectiveAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestEffectiveAllowOverride (0.01s)
+  --- FAIL: TestEffectiveAllowOverride/the_main_server's_deeper_<Directory>_over_the_virtual_host's (0.00s)
+    apacheoverride_test.go:113: read true allows true by "AllowOverride All (/etc/httpd/conf.d/blog.conf line 5)", want false false "AllowOverride None (/etc/httpd/conf/httpd.conf line 11)"
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 2. virtual host's lines after the main server's
+mutated internal/sitesource/apacheoverride.go:
+  - o.lines = append(slices.Clone(m.overrides), s.overrideLines...)
+  + o.lines = append(slices.Clone(s.overrideLines), m.overrides...)
+go test -run 'TestEffectiveAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestEffectiveAllowOverride (0.01s)
+  --- FAIL: TestEffectiveAllowOverride/the_virtual_host's_over_the_main_server's_for_the_same_folder (0.00s)
+  --- FAIL: TestEffectiveAllowOverride/the_virtual_host's_None_over_the_main_server's_All (0.00s)
+    apacheoverride_test.go:113: read false allows false by "AllowOverride None (/etc/httpd/conf/httpd.conf line 11)", want true true "AllowOverride All (/etc/httpd/conf.d/blog.conf line 5)"
+    apacheoverride_test.go:113: read true allows true by "AllowOverride All (/etc/httpd/conf/httpd.conf line 11)", want false false "AllowOverride None (/etc/httpd/conf.d/blog.conf line 5)"
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 3. php_value needs Options
+mutated internal/sitesource/apacheoverride.go:
+  - return r.groups&orOptions != 0 || r.list[directive]
+  + return r.groups&orAll != 0 || r.list[directive]
+go test -run 'TestEffectiveAllowOverride|TestHtaccessFolderPHPByAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestEffectiveAllowOverride (0.01s)
+  --- FAIL: TestEffectiveAllowOverride/FileInfo (0.00s)
+  --- FAIL: TestEffectiveAllowOverride/Nonfatal=Override (0.00s)
+  --- FAIL: TestHtaccessFolderPHPByAllowOverride (0.00s)
+  --- FAIL: TestHtaccessFolderPHPByAllowOverrideUnderPHPFPM (0.00s)
+    apacheoverride_test.go:113: read true allows true by "AllowOverride FileInfo AuthConfig (/etc/httpd/conf.d/blog.conf line 5)", want true false "AllowOverride FileInfo AuthConfig (/etc/httpd/conf.d/blog.conf line 5)"
+    apacheoverride_test.go:113: read true allows true by "AllowOverride FileInfo Nonfatal=Override (/etc/httpd/conf.d/blog.conf line 5)", want true false "AllowOverride FileInfo Nonfatal=Override (/etc/httpd/conf.d/blog.conf
+    apacheoverride_test.go:207: FileInfo: applied [{Path:/sub/ File:sub/.htaccess Line:1 Directive:php_value Name:memory_limit Value:64M Section: Modules:[]} {Path:/sub/ File:sub/.htaccess Line:2 Directive:php_flag Name:disp
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 4. AllowOverrideList names the directive
+mutated internal/sitesource/apacheoverride.go:
+  - return r.groups&orOptions != 0 || r.list[directive]
+  + return r.groups&orOptions != 0
+go test -run 'TestEffectiveAllowOverride|TestHtaccessFolderPHPByAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestEffectiveAllowOverride (0.01s)
+  --- FAIL: TestEffectiveAllowOverride/AllowOverrideList_php_value (0.00s)
+  --- FAIL: TestHtaccessFolderPHPByAllowOverride (0.00s)
+    apacheoverride_test.go:113: read true allows false by "AllowOverride None (/etc/httpd/conf.d/blog.conf line 5) and AllowOverrideList php_value (/etc/httpd/conf.d/blog.conf line 6)", want true true "AllowOverride None (/e
+    apacheoverride_test.go:216: list: applied [] warnings [{File:sub/.htaccess Line:1 Directive:php_value memory_limit Reason:the old server's Apache answered the folder /sub/ and those below it with 500 (php_value not allow
+    apacheoverride_test.go:220: list, php_flag: applied [] warnings [{File:sub/.htaccess Line:1 Directive:php_value memory_limit Reason:the old server's Apache answered the folder /sub/ and those below it with 500 (php_value
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 5. a list alone makes Apache read the file
+mutated internal/sitesource/apacheoverride.go:
+  - func (r htaccessRead) read() bool { return r.groups != 0 || len(r.list) > 0 }
+  + func (r htaccessRead) read() bool { return r.groups != 0 }
+go test -run 'TestEffectiveAllowOverride|TestHtaccessFolderPHPByAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestEffectiveAllowOverride (0.01s)
+  --- FAIL: TestEffectiveAllowOverride/AllowOverrideList_php_value (0.00s)
+  --- FAIL: TestHtaccessFolderPHPByAllowOverride (0.00s)
+    apacheoverride_test.go:113: read false allows true by "AllowOverride None (/etc/httpd/conf.d/blog.conf line 5) and AllowOverrideList php_value (/etc/httpd/conf.d/blog.conf line 6)", want true true "AllowOverride None (/e
+    apacheoverride_test.go:216: list: applied [] warnings [] notes sub/.htaccess line 1: The PHP settings in the .htaccess of the folder /sub/ (sub/.htaccess line 1) are not carried: the old server's Apache never read that f
+    apacheoverride_test.go:220: list, php_flag: applied [] warnings []
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 6. <Directory ~> decides nothing
+mutated internal/sitesource/apacheoverride.go:
+  - !strings.EqualFold(sec.Name, "directory") || len(sec.Args) > 0 && sec.Args[0] == "~"
+  + !strings.EqualFold(sec.Name, "directory")
+go test -run 'TestEffectiveAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestEffectiveAllowOverride (0.01s)
+  --- FAIL: TestEffectiveAllowOverride/a_<Directory_~>_decides_nothing (0.00s)
+    apacheoverride_test.go:111: not known: AllowOverride All (/etc/httpd/conf.d/blog.conf line 5) may hold for the folder, and Sifruno cannot tell what it set: it stands in <Directory ~ ^/var/www/blog> (/etc/httpd/conf.d/blo
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 7. no AllowOverride: read, nothing allowed (OR_UNSET)
+mutated internal/sitesource/apacheoverride.go:
+  - r := htaccessRead{known: true, groups: orUnset}
+  + r := htaccessRead{known: true, groups: 0}
+go test -run 'TestEffectiveAllowOverride|TestHtaccessFolderPHPByAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestEffectiveAllowOverride (0.01s)
+  --- FAIL: TestEffectiveAllowOverride/no_AllowOverride_at_all (0.00s)
+  --- FAIL: TestHtaccessFolderPHPByAllowOverride (0.00s)
+    apacheoverride_test.go:113: read false allows false by "no AllowOverride line", want true false "no AllowOverride line"
+    <worktree>/internal/sitesource/apacheoverride_test.go:237 +0x1b4e
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 8. each line sets anew (deeper wins)
+mutated internal/sitesource/apacheoverride.go:
+  - r.groups, _ = overrideGroups(l.words)
+  + g, _ := overrideGroups(l.words)
+  + 			r.groups |= g
+go test -run 'TestEffectiveAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestEffectiveAllowOverride (0.02s)
+  --- FAIL: TestEffectiveAllowOverride/the_main_server's_None (0.00s)
+  --- FAIL: TestEffectiveAllowOverride/the_virtual_host's_None (0.00s)
+  --- FAIL: TestEffectiveAllowOverride/AllowOverrideList_None (0.00s)
+  --- FAIL: TestEffectiveAllowOverride/a_deeper_<Directory>_over_a_shallower_one (0.00s)
+  --- FAIL: TestEffectiveAllowOverride/the_main_server's_deeper_<Directory>_over_the_virtual_host's (0.00s)
+    apacheoverride_test.go:113: read true allows false by "AllowOverride None (/etc/httpd/conf/httpd.conf line 8)", want false false "AllowOverride None (/etc/httpd/conf/httpd.conf line 8)"
+    apacheoverride_test.go:113: read true allows false by "AllowOverride None (/etc/httpd/conf.d/blog.conf line 5)", want false false "AllowOverride None (/etc/httpd/conf.d/blog.conf line 5)"
+    apacheoverride_test.go:113: read true allows false by "AllowOverride None (/etc/httpd/conf.d/blog.conf line 5) and AllowOverrideList None (/etc/httpd/conf.d/blog.conf line 6)", want false false "AllowOverride None (/etc/
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 9. a wildcard <Directory> matched part by part
+mutated internal/sitesource/apacheoverride.go:
+  - return ok && err == nil, err != nil
+  - }
+  + return false, err != nil
+  + }
+go test -run 'TestEffectiveAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 10. an <IfDefine> in the main server leaves it not known
+mutated internal/sitesource/apacheoverride.go:
+  - case at.cond != nil:
+  - 		doubt = "it stands inside " + at.condText()
+  + (removed)
+go test -run 'TestEffectiveAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestEffectiveAllowOverride (0.01s)
+  --- FAIL: TestEffectiveAllowOverride/an_<IfDefine>_in_the_main_server (0.00s)
+    apacheoverride_test.go:108: known true, why "", want not known: "AllowOverride All (/etc/httpd/conf/httpd.conf line 12) may hold for the folder, and Sifruno cannot tell what it set: it stands inside <IfDefine STAGING>"
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 11. <IfModule> in the virtual host decided from httpd -M
+mutated internal/sitesource/apacheoverride.go:
+  - case !holds:
+  - 			return
+  + case !holds:
+go test -run 'TestEffectiveAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestEffectiveAllowOverride (0.01s)
+  --- FAIL: TestEffectiveAllowOverride/an_<IfModule>_that_did_not_hold (0.00s)
+    apacheoverride_test.go:113: read true allows true by "AllowOverride All (/etc/httpd/conf.d/blog.conf line 6)", want false false "AllowOverride None (/etc/httpd/conf/httpd.conf line 8)"
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 12. virtual hosts that disagree: not known
+mutated internal/sitesource/apacheoverride.go:
+  - case x.read() != r.read() || x.allows("php_value") != r.allows("php_value") || x.allows("php_flag") != r.allows("php_flag") || x.groups&(nonfatalOverride|nonfatalUnknown) != r.groups&(nonfatalOverride|nonfatalUnknown):
+  + case false:
+go test -run 'TestAllowOverrideNotKnown' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestAllowOverrideNotKnown (0.00s)
+    apacheoverride_test.go:160: different: {known:true why: groups:31 list:map[] by:0x33eb3fa92d20 byList:<nil>}
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 13. a file Apache read and Sifruno did not: not known
+mutated internal/sitesource/apachemain.go:
+  - w.overrideDoubt(at, "Apache reads "+clip(file)+" ("+from+"), and Sifruno did not read it: "+why+", so an AllowOverride line it may hold is not known")
+  + (removed)
+go test -run 'TestAllowOverrideNotKnown' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestAllowOverrideNotKnown (0.00s)
+    apacheoverride_test.go:153: not read: {known:false why:Sifruno did not find the virtual host in the files Apache lists it reads (httpd -t -D DUMP_INCLUDES), so the AllowOverride lines that hold for it are not known group
+restored with git checkout -- internal/sitesource/apachemain.go: exit 0, worktree clean: True
+
+### 14. not known carries as read
+mutated internal/sitesource/apachefolderphp.go:
+  - if r.known && !r.read() {
+  - 			unread = append(unread, l)
+  + if !r.read() {
+  + 			unread = append(unread, l)
+go test -run 'TestHtaccessFolderPHPByAllowOverride|TestHtaccessFolderPHPUnderModPHP' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestHtaccessFolderPHPUnderModPHP (0.00s)
+    <worktree>/internal/sitesource/apachefolderphp_test.go:252 +0x352
+restored with git checkout -- internal/sitesource/apachefolderphp.go: exit 0, worktree clean: True
+
+### 15. not allowed here: a 500 warning
+mutated internal/sitesource/apachefolderphp.go:
+  - case !unreadable && r.known && !r.allows(l.Directive) && r.groups&nonfatalOverride == 0:
+  + case false:
+go test -run 'TestHtaccessFolderPHPByAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestHtaccessFolderPHPByAllowOverride (0.00s)
+  --- FAIL: TestHtaccessFolderPHPByAllowOverrideUnderPHPFPM (0.00s)
+    apacheoverride_test.go:207: FileInfo: applied [] warnings [] notes sub/.htaccess line 1: The PHP setting memory_limit for the folder /sub/, in the folder's .htaccess (sub/.htaccess line 1), is not carried: AllowOverride
+    apacheoverride_test.go:271: FileInfo with a PHP module: applied [] warnings [] notes sub/.htaccess line 1: The PHP settings in the .htaccess of the folder /sub/ (sub/.htaccess line 1) are not carried: the website's PHP r
+restored with git checkout -- internal/sitesource/apachefolderphp.go: exit 0, worktree clean: True
+
+### 16. Nonfatal=Override skips the line
+mutated internal/sitesource/apachefolderphp.go:
+  - case !unreadable && r.known && !r.allows(l.Directive) && r.groups&nonfatalOverride == 0:
+  + case !unreadable && r.known && !r.allows(l.Directive):
+go test -run 'TestHtaccessFolderPHPByAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestHtaccessFolderPHPByAllowOverride (0.00s)
+    apacheoverride_test.go:232: Nonfatal: applied [] warnings [{File:sub/.htaccess Line:1 Directive:php_value memory_limit Reason:the old server's Apache answered the folder /sub/ and those below it with 500 (php_value not a
+restored with git checkout -- internal/sitesource/apachefolderphp.go: exit 0, worktree clean: True
+
+### 17. Nonfatal=Unknown: no Invalid command
+mutated internal/sitesource/apachefolderphp.go:
+  - case unreadable && r.groups&nonfatalUnknown == 0:
+  + case unreadable:
+go test -run 'TestHtaccessFolderPHPByAllowOverrideUnderPHPFPM' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestHtaccessFolderPHPByAllowOverrideUnderPHPFPM (0.00s)
+    apacheoverride_test.go:283: Nonfatal=Unknown without a PHP module: applied [] warnings [{File:sub/.htaccess Line:1 Directive:php_value memory_limit Reason:the old server's Apache loads no module that reads PHP settings (
+restored with git checkout -- internal/sitesource/apachefolderphp.go: exit 0, worktree clean: True
+
+### 18. never-read file: PHP lines not carried, a note
+mutated internal/sitesource/apachefolderphp.go:
+  - notes = unreadItems(unread, reads)
+  + notes, rest = nil, append(unread, rest...)
+go test -run 'TestHtaccessFolderPHPByAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestHtaccessFolderPHPByAllowOverride (0.00s)
+  --- FAIL: TestHtaccessFolderPHPByAllowOverrideUnderPHPFPM (0.00s)
+    apacheoverride_test.go:200: None: applied [] warnings [{File:sub/.htaccess Line:1 Directive:php_value memory_limit Reason:the old server's Apache answered the folder /sub/ and those below it with 500 (php_value not allow
+    apacheoverride_test.go:253: deeper: applied [{Path:/sub/ File:sub/.htaccess Line:1 Directive:php_value Name:memory_limit Value:64M Section: Modules:[]} {Path:/sub/ File:sub/.htaccess Line:2 Directive:php_flag Name:displa
+    apacheoverride_test.go:277: None without a PHP module: applied [] warnings [{File:sub/.htaccess Line:1 Directive:php_value memory_limit Reason:the old server's Apache loads no module that reads PHP settings (its list of
+restored with git checkout -- internal/sitesource/apachefolderphp.go: exit 0, worktree clean: True
+
+### 19. UnreadHtaccess leaves a PHP-only file to its note
+mutated internal/sitesource/apacheoverride.go:
+  - if !slices.ContainsFunc(f.Findings, func(g htaccess.Finding) bool { return g.FolderPHP == nil }) {
+  + if len(f.Findings) == 0 {
+go test -run 'TestUnreadHtaccess' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestUnreadHtaccess (0.00s)
+    apacheoverride_test.go:301: warnings [{File:off/.htaccess Line:0 Directive:AllowOverride Reason:the old server's Apache never read this file, because AllowOverride None (/etc/httpd/conf.d/blog.conf line 8) holds for the
+restored with git checkout -- internal/sitesource/apacheoverride.go: exit 0, worktree clean: True
+
+### 20. the plan warns of a never-read file
+mutated internal/hostaccounts/migrate_server.go:
+  - conv.Warnings = append(conv.Warnings, sitesource.UnreadHtaccess(site, scanned.Files)...)
+  + (removed)
+go test -run 'TestServerPlanReadsAllowOverride' ./internal/hostaccounts/: exit 1 -> CAUGHT
+  --- FAIL: TestServerPlanReadsAllowOverride (0.01s)
+    migrate_server_test.go:792: warnings lack "off/.htaccess (AllowOverride): the old server's Apache never read this file, because AllowOverride None (/etc/apache2/sites-enabled/blog.conf line 8) holds for the folder, with
+    migrate_server_test.go:796: warnings:
+restored with git checkout -- internal/hostaccounts/migrate_server.go: exit 0, worktree clean: True
+
+### 21. a virtual host's AllowOverrideList is read, not refused
+mutated internal/sitesource/apache.go:
+  - case "allowoverride", "allowoverridelist":
+  + case "allowoverride":
+go test -run 'TestAllowOverrideListInAVirtualHost|TestEffectiveAllowOverride' ./internal/sitesource/: exit 1 -> CAUGHT
+  --- FAIL: TestEffectiveAllowOverride (0.01s)
+  --- FAIL: TestEffectiveAllowOverride/AllowOverrideList_php_value (0.00s)
+  --- FAIL: TestEffectiveAllowOverride/AllowOverrideList_None (0.00s)
+  --- FAIL: TestAllowOverrideListInAVirtualHost (0.00s)
+    apacheoverride_test.go:103: not a movable mod_php site: {Domain:blog.example.test Aliases:[] WWW:false Server:apache Where:/etc/httpd/conf.d/blog.conf line 1 DocRoot:/var/www/blog PHPSource: PHPPass: ModPHP:/etc/httpd/co
+    apacheoverride_test.go:103: not a movable mod_php site: {Domain:blog.example.test Aliases:[] WWW:false Server:apache Where:/etc/httpd/conf.d/blog.conf line 1 DocRoot:/var/www/blog PHPSource: PHPPass: ModPHP:/etc/httpd/co
+    apacheoverride_test.go:173: <nil> [{File:/etc/httpd/conf.d/blog.conf Line:1 Names:[blog.example.test] Root:/var/www/blog User: PHPSource: PHPHandler: PHPValue:{Settings:[] NotCarried:[] AdminNotCarried:[] Warnings:[] Mod
+restored with git checkout -- internal/sitesource/apache.go: exit 0, worktree clean: True
+
+mutations caught: 21 of 21
+
+Note: a first run of mutation 12 only put "false &&" before the first of the four comparisons; the other three still saw the two virtual hosts differ, so it was not caught. That mutation was too weak, not the test; the run above replaces the whole case.

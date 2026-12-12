@@ -11,7 +11,7 @@
 7. The DNS help says to point the domain at "This server's public IP address" but never shows the address, and a customer cannot read it anywhere.
 8. There is no email at all (Stalwart is not wired in). Nobody can change PHP settings, because OpenLiteSpeed ignores .htaccess and .user.ini. Changing the PHP version is admin-only by decision.
 9. The file manager has no extract, compress, copy, move, search or trash. SFTP takes keys only, and the only guide is one terminal command.
-10. Account has no session list (that route is admin-only), no "forgot password" and no contact email. Setup lands on /websites with no welcome and no "sign in here next time".
+10. Account has no session list (that route is admin-only), no "forgot password" and no contact email. *Since built (ux-own-account): a customer sees and signs out its own sessions on Account, and an admin can keep a name and contact email on the login for its records; the customer still cannot set one, and there is still no "forgot password".* Setup lands on /websites with no welcome and no "sign in here next time".
 11. Usage shows only disk and this month's traffic. Limits are hidden under Technical details, and nothing warns at 80%.
 12. A customer with several websites gets no combined view, Files asks them to choose even when there is only one website, and there is no website switcher.
 13. Naming problems: "scheduled jobs" where the glossary says "Cron job", "site"/"Open site"/"PHP site", "account service", "broker", "restic" and "Last jobs".
@@ -353,6 +353,7 @@ Every signed-in viewer gets AdminHome, customers included. There is no customer 
 
 **[E] Missing.**
 - `GET /api/v1/session/sessions` and `/session/revoke-others` are adminOnly (customer_routes.go:78, :80). A customer cannot see where they are signed in or sign out other devices, short of changing the password.
+- *Since built (ux-own-account):* those two routes and `POST /api/v1/session/sessions/{id}/revoke` are customerOpen, and the operator gives a customer only its own login's sessions (internal/operator/sessions.go); Account shows "Where you are signed in" with a sign-out for each other browser and for all of them (web/src/account/own-sessions.tsx).
 - No contact email, no language setting, and no host contact.
 
 **Comparison.**
@@ -588,7 +589,7 @@ Proposed: Logs and usage shows disk used and the limit with a bar (warning at 80
 | P4 | Role-aware error next steps (section 1.19): pass the viewer's role into the error helpers; the customer gets "contact your host"; internal names go under Technical details | web/src/lib/files-api.ts, databases-api.ts, site-backups-api.ts, site-domains-api.ts, site-tools-api.ts, websites-api.ts; internal/api/site_tools.go, sftp_keys.go, internal/hostaccounts/store_backup.go (text only) | No (text only; store_backup.go text is in hostaccounts, not the broker, but check whether it is broker-adjacent) | S | 1 |
 | P5 | Show the server's public IP in DNS help, plus a "Check now" DNS lookup | web/src/components/dns-help.tsx, SiteDomains.tsx; a field on the website detail response in internal/api/websites.go (or the P2 route) | No strictly, but it adds a server value customers can read; say so in the commit | S (IP) / M (check) | 1 |
 | P6 | Setup welcome and finish screen with "Sign in here next time"; admin "Copy message" | web/src/CustomerLogin.tsx (setup part); web/src/Customers.tsx (Copy message) | **Yes** for CustomerLogin.tsx setup (sign-in); Customers.tsx is a separate, non-review commit | S | 1 |
-| P7 | Customer sessions: list own sessions and "Sign out other sessions" | customer_routes.go:78, :80 (adminOnly → customerOpen, self only), customer-routes.json, internal/operator session listing scoped to the caller, CustomerLogin.tsx Account | **Yes** (sign-in and permissions) | S | 1 |
+| P7 | Customer sessions: list own sessions and "Sign out other sessions" (built in ux-own-account) | customer_routes.go:78, :80 (adminOnly → customerOpen, self only), customer-routes.json, internal/operator session listing scoped to the caller, CustomerLogin.tsx Account | **Yes** (sign-in and permissions) | S | 1 |
 | P8 | Usage and limits visible: on Home and Overview, with a warning at 80%; database sizes later | WebsiteLayout.tsx, home-model.ts, CustomerHome.tsx, websites-api.ts, SiteTools.tsx | No | S (show) / M (DB sizes) | 1 |
 | P9 | Several websites: Files, Databases and Backups open the only or last website; a website switcher in the header; Account stops repeating the list | SiteFiles.tsx:785-817, pages.ts, AppShell.tsx, WebsiteLayout.tsx, CustomerLogin.tsx:560-573 | No | S | 1 |
 | P10 | Naming fixes (section 3) and the "your host" glossary entry | GLOSSARY.md, the files listed in section 3, and their tests (e.g. get-started.test.mjs:187) | No | S | 1 |

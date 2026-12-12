@@ -145,6 +145,12 @@ func TestCustomerFileIsPrivateStrictAndRoundTrips(t *testing.T) {
 		"bad secret": func(c *customerRecord) {
 			c.Setup, c.Password, c.TOTP = nil, &hash, &adminTOTP{Secret: "short"}
 		},
+		"untrimmed name":   func(c *customerRecord) { c.Name = " Bakery " },
+		"long name":        func(c *customerRecord) { c.Name = strings.Repeat("n", 101) },
+		"name with a tab":  func(c *customerRecord) { c.Name = "Bakery\tLtd" },
+		"untrimmed email":  func(c *customerRecord) { c.Email = "owner@example.com " },
+		"email without @":  func(c *customerRecord) { c.Email = "owner.example.com" },
+		"email with space": func(c *customerRecord) { c.Email = "own er@example.com" },
 	} {
 		c := valid
 		mutate(&c)
@@ -157,6 +163,11 @@ func TestCustomerFileIsPrivateStrictAndRoundTrips(t *testing.T) {
 	}
 	if err := (customerFile{Version: 1, Customers: []customerRecord{valid}}).validate(admins); err != nil {
 		t.Fatalf("valid record refused: %v", err)
+	}
+	named := valid
+	named.Name, named.Email = "Bäckerei Müller", "owner@example.com"
+	if err := (customerFile{Version: 1, Customers: []customerRecord{named}}).validate(admins); err != nil {
+		t.Fatalf("valid record with a name and email refused: %v", err)
 	}
 
 	// A damaged or loose file stops the panel rather than being ignored.
@@ -419,6 +430,8 @@ func TestCustomerLoginsNeedAnAdmin(t *testing.T) {
 	created := createLogin(t, h, adminCookie, csrf, "alice", siteA)
 	_, cookie, session := setUpCustomer(t, h, linkToken(t, created.SetupLink), clock.now)
 
+	// The session list and its sign-outs are open to a customer for its own
+	// login's sessions (TestSessionsAreEachPersonsOwn, sessions_test.go).
 	for _, route := range []struct{ method, path, body string }{
 		{"GET", "/api/v1/session/customers", ""},
 		{"POST", "/api/v1/session/customers", jsonBody(map[string]any{"username": "eve", "websites": []string{siteB}})},
@@ -428,8 +441,6 @@ func TestCustomerLoginsNeedAnAdmin(t *testing.T) {
 		{"POST", "/api/v1/session/view-as/end", `{}`},
 		{"GET", "/api/v1/session/tokens", ""},
 		{"POST", "/api/v1/session/tokens", `{"name":"mine"}`},
-		{"GET", "/api/v1/session/sessions", ""},
-		{"POST", "/api/v1/session/revoke-others", `{}`},
 	} {
 		w := opRequest(h, route.method, route.path, route.body, cookie, session.CSRFToken)
 		if w.Code != 403 || problemCode(t, w.Body.Bytes()) != "admin_only" {
@@ -673,5 +684,216 @@ func TestCustomerSessionsAreBounded(t *testing.T) {
 	refillLoginBuckets(m)
 	if w := signInAlice(); w.Code != 200 {
 		t.Fatalf("sign-in once there is room: %d", w.Code)
+	}
+}
+
+// A customer's name and contact email are the admin's record of who a login
+// is for. They are optional when a login is made, listed for the admin, and
+// changed on their own route; the file holds them only once they are set.
+func TestCustomerNameAndEmailAreKeptForTheAdmin(t *testing.T) {
+	m, h, _, adminCookie, csrf := customerFixture(t)
+	path := filepath.Join(m.dir, customersFile)
+
+	// Without them, a login is made as before, and the file names neither.
+	plain := createLogin(t, h, adminCookie, csrf, "alice", siteA)
+	if plain.Name != "" || plain.Email != "" {
+		t.Fatalf("a login made without a name: %+v", plain.CustomerLogin)
+	}
+	raw, _ := os.ReadFile(path)
+	if strings.Contains(string(raw), `"name"`) || strings.Contains(string(raw), `"email"`) {
+		t.Fatalf("an unset name or email is written to the file:\n%s", raw)
+	}
+
+	// With them, each is trimmed and otherwise kept as typed.
+	w := opRequest(h, "POST", "/api/v1/session/customers", jsonBody(map[string]any{
+		"username": "bakery", "name": "  Bäckerei Müller GmbH ", "email": " Owner@Bakery.example.com\n", "websites": []string{siteB},
+	}), adminCookie, csrf)
+	if w.Code != 200 {
+		t.Fatalf("create with a name and email: %d %s", w.Code, w.Body.String())
+	}
+	made := decodeBody[CustomerSetupLink](t, w.Body.Bytes())
+	if made.Name != "Bäckerei Müller GmbH" || made.Email != "Owner@Bakery.example.com" || made.Setup != "pending" || linkToken(t, made.SetupLink) == "" {
+		t.Fatalf("created: %+v", made.CustomerLogin)
+	}
+	// The longest name and email are taken, counted in characters.
+	longest := map[string]any{"username": "longest", "name": strings.Repeat("é", maxCustomerName), "email": strings.Repeat("a", maxCustomerEmail-12) + "@example.com", "websites": []string{siteA}}
+	if w := opRequest(h, "POST", "/api/v1/session/customers", jsonBody(longest), adminCookie, csrf); w.Code != 200 {
+		t.Fatalf("the longest name and email: %d %s", w.Code, w.Body.String())
+	}
+
+	// The list carries both for every login, "" where none is set.
+	w = opRequest(h, "GET", "/api/v1/session/customers", "", adminCookie, "")
+	list := decodeBody[CustomerLoginList](t, w.Body.Bytes())
+	if len(list.Items) != 3 || list.Items[0].Username != "alice" || list.Items[0].Name != "" || list.Items[0].Email != "" ||
+		list.Items[1].Name != "Bäckerei Müller GmbH" || list.Items[1].Email != "Owner@Bakery.example.com" {
+		t.Fatalf("list: %+v", list.Items)
+	}
+	if body := w.Body.String(); strings.Count(body, `"name":`) != 3 || strings.Count(body, `"email":`) != 3 {
+		t.Fatalf("every listed login must name both fields: %s", body)
+	}
+
+	// Every refusal names the field and not the value, and makes nothing.
+	tooLong := strings.Repeat("é", maxCustomerName+1)
+	for _, tc := range []struct {
+		why, name, email, problem string
+	}{
+		{"a name over 100 characters", tooLong, "", "invalid_name"},
+		{"a name on two lines", "Bakery\nLtd", "", "invalid_name"},
+		{"a name with a tab", "Bakery\tLtd", "", "invalid_name"},
+		{"a name with a NUL", "Bakery\x00", "", "invalid_name"},
+		{"an email without @", "", "owner.example.com", "invalid_email"},
+		{"an email with two @", "", "owner@bakery@example.com", "invalid_email"},
+		{"nothing before @", "", "@example.com", "invalid_email"},
+		{"nothing after @", "", "owner@", "invalid_email"},
+		{"a space inside", "", "owner name@example.com", "invalid_email"},
+		{"a no-break space inside", "", "owner name@example.com", "invalid_email"},
+		{"a control character", "", "owner\a@example.com", "invalid_email"},
+		{"two addresses", "", "a@example.com,b@example.com", "invalid_email"},
+		{"an email over 254 characters", "", strings.Repeat("a", maxCustomerEmail-11) + "@example.com", "invalid_email"},
+	} {
+		w := opRequest(h, "POST", "/api/v1/session/customers", jsonBody(map[string]any{"username": "carol", "name": tc.name, "email": tc.email, "websites": []string{siteA}}), adminCookie, csrf)
+		if w.Code != 422 || problemCode(t, w.Body.Bytes()) != tc.problem {
+			t.Fatalf("create with %s: %d %s", tc.why, w.Code, w.Body.String())
+		}
+		if body := w.Body.String(); strings.Contains(body, "owner") || strings.Contains(body, "Bakery") || strings.Contains(body, "ééé") || strings.Contains(body, "aaaa") {
+			t.Fatalf("create with %s: the answer repeats the value: %s", tc.why, w.Body.String())
+		}
+	}
+	for _, body := range []string{
+		`{"username":"carol","name":5,"websites":["` + siteA + `"]}`,
+		`{"username":"carol","email":["a@example.com"],"websites":["` + siteA + `"]}`,
+		`{"username":"carol","name":"A","name":"B","websites":["` + siteA + `"]}`,
+	} {
+		if w := opRequest(h, "POST", "/api/v1/session/customers", body, adminCookie, csrf); w.Code != 400 || problemCode(t, w.Body.Bytes()) != "invalid_request" {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	if _, found := m.customers.Load().find("carol"); found {
+		t.Fatal("a refused create made a login")
+	}
+
+	// A file an earlier panel wrote, with neither field, still loads.
+	old := `{"version":1,"customers":[{"username":"oldie","websites":["` + siteA + `"],"setup":{"hash":"` + strings.Repeat("A", 43) + `","expires_at":"2027-01-01T00:00:00Z"},"disabled":false,"created_at":"2026-01-01T00:00:00Z"}]}`
+	fresh, _, _ := fixture(t)
+	if err := os.WriteFile(filepath.Join(fresh.dir, customersFile), []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := Open(fresh.dir)
+	if err != nil {
+		t.Fatalf("a customers.json without names: %v", err)
+	}
+	if i, found := earlier.customers.Load().find("oldie"); !found || earlier.customers.Load().Customers[i].Name != "" || earlier.customers.Load().Customers[i].Email != "" {
+		t.Fatal("the earlier login was not read as it was")
+	}
+}
+
+func TestAnAdminChangesACustomersNameAndEmail(t *testing.T) {
+	m, h, clock, adminCookie, csrf := customerFixture(t)
+	created := createLogin(t, h, adminCookie, csrf, "alice", siteA, siteB)
+	_, customerCookie, customerSession := setUpCustomer(t, h, linkToken(t, created.SetupLink), clock.now)
+	profile := func(username, body string, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+		return opRequest(h, "POST", "/api/v1/session/customers/"+username+"/profile", body, cookie, csrf)
+	}
+	stored := func() customerRecord {
+		t.Helper()
+		i, found := m.customers.Load().find("alice")
+		if !found {
+			t.Fatal("alice is gone")
+		}
+		return m.customers.Load().Customers[i]
+	}
+
+	// The admin sets both; the login, its websites and its sessions stay.
+	w := profile("alice", `{"name":" Alice Baker ","email":"alice@bakery.example.com"}`, adminCookie, csrf)
+	if w.Code != 200 {
+		t.Fatalf("set the name and email: %d %s", w.Code, w.Body.String())
+	}
+	changed := decodeBody[CustomerLogin](t, w.Body.Bytes())
+	if changed.Name != "Alice Baker" || changed.Email != "alice@bakery.example.com" || changed.Setup != "done" || strings.Join(changed.Websites, ",") != siteA+","+siteB {
+		t.Fatalf("changed: %+v", changed)
+	}
+	if got := sessionState(h, customerCookie); got != signedIn {
+		t.Fatalf("the customer's session after a change of name: %s", got)
+	}
+	again, err := Open(m.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i, _ := again.customers.Load().find("alice"); again.customers.Load().Customers[i].Name != "Alice Baker" || again.customers.Load().Customers[i].Email != "alice@bakery.example.com" {
+		t.Fatal("the name and email were not kept across a restart")
+	}
+
+	// Each is replaced as sent: an empty one clears it.
+	if w := profile("alice", `{"name":"Alice Baker","email":""}`, adminCookie, csrf); w.Code != 200 || stored().Email != "" || stored().Name != "Alice Baker" {
+		t.Fatalf("clear the email: %d %s", w.Code, w.Body.String())
+	}
+	if w := profile("alice", `{"name":"","email":"alice@bakery.example.com"}`, adminCookie, csrf); w.Code != 200 || stored().Name != "" {
+		t.Fatalf("clear the name: %d %s", w.Code, w.Body.String())
+	}
+	if w := profile("alice", `{"name":"Alice Baker","email":"alice@bakery.example.com"}`, adminCookie, csrf); w.Code != 200 {
+		t.Fatalf("set both again: %d", w.Code)
+	}
+
+	// Refusals change nothing.
+	want := stored()
+	for _, tc := range []struct {
+		why, username, body string
+		cookie              *http.Cookie
+		csrf                string
+		status              int
+		problem             string
+	}{
+		{"no email field", "alice", `{"name":"Alice"}`, adminCookie, csrf, 422, "invalid_request"},
+		{"no name field", "alice", `{"email":"a@example.com"}`, adminCookie, csrf, 422, "invalid_request"},
+		{"a null name", "alice", `{"name":null,"email":""}`, adminCookie, csrf, 422, "invalid_request"},
+		{"an unknown field", "alice", `{"name":"A","email":"","websites":[]}`, adminCookie, csrf, 400, "invalid_request"},
+		{"not JSON", "alice", `name=A`, adminCookie, csrf, 400, "invalid_request"},
+		{"a bad name", "alice", jsonBody(map[string]string{"name": "Two\nlines", "email": ""}), adminCookie, csrf, 422, "invalid_name"},
+		{"a bad email", "alice", `{"name":"","email":"alice at example.com"}`, adminCookie, csrf, 422, "invalid_email"},
+		{"an unknown customer", "nobody", `{"name":"","email":""}`, adminCookie, csrf, 404, "customer_not_found"},
+		{"a malformed username", "Alice", `{"name":"","email":""}`, adminCookie, csrf, 404, "customer_not_found"},
+		{"no CSRF token", "alice", `{"name":"","email":""}`, adminCookie, "", 403, "csrf_invalid"},
+		{"the customer itself", "alice", `{"name":"Me","email":"me@example.com"}`, customerCookie, customerSession.CSRFToken, 403, "admin_only"},
+	} {
+		w := profile(tc.username, tc.body, tc.cookie, tc.csrf)
+		if w.Code != tc.status || problemCode(t, w.Body.Bytes()) != tc.problem {
+			t.Fatalf("%s: %d %s", tc.why, w.Code, w.Body.String())
+		}
+		if got := stored(); got.Name != want.Name || got.Email != want.Email {
+			t.Fatalf("%s changed the record: %+v", tc.why, got)
+		}
+	}
+	// An API token cannot use it.
+	r := httptest.NewRequest("POST", "http://127.0.0.1:8080/api/v1/session/customers/alice/profile", strings.NewReader(`{"name":"","email":""}`))
+	r.RemoteAddr = "127.0.0.1:12345"
+	r.Header.Set("Origin", "http://127.0.0.1:8080")
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer sfr_"+strings.Repeat("A", 43))
+	tokenAnswer := httptest.NewRecorder()
+	h.ServeHTTP(tokenAnswer, r)
+	if tokenAnswer.Code != 403 || problemCode(t, tokenAnswer.Body.Bytes()) != "token_not_allowed" {
+		t.Fatalf("with an API token: %d %s", tokenAnswer.Code, tokenAnswer.Body.String())
+	}
+
+	// An admin viewing the panel as the customer must go back first.
+	if w := opRequest(h, "POST", "/api/v1/session/view-as", `{"username":"alice"}`, adminCookie, csrf); w.Code != 200 {
+		t.Fatalf("view as: %d", w.Code)
+	}
+	if w := profile("alice", `{"name":"","email":""}`, adminCookie, csrf); w.Code != 403 || problemCode(t, w.Body.Bytes()) != "admin_only" {
+		t.Fatalf("while viewing as the customer: %d %s", w.Code, w.Body.String())
+	}
+	if got := stored(); got.Name != want.Name || got.Email != want.Email {
+		t.Fatal("a change while viewing as the customer was saved")
+	}
+	opRequest(h, "POST", "/api/v1/session/view-as/end", `{}`, adminCookie, csrf)
+
+	// The customer's own session is never given them.
+	for _, w := range []*httptest.ResponseRecorder{
+		opRequest(h, "GET", "/api/v1/session", "", customerCookie, ""),
+		customerSignIn(h, "alice", "not the password at all", "000000"),
+	} {
+		if strings.Contains(w.Body.String(), "Alice Baker") || strings.Contains(w.Body.String(), "bakery.example.com") {
+			t.Fatalf("a customer's answer holds the admin's record: %s", w.Body.String())
+		}
 	}
 }

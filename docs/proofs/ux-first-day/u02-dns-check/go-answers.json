@@ -1,0 +1,211 @@
+{
+  "_account_ids": {
+    "status": 0,
+    "body": {
+      "site": "acc00000000000000000000000000001",
+      "other": "acc00000000000000000000000000002"
+    }
+  },
+  "admin_all_here": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:01:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "admin_no_record": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:04:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "no_record",
+          "addresses": []
+        }
+      ]
+    }
+  },
+  "admin_not_checked": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:05:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "not_checked",
+          "addresses": [
+            "203.0.113.10"
+          ],
+          "problem": "timeout",
+          "technical": "AAAA record: lookup example.com. on 192.0.2.53:53: i/o timeout"
+        },
+        {
+          "name": "www.example.com",
+          "state": "not_checked",
+          "addresses": [],
+          "problem": "failed",
+          "technical": "A record: lookup www.example.com. on 192.0.2.53:53: server misbehaving"
+        }
+      ]
+    }
+  },
+  "admin_one_elsewhere": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:02:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_elsewhere",
+          "addresses": [
+            "198.51.100.7",
+            "198.51.100.8",
+            "2001:db8::99"
+          ]
+        }
+      ]
+    }
+  },
+  "admin_partly_here": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:03:00Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "partly_here",
+          "addresses": [
+            "203.0.113.10",
+            "2001:db8::99"
+          ]
+        },
+        {
+          "name": "www.example.com",
+          "state": "points_here",
+          "addresses": [
+            "203.0.113.10"
+          ]
+        }
+      ]
+    }
+  },
+  "customer_not_checked": {
+    "status": 200,
+    "body": {
+      "$schema": "https://panel.example.test:2083/WebsiteDNSCheck.json",
+      "checked_at": "2026-12-11T10:07:02Z",
+      "point_to": {
+        "type": "A",
+        "address": "203.0.113.10"
+      },
+      "names": [
+        {
+          "name": "example.com",
+          "state": "not_checked",
+          "addresses": [
+            "203.0.113.10"
+          ],
+          "problem": "timeout",
+          "technical": "AAAA record: lookup example.com.: i/o timeout"
+        },
+        {
+          "name": "www.example.com",
+          "state": "not_checked",
+          "addresses": [],
+          "problem": "failed",
+          "technical": "A record: lookup www.example.com.: server misbehaving"
+        }
+      ]
+    }
+  },
+  "customer_other_website": {
+    "status": 404,
+    "body": {
+      "type": "about:blank",
+      "title": "Not Found",
+      "status": 404,
+      "detail": "That website was not found. It may have been removed, or it was not made with New website.",
+      "error": "website_not_found",
+      "authenticated": false
+    }
+  },
+  "no_public_address": {
+    "status": 409,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+      "title": "Conflict",
+      "status": 409,
+      "detail": "This server's public address is not set, so there is nothing to compare the domain's records with. Whoever runs this server can set it.",
+      "errors": [
+        {
+          "message": "the panel's --dns-ip is not an address visitors can reach (loopback, private, unspecified or not set); on the server, as root, run install.sh again with --public-ip and the server's public address"
+        }
+      ]
+    }
+  },
+  "too_soon": {
+    "status": 429,
+    "retry_after": "3",
+    "body": {
+      "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+      "title": "Too Many Requests",
+      "status": 429,
+      "detail": "This website's domain was checked a moment ago. Wait a few seconds, then check again."
+    }
+  }
+}

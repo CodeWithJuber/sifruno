@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Check, CircleAlert, CircleCheck, Copy, ExternalLink, Eye, EyeOff, FingerprintPattern, Globe, KeyRound, LoaderCircle, Plus, ShieldCheck, Smartphone, Trash2, UserRound } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -19,30 +19,30 @@ import { formatDateTime, formatRelative } from "@/lib/format";
 import { creationOptions, credentialJSON, passkeyBrowserProblem, passkeySupport, signalAccepted, signalUnknown } from "@/lib/passkey";
 import type { PasskeySupport } from "@/lib/passkey";
 import { linkSecret } from "@/lib/customers-api";
-import { listWebsites, WebsitesApiError } from "@/lib/websites-api";
-import type { Website } from "@/lib/websites-api";
+import { listWebsites } from "@/lib/websites-api";
+import { hostLabel, nextStepFor, serverWordsForCustomer } from "@/lib/your-host";
+import { ownSessionsMode } from "@/lib/own-sessions";
+import { alreadySetUp, bookmarkLine, copyOutcome, eachTimeNeeds, eachTimeTitle, lostLine, lostTitle, loginOffWords, missingLinkNext, nextTimeTitle, passkeyLine, setupRefusal, signInAddress, toAccount, toWebsites, welcomeHeading, welcomeWho, keepWelcome, keptWelcome, forgetWelcome } from "@/lib/setup-welcome";
 import { useShell } from "@/shell/context";
+import { useHostName, useRead } from "@/websites/state";
+import { OwnSessions, SessionsLine } from "@/account/own-sessions";
 
-// A customer's setup, which its link opens, and Account, the signed-in
-// person's own sign-in for admins and customers alike. The link's secret is
-// read from the address's # once and then taken out of the address bar; it
-// stays in memory only, like the password and the key. Coloured text uses
-// div or span: the base styles colour <p> outside Tailwind's layers, as on
-// the other new screens.
+// A customer's setup, which its link opens and which ends on a welcome, and
+// Account, the signed-in person's own sign-in for admins and customers
+// alike. The link's secret is read from the address's # once and then taken
+// out of the address bar; it stays in memory only, like the password and
+// the key. Coloured text uses div or span: the base styles colour <p>
+// outside Tailwind's layers, as on the other new screens.
 
 const card = "mx-auto flex w-full max-w-lg flex-col gap-5 rounded-lg border border-border bg-card p-4 md:p-6";
 const section = "flex flex-col gap-4 rounded-lg border border-border bg-card p-4 md:p-6";
+const loadWebsites = (signal: AbortSignal) => listWebsites({ signal });
 
-function setupProblem(error: unknown): Problem {
+// What stopped the setup. A step that needs the host names it, by its name
+// when the admin set one (setupRefusal in lib/setup-welcome.ts).
+function setupProblem(error: unknown, hostName?: string): Problem {
   if (!(error instanceof AuthError)) return { what: "Setup stopped", why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
-  const technical = `HTTP ${error.status || "none"}${error.code ? ` (${error.code})` : ""}`;
-  switch (error.code) {
-    case "setup_link_invalid": return { what: "This setup link does not work", why: error.message, next: "Ask your host for a new link, then open the new one.", technical, status: error.status };
-    case "rate_limited": return { what: "Too many tries", why: error.message, next: "Wait a minute, then open the link again.", technical, status: error.status };
-    case "origin_not_allowed": return { what: "Setup was refused", why: error.message, next: "Open the link exactly as you got it, in the browser's address bar.", technical, status: error.status };
-    case "connection_failed": return { what: "Setup stopped", why: error.message, next: "Check that this device is online, then try again.", technical, status: 0 };
-    default: return { what: "Setup stopped", why: error.message, next: "Try again in a minute. If it keeps failing, tell your host.", technical, status: error.status };
-  }
+  return setupRefusal(error.status, error.code, error.message, hostName);
 }
 
 // The authenticator key for a person who cannot scan: under a disclosure,
@@ -119,12 +119,91 @@ const tooShort = (value: string) => [...value].length < 12 ? "Use at least 12 ch
 
 // ---- Setup ------------------------------------------------------------------
 
+// The end of a setup: the login works and this browser is signed in with
+// it. Before the customer goes on, what to keep for next time: the panel's
+// address to sign in at, what each sign-in asks for, and who to ask when
+// the phone or password is lost. Its heading takes focus when it appears.
+// The copy result goes to one role="status" region beside the button; if
+// the clipboard is refused, the address is selected for the keyboard.
+function SetupWelcome({ username }: { username: string }) {
+  const hostName = useHostName();
+  const signedIn = useShell().viewer.session?.username === username;
+  const address = signInAddress(window.location.href) ?? window.location.origin;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const last = useRef("");
+  const [copied, setCopied] = useState("");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => heading.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+  const copy = async () => {
+    let next: string;
+    try { await navigator.clipboard.writeText(address); next = copyOutcome(true, "The address"); setFailed(false); }
+    catch { field.current?.focus(); field.current?.select(); next = copyOutcome(false, "The address"); setFailed(true); }
+    // The same words twice are announced twice.
+    if (next === last.current) next += " ";
+    last.current = next;
+    setCopied("");
+    window.requestAnimationFrame(() => setCopied(next));
+  };
+  return <section className={card} aria-labelledby="setup-welcome-heading" data-testid="customer-setup-welcome">
+    <div className="flex items-start gap-3">
+      <CircleCheck className="mt-1 size-5 shrink-0 text-success" aria-hidden="true" />
+      <div className="flex min-w-0 flex-col gap-1">
+        <h2 id="setup-welcome-heading" ref={heading} tabIndex={-1} className="outline-none" data-testid="setup-welcome-heading">{welcomeHeading}</h2>
+        <span className="text-sm text-muted-foreground" data-testid="setup-welcome-who">{welcomeWho(signedIn)} <bdi translate="no" className="font-medium text-foreground">{username}</bdi>.</span>
+      </div>
+    </div>
+    <div className="flex flex-col gap-2">
+      <h3 id="setup-welcome-next" className="text-sm font-medium">{nextTimeTitle}</h3>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Input id="setup-welcome-address" ref={field} readOnly value={address} className="min-w-0 flex-1 font-mono" translate="no" spellCheck={false} autoComplete="off"
+          aria-labelledby="setup-welcome-next" aria-describedby="setup-welcome-bookmark" onFocus={(event) => event.currentTarget.select()} data-testid="setup-welcome-address" />
+        <Button type="button" variant="outline" className="w-fit" onClick={() => void copy()} data-testid="copy-panel-address">
+          {copied.startsWith("Copied") ? <Check aria-hidden="true" data-icon="inline-start" /> : <Copy aria-hidden="true" data-icon="inline-start" />}Copy address
+        </Button>
+      </div>
+      <span role="status" className={`min-h-5 text-sm ${failed ? "text-destructive" : "text-muted-foreground"}`} data-testid="copy-panel-address-status">{copied}</span>
+      <span id="setup-welcome-bookmark" className="text-sm text-muted-foreground" data-testid="setup-welcome-bookmark">{bookmarkLine}</span>
+    </div>
+    <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">{eachTimeTitle}</h3>
+      <ul className="m-0 flex list-disc flex-col gap-1 ps-5 text-sm text-foreground" data-testid="setup-welcome-needs">
+        {eachTimeNeeds(username).map((need) => <li key={need.label}>{need.label}{need.value && <>: <bdi translate="no" className="font-medium">{need.value}</bdi></>}</li>)}
+      </ul>
+      <span className="text-sm text-muted-foreground" data-testid="setup-welcome-passkey">{passkeyLine}</span>
+    </div>
+    <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">{lostTitle}</h3>
+      <span className="text-sm text-foreground" data-testid="setup-welcome-lost">{lostLine(hostName)}</span>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <Link to="/websites" className={cn(buttonVariants())} data-testid="setup-welcome-websites"><Globe aria-hidden="true" data-icon="inline-start" />{toWebsites}</Link>
+      <Link to="/account" className={cn(buttonVariants({ variant: "outline" }))} data-testid="setup-welcome-account"><FingerprintPattern aria-hidden="true" data-icon="inline-start" />{toAccount}</Link>
+    </div>
+  </section>;
+}
+
+// A finished setup, for the welcome (keepWelcome): kept for this tab, and in
+// memory for this page when the browser refuses the tab's storage.
+let welcomeInMemory: string | undefined;
+const tabStorage = (): Storage | undefined => { try { return window.sessionStorage; } catch { return undefined; } };
+
 export function CustomerSetup() {
   const shell = useShell();
-  const navigate = useNavigate();
+  const hostName = useHostName();
   const [token] = useState(() => linkSecret(window.location.hash));
+  // Signing the new login in moves this page into the signed-in shell,
+  // which mounts it again without the link; a reload or Back comes here
+  // again. A new link starts a new setup, without the last one's welcome.
+  const [welcome, setWelcome] = useState(() => token ? undefined : keptWelcome(tabStorage()) ?? welcomeInMemory);
   const [secret, setSecret] = useState<CustomerSetupSecret>();
-  const [problem, setProblem] = useState<Problem>();
+  // What stopped the setup: a refusal is put into words as it is shown, so
+  // the host's name, read after the refusal came, is used too.
+  const [stopped, setStopped] = useState<{ error: unknown } | { problem: Problem }>();
+  const problem = stopped && ("problem" in stopped ? stopped.problem : setupProblem(stopped.error, hostName));
   const [round, setRound] = useState(0);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -138,14 +217,24 @@ export function CustomerSetup() {
   }, []);
   useEffect(() => {
     if (!token) return;
+    forgetWelcome(tabStorage());
+    welcomeInMemory = undefined;
+  }, [token]);
+  useEffect(() => {
+    if (!token) return;
     let live = true;
-    setProblem(undefined);
+    setStopped(undefined);
     beginCustomerSetup(token).then(
       (next) => { if (live) { setSecret(next); setCode(""); heading.current?.focus(); } },
-      (error: unknown) => { if (live) setProblem(setupProblem(error)); },
+      (error: unknown) => { if (live) setStopped({ error }); },
     );
     return () => { live = false; };
   }, [token, round]);
+
+  // The welcome is this login's: another session signed in here since
+  // does not see it.
+  const viewer = shell.viewer.session;
+  if (welcome && (!viewer || viewer.username === welcome)) return <SetupWelcome username={welcome} />;
 
   if (!token) return <section className={card} aria-labelledby="setup-missing" data-testid="customer-setup-missing">
     <Alert variant="destructive">
@@ -153,9 +242,10 @@ export function CustomerSetup() {
       <AlertTitle id="setup-missing">This page needs the whole setup link</AlertTitle>
       <AlertDescription className="flex flex-col gap-1">
         <span>The address has no setup code after the # sign. It may have been cut short when it was copied.</span>
-        <span><span className="font-medium">Next step:</span> open the link again from the message you got, or ask your host for a new one.</span>
+        <span><span className="font-medium">Next step:</span> {missingLinkNext(hostName)}</span>
       </AlertDescription>
     </Alert>
+    <div className="text-sm text-foreground" data-testid="setup-missing-sign-in">{alreadySetUp} <Link to="/" className="font-medium text-primary underline underline-offset-4 wrap-anywhere"><bdi translate="no">{window.location.origin}</bdi></Link>.</div>
   </section>;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -164,17 +254,20 @@ export function CustomerSetup() {
     const weak = tooShort(password);
     if (weak) { setFieldError({ field: "password", text: weak }); document.getElementById("customer-password")?.focus(); return; }
     if (!/^[0-9]{6}$/.test(code)) { setFieldError({ field: "code", text: codeError }); document.getElementById("customer-code")?.focus(); return; }
-    setBusy(true); setFieldError(undefined); setProblem(undefined);
+    setBusy(true); setFieldError(undefined); setStopped(undefined);
     try {
       const session = await finishCustomerSetup(token, password, code);
       setPassword(""); setCode("");
+      // The welcome first, then the session: the shell may mount this page
+      // again as it signs the new login in, and the new page reads it.
+      if (!keepWelcome(tabStorage(), secret.username)) welcomeInMemory = secret.username;
+      setWelcome(secret.username);
       shell.setSession(session);
-      navigate({ to: "/websites" });
     } catch (error) {
       if (error instanceof AuthError && error.code === "invalid_password") { setFieldError({ field: "password", text: error.message }); document.getElementById("customer-password")?.focus(); }
       else if (error instanceof AuthError && error.code === "invalid_code") { setFieldError({ field: "code", text: error.message }); document.getElementById("customer-code")?.focus(); }
-      else if (error instanceof AuthError && error.code === "setup_expired") { setProblem({ what: "The setup step expired", why: error.message, next: "Add the new entry below to your app, then enter its code.", technical: "HTTP 409 (setup_expired)", status: 409 }); setRound((value) => value + 1); }
-      else setProblem(setupProblem(error));
+      else if (error instanceof AuthError && error.code === "setup_expired") { setStopped({ problem: { what: "The setup step expired", why: error.message, next: "Add the new entry below to your app, then enter its code.", technical: "HTTP 409 (setup_expired)", status: 409 } }); setRound((value) => value + 1); }
+      else setStopped({ error });
     } finally { setBusy(false); }
   };
 
@@ -213,16 +306,32 @@ export function CustomerSetup() {
 // ---- Account ----------------------------------------------------------------
 
 // What went wrong with a change to the login, in the panel's three parts.
-function changeProblem(error: unknown, what: string): Problem {
+// The last step is the reader's: a customer's is its host, by its name when
+// the admin set one; an admin's is a step it can take itself. Where the
+// server's reason hands a step to whoever runs it, a customer reads its
+// host there too. A customer whose login was turned off or removed cannot
+// sign in again, so its step is its host (loginOffWords); an admin meets
+// login_disabled only while viewing as a customer who was removed.
+function changeProblem(error: unknown, what: string, customer: boolean, hostName?: string): Problem {
   if (!(error instanceof AuthError)) return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: error instanceof Error ? error.name : "unknown error", status: 0 };
   const technical = `HTTP ${error.status || "none"}${error.code ? ` (${error.code})` : ""}`;
+  const why = customer ? serverWordsForCustomer(error.message, hostName) : error.message;
   switch (error.code) {
-    case "invalid_credentials": return { what, why: error.message, next: "Enter your current password and the newest code from your app, then try again.", technical, status: error.status };
-    case "rate_limited": return { what, why: error.message, next: "Wait a minute, then try again.", technical, status: error.status };
-    case "unauthorized": case "login_disabled": return { what, why: error.message, next: "Reload the page and sign in again.", technical, status: error.status };
-    case "connection_failed": return { what, why: error.message, next: "Check that this device is online, then try again.", technical, status: 0 };
-    default: return { what, why: error.message, next: "Reload the page and try again. If it keeps failing, tell whoever runs this server.", technical, status: error.status };
+    case "invalid_credentials": return { what, why, next: "Enter your current password and the newest code from your app, then try again.", technical, status: error.status };
+    case "rate_limited": return { what, why, next: "Wait a minute, then try again.", technical, status: error.status };
+    case "login_disabled": return customer ? { what, ...loginOffWords(hostName), technical, status: error.status } : { what, why, next: "Reload the page and sign in again.", technical, status: error.status };
+    case "unauthorized": return { what, why, next: "Reload the page and sign in again.", technical, status: error.status };
+    case "connection_failed": return { what, why, next: "Check that this device is online, then try again.", technical, status: 0 };
+    default: return { what, why, next: `Reload the page and try again. ${nextStepFor(customer, "If it keeps failing, check the Sifruno services on this server.", `If it keeps failing, contact ${hostLabel(hostName)}.`)}`, technical, status: error.status };
   }
+}
+
+// changeProblem for whoever is signed in on this page.
+function useChangeProblem(): (error: unknown, what: string) => Problem {
+  const shell = useShell();
+  const customer = shell.viewer.session?.role === "customer";
+  const hostName = useHostName();
+  return useCallback((error: unknown, what: string) => changeProblem(error, what, customer, hostName), [customer, hostName]);
 }
 
 // The person's passkeys and whether this browser and panel can add one.
@@ -233,13 +342,17 @@ function usePasskeys() {
   const [support, setSupport] = useState<PasskeySupport>();
   const [problem, setProblem] = useState<Problem>();
   const [attempt, setAttempt] = useState(0);
+  // Read when the list fails, so a host name that arrives later is used.
+  const latest = useChangeProblem();
+  const problemOf = useRef(latest);
+  problemOf.current = latest;
   const show = (next: PasskeyList) => { setList(next); void signalAccepted(next.rp_id, next.user_id, next.items.map((p) => p.credential_id)); };
   useEffect(() => {
     let live = true;
     void passkeySupport().then((next) => { if (live) setSupport(next); });
     listPasskeys().then(
       (next) => { if (live) { show(next); setProblem(undefined); } },
-      (error: unknown) => { if (live) setProblem(changeProblem(error, "Your passkeys could not be loaded")); },
+      (error: unknown) => { if (live) setProblem(problemOf.current(error, "Your passkeys could not be loaded")); },
     );
     return () => { live = false; };
   }, [attempt]);
@@ -257,6 +370,7 @@ function AddPasskeyForm({ username, csrf, onAdded, onCancel }: { username: strin
   const [fieldError, setFieldError] = useState<{ field: "name" | "current" | "code"; text: string }>();
   const [problem, setProblem] = useState<Problem>();
   const [busy, setBusy] = useState(false);
+  const problemOf = useChangeProblem();
   const add = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
@@ -285,10 +399,10 @@ function AddPasskeyForm({ username, csrf, onAdded, onCancel }: { username: strin
         // passkey manager drop it.
         const rp = creation.options.rp as { id?: unknown };
         void signalUnknown(String(rp.id ?? ""), String(answer.id ?? ""));
-        setProblem(changeProblem(error, "No passkey was added"));
+        setProblem(problemOf(error, "No passkey was added"));
       }
     } catch (error) {
-      setProblem(changeProblem(error, "No passkey was added"));
+      setProblem(problemOf(error, "No passkey was added"));
       setCode("");
     } finally { setBusy(false); }
   };
@@ -327,6 +441,7 @@ function PasswordForm({ username, csrf, onChanged, onCancel }: { username: strin
   const [fieldError, setFieldError] = useState<{ field: "current" | "new" | "code"; text: string }>();
   const [problem, setProblem] = useState<Problem>();
   const [busy, setBusy] = useState(false);
+  const problemOf = useChangeProblem();
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
@@ -341,7 +456,7 @@ function PasswordForm({ username, csrf, onChanged, onCancel }: { username: strin
       onChanged(`Your password was changed.${ended === 0 ? "" : ended === 1 ? " 1 other session was signed out." : ` ${ended} other sessions were signed out.`}`);
     } catch (error) {
       if (error instanceof AuthError && error.code === "invalid_password") setFieldError({ field: "new", text: error.message });
-      else setProblem(changeProblem(error, "Your password was not changed"));
+      else setProblem(problemOf(error, "Your password was not changed"));
       setCode(""); setBusy(false);
     }
   };
@@ -376,6 +491,7 @@ function AuthenticatorForm({ username, csrf, onChanged, onCancel }: { username: 
   const [fieldError, setFieldError] = useState<{ field: "current" | "code" | "new"; text: string }>();
   const [problem, setProblem] = useState<Problem>();
   const [busy, setBusy] = useState(false);
+  const problemOf = useChangeProblem();
   const keyHeading = useRef<HTMLHeadingElement>(null);
   const begin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -388,7 +504,7 @@ function AuthenticatorForm({ username, csrf, onChanged, onCancel }: { username: 
       setCurrent(""); setCode(""); setSecret(next);
       window.requestAnimationFrame(() => keyHeading.current?.focus());
     } catch (error) {
-      setProblem(changeProblem(error, "No new entry was made"));
+      setProblem(problemOf(error, "No new entry was made"));
       setCode("");
     } finally { setBusy(false); }
   };
@@ -403,7 +519,7 @@ function AuthenticatorForm({ username, csrf, onChanged, onCancel }: { username: 
     } catch (error) {
       if (error instanceof AuthError && error.code === "invalid_code") setFieldError({ field: "new", text: error.message });
       else if (error instanceof AuthError && error.code === "authenticator_change_expired") { setSecret(undefined); setProblem({ what: "The new entry expired", why: error.message, next: "Enter your password and a code from the app you use now to get a new one.", technical: `HTTP ${error.status} (${error.code})`, status: error.status }); }
-      else setProblem(changeProblem(error, "The new app was not saved"));
+      else setProblem(problemOf(error, "The new app was not saved"));
       setNewCode(""); setBusy(false);
     }
   };
@@ -453,16 +569,22 @@ type AccountDialog = "passkey" | "password" | "authenticator";
 // Account: who is signed in and the login's sign-in methods (passkeys,
 // password, authenticator app), each changed in a dialog; for a customer,
 // the websites the login manages. Admins and customers use the same page.
-// An admin viewing as a customer sees the customer's websites but not its
-// login, which is the customer's own; a session opened with the server's
-// access key has no password to change.
+// A customer also sees where its login is signed in and signs other
+// browsers out; an admin's sessions are on Security. An admin viewing as a
+// customer sees the customer's websites but not its login or its sessions,
+// which are the customer's own; a session opened with the server's access
+// key has no password to change.
 export function CustomerAccount() {
   const shell = useShell();
   const session = shell.viewer.session;
   const listed = shell.viewer.restricted;
-  const [sites, setSites] = useState<Website[]>();
-  const [sitesProblem, setSitesProblem] = useState<Problem>();
-  const [attempt, setAttempt] = useState(0);
+  // The same read and the same words as the Websites page: a customer's
+  // next step names its host.
+  const websites = useRead(undefined, loadWebsites, "Your websites could not be loaded.", listed);
+  const sites = websites.data;
+  const sitesProblem = websites.problem;
+  const problemOf = useChangeProblem();
+  const hostName = useHostName();
   const [dialog, setDialog] = useState<AccountDialog>();
   const [open, setOpen] = useState(false);
   const [round, setRound] = useState(0);
@@ -474,22 +596,10 @@ export function CustomerAccount() {
   const passkeys = usePasskeys();
   const methodsHeading = useRef<HTMLHeadingElement>(null);
 
-  useEffect(() => {
-    if (!listed) return;
-    const controller = new AbortController();
-    let live = true;
-    listWebsites({ signal: controller.signal }).then(
-      (next) => { if (live) { setSites(next); setSitesProblem(undefined); } },
-      (error: unknown) => {
-        if (!live) return;
-        setSitesProblem(error instanceof WebsitesApiError ? { what: error.message, why: error.why, next: error.next, technical: error.technical, status: error.status } : { what: "Your websites could not be loaded.", why: "Something unexpected went wrong in the panel.", next: "Reload the page.", technical: "", status: 0 });
-      },
-    );
-    return () => { live = false; controller.abort(); };
-  }, [shell.revision, attempt, listed]);
   if (!session) return null;
   const name = session.view_as ?? session.username ?? "";
   const customer = session.role === "customer";
+  const sessionsMode = ownSessionsMode(session, shell.viewer.can);
   const openDialog = (next: AccountDialog) => { setDone(""); setDialog(next); setRound((value) => value + 1); setOpen(true); };
   const finished = (message: string) => { setOpen(false); setDone(message); };
   const remove = async () => {
@@ -501,7 +611,7 @@ export function CustomerAccount() {
       setTarget(undefined);
       window.requestAnimationFrame(() => methodsHeading.current?.focus());
     } catch (error) {
-      setRemoveProblem(changeProblem(error, "The passkey was not removed"));
+      setRemoveProblem(problemOf(error, "The passkey was not removed"));
       setTarget(undefined);
     } finally { setRemoving(false); }
   };
@@ -518,9 +628,10 @@ export function CustomerAccount() {
         <h2 id="account-login" className="min-w-0 wrap-anywhere" data-testid="account-username">{name ? <bdi translate="no">{name}</bdi> : "Signed in with the access key"}</h2>
         {customer && <Badge variant="outline">Customer</Badge>}
       </div>
-      {customer && <div className="text-sm text-muted-foreground">Lost your phone or password? Ask your host for a new setup link.</div>}
+      {customer && <div className="text-sm text-muted-foreground" data-testid="account-lost">Lost your phone or password? Ask {hostLabel(hostName)} for a new setup link.</div>}
       {session.view_as && <div className="text-sm text-muted-foreground" data-testid="account-view-as-note">Its password and authenticator app belong to <bdi translate="no">{session.view_as}</bdi>. Go back to your admin view to change yours.</div>}
       {!session.username && <div className="text-sm text-muted-foreground" data-testid="account-key-note">The access key has no password or authenticator app. Sign in with your admin username to change those.</div>}
+      {(sessionsMode === "admin" || sessionsMode === "view-as") && <SessionsLine mode={sessionsMode} customer={session.view_as} />}
     </section>
     {own && session.username && <section className={section} aria-labelledby="account-methods" data-testid="account-passkeys">
       <h2 id="account-methods" ref={methodsHeading} tabIndex={-1} className="outline-none">How you sign in</h2>
@@ -557,9 +668,10 @@ export function CustomerAccount() {
       <MethodRow testId="method-authenticator" icon={<Smartphone />} title="Authenticator app" state="Gives the 6-digit code"
         action={<Button variant="outline" onClick={() => openDialog("authenticator")} data-testid="open-new-authenticator">Move to a new phone</Button>} />
     </section>}
+    {(sessionsMode === "customer" || sessionsMode === "customer-without-list") && <OwnSessions listed={sessionsMode === "customer"} />}
     {listed && <section className={section} aria-labelledby="account-websites">
       <h2 id="account-websites">Your websites</h2>
-      {sitesProblem && <ProblemAlert problem={sitesProblem} onRetry={() => setAttempt((value) => value + 1)} testId="account-websites-problem" />}
+      {sitesProblem && <ProblemAlert problem={sitesProblem} onRetry={websites.retry} testId="account-websites-problem" />}
       {!sites && !sitesProblem && <div aria-busy="true"><span className="sr-only">Loading your websites…</span><Skeleton className="h-10 w-full" /></div>}
       {sites && (sites.length === 0
         ? <div className="text-sm text-muted-foreground">No websites yet. Ask your host to add yours.</div>

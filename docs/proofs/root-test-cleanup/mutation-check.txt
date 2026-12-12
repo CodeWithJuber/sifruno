@@ -1,0 +1,82 @@
+# 2026-12-12T06:04:08Z mutation check: the fixed file with its endAll(name, id) call removed, to show a userdel that fails is now reported, not dropped
+840:			endAll(name, id)
+# lines with endAll after the mutation:
+802:	// endAll kills, as root, every process of a throwaway user, whatever the
+806:	endAll := func(name string, uid int) {
+$ go test ./internal/hostaccounts -run '^TestRootOnlyEndProcessesTakesOnlyTheAccount$' -count=1 -v
+# sifruno/internal/hostaccounts [sifruno/internal/hostaccounts.test]
+internal/hostaccounts/native_linux_test.go:806:2: declared and not used: endAll
+FAIL	sifruno/internal/hostaccounts [build failed]
+FAIL
+# exit code: 1
+# restored the fixed file: a10fd94e99ae85ab (fixed copy a10fd94e99ae85ab)
+# new sfend users left by the mutated run:
+# their processes:
+  UID USER       PID  PPID STAT CMD
+
+# 2026-12-12T06:04:15Z mutation check, second try: the call replaced by '_ = endAll' so the file builds
+802:	// endAll kills, as root, every process of a throwaway user, whatever the
+806:	endAll := func(name string, uid int) {
+840:			_ = endAll
+$ go test ./internal/hostaccounts -run '^TestRootOnlyEndProcessesTakesOnlyTheAccount$' -count=1 -v
+=== RUN   TestRootOnlyEndProcessesTakesOnlyTheAccount
+    native_linux_test.go:878: end the first user's processes: native account service unavailable
+    native_linux_test.go:842: the throwaway user sfend59917 is left: exit status 8
+        userdel: user sfend59917 is currently used by process 27818
+    native_linux_test.go:835: the throwaway group sfend59917 is left: exit status 8
+        groupdel: cannot remove the primary group of user 'sfend59917'
+    native_linux_test.go:842: the throwaway user sfend59918 is left: exit status 8
+        userdel: user sfend59918 is currently used by process 27817
+    native_linux_test.go:835: the throwaway group sfend59918 is left: exit status 8
+        groupdel: cannot remove the primary group of user 'sfend59918'
+--- FAIL: TestRootOnlyEndProcessesTakesOnlyTheAccount (0.04s)
+FAIL
+FAIL	sifruno/internal/hostaccounts	0.055s
+FAIL
+# exit code: 1
+# restored the fixed file: a10fd94e99ae85ab (fixed copy a10fd94e99ae85ab)
+# new sfend users left by the mutated run:
+sfend59917
+sfend59918
+# new sfend groups:
+sfend59917
+sfend59918
+# their processes:
+  UID USER       PID  PPID STAT CMD
+59918 sfend59+ 27817     1 S    sleep 300
+59917 sfend59+ 27818     1 S    sleep 300
+59918 sfend59+ 27819 27817 S    sleep 300
+59918 sfend59+ 27820 27817 S    sleep 300
+
+# 2026-12-12T06:04:29Z removing only sfend59917 and sfend59918, which the mutated run above made and left
+## uid 59917
+  UID USER       PID  PPID STAT CMD
+59917 sfend59+ 27818     1 S    sleep 300
+$ /usr/bin/pkill -KILL -U 59917
+# exit: 0
+# processes of uid 59917 left:
+  UID USER       PID  PPID STAT CMD
+(none)
+$ /usr/sbin/userdel -- sfend59917
+# exit: 0
+$ /usr/bin/getent group sfend59917
+# exit: 2 (2 = gone; userdel took the private group)
+## uid 59918
+  UID USER       PID  PPID STAT CMD
+59918 sfend59+ 27817     1 S    sleep 300
+59918 sfend59+ 27819 27817 S    sleep 300
+59918 sfend59+ 27820 27817 S    sleep 300
+$ /usr/bin/pkill -KILL -U 59918
+# exit: 0
+# processes of uid 59918 left:
+  UID USER       PID  PPID STAT CMD
+(none)
+$ /usr/sbin/userdel -- sfend59918
+# exit: 0
+$ /usr/bin/getent group sfend59918
+# exit: 2 (2 = gone; userdel took the private group)
+# sfend users now: 82, groups: 82
+# names diff against users-before (passwd, then group):
+(identical)
+(identical)
+  UID USER       PID  PPID STAT CMD

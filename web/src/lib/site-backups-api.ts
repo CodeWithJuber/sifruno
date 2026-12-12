@@ -29,10 +29,14 @@ export interface JobResult {
   snapshot?: string; what?: RestoreWhat; message: string; step?: string; detail?: string;
 }
 export interface Snapshot { id: string; time: string; bytes: number; files: number; databases: string[] }
+// snapshots_error is why the backups could not be listed, in plain words
+// for both readers, or empty. snapshots_error_technical, from a server that
+// sends it, is what that reason leaves out (the step, the admin's step, the
+// internal names), for Technical details.
 export interface SiteBackups {
   configured: boolean; ready: boolean; domain: string; revision: number; nightly_at: string; timezone: string;
   running: RunningJob | null; last_backup: JobResult | null; last_restore: JobResult | null; last_drill: DrillRecord | null;
-  snapshots: Snapshot[]; snapshots_error: string;
+  snapshots: Snapshot[]; snapshots_error: string; snapshots_error_technical?: string;
 }
 export interface TargetForm { host: string; port: string; user: string; path: string; known_hosts: string }
 
@@ -268,7 +272,7 @@ function parseSnapshot(v: unknown): Snapshot | undefined {
 }
 
 export function parseSiteBackups(v: unknown): SiteBackups | undefined {
-  if (!object(v) || !bool(v.configured) || !bool(v.ready) || !text(v.domain) || !count(v.revision) || !text(v.nightly_at) || !text(v.timezone) || !text(v.snapshots_error)) return undefined;
+  if (!object(v) || !bool(v.configured) || !bool(v.ready) || !text(v.domain) || !count(v.revision) || !text(v.nightly_at) || !text(v.timezone) || !text(v.snapshots_error) || !optionalText(v.snapshots_error_technical)) return undefined;
   if (!Array.isArray(v.snapshots) || v.snapshots.length > 1000) return undefined;
   const snapshots = (v.snapshots as unknown[]).map(parseSnapshot);
   if (snapshots.some((s) => s === undefined)) return undefined;
@@ -277,7 +281,41 @@ export function parseSiteBackups(v: unknown): SiteBackups | undefined {
   const lastRestore = parseResult(v.last_restore);
   const drill = parseDrill(v.last_drill);
   if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined) return undefined;
-  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error };
+  // The technical part goes with a reason only; an older server sends none.
+  const technical = v.snapshots_error && text(v.snapshots_error_technical) ? v.snapshots_error_technical : "";
+  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
+}
+
+// Why the backups could not be listed, for the Backups tab: the server's
+// reason (true for both readers; a customer's screen names its host where
+// the server hands a step to whoever runs it), the admin's next step, and
+// what goes under Technical details. Technical details hold the admin's own
+// step when the server sent it, so the admin's step points there; a
+// customer's step, who to ask, is the screen's (lib/your-host.ts).
+export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapshots_error_technical">): { why: string; adminNext: string; technical: string } {
+  const technical = data.snapshots_error_technical ?? "";
+  return {
+    why: data.snapshots_error, technical,
+    adminNext: technical ? "Open Technical details to see what to check, then try again." : "Check that the backup storage answers, then try again.",
+  };
+}
+
+// A failed backup or restore on a website's Backups tab, the same way: the
+// server's reason in plain words for both readers (a customer's screen names
+// its host where the server hands a step to whoever runs it), the next step
+// for each reader, and Technical details: the step, the admin's step and the
+// server's own words, then the backup's id. host is the screen's words for
+// the customer's host (hostLabel in lib/your-host.ts). A customer cannot
+// back up or restore itself: the nightly backup tries again, and a restore
+// is its host's to run.
+export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
+  const technical = resultTechnical(result);
+  const again = result.kind === "restore" ? "restore the backup again" : "back up again";
+  return {
+    why: result.message, technical,
+    adminNext: technical ? `Open Technical details to see what to check, then ${again}.` : `${again[0].toUpperCase()}${again.slice(1)}. If it fails again, check the Sifruno service log.`,
+    customerNext: result.kind === "restore" ? `Ask ${host} to restore the backup again.` : `The nightly backup tries again tonight. If it keeps failing, contact ${host}.`,
+  };
 }
 
 export function parseStarted(v: unknown): RunningJob | undefined {
@@ -504,7 +542,10 @@ export async function startRestore(accountId: string, site: Pick<SiteBackups, "d
 // download, or 24 hours after it was made, the server removes it.
 
 export type ExportState = "none" | "running" | "ready" | "failed";
-export interface ExportProblem { message: string; step?: string; detail?: string }
+// message is what happened and why, next what to do, both in plain words for
+// both readers (an older server sends no next); step and detail are for
+// Technical details.
+export interface ExportProblem { message: string; next?: string; step?: string; detail?: string }
 export interface SiteExport {
   state: ExportState; step: string; bytes: number; name: string; databases: string[];
   certificate: boolean; has_certificate: boolean; started_at?: string; expires_at?: string; problem?: ExportProblem;
@@ -517,8 +558,21 @@ const exportName = (v: unknown): v is string => text(v) && (v === "" || /^cpmove
 
 function parseExportProblem(v: unknown): ExportProblem | undefined | null {
   if (v === undefined || v === null) return null;
-  if (!object(v) || !text(v.message) || v.message.length > 2000 || !optionalText(v.step, 64) || !optionalText(v.detail)) return undefined;
-  return { message: v.message, ...(text(v.step) && v.step ? { step: v.step } : {}), ...(text(v.detail) && v.detail ? { detail: v.detail } : {}) };
+  if (!object(v) || !text(v.message) || v.message.length > 2000 || !optionalText(v.next) || !optionalText(v.step, 64) || !optionalText(v.detail)) return undefined;
+  return { message: v.message, ...(text(v.next) && v.next ? { next: v.next } : {}), ...(text(v.step) && v.step ? { step: v.step } : {}), ...(text(v.detail) && v.detail ? { detail: v.detail } : {}) };
+}
+
+// A cPanel backup file that could not be made: the server's reason and its
+// next step for that problem, and the step and the server's own words for
+// Technical details. Both sentences are for both readers; a customer's
+// screen names its host where the server hands a step to whoever runs it
+// (serverWordsForCustomer). An older server sends no next step.
+export function exportFailure(problem: ExportProblem): { why: string; next: string; technical: string } {
+  return {
+    why: problem.message,
+    next: problem.next || "Make the file again. If it fails again, look at Technical details.",
+    technical: [problem.step ? `step: ${problem.step}` : "", problem.detail ?? ""].filter(Boolean).join("\n"),
+  };
 }
 
 export function parseSiteExport(v: unknown): SiteExport | undefined {
@@ -571,7 +625,7 @@ export function exportHolds(e: Pick<SiteExport, "has_certificate">, includeKey: 
 }
 export const exportLeaves = [
   "Email accounts and mail, and the DNS zone: Sifruno does not host them, so manage them where they are now.",
-  "This server's SFTP keys, backups and logs.",
+  "Its SSH keys, backups and logs on this server.",
 ];
 
 export function exportExpiryLine(expiresAt: string | undefined, timeZone: string): string {

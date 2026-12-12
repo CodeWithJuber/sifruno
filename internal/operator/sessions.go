@@ -70,10 +70,14 @@ func (m *Manager) authorizingSessionLocked(id string, expected activeSession) bo
 	return ok && actual == expected
 }
 
-// managementAuthorization admits the panel's own management (sessions,
-// tokens, setup, customer logins, viewing as a customer) to an admin's
-// session only: never a customer's, and never an admin's while it views the
-// panel as a customer.
+// viewingAsRefusal answers an admin's session that views the panel as a
+// customer on a route of the admin's own: it has only the customer's access.
+const viewingAsRefusal = "You are viewing the panel as a customer. Go back to your admin view first, then try again."
+
+// managementAuthorization admits the panel's own management (tokens, setup,
+// customer logins, viewing as a customer) to an admin's session only: never
+// a customer's, and never an admin's while it views the panel as a customer.
+// The session list has its own rule (sessionsAuthorization).
 func (m *Manager) managementAuthorization(w http.ResponseWriter, r *http.Request, mutation bool) (string, activeSession, bool) {
 	_, id, a, ok := m.adminSession(w, r, mutation)
 	return id, a, ok
@@ -90,13 +94,54 @@ func (m *Manager) adminSession(w http.ResponseWriter, r *http.Request, mutation 
 		WriteError(w, 403, "admin_only", "Only an admin can do this. Your login manages your own websites.")
 		return nil, "", activeSession{}, false
 	case a.viewAs != "":
-		WriteError(w, 403, "admin_only", "You are viewing the panel as a customer. Go back to your admin view first, then try again.")
+		WriteError(w, 403, "admin_only", viewingAsRefusal)
 		return nil, "", activeSession{}, false
 	}
 	return s, id, a, true
 }
+
+// sessionsAuthorization admits the session list and its sign-outs to the
+// person's own session: an admin's, or a customer's whose login can still
+// act (sessionPrincipal answers one that cannot). What each sees and may
+// end is manages. An admin viewing the panel as a customer is refused as
+// managementAuthorization refuses it: the customer's sessions are the
+// customer's, and the viewing session is the admin's.
+func (m *Manager) sessionsAuthorization(w http.ResponseWriter, r *http.Request, mutation bool) (string, activeSession, bool) {
+	_, id, a, ok := m.checkSession(w, r, mutation)
+	if !ok {
+		return "", activeSession{}, false
+	}
+	switch {
+	case a.customer:
+		if _, ok := m.sessionPrincipal(w, id, a); !ok {
+			return "", activeSession{}, false
+		}
+	case a.viewAs != "":
+		WriteError(w, 403, "admin_only", viewingAsRefusal)
+		return "", activeSession{}, false
+	}
+	return id, a, true
+}
+
+// manages reports whether the session a, admitted by sessionsAuthorization,
+// sees and may end the session entry. An admin's session manages every
+// session that is not a customer's: the admins', viewing as a customer or
+// not. A customer's manages the sessions of its own login only: never an
+// admin's, another customer's, or an admin's viewing as it, which is the
+// admin's. An admin's session viewing as a customer manages none.
+func (a activeSession) manages(entry activeSession) bool {
+	switch {
+	case a.viewAs != "":
+		return false
+	case a.customer:
+		return entry.customer && entry.username == a.username
+	default:
+		return !entry.customer
+	}
+}
+
 func (m *Manager) getSessions(w http.ResponseWriter, r *http.Request) {
-	id, a, ok := m.managementAuthorization(w, r, false)
+	id, a, ok := m.sessionsAuthorization(w, r, false)
 	if !ok {
 		return
 	}
@@ -106,11 +151,17 @@ func (m *Manager) getSessions(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 401, "unauthorized", "Operator session required")
 		return
 	}
-	inventory := Inventory{Items: make([]ManagedSession, 0, len(m.active)), Capacity: maxSessions, IdleSeconds: int(sessionIdle.Seconds()), KeptIdleSeconds: int(keptIdle.Seconds())}
+	// A customer's login holds at most maxSessionsPerCustomer sessions (a
+	// new sign-in ends its oldest), so that is the capacity it reads.
+	capacity := maxSessions
+	if a.customer {
+		capacity = maxSessionsPerCustomer
+	}
+	inventory := Inventory{Items: make([]ManagedSession, 0, len(m.active)), Capacity: capacity, IdleSeconds: int(sessionIdle.Seconds()), KeptIdleSeconds: int(keptIdle.Seconds())}
 	// Customers' sessions are theirs: the admin's list and its "sign out
-	// everywhere else" leave them alone.
+	// everywhere else" leave them alone, and a customer's reach only its own.
 	for rawID, entry := range m.active {
-		if !entry.customer {
+		if a.manages(entry) {
 			inventory.Items = append(inventory.Items, ManagedSession{entry.managementID, entry.created, entry.expires, rawID == id, entry.kept})
 		}
 	}
@@ -123,8 +174,12 @@ func (m *Manager) getSessions(w http.ResponseWriter, r *http.Request) {
 	})
 	writeJSON(w, inventory)
 }
+
+// revokeSession ends one session the caller manages. A session it does not
+// manage answers as one that does not exist (404), so the handles of other
+// people's sessions cannot be probed.
 func (m *Manager) revokeSession(w http.ResponseWriter, r *http.Request) {
-	id, a, ok := m.managementAuthorization(w, r, true)
+	id, a, ok := m.sessionsAuthorization(w, r, true)
 	if !ok {
 		return
 	}
@@ -150,7 +205,7 @@ func (m *Manager) revokeSession(w http.ResponseWriter, r *http.Request) {
 	}
 	found := ""
 	for rawID, entry := range m.active {
-		if entry.managementID == target && !entry.customer {
+		if entry.managementID == target && a.manages(entry) {
 			found = rawID
 			break
 		}
@@ -167,8 +222,10 @@ func (m *Manager) revokeSession(w http.ResponseWriter, r *http.Request) {
 		RevokedCount int `json:"revoked_count"`
 	}{1})
 }
+
+// revokeOthers ends every session the caller manages but its own.
 func (m *Manager) revokeOthers(w http.ResponseWriter, r *http.Request) {
-	id, a, ok := m.managementAuthorization(w, r, true)
+	id, a, ok := m.sessionsAuthorization(w, r, true)
 	if !ok {
 		return
 	}
@@ -184,7 +241,7 @@ func (m *Manager) revokeOthers(w http.ResponseWriter, r *http.Request) {
 	}
 	count := 0
 	for other, entry := range m.active {
-		if other != id && !entry.customer {
+		if other != id && a.manages(entry) {
 			delete(m.active, other)
 			count++
 		}

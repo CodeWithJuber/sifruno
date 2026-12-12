@@ -1,0 +1,16 @@
+{
+  "$schema": "http://127.0.0.1:8080/SiteExport.json",
+  "bytes": 0,
+  "certificate": false,
+  "databases": [],
+  "has_certificate": false,
+  "name": "",
+  "problem": {
+    "detail": "The database example_wp has 2 triggers, which run as a named MariaDB user. The export carries tables and their rows only, as backups do, so this database cannot be exported.",
+    "message": "One of this website's databases could not be read, so the cPanel backup file was not made.",
+    "next": "Technical details say which database and why. Put that right, then make the file again; if you cannot, ask whoever runs this server.",
+    "step": "database"
+  },
+  "state": "failed",
+  "step": ""
+}

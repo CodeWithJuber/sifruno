@@ -38,7 +38,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 103);
+  assert.equal(Object.keys(aw.sentences).length, 104);
   // A variant's sentence wins; an unknown variant falls back.
   assert.equal(aw.what(entry({ variant: "suspended" })), "Suspended a website");
   assert.equal(aw.what(entry({ variant: "active" })), "Resumed a website");

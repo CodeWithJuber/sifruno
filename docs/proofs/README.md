@@ -676,6 +676,47 @@ What these runs do not show:
 - a website whose document root depends on a variable the move cannot know: unit tests check that it does not move and that the note names the line;
 - the panel's screens for these notes.
 
+## A move from another Linux server: a `Define` value from `httpd -S`
+
+Run 2026-12-11, as root, in a throwaway Ubuntu 24.04 container with Apache 2.4.58 and Go 1.27.1, on branch `claude/move-apache-define-table`. No Apache process was started: every command was a configuration test. Two scratch `/etc/apache2` trees keep their `Define` lines in a file the move does not read. On them, the move now reads a website's folder and name from the table `httpd -S` prints, where nothing Apache reads later can change the value. Before, the website stayed as `${SITEROOT}/public` and did not move. Where certbot's file, a later `Define` line, a command-line name, Apache's own warning or a space stands in the way, the move leaves the value alone and its note says why. 13 checks passed, none failed, and the tests caught 15 of 16 mutations. Not run: AlmaLinux 9 or RHEL's `httpd`, a move over SSH, the dev VM. The script, the configurations, Apache's answers and the transcript: [move-define-table/](move-define-table/).
+
+## A move from another Linux server: a folder's `.htaccess` PHP lines
+
+Run 2026-12-12, as root, in a throwaway Ubuntu 24.04 container. Three private Apache 2.4.58 configurations ran on loopback: mod_php 8.3, PHP-FPM 8.3 through `proxy_fcgi` with no PHP module, and PHP-FPM with mod_php loaded. A page in each folder printed what PHP applied, and the move's code read the same files. Under mod_php, a folder's `php_value` applied, and the move carries it into that folder's own PHP settings. Under PHP-FPM, the line gave Apache's "Invalid command" or did nothing, and the move carries nothing and says why. A cPanel move names such files in its plan. 48 checks passed, none failed, and the tests caught 28 of 28 mutations. Not run: AlmaLinux 9, LiteSpeed's `mod_lsapi`, OpenLiteSpeed serving the result, a real cPanel server. The script, the test and the transcript: [move-htaccess-folder-php/](move-htaccess-folder-php/).
+
+## A move from another Linux server: Apache's `AllowOverride`
+
+Run 2026-12-12, as root, in a throwaway Ubuntu 24.04 container. Three private Apache 2.4.58 configurations ran on loopback: mod_php 8.3 with `AllowOverride` and `AllowOverrideList` in the main server's and three virtual hosts' `<Directory>` sections; mod_php with no `AllowOverride` line at all; and mod_php loaded while PHP-FPM ran the website's PHP. A page in each folder printed what PHP applied, and the move's code read the same files.
+
+- Where `Options` was allowed, a folder's `php_value` applied, and the move carries it.
+- Under `AllowOverride None`, Apache never read the file, and the move carries nothing from it and says why. It also warns when such a file holds other rules the copy would apply.
+- Where the file was read but `Options` was not allowed, Apache answered 500 "not allowed here", and the move warns. With no `AllowOverride` line anywhere, Apache 2.4 reads the file and allows nothing, so this is the 500 case too.
+- A `<DirectoryMatch>` section's `AllowOverride` changed nothing, as Apache's source says.
+
+96 checks passed, none failed, and the tests caught 21 of 21 mutations. Not run: AlmaLinux 9, a website moved end to end, and lines other than PHP's that `AllowOverride` did not allow. The script, the test and the transcript: [move-htaccess-allowoverride/](move-htaccess-allowoverride/).
+
+## A move from another Linux server: the root `.htaccess`'s PHP lines
+
+Run 2026-12-12, as root, in a throwaway Ubuntu 24.04 container. Four private Apache 2.4.58 configurations ran on loopback: mod_php 8.3 with one virtual host per case; mod_php with no `AllowOverride` line at all; mod_php loaded while PHP-FPM ran the website's PHP; and PHP-FPM with no PHP module. A page in each website printed the PHP handler and what PHP applied, and the move's code read the same files.
+
+- A root `php_value` that mod_php applied carries, as before.
+- One that did nothing (under PHP-FPM, inside `<IfModule mod_php7.c>` on PHP 8, under `AllowOverride None`, or skipped with `Nonfatal=Override`) no longer carries, and the plan says why.
+- Where Apache answered 500 because of the line ("not allowed here", or "Invalid command" with no PHP module), the plan warns.
+- Where Sifruno cannot tell, the line carries as read, with a note: the one case where the copy can differ from what the website ran with.
+
+40 checks passed, none failed, and the tests caught 17 of 17 mutations. Not run: AlmaLinux 9, RHEL's httpd, and a website moved end to end. The script, the test and the transcript: [move-root-htaccess-php/](move-root-htaccess-php/).
+
+## A move from another Linux server: a `.htaccess`'s other rules under `AllowOverride`
+
+Run 2026-12-12, as root, in a throwaway Ubuntu 24.04 container. One private Apache 2.4.58 configuration ran on loopback with mod_expires left out, one virtual host per case. curl fetched each folder and kept Apache's status and error log line, and the move's code read the same files.
+
+- A `.htaccess` line that `AllowOverride` did not allow (a `RewriteRule` under `AuthConfig`, `Options` under `FileInfo`, a `Header` inside `<Files>` under `AuthConfig`), or one whose module Apache did not load (`ExpiresActive`): Apache answered the folder, or the whole website for the root file, with 500, and the plan now warns, naming the line.
+- A line `Nonfatal` made Apache skip: 200, the line did nothing, and the plan warns.
+- Lines `AllowOverride` or `AllowOverrideList` allowed (`Header` under `FileInfo`, `Require` under `AuthConfig`, `DirectoryIndex` under `Indexes`): no warning.
+- What the move carries is unchanged.
+
+32 checks passed, none failed, and the tests caught 12 of 12 mutations. Three cases where Apache answered 500 and the plan gives no warning are shown and not counted: a line inside `<IfModule>`, a line inside `<RequireAll>`, and a misspelled directive. Not run: AlmaLinux 9, RHEL's httpd, and a website moved end to end. The script, the test and the transcript: [move-htaccess-rules/](move-htaccess-rules/).
+
 ## A database dump is loaded as utf8mb4
 
 A throwaway MariaDB 10.11.14 on a private socket, 2026-12-11, no broker and no dev VM: three small dumps loaded with the broker's import arguments before and after `--default-character-set=utf8mb4` was added. A dump with no `SET NAMES` line and an emoji stopped with `ERROR 1366 Incorrect string value` before and loads after; a dump that names utf8mb4 or latin1 stores the same bytes both times. 6 PASS, 0 FAIL. Not run: AlmaLinux 9's MariaDB, and a restore or a move through the broker. The script, its transcript and the notes: [import-charset/](import-charset/).

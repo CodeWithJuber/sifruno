@@ -251,13 +251,16 @@ func TestWebsiteDomainAddAndRemove(t *testing.T) {
 	for name, tc := range map[string]struct {
 		domain string
 		status int
+		detail string
 	}{
-		"the main domain":    {"example.com", 422},
-		"not a domain of it": {"www.example.com", 409},
-		"another's domain":   {"other.example", 409},
+		// The main domain goes only with the website, which the admin
+		// deletes: the reason says so without telling a customer to.
+		"the main domain":    {"example.com", 422, mainDomainKept("example.com")},
+		"not a domain of it": {"www.example.com", 409, "www.example.com is not a domain of this website. Reload the page to see its domains."},
+		"another's domain":   {"other.example", 409, "other.example is not a domain of this website. Reload the page to see its domains."},
 	} {
 		w := websiteRequest(f.handler, "POST", sitePath(site, "domain-remove"), map[string]any{"domain": tc.domain, "expected_revision": site.Revision}, cookie, csrf)
-		if w.Code != tc.status {
+		if w.Code != tc.status || problemDetail(t, w) != tc.detail {
 			t.Errorf("remove %s: %d %s", name, w.Code, w.Body.String())
 		}
 	}
@@ -353,11 +356,18 @@ func TestWebsiteRedirects(t *testing.T) {
 		t.Fatalf("removing twice: %d %s", w.Code, w.Body.String())
 	}
 
-	// A suspended site keeps its domains and redirects as they are.
+	// A suspended site keeps its domains and redirects as they are. The
+	// reason hands resuming to the admin's side; the admin's own step, the
+	// Settings tab, is under Technical details.
 	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "suspended" })
 	w = websiteRequest(f.handler, "POST", sitePath(site, "redirect-add"), map[string]any{"from": "/b", "to": "https://example.org/", "status": 301, "expected_revision": site.Revision}, cookie, csrf)
-	if w.Code != 409 || problemDetail(t, w) != domainsNotActive {
+	if w.Code != 409 || problemDetail(t, w) != domainsNotActive || !strings.Contains(problemTechnical(t, w), "Settings tab") {
 		t.Fatalf("suspended: %d %s", w.Code, w.Body.String())
+	}
+	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "recovery_required" })
+	w = websiteRequest(f.handler, "POST", sitePath(site, "redirect-add"), map[string]any{"from": "/b", "to": "https://example.org/", "status": 301, "expected_revision": site.Revision}, cookie, csrf)
+	if w.Code != 503 || problemDetail(t, w) != websiteRecovery || !strings.Contains(problemTechnical(t, w), "journalctl -u sifruno-broker") {
+		t.Fatalf("recovery required: %d %s", w.Code, w.Body.String())
 	}
 	// The broker's config test is the judge: a refusal is a plain error.
 	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "active" })
@@ -403,7 +413,9 @@ func TestWebsiteDomainsNeedTheOperation(t *testing.T) {
 	f, _, broker, _, site := actionsFixture(t)
 	cookie, csrf := websiteSignIn(t, f)
 	w := websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": "www.example.com", "expected_revision": site.Revision}, cookie, csrf)
-	if w.Code != 503 || problemDetail(t, w) != domainsNotSetUp || len(broker.changes) != 0 {
+	// The reason in plain words; the admin's step, to update and restart
+	// the account service, under Technical details.
+	if w.Code != 503 || problemDetail(t, w) != domainsNotSetUp || !strings.Contains(problemTechnical(t, w), "restart the account service") || len(broker.changes) != 0 {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 	// Without a session nothing is read.
@@ -486,11 +498,11 @@ func TestWebsiteAlwaysHTTPS(t *testing.T) {
 
 	// A suspended site keeps its setting; one waiting for a check says so.
 	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "suspended" })
-	if w := set(map[string]any{"always_https": false, "expected_revision": site.Revision}); w.Code != 409 || problemDetail(t, w) != alwaysHTTPSNotActive {
+	if w := set(map[string]any{"always_https": false, "expected_revision": site.Revision}); w.Code != 409 || problemDetail(t, w) != alwaysHTTPSNotActive || !strings.Contains(problemTechnical(t, w), "Settings tab") {
 		t.Fatalf("suspended: %d %s", w.Code, w.Body.String())
 	}
 	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "recovery_required" })
-	if w := set(map[string]any{"always_https": false, "expected_revision": site.Revision}); w.Code != 503 || problemDetail(t, w) != websiteRecovery {
+	if w := set(map[string]any{"always_https": false, "expected_revision": site.Revision}); w.Code != 503 || problemDetail(t, w) != websiteRecovery || !strings.Contains(problemTechnical(t, w), "journalctl -u sifruno-broker") {
 		t.Fatalf("recovery required: %d %s", w.Code, w.Body.String())
 	}
 	if len(broker.changes) != before {
@@ -565,7 +577,7 @@ func TestWebsiteAlwaysHTTPSNeedsTheOperation(t *testing.T) {
 	f, _, broker, _, site := actionsFixture(t)
 	cookie, csrf := websiteSignIn(t, f)
 	w := websiteRequest(f.handler, "POST", sitePath(site, "always-https"), map[string]any{"always_https": false, "expected_revision": site.Revision}, cookie, csrf)
-	if w.Code != 503 || problemDetail(t, w) != alwaysHTTPSNotSetUp || len(broker.changes) != 0 {
+	if w.Code != 503 || problemDetail(t, w) != alwaysHTTPSNotSetUp || !strings.Contains(problemTechnical(t, w), "restart the account service") || len(broker.changes) != 0 {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 	// Without a session nothing is read.

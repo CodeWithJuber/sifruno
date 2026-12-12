@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,13 +9,16 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/operator"
 	"sifruno/internal/sitefiles"
 )
 
@@ -91,6 +95,27 @@ type WebsiteFileExtracted struct {
 	Denied    int    `json:"denied" doc:"Files and folders not put in place because the website's own permissions refused them: a folder made read-only while the archive was extracted. They were removed. A folder that is read-only before the extract starts, and that the archive adds or replaces names in, refuses it whole (403)."`
 }
 
+// WebsiteFileCompress packs a folder, or names ticked in one folder, into
+// a new .zip beside them.
+type WebsiteFileCompress struct {
+	Path  string   `json:"path" maxLength:"1024" doc:"Without names: the folder to compress, relative to the home; the .zip holds what is in it and goes beside it. With names: the folder that holds the ticked names; the .zip holds them and goes in it."`
+	Names []string `json:"names,omitempty" maxItems:"1000" doc:"The names ticked in the folder at path, each one name (no slash), at most 1,000 and 32 KiB in all. Leave it out to compress the folder at path itself."`
+	To    string   `json:"to" maxLength:"1024" doc:"The new .zip, relative to the home: its name ends in .zip, it goes in the folder the files are in, and the name must be free. A name that is taken is refused (409); nothing is replaced."`
+}
+
+// WebsiteFileCompressed says what a compress made.
+type WebsiteFileCompressed struct {
+	Path     string `json:"path" doc:"The new .zip, relative to the home. Only the website's own user can read it (0600), as it may hold the site's settings and passwords; change its permissions in the file manager to let the web server serve it."`
+	Files    int    `json:"files" doc:"Files in the .zip."`
+	Folders  int    `json:"folders" doc:"Folders in the .zip."`
+	Bytes    int64  `json:"bytes" doc:"The size of those files before compressing."`
+	Size     int64  `json:"size" doc:"The size of the .zip."`
+	Links    int    `json:"links" doc:"Symbolic links left out. A link is never followed, and what it points to is not read."`
+	Special  int    `json:"special" doc:"Devices, pipes and sockets left out."`
+	Locked   int    `json:"locked" doc:"1 when .lsns, OpenLiteSpeed's working folder, was ticked in the home and left out unread; otherwise 0."`
+	Unusable int    `json:"unusable" doc:"Names left out that the file manager cannot show (not UTF-8, a control character, or a path too long or too deep). Use SFTP for them."`
+}
+
 type WebsiteFileMode struct {
 	Path string `json:"path" maxLength:"1024"`
 	Mode string `json:"mode" doc:"Permission bits as three or four octal digits, such as 644 or 0755. setuid, setgid and sticky are refused."`
@@ -124,6 +149,11 @@ type websiteFileExtractInput struct {
 	Body      WebsiteFileExtract
 }
 type websiteFileExtractedOutput struct{ Body WebsiteFileExtracted }
+type websiteFileCompressInput struct {
+	AccountID string `path:"account_id"`
+	Body      WebsiteFileCompress
+}
+type websiteFileCompressedOutput struct{ Body WebsiteFileCompressed }
 
 const (
 	filesBase = "/api/v1/websites/sites/{account_id}/files"
@@ -137,7 +167,10 @@ const (
 	// that (a control character becomes \u0001).
 	maxSaveBody = 6*sitefiles.MaxTextBytes + 16<<10
 	filesWait   = 3 * time.Minute  // the broker allows a file operation 2
-	transfer    = 16 * time.Minute // and an upload, download or extract 15
+	transfer    = 16 * time.Minute // and an upload, download, extract or compress 15
+	// A compress names up to 1,000 ticked names, 32 KiB of them, which
+	// JSON can grow to six times that ("<" becomes \u003c).
+	maxCompressBody = 256 << 10
 )
 
 // What the file routes say. Each says what happened, why, and what to do.
@@ -208,6 +241,108 @@ var extractErrorText = map[string]struct {
 	sitefiles.ErrQuota:      {507, "The website's disk quota filled up while extracting, so nothing was kept: what was written so far was removed. Delete files the website does not need, or ask whoever runs this server to raise its quota, then try again."},
 	sitefiles.ErrNoSpace:    {507, "The server's disk does not have enough free space to unpack the archive safely (an extract keeps some space free for the server's other websites), so nothing was extracted, and anything already unpacked was removed. Ask whoever runs this server to free space, then try again."},
 	sitefiles.ErrLocked:     {409, "The extract would write into .lsns, OpenLiteSpeed's working folder for this website: the archive holds files or folders for it, or the folder to extract into is in it. The file manager does not add, change or remove anything there, so nothing was extracted. Extract into a new folder instead, or make the archive again without its .lsns folder."},
+}
+
+// What a compress says. Every refusal left nothing behind: sitefiles'
+// compress writes the .zip into a hidden file and removes it on any
+// failure, its own time limit included.
+const (
+	filesNotAZip       = "Nothing was compressed: a compress makes a .zip archive, so the new file's name must end in .zip. Choose a name such as site.zip."
+	filesZipBeside     = "Nothing was compressed: the .zip is made in the folder that holds what it compresses (beside a folder, or among the ticked names). Choose a name for it in that folder."
+	filesCompressHome  = "Nothing was compressed: the home folder itself cannot be packed into a .zip inside it. Open the home folder, tick the files and folders to compress, and choose Compress."
+	filesNoneTicked    = "Nothing was compressed: no file or folder was ticked. Tick at least one, or compress the folder itself from its menu."
+	filesTickedName    = "Nothing was compressed: each ticked name must be one file or folder in this folder (not empty, no slash or control character, at most 255 bytes), ticked once, and none may have the .zip's own name. Reload the folder, tick again, and give the .zip a name no ticked file has."
+	filesTooManyTicked = "Nothing was compressed: more names are ticked than one compress takes (1,000 names, or 32 KiB of names in all). Compress the folder that holds them instead, from its menu."
+)
+
+var compressErrorText = map[string]struct {
+	status int
+	detail string
+}{
+	sitefiles.ErrExists:     {409, "A file or folder with the .zip's name is already there, or one was made with that name while the files were compressed, so no .zip was made and nothing was replaced. Choose another name for the .zip."},
+	sitefiles.ErrNotFound:   {404, "The folder to compress, or a ticked file or folder, is not there: it may have been moved or deleted meanwhile, so nothing was compressed. Reload the folder and choose again."},
+	sitefiles.ErrIsLink:     {422, "The folder to compress is a link, or its path goes through one, so nothing was compressed: the file manager never follows links. Compress the folder the link points to inside the home instead. (A link inside the folder, or a ticked link, is only left out.)"},
+	sitefiles.ErrNotAFolder: {422, "The folder to compress is a file, or a name on its path is a file, so nothing was compressed. To compress files, tick them and choose Compress."},
+	sitefiles.ErrPermission: {403, "The website's own permissions do not allow this compress, so nothing was compressed: the website's user cannot read a file or folder to compress, or cannot write in the folder the .zip goes in. Change their permissions in the file manager, then try again."},
+	sitefiles.ErrTooMany:    {413, "There is more than the file manager compresses at once (over 100,000 files, folders and links, or over 32 MiB of names), so nothing was compressed. Compress smaller folders one at a time, or use SSH."},
+	sitefiles.ErrTooLarge:   {413, "The files add up to more than 4 GiB, the most the file manager compresses at once, so nothing was compressed. Compress smaller folders one at a time, or use SSH."},
+	sitefiles.ErrTimeLimit:  {413, "Compressing took longer than the file manager allows (13 minutes), so it was stopped and no .zip was made: what was written so far was removed. Compress smaller folders one at a time, or use SSH."},
+	sitefiles.ErrQuota:      {507, "The website's disk quota filled up while the .zip was written, so no .zip was made: what was written so far was removed. Delete files the website does not need, or ask whoever runs this server to raise its quota, then try again."},
+	sitefiles.ErrNoSpace:    {507, "The server's disk does not have enough free space for the .zip (a compress keeps some space free for the server's other websites), so no .zip was made, and anything already written was removed. Ask whoever runs this server to free space, then try again."},
+	sitefiles.ErrLocked:     {409, "The folder to compress is .lsns, OpenLiteSpeed's working folder for this website, or is in it. The file manager does not read or change anything there, so nothing was compressed. Your website's files are in public_html."},
+}
+
+// websiteCompressError explains a compress's answer: the helper's code in
+// a compress's words where it has them.
+func websiteCompressError(err error) error {
+	var failed *hostaccounts.FileError
+	if errors.As(err, &failed) {
+		if known, ok := compressErrorText[failed.Code]; ok {
+			return huma.NewError(known.status, known.detail, errors.New("account service: "+err.Error()))
+		}
+	}
+	return websiteFileError(err, true)
+}
+
+// checkCompress refuses what a compress cannot do before the account
+// service is asked: a .zip that is not one, not in the folder of what it
+// compresses, or the folder itself; the home without ticked names; ticked
+// names that are not one name each, ticked once, other than the .zip's, or
+// more than one compress takes; and anything in OpenLiteSpeed's folder.
+func checkCompress(b WebsiteFileCompress) error {
+	ticked := b.Names != nil
+	if !ticked && b.Path == "" {
+		return huma.Error422UnprocessableEntity(filesCompressHome)
+	}
+	if err := checkFilePath(b.Path, !ticked); err != nil {
+		return err
+	}
+	if err := checkFilePath(b.To, true); err != nil {
+		return err
+	}
+	zipName := path.Base(b.To)
+	if sitefiles.ArchiveKind(zipName) != "zip" {
+		return huma.Error422UnprocessableEntity(filesNotAZip)
+	}
+	folder := b.Path
+	if !ticked {
+		folder = path.Dir(b.Path)
+	}
+	if folder == "." {
+		folder = ""
+	}
+	if dir := path.Dir(b.To); (dir == "." && folder != "") || (dir != "." && dir != folder) {
+		return huma.Error422UnprocessableEntity(filesZipBeside)
+	}
+	if ticked {
+		if len(b.Names) == 0 {
+			return huma.Error422UnprocessableEntity(filesNoneTicked)
+		}
+		total := 0
+		for _, n := range b.Names {
+			total += len(n)
+		}
+		if len(b.Names) > sitefiles.MaxCompressNames || total > sitefiles.MaxCompressNameBytes {
+			return huma.Error413RequestEntityTooLarge(filesTooManyTicked)
+		}
+		seen := map[string]bool{zipName: true}
+		for _, n := range b.Names {
+			if !sitefiles.ValidName(n) || seen[n] {
+				return huma.Error422UnprocessableEntity(filesTickedName)
+			}
+			seen[n] = true
+		}
+	}
+	if why := lockedFile(b.Path, false); why != "" {
+		return huma.Error409Conflict(why)
+	}
+	if !ticked && b.To == b.Path {
+		return huma.Error409Conflict(compressErrorText[sitefiles.ErrExists].detail)
+	}
+	if sitefiles.Validate(sitefiles.Request{Op: sitefiles.OpCompress, Path: b.Path, To: b.To, Names: b.Names}) != nil {
+		return huma.Error422UnprocessableEntity(filesBadPath)
+	}
+	return nil
 }
 
 // websiteFileError explains an answer of the account service. write says
@@ -324,10 +459,12 @@ var fileRoutes = map[string][]wizardField{
 	"delete":  {{name: "path"}},
 	"mode":    {{name: "path"}, {name: "mode"}},
 	"extract": {{name: "path"}, {name: "to"}, {name: "overwrite", flag: true}},
+	// names is a list, which prepareCompressJSON checks.
+	"compress": {{name: "path"}, {name: "names"}, {name: "to"}},
 }
 
 // fileRoute names a file POST: "save", "folder", "rename", "delete",
-// "mode", "extract" or "upload", or "" for any other request.
+// "mode", "extract", "compress" or "upload", or "" for any other request.
 func fileRoute(r *http.Request) string {
 	if r.Method != http.MethodPost {
 		return ""
@@ -353,11 +490,85 @@ func prepareFileJSON(w http.ResponseWriter, r *http.Request) bool {
 	if route == "upload" {
 		return true
 	}
+	if route == "compress" {
+		return prepareCompressJSON(w, r)
+	}
 	limit := int64(4096)
 	if route == "save" {
 		limit = maxSaveBody
 	}
 	return prepareStrictJSONWithin(w, r, fileRoutes[route], limit)
+}
+
+// prepareCompressJSON applies the same strict body rules to a compress,
+// whose names are a list: JSON, at most maxCompressBody, one object with
+// only path, names and to, each once, path and to text, and names, when
+// given, a list of text (null is refused: leave names out instead).
+func prepareCompressJSON(w http.ResponseWriter, r *http.Request) bool {
+	fail := func(status int, message string) bool {
+		operator.WriteError(w, status, "invalid_request", message)
+		return false
+	}
+	ct, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || ct != "application/json" || (params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) {
+		return fail(415, "Send the request as JSON.")
+	}
+	// 1,000 names take longer to arrive than a form's few fields.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Second))
+	defer http.NewResponseController(w).SetReadDeadline(time.Time{})
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxCompressBody+1))
+	if err != nil {
+		return fail(400, "The request could not be read.")
+	}
+	if len(raw) > maxCompressBody {
+		return fail(413, "The request is larger than 256 KiB.")
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !utf8.Valid(raw) || !json.Valid(raw) {
+		return fail(400, "The request must be one JSON object.")
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if _, err := d.Token(); err != nil {
+		return fail(400, "The request must be one JSON object.")
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		t, err := d.Token()
+		key, ok := t.(string)
+		if err != nil || !ok {
+			return fail(400, "The request must be one JSON object.")
+		}
+		if key != "path" && key != "names" && key != "to" {
+			return fail(422, "The request has a field this form does not use. Send only path, names and to.")
+		}
+		if seen[key] {
+			return fail(422, "The request has the field "+key+" more than once.")
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if d.Decode(&value) != nil {
+			return fail(400, "The request must be one JSON object.")
+		}
+		v := bytes.TrimSpace(value)
+		if key != "names" {
+			if len(v) == 0 || v[0] != '"' {
+				return fail(422, key+" must be text.")
+			}
+			continue
+		}
+		var items []json.RawMessage
+		if bytes.Equal(v, []byte("null")) || json.Unmarshal(v, &items) != nil {
+			return fail(422, "names must be a list of the ticked names, each text. Leave it out to compress the folder itself.")
+		}
+		for _, item := range items {
+			if t := bytes.TrimSpace(item); len(t) == 0 || t[0] != '"' {
+				return fail(422, "names must be a list of the ticked names, each text. Leave it out to compress the folder itself.")
+			}
+		}
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	r.ContentLength = int64(len(raw))
+	return true
 }
 
 // fileRouteWait is how long a files request may take to answer, or 0 for
@@ -368,7 +579,7 @@ func fileRouteWait(r *http.Request) time.Duration {
 	if !ok || len(parts) < 2 || parts[1] != "files" {
 		return 0
 	}
-	if len(parts) == 3 && (parts[2] == "upload" || parts[2] == "download" || parts[2] == "extract") {
+	if len(parts) == 3 && (parts[2] == "upload" || parts[2] == "download" || parts[2] == "extract" || parts[2] == "compress") {
 		return transfer
 	}
 	return filesWait
@@ -378,7 +589,7 @@ func fileRouteWait(r *http.Request) time.Duration {
 // every change. Listing, reading and downloading stay open to tokens, as
 // backup lists do; a script that writes a site's files could plant code
 // the site then runs, which a billing system never needs.
-var tokenRefusedSiteFiles = []string{"save", "upload", "folder", "rename", "delete", "mode", "extract"}
+var tokenRefusedSiteFiles = []string{"save", "upload", "folder", "rename", "delete", "mode", "extract", "compress"}
 
 func tokenRefusedSiteFile(p string) bool {
 	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")
@@ -557,6 +768,26 @@ func registerWebsiteFiles(mux *routeMux, a huma.API, o Options) {
 		return &websiteFileExtractedOutput{Body: WebsiteFileExtracted{
 			Path: b.To, NewFolder: x.NewFolder, Files: x.Files, Folders: x.Folders, Replaced: x.Replaced, Bytes: x.Bytes,
 			Links: x.Links, Special: x.Special, Unusable: x.Unusable, NotPlaced: x.NotPlaced, Denied: x.Denied,
+		}}, nil
+	})
+	huma.Register(a, change("compress-website-files", "compress", maxCompressBody), func(ctx context.Context, in *websiteFileCompressInput) (*websiteFileCompressedOutput, error) {
+		b := in.Body
+		if err := checkCompress(b); err != nil {
+			return nil, err
+		}
+		files, account, err := filesFor(ctx, o, in.AccountID, true)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, transfer)
+		defer cancel()
+		x, err := files.CompressFiles(ctx, account.ID, hostaccounts.FileCompressInput{Path: b.Path, Names: b.Names, To: b.To}, siteActor(ctx))
+		if err != nil {
+			return nil, websiteCompressError(err)
+		}
+		return &websiteFileCompressedOutput{Body: WebsiteFileCompressed{
+			Path: b.To, Files: x.Files, Folders: x.Folders, Bytes: x.Bytes, Size: x.Size,
+			Links: x.Links, Special: x.Special, Locked: x.Locked, Unusable: x.Unusable,
 		}}, nil
 	})
 

@@ -236,3 +236,97 @@ func TestTextRefusesBinary(t *testing.T) {
 		t.Fatal("text check")
 	}
 }
+
+func TestArchiveKindNamesTheFormatsExtractReads(t *testing.T) {
+	for name, want := range map[string]string{
+		"site.zip": "zip", "SITE.ZIP": "zip", "backup.tar": "tar", "backup.tar.gz": "tar.gz", "Backup.TGZ": "tar.gz",
+		"a.b.tar.gz": "tar.gz", "notes.txt": "", "dump.gz": "", "site.rar": "", "zip": "", ".zip": "zip", "tar.gz": "",
+		"site.zip.txt": "", "site.7z": "",
+	} {
+		if got := ArchiveKind(name); got != want {
+			t.Errorf("ArchiveKind(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestValidateTakesExtractsFields(t *testing.T) {
+	for _, r := range []Request{
+		{Op: OpExtract, Path: "public_html/shop.zip", To: "public_html/shop"},
+		{Op: OpExtract, Path: "public_html/shop.zip", To: "public_html"},
+		{Op: OpExtract, Path: "shop.tar.gz", To: ""},
+		{Op: OpExtract, Path: "a/shop.tgz", To: "b/c", Overwrite: true},
+		{Op: OpExtract, Path: "a/site.tar", To: "a/site"},
+	} {
+		if err := Validate(r); err != nil {
+			t.Errorf("%+v must be accepted", r)
+		}
+	}
+	for _, r := range []Request{
+		{Op: OpExtract},
+		{Op: OpExtract, Path: "notes.txt", To: "notes"},
+		{Op: OpExtract, Path: "shop.zip", To: "shop.zip"},
+		{Op: OpExtract, Path: "shop.zip", To: "shop.zip/inside"},
+		{Op: OpExtract, Path: "shop.zip", To: "../shop"},
+		{Op: OpExtract, Path: "shop.zip", To: "/tmp/shop"},
+		{Op: OpExtract, Path: "shop.zip", To: "a//b"},
+		{Op: OpExtract, Path: "../shop.zip", To: "shop"},
+		{Op: OpExtract, Path: "shop.zip", To: "shop", Size: 1},
+		{Op: OpExtract, Path: "shop.zip", To: "shop", Mode: "0644"},
+		{Op: OpExtract, Path: "shop.zip", To: "shop", ExpectedVersion: "0123456789abcdef"},
+		{Op: OpList, Overwrite: true},
+	} {
+		if err := Validate(r); err == nil {
+			t.Errorf("%+v must be refused", r)
+		}
+	}
+}
+
+// TestParseAnswerChecksTheExtractCounts: the counts come from a process
+// with the tenant's rights, so each is bounded and an extract answers with
+// its counts only.
+func TestParseAnswerChecksTheExtractCounts(t *testing.T) {
+	extract := Request{Op: OpExtract, Path: "shop.zip", To: "shop"}
+	replace := Request{Op: OpExtract, Path: "shop.zip", To: "shop", Overwrite: true}
+	read := Request{Op: OpRead, Path: "a.txt"}
+	const counts = `"files":214,"folders":31,"replaced":0,"bytes":1048576,"links":2,"special":0,"unusable":1,"not_placed":0`
+	good := []struct {
+		r    Request
+		line string
+	}{
+		{extract, `{"extract":{"new_folder":true,` + counts + `}}`},
+		{replace, `{"extract":{"new_folder":false,"files":3,"folders":0,"replaced":3,"bytes":0,"links":0,"special":0,"unusable":0,"not_placed":2}}`},
+		{extract, `{"error":"unsafe_entry"}`},
+		{extract, `{"error":"not_archive"}`},
+		{extract, `{"error":"too_many"}`},
+	}
+	for _, g := range good {
+		if _, err := ParseAnswer(g.r, []byte(g.line)); err != nil {
+			t.Errorf("%s: %s must be accepted", g.r.Op, g.line)
+		}
+	}
+	bad := []struct {
+		r    Request
+		line string
+	}{
+		{extract, `{}`},
+		{extract, `{"file":{"name":"shop","type":"folder","size":0,"mode":"0755","modified":"2026-11-24T10:00:00Z"}}`},
+		{extract, `{"extract":{"new_folder":true,` + counts + `},"file":{"name":"shop","type":"folder","size":0,"mode":"0755","modified":"2026-11-24T10:00:00Z"}}`},
+		{extract, `{"extract":{"new_folder":true,` + counts + `},"skipped":1}`},
+		{extract, `{"extract":{"new_folder":false,"files":1,"folders":0,"replaced":1,"bytes":0,"links":0,"special":0,"unusable":0,"not_placed":0}}`},
+		{replace, `{"extract":{"new_folder":false,"files":1,"folders":0,"replaced":2,"bytes":0,"links":0,"special":0,"unusable":0,"not_placed":0}}`},
+		{extract, `{"extract":{"new_folder":true,"files":-1,"folders":0,"replaced":0,"bytes":0,"links":0,"special":0,"unusable":0,"not_placed":0}}`},
+		{extract, `{"extract":{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":-5,"links":0,"special":0,"unusable":0,"not_placed":0}}`},
+		{extract, `{"extract":{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":4294967297,"links":0,"special":0,"unusable":0,"not_placed":0}}`},
+		{extract, `{"extract":{"new_folder":true,"files":100001,"folders":0,"replaced":0,"bytes":0,"links":0,"special":0,"unusable":0,"not_placed":0}}`},
+		{extract, `{"extract":{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":0,"links":100001,"special":0,"unusable":0,"not_placed":0}}`},
+		{extract, `{"extract":{"new_folder":true,` + counts + `,"extra":1}}`},
+		{extract, `{"error":"not_archive","extract":{"new_folder":true,` + counts + `}}`},
+		{read, `{"extract":{"new_folder":true,` + counts + `}}`},
+		{read, `{"file":{"name":"a.txt","type":"file","size":1,"mode":"0644","modified":"2026-11-24T10:00:00Z","version":"0123456789abcdef"},"extract":{"new_folder":true,` + counts + `}}`},
+	}
+	for _, b := range bad {
+		if _, err := ParseAnswer(b.r, []byte(b.line)); err == nil {
+			t.Errorf("%s: %s must be refused", b.r.Op, b.line)
+		}
+	}
+}

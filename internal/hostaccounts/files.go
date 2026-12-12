@@ -30,8 +30,9 @@ const FilesHelper = "/usr/local/lib/sifruno/bin/sifruno-files"
 
 // fileTimeout bounds a list, read, write, new folder, rename, delete or
 // mode change; fileTransferTimeout an upload or a download, whose bytes
-// arrive or leave at the caller's pace. Neither follows the caller, so a
-// client that gives up does not cut a delete in half.
+// arrive or leave at the caller's pace, and an extract, which may write
+// sitefiles.MaxExtractBytes. Neither follows the caller, so a client that
+// gives up does not cut a delete in half.
 const (
 	fileTimeout         = 2 * time.Minute
 	fileTransferTimeout = 15 * time.Minute
@@ -55,6 +56,10 @@ type FileList struct {
 	Skipped   int         `json:"skipped"`
 	Truncated bool        `json:"truncated"`
 }
+
+// FileExtract says what an extract did (sitefiles.ExtractResult): the
+// files and folders it put in place, and the entries it skipped.
+type FileExtract = sitefiles.ExtractResult
 
 // FileText is a text file the editor opened: at most sitefiles.MaxTextBytes
 // of UTF-8 with no NUL byte.
@@ -119,7 +124,7 @@ type FilesService interface {
 // for a suspended account and while a WordPress install or restore runs.
 func fileWrites(op string) bool {
 	switch op {
-	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode:
+	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode, sitefiles.OpExtract:
 		return true
 	}
 	return false
@@ -127,7 +132,7 @@ func fileWrites(op string) bool {
 
 // fileLimit is the operation's own time limit.
 func fileLimit(op string) time.Duration {
-	if op == sitefiles.OpUpload || op == sitefiles.OpDownload {
+	if op == sitefiles.OpUpload || op == sitefiles.OpDownload || op == sitefiles.OpExtract {
 		return fileTransferTimeout
 	}
 	return fileTimeout

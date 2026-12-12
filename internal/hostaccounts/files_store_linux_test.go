@@ -3,11 +3,13 @@
 package hostaccounts
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -464,5 +466,134 @@ func TestFilesClientChecks(t *testing.T) {
 	}
 	if _, err := answer(422, "application/json", `{"error":"file_failed","reason":"something new"}`).MakeFolder(ctx, id, "a", "op"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("an unknown reason: %v", err)
+	}
+}
+
+func extractFixture(t *testing.T, home string) {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for name, body := range map[string]string{"index.php": "<?php echo 1;", "css/site.css": "body{}"} {
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write([]byte(body))
+	}
+	h := &zip.FileHeader{Name: "passwd"}
+	h.SetMode(fs.ModeSymlink | 0o777)
+	f, _ := w.CreateHeader(h)
+	f.Write([]byte("/etc/passwd"))
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, "public_html"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "public_html", "shop.zip"), b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestFilesExtractThroughTheBroker: the broker passes extract as a change
+// of the tenant's files: active accounts only, not during an install, on
+// the transfer time limit, and its answer is the helper's checked counts.
+func TestFilesExtractThroughTheBroker(t *testing.T) {
+	if !fileWrites(sitefiles.OpExtract) || fileLimit(sitefiles.OpExtract) != fileTransferTimeout {
+		t.Fatal("an extract must be a change on the transfer time limit")
+	}
+	s, f := webStore(t)
+	a := createFixture(t, s)
+	extractFixture(t, a.Home)
+	ctx := context.Background()
+	extract := sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "public_html/shop"}
+	run := func(req sitefiles.Request) (sitefiles.Answer, error) {
+		return s.runFile(ctx, a.ID, "test operator", req, nil, nil)
+	}
+	// Suspended, or with an install writing into the home: refused before
+	// the helper runs.
+	suspended, err := s.setState(ctx, a.ID, StateInput{State: "suspended", ExpectedRevision: a.Revision, Reason: "Unpaid"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(extract); !errors.Is(err, ErrConflict) {
+		t.Fatalf("an extract in a suspended site: %v", err)
+	}
+	if _, err := s.setState(ctx, a.ID, StateInput{State: "active", ExpectedRevision: suspended.Revision, Reason: "Paid"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.installing = map[string]bool{a.ID: true}
+	s.mu.Unlock()
+	if _, err := run(extract); !errors.Is(err, ErrConflict) {
+		t.Fatalf("an extract during an install: %v", err)
+	}
+	s.mu.Lock()
+	s.installing = nil
+	s.mu.Unlock()
+	if f.fileRuns() != 0 {
+		t.Fatal("a refused extract reached the helper")
+	}
+	before := recordFor(t, s, a.ID)
+	// A request that breaks extract's rules never reaches the helper.
+	for _, bad := range []sitefiles.Request{
+		{Op: sitefiles.OpExtract, Path: "public_html/notes.txt", To: "public_html/notes"},
+		{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "../shop"},
+		{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "x", Mode: "0644"},
+	} {
+		if _, err := run(bad); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+
+	a2, err := run(extract)
+	if err != nil || a2.Extract == nil || a2.File != nil {
+		t.Fatalf("extract %+v %v", a2, err)
+	}
+	if got := *a2.Extract; got != (FileExtract{NewFolder: true, Files: 2, Folders: 1, Bytes: 19, Links: 1}) {
+		t.Fatalf("extract counts %+v", got)
+	}
+	if b, err := os.ReadFile(filepath.Join(a.Home, "public_html", "shop", "css", "site.css")); err != nil || string(b) != "body{}" {
+		t.Fatalf("site.css %q %v", b, err)
+	}
+	if _, err := os.Lstat(filepath.Join(a.Home, "public_html", "shop", "passwd")); !os.IsNotExist(err) {
+		t.Fatal("the archive's link was made")
+	}
+	_, err = run(extract)
+	fileError(t, err, sitefiles.ErrExists)
+
+	// Over the broker's socket: the route takes exactly path, to and
+	// overwrite, and answers the counts or the helper's reason.
+	h := handler(s)
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "http://unix/v1/accounts/"+a.ID+"/files/extract", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	rec := post(`{"input":{"path":"public_html/shop.zip","to":"public_html/shop","overwrite":true},"actor":"op"}`)
+	var counts FileExtract
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &counts) != nil || counts != (FileExtract{Files: 2, Replaced: 2, Bytes: 19, Links: 1}) {
+		t.Fatalf("extract over HTTP %d %s", rec.Code, rec.Body)
+	}
+	rec = post(`{"input":{"path":"public_html/shop.zip","to":"public_html/shop","overwrite":false},"actor":"op"}`)
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"reason":"exists"`) {
+		t.Fatalf("refused extract %d %s", rec.Code, rec.Body)
+	}
+	for _, body := range []string{
+		`{"input":{"path":"public_html/shop.zip","to":"public_html/x","overwrite":false,"mode":"0755"},"actor":"op"}`,
+		`{"input":{"path":"public_html/shop.zip","to":"public_html/x","overwrite":false},"actor":"op","extra":1}`,
+		`{"input":{"path":"public_html/shop.zip","to":"/tmp/x","overwrite":false},"actor":"op"}`,
+	} {
+		if rec := post(body); rec.Code != 400 {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if after := recordFor(t, s, a.ID); after != before {
+		t.Fatalf("an extract changed the account record: %+v", after.Account)
+	}
+	if len(s.fileRuns) != 0 {
+		t.Fatalf("runs left counted: %v", s.fileRuns)
 	}
 }

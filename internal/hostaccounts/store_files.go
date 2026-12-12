@@ -23,8 +23,9 @@ import (
 //
 // Suspended: reads (list, read, download) are allowed, so an operator can
 // look at a suspended site and take its files; changes are refused, so a
-// suspension stays a freeze until the site is resumed. Changes are also
-// refused while a WordPress install or a restore writes into the home.
+// suspension stays a freeze until the site is resumed. Changes (an
+// extract among them, fileWrites) are also refused while a WordPress
+// install or a restore writes into the home.
 func (s *store) fileReady(ctx context.Context, id string, write bool) (record, func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

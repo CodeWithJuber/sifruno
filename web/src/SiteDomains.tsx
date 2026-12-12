@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FocusEvent, FormEvent } from "react";
+import { Link } from "@tanstack/react-router";
 import { ArrowRight, Info, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldContent, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -12,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { alwaysHttps, certificateOrigin, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
+import { alwaysHttps, certificateOrigin, certificatesNotSetUp, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
 import type { SiteDomains as Domains, WebsiteRedirect } from "@/lib/site-domains-api";
 import { addressFrom, recordNames, renewalMissed, renewalNotice, startsOpen } from "@/lib/dns-help";
 import { aliasFact, certificateFact } from "@/lib/website-view";
@@ -52,16 +53,21 @@ function PointDomain({ site, admin, hostName, canCheck }: { site: Domains; admin
 
 // The Main domain's certificate has missed its renewal (renewalMissed, the
 // state Home lists as "certificate not renewed" and links here for): the
-// tab says so first, with when it ends, the usual cause and the next step:
-// the check on the Main domain's card below, under Domains, which starts
-// open in this state. "Go to" opens the card if it was closed and moves
-// focus to the check, or to the card's title when the card offers none.
+// tab says so first, with when it ends, why and the next step
+// (renewalNotice). Where the step is on this tab, "Go to" opens the Main
+// domain's card below, under Domains (it starts open in this state), and
+// moves focus to the check, or to the card's title when the card offers
+// none. Where it is the website's folder, "Go to" opens Settings (an
+// admin) or Files (a customer). With certificates not set up on this
+// server, nothing on the panel does it, so there is no button.
+const goClass = "w-fit pointer-coarse:min-h-11";
 function RenewalMissed({ site, admin, hostName, canCheck }: { site: Domains; admin: boolean; hostName?: string; canCheck: boolean }) {
   const missed = renewalMissed(site.https);
   if (!missed) return null;
   const check = offersCheck(site, canCheck);
-  const words = renewalNotice({ domain: site.domain, day: dayLabel(missed.until), daysLeft: missed.daysLeft, copied: site.https.source === "copied", canCheck: check, admin, hostName });
-  const go = () => {
+  const words = renewalNotice({ domain: site.domain, day: dayLabel(missed.until), daysLeft: missed.daysLeft, copied: site.https.source === "copied", canCheck: check, address: addressFrom(site.point_to), admin, hostName,
+    certificatesOff: certificatesNotSetUp(site), folderChanged: site.site_folder_changed });
+  const toCard = () => {
     const card = document.getElementById(pointDomainCard);
     if (!(card instanceof HTMLDetailsElement)) return;
     card.open = true;
@@ -69,15 +75,18 @@ function RenewalMissed({ site, admin, hostName, canCheck }: { site: Domains; adm
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "center" });
   };
-  return <Alert variant="warning" data-testid="certificate-not-renewed" data-days-left={missed.daysLeft} data-copied={String(site.https.source === "copied")}>
+  const go = words.go;
+  return <Alert variant="warning" data-testid="certificate-not-renewed" data-days-left={missed.daysLeft} data-copied={String(site.https.source === "copied")} data-why={words.why}>
     <TriangleAlert aria-hidden="true" />
     <AlertTitle className="wrap-anywhere" data-testid="certificate-not-renewed-title"><DnsWords words={words.title} /></AlertTitle>
     <AlertDescription className="flex flex-col gap-2 wrap-anywhere">
       <div data-testid="certificate-not-renewed-when">{words.when}</div>
       <div data-testid="certificate-not-renewed-cause"><DnsWords words={words.cause} /></div>
       <div className="font-medium" data-testid="certificate-not-renewed-next"><DnsWords words={words.next} /></div>
-      <Button type="button" variant="outline" size="sm" className="w-fit pointer-coarse:min-h-11" onClick={go} data-testid="certificate-not-renewed-go">{words.go}</Button>
-      <div className="text-muted-foreground" data-testid="certificate-not-renewed-after">{words.after}{words.command && <> <code className="font-mono text-xs text-foreground" dir="ltr" translate="no">{words.command}</code></>}</div>
+      {go?.to === "card" && <Button type="button" variant="outline" size="sm" className={goClass} onClick={toCard} data-testid="certificate-not-renewed-go">{go.label}</Button>}
+      {go?.to === "settings" && <Link to="/websites/sites/$accountId/settings" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
+      {go?.to === "files" && <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
+      {words.after && <div className="text-muted-foreground" data-testid="certificate-not-renewed-after">{words.after}{words.command && <> <code className="font-mono text-xs text-foreground" dir="ltr" translate="no" data-testid="certificate-not-renewed-command">{words.command}</code></>}</div>}
     </AlertDescription>
   </Alert>;
 }

@@ -2,7 +2,7 @@ import { dayLabel, httpsState } from "./websites-api";
 import type { WebsiteDetail, WebsiteHttps } from "./websites-api";
 import { formatWhen, jobFailure } from "./site-backups-api";
 import type { JobResult, SiteBackups } from "./site-backups-api";
-import { certificateWarningDays, lastBackupAt, recentBackupHours, tabsFor } from "./site-page";
+import { lastBackupAt, recentBackupHours, renewalOverdue, tabsFor } from "./site-page";
 import type { HealthLine, SiteTab, SiteTabId } from "./site-page";
 import type { AliasHttps } from "./site-domains-api";
 
@@ -27,14 +27,14 @@ export function stateFact(state: string): Fact {
 }
 
 // The Main domain's certificate. Renewal starts 30 days before the end, so
-// fewer than certificateWarningDays left means renewal is not working.
+// one that has missed it (renewalOverdue, the checklist's rule too) needs
+// attention.
 export function certificateFact(https: WebsiteHttps, now: Date = new Date()): Fact {
   const state = httpsState(https, now);
   if (state.kind === "off") return { id: "https", tone: "attention", text: "No certificate yet" };
   if (state.kind === "expired") return { id: "https", tone: "problem", text: "Certificate expired", when: dayLabel(state.since) };
   if (!state.until) return { id: "https", tone: "ok", text: "HTTPS" };
-  const left = (state.until.getTime() - now.getTime()) / day;
-  return { id: "https", tone: left < certificateWarningDays ? "attention" : "ok", text: "HTTPS until", when: dayLabel(state.until) };
+  return { id: "https", tone: renewalOverdue(state.until, now) ? "attention" : "ok", text: "HTTPS until", when: dayLabel(state.until) };
 }
 
 // A website made less than recentBackupHours ago has had no night yet, so

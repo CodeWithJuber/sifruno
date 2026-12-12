@@ -134,55 +134,158 @@ test("renewal missed: the threshold is Home's and the website Overview's", () =>
   assert.equal(Number(/export const certificateWarningDays = (\d+);/.exec(sitePage)?.[1]), dns.renewalOverdueDays, "site-page.ts certificateWarningDays");
   // Home's item links to this tab.
   assert.match(home, /certificate not renewed`, detail: `Ends \$\{day\(c\.until!\.toISOString\(\)\)\}`, action: \{ label: "Open Domains and SSL", to: sitePage\(c\.site, "domains"\) \}/);
-  // And says the panel renews certificates 30 days before they end, as the notice does.
+  // And says the panel renews certificates from 30 days before they end, as the notice does.
   assert.match(sitePage, /The panel renews certificates 30 days before they end, so renewal has not worked yet\./);
+  // The Overview's checklist and header warn by one rule (renewalOverdue);
+  // website-view.test.mjs holds it to renewalMissed at the edges.
+  assert.match(sitePage, /export function renewalOverdue\(/);
+  assert.match(sitePage, /function httpsLine[^]*?if \(renewalOverdue\(https\.until, now\)\)/);
+  assert.match(read("./website-view.ts"), /export function certificateFact[^]*?renewalOverdue\(state\.until, now\)/);
 });
 
-const notice = (change = {}) => dns.renewalNotice({ domain: "example.com", day: "22 Dec 2026", daysLeft: 10, copied: false, canCheck: true, admin: true, ...change });
+const notice = (change = {}) => dns.renewalNotice({ domain: "example.com", day: "22 Dec 2026", daysLeft: 10, copied: false, canCheck: true, address: v4, admin: true, ...change });
+const all = (view) => [dns.plain(view.title), view.when, dns.plain(view.cause), dns.plain(view.next), view.go?.label ?? "", view.after ?? "", view.command ?? ""].join("\n");
+const narrowed = "journalctl -u sifruno --since -2d | grep 'acme: example.com'";
 
-test("renewal missed: what happened, when it ends, the usual cause and the next step, the check below", () => {
+test("renewal missed: what happened, when it ends, the most common cause and the next step, the check below", () => {
   const admin = notice();
+  assert.equal(admin.why, "dns");
   assert.equal(dns.plain(admin.title), "The certificate for example.com has not renewed");
   assert.deepEqual(admin.title[1], { name: "example.com" }, "the domain is kept apart for <bdi>");
-  assert.equal(admin.when, "It ends on 22 Dec 2026, 10 days from now. The panel renews certificates 30 days before they end, so renewal has not worked yet.");
-  assert.equal(dns.plain(admin.cause), "Usually this is because example.com no longer points at this server, so the panel cannot get a new certificate.");
+  assert.equal(admin.when, "It ends on 22 Dec 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed.");
+  assert.equal(dns.plain(admin.cause), "The panel does not show why. The most common cause is that example.com no longer points at this server.");
   assert.equal(dns.plain(admin.next), "Next step: press Check now below to see where example.com points.");
-  assert.equal(admin.go, "Go to Check now");
-  assert.equal(admin.after, "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, see why in the panel's log on the server:");
-  assert.equal(admin.command, "journalctl -u sifruno | grep acme");
-  assert.equal(notice({ daysLeft: 1 }).when, "It ends on 22 Dec 2026, 1 day from now. The panel renews certificates 30 days before they end, so renewal has not worked yet.");
-  // Without the check (no address to compare with, or a login that may not use it): the record.
+  assert.deepEqual(admin.go, { label: "Go to Check now", to: "card" });
+  assert.equal(admin.after, "If it points elsewhere, point it here; the panel tries again within 6 hours. If it already points here, something else stops the renewal; the panel's log on the server says what:");
+  assert.equal(notice({ daysLeft: 1 }).when, "It ends on 22 Dec 2026, 1 day from now. The panel tries to renew from 30 days before the end, so every try since then has failed.");
+  // Without the check (a login that may not use it), but with the address: the record.
   const record = notice({ canCheck: false });
   assert.equal(dns.plain(record.next), "Next step: check that example.com points at this server with the record below.");
-  assert.equal(record.go, "Go to the record");
+  assert.deepEqual(record.go, { label: "Go to the record", to: "card" });
+});
+
+// The renewal loop tries a failed website again 6 hours after the try
+// (retryEvery in internal/acme/acme.go; sslWhy in internal/wizard/runner.go
+// says "within 6 hours"), so a day's wait is no step.
+test("renewal missed: when Check now finds the domain pointing here, the notice already says what to do next", () => {
+  const admin = notice();
+  assert.match(admin.after, /If it already points here, something else stops the renewal; the panel's log on the server says what:$/);
+  assert.equal(admin.command, narrowed, "the panel's own lines for this domain, from the last two days");
+  const customer = notice({ admin: false, hostName: "HostLelo" });
+  assert.equal(customer.after, "If it points elsewhere, point it here; the panel tries again within 6 hours. If it already points here, contact HostLelo (your host) now: only they can see why.");
+  assert.equal(notice({ admin: false }).after, "If it points elsewhere, point it here; the panel tries again within 6 hours. If it already points here, contact your host now: only they can see why.");
+  for (const change of [{}, { admin: false }, { copied: true }, { canCheck: false }, { canCheck: false, address: unknown }]) {
+    assert.doesNotMatch(all(notice(change)), /within a day|every few hours|\bwait\b/i, JSON.stringify(change));
+  }
+});
+
+test("renewal missed: the log command is narrowed to the domain's own lines", () => {
+  // Every certificate line of the panel starts "acme: " and the website's
+  // domain (internal/acme/acme.go), and the unit is sifruno.service.
+  assert.equal(notice({ domain: "shop.example.net" }).command, "journalctl -u sifruno --since -2d | grep 'acme: shop.example.net'");
+  assert.equal(notice({ copied: true }).command, narrowed);
+  assert.equal(notice({ canCheck: false }).command, narrowed);
 });
 
 test("renewal missed: a certificate copied from the old server is not replaced yet", () => {
   const copied = notice({ copied: true });
   assert.equal(copied.when, "It ends on 22 Dec 2026, 10 days from now. It is the certificate copied from the old server, and the panel has not replaced it yet.");
-  assert.equal(dns.plain(copied.cause), "Usually this is because example.com still points at the old server, so the panel cannot get a certificate of its own.");
+  assert.equal(dns.plain(copied.cause), "The panel does not show why. The most common cause is that example.com still points at the old server.");
   assert.equal(dns.plain(copied.title), "The certificate for example.com has not renewed");
+  assert.deepEqual(copied.go, { label: "Go to Check now", to: "card" });
+});
+
+// Finding 11: without this server's address the record below shows no
+// value, so the step says why in the address note's own words.
+test("renewal missed: without this server's address, the step says why the record has no value, in the address note's words", () => {
+  const admin = notice({ canCheck: false, address: unknown });
+  const why = dns.addressProblem(unknown, true);
+  assert.equal(dns.plain(admin.next), `Next step: check that example.com points at this server. ${why.why} ${why.next}`);
+  assert.doesNotMatch(dns.plain(admin.next), /with the record below/);
+  assert.deepEqual(admin.go, { label: "Go to the record", to: "card" });
+  const customer = notice({ canCheck: false, address: unknown, admin: false, hostName: "HostLelo" });
+  const customerWhy = dns.addressProblem(unknown, false, "HostLelo");
+  assert.equal(dns.plain(customer.next), `Next step: check that example.com points at this server. ${customerWhy.why} ${customerWhy.next}`);
+  assert.match(dns.plain(customer.next), /Ask HostLelo \(your host\) for the address to use\.$/);
+  assert.doesNotMatch(all(customer), /journalctl|on the server|as root|install\.sh|\blog\b/i);
+});
+
+// Finding 1: with no certificate manager (installed without --acme-email)
+// the panel never renews; the read says so only through an alias's https
+// "off" (websiteAliases in internal/api/websites_domains.go).
+test("renewal missed: with certificates not set up on this server, the admin is told to set them up, with the installer", () => {
+  const admin = notice({ certificatesOff: true });
+  assert.equal(admin.why, "certificates-off");
+  assert.equal(dns.plain(admin.title), "The certificate for example.com has not renewed");
+  assert.equal(admin.when, "It ends on 22 Dec 2026, 10 days from now.");
+  assert.equal(dns.plain(admin.cause), "Certificates are not set up on this server, so the panel cannot renew it.");
+  assert.equal(dns.plain(admin.next), "Next step: set up certificates on this server before then. The panel then renews it by itself.");
+  assert.equal(admin.go, undefined, "nothing on this tab sets them up");
+  assert.equal(admin.after, "On the server, as root, run the installer again with your email address:");
+  assert.equal(admin.command, "./install.sh --acme-email you@example.com");
+  assert.match(all(admin), /--acme-email/);
+  // Whatever else is true, certificates being off is the cause.
+  for (const change of [{}, { copied: true }, { canCheck: false }, { canCheck: false, address: unknown }, { folderChanged: true }]) {
+    const view = notice({ ...change, certificatesOff: true });
+    assert.equal(view.why, "certificates-off", JSON.stringify(change));
+    assert.doesNotMatch(all(view), /30 days|every few hours|journalctl|within 6 hours|points at/i, JSON.stringify(change));
+  }
+});
+
+test("renewal missed: with certificates not set up on this server, a customer is told only its host can set them up", () => {
+  const customer = notice({ certificatesOff: true, admin: false, hostName: "HostLelo" });
+  assert.equal(dns.plain(customer.cause), "Certificates are not set up on this server, so the panel cannot renew it.");
+  assert.equal(dns.plain(customer.next), "Next step: contact HostLelo (your host) before then. Only HostLelo (your host) can set up certificates on this server.");
+  assert.equal(dns.plain(notice({ certificatesOff: true, admin: false }).next), "Next step: contact your host before then. Only your host can set up certificates on this server.");
+  assert.equal(customer.go, undefined);
+  assert.equal(customer.after, undefined);
+  assert.equal(customer.command, undefined);
+  assert.doesNotMatch(all(customer), /30 days|every few hours|journalctl|install\.sh|as root|--acme-email/i);
+});
+
+// Finding 2: while the website's folder is changed the account service
+// refuses the new certificate, and the panel waits a week after a refused
+// install (installRetryEvery in internal/acme/acme.go).
+test("renewal missed: a changed website folder is the cause, with the step that fixes it", () => {
+  const admin = notice({ folderChanged: true });
+  assert.equal(admin.why, "folder-changed");
+  assert.equal(admin.when, "It ends on 22 Dec 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed.");
+  assert.equal(dns.plain(admin.cause), "The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate.");
+  assert.equal(dns.plain(admin.next), "Next step: fix the folder on the website's Settings tab.");
+  assert.deepEqual(admin.go, { label: "Go to Settings", to: "settings" });
+  assert.equal(admin.after, "Then the panel tries again by itself, within a week.");
+  assert.equal(admin.command, undefined);
+  const customer = notice({ folderChanged: true, admin: false, hostName: "HostLelo" });
+  assert.equal(dns.plain(customer.cause), "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate.");
+  assert.equal(dns.plain(customer.next), "Next step: put the old public_html back in Files.");
+  assert.deepEqual(customer.go, { label: "Go to Files", to: "files" });
+  assert.equal(customer.after, "Then the panel tries again by itself, within a week. If you cannot put it back, contact HostLelo (your host).");
+  for (const change of [{}, { admin: false }, { copied: true }, { canCheck: false, address: unknown }]) {
+    const view = notice({ ...change, folderChanged: true });
+    assert.match(dns.plain(view.cause), /folder/, JSON.stringify(change));
+    assert.doesNotMatch(all(view), /every few hours|within 6 hours|Check now|journalctl/i, JSON.stringify(change));
+  }
+  assert.doesNotMatch(all(customer), /Settings|on the server|as root|install\.sh|\blog\b/i);
 });
 
 test("renewal missed: a customer is told to contact its host, never sent to the server", () => {
   const customer = notice({ admin: false });
-  assert.equal(customer.after, "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, contact your host.");
   assert.equal(customer.command, undefined);
-  assert.equal(notice({ admin: false, hostName: "HostLelo" }).after, "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, contact HostLelo (your host).");
-  for (const change of [{}, { copied: true }, { canCheck: false }, { hostName: "HostLelo" }]) {
-    const text = JSON.stringify(notice({ ...change, admin: false }));
-    assert.doesNotMatch(text, /journalctl|on the server|as root|install\.sh|log/i, JSON.stringify(change));
+  for (const change of [{}, { copied: true }, { canCheck: false }, { canCheck: false, address: unknown }, { hostName: "HostLelo" }, { certificatesOff: true }, { folderChanged: true }]) {
+    const text = all(notice({ ...change, admin: false }));
+    assert.doesNotMatch(text, /journalctl|on the server|as root|install\.sh|\blog\b/i, JSON.stringify(change));
   }
 });
 
 test("renewal missed: the words follow the glossary and invent no reason", () => {
-  for (const admin of [false, true]) for (const copied of [false, true]) for (const canCheck of [false, true]) {
-    const view = notice({ admin, copied, canCheck, hostName: "HostLelo" });
-    for (const text of [dns.plain(view.title), view.when, dns.plain(view.cause), dns.plain(view.next), view.go, view.after]) {
+  for (const admin of [false, true]) for (const copied of [false, true]) for (const canCheck of [false, true]) for (const state of [{}, { certificatesOff: true }, { folderChanged: true }, { address: unknown }]) {
+    const view = notice({ admin, copied, canCheck, hostName: "HostLelo", ...state });
+    for (const text of [dns.plain(view.title), view.when, dns.plain(view.cause), dns.plain(view.next), view.go?.label ?? "", view.after ?? ""]) {
       assert.doesNotMatch(text, /\bsites?\b|SSL certificate|TLS certificate|whoever runs|hosting provider|\bACME\b|Let's Encrypt|rate limit|challenge/i, text);
     }
-    // The cause is the usual one, said as usual: the API does not say why a renewal failed.
-    assert.match(dns.plain(view.cause), /^Usually /);
+    // The API does not say why a renewal failed: a cause the page cannot
+    // read from it is said as the most common one, never as the reason.
+    if (view.why === "dns") assert.match(dns.plain(view.cause), /^The panel does not show why\. The most common cause is /);
   }
 });
 

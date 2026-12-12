@@ -140,6 +140,18 @@ test("HTTPS: missing and expired are problems, near its end needs attention", ()
   assert.match(soon.detail, /7 days from now/);
   assert.equal(https({ on: true, not_after: "2026-12-09T10:00:00Z" }).state, "ok", "15 days left is fine");
   assert.equal(https({ on: true, not_after: "" }).state, "ok");
+  // 14 days or fewer, and more than none: Domains and SSL's "has not renewed".
+  assert.equal(https({ on: true, not_after: "2026-12-08T10:00:00Z" }).state, "attention", "exactly 14 days left");
+  assert.match(https({ on: true, not_after: "2026-12-08T10:00:00Z" }).detail, /14 days from now/);
+  assert.equal(https({ on: true, not_after: "2026-12-07T22:00:00Z" }).state, "attention", "13.5 days left");
+  assert.equal(https({ on: true, not_after: "2026-12-08T10:01:00Z" }).state, "ok", "a minute over 14 days");
+});
+
+test("renewal overdue: more than 0 and at most 14 days left", () => {
+  const day = 24 * 60 * 60 * 1000;
+  for (const [ms, overdue] of [[14 * day, true], [13.5 * day, true], [1, true], [14 * day + 1, false], [0, false], [-day, false], [40 * day, false]]) {
+    assert.equal(page.renewalOverdue(new Date(now.getTime() + ms), now), overdue, `${ms / day} days left`);
+  }
 });
 
 test("PHP: a version not installed on the server is a problem; unreported is unknown", () => {

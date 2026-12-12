@@ -159,3 +159,43 @@ test("the sign-in says why it failed in words for both readers", async () => {
   const said = await failure(async () => new Response(JSON.stringify({ error: "invalid_credentials", detail: "The username, password or code is wrong." }), { status: 401 }));
   assert.equal(said.message, "The username, password or code is wrong.");
 });
+
+// A field's description is read with the field on every focus
+// (aria-describedby), so it stays short and holds words only: a link in it
+// would be read each time, and one that leaves New website would lose every
+// entry, the typed password too (the leave guard asks first, and OK loses
+// them). New website is the admin's (a customer may not run it:
+// internal/api/customer_routes.go), so its email field has the admin's
+// words; the website's Overview links to the Email page.
+test("New website's WordPress email field says what the address is for and that email may not arrive, in two short sentences without a link", async () => {
+  const source = read("NewWebsite.tsx");
+  const program = parseSync("NewWebsite.tsx", source, { lang: "tsx" }).program;
+  let hint;
+  const find = (node) => {
+    if (!node || typeof node !== "object" || hint) return;
+    if (node.type === "JSXElement" && nameOf(node.openingElement.name) === "Hint"
+      && node.openingElement.attributes.some((a) => a.type === "JSXAttribute" && nameOf(a.name) === "name" && a.value?.value === "admin_email")) { hint = node; return; }
+    for (const v of Object.values(node)) Array.isArray(v) ? v.forEach(find) : find(v);
+  };
+  find(program);
+  assert.ok(hint, "New website has the admin email field's Hint");
+  const elements = [];
+  const collect = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.type === "JSXElement" && node !== hint) elements.push(nameOf(node.openingElement.name));
+    for (const v of Object.values(node)) Array.isArray(v) ? v.forEach(collect) : collect(v);
+  };
+  collect(hint);
+  assert.deepEqual(elements, ["span"], "only the words, in one span, and no link");
+  const inner = source.slice(hint.start, hint.end);
+  assert.match(inner, /^<Hint name="admin_email"><span data-testid="admin-email-hint">\{emailHint\}<\/span><\/Hint>$/);
+  assert.doesNotMatch(source, /adminEmailHint|emailViewFor/, "no customer view on an admin-only form");
+  // The words: what the address is for, then the Email page's own sentence
+  // for an admin (websiteEmail in email-page.ts).
+  assert.match(source, /const emailHint = `WordPress sends password resets to this address\. \$\{websiteEmail\.admin\.notSent\}`;/);
+  const hostURL = `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(read("lib/your-host.ts"), { mode: "transform" })).toString("base64")}`;
+  const email = await import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(read("lib/email-page.ts").replace('"./your-host"', JSON.stringify(hostURL)), { mode: "transform" })).toString("base64")}`);
+  const words = `WordPress sends password resets to this address. ${email.websiteEmail.admin.notSent}`;
+  assert.equal(words, "WordPress sends password resets to this address. Sifruno does not set up a way for websites to send email, so it may not arrive.");
+  assert.equal(words.split(/(?<=\.)\s+/).length, 2);
+});

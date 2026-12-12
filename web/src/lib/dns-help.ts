@@ -24,7 +24,7 @@
 //   card lists (dns-check-api.ts and internal/api/dns_check.go). The words
 //   for each answer are below, under "Check now".
 
-import { hostLabel } from "./your-host";
+import { hostLabel, onlyYourHostCan } from "./your-host";
 
 export type RecordType = "A" | "AAAA";
 export interface PointTo { type: RecordType; address: string }
@@ -144,9 +144,11 @@ export function startsOpen(site: { https: { on: boolean; not_after: string; sour
 // The panel renews a certificate 30 days before it ends, so one that ends
 // within this many days has missed its renewal. The same line as Home's
 // "<domain>: certificate not renewed" (renewalOverdueDays in
-// shell/home-model.ts), which links to this tab, and as the website's
-// Overview (certificateWarningDays in site-page.ts); dns-help.test.mjs
-// holds the three equal.
+// shell/home-model.ts), which links to this tab, as the server's alert
+// (internal/alerts/checks.go), and as the website's Overview
+// (renewalOverdue in site-page.ts, for its checklist and its header);
+// dns-help.test.mjs holds the numbers equal, website-view.test.mjs the
+// verdicts at the edges.
 export const renewalOverdueDays = 14;
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -170,45 +172,91 @@ export function renewalMissed(https: { on: boolean; not_after: string }, now: Da
 }
 
 // What the tab says first about such a certificate: what happened, when it
-// ends, the usual cause and the next step, the check on the Main domain's
-// card. The API does not say why a renewal failed (the certificate manager
-// keeps its errors to the server's log), so the cause is the usual one,
-// said as usual. day: the end date in the reader's words (dayLabel).
-// copied: the certificate in force is the one copied from the old server,
-// which the panel replaces once the domain points here. canCheck: the card
-// offers "Check now". admin: the reader runs this server; anyone else is a
-// customer, told to contact its host by name.
+// ends, why, and the next step. The API does not say why a renewal failed
+// (the certificate manager keeps its errors to the server's log), so the
+// notice names a cause only where the read shows one:
+// - certificatesOff: this server has no certificate manager (installed
+//   without --acme-email), so the panel never renews; the read says so
+//   only through an alias's https "off" (certificatesNotSetUp in
+//   site-domains-api.ts). The admin sets them up with the installer; a
+//   customer is told only its host can.
+// - folderChanged: the website's folder was changed from inside the
+//   hosting account, so the account service refuses the new certificate
+//   and the panel tries again a week later (installRetryEvery in
+//   internal/acme/acme.go). The step is the folder's: Settings for an
+//   admin, Files for a customer.
+// - otherwise the most common cause, said as that: the domain does not
+//   point here. The step is the check on the Main domain's card below;
+//   the panel tries again 6 hours after a failed try (retryEvery in
+//   internal/acme/acme.go, "within 6 hours" as sslWhy in
+//   internal/wizard/runner.go). If the domain already points here,
+//   something else stops it: the admin reads the panel's own lines for
+//   the domain in the log, a customer contacts its host at once.
+// day: the end date in the reader's words (dayLabel). copied: the
+// certificate in force is the one copied from the old server, which the
+// panel replaces once the domain points here. canCheck: the card offers
+// "Check now". address: this server's address as the card knows it;
+// without it the record below has no value, so the step says why in the
+// address note's words (addressProblem). admin: the reader runs this
+// server; anyone else is a customer, told to contact its host by name.
+export type RenewalWhy = "certificates-off" | "folder-changed" | "dns";
+
 export interface RenewalNotice {
+  why: RenewalWhy;
   title: Words;
   when: string;
   cause: Words;
   next: Words;
-  // The button that takes the reader to the card.
-  go: string;
-  // What happens once the name points here, and who to ask if it does not
-  // help; for an admin, with the command that shows the server's log.
-  after: string;
+  // Where the next step is taken: the check or the record on the Main
+  // domain's card below (card), or the website's Settings or Files tab.
+  // None where nothing on the panel does it.
+  go?: { label: string; to: "card" | "settings" | "files" };
+  // What follows the step; for an admin, with the command it ends with.
+  after?: string;
   command?: string;
 }
 
-export function renewalNotice({ domain, day, daysLeft, copied, canCheck, admin, hostName }: { domain: string; day: string; daysLeft: number; copied: boolean; canCheck: boolean; admin: boolean; hostName?: string }): RenewalNotice {
+// The panel's own lines about this domain's certificate from the last two
+// days: each starts "acme: " and the website's domain (internal/acme).
+export const renewalLogCommand = (domain: string) => `journalctl -u sifruno --since -2d | grep 'acme: ${domain}'`;
+
+export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address, admin, hostName, certificatesOff = false, folderChanged = false }: { domain: string; day: string; daysLeft: number; copied: boolean; canCheck: boolean; address: Address; admin: boolean; hostName?: string; certificatesOff?: boolean; folderChanged?: boolean }): RenewalNotice {
   const left = daysLeft <= 1 ? "1 day" : `${daysLeft} days`;
   const name = { name: domain };
+  const title: Words = ["The certificate for ", name, " has not renewed"];
+  const ends = `It ends on ${day}, ${left} from now.`;
+  if (certificatesOff) {
+    const cause: Words = ["Certificates are not set up on this server, so the panel cannot renew it."];
+    return admin
+      ? { why: "certificates-off", title, when: ends, cause, next: ["Next step: set up certificates on this server before then. The panel then renews it by itself."],
+        after: "On the server, as root, run the installer again with your email address:", command: "./install.sh --acme-email you@example.com" }
+      : { why: "certificates-off", title, when: ends, cause, next: [`Next step: contact ${hostLabel(hostName)} before then. ${onlyYourHostCan("set up certificates on this server", hostName)}`] };
+  }
+  const tries = `${ends} The panel tries to renew from 30 days before the end, so every try since then has failed.`;
+  if (folderChanged) {
+    return admin
+      ? { why: "folder-changed", title, when: tries, cause: ["The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate."],
+        next: ["Next step: fix the folder on the website's Settings tab."], go: { label: "Go to Settings", to: "settings" }, after: "Then the panel tries again by itself, within a week." }
+      : { why: "folder-changed", title, when: tries, cause: ["The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate."],
+        next: ["Next step: put the old public_html back in Files."], go: { label: "Go to Files", to: "files" }, after: `Then the panel tries again by itself, within a week. If you cannot put it back, contact ${hostLabel(hostName)}.` };
+  }
+  const noValue = addressProblem(address, admin, hostName);
+  const next: Words = canCheck
+    ? ["Next step: press ", checkLabel, " below to see where ", name, " points."]
+    : noValue
+      ? ["Next step: check that ", name, ` points at this server. ${noValue.why} ${noValue.next}`.trimEnd()]
+      : ["Next step: check that ", name, " points at this server with the record below."];
+  const retry = "If it points elsewhere, point it here; the panel tries again within 6 hours.";
   return {
-    title: ["The certificate for ", name, " has not renewed"],
-    when: copied
-      ? `It ends on ${day}, ${left} from now. It is the certificate copied from the old server, and the panel has not replaced it yet.`
-      : `It ends on ${day}, ${left} from now. The panel renews certificates 30 days before they end, so renewal has not worked yet.`,
-    cause: copied
-      ? ["Usually this is because ", name, " still points at the old server, so the panel cannot get a certificate of its own."]
-      : ["Usually this is because ", name, " no longer points at this server, so the panel cannot get a new certificate."],
-    next: canCheck
-      ? ["Next step: press ", checkLabel, " below to see where ", name, " points."]
-      : ["Next step: check that ", name, " points at this server with the record below."],
-    go: canCheck ? `Go to ${checkLabel}` : "Go to the record",
+    why: "dns",
+    title,
+    when: copied ? `${ends} It is the certificate copied from the old server, and the panel has not replaced it yet.` : tries,
+    cause: ["The panel does not show why. The most common cause is that ", name, copied ? " still points at the old server." : " no longer points at this server."],
+    next,
+    go: { label: canCheck ? `Go to ${checkLabel}` : "Go to the record", to: "card" },
     ...(admin
-      ? { after: "Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, see why in the panel's log on the server:", command: "journalctl -u sifruno | grep acme" }
-      : { after: `Once it points here, the panel asks for a new certificate every few hours. If none comes within a day, contact ${hostLabel(hostName)}.` }),
+      ? { after: `${retry} If it already points here, something else stops the renewal; the panel's log on the server says what:`, command: renewalLogCommand(domain) }
+      : { after: `${retry} If it already points here, contact ${hostLabel(hostName)} now: only they can see why.` }),
   };
 }
 

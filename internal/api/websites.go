@@ -105,6 +105,7 @@ type WebsiteHTTPS struct {
 // WebsiteDetail is one site as its own page needs it.
 type WebsiteDetail struct {
 	Website
+	QuotaMiB       int               `json:"quota_mib" doc:"The hosting account's disk quota in MiB, or zero when none is reported."`
 	PHPVersions    []string          `json:"php_versions" doc:"The PHP versions installed on this server, which the site can change to."`
 	PHPInstallable []string          `json:"php_installable" doc:"The PHP versions this server can install (POST /api/v1/websites/php-versions) and does not have yet."`
 	Redirects      []WebsiteRedirect `json:"redirects" doc:"The website's redirects: whole domains first, then paths. Empty when the account service did not answer for them; redirect_count still says how many there are."`
@@ -265,7 +266,7 @@ func websiteAction(path string) string {
 
 // websiteDetail is a site with the PHP versions installed here and those
 // this server can install.
-func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAccessRules, pointTo *WebsitePointTo) WebsiteDetail {
+func websiteDetail(site Website, quotaMiB int, redirects []WebsiteRedirect, access *WebsiteAccessRules, pointTo *WebsitePointTo) WebsiteDetail {
 	installed := installedPHP()
 	installable := []string{}
 	for _, v := range websitePHP {
@@ -273,7 +274,7 @@ func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAcc
 			installable = append(installable, v)
 		}
 	}
-	return WebsiteDetail{Website: site, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects, AccessRules: access, PointTo: pointTo}
+	return WebsiteDetail{Website: site, QuotaMiB: quotaMiB, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects, AccessRules: access, PointTo: pointTo}
 }
 
 // websiteAccessRules reads what the site's .htaccess files give it from
@@ -323,8 +324,8 @@ func registerWebsites(a huma.API, o Options) {
 	change := func(id, action string) huma.Operation {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/" + action, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
-	detail := func(ctx context.Context, site Website) *websiteOutput {
-		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
+	detail := func(ctx context.Context, site Website, quotaMiB int) *websiteOutput {
+		return &websiteOutput{Body: websiteDetail(site, quotaMiB, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
 	}
 	huma.Register(a, op("list-websites", "/api/v1/websites/sites"), func(ctx context.Context, _ *struct{}) (*websiteListOutput, error) {
 		p, admitted := requestPrincipal(ctx)
@@ -341,11 +342,11 @@ func registerWebsites(a huma.API, o Options) {
 		return &websiteListOutput{Body: websiteListBody{Sites: sites}}, nil
 	})
 	huma.Register(a, op("get-website", "/api/v1/websites/sites/{account_id}"), func(ctx context.Context, in *websiteInput) (*websiteOutput, error) {
-		site, _, err := findWebsite(ctx, o, in.AccountID)
+		site, account, err := findWebsite(ctx, o, in.AccountID)
 		if err != nil {
 			return nil, err
 		}
-		return detail(ctx, site), nil
+		return detail(ctx, site, account.Web.QuotaMiB), nil
 	})
 	huma.Register(a, change("set-website-php", "php"), func(ctx context.Context, in *websitePHPInput) (*websiteOutput, error) {
 		site, account, err := findWebsite(ctx, o, in.AccountID)
@@ -383,7 +384,7 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, websiteChangeError(err, "The web server's configuration test failed with PHP "+version+", so the site kept PHP "+account.Web.PHPVersion+". PHP "+version+" may not be installed on this server.")
 		}
 		site.PHPVersion, site.Revision = res.Web.PHPVersion, res.Account.Revision
-		return detail(ctx, site), nil
+		return detail(ctx, site, res.Web.QuotaMiB), nil
 	})
 	huma.Register(a, change("set-website-state", "state"), func(ctx context.Context, in *websiteStateInput) (*websiteOutput, error) {
 		// The record of changes says which of the two this was.
@@ -441,7 +442,7 @@ func registerWebsites(a huma.API, o Options) {
 		// to the note.
 		warning := keepSuspension(ctx, o, site, account.State == "suspended", given)
 		site.Suspension = websiteSuspension(ctx, o, site)
-		out := detail(ctx, site)
+		out := detail(ctx, site, account.Web.QuotaMiB)
 		out.Body.SuspensionWarning = warning
 		return out, nil
 	})
@@ -476,7 +477,7 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, websiteChangeError(err, "")
 		}
 		site.State, site.Revision, site.SiteFolderChanged = changed.State, changed.Revision, changed.SiteFolderChanged
-		return detail(ctx, site), nil
+		return detail(ctx, site, account.Web.QuotaMiB), nil
 	})
 	huma.Register(a, change("delete-website", "delete"), func(ctx context.Context, in *websiteDeleteInput) (*websiteDeletedOutput, error) {
 		switch {

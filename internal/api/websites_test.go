@@ -308,7 +308,7 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 	// The one-site read also lists the site's redirects and the PHP
 	// versions this server can install.
 	if slices.Contains(more, "php_versions") {
-		more = append(more, "redirects", "php_installable")
+		more = append(more, "redirects", "php_installable", "quota_mib")
 	}
 	want := slices.Sorted(slices.Values(append([]string{"account_id", "admin_url", "aliases", "always_https", "certificates_set_up", "created_at", "domain", "https", "kind", "php_version", "redirect_count", "revision", "site_folder_changed", "state", "url", "username", "wordpress_version"}, more...)))
 	if !slices.Equal(keys, want) {
@@ -379,6 +379,9 @@ func TestWebsitesListJoinsBrokerAndJobs(t *testing.T) {
 		t.Fatalf("one site %d: %s", w.Code, w.Body.String())
 	}
 	checkWebsiteShape(t, one, "php_versions")
+	if string(one["quota_mib"]) != "1024" {
+		t.Fatalf("disk quota %s", one["quota_mib"])
+	}
 	var got Website
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("one site %+v", got)

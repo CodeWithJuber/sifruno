@@ -68,6 +68,12 @@ export interface Website {
   // ended, for a partly deleted website, and by a server from before it.
   // It says nothing of the backups kept in the backup storage.
   last_backup?: WebsiteBackupResult;
+  // Whether the website waits for its first nightly backup, as the server
+  // decides it (WaitsFirstNightly in internal/sitebackups/manager.go;
+  // awaitsFirstNightly in site-page.ts reads it). In the list only; left
+  // out for a partly deleted website, when the panel runs without backups,
+  // and by a server from before it.
+  waits_first_nightly?: boolean;
   // The move that brought the website here, read from the move's own
   // record, however long ago it was. In an admin's list only: left out for
   // a customer and an admin viewing as one, for a website made with New
@@ -193,6 +199,7 @@ export function parseWebsite(v: unknown): Website | undefined {
   if (v.suspension !== undefined && !suspension) return undefined;
   const lastBackup = v.last_backup === undefined || v.last_backup === null ? undefined : parseBackupResult(v.last_backup);
   if (v.last_backup !== undefined && v.last_backup !== null && !lastBackup) return undefined;
+  if (v.waits_first_nightly !== undefined && typeof v.waits_first_nightly !== "boolean") return undefined;
   const move = parseMove(v.move);
   return {
     account_id: v.account_id, username: v.username, domain: v.domain, kind: v.kind, state: v.state,
@@ -205,6 +212,7 @@ export function parseWebsite(v: unknown): Website | undefined {
     aliases, redirect_count: redirectCount as number,
     ...(suspension ? { suspension } : {}),
     ...(lastBackup ? { last_backup: lastBackup } : {}),
+    ...(typeof v.waits_first_nightly === "boolean" ? { waits_first_nightly: v.waits_first_nightly } : {}),
     ...(move ? { move } : {}),
   };
 }

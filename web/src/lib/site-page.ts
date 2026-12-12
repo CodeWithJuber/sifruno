@@ -145,6 +145,40 @@ const day = 24 * 60 * 60 * 1000;
 // Backups run every night, so one older than two days means a night was
 // missed (site-backups-api.ts, which the Backups page shares).
 export { recentBackupHours };
+
+// A last backup that ended more than recentBackupHours ago: nights were
+// missed. Whole days since it ended, for the words ("3 days old");
+// undefined while it is recent or its time cannot be read. The one rule for
+// the checklist below, the header's light (backupFact in website-view.ts),
+// the Backups page (backup-status.ts) and Home (shell/home-model.ts).
+export function backupDaysOld(lastAt: number, now: Date): number | undefined {
+  const age = now.getTime() - lastAt;
+  return Number.isFinite(age) && age > recentBackupHours * 60 * 60 * 1000 ? Math.floor(age / day) : undefined;
+}
+const daysWord = (n: number) => n === 1 ? "1 day" : `${n} days`;
+// "The last backup is 3 days old, 28 Nov 2026, 02:31.": when is already in
+// the reader's words (formatWhen).
+export const lastBackupAge = (days: number, when: string) => `The last backup is ${daysWord(days)} old, ${when}.`;
+// What the Backups page and Home call such a website.
+export const notBackedUpFor = `not backed up for over ${recentBackupHours / 24} days`;
+
+// A website with no backup waits for its first nightly backup when the
+// server says so: waits is its waits_first_nightly (WaitsFirstNightly in
+// internal/sitebackups/manager.go: the nightly backup takes it, no backup
+// of it has ended, backup storage is set up and the nightly backups are on
+// time, so the next one backs it up). Otherwise no backup is sure to come
+// and it needs a look. A server older than the flag does not send it
+// (undefined), and then a website made less than recentBackupHours ago
+// waits, as before. The one rule for the checklist below, the header's
+// light (backupFact in website-view.ts), the Backups page
+// (backup-status.ts) and both Homes (shell/home-model.ts).
+export function awaitsFirstNightly(waits: boolean | undefined, createdAt: string | undefined, now: Date): boolean {
+  if (waits !== undefined) return waits;
+  const age = now.getTime() - (createdAt ? Date.parse(createdAt) : NaN);
+  return Number.isFinite(age) && age < recentBackupHours * 60 * 60 * 1000;
+}
+// When the first backup of such a website comes, at the server's nightly time.
+export const firstNightly = (nightlyAt: string) => `First backup at the next nightly backup, ${nightlyAt || "02:30"} server time.`;
 // The panel renews a certificate once less than 30 days are left; with 14
 // days or fewer left, renewal has been failing for over two weeks.
 export const certificateWarningDays = 14;
@@ -185,15 +219,87 @@ function servingLine(site: WebsiteDetail, restricted: boolean): HealthLine {
   }
 }
 
-function httpsLine(site: WebsiteDetail, now: Date): HealthLine {
-  const line = (state: HealthState, detail: string): HealthLine => ({ id: "https", label: "HTTPS certificate", state, detail, ...(state === "ok" ? {} : { fix: "domains" as const }) });
+// Whether certificates are not set up on this server, by the website's
+// read: the server marks an alias its certificate does not cover "off"
+// only when it has no certificate manager (websiteAliases in
+// internal/api/websites_domains.go). The Overview reads the same answer as
+// the Domains tab (GET /api/v1/websites/sites/{account_id}), so this is the
+// Domains tab's rule (certificatesNotSetUp in site-domains-api.ts, which
+// this module cannot import; site-page.test.mjs holds the two equal). A
+// website without such an alias cannot tell.
+export const certificatesOff = (site: Pick<WebsiteDetail, "aliases">): boolean => site.aliases.some((alias) => alias.https === "off");
+
+// Why a certificate missed its renewal, in the words of Domains and SSL's
+// notice (renewalNotice in dns-help.ts), which this module cannot import:
+// the tests that load it give it no such module. site-page.test.mjs holds
+// every sentence equal to the notice's, so the two cannot drift. Only the
+// step loses the notice's "Next step: ", as the checklist's other lines
+// say theirs; a customer's step that names its host is the screen's
+// "Only <host> can …" (host), or, for the folder, the notice itself on
+// Domains and SSL, which the line opens.
+const renewal = {
+  tries: "The panel tries to renew from 30 days before the end, so every try since then has failed.",
+  copied: "It is the certificate copied from the old server, and the panel has not replaced it yet.",
+  dnsCause: (domain: string, copied: boolean) => `The panel does not show why. The most common cause is that ${domain} ${copied ? "still points at the old server." : "no longer points at this server."}`,
+  retry: "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate.",
+  offCause: "Certificates are not set up on this server, so the panel cannot renew it.",
+  offStep: "Set up certificates on this server before then. The panel then renews it by itself.",
+  offHost: "set up certificates on this server",
+  // The renewal loop skips an account that is not active (Run in
+  // internal/acme/acme.go): no try was made, and none is until it runs.
+  suspended: {
+    cause: "The website is suspended, and the panel renews certificates only for websites that are running.",
+    step: "Resume the website on its Settings tab before then.", host: "resume it",
+    after: "Once it runs again, the panel tries to renew it by itself.",
+  },
+  needsCheck: {
+    cause: "The hosting account needs a check, and until then the panel does not renew the website's certificate.",
+    step: "Check the hosting account before then; the website's Settings tab says what it needs.", host: "run that check",
+    after: "Once it is checked, the panel tries to renew it by itself.",
+  },
+  folderCause: (restricted: boolean) => restricted
+    ? "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate."
+    : "The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate.",
+  folderStep: "Fix the folder on the website's Settings tab.",
+  folderRetry: "Then the panel tries again by itself, within a week.",
+};
+
+// restricted: a customer, who is never sent to Settings: where only its
+// host can act, the line says what (host); for a changed folder it opens
+// Domains and SSL, whose notice names the host and what to tell them.
+// Files is no step there: it does not rename, delete or change the
+// permissions of public_html (lockedFile in internal/api/website_files.go).
+function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthLine {
+  const line = (state: HealthState, detail: string, act: Act = { fix: "domains" }): HealthLine => ({ id: "https", label: "HTTPS certificate", state, detail, ...(state === "ok" ? {} : act) });
   const https = httpsState(site.https, now);
   if (https.kind === "off") return line("problem", "No certificate yet: visitors reach the website over http.");
   if (https.kind === "expired") return line("problem", `The certificate expired on ${dayLabel(https.since)}. Visitors see a security warning.`);
   if (!https.until) return line("ok", "On.");
   // Rounded up, as Domains and SSL counts them: the last day is 1.
   const left = Math.ceil((https.until.getTime() - now.getTime()) / day);
-  if (renewalOverdue(https.until, now)) return line("attention", `Valid until ${dayLabel(https.until)}, ${left === 1 ? "1 day" : `${left} days`} from now. The panel renews certificates 30 days before they end, so renewal has not worked yet.`);
+  if (renewalOverdue(https.until, now)) {
+    const valid = `Valid until ${dayLabel(https.until)}, ${left === 1 ? "1 day" : `${left} days`} from now.`;
+    // The causes in the notice's order: certificates not set up, a website
+    // that does not run, its folder, then the most common cause.
+    if (certificatesOff(site)) {
+      return restricted
+        ? line("attention", `${valid} ${renewal.offCause}`, { host: renewal.offHost })
+        : line("attention", `${valid} ${renewal.offCause} ${renewal.offStep}`);
+    }
+    const idle = site.state === "suspended" ? renewal.suspended : site.state === "recovery_required" ? renewal.needsCheck : undefined;
+    if (idle) {
+      return restricted
+        ? line("attention", `${valid} ${idle.cause} ${idle.after}`, { host: idle.host })
+        : line("attention", `${valid} ${idle.cause} ${idle.step} ${idle.after}`, { fix: "settings" });
+    }
+    if (site.site_folder_changed) {
+      return restricted
+        ? line("attention", `${valid} ${renewal.tries} ${renewal.folderCause(true)}`)
+        : line("attention", `${valid} ${renewal.tries} ${renewal.folderCause(false)} ${renewal.folderStep} ${renewal.folderRetry}`, { fix: "settings" });
+    }
+    const copied = site.https.source === "copied";
+    return line("attention", `${valid} ${copied ? renewal.copied : renewal.tries} ${renewal.dnsCause(site.domain, copied)} ${renewal.retry}`);
+  }
   return line("ok", `Valid until ${dayLabel(https.until)}.`);
 }
 
@@ -236,7 +342,14 @@ export function lastBackupAt(backups: Pick<SiteBackups, "snapshots" | "last_back
 // An admin acts on the Backups tab (Back up now, the link to Backup
 // storage). A customer's login can only read the backups there, so where
 // only a backup or a repair helps, the line names the host instead.
-function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolean): HealthLine {
+// createdAt is when the website was made, for a website with no backup
+// from a server older than waits_first_nightly. A website whose hosting
+// account needs a check (state recovery_required) is skipped by the
+// nightly backup and refused by Back up now (TakesNightly in
+// internal/sitebackups/manager.go, backupReadySite in
+// internal/api/backups.go): its line promises no nightly backup, and the
+// step is that check, on its Settings tab or by its host.
+function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolean, createdAt?: string, state?: string): HealthLine {
   const line = (state: HealthState, detail: string, act?: Act): HealthLine => ({ id: "backups", label: "Recent backup", state, detail, ...(act ?? (state === "attention" || state === "problem" ? (restricted ? { host: "run a backup now" } : { fix: "backups" as const }) : {})) });
   const data = backups.data;
   if (!data) return backups.failed ? line("unknown", "The backups could not be read.") : line("checking", "Checking…");
@@ -248,18 +361,18 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
     // The Backups tab shows what the failed backup said, to both readers.
     return line("problem", `The last backup failed, ${formatWhen(data.last_backup!.finished_at, data.timezone)}.`, restricted ? { fix: "backups", host: "run a backup now" } : { fix: "backups" });
   }
-  const nightly = `Backups run every night at ${data.nightly_at || "02:30"}.`;
+  const skipped = state === "recovery_required";
+  const nightly = skipped ? `The nightly backup skips this website until its hosting account is checked.${restricted ? "" : " Its Settings tab says what to do."}` : `Backups run every night at ${data.nightly_at || "02:30"}.`;
+  const act: Act | undefined = skipped ? (restricted ? { host: "run that check" } : { fix: "settings" }) : undefined;
   // The backup storage could not list the backups, so whether there are
   // any is not known: the reason, in words for both readers.
   if (last === undefined && data.snapshots_error) return line("unknown", data.snapshots_error);
-  // needsAttention (website-view.ts) leaves this line out for a new website
-  // by its first words, so they stay as they are.
-  if (last === undefined) return line("attention", `No backup yet. ${nightly}`);
+  // No backup: waiting for its first nightly backup needs no look, and the
+  // line says when it comes; otherwise no backup is sure to come.
+  if (last === undefined) return !skipped && awaitsFirstNightly(data.waits_first_nightly, createdAt, now) ? line("ok", firstNightly(data.nightly_at)) : line("attention", `No backup yet. ${nightly}`, act);
   const when = formatWhen(new Date(last).toISOString(), data.timezone);
-  if (now.getTime() - last > recentBackupHours * 60 * 60 * 1000) {
-    const days = Math.floor((now.getTime() - last) / day);
-    return line("attention", `The last backup is ${days === 1 ? "1 day" : `${days} days`} old, ${when}. ${nightly}`);
-  }
+  const days = backupDaysOld(last, now);
+  if (days !== undefined) return line("attention", `${lastBackupAge(days, when)} ${nightly}`, act);
   return line("ok", `Last backup ${when}.`);
 }
 
@@ -269,7 +382,7 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
 // no line sends it to a screen or an action only an admin has.
 export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false): HealthLine[] {
   if (site.state === "partly_deleted") return [servingLine(site, restricted)];
-  return [servingLine(site, restricted), httpsLine(site, now), phpLine(site, restricted), backupLine(backups, now, restricted), diskLine(usage, restricted)];
+  return [servingLine(site, restricted), httpsLine(site, now, restricted), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at, site.state), diskLine(usage, restricted)];
 }
 
 // ---- Recent activity ------------------------------------------------------------

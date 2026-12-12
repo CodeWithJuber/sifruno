@@ -1,0 +1,22 @@
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/mark_ready_while_the_key_is_removed
+    migrate_test.go:1379: lost update: Mark ready answered gate ready with 2 DNS records while the move removed its key, but the move's next save dropped it: the record says gate open, DNS [], 0 ready rows in its activity
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/accept_the_red_lines_while_the_key_is_removed
+    migrate_test.go:1410: lost update: Accept answered gate accepted, accepted by "test operator", while the move removed its key, but the move's next save dropped it: the record says gate closed, accepted <nil>, 0 acceptance rows in its activity
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/compare_again_during_the_move's_own_comparison
+    migrate_test.go:1450: lost update: Compare again answered 200 and its comparison still runs, but the move's next save dropped it: the record says running=false, 0 "asked to compare" rows in its activity
+=== RUN   TestAdminActionsDuringTheMovesLastStepsAreNeverLost/delete_the_site_while_the_key_is_removed
+    migrate_test.go:1491: lost update: the site was deleted while the move removed its key, but the move's next save dropped the delete's marks: removed_at "", delete_revision 0, listed in Websites true
+--- FAIL: TestAdminActionsDuringTheMovesLastStepsAreNeverLost (0.04s)
+    --- FAIL: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/mark_ready_while_the_key_is_removed (0.01s)
+    --- FAIL: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/accept_the_red_lines_while_the_key_is_removed (0.01s)
+    --- FAIL: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/compare_again_during_the_move's_own_comparison (0.01s)
+    --- FAIL: TestAdminActionsDuringTheMovesLastStepsAreNeverLost/delete_the_site_while_the_key_is_removed (0.01s)
+=== RUN   TestMarkReadyWaitsForARunningComparison
+    migrate_test.go:1520: marked ready while a comparison ran (<nil>): the gate is ready over the verdict "CUTOVER LOCKED: 1 failed check(s)"
+--- FAIL: TestMarkReadyWaitsForARunningComparison (0.01s)
+=== RUN   TestCompareAgainStartsOneComparisonAtATime
+--- PASS: TestCompareAgainStartsOneComparisonAtATime (0.01s)
+FAIL
+FAIL	sifruno/internal/wizard	0.085s
+FAIL

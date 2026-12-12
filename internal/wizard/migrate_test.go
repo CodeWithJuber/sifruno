@@ -1228,3 +1228,337 @@ func TestRestartClosesAMoveStoppedInItsLastSteps(t *testing.T) {
 		t.Fatal("the comparison still counts as running")
 	}
 }
+
+// livePause holds a move's run in its last steps, so a test can act while
+// the run is live without sleeping. A held comparison waits until its
+// release is closed; the key step, when held, waits at the broker.
+type livePause struct {
+	// compared gets each comparison's number, from 0, as it starts: the
+	// move's own first, then those Compare again starts.
+	compared chan int
+	release  map[int]chan struct{}
+	// keyAt gets a value when the key step reaches the broker; closing key
+	// lets it go on.
+	keyAt chan struct{}
+	key   chan struct{}
+	// stop is closed when the test ends, so nothing is left waiting.
+	stop chan struct{}
+}
+
+// pausedBroker is the fixture's broker with its FinishMigration held.
+type pausedBroker struct {
+	*fakeMigrationBroker
+	p *livePause
+}
+
+func (b *pausedBroker) FinishMigration(ctx context.Context, id string, in hostaccounts.MigrationFinishInput, actor string) (hostaccounts.MigrationFinishResult, error) {
+	b.p.keyAt <- struct{}{}
+	select {
+	case <-b.p.key:
+	case <-b.p.stop:
+	}
+	return b.fakeMigrationBroker.FinishMigration(ctx, id, in, actor)
+}
+
+// pauseMove holds the comparisons numbered in hold and, with holdKey, the
+// key step. It must be called before the move starts. A comparison answers
+// the fixture's verdict as it is when the comparison starts.
+func pauseMove(t *testing.T, f *migrationFixture, holdKey bool, hold ...int) *livePause {
+	t.Helper()
+	p := &livePause{compared: make(chan int, 16), release: map[int]chan struct{}{}, keyAt: make(chan struct{}, 1), key: make(chan struct{}), stop: make(chan struct{})}
+	for _, n := range hold {
+		p.release[n] = make(chan struct{})
+	}
+	var mu sync.Mutex
+	calls := 0
+	o := *f.runner.migrationOptions()
+	if holdKey {
+		o.Broker = &pausedBroker{fakeMigrationBroker: f.broker, p: p}
+	}
+	o.Verify = func(context.Context, migrateverify.Options) (migrateverify.Report, error) {
+		mu.Lock()
+		n, report := calls, f.verdict
+		calls++
+		mu.Unlock()
+		p.compared <- n
+		if wait, ok := p.release[n]; ok {
+			select {
+			case <-wait:
+			case <-p.stop:
+			}
+		}
+		return report, nil
+	}
+	f.runner.EnableMigrations(o)
+	t.Cleanup(func() {
+		close(p.stop)
+		f.runner.Wait()
+	})
+	return p
+}
+
+// startMove starts the fixture's move and returns its job ID.
+func startMove(t *testing.T, f *migrationFixture) string {
+	t.Helper()
+	job, err := f.runner.StartMigration(context.Background(), MigrationInput{Source: sourceID, Username: "shopone"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return job.ID
+}
+
+func (f *migrationFixture) job(t *testing.T, id string) Job {
+	t.Helper()
+	j, ok := f.runner.Get(id)
+	if !ok || j.Migration == nil {
+		t.Fatalf("job %s is gone", id)
+	}
+	return j
+}
+
+// activityOf lists the activity rows that start with prefix.
+func activityOf(j Job, prefix string) []Activity {
+	var rows []Activity
+	for _, a := range j.Migration.Activity {
+		if strings.HasPrefix(a.What, prefix) {
+			rows = append(rows, a)
+		}
+	}
+	return rows
+}
+
+const (
+	askedToCompare = "Asked to compare the copy with the old site again."
+	markedReady    = "Marked the website ready for cutover."
+	acceptedLines  = "Accepted the red lines and opened the cutover gate"
+	finishedLive   = "The move is still running"
+)
+
+// refusedWhileLive checks an admin action the move refused because its own
+// run was still saving the record.
+func refusedWhileLive(t *testing.T, what string, err error) {
+	t.Helper()
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), finishedLive) || !strings.Contains(err.Error(), "nothing was changed") || !strings.Contains(err.Error(), "then try again") {
+		t.Fatalf("%s while the move was live: %v", what, err)
+	}
+}
+
+// ownStepsKept checks that the move's own last steps reached the record.
+func ownStepsKept(t *testing.T, j Job) {
+	t.Helper()
+	if j.State != StateSucceeded || !strings.HasSuffix(stepStates(j), "verify=done key=done") || !j.Migration.KeyRemoved || j.Migration.Verify == nil || !j.Migration.Verify.Ran || j.Migration.Verify.Running {
+		t.Fatalf("the move's own steps were lost: %s %+v %+v", stepStates(j), j.Migration.Verify, j.Migration)
+	}
+	if last := j.Migration.Activity[len(j.Migration.Activity)-1].What; !strings.Contains(last, "no longer accepts the migration key") {
+		t.Fatalf("the key step's activity row was lost: %q", last)
+	}
+}
+
+// A move saves "succeeded" before it compares the copy and removes its
+// key, and the page offers its actions from then on. Every save of the run
+// writes the run's own copy of the record, so an admin's change saved in
+// between, answered 200, used to be dropped by the run's next save. Each
+// case first checks that nothing answered as done was lost, then that the
+// action was refused while the run was live (the guard), that the run's
+// own steps reached the record, and that the action works once the run
+// has ended.
+func TestAdminActionsDuringTheMovesLastStepsAreNeverLost(t *testing.T) {
+	t.Run("mark ready while the key is removed", func(t *testing.T) {
+		f := newMigrationFixture(t)
+		p := pauseMove(t, f, true)
+		id := startMove(t, f)
+		<-p.keyAt // compared green: the gate is open, the key step runs
+		if g := f.job(t, id).Migration.Gate; g != GateOpen {
+			t.Fatalf("gate during the key step: %s", g)
+		}
+		ready, err := f.runner.ReadyMigration(context.Background(), id, "test operator")
+		close(p.key)
+		f.runner.Wait()
+		got := f.job(t, id)
+		if err == nil && (got.Migration.Gate != GateReady || !slices.Equal(got.Migration.DNS, ready.Migration.DNS) || len(activityOf(got, markedReady)) != 1) {
+			t.Fatalf("lost update: Mark ready answered gate %s with %d DNS records while the move removed its key, but the move's next save dropped it: the record says gate %s, DNS %v, %d ready rows in its activity",
+				ready.Migration.Gate, len(ready.Migration.DNS), got.Migration.Gate, got.Migration.DNS, len(activityOf(got, markedReady)))
+		}
+		refusedWhileLive(t, "Mark ready", err)
+		if got.Migration.Gate != GateOpen || len(got.Migration.DNS) != 0 || len(activityOf(got, markedReady)) != 0 {
+			t.Fatalf("a refused Mark ready changed the record: %+v", got.Migration)
+		}
+		ownStepsKept(t, got)
+		// Once the move has ended, the same action is taken and kept.
+		if _, err = f.runner.ReadyMigration(context.Background(), id, "test operator"); err != nil {
+			t.Fatalf("Mark ready after the move ended: %v", err)
+		}
+		if got = f.job(t, id); got.Migration.Gate != GateReady || len(got.Migration.DNS) != 2 || len(activityOf(got, markedReady)) != 1 {
+			t.Fatalf("after the move ended: %+v", got.Migration)
+		}
+	})
+
+	t.Run("accept the red lines while the key is removed", func(t *testing.T) {
+		f := newMigrationFixture(t)
+		f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 1 failed check(s)", Counts: migrateverify.Counts{PagesCompared: 3, PagesFail: 1}}
+		p := pauseMove(t, f, true)
+		id := startMove(t, f)
+		<-p.keyAt // compared red: the gate is closed, the key step runs
+		if m := f.job(t, id).Migration; m.Gate != GateClosed || m.Verify == nil || !m.Verify.Ran {
+			t.Fatalf("during the key step: %+v", m)
+		}
+		accepted, err := f.runner.AcceptMigration(context.Background(), id, "The shop page error is a known plugin issue", "test operator")
+		close(p.key)
+		f.runner.Wait()
+		got := f.job(t, id)
+		if err == nil && (got.Migration.Gate != GateAccepted || got.Migration.Accepted == nil || len(activityOf(got, acceptedLines)) != 1) {
+			t.Fatalf("lost update: Accept answered gate %s, accepted by %q, while the move removed its key, but the move's next save dropped it: the record says gate %s, accepted %+v, %d acceptance rows in its activity",
+				accepted.Migration.Gate, accepted.Migration.Accepted.Actor, got.Migration.Gate, got.Migration.Accepted, len(activityOf(got, acceptedLines)))
+		}
+		refusedWhileLive(t, "Accept", err)
+		if got.Migration.Gate != GateClosed || got.Migration.Accepted != nil || len(activityOf(got, acceptedLines)) != 0 {
+			t.Fatalf("a refused Accept changed the record: %+v", got.Migration)
+		}
+		ownStepsKept(t, got)
+		if _, err = f.runner.AcceptMigration(context.Background(), id, "The shop page error is a known plugin issue", "test operator"); err != nil {
+			t.Fatalf("Accept after the move ended: %v", err)
+		}
+		if got = f.job(t, id); got.Migration.Gate != GateAccepted || got.Migration.Accepted == nil || len(activityOf(got, acceptedLines)) != 1 {
+			t.Fatalf("after the move ended: %+v", got.Migration)
+		}
+	})
+
+	t.Run("compare again during the move's own comparison", func(t *testing.T) {
+		f := newMigrationFixture(t)
+		p := pauseMove(t, f, true, 0, 1)
+		id := startMove(t, f)
+		if n := <-p.compared; n != 0 {
+			t.Fatalf("comparison %d", n)
+		}
+		// The record says succeeded, with no comparison yet: the page
+		// offers Compare again.
+		if got := f.job(t, id); got.State != StateSucceeded || got.Migration.Verify != nil {
+			t.Fatalf("during the move's comparison: %s %+v", got.State, got.Migration.Verify)
+		}
+		_, err := f.runner.VerifyMigration(context.Background(), id, "test operator")
+		if err == nil {
+			if n := <-p.compared; n != 1 { // the second comparison is held
+				t.Fatalf("comparison %d", n)
+			}
+		}
+		close(p.release[0])
+		<-p.keyAt // the move saved the end of its comparison and began the key step
+		got := f.job(t, id)
+		// A second comparison, if one started, still runs, so the record
+		// must still say so.
+		if err == nil && (got.Migration.Verify == nil || !got.Migration.Verify.Running || len(activityOf(got, askedToCompare)) != 1) {
+			t.Fatalf("lost update: Compare again answered 200 and its comparison still runs, but the move's next save dropped it: the record says running=%v, %d \"asked to compare\" rows in its activity",
+				got.Migration.Verify != nil && got.Migration.Verify.Running, len(activityOf(got, askedToCompare)))
+		}
+		refusedWhileLive(t, "Compare again", err)
+		if len(activityOf(got, askedToCompare)) != 0 {
+			t.Fatalf("a refused Compare again changed the record: %+v", got.Migration.Activity)
+		}
+		close(p.release[1])
+		close(p.key)
+		f.runner.Wait()
+		got = f.job(t, id)
+		ownStepsKept(t, got)
+		// Once the move has ended, Compare again runs and is kept.
+		if _, err = f.runner.VerifyMigration(context.Background(), id, "test operator"); err != nil {
+			t.Fatalf("Compare again after the move ended: %v", err)
+		}
+		f.runner.Wait()
+		got = f.job(t, id)
+		if len(activityOf(got, askedToCompare)) != 1 || len(activityOf(got, "The comparison finished: ")) != 1 || got.Migration.Verify.Running || got.Migration.Gate != GateOpen {
+			t.Fatalf("after the move ended: %+v %+v", got.Migration.Verify, got.Migration.Activity)
+		}
+	})
+
+	t.Run("delete the site while the key is removed", func(t *testing.T) {
+		f := newMigrationFixture(t)
+		p := pauseMove(t, f, true)
+		id := startMove(t, f)
+		<-p.keyAt
+		live := f.job(t, id)
+		a := f.acc.accounts[0]
+		if _, err := f.runner.RemoveSite(context.Background(), live.Result.AccountID, "shop.example.test", a.Revision, "test operator"); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.job(t, id); got.RemovedAt == "" || got.DeleteRevision != a.Revision {
+			t.Fatalf("the delete did not mark the job: %+v", got)
+		}
+		close(p.key)
+		f.runner.Wait()
+		got := f.job(t, id)
+		listed := slices.ContainsFunc(f.runner.Succeeded(), func(j Job) bool { return j.ID == id })
+		if got.RemovedAt == "" || got.DeleteRevision != a.Revision || listed {
+			t.Fatalf("lost update: the site was deleted while the move removed its key, but the move's next save dropped the delete's marks: removed_at %q, delete_revision %d, listed in Websites %v",
+				got.RemovedAt, got.DeleteRevision, listed)
+		}
+		ownStepsKept(t, got)
+	})
+}
+
+// Mark ready waits for a running comparison: the comparison decides the
+// gate, and a gate marked ready stays ready whatever it finds.
+func TestMarkReadyWaitsForARunningComparison(t *testing.T) {
+	f := newMigrationFixture(t)
+	p := pauseMove(t, f, false, 1)
+	id := startMove(t, f)
+	f.runner.Wait()
+	if g := f.job(t, id).Migration.Gate; g != GateOpen {
+		t.Fatalf("gate: %s", g)
+	}
+	// The second comparison finds a difference.
+	f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 1 failed check(s)", Counts: migrateverify.Counts{PagesCompared: 3, PagesFail: 1}}
+	if _, err := f.runner.VerifyMigration(context.Background(), id, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	<-p.compared // the move's own
+	<-p.compared // Compare again's, held
+	_, err := f.runner.ReadyMigration(context.Background(), id, "test operator")
+	close(p.release[1])
+	f.runner.Wait()
+	got := f.job(t, id)
+	if err == nil || got.Migration.Gate == GateReady {
+		t.Fatalf("marked ready while a comparison ran (%v): the gate is %s over the verdict %q", err, got.Migration.Gate, got.Migration.Verify.Verdict)
+	}
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "comparison is running") || !strings.Contains(err.Error(), "Wait for it to finish") {
+		t.Fatalf("refusal: %v", err)
+	}
+	if got.Migration.Gate != GateClosed || len(activityOf(got, markedReady)) != 0 {
+		t.Fatalf("after the comparison: %+v", got.Migration)
+	}
+}
+
+// Compare again checks and records a running comparison in one step, so
+// presses that arrive together start one comparison.
+func TestCompareAgainStartsOneComparisonAtATime(t *testing.T) {
+	f := newMigrationFixture(t)
+	p := pauseMove(t, f, false, 1, 2, 3, 4, 5, 6, 7, 8)
+	id := startMove(t, f)
+	f.runner.Wait()
+	<-p.compared // the move's own
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Go(func() { _, errs[i] = f.runner.VerifyMigration(context.Background(), id, "test operator") })
+	}
+	wg.Wait()
+	started := 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			started++
+		case !errors.Is(err, ErrConflict):
+			t.Fatalf("Compare again: %v", err)
+		}
+	}
+	if started != 1 {
+		t.Fatalf("%d of 8 presses started a comparison", started)
+	}
+	for n := 1; n <= 8; n++ {
+		close(p.release[n])
+	}
+	f.runner.Wait()
+	got := f.job(t, id)
+	if len(activityOf(got, askedToCompare)) != 1 || len(activityOf(got, "The comparison finished: ")) != 1 {
+		t.Fatalf("activity: %+v", got.Migration.Activity)
+	}
+}

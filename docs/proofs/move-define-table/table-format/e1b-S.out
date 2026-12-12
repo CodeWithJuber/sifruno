@@ -1,0 +1,16 @@
+AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 127.0.0.1. Set the 'ServerName' directive globally to suppress this message
+VirtualHost configuration:
+127.0.0.1:4331         one.example.test (@DIR@/main.conf:12)
+ServerRoot: "@DIR@"
+Main DocumentRoot: "/var/www/html"
+Main ErrorLog: "@DIR@/logs/error.log"
+Mutex watchdog-callback: using_defaults
+Mutex default: dir="/var/run/apache2/" mechanism=default
+PidFile: "@DIR@/logs/httpd.pid"
+Define: SECOND=two
+Define: CLIVAL=fromcli=conf
+Define: DUMP_VHOSTS
+Define: DUMP_RUN_CFG=x
+Define: FIRST=one
+User: name="#-1" id=4294967295
+Group: name="#-1" id=4294967295

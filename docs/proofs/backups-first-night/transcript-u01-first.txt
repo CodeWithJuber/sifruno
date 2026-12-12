@@ -1,0 +1,405 @@
+now 2026-12-12T04:27:28.475Z; last nightly began (night world) 2026-12-12T02:30:00Z; after.example.com made 2026-12-12T03:28:44Z; missed.example.com made 2026-12-10T22:27:28Z; before.example.com made 2026-12-02T04:27:28Z
+== admin 1440 Backups page (fresh)
+  facts (neutral): "3 waiting for their first nightly backupNo nightly backup has run since backup storage was set up. The first one runs at 2:30 AM, your time."
+  never: ""
+  first nightly note: "No nightly backup has run since backup storage was set up. The first one runs at 2:30 AM, your time."
+PASS admin 1440 Backups page (fresh): the line says all three wait for their first nightly backup
+PASS admin 1440 Backups page (fresh): neutral, not a warning
+PASS admin 1440 Backups page (fresh): no list of websites to back up by hand
+PASS admin 1440 Backups page (fresh): says the first nightly backup is still to come, and when
+PASS admin 1440 Backups page (fresh): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Backups page (fresh): no page errors
+PASS admin 1440 Backups page (fresh): every request answered, none refused
+PASS admin 1440 Backups page (fresh): no writes
+== admin 1440 Backups page (night)
+  facts (warning): "2 not backed up yet, 1 succeeded, 1 waiting for its first nightly backupNot backed up yet: before.example.com, missed.example.com. Back each one up from its Backups tab."
+  never: "Not backed up yet: before.example.com, missed.example.com. Back each one up from its Backups tab."
+  first nightly note: ""
+PASS admin 1440 Backups page (night): the line counts each case once
+PASS admin 1440 Backups page (night): warning (two missed a night)
+PASS admin 1440 Backups page (night): before (10 days) and missed (30 hours, before the night began) are named
+PASS admin 1440 Backups page (night): after.example.com (made after the night began) is not named in the last backups
+PASS admin 1440 Backups page (night): no first-nightly note once a nightly backup has run
+PASS admin 1440 Backups page (night): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Backups page (night): no page errors
+PASS admin 1440 Backups page (night): every request answered, none refused
+PASS admin 1440 Backups page (night): no writes
+== admin 1440 Backups page (older)
+  facts (warning): "1 not backed up yet, 1 succeeded, 2 waiting for their first nightly backupNot backed up yet: before.example.com. Back it up from its Backups tab."
+  never: "Not backed up yet: before.example.com. Back it up from its Backups tab."
+  first nightly note: ""
+PASS admin 1440 Backups page (older): an older server's answer keeps the 48-hour rule
+PASS admin 1440 Backups page (older): only the website made 10 days ago is named; missed (30 hours) waits under the 48-hour rule
+PASS admin 1440 Backups page (older): no first-nightly note without the field
+PASS admin 1440 Backups page (older): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Backups page (older): no page errors
+PASS admin 1440 Backups page (older): every request answered, none refused
+PASS admin 1440 Backups page (older): no writes
+== admin 1440 Home (fresh)
+  attention: []
+  backup-never: ""
+PASS admin 1440 Home (fresh): no website is named for having no backup right after storage is set up
+PASS admin 1440 Home (fresh): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Home (fresh): no page errors
+PASS admin 1440 Home (fresh): every request answered, none refused
+PASS admin 1440 Home (fresh): no writes
+== admin 1440 Home (night)
+  attention: ["attention-backup-never"]
+  backup-never: "2 websites have no backup yetbefore.example.com and missed.example.com. Back each one up from its Backups tab.Open Backups"
+PASS admin 1440 Home (night): names before and missed, as the Backups page does, not after
+PASS admin 1440 Home (night): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Home (night): no page errors
+PASS admin 1440 Home (night): every request answered, none refused
+PASS admin 1440 Home (night): no writes
+== admin 1440 Home (older)
+  attention: ["attention-backup-never"]
+  backup-never: "before.example.com: no backup yetThe panel has no record of a backup of it. Back it up from its Backups tab.Open its Backups tab"
+PASS admin 1440 Home (older): an older server's answer: the 48-hour rule, only before is named
+PASS admin 1440 Home (older): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Home (older): no page errors
+PASS admin 1440 Home (older): every request answered, none refused
+PASS admin 1440 Home (older): no writes
+== admin 1440 Overview of before.example.com (fresh)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS admin 1440 Overview of before.example.com (fresh): the backup light is neutral
+PASS admin 1440 Overview of before.example.com (fresh): the light says when the first backup comes
+PASS admin 1440 Overview of before.example.com (fresh): the backup is not in "needs a look"
+PASS admin 1440 Overview of before.example.com (fresh): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Overview of before.example.com (fresh): no page errors
+PASS admin 1440 Overview of before.example.com (fresh): every request answered, none refused
+PASS admin 1440 Overview of before.example.com (fresh): no writes
+== admin 1440 Overview of after.example.com (night)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS admin 1440 Overview of after.example.com (night): the backup light is neutral
+PASS admin 1440 Overview of after.example.com (night): the light says when the first backup comes
+PASS admin 1440 Overview of after.example.com (night): the backup is not in "needs a look"
+PASS admin 1440 Overview of after.example.com (night): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Overview of after.example.com (night): no page errors
+PASS admin 1440 Overview of after.example.com (night): every request answered, none refused
+PASS admin 1440 Overview of after.example.com (night): no writes
+== admin 1440 Overview of before.example.com (night)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Open Backups for Recent backup"
+PASS admin 1440 Overview of before.example.com (night): the backup light is attention
+PASS admin 1440 Overview of before.example.com (night): the light says no backup yet
+PASS admin 1440 Overview of before.example.com (night): the backup is in "needs a look"
+PASS admin 1440 Overview of before.example.com (night): the line says what is wrong
+PASS admin 1440 Overview of before.example.com (night): an admin gets its Backups tab
+PASS admin 1440 Overview of before.example.com (night): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Overview of before.example.com (night): no page errors
+PASS admin 1440 Overview of before.example.com (night): every request answered, none refused
+PASS admin 1440 Overview of before.example.com (night): no writes
+== admin 1440 Overview of missed.example.com (night)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Open Backups for Recent backup"
+PASS admin 1440 Overview of missed.example.com (night): the backup light is attention
+PASS admin 1440 Overview of missed.example.com (night): the light says no backup yet
+PASS admin 1440 Overview of missed.example.com (night): the backup is in "needs a look"
+PASS admin 1440 Overview of missed.example.com (night): the line says what is wrong
+PASS admin 1440 Overview of missed.example.com (night): an admin gets its Backups tab
+PASS admin 1440 Overview of missed.example.com (night): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Overview of missed.example.com (night): no page errors
+PASS admin 1440 Overview of missed.example.com (night): every request answered, none refused
+PASS admin 1440 Overview of missed.example.com (night): no writes
+== admin 1440 Overview of missed.example.com (older)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS admin 1440 Overview of missed.example.com (older): the backup light is neutral
+PASS admin 1440 Overview of missed.example.com (older): the light says when the first backup comes
+PASS admin 1440 Overview of missed.example.com (older): the backup is not in "needs a look"
+PASS admin 1440 Overview of missed.example.com (older): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Overview of missed.example.com (older): no page errors
+PASS admin 1440 Overview of missed.example.com (older): every request answered, none refused
+PASS admin 1440 Overview of missed.example.com (older): no writes
+== admin 1440 Overview of before.example.com (older)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Open Backups for Recent backup"
+PASS admin 1440 Overview of before.example.com (older): the backup light is attention
+PASS admin 1440 Overview of before.example.com (older): the light says no backup yet
+PASS admin 1440 Overview of before.example.com (older): the backup is in "needs a look"
+PASS admin 1440 Overview of before.example.com (older): the line says what is wrong
+PASS admin 1440 Overview of before.example.com (older): an admin gets its Backups tab
+PASS admin 1440 Overview of before.example.com (older): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Overview of before.example.com (older): no page errors
+PASS admin 1440 Overview of before.example.com (older): every request answered, none refused
+PASS admin 1440 Overview of before.example.com (older): no writes
+== customer 1440 Overview of before.example.com (fresh)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS customer 1440 Overview of before.example.com (fresh): the backup light is neutral
+PASS customer 1440 Overview of before.example.com (fresh): the light says when the first backup comes
+PASS customer 1440 Overview of before.example.com (fresh): the backup is not in "needs a look"
+PASS customer 1440 Overview of before.example.com (fresh): no sideways scrolling (1440/1440 <= 1440)
+PASS customer 1440 Overview of before.example.com (fresh): no page errors
+PASS customer 1440 Overview of before.example.com (fresh): every request answered, none refused
+PASS customer 1440 Overview of before.example.com (fresh): no writes
+== customer 1440 Overview of after.example.com (night)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS customer 1440 Overview of after.example.com (night): the backup light is neutral
+PASS customer 1440 Overview of after.example.com (night): the light says when the first backup comes
+PASS customer 1440 Overview of after.example.com (night): the backup is not in "needs a look"
+PASS customer 1440 Overview of after.example.com (night): no sideways scrolling (1440/1440 <= 1440)
+PASS customer 1440 Overview of after.example.com (night): no page errors
+PASS customer 1440 Overview of after.example.com (night): every request answered, none refused
+PASS customer 1440 Overview of after.example.com (night): no writes
+== customer 1440 Overview of before.example.com (night)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Only Example Hosting (your host) can run a backup now."
+PASS customer 1440 Overview of before.example.com (night): the backup light is attention
+PASS customer 1440 Overview of before.example.com (night): the light says no backup yet
+PASS customer 1440 Overview of before.example.com (night): the backup is in "needs a look"
+PASS customer 1440 Overview of before.example.com (night): the line says what is wrong
+PASS customer 1440 Overview of before.example.com (night): a customer is told who can act
+PASS customer 1440 Overview of before.example.com (night): no sideways scrolling (1440/1440 <= 1440)
+PASS customer 1440 Overview of before.example.com (night): no page errors
+PASS customer 1440 Overview of before.example.com (night): every request answered, none refused
+PASS customer 1440 Overview of before.example.com (night): no writes
+== customer 1440 Overview of missed.example.com (night)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Only Example Hosting (your host) can run a backup now."
+PASS customer 1440 Overview of missed.example.com (night): the backup light is attention
+PASS customer 1440 Overview of missed.example.com (night): the light says no backup yet
+PASS customer 1440 Overview of missed.example.com (night): the backup is in "needs a look"
+PASS customer 1440 Overview of missed.example.com (night): the line says what is wrong
+PASS customer 1440 Overview of missed.example.com (night): a customer is told who can act
+PASS customer 1440 Overview of missed.example.com (night): no sideways scrolling (1440/1440 <= 1440)
+PASS customer 1440 Overview of missed.example.com (night): no page errors
+PASS customer 1440 Overview of missed.example.com (night): every request answered, none refused
+PASS customer 1440 Overview of missed.example.com (night): no writes
+== customer 1440 Overview of missed.example.com (older)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS customer 1440 Overview of missed.example.com (older): the backup light is neutral
+PASS customer 1440 Overview of missed.example.com (older): the light says when the first backup comes
+PASS customer 1440 Overview of missed.example.com (older): the backup is not in "needs a look"
+PASS customer 1440 Overview of missed.example.com (older): no sideways scrolling (1440/1440 <= 1440)
+PASS customer 1440 Overview of missed.example.com (older): no page errors
+PASS customer 1440 Overview of missed.example.com (older): every request answered, none refused
+PASS customer 1440 Overview of missed.example.com (older): no writes
+== customer 1440 Overview of before.example.com (older)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Only Example Hosting (your host) can run a backup now."
+PASS customer 1440 Overview of before.example.com (older): the backup light is attention
+PASS customer 1440 Overview of before.example.com (older): the light says no backup yet
+PASS customer 1440 Overview of before.example.com (older): the backup is in "needs a look"
+PASS customer 1440 Overview of before.example.com (older): the line says what is wrong
+PASS customer 1440 Overview of before.example.com (older): a customer is told who can act
+PASS customer 1440 Overview of before.example.com (older): no sideways scrolling (1440/1440 <= 1440)
+PASS customer 1440 Overview of before.example.com (older): no page errors
+PASS customer 1440 Overview of before.example.com (older): every request answered, none refused
+PASS customer 1440 Overview of before.example.com (older): no writes
+== customer 1440 Home (night)
+  backup items: ["before.example.com: no backup yetThe panel has no record of a backup of it.Check its Backups tab. If no backup is listed there, contact Example Hosting (your host).Open Backups"]
+PASS customer 1440 Home (night): before.example.com is named
+PASS customer 1440 Home (night): after.example.com is not named
+  NOTE missed.example.com on a customer's Home: not named (48-hour rule: the Websites list carries no last nightly time)
+PASS customer 1440 Home (night): no sideways scrolling (1440/1440 <= 1440)
+PASS customer 1440 Home (night): no page errors
+PASS customer 1440 Home (night): every request answered, none refused
+PASS customer 1440 Home (night): no writes
+== admin 390 Backups page (fresh)
+  facts (neutral): "3 waiting for their first nightly backupNo nightly backup has run since backup storage was set up. The first one runs at 2:30 AM, your time."
+  never: ""
+  first nightly note: "No nightly backup has run since backup storage was set up. The first one runs at 2:30 AM, your time."
+PASS admin 390 Backups page (fresh): the line says all three wait for their first nightly backup
+PASS admin 390 Backups page (fresh): neutral, not a warning
+PASS admin 390 Backups page (fresh): no list of websites to back up by hand
+PASS admin 390 Backups page (fresh): says the first nightly backup is still to come, and when
+PASS admin 390 Backups page (fresh): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Backups page (fresh): no page errors
+PASS admin 390 Backups page (fresh): every request answered, none refused
+PASS admin 390 Backups page (fresh): no writes
+== admin 390 Backups page (night)
+  facts (warning): "2 not backed up yet, 1 succeeded, 1 waiting for its first nightly backupNot backed up yet: before.example.com, missed.example.com. Back each one up from its Backups tab."
+  never: "Not backed up yet: before.example.com, missed.example.com. Back each one up from its Backups tab."
+  first nightly note: ""
+PASS admin 390 Backups page (night): the line counts each case once
+PASS admin 390 Backups page (night): warning (two missed a night)
+PASS admin 390 Backups page (night): before (10 days) and missed (30 hours, before the night began) are named
+PASS admin 390 Backups page (night): after.example.com (made after the night began) is not named in the last backups
+PASS admin 390 Backups page (night): no first-nightly note once a nightly backup has run
+PASS admin 390 Backups page (night): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Backups page (night): no page errors
+PASS admin 390 Backups page (night): every request answered, none refused
+PASS admin 390 Backups page (night): no writes
+== admin 390 Backups page (older)
+  facts (warning): "1 not backed up yet, 1 succeeded, 2 waiting for their first nightly backupNot backed up yet: before.example.com. Back it up from its Backups tab."
+  never: "Not backed up yet: before.example.com. Back it up from its Backups tab."
+  first nightly note: ""
+PASS admin 390 Backups page (older): an older server's answer keeps the 48-hour rule
+PASS admin 390 Backups page (older): only the website made 10 days ago is named; missed (30 hours) waits under the 48-hour rule
+PASS admin 390 Backups page (older): no first-nightly note without the field
+PASS admin 390 Backups page (older): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Backups page (older): no page errors
+PASS admin 390 Backups page (older): every request answered, none refused
+PASS admin 390 Backups page (older): no writes
+== admin 390 Home (fresh)
+  attention: []
+  backup-never: ""
+PASS admin 390 Home (fresh): no website is named for having no backup right after storage is set up
+PASS admin 390 Home (fresh): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Home (fresh): no page errors
+PASS admin 390 Home (fresh): every request answered, none refused
+PASS admin 390 Home (fresh): no writes
+== admin 390 Home (night)
+  attention: ["attention-backup-never"]
+  backup-never: "2 websites have no backup yetbefore.example.com and missed.example.com. Back each one up from its Backups tab.Open Backups"
+PASS admin 390 Home (night): names before and missed, as the Backups page does, not after
+PASS admin 390 Home (night): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Home (night): no page errors
+PASS admin 390 Home (night): every request answered, none refused
+PASS admin 390 Home (night): no writes
+== admin 390 Home (older)
+  attention: ["attention-backup-never"]
+  backup-never: "before.example.com: no backup yetThe panel has no record of a backup of it. Back it up from its Backups tab.Open its Backups tab"
+PASS admin 390 Home (older): an older server's answer: the 48-hour rule, only before is named
+PASS admin 390 Home (older): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Home (older): no page errors
+PASS admin 390 Home (older): every request answered, none refused
+PASS admin 390 Home (older): no writes
+== admin 390 Overview of before.example.com (fresh)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS admin 390 Overview of before.example.com (fresh): the backup light is neutral
+PASS admin 390 Overview of before.example.com (fresh): the light says when the first backup comes
+PASS admin 390 Overview of before.example.com (fresh): the backup is not in "needs a look"
+PASS admin 390 Overview of before.example.com (fresh): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Overview of before.example.com (fresh): no page errors
+PASS admin 390 Overview of before.example.com (fresh): every request answered, none refused
+PASS admin 390 Overview of before.example.com (fresh): no writes
+== admin 390 Overview of after.example.com (night)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS admin 390 Overview of after.example.com (night): the backup light is neutral
+PASS admin 390 Overview of after.example.com (night): the light says when the first backup comes
+PASS admin 390 Overview of after.example.com (night): the backup is not in "needs a look"
+PASS admin 390 Overview of after.example.com (night): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Overview of after.example.com (night): no page errors
+PASS admin 390 Overview of after.example.com (night): every request answered, none refused
+PASS admin 390 Overview of after.example.com (night): no writes
+== admin 390 Overview of before.example.com (night)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Open Backups for Recent backup"
+PASS admin 390 Overview of before.example.com (night): the backup light is attention
+PASS admin 390 Overview of before.example.com (night): the light says no backup yet
+PASS admin 390 Overview of before.example.com (night): the backup is in "needs a look"
+PASS admin 390 Overview of before.example.com (night): the line says what is wrong
+PASS admin 390 Overview of before.example.com (night): an admin gets its Backups tab
+PASS admin 390 Overview of before.example.com (night): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Overview of before.example.com (night): no page errors
+PASS admin 390 Overview of before.example.com (night): every request answered, none refused
+PASS admin 390 Overview of before.example.com (night): no writes
+== admin 390 Overview of missed.example.com (night)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Open Backups for Recent backup"
+PASS admin 390 Overview of missed.example.com (night): the backup light is attention
+PASS admin 390 Overview of missed.example.com (night): the light says no backup yet
+PASS admin 390 Overview of missed.example.com (night): the backup is in "needs a look"
+PASS admin 390 Overview of missed.example.com (night): the line says what is wrong
+PASS admin 390 Overview of missed.example.com (night): an admin gets its Backups tab
+PASS admin 390 Overview of missed.example.com (night): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Overview of missed.example.com (night): no page errors
+PASS admin 390 Overview of missed.example.com (night): every request answered, none refused
+PASS admin 390 Overview of missed.example.com (night): no writes
+== admin 390 Overview of missed.example.com (older)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS admin 390 Overview of missed.example.com (older): the backup light is neutral
+PASS admin 390 Overview of missed.example.com (older): the light says when the first backup comes
+PASS admin 390 Overview of missed.example.com (older): the backup is not in "needs a look"
+PASS admin 390 Overview of missed.example.com (older): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Overview of missed.example.com (older): no page errors
+PASS admin 390 Overview of missed.example.com (older): every request answered, none refused
+PASS admin 390 Overview of missed.example.com (older): no writes
+== admin 390 Overview of before.example.com (older)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Open Backups for Recent backup"
+PASS admin 390 Overview of before.example.com (older): the backup light is attention
+PASS admin 390 Overview of before.example.com (older): the light says no backup yet
+PASS admin 390 Overview of before.example.com (older): the backup is in "needs a look"
+PASS admin 390 Overview of before.example.com (older): the line says what is wrong
+PASS admin 390 Overview of before.example.com (older): an admin gets its Backups tab
+PASS admin 390 Overview of before.example.com (older): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Overview of before.example.com (older): no page errors
+PASS admin 390 Overview of before.example.com (older): every request answered, none refused
+PASS admin 390 Overview of before.example.com (older): no writes
+== customer 390 Overview of before.example.com (fresh)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS customer 390 Overview of before.example.com (fresh): the backup light is neutral
+PASS customer 390 Overview of before.example.com (fresh): the light says when the first backup comes
+PASS customer 390 Overview of before.example.com (fresh): the backup is not in "needs a look"
+PASS customer 390 Overview of before.example.com (fresh): no sideways scrolling (390/390 <= 390)
+PASS customer 390 Overview of before.example.com (fresh): no page errors
+PASS customer 390 Overview of before.example.com (fresh): every request answered, none refused
+PASS customer 390 Overview of before.example.com (fresh): no writes
+== customer 390 Overview of after.example.com (night)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS customer 390 Overview of after.example.com (night): the backup light is neutral
+PASS customer 390 Overview of after.example.com (night): the light says when the first backup comes
+PASS customer 390 Overview of after.example.com (night): the backup is not in "needs a look"
+PASS customer 390 Overview of after.example.com (night): no sideways scrolling (390/390 <= 390)
+PASS customer 390 Overview of after.example.com (night): no page errors
+PASS customer 390 Overview of after.example.com (night): every request answered, none refused
+PASS customer 390 Overview of after.example.com (night): no writes
+== customer 390 Overview of before.example.com (night)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Only Example Hosting (your host) can run a backup now."
+PASS customer 390 Overview of before.example.com (night): the backup light is attention
+PASS customer 390 Overview of before.example.com (night): the light says no backup yet
+PASS customer 390 Overview of before.example.com (night): the backup is in "needs a look"
+PASS customer 390 Overview of before.example.com (night): the line says what is wrong
+PASS customer 390 Overview of before.example.com (night): a customer is told who can act
+PASS customer 390 Overview of before.example.com (night): no sideways scrolling (390/390 <= 390)
+PASS customer 390 Overview of before.example.com (night): no page errors
+PASS customer 390 Overview of before.example.com (night): every request answered, none refused
+PASS customer 390 Overview of before.example.com (night): no writes
+== customer 390 Overview of missed.example.com (night)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Only Example Hosting (your host) can run a backup now."
+PASS customer 390 Overview of missed.example.com (night): the backup light is attention
+PASS customer 390 Overview of missed.example.com (night): the light says no backup yet
+PASS customer 390 Overview of missed.example.com (night): the backup is in "needs a look"
+PASS customer 390 Overview of missed.example.com (night): the line says what is wrong
+PASS customer 390 Overview of missed.example.com (night): a customer is told who can act
+PASS customer 390 Overview of missed.example.com (night): no sideways scrolling (390/390 <= 390)
+PASS customer 390 Overview of missed.example.com (night): no page errors
+PASS customer 390 Overview of missed.example.com (night): every request answered, none refused
+PASS customer 390 Overview of missed.example.com (night): no writes
+== customer 390 Overview of missed.example.com (older)
+  backup light (neutral): "First backup at the next nightly backup 02:30 server time"
+  needs-a-look backup line: ""
+PASS customer 390 Overview of missed.example.com (older): the backup light is neutral
+PASS customer 390 Overview of missed.example.com (older): the light says when the first backup comes
+PASS customer 390 Overview of missed.example.com (older): the backup is not in "needs a look"
+PASS customer 390 Overview of missed.example.com (older): no sideways scrolling (390/390 <= 390)
+PASS customer 390 Overview of missed.example.com (older): no page errors
+PASS customer 390 Overview of missed.example.com (older): every request answered, none refused
+PASS customer 390 Overview of missed.example.com (older): no writes
+== customer 390 Overview of before.example.com (older)
+  backup light (attention): "No backup yet"
+  needs-a-look backup line: "Recent backup No backup yet. Backups run every night at 02:30. Only Example Hosting (your host) can run a backup now."
+PASS customer 390 Overview of before.example.com (older): the backup light is attention
+PASS customer 390 Overview of before.example.com (older): the light says no backup yet
+PASS customer 390 Overview of before.example.com (older): the backup is in "needs a look"
+PASS customer 390 Overview of before.example.com (older): the line says what is wrong
+PASS customer 390 Overview of before.example.com (older): a customer is told who can act
+PASS customer 390 Overview of before.example.com (older): no sideways scrolling (390/390 <= 390)
+PASS customer 390 Overview of before.example.com (older): no page errors
+PASS customer 390 Overview of before.example.com (older): every request answered, none refused
+PASS customer 390 Overview of before.example.com (older): no writes
+== customer 390 Home (night)
+  backup items: ["before.example.com: no backup yetThe panel has no record of a backup of it.Check its Backups tab. If no backup is listed there, contact Example Hosting (your host).Open Backups"]
+PASS customer 390 Home (night): before.example.com is named
+PASS customer 390 Home (night): after.example.com is not named
+  NOTE missed.example.com on a customer's Home: not named (48-hour rule: the Websites list carries no last nightly time)
+PASS customer 390 Home (night): no sideways scrolling (390/390 <= 390)
+PASS customer 390 Home (night): no page errors
+PASS customer 390 Home (night): every request answered, none refused
+PASS customer 390 Home (night): no writes
+
+282 PASS, 0 FAIL

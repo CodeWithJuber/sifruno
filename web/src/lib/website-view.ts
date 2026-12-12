@@ -2,7 +2,7 @@ import { dayLabel, httpsState } from "./websites-api";
 import type { WebsiteDetail, WebsiteHttps } from "./websites-api";
 import { formatWhen, jobFailure } from "./site-backups-api";
 import type { JobResult, SiteBackups } from "./site-backups-api";
-import { lastBackupAt, recentBackupHours, renewalOverdue, tabsFor } from "./site-page";
+import { awaitsFirstNightly, backupDaysOld, lastBackupAt, renewalOverdue, tabsFor } from "./site-page";
 import type { HealthLine, SiteTab, SiteTabId } from "./site-page";
 import type { AliasHttps } from "./site-domains-api";
 
@@ -35,12 +35,13 @@ export function certificateFact(https: WebsiteHttps, now: Date = new Date()): Fa
   return { id: "https", tone: renewalOverdue(state.until, now) ? "attention" : "ok", text: "HTTPS until", when: dayLabel(state.until) };
 }
 
-// A website made less than recentBackupHours ago has had no night yet, so
-// having no backup is expected, not a problem.
-const isNew = (createdAt: string | undefined, now: Date) => {
-  const made = createdAt ? Date.parse(createdAt) : NaN;
-  return Number.isFinite(made) && now.getTime() - made < recentBackupHours * 60 * 60 * 1000;
-};
+// Said of a website the backups were listed for and none was found.
+export const noBackupYet = "There is no backup of the website yet.";
+// Said on Home of a website the panel has no backup record of: Home reads
+// only the list's last_backup, the panel's own record of its backup jobs,
+// which "says nothing of the backups kept" (Website.LastBackup in
+// internal/api/websites.go). The website's Backups tab lists those.
+export const noBackupRecord = "The panel has no record of a backup of it.";
 
 // What is known of a website's backups. Its page reads them all
 // (SiteBackups); a customer's Home has only the last backup the Websites
@@ -84,14 +85,20 @@ export function backupNote(backups: BackupRecord, host = "your host"): BackupNot
   const listed = listedBackups(backups);
   const newestAt = listed ? lastBackupAt(listed) : undefined;
   const newest = newestAt === undefined ? undefined : formatWhen(new Date(newestAt).toISOString(), backups.timezone);
-  const kept = !listed ? "" : newest ? `The newest backup is from ${newest}.` : "There is no backup of the website yet.";
+  const kept = !listed ? "" : newest ? `The newest backup is from ${newest}.` : noBackupYet;
   return { failed: { when, why: failure.why, next: failure.customerNext, ...(newest === undefined ? {} : { newest }),
     detail: [`It failed ${when}.`, failure.why.trim(), kept].filter(Boolean).join(" ") } };
 }
 
 // The newest backup, or why there is none. failed: the backups could not
-// be read; no data and not failed is still being read.
-export function backupFact(backups: SiteBackups | undefined, failed: boolean, now: Date = new Date(), createdAt?: string): Fact {
+// be read; no data and not failed is still being read. A website with no
+// backup that waits for its first nightly backup (awaitsFirstNightly in
+// site-page.ts, by the answer's waits_first_nightly) is not a problem: the
+// light says when that backup comes, at the server's nightly time. One
+// whose hosting account needs a check (state recovery_required) is skipped
+// by the nightly backup, so with no backup it needs a look, whatever an
+// older server's answer would let the 48-hour rule say.
+export function backupFact(backups: SiteBackups | undefined, failed: boolean, now: Date = new Date(), createdAt?: string, state?: string): Fact {
   if (!backups) return failed ? { id: "backup", tone: "neutral", text: "Backups not read" } : { id: "backup", tone: "neutral", text: "Reading backups" };
   if (!backups.configured) return { id: "backup", tone: "problem", text: "Backups not set up" };
   if (!backups.ready) return { id: "backup", tone: "problem", text: "Backups cannot run" };
@@ -100,16 +107,20 @@ export function backupFact(backups: SiteBackups | undefined, failed: boolean, no
   if (lastFailed) return { id: "backup", tone: "problem", text: "Last backup failed", when: formatWhen(lastFailed.finished_at, backups.timezone) };
   // The backups could not be listed: there may well be some.
   if (last === undefined && backups.snapshots_error) return { id: "backup", tone: "neutral", text: "Backups not listed" };
-  if (last === undefined) return isNew(createdAt, now) ? { id: "backup", tone: "neutral", text: `First backup tonight at ${backups.nightly_at || "02:30"}` } : { id: "backup", tone: "attention", text: "No backup yet" };
+  if (last === undefined) {
+    return state !== "recovery_required" && awaitsFirstNightly(backups.waits_first_nightly, createdAt, now)
+      ? { id: "backup", tone: "neutral", text: "First backup at the next nightly backup", when: `${backups.nightly_at || "02:30"} server time` }
+      : { id: "backup", tone: "attention", text: "No backup yet" };
+  }
   const when = formatWhen(new Date(last).toISOString(), backups.timezone);
-  return { id: "backup", tone: now.getTime() - last > recentBackupHours * 60 * 60 * 1000 ? "attention" : "ok", text: "Backed up", when };
+  return { id: "backup", tone: backupDaysOld(last, now) === undefined ? "ok" : "attention", text: "Backed up", when };
 }
 
 // The header's lights, in reading order. A partly deleted website has no
 // hosting account, so only its state is said.
 export function headerFacts(site: Pick<WebsiteDetail, "state" | "https" | "created_at">, backups: SiteBackups | undefined, backupsFailed: boolean, now: Date = new Date()): Fact[] {
   if (site.state === "partly_deleted") return [stateFact(site.state)];
-  return [stateFact(site.state), certificateFact(site.https, now), backupFact(backups, backupsFailed, now, site.created_at)];
+  return [stateFact(site.state), certificateFact(site.https, now), backupFact(backups, backupsFailed, now, site.created_at, site.state)];
 }
 
 // Every section is a tab of its own: no Simple and Advanced view. Settings
@@ -135,9 +146,10 @@ export function aliasFact(https: AliasHttps): Pick<Fact, "tone" | "text"> {
 }
 
 // The checklist's lines that need the person: the rest is already in the
-// header's lights. A new website's missing first backup is not one.
-export function needsAttention(lines: HealthLine[], createdAt?: string, now: Date = new Date()): HealthLine[] {
-  return lines.filter((line) => (line.state === "attention" || line.state === "problem") && !(line.id === "backups" && line.state === "attention" && line.detail.startsWith("No backup yet") && isNew(createdAt, now)));
+// header's lights. A website waiting for its first nightly backup has a
+// line that needs no look (backupLine in site-page.ts), so it is not one.
+export function needsAttention(lines: HealthLine[]): HealthLine[] {
+  return lines.filter((line) => line.state === "attention" || line.state === "problem");
 }
 
 // ---- The websites list ----------------------------------------------------------

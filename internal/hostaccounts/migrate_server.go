@@ -133,6 +133,10 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	if err != nil {
 		return nil, &MigrationError{Step: "source", Detail: "Apache on the old server names its virtual hosts in more than 64 files, more than this version reads."}
 	}
+	// httpd -S also prints the Define variables Apache holds once it has
+	// read its whole configuration (DUMP_RUN_CFG), which apacheMain reads
+	// a variable from where its own walk cannot.
+	defines := sitesource.ParseApacheDefineTable(out)
 	hasApache := len(bytes.TrimSpace(out)) > 0
 	var apache []sitesource.ApacheSite
 	var mods sitesource.ApacheModules
@@ -178,7 +182,7 @@ func (s *store) serverSites(ctx context.Context, m migrationRecord) ([]sitesourc
 	}
 	var lib sitesource.ModPHPLibrary
 	if hasApache {
-		main, err := s.apacheMain(ctx, m, mods)
+		main, err := s.apacheMain(ctx, m, mods, defines)
 		if err != nil {
 			return nil, err
 		}
@@ -266,8 +270,13 @@ func (s *store) apacheModules(ctx context.Context, m migrationRecord) (sitesourc
 // not known, and on each relative path that its ServerRoot is not known,
 // and leaves each site's PHP as its virtual host alone shows it. A list
 // of modules that could not be read leaves the <IfModule> sections not
-// known, as before the list was read.
-func (s *store) apacheMain(ctx context.Context, m migrationRecord, mods sitesource.ApacheModules) (*sitesource.ApacheMain, error) {
+// known, as before the list was read. defines is the table of Define
+// variables the virtual hosts' listing (httpd -S) printed
+// (sitesource.ParseApacheDefineTable): a variable the walk through the
+// files cannot give a value takes the table's where no line can have
+// changed it since (sitesource.ParseApacheMainDefined). It asks the old
+// server nothing more.
+func (s *store) apacheMain(ctx context.Context, m migrationRecord, mods sitesource.ApacheModules, defines sitesource.ApacheDefineTable) (*sitesource.ApacheMain, error) {
 	out, code, _, err := s.serverCommand(ctx, m, sitesource.ApacheIncludesCommand, 4<<20)
 	switch {
 	case errors.Is(err, ErrUnavailable) || err == nil && code != 0:
@@ -290,7 +299,7 @@ func (s *store) apacheMain(ctx context.Context, m migrationRecord, mods sitesour
 			files = data
 		}
 	}
-	main, err := sitesource.ParseApacheMainLoaded(inc, files, mods)
+	main, err := sitesource.ParseApacheMainDefined(inc, files, mods, defines)
 	if err != nil {
 		return sitesource.ParseApacheMainLoaded(nil, nil, mods)
 	}
@@ -1217,15 +1226,48 @@ func (s *store) serverChainFile(ctx context.Context, m migrationRecord, file str
 // carried; the pool's and PHP_VALUE's own are the site's notes already. A
 // conversion that is not Native carries nothing, so it is left as it is.
 // An Apache site whose PHP was mod_php lays its virtual host's settings
-// instead (modPHPSettings).
+// instead (modPHPSettings). The root .htaccess's php_value and php_flag
+// lines are judged first, as the folders' are (sitesource.HtaccessRootPHP):
+// they carry only where the old server's Apache read the file, let it hold
+// them and applied them through mod_php, so under PHP-FPM, inside an
+// <IfModule> for another PHP version's module, or where AllowOverride did
+// not let Apache read them, they carry nothing, and the plan says why or
+// warns of a website Apache answered with an error; where Sifruno cannot
+// tell (the main server's configuration not read, a handler it does not
+// know), they carry as written, as they always have, with a note that says
+// so. The php_value and php_flag lines of the folders' .htaccess files
+// carry for their folders only where mod_php applied them
+// (sitesource.HtaccessFolderPHP); the plan names the others and why, and
+// warns of a folder the old server's Apache answered with an error
+// because it could not read such a line, or because its AllowOverride did
+// not let the folder's .htaccess hold one. A .htaccess the old server's
+// Apache never read (AllowOverride None) is a warning too
+// (sitesource.UnreadHtaccess): its lines did nothing there, and the copy
+// applies the ones the move carries. So is one Apache read whose other
+// lines its AllowOverride did not let it hold, or no module it loaded
+// declares (sitesource.RefusedHtaccess): Apache answered that folder with
+// 500, or under Nonfatal skipped the line, and the copy applies the rules
+// the move carries from it; it carries them as before.
 func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
 	if !conv.Native {
 		return nil
 	}
-	if site.Server == "apache" && site.PHPValue.ModPHP {
-		return modPHPSettings(conv, scanned, site)
+	// An OpenLiteSpeed site's root lines keep their own notes below.
+	var rootNotes []sitemodel.Item
+	if site.Server != "openlitespeed" {
+		rootApplied, notes, rootWarnings := sitesource.HtaccessRootPHP(site, conv.RootLines)
+		conv.PHPSettings = htaccess.RootPHPSettings(rootApplied)
+		conv.Warnings = append(conv.Warnings, rootWarnings...)
+		rootNotes = notes
 	}
-	var items []sitemodel.Item
+	applied, folderNotes, folderWarnings := sitesource.HtaccessFolderPHP(site, conv.FolderLines)
+	conv.Warnings = append(conv.Warnings, folderWarnings...)
+	conv.Warnings = append(conv.Warnings, sitesource.UnreadHtaccess(site, scanned.Files)...)
+	conv.Warnings = append(conv.Warnings, sitesource.RefusedHtaccess(site, scanned.Files, conv.RootLines, conv.FolderLines)...)
+	if site.Server == "apache" && site.PHPValue.ModPHP {
+		return modPHPSettings(conv, scanned, site, rootNotes, applied, folderNotes)
+	}
+	items := rootNotes
 	source := "PHP-FPM pool"
 	if site.Server == "openlitespeed" {
 		source = "OpenLiteSpeed virtual host"
@@ -1293,7 +1335,7 @@ func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResul
 		items = append(items, folderItems(notes)...)
 	}
 	conv.PHPSettings = htaccess.MergePHPSettings(conv.PHPSettings, later...)
-	return items
+	return append(items, folderNotes...)
 }
 
 // userINIWhat opens a plan note on the .user.ini files a site's PHP did
@@ -1330,8 +1372,13 @@ func folderItems(notes []htaccess.FolderNote) []sitemodel.Item {
 // was taken to be mod_php, and why: the old server's own Apache
 // configuration hands PHP files to it (site.ModPHP, read where Apache
 // reads it), or the virtual host alone shows it, which a person can check.
-// The virtual host's lines that do not carry are the site's notes already.
-func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
+// The virtual host's lines that do not carry are the site's notes already,
+// and the root .htaccess's those mod_php did not apply (rootNotes, from
+// sitesource.HtaccessRootPHP, which left conv.PHPSettings with the ones it
+// did). The folders' settings merge the virtual host's <Directory> lines
+// with the lines of the folders' .htaccess files mod_php applied
+// (htaccessLines), after the notes on those it did not (htaccessNotes).
+func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite, rootNotes []sitemodel.Item, htaccessLines []htaccess.FolderPHPLine, htaccessNotes []sitemodel.Item) []sitemodel.Item {
 	vhost := site.PHPValue
 	items := []sitemodel.Item{{Part: "info", Text: "The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.", Where: site.Where}}
 	if site.ModPHP != "" {
@@ -1350,6 +1397,7 @@ func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, 
 		}
 		return "", false
 	}
+	items = append(items, rootNotes...)
 	var kept []htaccess.PHPSetting
 	for _, p := range conv.PHPSettings {
 		if where, locked := lockedAt(p.Name); locked {
@@ -1362,9 +1410,11 @@ func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, 
 	conv.PHPSettings = htaccess.MergePHPSettings(vhost.Settings, kept)
 	// The PHP settings the old server gave single folders below the
 	// document root, over the site's own as the copy carries them.
-	folders, notes, warnings := sitesource.ModPHPFolders(site.FolderPHP, conv.PHPSettings, vhost.AdminNotCarried)
+	lines := append(slices.Clone(site.FolderPHP), htaccessLines...)
+	folders, notes, warnings := sitesource.ModPHPFolders(lines, conv.PHPSettings, vhost.AdminNotCarried)
 	conv.PHPFolders = folders
 	conv.Warnings = append(conv.Warnings, warnings...)
+	items = append(items, htaccessNotes...)
 	items = append(items, notes...)
 	if site.Pool != "" {
 		items = append(items, sitemodel.Item{Part: "php", Text: "The PHP-FPM pool " + clipText(site.Pool, 256) + " did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.", Where: clipText(site.Pool, 256)})

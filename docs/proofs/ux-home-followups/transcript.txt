@@ -1,0 +1,540 @@
+== admin 1440 Home (one of each)
+  old: "old.example.com: not backed up for over 2 days" | "Warning: old.example.com: not backed up for over 2 days The last backup is 4 days old, Dec 8, 2026, 2:10 AM. Back it up from its Backups tab. Open its Backups tab" | [Open its Backups tab -> /websites/sites/000000000000000000000000000000a3/backups]
+  never: "never.example.com: no backup yet" | "Warning: never.example.com: no backup yet The panel has no record of a backup of it. Back it up from its Backups tab. Open its Backups tab" | [Open its Backups tab -> /websites/sites/000000000000000000000000000000a4/backups]
+  dns: "shop.example.com: certificate not renewed" | "Warning: shop.example.com: certificate not renewed Ends Dec 22, 2026. The panel does not show why. The most common cause is that shop.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/000000000000000000000000000000a1/domains]
+  folder: "folder.example.com: certificate not renewed" | "Warning: folder.example.com: certificate not renewed Ends Dec 22, 2026. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Next step: fix the folder on the website's Settings tab. Open Settings" | [Open Settings -> /websites/sites/000000000000000000000000000000a2/settings]
+PASS admin 1440 Home (one of each): the old backup is named, "not backed up for over 2 days"
+PASS admin 1440 Home (one of each): it says how old, when, and what to do
+PASS admin 1440 Home (one of each): it links to the website's Backups tab
+PASS admin 1440 Home (one of each): the website with no backup record is named, "no backup yet"
+PASS admin 1440 Home (one of each): "The panel has no record of a backup of it", with its Backups tab
+PASS admin 1440 Home (one of each): no "There is no backup of the website yet", no "nothing to restore"
+PASS admin 1440 Home (one of each): the website made 2 hours ago is not named
+PASS admin 1440 Home (one of each): the certificate not renewed is named
+PASS admin 1440 Home (one of each): DNS: the panel does not show why, DNS the most common cause, 6 hours or a week
+PASS admin 1440 Home (one of each): DNS: it links to Domains and SSL
+PASS admin 1440 Home (one of each): folder: the folder is the cause, with the step
+PASS admin 1440 Home (one of each): folder: it links to the website's Settings
+PASS admin 1440 Home (one of each): with certificates set up, no item says they are not
+PASS admin 1440 Home (one of each): no "a month before", "every few hours" or "within a day"
+PASS admin 1440 Home (one of each): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Home (one of each): no page errors
+PASS admin 1440 Home (one of each): every request answered, none refused
+== admin 390 Home (one of each)
+  old: "old.example.com: not backed up for over 2 days" | "Warning: old.example.com: not backed up for over 2 days The last backup is 4 days old, Dec 8, 2026, 2:10 AM. Back it up from its Backups tab. Open its Backups tab" | [Open its Backups tab -> /websites/sites/000000000000000000000000000000a3/backups]
+  never: "never.example.com: no backup yet" | "Warning: never.example.com: no backup yet The panel has no record of a backup of it. Back it up from its Backups tab. Open its Backups tab" | [Open its Backups tab -> /websites/sites/000000000000000000000000000000a4/backups]
+  dns: "shop.example.com: certificate not renewed" | "Warning: shop.example.com: certificate not renewed Ends Dec 22, 2026. The panel does not show why. The most common cause is that shop.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/000000000000000000000000000000a1/domains]
+  folder: "folder.example.com: certificate not renewed" | "Warning: folder.example.com: certificate not renewed Ends Dec 22, 2026. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Next step: fix the folder on the website's Settings tab. Open Settings" | [Open Settings -> /websites/sites/000000000000000000000000000000a2/settings]
+PASS admin 390 Home (one of each): the old backup is named, "not backed up for over 2 days"
+PASS admin 390 Home (one of each): it says how old, when, and what to do
+PASS admin 390 Home (one of each): it links to the website's Backups tab
+PASS admin 390 Home (one of each): the website with no backup record is named, "no backup yet"
+PASS admin 390 Home (one of each): "The panel has no record of a backup of it", with its Backups tab
+PASS admin 390 Home (one of each): no "There is no backup of the website yet", no "nothing to restore"
+PASS admin 390 Home (one of each): the website made 2 hours ago is not named
+PASS admin 390 Home (one of each): the certificate not renewed is named
+PASS admin 390 Home (one of each): DNS: the panel does not show why, DNS the most common cause, 6 hours or a week
+PASS admin 390 Home (one of each): DNS: it links to Domains and SSL
+PASS admin 390 Home (one of each): folder: the folder is the cause, with the step
+PASS admin 390 Home (one of each): folder: it links to the website's Settings
+PASS admin 390 Home (one of each): with certificates set up, no item says they are not
+PASS admin 390 Home (one of each): no "a month before", "every few hours" or "within a day"
+PASS admin 390 Home (one of each): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Home (one of each): no page errors
+PASS admin 390 Home (one of each): every request answered, none refused
+== admin 1440 Home (certificates not set up)
+  plain: "plain.example.com: certificate not renewed" | "Warning: plain.example.com: certificate not renewed Ends Dec 22, 2026. Certificates are not set up on this server, so the panel cannot renew it. Next step: set up certificates on this server before then. The panel then renews it by itself. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/000000000000000000000000000000a6/domains]
+  covered: "covered.example.com: certificate not renewed" | "Warning: covered.example.com: certificate not renewed Ends Dec 22, 2026. Certificates are not set up on this server, so the panel cannot renew it. Next step: set up certificates on this server before then. The panel then renews it by itself. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/000000000000000000000000000000a8/domains]
+PASS admin 1440 Home (certificates not set up): the website with the "off" alias: named, "certificate not renewed"
+PASS admin 1440 Home (certificates not set up): the website with the "off" alias: certificates are not set up, with the step
+PASS admin 1440 Home (certificates not set up): the website with the "off" alias: it links to Domains and SSL (the installer's command)
+PASS admin 1440 Home (certificates not set up): a website whose own aliases cannot tell (the setting is the server's): named, "certificate not renewed"
+PASS admin 1440 Home (certificates not set up): a website whose own aliases cannot tell (the setting is the server's): certificates are not set up, with the step
+PASS admin 1440 Home (certificates not set up): a website whose own aliases cannot tell (the setting is the server's): it links to Domains and SSL (the installer's command)
+PASS admin 1440 Home (certificates not set up): no DNS cause, no "6 hours"
+PASS admin 1440 Home (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Home (certificates not set up): no page errors
+PASS admin 1440 Home (certificates not set up): every request answered, none refused
+== admin 390 Home (certificates not set up)
+  plain: "plain.example.com: certificate not renewed" | "Warning: plain.example.com: certificate not renewed Ends Dec 22, 2026. Certificates are not set up on this server, so the panel cannot renew it. Next step: set up certificates on this server before then. The panel then renews it by itself. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/000000000000000000000000000000a6/domains]
+  covered: "covered.example.com: certificate not renewed" | "Warning: covered.example.com: certificate not renewed Ends Dec 22, 2026. Certificates are not set up on this server, so the panel cannot renew it. Next step: set up certificates on this server before then. The panel then renews it by itself. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/000000000000000000000000000000a8/domains]
+PASS admin 390 Home (certificates not set up): the website with the "off" alias: named, "certificate not renewed"
+PASS admin 390 Home (certificates not set up): the website with the "off" alias: certificates are not set up, with the step
+PASS admin 390 Home (certificates not set up): the website with the "off" alias: it links to Domains and SSL (the installer's command)
+PASS admin 390 Home (certificates not set up): a website whose own aliases cannot tell (the setting is the server's): named, "certificate not renewed"
+PASS admin 390 Home (certificates not set up): a website whose own aliases cannot tell (the setting is the server's): certificates are not set up, with the step
+PASS admin 390 Home (certificates not set up): a website whose own aliases cannot tell (the setting is the server's): it links to Domains and SSL (the installer's command)
+PASS admin 390 Home (certificates not set up): no DNS cause, no "6 hours"
+PASS admin 390 Home (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Home (certificates not set up): no page errors
+PASS admin 390 Home (certificates not set up): every request answered, none refused
+== admin 1440 Home (suspended, needs a check)
+  old: "older.example.com: not backed up for over 2 days" | "Warning: older.example.com: not backed up for over 2 days The last backup is 5 days old, Dec 7, 2026, 2:10 AM. Back it up from its Backups tab. Open its Backups tab" | [Open its Backups tab -> /websites/sites/000000000000000000000000000000e3/backups]
+  repair: "repair.example.com needs repair" | "Problem: repair.example.com needs repair Its page says what to do. Open it" | [Open it -> /websites/sites/000000000000000000000000000000e2]
+PASS admin 1440 Home (suspended, needs a check): the running website with an old backup is named alone
+PASS admin 1440 Home (suspended, needs a check): the website that needs a check is not named for backup
+PASS admin 1440 Home (suspended, needs a check): it has its own item, to its page
+PASS admin 1440 Home (suspended, needs a check): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Home (suspended, needs a check): no page errors
+PASS admin 1440 Home (suspended, needs a check): every request answered, none refused
+== admin 390 Home (suspended, needs a check)
+  old: "older.example.com: not backed up for over 2 days" | "Warning: older.example.com: not backed up for over 2 days The last backup is 5 days old, Dec 7, 2026, 2:10 AM. Back it up from its Backups tab. Open its Backups tab" | [Open its Backups tab -> /websites/sites/000000000000000000000000000000e3/backups]
+  repair: "repair.example.com needs repair" | "Problem: repair.example.com needs repair Its page says what to do. Open it" | [Open it -> /websites/sites/000000000000000000000000000000e2]
+PASS admin 390 Home (suspended, needs a check): the running website with an old backup is named alone
+PASS admin 390 Home (suspended, needs a check): the website that needs a check is not named for backup
+PASS admin 390 Home (suspended, needs a check): it has its own item, to its page
+PASS admin 390 Home (suspended, needs a check): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Home (suspended, needs a check): no page errors
+PASS admin 390 Home (suspended, needs a check): every request answered, none refused
+== admin 1440 Home (several)
+  old: "5 websites not backed up for over 2 days" | "Warning: 5 websites not backed up for over 2 days old-a.example.com (3 days), old-b.example.com (4 days), old-c.example.com (5 days) and 2 more. Back each one up from its Backups tab. Open Backups" | [Open Backups -> /server/backups]
+  never: "4 websites have no backup yet" | "Warning: 4 websites have no backup yet none-f.example.com, none-g.example.com, none-h.example.com and 1 more. Back each one up from its Backups tab. Open Backups" | [Open Backups -> /server/backups]
+PASS admin 1440 Home (several): one item for the five old backups
+PASS admin 1440 Home (several): three named with their days, then "and 2 more"
+PASS admin 1440 Home (several): it opens the Backups page
+PASS admin 1440 Home (several): one item for the four never backed up, with the Backups page
+PASS admin 1440 Home (several): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Home (several): no page errors
+PASS admin 1440 Home (several): every request answered, none refused
+== admin 390 Home (several)
+  old: "5 websites not backed up for over 2 days" | "Warning: 5 websites not backed up for over 2 days old-a.example.com (3 days), old-b.example.com (4 days), old-c.example.com (5 days) and 2 more. Back each one up from its Backups tab. Open Backups" | [Open Backups -> /server/backups]
+  never: "4 websites have no backup yet" | "Warning: 4 websites have no backup yet none-f.example.com, none-g.example.com, none-h.example.com and 1 more. Back each one up from its Backups tab. Open Backups" | [Open Backups -> /server/backups]
+PASS admin 390 Home (several): one item for the five old backups
+PASS admin 390 Home (several): three named with their days, then "and 2 more"
+PASS admin 390 Home (several): it opens the Backups page
+PASS admin 390 Home (several): one item for the four never backed up, with the Backups page
+PASS admin 390 Home (several): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Home (several): no page errors
+PASS admin 390 Home (several): every request answered, none refused
+== admin 1440 Home (backup storage not set up)
+  backups-off: "No website is backed up" | "Problem: No website is backed up Backup storage is not set up. Set up backups"
+PASS admin 1440 Home (backup storage not set up): "No website is backed up", as before
+PASS admin 1440 Home (backup storage not set up): no item per website beside it
+PASS admin 1440 Home (backup storage not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Home (backup storage not set up): no page errors
+PASS admin 1440 Home (backup storage not set up): every request answered, none refused
+== admin 390 Home (backup storage not set up)
+  backups-off: "No website is backed up" | "Problem: No website is backed up Backup storage is not set up. Set up backups"
+PASS admin 390 Home (backup storage not set up): "No website is backed up", as before
+PASS admin 390 Home (backup storage not set up): no item per website beside it
+PASS admin 390 Home (backup storage not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Home (backup storage not set up): no page errors
+PASS admin 390 Home (backup storage not set up): every request answered, none refused
+== customer 1440 Home (one of each)
+  old: "old.example.com: not backed up for over 2 days" | "Warning: old.example.com: not backed up for over 2 days The last backup is 4 days old, Dec 8, 2026, 2:10 AM. Only Example Hosting (your host) can run a backup now. Contact Example Hosting (your host). Open Backups" | [Open Backups -> /websites/sites/000000000000000000000000000000a3/backups]
+  never: "never.example.com: no backup yet" | "Warning: never.example.com: no backup yet The panel has no record of a backup of it. Check its Backups tab. If no backup is listed there, contact Example Hosting (your host). Open Backups" | [Open Backups -> /websites/sites/000000000000000000000000000000a4/backups]
+  dns: "shop.example.com: certificate not renewed" | "Warning: shop.example.com: certificate not renewed It ends Dec 22, 2026. The panel does not show why. The most common cause is that shop.example.com no longer points at your website. Check in Domains and SSL that shop.example.com still points at your website. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact Example Hosting (your host) now: only they can see why. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/000000000000000000000000000000a1/domains]
+  folder: "folder.example.com: certificate not renewed" | "Warning: folder.example.com: certificate not renewed It ends Dec 22, 2026. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. Next step: contact Example Hosting (your host) before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week." | [undefined -> undefined]
+  folderItem: "folder.example.com: the website's folder was changed" | "Problem: folder.example.com: the website's folder was changed public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load. Put public_html back as it was. If you cannot, contact Example Hosting (your host)." | [undefined -> undefined]
+PASS customer 1440 Home (one of each): the old backup is named, with how old and when
+PASS customer 1440 Home (one of each): only the host, by name, can run a backup now
+PASS customer 1440 Home (one of each): it links to the website's Backups tab
+PASS customer 1440 Home (one of each): no backup record: check its Backups tab, then the host
+PASS customer 1440 Home (one of each): it links to its Backups tab
+PASS customer 1440 Home (one of each): no "nothing to restore"
+PASS customer 1440 Home (one of each): the website made 2 hours ago is not named
+PASS customer 1440 Home (one of each): DNS: the cause and the check, 6 hours or a week
+PASS customer 1440 Home (one of each): DNS: it links to Domains and SSL
+PASS customer 1440 Home (one of each): folder: contact the host, and what to tell them
+PASS customer 1440 Home (one of each): folder: no link, no Files
+PASS customer 1440 Home (one of each): the folder's own item still says the host is who to contact
+PASS customer 1440 Home (one of each): no old promise, no "this server", no Settings
+PASS customer 1440 Home (one of each): every link is one of its own websites' tabs (3)
+PASS customer 1440 Home (one of each): not "Nothing needs attention"
+PASS customer 1440 Home (one of each): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Home (one of each): no page errors
+PASS customer 1440 Home (one of each): every request answered, none refused
+== customer 390 Home (one of each)
+  old: "old.example.com: not backed up for over 2 days" | "Warning: old.example.com: not backed up for over 2 days The last backup is 4 days old, Dec 8, 2026, 2:10 AM. Only Example Hosting (your host) can run a backup now. Contact Example Hosting (your host). Open Backups" | [Open Backups -> /websites/sites/000000000000000000000000000000a3/backups]
+  never: "never.example.com: no backup yet" | "Warning: never.example.com: no backup yet The panel has no record of a backup of it. Check its Backups tab. If no backup is listed there, contact Example Hosting (your host). Open Backups" | [Open Backups -> /websites/sites/000000000000000000000000000000a4/backups]
+  dns: "shop.example.com: certificate not renewed" | "Warning: shop.example.com: certificate not renewed It ends Dec 22, 2026. The panel does not show why. The most common cause is that shop.example.com no longer points at your website. Check in Domains and SSL that shop.example.com still points at your website. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact Example Hosting (your host) now: only they can see why. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/000000000000000000000000000000a1/domains]
+  folder: "folder.example.com: certificate not renewed" | "Warning: folder.example.com: certificate not renewed It ends Dec 22, 2026. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. Next step: contact Example Hosting (your host) before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week." | [undefined -> undefined]
+  folderItem: "folder.example.com: the website's folder was changed" | "Problem: folder.example.com: the website's folder was changed public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load. Put public_html back as it was. If you cannot, contact Example Hosting (your host)." | [undefined -> undefined]
+PASS customer 390 Home (one of each): the old backup is named, with how old and when
+PASS customer 390 Home (one of each): only the host, by name, can run a backup now
+PASS customer 390 Home (one of each): it links to the website's Backups tab
+PASS customer 390 Home (one of each): no backup record: check its Backups tab, then the host
+PASS customer 390 Home (one of each): it links to its Backups tab
+PASS customer 390 Home (one of each): no "nothing to restore"
+PASS customer 390 Home (one of each): the website made 2 hours ago is not named
+PASS customer 390 Home (one of each): DNS: the cause and the check, 6 hours or a week
+PASS customer 390 Home (one of each): DNS: it links to Domains and SSL
+PASS customer 390 Home (one of each): folder: contact the host, and what to tell them
+PASS customer 390 Home (one of each): folder: no link, no Files
+PASS customer 390 Home (one of each): the folder's own item still says the host is who to contact
+PASS customer 390 Home (one of each): no old promise, no "this server", no Settings
+PASS customer 390 Home (one of each): every link is one of its own websites' tabs (3)
+PASS customer 390 Home (one of each): not "Nothing needs attention"
+PASS customer 390 Home (one of each): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Home (one of each): no page errors
+PASS customer 390 Home (one of each): every request answered, none refused
+== customer 1440 Home (certificates not set up)
+  plain: "plain.example.com: certificate not renewed" | "Warning: plain.example.com: certificate not renewed It ends Dec 22, 2026. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+  covered: "covered.example.com: certificate not renewed" | "Warning: covered.example.com: certificate not renewed It ends Dec 22, 2026. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+PASS customer 1440 Home (certificates not set up): the website with the "off" alias: certificates are not set up on its server
+PASS customer 1440 Home (certificates not set up): the website with the "off" alias: contact the host, only they can set it up
+PASS customer 1440 Home (certificates not set up): the website with the "off" alias: no link
+PASS customer 1440 Home (certificates not set up): a website whose own aliases cannot tell: certificates are not set up on its server
+PASS customer 1440 Home (certificates not set up): a website whose own aliases cannot tell: contact the host, only they can set it up
+PASS customer 1440 Home (certificates not set up): a website whose own aliases cannot tell: no link
+PASS customer 1440 Home (certificates not set up): no DNS cause, no "6 hours", no "this server", no Settings
+PASS customer 1440 Home (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Home (certificates not set up): no page errors
+PASS customer 1440 Home (certificates not set up): every request answered, none refused
+== customer 390 Home (certificates not set up)
+  plain: "plain.example.com: certificate not renewed" | "Warning: plain.example.com: certificate not renewed It ends Dec 22, 2026. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+  covered: "covered.example.com: certificate not renewed" | "Warning: covered.example.com: certificate not renewed It ends Dec 22, 2026. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+PASS customer 390 Home (certificates not set up): the website with the "off" alias: certificates are not set up on its server
+PASS customer 390 Home (certificates not set up): the website with the "off" alias: contact the host, only they can set it up
+PASS customer 390 Home (certificates not set up): the website with the "off" alias: no link
+PASS customer 390 Home (certificates not set up): a website whose own aliases cannot tell: certificates are not set up on its server
+PASS customer 390 Home (certificates not set up): a website whose own aliases cannot tell: contact the host, only they can set it up
+PASS customer 390 Home (certificates not set up): a website whose own aliases cannot tell: no link
+PASS customer 390 Home (certificates not set up): no DNS cause, no "6 hours", no "this server", no Settings
+PASS customer 390 Home (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Home (certificates not set up): no page errors
+PASS customer 390 Home (certificates not set up): every request answered, none refused
+== customer 1440 Home (suspended, needs a check)
+  paused: "paused.example.com is suspended" | "Warning: paused.example.com is suspended Visitors see an error page instead of the website. Only Example Hosting (your host) can resume this website." | [undefined -> undefined]
+  repair: "repair.example.com needs a check" | "Problem: repair.example.com needs a check The panel found a change to its hosting account that it did not make or did not finish, and refuses changes to the hosting account until it is checked. Only Example Hosting (your host) can check this website. Contact Example Hosting (your host)." | [undefined -> undefined]
+  older: "older.example.com: not backed up for over 2 days" | "Warning: older.example.com: not backed up for over 2 days The last backup is 5 days old, Dec 7, 2026, 2:10 AM. Only Example Hosting (your host) can run a backup now. Contact Example Hosting (your host). Open Backups" | [Open Backups -> /websites/sites/000000000000000000000000000000e3/backups]
+PASS customer 1440 Home (suspended, needs a check): the suspended website and the one that needs a check each have their item
+PASS customer 1440 Home (suspended, needs a check): the running website with an old backup is named
+PASS customer 1440 Home (suspended, needs a check): the website that needs a check is not named for backup
+PASS customer 1440 Home (suspended, needs a check): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Home (suspended, needs a check): no page errors
+PASS customer 1440 Home (suspended, needs a check): every request answered, none refused
+== customer 390 Home (suspended, needs a check)
+  paused: "paused.example.com is suspended" | "Warning: paused.example.com is suspended Visitors see an error page instead of the website. Only Example Hosting (your host) can resume this website." | [undefined -> undefined]
+  repair: "repair.example.com needs a check" | "Problem: repair.example.com needs a check The panel found a change to its hosting account that it did not make or did not finish, and refuses changes to the hosting account until it is checked. Only Example Hosting (your host) can check this website. Contact Example Hosting (your host)." | [undefined -> undefined]
+  older: "older.example.com: not backed up for over 2 days" | "Warning: older.example.com: not backed up for over 2 days The last backup is 5 days old, Dec 7, 2026, 2:10 AM. Only Example Hosting (your host) can run a backup now. Contact Example Hosting (your host). Open Backups" | [Open Backups -> /websites/sites/000000000000000000000000000000e3/backups]
+PASS customer 390 Home (suspended, needs a check): the suspended website and the one that needs a check each have their item
+PASS customer 390 Home (suspended, needs a check): the running website with an old backup is named
+PASS customer 390 Home (suspended, needs a check): the website that needs a check is not named for backup
+PASS customer 390 Home (suspended, needs a check): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Home (suspended, needs a check): no page errors
+PASS customer 390 Home (suspended, needs a check): every request answered, none refused
+== customer 1440 Home (backup storage not set up)
+  items: ["Warning:\ngarden.example.com: no backup yet","Warning:\nstudio.example.com: no backup yet"]
+PASS customer 1440 Home (backup storage not set up): each website older than 2 days is named, "no backup yet"
+PASS customer 1440 Home (backup storage not set up): the website made 2 hours ago is not
+PASS customer 1440 Home (backup storage not set up): not "Nothing needs attention" while nothing is backed up
+PASS customer 1440 Home (backup storage not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Home (backup storage not set up): no page errors
+PASS customer 1440 Home (backup storage not set up): every request answered, none refused
+== customer 390 Home (backup storage not set up)
+  items: ["Warning:\ngarden.example.com: no backup yet","Warning:\nstudio.example.com: no backup yet"]
+PASS customer 390 Home (backup storage not set up): each website older than 2 days is named, "no backup yet"
+PASS customer 390 Home (backup storage not set up): the website made 2 hours ago is not
+PASS customer 390 Home (backup storage not set up): not "Nothing needs attention" while nothing is backed up
+PASS customer 390 Home (backup storage not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Home (backup storage not set up): no page errors
+PASS customer 390 Home (backup storage not set up): every request answered, none refused
+== admin 1440 Overview
+  old: backups attention "Recent backup The last backup is 4 days old, Dec 8, 2026, 2:10 AM. Backups run every night at 02:30. Open Backups for Recent backup" [fix -> /websites/sites/000000000000000000000000000000a3/backups] [host: ]
+PASS admin 1440 Overview old: "The last backup is 4 days old", as Home says it
+PASS admin 1440 Overview old: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview old: no page errors
+PASS admin 1440 Overview old: every request answered, none refused
+  never: backups attention "Recent backup No backup yet. Backups run every night at 02:30. Open Backups for Recent backup" [fix -> /websites/sites/000000000000000000000000000000a4/backups] [host: ]
+PASS admin 1440 Overview never: "No backup yet" (from the Backups tab's own list)
+PASS admin 1440 Overview never: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview never: no page errors
+PASS admin 1440 Overview never: every request answered, none refused
+  dns: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that shop.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a1/domains] [host: ]
+PASS admin 1440 Overview dns: the DNS cause, 6 hours or a week, Domains and SSL
+PASS admin 1440 Overview dns: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview dns: no page errors
+PASS admin 1440 Overview dns: every request answered, none refused
+  folder: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab. Then the panel tries again by itself, within a week. Open Settings for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a2/settings] [host: ]
+PASS admin 1440 Overview folder: the folder is the cause, with Settings
+PASS admin 1440 Overview folder: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview folder: no page errors
+PASS admin 1440 Overview folder: every request answered, none refused
+  certs-off: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on this server, so the panel cannot renew it. Set up certificates on this server before then. The panel then renews it by itself. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a6/domains] [host: ]
+PASS admin 1440 Overview certs-off: certificates are not set up, with the step and Domains and SSL
+PASS admin 1440 Overview certs-off: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview certs-off: no page errors
+PASS admin 1440 Overview certs-off: every request answered, none refused
+  certs-off-cannot-tell: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a8/domains] [host: ]
+NOTE admin 1440 Overview certs-off-cannot-tell: covered.example.com, whose aliases are all covered, on a server without certificates: the Overview's own read cannot tell, so it says: "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate"
+PASS admin 1440 Overview certs-off-cannot-tell: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview certs-off-cannot-tell: no page errors
+PASS admin 1440 Overview certs-off-cannot-tell: every request answered, none refused
+  suspended: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The website is suspended, and the panel renews certificates only for websites that are running. Resume the website on its Settings tab before then. Once it runs again, the panel tries to renew it by itself. Open Settings for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000e1/settings] [host: ]
+PASS admin 1440 Overview suspended: suspended: renewed once it runs again; resume it on Settings
+PASS admin 1440 Overview suspended: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview suspended: no page errors
+PASS admin 1440 Overview suspended: every request answered, none refused
+  needs-check: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The hosting account needs a check, and until then the panel does not renew the website's certificate. Check the hosting account before then; the website's Settings tab says what it needs. Once it is checked, the panel tries to renew it by itself. Open Settings for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000e2/settings] [host: ]
+PASS admin 1440 Overview needs-check: needs a check: renewed once it is checked; Settings
+PASS admin 1440 Overview needs-check: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview needs-check: no page errors
+PASS admin 1440 Overview needs-check: every request answered, none refused
+== admin 390 Overview
+  old: backups attention "Recent backup The last backup is 4 days old, Dec 8, 2026, 2:10 AM. Backups run every night at 02:30. Open Backups for Recent backup" [fix -> /websites/sites/000000000000000000000000000000a3/backups] [host: ]
+PASS admin 390 Overview old: "The last backup is 4 days old", as Home says it
+PASS admin 390 Overview old: no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview old: no page errors
+PASS admin 390 Overview old: every request answered, none refused
+  never: backups attention "Recent backup No backup yet. Backups run every night at 02:30. Open Backups for Recent backup" [fix -> /websites/sites/000000000000000000000000000000a4/backups] [host: ]
+PASS admin 390 Overview never: "No backup yet" (from the Backups tab's own list)
+PASS admin 390 Overview never: no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview never: no page errors
+PASS admin 390 Overview never: every request answered, none refused
+  dns: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that shop.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a1/domains] [host: ]
+PASS admin 390 Overview dns: the DNS cause, 6 hours or a week, Domains and SSL
+PASS admin 390 Overview dns: no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview dns: no page errors
+PASS admin 390 Overview dns: every request answered, none refused
+  folder: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab. Then the panel tries again by itself, within a week. Open Settings for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a2/settings] [host: ]
+PASS admin 390 Overview folder: the folder is the cause, with Settings
+PASS admin 390 Overview folder: no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview folder: no page errors
+PASS admin 390 Overview folder: every request answered, none refused
+  certs-off: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on this server, so the panel cannot renew it. Set up certificates on this server before then. The panel then renews it by itself. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a6/domains] [host: ]
+PASS admin 390 Overview certs-off: certificates are not set up, with the step and Domains and SSL
+PASS admin 390 Overview certs-off: no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview certs-off: no page errors
+PASS admin 390 Overview certs-off: every request answered, none refused
+  certs-off-cannot-tell: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a8/domains] [host: ]
+NOTE admin 390 Overview certs-off-cannot-tell: covered.example.com, whose aliases are all covered, on a server without certificates: the Overview's own read cannot tell, so it says: "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate"
+PASS admin 390 Overview certs-off-cannot-tell: no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview certs-off-cannot-tell: no page errors
+PASS admin 390 Overview certs-off-cannot-tell: every request answered, none refused
+  suspended: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The website is suspended, and the panel renews certificates only for websites that are running. Resume the website on its Settings tab before then. Once it runs again, the panel tries to renew it by itself. Open Settings for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000e1/settings] [host: ]
+PASS admin 390 Overview suspended: suspended: renewed once it runs again; resume it on Settings
+PASS admin 390 Overview suspended: no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview suspended: no page errors
+PASS admin 390 Overview suspended: every request answered, none refused
+  needs-check: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The hosting account needs a check, and until then the panel does not renew the website's certificate. Check the hosting account before then; the website's Settings tab says what it needs. Once it is checked, the panel tries to renew it by itself. Open Settings for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000e2/settings] [host: ]
+PASS admin 390 Overview needs-check: needs a check: renewed once it is checked; Settings
+PASS admin 390 Overview needs-check: no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview needs-check: no page errors
+PASS admin 390 Overview needs-check: every request answered, none refused
+== customer 1440 Overview
+  old: backups attention "Recent backup The last backup is 4 days old, Dec 8, 2026, 2:10 AM. Backups run every night at 02:30. Only Example Hosting (your host) can run a backup now." [fix -> undefined] [host: Only Example Hosting (your host) can run a backup now.]
+PASS customer 1440 Overview old: "The last backup is 4 days old", as Home says it
+PASS customer 1440 Overview old: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview old: no page errors
+PASS customer 1440 Overview old: every request answered, none refused
+  never: backups attention "Recent backup No backup yet. Backups run every night at 02:30. Only Example Hosting (your host) can run a backup now." [fix -> undefined] [host: Only Example Hosting (your host) can run a backup now.]
+PASS customer 1440 Overview never: "No backup yet" (from the Backups tab's own list)
+PASS customer 1440 Overview never: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview never: no page errors
+PASS customer 1440 Overview never: every request answered, none refused
+  dns: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that shop.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a1/domains] [host: ]
+PASS customer 1440 Overview dns: the DNS cause, 6 hours or a week, Domains and SSL
+PASS customer 1440 Overview dns: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview dns: no page errors
+PASS customer 1440 Overview dns: every request answered, none refused
+  folder: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a2/domains] [host: ]
+PASS customer 1440 Overview folder: the folder is the cause; Domains and SSL, whose notice names the host, not Files
+PASS customer 1440 Overview folder: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview folder: no page errors
+PASS customer 1440 Overview folder: every request answered, none refused
+  certs-off: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on this server, so the panel cannot renew it. Only Example Hosting (your host) can set up certificates on this server." [fix -> undefined] [host: Only Example Hosting (your host) can set up certificates on this server.]
+PASS customer 1440 Overview certs-off: certificates are not set up; only the host can set them up
+PASS customer 1440 Overview certs-off: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview certs-off: no page errors
+PASS customer 1440 Overview certs-off: every request answered, none refused
+  certs-off-cannot-tell: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a8/domains] [host: ]
+NOTE customer 1440 Overview certs-off-cannot-tell: covered.example.com, whose aliases are all covered, on a server without certificates: the Overview's own read cannot tell, so it says: "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate"
+PASS customer 1440 Overview certs-off-cannot-tell: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview certs-off-cannot-tell: no page errors
+PASS customer 1440 Overview certs-off-cannot-tell: every request answered, none refused
+  suspended: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The website is suspended, and the panel renews certificates only for websites that are running. Once it runs again, the panel tries to renew it by itself. Only Example Hosting (your host) can resume it." [fix -> undefined] [host: Only Example Hosting (your host) can resume it.]
+PASS customer 1440 Overview suspended: suspended: renewed once it runs again; only the host can resume it
+PASS customer 1440 Overview suspended: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview suspended: no page errors
+PASS customer 1440 Overview suspended: every request answered, none refused
+  needs-check: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The hosting account needs a check, and until then the panel does not renew the website's certificate. Once it is checked, the panel tries to renew it by itself. Only Example Hosting (your host) can run that check." [fix -> undefined] [host: Only Example Hosting (your host) can run that check.]
+PASS customer 1440 Overview needs-check: needs a check: renewed once it is checked; only the host can run it
+PASS customer 1440 Overview needs-check: no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview needs-check: no page errors
+PASS customer 1440 Overview needs-check: every request answered, none refused
+== customer 390 Overview
+  old: backups attention "Recent backup The last backup is 4 days old, Dec 8, 2026, 2:10 AM. Backups run every night at 02:30. Only Example Hosting (your host) can run a backup now." [fix -> undefined] [host: Only Example Hosting (your host) can run a backup now.]
+PASS customer 390 Overview old: "The last backup is 4 days old", as Home says it
+PASS customer 390 Overview old: no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview old: no page errors
+PASS customer 390 Overview old: every request answered, none refused
+  never: backups attention "Recent backup No backup yet. Backups run every night at 02:30. Only Example Hosting (your host) can run a backup now." [fix -> undefined] [host: Only Example Hosting (your host) can run a backup now.]
+PASS customer 390 Overview never: "No backup yet" (from the Backups tab's own list)
+PASS customer 390 Overview never: no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview never: no page errors
+PASS customer 390 Overview never: every request answered, none refused
+  dns: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that shop.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a1/domains] [host: ]
+PASS customer 390 Overview dns: the DNS cause, 6 hours or a week, Domains and SSL
+PASS customer 390 Overview dns: no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview dns: no page errors
+PASS customer 390 Overview dns: every request answered, none refused
+  folder: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a2/domains] [host: ]
+PASS customer 390 Overview folder: the folder is the cause; Domains and SSL, whose notice names the host, not Files
+PASS customer 390 Overview folder: no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview folder: no page errors
+PASS customer 390 Overview folder: every request answered, none refused
+  certs-off: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on this server, so the panel cannot renew it. Only Example Hosting (your host) can set up certificates on this server." [fix -> undefined] [host: Only Example Hosting (your host) can set up certificates on this server.]
+PASS customer 390 Overview certs-off: certificates are not set up; only the host can set them up
+PASS customer 390 Overview certs-off: no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview certs-off: no page errors
+PASS customer 390 Overview certs-off: every request answered, none refused
+  certs-off-cannot-tell: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate" [fix -> /websites/sites/000000000000000000000000000000a8/domains] [host: ]
+NOTE customer 390 Overview certs-off-cannot-tell: covered.example.com, whose aliases are all covered, on a server without certificates: the Overview's own read cannot tell, so it says: "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL for HTTPS certificate"
+PASS customer 390 Overview certs-off-cannot-tell: no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview certs-off-cannot-tell: no page errors
+PASS customer 390 Overview certs-off-cannot-tell: every request answered, none refused
+  suspended: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The website is suspended, and the panel renews certificates only for websites that are running. Once it runs again, the panel tries to renew it by itself. Only Example Hosting (your host) can resume it." [fix -> undefined] [host: Only Example Hosting (your host) can resume it.]
+PASS customer 390 Overview suspended: suspended: renewed once it runs again; only the host can resume it
+PASS customer 390 Overview suspended: no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview suspended: no page errors
+PASS customer 390 Overview suspended: every request answered, none refused
+  needs-check: https attention "HTTPS certificate Valid until Dec 22, 2026, 10 days from now. The hosting account needs a check, and until then the panel does not renew the website's certificate. Once it is checked, the panel tries to renew it by itself. Only Example Hosting (your host) can run that check." [fix -> undefined] [host: Only Example Hosting (your host) can run that check.]
+PASS customer 390 Overview needs-check: needs a check: renewed once it is checked; only the host can run it
+PASS customer 390 Overview needs-check: no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview needs-check: no page errors
+PASS customer 390 Overview needs-check: every request answered, none refused
+== admin 1440 Domains and SSL (certificates on)
+  card open; notice: dns; next "Next step: press Check now below to see where shop.example.com points."; after "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, something else stops the renewal; the panel's log on the server says what: journalctl -u sifruno --since -2d | grep 'acme: shop.example.com'"; go null; links []
+PASS admin 1440 Domains and SSL (certificates on): the Main domain's card starts open
+PASS admin 1440 Domains and SSL (certificates on): the notice says dns
+PASS admin 1440 Domains and SSL (certificates on): the retry is 6 hours or a week
+PASS admin 1440 Domains and SSL (certificates on): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Domains and SSL (certificates on): no page errors
+PASS admin 1440 Domains and SSL (certificates on): every request answered, none refused
+== admin 1440 Domains and SSL (certificates not set up)
+  card closed; notice: certificates-off; next "Next step: set up certificates on this server before then. The panel then renews it by itself."; after "On the server, as root, run the installer again with your email address: ./install.sh --acme-email you@example.com"; go undefined; links []
+PASS admin 1440 Domains and SSL (certificates not set up): the Main domain's card starts closed
+PASS admin 1440 Domains and SSL (certificates not set up): the notice says certificates-off
+PASS admin 1440 Domains and SSL (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Domains and SSL (certificates not set up): no page errors
+PASS admin 1440 Domains and SSL (certificates not set up): every request answered, none refused
+== admin 1440 Domains and SSL (folder changed)
+  card open; notice: folder-changed; next "Next step: fix the folder on the website's Settings tab."; after "Then the panel tries again by itself, within a week."; go /websites/sites/000000000000000000000000000000a2/settings; links ["/websites/sites/000000000000000000000000000000a2/settings"]
+PASS admin 1440 Domains and SSL (folder changed): the notice says folder-changed
+PASS admin 1440 Domains and SSL (folder changed): fix the folder on Settings, with its button
+PASS admin 1440 Domains and SSL (folder changed): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Domains and SSL (folder changed): no page errors
+PASS admin 1440 Domains and SSL (folder changed): every request answered, none refused
+== admin 390 Domains and SSL (certificates on)
+  card open; notice: dns; next "Next step: press Check now below to see where shop.example.com points."; after "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, something else stops the renewal; the panel's log on the server says what: journalctl -u sifruno --since -2d | grep 'acme: shop.example.com'"; go null; links []
+PASS admin 390 Domains and SSL (certificates on): the Main domain's card starts open
+PASS admin 390 Domains and SSL (certificates on): the notice says dns
+PASS admin 390 Domains and SSL (certificates on): the retry is 6 hours or a week
+PASS admin 390 Domains and SSL (certificates on): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Domains and SSL (certificates on): no page errors
+PASS admin 390 Domains and SSL (certificates on): every request answered, none refused
+== admin 390 Domains and SSL (certificates not set up)
+  card closed; notice: certificates-off; next "Next step: set up certificates on this server before then. The panel then renews it by itself."; after "On the server, as root, run the installer again with your email address: ./install.sh --acme-email you@example.com"; go undefined; links []
+PASS admin 390 Domains and SSL (certificates not set up): the Main domain's card starts closed
+PASS admin 390 Domains and SSL (certificates not set up): the notice says certificates-off
+PASS admin 390 Domains and SSL (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Domains and SSL (certificates not set up): no page errors
+PASS admin 390 Domains and SSL (certificates not set up): every request answered, none refused
+== admin 390 Domains and SSL (folder changed)
+  card open; notice: folder-changed; next "Next step: fix the folder on the website's Settings tab."; after "Then the panel tries again by itself, within a week."; go /websites/sites/000000000000000000000000000000a2/settings; links ["/websites/sites/000000000000000000000000000000a2/settings"]
+PASS admin 390 Domains and SSL (folder changed): the notice says folder-changed
+PASS admin 390 Domains and SSL (folder changed): fix the folder on Settings, with its button
+PASS admin 390 Domains and SSL (folder changed): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Domains and SSL (folder changed): no page errors
+PASS admin 390 Domains and SSL (folder changed): every request answered, none refused
+== customer 1440 Domains and SSL (certificates on)
+  card open; notice: dns; next "Next step: press Check now below to see where shop.example.com points."; after "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact Example Hosting (your host) now: only they can see why."; go null; links []
+PASS customer 1440 Domains and SSL (certificates on): the Main domain's card starts open
+PASS customer 1440 Domains and SSL (certificates on): the notice says dns
+PASS customer 1440 Domains and SSL (certificates on): the retry is 6 hours or a week
+PASS customer 1440 Domains and SSL (certificates on): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Domains and SSL (certificates on): no page errors
+PASS customer 1440 Domains and SSL (certificates on): every request answered, none refused
+== customer 1440 Domains and SSL (certificates not set up)
+  card closed; notice: certificates-off; next "Next step: contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on this server."; after ""; go undefined; links []
+PASS customer 1440 Domains and SSL (certificates not set up): the Main domain's card starts closed
+PASS customer 1440 Domains and SSL (certificates not set up): the notice says certificates-off
+PASS customer 1440 Domains and SSL (certificates not set up): contact the host before then; only they can set them up
+PASS customer 1440 Domains and SSL (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Domains and SSL (certificates not set up): no page errors
+PASS customer 1440 Domains and SSL (certificates not set up): every request answered, none refused
+== customer 1440 Domains and SSL (folder changed)
+  card open; notice: folder-changed; next "Next step: contact Example Hosting (your host) before then, and tell them the website's folder, public_html, was changed."; after "Then the panel tries again by itself, within a week."; go undefined; links []
+PASS customer 1440 Domains and SSL (folder changed): the notice says folder-changed
+PASS customer 1440 Domains and SSL (folder changed): contact the host, and what to tell them; no button, no Files
+PASS customer 1440 Domains and SSL (folder changed): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Domains and SSL (folder changed): no page errors
+PASS customer 1440 Domains and SSL (folder changed): every request answered, none refused
+== customer 390 Domains and SSL (certificates on)
+  card open; notice: dns; next "Next step: press Check now below to see where shop.example.com points."; after "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact Example Hosting (your host) now: only they can see why."; go null; links []
+PASS customer 390 Domains and SSL (certificates on): the Main domain's card starts open
+PASS customer 390 Domains and SSL (certificates on): the notice says dns
+PASS customer 390 Domains and SSL (certificates on): the retry is 6 hours or a week
+PASS customer 390 Domains and SSL (certificates on): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Domains and SSL (certificates on): no page errors
+PASS customer 390 Domains and SSL (certificates on): every request answered, none refused
+== customer 390 Domains and SSL (certificates not set up)
+  card closed; notice: certificates-off; next "Next step: contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on this server."; after ""; go undefined; links []
+PASS customer 390 Domains and SSL (certificates not set up): the Main domain's card starts closed
+PASS customer 390 Domains and SSL (certificates not set up): the notice says certificates-off
+PASS customer 390 Domains and SSL (certificates not set up): contact the host before then; only they can set them up
+PASS customer 390 Domains and SSL (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Domains and SSL (certificates not set up): no page errors
+PASS customer 390 Domains and SSL (certificates not set up): every request answered, none refused
+== customer 390 Domains and SSL (folder changed)
+  card open; notice: folder-changed; next "Next step: contact Example Hosting (your host) before then, and tell them the website's folder, public_html, was changed."; after "Then the panel tries again by itself, within a week."; go undefined; links []
+PASS customer 390 Domains and SSL (folder changed): the notice says folder-changed
+PASS customer 390 Domains and SSL (folder changed): contact the host, and what to tell them; no button, no Files
+PASS customer 390 Domains and SSL (folder changed): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Domains and SSL (folder changed): no page errors
+PASS customer 390 Domains and SSL (folder changed): every request answered, none refused
+== admin 1440 Backups page (one)
+  never: "Not backed up yet: fresh.example.com, never.example.com." links [["fresh.example.com, Backups tab","/websites/sites/000000000000000000000000000000a5/backups"],["never.example.com, Backups tab","/websites/sites/000000000000000000000000000000a4/backups"]]
+  old: "Not backed up for over 2 days: old.example.com (4 days). Back it up from its Backups tab." links [["old.example.com, Backups tab","/websites/sites/000000000000000000000000000000a3/backups"]]
+PASS admin 1440 Backups page (one): the never line's words are as before
+PASS admin 1440 Backups page (one): each website not backed up yet links to its Backups tab
+PASS admin 1440 Backups page (one): the old one too
+PASS admin 1440 Backups page (one): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Backups page (one): no page errors
+PASS admin 1440 Backups page (one): every request answered, none refused
+PASS admin 1440 Backups page (one): the never.example.com link opens its Backups tab (/websites/sites/000000000000000000000000000000a4/backups)
+== admin 1440 Backups page (many)
+  never: "Not backed up yet: none-f.example.com, none-g.example.com, none-h.example.com and 1 more." links [["none-f.example.com, Backups tab","/websites/sites/000000000000000000000000000000c0/backups"],["none-g.example.com, Backups tab","/websites/sites/000000000000000000000000000000c1/backups"],["none-h.example.com, Backups tab","/websites/sites/000000000000000000000000000000c2/backups"]]
+  old: "Not backed up for over 2 days: old-a.example.com (3 days), old-b.example.com (4 days), old-c.example.com (5 days) and 2 more. Back each one up from its Backups tab." links [["old-a.example.com, Backups tab","/websites/sites/000000000000000000000000000000b0/backups"],["old-b.example.com, Backups tab","/websites/sites/000000000000000000000000000000b1/backups"],["old-c.example.com, Backups tab","/websites/sites/000000000000000000000000000000b2/backups"]]
+PASS admin 1440 Backups page (many): three named, then "and 1 more"
+PASS admin 1440 Backups page (many): each of the three links to its Backups tab
+PASS admin 1440 Backups page (many): the old line: three linked, then "and 2 more"
+PASS admin 1440 Backups page (many): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Backups page (many): no page errors
+PASS admin 1440 Backups page (many): every request answered, none refused
+== admin 1440 Backups page (idle)
+  never: "" links []
+  old: "Not backed up for over 2 days: older.example.com (5 days), repair.example.com (4 days). Back each one up from its Backups tab." links [["older.example.com, Backups tab","/websites/sites/000000000000000000000000000000e3/backups"],["repair.example.com, Backups tab","/websites/sites/000000000000000000000000000000e2/backups"]]
+NOTE admin 1440 Backups page (idle): the list has no website state, so the old line names the website that needs a check too: "Not backed up for over 2 days: older.example.com (5 days), repair.example.com (4 days). Back each one up from its Backups tab."
+PASS admin 1440 Backups page (idle): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Backups page (idle): no page errors
+PASS admin 1440 Backups page (idle): every request answered, none refused
+== admin 390 Backups page (one)
+  never: "Not backed up yet: fresh.example.com, never.example.com." links [["fresh.example.com, Backups tab","/websites/sites/000000000000000000000000000000a5/backups"],["never.example.com, Backups tab","/websites/sites/000000000000000000000000000000a4/backups"]]
+  old: "Not backed up for over 2 days: old.example.com (4 days). Back it up from its Backups tab." links [["old.example.com, Backups tab","/websites/sites/000000000000000000000000000000a3/backups"]]
+PASS admin 390 Backups page (one): the never line's words are as before
+PASS admin 390 Backups page (one): each website not backed up yet links to its Backups tab
+PASS admin 390 Backups page (one): the old one too
+PASS admin 390 Backups page (one): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Backups page (one): no page errors
+PASS admin 390 Backups page (one): every request answered, none refused
+PASS admin 390 Backups page (one): the never.example.com link opens its Backups tab (/websites/sites/000000000000000000000000000000a4/backups)
+== admin 390 Backups page (many)
+  never: "Not backed up yet: none-f.example.com, none-g.example.com, none-h.example.com and 1 more." links [["none-f.example.com, Backups tab","/websites/sites/000000000000000000000000000000c0/backups"],["none-g.example.com, Backups tab","/websites/sites/000000000000000000000000000000c1/backups"],["none-h.example.com, Backups tab","/websites/sites/000000000000000000000000000000c2/backups"]]
+  old: "Not backed up for over 2 days: old-a.example.com (3 days), old-b.example.com (4 days), old-c.example.com (5 days) and 2 more. Back each one up from its Backups tab." links [["old-a.example.com, Backups tab","/websites/sites/000000000000000000000000000000b0/backups"],["old-b.example.com, Backups tab","/websites/sites/000000000000000000000000000000b1/backups"],["old-c.example.com, Backups tab","/websites/sites/000000000000000000000000000000b2/backups"]]
+PASS admin 390 Backups page (many): three named, then "and 1 more"
+PASS admin 390 Backups page (many): each of the three links to its Backups tab
+PASS admin 390 Backups page (many): the old line: three linked, then "and 2 more"
+PASS admin 390 Backups page (many): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Backups page (many): no page errors
+PASS admin 390 Backups page (many): every request answered, none refused
+== admin 390 Backups page (idle)
+  never: "" links []
+  old: "Not backed up for over 2 days: older.example.com (5 days), repair.example.com (4 days). Back each one up from its Backups tab." links [["older.example.com, Backups tab","/websites/sites/000000000000000000000000000000e3/backups"],["repair.example.com, Backups tab","/websites/sites/000000000000000000000000000000e2/backups"]]
+NOTE admin 390 Backups page (idle): the list has no website state, so the old line names the website that needs a check too: "Not backed up for over 2 days: older.example.com (5 days), repair.example.com (4 days). Back each one up from its Backups tab."
+PASS admin 390 Backups page (idle): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Backups page (idle): no page errors
+PASS admin 390 Backups page (idle): every request answered, none refused
+
+392 PASS, 0 FAIL

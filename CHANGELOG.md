@@ -24,6 +24,15 @@
   "Invalid command" error, the plan says so and carries nothing. A move
   from cPanel names each such file in its plan, because the move does not
   read which PHP handler ran the website.
+- Moves: a folder's `.htaccess` PHP lines carry only where the old
+  server's Apache read them. A move from another Linux server reads
+  Apache's `AllowOverride` and `AllowOverrideList` for each folder. Where
+  `AllowOverride None` held, Apache never read the file, so nothing from
+  it carries and the plan says why; if the file holds other rules, the
+  plan warns that the copy would apply them. Where the file was read but
+  `Options` was not allowed, Apache answered that folder with an error,
+  and the plan warns. Where Sifruno cannot tell, the lines carry as
+  before, with a note.
 
 ## [0.2.0] - 2026-12-12
 

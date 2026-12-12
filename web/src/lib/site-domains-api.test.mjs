@@ -112,6 +112,15 @@ test("certificates not set up, as the server says it, with the aliases of an old
   // An expired certificate is not renewed either: no promise of a new one.
   const expired = { ...off, https: { on: true, not_after: "2026-11-20T00:00:00Z" } };
   const ended = api.alwaysHttps(expired, now, true);
+  const changed = { ...expired, certificates_set_up: true, site_folder_changed: true };
+  assert.match(api.alwaysHttps(changed, now, true).next, /Settings/);
+  const blocked = api.alwaysHttps(changed, now, false, "HostLelo");
+  assert.match(blocked.why, /public_html/);
+  assert.match(blocked.next, /HostLelo/);
+  assert.doesNotMatch(blocked.next, /Files/);
+  assert.match(api.alwaysHttps(changed, now, false, "HostLelo", true).next, /Files.*HostLelo/);
+  assert.doesNotMatch(api.alwaysHttps({ ...changed, certificates_set_up: false }, now, false, "HostLelo", true).next, /Files/);
+  assert.doesNotMatch(blocked.next, /every few hours|Settings/);
   assert.equal(ended.kind, "expired");
   assert.equal(ended.why, "This website's certificate has expired, so visitors stay on http:// until a new one is in force. Certificates are not set up on this server, so the panel cannot renew it.");
   assert.equal(ended.next, "Set up certificates on this server; the panel then gets a new certificate by itself.");
@@ -240,6 +249,9 @@ test("each alias's HTTPS is said in words", () => {
   assert.match(api.aliasHttps("waiting_for_dns").detail, /DNS does not point at this server/);
   assert.match(api.aliasHttps("pending").detail, /asking for one/);
   assert.match(api.aliasHttps("off").detail, /not set up/);
+  const customer = api.aliasHttps("off", false, "HostLelo");
+  assert.match(customer.detail, /not set up.*HostLelo/);
+  assert.doesNotMatch(customer.detail, /this server/);
   assert.equal(api.statusLabel(301), "301, moved for good");
 });
 

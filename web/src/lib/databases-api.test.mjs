@@ -263,10 +263,29 @@ test("Open phpMyAdmin posts an empty object with the session token and takes onl
   assert.equal(requests, 0);
 });
 
+test("only a missing phpMyAdmin calls for panel setup, without forwarding installer advice to customers", async () => {
+  const missing = "phpMyAdmin is not set up on this server, so it cannot open.";
+  const legacy = "phpMyAdmin is not set up on this server. Run Sifruno's installer (install.sh) again to add it.";
+  for (const detail of [missing, legacy]) {
+    await withFetch(server(() => problem(503, detail, [{ message: "run Sifruno's installer (install.sh) with --panel-host to add it" }])).mock, async () => {
+      await assert.rejects(api.openPhpMyAdmin(accountId), (error) => {
+        assert.equal(error.why, missing);
+        assert.equal(api.phpMyAdminNotSetUp(error), true);
+        assert.match(error.next, /panel.*name/);
+        assert.match(error.customerNext, /host/);
+        assert.match(error.technical, /HTTP 503/);
+        assert.doesNotMatch(`${error.why} ${error.customerNext} ${error.technical}`, /installer|install\.sh|--panel-host/);
+        return true;
+      });
+    });
+  }
+  assert.equal(api.phpMyAdminNotSetUp({ status: 502, why: missing }), false);
+});
+
 test("a phpMyAdmin that does not open says what happened, why and what to do", async () => {
   const cases = [
     [problem(409, "This website has no database yet, so phpMyAdmin would have nothing to show. Create a database first."), /no database yet/, /Create a database below/],
-    [problem(503, "phpMyAdmin is not set up on this server. Run Sifruno's installer (install.sh) again to add it."), /not set up/, /install\.sh/],
+    [problem(503, "The database server is not answering."), /not answering/, /check the database server/],
     [problem(429, "Too many phpMyAdmin sign-ins are open on this server."), /Too many/, /tab you already have open/],
     [problem(429, "You already have 3 phpMyAdmin sign-ins open for this website, the most one person may have."), /already have 3/, /one hour after it was opened/],
     [problem(502, "The database server refused to make phpMyAdmin's temporary user. Open Technical details to see why.", [{ message: "ERROR 1045 (28000): Access denied" }]), /temporary user/, /database server's log/],
@@ -318,10 +337,11 @@ test("a server failure carries the admin's step and the customer's own step", as
   await withFetch(server(() => problem(503, "The database server is not answering.")).mock, async () => {
     await assert.rejects(api.listSiteDatabases(accountId), (error) => !/no detail from the server/.test(error.technical));
   });
-  // phpMyAdmin: the installer is the admin's step alone.
-  for (const [status, next, customerNext] of [[503, /install\.sh/, "Try again in a minute."], [502, /database server's log/, "Try again."]]) {
+  for (const [status, next, customerNext] of [[503, /check the database server/, "Try again in a minute."], [502, /database server's log/, "Try again."]]) {
     await withFetch(server(() => problem(status, "")).mock, async () => {
       await assert.rejects(api.openPhpMyAdmin(accountId), (error) => {
+        assert.equal(api.phpMyAdminNotSetUp(error), false);
+        assert.doesNotMatch(error.next, /install/);
         assert.match(error.next, next);
         assert.equal(error.customerNext, customerNext);
         return true;

@@ -180,6 +180,14 @@ function serverTechnical(problem: ObjectValue): string {
   return (problem.errors as unknown[]).slice(0, 3).map((item) => object(item) ? serverText(item.message) : "").filter(Boolean).join("; ");
 }
 
+// internal/api/phpmyadmin.go also returns 503 when the database is down.
+const missingPhpMyAdmin = "phpMyAdmin is not set up on this server, so it cannot open.";
+const legacyMissingPhpMyAdmin = "phpMyAdmin is not set up on this server. Run Sifruno's installer (install.sh) again to add it.";
+
+export function phpMyAdminNotSetUp(problem: { status: number; why: string }): boolean {
+  return problem.status === 503 && problem.why === missingPhpMyAdmin;
+}
+
 // internal: a name the words leave out, for "Technical details".
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
   const versions = "Reload the page and try again. If it happens again, the panel and the server may be different versions.";
@@ -188,7 +196,11 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     switch (status) {
       case 409: return { why: detail || "This website has no database yet.", next: "Create a database below, then choose Open phpMyAdmin again." };
       case 429: return { why: detail || "Too many phpMyAdmin sign-ins are open.", next: "Use a phpMyAdmin tab you already have open, or try again later: each sign-in ends one hour after it was opened." };
-      case 503: return { why: detail || "phpMyAdmin or the database server is not available right now.", next: "If phpMyAdmin is not set up, run Sifruno's installer (install.sh) on the server again. Otherwise check the database server, then try again.", customerNext: "Try again in a minute." };
+      case 503:
+        if (detail === missingPhpMyAdmin || detail === legacyMissingPhpMyAdmin) {
+          return { why: missingPhpMyAdmin, next: "Choose a panel name such as panel.example.com and point it at this server's IP address in DNS. phpMyAdmin uses the panel's HTTPS address on its own port.", customerNext: "Ask your host to set up phpMyAdmin." };
+        }
+        return { why: detail || "phpMyAdmin or the database server is not available right now.", next: "Try again in a minute. If it keeps failing, check the database server and the Sifruno services on this server.", customerNext: "Try again in a minute." };
       case 502: return { why: detail || "The database server refused to make phpMyAdmin's temporary user.", next: "Try again. If it keeps failing, check the database server's log.", customerNext: "Try again." };
     }
   }
@@ -266,8 +278,9 @@ async function request(operation: Operation, url: string, options: RequestOption
     if (!response.ok) {
       const problem = object(value) ? value : {};
       const title = serverText(problem.title, 100);
-      const technical = serverTechnical(problem);
       const { why, next, customerNext, internal } = explain(operation, response.status, serverText(problem.detail));
+      // The setup note names an install.sh the server does not keep.
+      const technical = operation === "openPhpMyAdmin" && phpMyAdminNotSetUp({ status: response.status, why }) ? "" : serverTechnical(problem);
       throw new DatabasesApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${technical ? `: ${technical}` : ""}${internal ? `; ${internal}` : ""}`, customerNext);
     }
     return value;

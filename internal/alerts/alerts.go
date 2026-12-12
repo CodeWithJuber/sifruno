@@ -1,13 +1,16 @@
 // Package alerts tells the admin when the server needs attention. The panel
 // runs a fixed list of checks every few minutes (a volume nearly full, a
-// website's certificate about to end, a website's last backup failed),
-// keeps what it found for Settings, and sends one message to one webhook
-// address when something starts or stops needing attention.
+// website near or at its own disk limit, a website's certificate about to
+// end, a website's last backup failed, a hosting account that needs a
+// check, the last restore test failed), keeps what it found for Settings,
+// and sends one message to one webhook address when something starts or
+// stops needing attention.
 //
 // Every check reads what the panel already knows: the server monitor
-// (internal/serverinfo), the account list the Websites page reads, and the
-// backup results internal/sitebackups keeps. Nothing here asks the root
-// broker for anything new. The settings, the findings and the last
+// (internal/serverinfo), the account list and the disk use the Websites
+// page reads, and the backup and restore test results internal/sitebackups
+// keeps. Nothing here asks the root broker for anything new: each read is
+// one the panel already makes. The settings, the findings and the last
 // delivery are kept in one private file (store.go); the webhook address in
 // it is a secret, because chat webhooks carry their token in the address.
 package alerts
@@ -23,12 +26,19 @@ const (
 	KindDisk        = "disk"
 	KindCertificate = "certificate"
 	KindBackup      = "backup"
+	KindWebsiteDisk = "website-disk"
+	KindRecovery    = "recovery"
+	KindRestoreTest = "restore-test"
 )
 
-// The thresholds, as the Settings page states them.
+// The thresholds, as the Settings page states them. WebsiteDiskNearPercent
+// is the panel's own line for a website's disk: usageWarningPercent in
+// web/src/lib/site-tools-api.ts, where the website's disk gauge turns and
+// its Overview says it is getting full. Keep the two equal.
 const (
-	DiskFullPercent = 85
-	CertificateDays = 14
+	DiskFullPercent        = 85
+	CertificateDays        = 14
+	WebsiteDiskNearPercent = 80
 )
 
 // Interval is how often the checks run; FirstRun is how long after the
@@ -39,10 +49,12 @@ const (
 )
 
 // Finding is one thing that needs attention. Key is stable while the same
-// thing needs attention ("disk:disk-1", "certificate:<website id>"), so the
-// same problem is reported once. Title and Detail are plain words a person
-// reads. Since is when the panel first saw it. Website is the website's id
-// for a website's finding, so the panel can link to the tab that fixes it.
+// thing needs attention ("disk:disk-1", "certificate:<website id>",
+// "website-disk:<website id>:near", "recovery:<account id>",
+// "restore-test:<website id>"), so the same problem is reported once.
+// Title and Detail are plain words a person reads. Since is when the panel
+// first saw it. Website is the website's id for a website's finding, so
+// the panel can link to the tab that fixes it.
 type Finding struct {
 	Key     string    `json:"key"`
 	Kind    string    `json:"kind"`

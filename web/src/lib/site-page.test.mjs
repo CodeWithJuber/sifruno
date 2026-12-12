@@ -211,8 +211,16 @@ test("HTTPS: a renewal missed says why in Domains and SSL's words, for an admin 
   assert.equal(httpsOf({ https: ending, site_folder_changed: true }, true).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Then the panel tries again by itself, within a week.`);
   // A customer is never sent to Settings for it, and nothing names the server's insides.
   assert.doesNotMatch(httpsOf({ https: ending, site_folder_changed: true }, true).detail, /Settings|journalctl|on the server/);
-  // An expired certificate keeps its own words; the folder does not change them.
-  assert.match(httpsOf({ https: { on: true, not_after: "2026-11-20T00:00:00Z" }, site_folder_changed: true }).detail, /^The certificate expired on /);
+  const expiredFolder = { https: { on: true, not_after: "2026-11-20T00:00:00Z" }, site_folder_changed: true };
+  assert.match(httpsOf(expiredFolder).detail, /^The certificate expired on .*cannot install a new certificate/);
+  assert.equal(httpsOf(expiredFolder).fix, "settings");
+  assert.equal(httpsOf(expiredFolder, true).fix, "files");
+  assert.equal(httpsOf(expiredFolder, true).host, page.folderChanged.hostCan);
+  for (const item of page.healthChecklist(site(expiredFolder), ok, ok, now, true, false).filter(item => ["serving", "https"].includes(item.id))) {
+    assert.equal(item.fix, undefined);
+    assert.doesNotMatch(item.detail, /Files/);
+    assert.equal(item.host, page.folderChanged.hostCan);
+  }
 });
 
 // Finding 1: with no certificate manager (installed without --acme-email)

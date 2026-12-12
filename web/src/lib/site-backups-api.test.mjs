@@ -169,6 +169,23 @@ test("a website's backups answer reads whether it waits for its first nightly ba
   assert.equal("last_nightly_started_at" in api.parseSiteBackups(site({ waits_first_nightly: true, last_nightly_started_at: "2026-11-23T22:30:41Z" })), false);
 });
 
+test("only a confirmed first nightly run gives an empty site a schedule, including eligible suspended sites", () => {
+  const empty = (extra, admin = false) => api.emptyBackupLine(api.parseSiteBackups(site({ snapshots: [], last_backup: null, ...extra })), admin, "Example Host");
+  const waiting = { waits_first_nightly: true, nightly_at: "03:45" };
+  assert.match(empty(waiting), /first.*next nightly.*03:45.*Asia\/Dubai/i);
+  assert.doesNotMatch(empty(waiting), /tonight|Back up now/i);
+  assert.match(empty(waiting, true), /Back up now/);
+  for (const extra of [{}, { waits_first_nightly: false }]) {
+    assert.doesNotMatch(empty(extra), /night|02:30|Back up now/i);
+    assert.match(empty(extra), /Example Host/);
+    assert.match(empty(extra, true), /Back up now/);
+  }
+  for (const extra of [{ ready: false }, { running: { kind: "backup", started_at: session.expires_at, actor: "scheduler" } },
+    { last_backup: site().last_backup }, { last_backup: { ...site().last_backup, status: "failed" } }]) {
+    assert.doesNotMatch(empty({ ...waiting, ...extra }, true), /first|night|03:45|Back up now/i);
+  }
+});
+
 test("saving the target sends the CSRF token and the exact body, and returns the password once", async () => {
   const { calls, mock } = server(() => json({ ...storage(), initialized: true, password: "p".repeat(43) }));
   await withFetch(mock, async () => {
@@ -386,12 +403,12 @@ test("a failed backup or restore: the reason for both readers, a step for each, 
   assert.deepEqual(read.last_backup, { snapshot: undefined, what: undefined, ...backup });
   assert.deepEqual(read.last_restore, restore);
 
-  const failed = api.jobFailure(read.last_backup, "HostLelo (your host)");
+  const failed = api.jobFailure(read.last_backup, "HostLelo (your host)", "backups");
   assert.equal(failed.why, backup.message);
   assert.equal(failed.adminNext, "Open Technical details to see what to check, then back up again.");
-  assert.equal(failed.customerNext, "The nightly backup tries again tonight. If it keeps failing, contact HostLelo (your host).");
+  assert.equal(failed.customerNext, "Ask HostLelo (your host) to check the failure and run another backup.");
   assert.equal(failed.technical, `step: connect\n${backup.detail}`);
-  const restored = api.jobFailure(read.last_restore);
+  const restored = api.jobFailure(read.last_restore, undefined, "backups");
   assert.equal(restored.adminNext, "Open Technical details to see what to check, then restore the backup again.");
   assert.equal(restored.customerNext, "Ask your host to restore the backup again.");
   assert.equal(restored.technical, `step: import\n${restore.detail}\nbackup id: ${snapshotId}`);

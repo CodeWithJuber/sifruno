@@ -657,3 +657,68 @@ func TestFilesExtractClient(t *testing.T) {
 		}
 	}
 }
+
+// TestFilesExtractWakesTheHtaccessWatcher: an extract puts folders in place
+// by renaming them, and the .htaccess watcher does not see a .htaccess that
+// comes in inside a folder (htaccess_watch_linux.go). So after an extract
+// that may have put folders in place on a live site, the broker asks the
+// watcher for a restart, as for a site that starts using another
+// public_html: one that succeeded, one that failed for a reason the helper
+// did not name, and one whose helper ended badly after its answer. A
+// refused extract, another file operation, or a site that is not live asks
+// for none.
+func TestFilesExtractWakesTheHtaccessWatcher(t *testing.T) {
+	s, f := webStore(t)
+	r := liveFixture(t, s)
+	wakes := 0
+	s.htaccessWake = func() { wakes++ }
+	extractFixture(t, r.Account.Home)
+	ctx := context.Background()
+	run := func(id string, req sitefiles.Request) error {
+		_, err := s.runFile(ctx, id, "test operator", req, nil, nil)
+		return err
+	}
+	extract := sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "public_html/shop"}
+	if err := run(r.Account.ID, sitefiles.Request{Op: sitefiles.OpMkdir, Path: "public_html/other"}); err != nil || wakes != 0 {
+		t.Fatalf("a new folder: %v, %d wakes", err, wakes)
+	}
+	if err := run(r.Account.ID, extract); err != nil {
+		t.Fatal(err)
+	}
+	if wakes != 1 {
+		t.Fatalf("an extract: %d wakes", wakes)
+	}
+	fileError(t, run(r.Account.ID, extract), sitefiles.ErrExists)
+	if wakes != 1 {
+		t.Fatalf("a refused extract: %d wakes", wakes)
+	}
+	if err := run(r.Account.ID, sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "public_html/shop", Overwrite: true}); err != nil || wakes != 2 {
+		t.Fatalf("an extract over files: %v, %d wakes", err, wakes)
+	}
+	// "failed" may come after a new folder is in place (sitefiles commit);
+	// a refusal comes before anything is.
+	f.files.reply = `{"error":"failed"}` + "\n"
+	fileError(t, run(r.Account.ID, extract), sitefiles.ErrFailed)
+	if wakes != 3 {
+		t.Fatalf("a failed extract: %d wakes", wakes)
+	}
+	f.files.reply = `{"error":"locked"}` + "\n"
+	fileError(t, run(r.Account.ID, extract), sitefiles.ErrLocked)
+	f.files.reply = ""
+	if wakes != 3 {
+		t.Fatalf("a refused extract: %d wakes", wakes)
+	}
+	f.files.badEnd = true
+	if err := run(r.Account.ID, sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "public_html/shop-2"}); !errors.Is(err, ErrUnavailable) || wakes != 4 {
+		t.Fatalf("an extract whose helper ended badly after its answer: %v, %d wakes", err, wakes)
+	}
+	f.files.badEnd = false
+	if _, err := os.Stat(filepath.Join(r.Account.Home, "public_html", "shop-2", "index.php")); err != nil {
+		t.Fatalf("the extract that ended badly put nothing in place: %v", err)
+	}
+	other := createFixtureNamed(t, s, "otheracct", "other.test")
+	extractFixture(t, other.Home)
+	if err := run(other.ID, extract); err != nil || wakes != 4 {
+		t.Fatalf("an extract on a site that is not live: %v, %d wakes", err, wakes)
+	}
+}

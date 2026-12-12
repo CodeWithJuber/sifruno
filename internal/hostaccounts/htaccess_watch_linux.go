@@ -79,7 +79,10 @@ import (
 //     server. A folder moved into place with a .htaccess already inside it
 //     is not seen, since no event names that file; nor is truncate(2) on a
 //     path, which is a FAN_MODIFY alone. The next seen change, web change or
-//     restart picks those up.
+//     restart picks those up. Where the broker itself moves folders into a
+//     live site (the file manager's extract, store_files.go) or points a
+//     site at another public_html (store_publichtml.go), it asks for a
+//     restart (wake).
 //
 // Hostile tenants:
 //
@@ -130,8 +133,8 @@ const (
 // while no watcher ran; that restart also checks every website's access
 // rules (access.go), so it comes even without fanotify, which is then
 // logged once. wake asks for a restart as a change the watcher could not
-// see does: a site that starts using another public_html, whose .htaccess
-// files came in with the folder.
+// see does: a site that starts using another public_html, or an extract
+// that put folders in place, whose .htaccess files came in with a folder.
 func startHtaccessWatch(ctx context.Context, homes string, restart func(context.Context) error) (wake func()) {
 	h := newHtaccessReloader(restart)
 	go h.run(ctx)

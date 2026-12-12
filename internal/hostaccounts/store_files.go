@@ -86,6 +86,16 @@ var errFileStream = errors.New("file helper stream stopped")
 // helper. The answer comes from a process with the tenant's rights, so it
 // is bounded and checked (sitefiles.ParseAnswer) before anything of it is
 // used, and a helper that writes more than it promised is a failure.
+//
+// An extract on a live site that may have put folders in place asks the
+// .htaccess watcher for a restart: it puts folders in place by renaming
+// them, and the watcher does not see a .htaccess that comes in inside a
+// folder (htaccess_watch_linux.go), so the restart checks the site's access
+// rules again, as after the site starts using another public_html. That is
+// an extract that succeeded, one that failed for a reason the helper did
+// not name (a new folder can be in place by then), and one whose helper
+// ended badly after its answer. A refusal comes before anything is put in
+// place and asks for none.
 func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Request, body io.Reader, sink func(sitefiles.Answer) (io.Writer, error)) (sitefiles.Answer, error) {
 	if ctx == nil {
 		return sitefiles.Answer{}, ErrInvalid
@@ -134,6 +144,9 @@ func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Req
 	if err != nil {
 		stop()
 		return sitefiles.Answer{}, ErrUnavailable
+	}
+	if req.Op == sitefiles.OpExtract && (a.Error == "" || a.Error == sitefiles.ErrFailed) && r.Web.enabled() && s.htaccessWake != nil {
+		defer s.htaccessWake()
 	}
 	if a.Error != "" {
 		// A refusal stands even if the helper then ended badly: an upload it

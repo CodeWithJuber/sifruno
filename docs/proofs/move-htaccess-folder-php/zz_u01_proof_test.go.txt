@@ -1,0 +1,253 @@
+package hostaccounts
+
+// Temporary proof test for u01-folder-htaccess-php, laid over the package
+// with `go test -overlay` (run.sh); it is never written into the worktree.
+// It reads what a private Apache 2.4.58 listed (apache2 -t -D
+// DUMP_INCLUDES, apache2 -M) and the files it read, with the run's conf
+// folder named /etc/apache2, parses them as a move from another server
+// does (sitesource), scans each site's DocumentRoot as the preflight does
+// (htaccess.Scan), runs the move's own serverPHPSettings on the result,
+// and compares what the copy would give each folder with what PHP printed
+// in that folder on the live Apache.
+
+import (
+	"encoding/base64"
+	"fmt"
+	"os"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+
+	"sifruno/internal/htaccess"
+	"sifruno/internal/sitemodel"
+	"sifruno/internal/sitesource"
+)
+
+func zzLive(t *testing.T, file string) (status string, values map[string]string) {
+	t.Helper()
+	b, _ := os.ReadFile(file + ".status")
+	status = strings.TrimSpace(string(b))
+	values = map[string]string{}
+	b, err := os.ReadFile(file + ".txt")
+	if err != nil {
+		return status, values
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if name, rest, ok := strings.Cut(l, "="); ok && !strings.ContainsAny(name, " <") {
+			values[name] = strings.Trim(rest, "'")
+		}
+	}
+	return status, values
+}
+
+var sprint = fmt.Sprint
+
+func fmt0(v any) string { return strings.TrimSpace(strings.ReplaceAll(sprint(v), "\n", " ")) }
+
+func TestZZU01Proof(t *testing.T) {
+	run, www, kase := os.Getenv("PROOF_RUN"), os.Getenv("PROOF_WWW"), os.Getenv("PROOF_CASE")
+	if run == "" || www == "" || kase == "" {
+		t.Skip("PROOF_RUN, PROOF_WWW and PROOF_CASE not set")
+	}
+	conf := run + "/" + kase + "/conf"
+	// The move reads the configuration as the old server holds it: the
+	// run's conf folder as /etc/apache2 and its pages as /var/www/u01proof,
+	// below which a move copies a website's folder. The scan reads the
+	// pages where they are (real).
+	const vw = "/var/www/u01proof"
+	etc := func(s string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(s, conf, "/etc/apache2"), www, vw)
+	}
+	real := func(s string) string { return strings.Replace(s, vw, www, 1) }
+	w := func(s string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, www, "W"), vw, "W"), run, "R")
+	}
+	list, err := os.ReadFile(run + "/" + kase + "/includes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	modsOut, err := os.ReadFile(run + "/" + kase + "/modules.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The answer to the move's FilesCommand: each file the list names, in
+	// its order, as "== FILE" and one line of base64.
+	var answer strings.Builder
+	texts := map[string]string{}
+	for _, l := range strings.Split(string(list), "\n") {
+		i := strings.Index(l, conf+"/")
+		if i < 0 {
+			continue
+		}
+		file := strings.TrimSpace(l[i:])
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts[etc(file)] = etc(string(b))
+		answer.WriteString("== " + etc(file) + "\n" + base64.StdEncoding.EncodeToString([]byte(etc(string(b)))) + "\n")
+	}
+	inc, err := sitesource.ParseApacheIncludes([]byte(etc(string(list))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods := sitesource.ParseApacheModules(modsOut)
+	m, err := sitesource.ParseApacheMainLoaded(inc, []byte(answer.String()), mods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("modules: known %v, PHP module of PHP %d", mods.Known, mods.PHP)
+	var vhostFiles []string
+	for f := range texts {
+		if strings.HasPrefix(f, "/etc/apache2/sites/") {
+			vhostFiles = append(vhostFiles, f)
+		}
+	}
+	sort.Strings(vhostFiles)
+	var apache []sitesource.ApacheSite
+	for _, f := range vhostFiles {
+		sites, err := sitesource.ParseApacheLoaded(f, []byte(texts[f]), mods)
+		if err != nil {
+			t.Fatal(err)
+		}
+		apache = append(apache, sites...)
+	}
+	m.Inherit(apache)
+	servers := sitesource.ServerSites(nil, apache, nil)
+
+	pass, fail := 0, 0
+	check := func(ok bool, what string) {
+		if ok {
+			t.Logf("PASS   %s", w(what))
+			pass++
+			return
+		}
+		t.Logf("FAIL   %s", w(what))
+		fail++
+	}
+	for _, site := range servers {
+		t.Logf("")
+		t.Logf("=== site %s (%s), DocumentRoot %s", site.Domain, w(site.Where), w(site.DocRoot))
+		t.Logf("site: server %s, mod_php %v (ModPHP %q), PHPPass %q, PHPSource %q, refused %d", site.Server, site.PHPValue.ModPHP, w(site.ModPHP), w(site.PHPPass), site.PHPSource, len(site.Refused))
+		for _, r := range site.Refused {
+			t.Logf("site: refused by the server read (not this change): %s", w(fmt0(r)))
+		}
+		report, err := htaccess.Scan(real(site.DocRoot), htaccess.LayoutSingle, htaccess.DefaultLimits())
+		if err != nil || len(report.Sites) != 1 {
+			t.Fatalf("scan: %v %+v", err, report)
+		}
+		scanned := report.Sites[0]
+		conv := htaccess.ConvertSite(scanned)
+		t.Logf("scan: verdict %s, native %v, %d folder lines", scanned.Verdict, conv.Native, len(conv.FolderLines))
+		for _, l := range conv.FolderLines {
+			t.Logf("scan: folder line %s line %d: %s %s %s (folder %s, IfModule %q)", l.File, l.Line, l.Directive, l.Name, l.Value, l.Path, l.Modules)
+		}
+		for _, r := range tierRefusals(conv) {
+			t.Logf("plan: refused: %s", w(r))
+		}
+		items := serverPHPSettings(&conv, scanned, site)
+		for _, c := range migrationMoved(conv) {
+			t.Logf("plan: carried: %s %s: %s", c.File, c.Path, c.Rule)
+		}
+		for _, x := range tierWarnings(conv, site.PHPSource) {
+			t.Logf("plan: warning: %s", w(x))
+		}
+		for _, n := range items {
+			t.Logf("plan: not carried [%s] %s: %s", n.Part, w(n.Where), w(n.Text))
+		}
+		host := strings.TrimSuffix(site.Domain, ".test")
+		folders := map[string]bool{}
+		entries, _ := os.ReadDir(run + "/" + kase + "/live")
+		for _, e := range entries {
+			if name, ok := strings.CutSuffix(e.Name(), ".status"); ok && strings.HasPrefix(name, host+"_") {
+				folders[strings.TrimPrefix(name, host+"_")] = true
+			}
+		}
+		// effective is what the copy gives a folder: the site's settings,
+		// then each carried folder from the top down, a php_admin line
+		// above keeping its name (OpenLiteSpeed's contexts cascade so).
+		effective := func(urlPath string) map[string]string {
+			eff, admin := map[string]string{}, map[string]bool{}
+			for _, p := range conv.PHPSettings {
+				eff[p.Name], admin[p.Name] = p.Value, p.Admin
+			}
+			for _, f := range conv.PHPFolders {
+				if !strings.HasPrefix(urlPath, f.Path) {
+					continue
+				}
+				for _, p := range f.Settings {
+					if admin[p.Name] && !p.Admin {
+						continue
+					}
+					eff[p.Name], admin[p.Name] = p.Value, p.Admin
+				}
+			}
+			return eff
+		}
+		var names []string
+		for f := range folders {
+			names = append(names, f)
+		}
+		sort.Strings(names)
+		warned := func(file string) bool {
+			return slices.ContainsFunc(conv.Warnings, func(x htaccess.FileWarning) bool { return x.File == file })
+		}
+		named := func(file string) bool {
+			return slices.ContainsFunc(items, func(n sitemodel.Item) bool { return strings.HasPrefix(n.Where, file+" ") })
+		}
+		for _, f := range names {
+			urlPath := "/" + strings.ReplaceAll(strings.TrimPrefix(f, "root"), "-", "/")
+			if f != "root" {
+				urlPath += "/"
+			}
+			status, live := zzLive(t, run+"/"+kase+"/live/"+host+"_"+f)
+			_, hasFile := os.Stat(real(site.DocRoot) + urlPath + ".htaccess")
+			file := strings.TrimPrefix(urlPath, "/") + ".htaccess"
+			switch {
+			case status == "500" && host == "noopts" && conv.Native:
+				// AllowOverride without Options: Apache refused the line
+				// (500, "php_value not allowed here"). The move does not
+				// read AllowOverride (documented in migration-design.md).
+				t.Logf("GAP    %s %s: live HTTP 500 (AllowOverride without Options), and the move carries the folder's line anyway: AllowOverride is not read (documented, not counted)", host, urlPath)
+			case !conv.Native && status != "500":
+				t.Logf("NOTE   %s %s: live HTTP %s; the move refuses the whole site, so it carries nothing for it", host, urlPath, status)
+			case status == "500" && !conv.Native:
+				check(len(tierRefusals(conv)) > 0, host+" "+urlPath+": live HTTP 500; the move refuses the site, naming "+strings.Join(tierRefusals(conv), "; "))
+			case status == "500" && warned(file):
+				check(true, host+" "+urlPath+": live HTTP 500; the plan warns of "+file+" (the copy would serve the folder)")
+			case status == "500":
+				check(false, host+" "+urlPath+": live HTTP 500, and the plan neither refuses the site nor warns of "+file)
+			case status != "200":
+				check(false, host+" "+urlPath+": live HTTP "+status)
+			default:
+				eff := effective(urlPath)
+				for _, name := range []string{"memory_limit", "max_input_vars", "max_execution_time"} {
+					want := live[name]
+					got, ok := eff[name]
+					if !ok {
+						got = "(not set: php.ini's, or PHP's default when php.ini sets none)"
+					}
+					// Not carried: the copy runs with php.ini's value, or with
+					// PHP's built-in default (main.c) when php.ini does not set
+					// it (get_cfg_var gives false).
+					ini := live[name+"@ini"]
+					builtin := map[string]string{"memory_limit": "128M", "max_input_vars": "1000", "max_execution_time": "30"}[name]
+					same := got == want || !ok && (ini == want || ini == "false" && want == builtin)
+					check(same, host+" "+urlPath+" "+name+": live "+want+", copy "+got)
+				}
+				if hasFile == nil && conv.Native && !slices.ContainsFunc(conv.PHPFolders, func(p htaccess.FolderPHP) bool { return p.Path == urlPath }) {
+					check(named(file) || warned(file), host+" "+urlPath+": the folder's .htaccess carries nothing, and the plan names "+file)
+				}
+				if live["prepended"] == "yes" {
+					check(warned(file), host+" "+urlPath+": PHP ran the folder's auto_prepend_file live; the plan warns of "+file)
+				}
+			}
+		}
+	}
+	t.Logf("")
+	t.Logf("checks: %d passed, %d failed", pass, fail)
+	if fail > 0 {
+		t.Fail()
+	}
+}

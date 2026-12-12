@@ -1,0 +1,17 @@
+# 2026-12-12T06:10:06Z branch claude/root-test-cleanup at 3baeb7f, as root
+# sfend users before: 82, groups: 82
+$ go test ./internal/hostaccounts -run ^TestRootOnlyEndProcessesTakesOnlyTheAccount$ -count=2 -v
+=== RUN   TestRootOnlyEndProcessesTakesOnlyTheAccount
+    native_linux_test.go:878: end the first user's processes: native account service unavailable
+--- FAIL: TestRootOnlyEndProcessesTakesOnlyTheAccount (1.72s)
+=== RUN   TestRootOnlyEndProcessesTakesOnlyTheAccount
+    native_linux_test.go:878: end the first user's processes: native account service unavailable
+--- FAIL: TestRootOnlyEndProcessesTakesOnlyTheAccount (2.05s)
+FAIL
+FAIL	sifruno/internal/hostaccounts	3.777s
+FAIL
+# exit code: 1
+# sfend users after: 82, groups: 82
+# names: identical
+# processes in uids 59000-60000:
+# (end)

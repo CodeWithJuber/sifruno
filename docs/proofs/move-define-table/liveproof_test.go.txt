@@ -1,0 +1,146 @@
+package sitesource
+
+// Live proof for unit u01-define-table: feeds the real output of Apache
+// 2.4.58 (apache2ctl -S 2>&1, apache2ctl -t -D DUMP_INCLUDES, apache2ctl -M)
+// and the real files of a scratch configuration through the move's reading
+// code, as hostaccounts.serverSites and apacheMain do. The scratch tree
+// lives under LIVE_ROOT; that prefix is cut from every path in the output
+// and the files so they read as /etc/apache2/... and /opt/..., the folders
+// the move does and does not read on a real server. Not part of the repo:
+// it is laid over the package with go test -overlay.
+
+import (
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestLiveProof(t *testing.T) {
+	dir, root := os.Getenv("LIVE_DIR"), os.Getenv("LIVE_ROOT")
+	if dir == "" || root == "" {
+		t.Skip("LIVE_DIR and LIVE_ROOT not set")
+	}
+	cut := func(b []byte) []byte { return []byte(strings.ReplaceAll(string(b), root, "")) }
+	read := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cut(b)
+	}
+	vhosts, includes, modules := read("ctl-S-merged.out"), read("ctl-tDDUMP_INCLUDES.out"), read("ctl-M.out")
+	inc, err := ParseApacheIncludes(includes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The answer to inc.FilesCommand(): the files the move may read.
+	var answer strings.Builder
+	asked := inc.readable()
+	for _, f := range asked {
+		b, err := os.ReadFile(root + f)
+		if err != nil {
+			continue
+		}
+		answer.WriteString("== " + f + "\n" + base64.StdEncoding.EncodeToString(cut(b)) + "\n")
+	}
+	t.Logf("files the move reads: %q", asked)
+	mods := ParseApacheModules(modules)
+	table := ParseApacheDefineTable(vhosts)
+	keys := make([]string, 0, len(table.vars))
+	for k := range table.vars {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		v := table.vars[k]
+		t.Logf("table %s: value=%q valued=%v bare=%q doubt=%q", k, v.value, v.valued, v.bare, v.doubt)
+	}
+	sites := func(m *ApacheMain) map[string]ApacheSite {
+		out := map[string]ApacheSite{}
+		files, _ := filepath.Glob(root + "/etc/apache2/sites-enabled/*.conf")
+		for _, f := range files {
+			name := strings.TrimPrefix(f, root)
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ParseApacheLoaded(name, cut(b), mods)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Inherit(got)
+			for _, s := range got {
+				out[filepath.Base(name)] = s
+			}
+		}
+		return out
+	}
+	withTable, err := ParseApacheMainDefined(inc, []byte(answer.String()), mods, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	without, err := ParseApacheMainLoaded(inc, []byte(answer.String()), mods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, before := sites(withTable), sites(without)
+	for _, name := range slices.Sorted(func(yield func(string) bool) {
+		for k := range after {
+			if !yield(k) {
+				return
+			}
+		}
+	}) {
+		for label, s := range map[string]ApacheSite{"with the table": after[name], "today (no table)": before[name]} {
+			t.Logf("%s, %s: names %q root %q", name, label, s.Names, s.Root)
+			for _, n := range s.Notes {
+				t.Logf("%s, %s: note: %s: %s", name, label, n.Where, n.Text)
+			}
+		}
+	}
+
+	pass, fail := 0, 0
+	check := func(what string, ok bool) {
+		if ok {
+			pass++
+			t.Logf("PASS %s", what)
+		} else {
+			fail++
+			t.Errorf("FAIL %s", what)
+		}
+	}
+	notes := func(s ApacheSite) string {
+		var b []string
+		for _, n := range s.Notes {
+			b = append(b, n.Text)
+		}
+		return strings.Join(b, "\n")
+	}
+	certbot := "Apache may have changed it after it put it in here: Apache read /opt/certbot/options-ssl-apache.conf, and Sifruno did not read it"
+	switch os.Getenv("LIVE_CASE") {
+	case "e2":
+		blog, shop, redef, flags := after["b-blog.conf"], after["a-shop.conf"], after["c-redef.conf"], after["d-flags.conf"]
+		check("b-blog: root /srv/www/blog/public taken from the table (Apache: DocumentRoot [/srv/www/blog/public])", blog.Root == "/srv/www/blog/public")
+		check("b-blog: name blog.example.test taken from the table (Apache -S: namevhost blog.example.test)", slices.Equal(blog.Names, []string{"blog.example.test"}))
+		check("b-blog: no note on a variable", !strings.Contains(notes(blog), "${"))
+		check("b-blog today: root not known", before["b-blog.conf"].Root == "${SITEROOT}/public" && strings.Contains(notes(before["b-blog.conf"]), "${SITEROOT}"))
+		check("a-shop: root not taken, certbot's file comes after the line", shop.Root == "${SHOPROOT}" && strings.Contains(notes(shop), "httpd -S prints Define: SHOPROOT=/srv/www/shop") && strings.Contains(notes(shop), certbot))
+		check("c-redef: alias not taken, Define REDEF second read after it (Apache -S: alias first.redef.example.test, table REDEF=second)",
+			!slices.Contains(redef.Names, "second.redef.example.test") && strings.Contains(notes(redef), "httpd -S prints Define: REDEF=second") && strings.Contains(notes(redef), "Sifruno read Define REDEF second (/etc/apache2/sites-enabled/c-redef.conf line 6)"))
+		check("d-flags: FLAG named without a value: none here either (Apache -S: alias ${FLAG}.flags.example.test)", strings.Contains(notes(flags), "httpd -S names it without a value (Define: FLAG)") && strings.Contains(notes(flags), "it had none here either"))
+		check("d-flags: NAMEEQ not taken, Apache warned (AH00111)", strings.Contains(notes(flags), "httpd -S prints Define: NAMEEQ=x") && strings.Contains(notes(flags), "${NAMEEQ} at a line (AH00111)"))
+		check("d-flags: CLIVAL not taken, -D CLIVAL=fromcli from APACHE_ARGUMENTS", strings.Contains(notes(flags), "httpd -S prints Define: CLIVAL=fromcli") && strings.Contains(notes(flags), "names Apache's command line gives"))
+		check("d-flags: SPACEY not taken, a space Apache splits on (Apache -S: two aliases)", strings.Contains(notes(flags), "httpd -S prints Define: SPACEY=a.spacey.example.test b.spacey.example.test") && strings.Contains(notes(flags), "holds a space"))
+		check("d-flags: no name taken from a refused variable", slices.Equal(flags.Names, []string{"flags.example.test"}))
+	case "e3":
+		blog := after["b-blog.conf"]
+		check("b-blog: root not taken, certbot's file in z-shop comes after the line", blog.Root == "${SITEROOT}/public" && strings.Contains(notes(blog), "httpd -S prints Define: SITEROOT=/srv/www/blog") && strings.Contains(notes(blog), certbot))
+		check("b-blog: name not taken either", len(blog.Names) == 0 && strings.Contains(notes(blog), "httpd -S prints Define: BLOGHOST=blog.example.test"))
+	default:
+		t.Fatal("LIVE_CASE not set")
+	}
+	t.Logf("checks: %d pass, %d fail", pass, fail)
+}

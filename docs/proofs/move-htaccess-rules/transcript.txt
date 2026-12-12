@@ -1,0 +1,374 @@
+## AllowOverride and a folder's .htaccess rules: what Apache 2.4.58 did, and what the move makes of it
+date: 2026-12-12T02:45:03Z
+commit: 7d742f6 + working tree (2 changed files)
+  sha256 internal/sitesource/apacheoverride.go d2768bc25d09a46b
+  sha256 internal/sitesource/apacheoverride_directives.go 074578c28e017a81
+  sha256 internal/sitesource/apachefolderphp.go b8fd0b81820b9a63
+  sha256 internal/hostaccounts/migrate_server.go 023ce615dd2d8bcb
+  Server version: Apache/2.4.58 (Ubuntu)
+B = the run's folder below /tmp (removed by its literal path after the run); W = B/www
+
+--- W/native/deep/.htaccess
+     1	Header set X-Content-Type-Options nosniff
+--- W/native/old/.htaccess
+     1	RewriteEngine On
+     2	RewriteRule ^a\.html$ /b.html [R=301,L]
+--- W/root/.htaccess
+     1	Header set X-Proof-Header root
+--- W/rules/dirindex/.htaccess
+     1	DirectoryIndex page.html
+--- W/rules/filesctx/.htaccess
+     1	<Files page.html>
+     2	Header set X-Proof-Header files
+     3	</Files>
+--- W/rules/header/.htaccess
+     1	Header set X-Proof-Header applied
+--- W/rules/ifmodrw/.htaccess
+     1	<IfModule mod_rewrite.c>
+     2	RewriteRule ^old\.html$ index.html [L]
+     3	</IfModule>
+--- W/rules/limitfi/.htaccess
+     1	<Limit GET>
+     2	Require all granted
+     3	</Limit>
+--- W/rules/list/.htaccess
+     1	Header set X-Proof-Header listed
+--- W/rules/listifmod/.htaccess
+     1	Header set X-Proof-Header listed
+     2	<IfModule mod_rewrite.c>
+     3	RewriteRule ^a\.html$ index.html [L]
+     4	</IfModule>
+--- W/rules/listrw/.htaccess
+     1	Header set X-Proof-Header listed
+     2	RewriteRule ^a\.html$ index.html [L]
+--- W/rules/misspelled/.htaccess
+     1	RewriteRul ^a\.html$ index.html [L]
+--- W/rules/options/.htaccess
+     1	Options -Indexes
+--- W/rules/require/.htaccess
+     1	Require all denied
+--- W/rules/requireall/.htaccess
+     1	<RequireAll>
+     2	Require all granted
+     3	Header set X-Proof-Header requireall
+     4	</RequireAll>
+--- W/rules/rwauth/.htaccess
+     1	RewriteRule ^old\.html$ index.html [L]
+--- W/rules/rwfileinfo/.htaccess
+     1	RewriteEngine On
+     2	RewriteRule ^old\.html$ index.html [L]
+--- W/rules/rwnonfatal/.htaccess
+     1	Require all granted
+     2	RewriteEngine On
+     3	RewriteRule ^old\.html$ index.html [L]
+--- W/rules/unknown/.htaccess
+     1	ExpiresActive On
+--- W/rules/unknownnf/.htaccess
+     1	ExpiresActive On
+--- W/rules/unknownov/.htaccess
+     1	ExpiresActive On
+
+### Apache 2.4.58 on 127.0.0.1:4570 (mod_expires not loaded)
+--- B/run/rules/conf/httpd.conf
+     1	ServerRoot B/run/rules/conf
+     2	ServerName localhost
+     3	Listen 127.0.0.1:4570
+     4	PidFile B/run/rules/run/httpd.pid
+     5	DefaultRuntimeDir B/run/rules/run
+     6	Mutex file:B/run/rules/run default
+     7	ErrorLog B/run/rules/logs/error.log
+     8	LogLevel warn
+     9	User nobody
+    10	Group nogroup
+    11	StartServers 1
+    12	ServerLimit 2
+    13	LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so
+    14	LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+    15	LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+    16	LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+    17	LoadModule rewrite_module /usr/lib/apache2/modules/mod_rewrite.so
+    18	LoadModule headers_module /usr/lib/apache2/modules/mod_headers.so
+    19	TypesConfig /etc/mime.types
+    20	DirectoryIndex index.html
+    21	IncludeOptional conf.d/*.conf
+    22	IncludeOptional sites/*.conf
+--- B/run/rules/conf/conf.d/dirs.conf
+     1	<Directory />
+     2	    AllowOverride None
+     3	    Require all denied
+     4	</Directory>
+     5	<Directory B/www>
+     6	    AllowOverride None
+     7	    Require all granted
+     8	</Directory>
+--- B/run/rules/conf/sites/rules.conf
+     1	<VirtualHost 127.0.0.1:4570>
+     2	    ServerName rules.example.com
+     3	    DocumentRoot B/www/rules
+     4	    <Directory B/www/rules/rwauth>
+     5	        AllowOverride AuthConfig
+     6	    </Directory>
+     7	    <Directory B/www/rules/rwnonfatal>
+     8	        AllowOverride AuthConfig Nonfatal=Override
+     9	    </Directory>
+    10	    <Directory B/www/rules/rwfileinfo>
+    11	        AllowOverride FileInfo
+    12	    </Directory>
+    13	    <Directory B/www/rules/header>
+    14	        AllowOverride FileInfo
+    15	    </Directory>
+    16	    <Directory B/www/rules/require>
+    17	        AllowOverride AuthConfig
+    18	    </Directory>
+    19	    <Directory B/www/rules/options>
+    20	        AllowOverride FileInfo
+    21	    </Directory>
+    22	    <Directory B/www/rules/dirindex>
+    23	        AllowOverride Indexes
+    24	    </Directory>
+    25	    <Directory B/www/rules/unknown>
+    26	        AllowOverride All
+    27	    </Directory>
+    28	    <Directory B/www/rules/unknownnf>
+    29	        AllowOverride All Nonfatal=Unknown
+    30	    </Directory>
+    31	    <Directory B/www/rules/unknownov>
+    32	        AllowOverride All Nonfatal=Override
+    33	    </Directory>
+    34	    <Directory B/www/rules/list>
+    35	        AllowOverride None
+    36	        AllowOverrideList Header
+    37	    </Directory>
+    38	    <Directory B/www/rules/listrw>
+    39	        AllowOverride None
+    40	        AllowOverrideList Header
+    41	    </Directory>
+    42	    <Directory B/www/rules/listifmod>
+    43	        AllowOverride None
+    44	        AllowOverrideList RewriteRule
+    45	    </Directory>
+    46	    <Directory B/www/rules/filesctx>
+    47	        AllowOverride AuthConfig
+    48	    </Directory>
+    49	    <Directory B/www/rules/limitfi>
+    50	        AllowOverride FileInfo
+    51	    </Directory>
+    52	    <Directory B/www/rules/ifmodrw>
+    53	        AllowOverride AuthConfig
+    54	    </Directory>
+    55	    <Directory B/www/rules/requireall>
+    56	        AllowOverride AuthConfig FileInfo Nonfatal=Override
+    57	    </Directory>
+    58	    <Directory B/www/rules/misspelled>
+    59	        AllowOverride All
+    60	    </Directory>
+    61	</VirtualHost>
+--- B/run/rules/conf/sites/root.conf
+     1	<VirtualHost 127.0.0.1:4570>
+     2	    ServerName root.example.com
+     3	    DocumentRoot B/www/root
+     4	    <Directory B/www/root>
+     5	        AllowOverride AuthConfig
+     6	    </Directory>
+     7	</VirtualHost>
+--- B/run/rules/conf/sites/native.conf
+     1	<VirtualHost 127.0.0.1:4570>
+     2	    ServerName native.example.com
+     3	    DocumentRoot B/www/native
+     4	    <Directory B/www/native/old>
+     5	        AllowOverride AuthConfig
+     6	    </Directory>
+     7	    <Directory B/www/native/deep>
+     8	        AllowOverride AuthConfig Nonfatal=Override
+     9	    </Directory>
+    10	</VirtualHost>
+--- apache2 -t (rules)
+  AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+  Syntax OK
+AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+--- started apache2 (rules): pid 3782 from B/run/rules/run/httpd.pid
+--- apache2 -M (rules):
+   core_module (static) so_module (static) watchdog_module (static) http_module (static) log_config_module (static) logio_module (static) version_module (static) unixd_module (static) mpm_prefork_module (shared) authz_core_module (shared) mime_module (shared) dir_module (shared) rewrite_module (shared) headers_module (shared)
+--- GET http://rules.example.com/rwauth/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:03.899522 2026] [core:alert] [pid 3784] [client 127.0.0.1:56570] B/www/rules/rwauth/.htaccess: RewriteRule not allowed here
+--- GET http://rules.example.com/rwauth/below/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:04.117208 2026] [core:alert] [pid 3784] [client 127.0.0.1:56578] B/www/rules/rwauth/.htaccess: RewriteRule not allowed here
+--- GET http://rules.example.com/rwnonfatal/ (rules): HTTP 200
+  body: index of rules/rwnonfatal
+  log: [Sat Dec 12 02:45:04.336127 2026] [core:warn] [pid 3784] AH02295: RewriteEngine in .htaccess forbidden by AllowOverride
+  log: [Sat Dec 12 02:45:04.336143 2026] [core:warn] [pid 3784] AH02295: RewriteRule in .htaccess forbidden by AllowOverride
+--- GET http://rules.example.com/rwnonfatal/old.html (rules): HTTP 404
+  log: [Sat Dec 12 02:45:04.554178 2026] [core:warn] [pid 3784] AH02295: RewriteEngine in .htaccess forbidden by AllowOverride
+  log: [Sat Dec 12 02:45:04.554192 2026] [core:warn] [pid 3784] AH02295: RewriteRule in .htaccess forbidden by AllowOverride
+--- GET http://rules.example.com/rwfileinfo/old.html (rules): HTTP 200
+  body: index of rules/rwfileinfo
+--- GET http://rules.example.com/header/ (rules): HTTP 200, X-Proof-Header: applied
+  body: index of rules/header
+--- GET http://rules.example.com/require/ (rules): HTTP 403
+  log: [Sat Dec 12 02:45:05.208181 2026] [authz_core:error] [pid 3830] [client 127.0.0.1:56618] AH01630: client denied by server configuration: B/www/rules/require/
+--- GET http://rules.example.com/options/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:05.424781 2026] [core:alert] [pid 3784] [client 127.0.0.1:56622] B/www/rules/options/.htaccess: Options not allowed here
+--- GET http://rules.example.com/dirindex/ (rules): HTTP 200
+  body: page.html of dirindex
+--- GET http://rules.example.com/unknown/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:05.859704 2026] [core:alert] [pid 3784] [client 127.0.0.1:56644] B/www/rules/unknown/.htaccess: Invalid command 'ExpiresActive', perhaps misspelled or defined by a module not included in the server configuration
+  log: [Sat Dec 12 02:45:05.890808 2026] [mpm_prefork:error] [pid 3782] AH00161: server reached MaxRequestWorkers setting, consider raising the MaxRequestWorkers setting
+--- GET http://rules.example.com/unknownnf/ (rules): HTTP 200
+  body: index of rules/unknownnf
+  log: [Sat Dec 12 02:45:06.077808 2026] [core:warn] [pid 3830] AH02296: Unknown directive expiresactive perhaps misspelled or defined by a module not included in the server configuration
+--- GET http://rules.example.com/unknownov/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:06.296293 2026] [core:alert] [pid 3784] [client 127.0.0.1:56674] B/www/rules/unknownov/.htaccess: Invalid command 'ExpiresActive', perhaps misspelled or defined by a module not included in the server configuration
+--- GET http://rules.example.com/list/ (rules): HTTP 200, X-Proof-Header: listed
+  body: index of rules/list
+--- GET http://rules.example.com/listrw/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:06.731191 2026] [core:alert] [pid 3784] [client 127.0.0.1:56692] B/www/rules/listrw/.htaccess: RewriteRule not allowed here
+--- GET http://rules.example.com/listifmod/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:06.947946 2026] [core:alert] [pid 3830] [client 127.0.0.1:56698] B/www/rules/listifmod/.htaccess: <IfModule not allowed here
+--- GET http://rules.example.com/filesctx/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:07.164933 2026] [core:alert] [pid 3784] [client 127.0.0.1:56712] B/www/rules/filesctx/.htaccess: Header not allowed in <Files> context
+--- GET http://rules.example.com/limitfi/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:07.381679 2026] [core:alert] [pid 3830] [client 127.0.0.1:56726] B/www/rules/limitfi/.htaccess: <Limit not allowed here
+--- GET http://rules.example.com/ifmodrw/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:07.598072 2026] [core:alert] [pid 3784] [client 127.0.0.1:56740] B/www/rules/ifmodrw/.htaccess: RewriteRule not allowed here
+--- GET http://rules.example.com/requireall/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:07.813765 2026] [core:alert] [pid 3830] [client 127.0.0.1:56754] B/www/rules/requireall/.htaccess: Header not allowed in <RequireAll> context
+--- GET http://rules.example.com/misspelled/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:08.029950 2026] [core:alert] [pid 3784] [client 127.0.0.1:56764] B/www/rules/misspelled/.htaccess: Invalid command 'RewriteRul', perhaps misspelled or defined by a module not included in the server configuration
+--- GET http://root.example.com/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:08.245380 2026] [core:alert] [pid 3830] [client 127.0.0.1:56774] B/www/root/.htaccess: Header not allowed here
+--- GET http://native.example.com/old/ (rules): HTTP 500
+  log: [Sat Dec 12 02:45:08.462375 2026] [core:alert] [pid 3784] [client 127.0.0.1:56790] B/www/native/old/.htaccess: RewriteEngine not allowed here
+--- GET http://native.example.com/deep/ (rules): HTTP 200
+  body: index of native/deep
+  log: [Sat Dec 12 02:45:08.679788 2026] [core:warn] [pid 3830] AH02295: Header in .htaccess forbidden by AllowOverride
+--- stopped apache2 (rules) pid 3782 (by its pid file)
+--- error.log (whole)
+  [Sat Dec 12 02:45:03.888183 2026] [mpm_prefork:notice] [pid 3782] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Sat Dec 12 02:45:03.888196 2026] [core:notice] [pid 3782] AH00094: Command line: 'apache2 -f B/run/rules/conf/httpd.conf'
+  [Sat Dec 12 02:45:03.899522 2026] [core:alert] [pid 3784] [client 127.0.0.1:56570] B/www/rules/rwauth/.htaccess: RewriteRule not allowed here
+  [Sat Dec 12 02:45:04.117208 2026] [core:alert] [pid 3784] [client 127.0.0.1:56578] B/www/rules/rwauth/.htaccess: RewriteRule not allowed here
+  [Sat Dec 12 02:45:04.336127 2026] [core:warn] [pid 3784] AH02295: RewriteEngine in .htaccess forbidden by AllowOverride
+  [Sat Dec 12 02:45:04.336143 2026] [core:warn] [pid 3784] AH02295: RewriteRule in .htaccess forbidden by AllowOverride
+  [Sat Dec 12 02:45:04.554178 2026] [core:warn] [pid 3784] AH02295: RewriteEngine in .htaccess forbidden by AllowOverride
+  [Sat Dec 12 02:45:04.554192 2026] [core:warn] [pid 3784] AH02295: RewriteRule in .htaccess forbidden by AllowOverride
+  [Sat Dec 12 02:45:05.208181 2026] [authz_core:error] [pid 3830] [client 127.0.0.1:56618] AH01630: client denied by server configuration: B/www/rules/require/
+  [Sat Dec 12 02:45:05.424781 2026] [core:alert] [pid 3784] [client 127.0.0.1:56622] B/www/rules/options/.htaccess: Options not allowed here
+  [Sat Dec 12 02:45:05.859704 2026] [core:alert] [pid 3784] [client 127.0.0.1:56644] B/www/rules/unknown/.htaccess: Invalid command 'ExpiresActive', perhaps misspelled or defined by a module not included in the server configuration
+  [Sat Dec 12 02:45:05.890808 2026] [mpm_prefork:error] [pid 3782] AH00161: server reached MaxRequestWorkers setting, consider raising the MaxRequestWorkers setting
+  [Sat Dec 12 02:45:06.077808 2026] [core:warn] [pid 3830] AH02296: Unknown directive expiresactive perhaps misspelled or defined by a module not included in the server configuration
+  [Sat Dec 12 02:45:06.296293 2026] [core:alert] [pid 3784] [client 127.0.0.1:56674] B/www/rules/unknownov/.htaccess: Invalid command 'ExpiresActive', perhaps misspelled or defined by a module not included in the server configuration
+  [Sat Dec 12 02:45:06.731191 2026] [core:alert] [pid 3784] [client 127.0.0.1:56692] B/www/rules/listrw/.htaccess: RewriteRule not allowed here
+  [Sat Dec 12 02:45:06.947946 2026] [core:alert] [pid 3830] [client 127.0.0.1:56698] B/www/rules/listifmod/.htaccess: <IfModule not allowed here
+  [Sat Dec 12 02:45:07.164933 2026] [core:alert] [pid 3784] [client 127.0.0.1:56712] B/www/rules/filesctx/.htaccess: Header not allowed in <Files> context
+  [Sat Dec 12 02:45:07.381679 2026] [core:alert] [pid 3830] [client 127.0.0.1:56726] B/www/rules/limitfi/.htaccess: <Limit not allowed here
+  [Sat Dec 12 02:45:07.598072 2026] [core:alert] [pid 3784] [client 127.0.0.1:56740] B/www/rules/ifmodrw/.htaccess: RewriteRule not allowed here
+  [Sat Dec 12 02:45:07.813765 2026] [core:alert] [pid 3830] [client 127.0.0.1:56754] B/www/rules/requireall/.htaccess: Header not allowed in <RequireAll> context
+  [Sat Dec 12 02:45:08.029950 2026] [core:alert] [pid 3784] [client 127.0.0.1:56764] B/www/rules/misspelled/.htaccess: Invalid command 'RewriteRul', perhaps misspelled or defined by a module not included in the server configuration
+  [Sat Dec 12 02:45:08.245380 2026] [core:alert] [pid 3830] [client 127.0.0.1:56774] B/www/root/.htaccess: Header not allowed here
+  [Sat Dec 12 02:45:08.462375 2026] [core:alert] [pid 3784] [client 127.0.0.1:56790] B/www/native/old/.htaccess: RewriteEngine not allowed here
+  [Sat Dec 12 02:45:08.679788 2026] [core:warn] [pid 3830] AH02295: Header in .htaccess forbidden by AllowOverride
+  [Sat Dec 12 02:45:08.909670 2026] [mpm_prefork:notice] [pid 3782] AH00169: caught SIGTERM, shutting down
+
+### The move's code on the same files (rules): go test -overlay, temporary zz_u01_rules_proof_test.go
+
+=== site native.example.com (/etc/apache2/sites/native.conf line 1), DocumentRoot W/native
+scan: verdict native, native true, 2 files
+RefusedHtaccess: deep/.htaccess line 1 (Header): the old server's Apache skipped Header at line 1 of this file for the folder /deep/: AllowOverride AuthConfig Nonfatal=Override (/etc/apache2/sites/native.conf line 8) holds there and does not allow Header (it needs FileInfo), and its Nonfatal option made Apache skip such a line, so it did nothing there. The copy applies the rules Sifruno carries from this file to that folder: check it before cutover.
+RefusedHtaccess: old/.htaccess line 1 (RewriteEngine): the old server's Apache answered the folder /old/ and those below it with 500 (RewriteEngine not allowed there): AllowOverride AuthConfig (/etc/apache2/sites/native.conf line 5) holds there and does not allow RewriteEngine (it needs FileInfo). The copy applies the rules Sifruno carries from this file, so that folder will answer here: check it before cutover.
+plan: warning: deep/.htaccess line 1 (Header): the old server's Apache skipped Header at line 1 of this file for the folder /deep/: AllowOverride AuthConfig Nonfatal=Override (/etc/apache2/sites/native.conf line 8) holds there and does not allow Header (it needs FileInfo), and its Nonfatal option made Apache skip such a line, so it did nothing there. The copy applies the rules Sifruno carries from this file to that folder: check it before cutover.
+plan: warning: old/.htaccess line 1 (RewriteEngine): the old server's Apache answered the folder /old/ and those below it with 500 (RewriteEngine not allowed there): AllowOverride AuthConfig (/etc/apache2/sites/native.conf line 5) holds there and does not allow RewriteEngine (it needs FileInfo). The copy applies the rules Sifruno carries from this file, so that folder will answer here: check it before cutover.
+PASS   native.example.com: the move's plan (serverPHPSettings, tierWarnings) lists the warning on deep/.htaccess
+PASS   native.example.com: the move's plan (serverPHPSettings, tierWarnings) lists the warning on old/.htaccess
+PASS   native /deep/: live HTTP 200 (AH02295: Header in .htaccess forbidden by AllowOverride); the plan warns that Apache skipped a line of deep/.htaccess
+PASS   native /old/: live HTTP 500 (RewriteEngine not allowed here); the plan warns that Apache answered old/.htaccess's folder with 500
+PASS   native /old/: the warning names the line Apache's log names (RewriteEngine)
+
+=== site root.example.com (/etc/apache2/sites/root.conf line 1), DocumentRoot W/root
+scan: verdict convertible, native false, 1 files
+RefusedHtaccess: .htaccess line 1 (Header): the old server's Apache answered every request for the website with 500 (Header not allowed there): AllowOverride AuthConfig (/etc/apache2/sites/root.conf line 5) holds there and does not allow Header (it needs FileInfo). The copy applies the rules Sifruno carries from this file, so the website will answer here: check it before cutover.
+plan: the scan does not convert the site (convertible), so serverPHPSettings leaves it as it is; RefusedHtaccess above is what it would add
+PASS   root /: live HTTP 500 (Header not allowed here); the plan warns that Apache answered .htaccess's folder with 500
+PASS   root /: the warning names the line Apache's log names (Header)
+
+=== site rules.example.com (/etc/apache2/sites/rules.conf line 1), DocumentRoot W/rules
+scan: verdict compat, native false, 18 files
+RefusedHtaccess: filesctx/.htaccess line 2 (Header): the old server's Apache answered the folder /filesctx/ and those below it with 500 (Header not allowed there): AllowOverride AuthConfig (/etc/apache2/sites/rules.conf line 47) holds there and does not allow Header (it needs FileInfo). The copy applies the rules Sifruno carries from this file, so that folder will answer here: check it before cutover.
+RefusedHtaccess: limitfi/.htaccess line 1 (<Limit>): the old server's Apache answered the folder /limitfi/ and those below it with 500 (<Limit not allowed there): AllowOverride FileInfo (/etc/apache2/sites/rules.conf line 50) holds there and does not allow <Limit (it needs Limit or AuthConfig). The copy applies the rules Sifruno carries from this file, so that folder will answer here: check it before cutover.
+RefusedHtaccess: listifmod/.htaccess line 2 (<IfModule>): the old server's Apache answered the folder /listifmod/ and those below it with 500 (<IfModule not allowed there): AllowOverride None (/etc/apache2/sites/rules.conf line 43) holds there and does not allow <IfModule (any AllowOverride group would allow it), nor does AllowOverrideList RewriteRule (/etc/apache2/sites/rules.conf line 44). The copy applies the rules Sifruno carries from this file, so that folder will answer here: check it before cutover.
+RefusedHtaccess: listrw/.htaccess line 2 (RewriteRule): the old server's Apache answered the folder /listrw/ and those below it with 500 (RewriteRule not allowed there): AllowOverride None (/etc/apache2/sites/rules.conf line 39) holds there and does not allow RewriteRule (it needs FileInfo), nor does AllowOverrideList Header (/etc/apache2/sites/rules.conf line 40). The copy applies the rules Sifruno carries from this file, so that folder will answer here: check it before cutover.
+RefusedHtaccess: options/.htaccess line 1 (Options): the old server's Apache answered the folder /options/ and those below it with 500 (Options not allowed there): AllowOverride FileInfo (/etc/apache2/sites/rules.conf line 20) holds there and does not allow Options (it needs Options). The copy applies the rules Sifruno carries from this file, so that folder will answer here: check it before cutover.
+RefusedHtaccess: rwauth/.htaccess line 1 (RewriteRule): the old server's Apache answered the folder /rwauth/ and those below it with 500 (RewriteRule not allowed there): AllowOverride AuthConfig (/etc/apache2/sites/rules.conf line 5) holds there and does not allow RewriteRule (it needs FileInfo). The copy applies the rules Sifruno carries from this file, so that folder will answer here: check it before cutover.
+RefusedHtaccess: rwnonfatal/.htaccess line 2 (RewriteEngine): the old server's Apache skipped RewriteEngine at line 2 of this file, and 1 more line, for the folder /rwnonfatal/: AllowOverride AuthConfig Nonfatal=Override (/etc/apache2/sites/rules.conf line 8) holds there and does not allow RewriteEngine (it needs FileInfo), and its Nonfatal option made Apache skip such a line, so it did nothing there. The copy applies the rules Sifruno carries from this file to that folder: check it before cutover.
+RefusedHtaccess: unknown/.htaccess line 1 (ExpiresActive): the old server's Apache answered the folder /unknown/ and those below it with 500 (Invalid command 'ExpiresActive'): ExpiresActive belongs to mod_expires (expires_module), which its list of loaded modules (httpd -M) does not name, and AllowOverride All (/etc/apache2/sites/rules.conf line 26) holds there, without Nonfatal=Unknown. The copy applies the rules Sifruno carries from this file, so that folder will answer here: check it before cutover.
+RefusedHtaccess: unknownnf/.htaccess line 1 (ExpiresActive): the old server's Apache skipped ExpiresActive at line 1 of this file for the folder /unknownnf/: ExpiresActive belongs to mod_expires (expires_module), which its list of loaded modules (httpd -M) does not name, and AllowOverride All Nonfatal=Unknown (/etc/apache2/sites/rules.conf line 29) holds there, whose Nonfatal option made Apache skip a line it does not know, so it did nothing there. The copy applies the rules Sifruno carries from this file to that folder: check it before cutover.
+RefusedHtaccess: unknownov/.htaccess line 1 (ExpiresActive): the old server's Apache answered the folder /unknownov/ and those below it with 500 (Invalid command 'ExpiresActive'): ExpiresActive belongs to mod_expires (expires_module), which its list of loaded modules (httpd -M) does not name, and AllowOverride All Nonfatal=Override (/etc/apache2/sites/rules.conf line 32) holds there, without Nonfatal=Unknown. The copy applies the rules Sifruno carries from this file, so that folder will answer here: check it before cutover.
+plan: the scan does not convert the site (compat), so serverPHPSettings leaves it as it is; RefusedHtaccess above is what it would add
+PASS   rules /dirindex/: live HTTP 200 with dirindex/.htaccess's lines applied; no warning
+PASS   rules /filesctx/: live HTTP 500 (Header not allowed in <Files> context); the plan warns that Apache answered filesctx/.htaccess's folder with 500
+PASS   rules /filesctx/: the warning names the line Apache's log names (Header)
+PASS   rules /header/: live HTTP 200 [X-Proof-Header: applied] with header/.htaccess's lines applied; no warning
+SHOWN  rules /ifmodrw/: live HTTP 500 (RewriteRule not allowed here); the move: no warning; a line inside an <IfModule> is not judged (the scan does not say which module it names) (not counted)
+PASS   rules /limitfi/: live HTTP 500 (<Limit not allowed here); the plan warns that Apache answered limitfi/.htaccess's folder with 500
+PASS   rules /limitfi/: the warning names the line Apache's log names (<Limit)
+PASS   rules /list/: live HTTP 200 [X-Proof-Header: listed] with list/.htaccess's lines applied; no warning
+PASS   rules /listifmod/: live HTTP 500 (<IfModule not allowed here); the plan warns that Apache answered listifmod/.htaccess's folder with 500
+PASS   rules /listifmod/: the warning names the line Apache's log names (<IfModule)
+PASS   rules /listrw/: live HTTP 500 (RewriteRule not allowed here); the plan warns that Apache answered listrw/.htaccess's folder with 500
+PASS   rules /listrw/: the warning names the line Apache's log names (RewriteRule)
+SHOWN  rules /misspelled/: live HTTP 500 (Invalid command 'RewriteRul'); the move: no warning; a directive not in the table is not judged (not counted)
+PASS   rules /options/: live HTTP 500 (Options not allowed here); the plan warns that Apache answered options/.htaccess's folder with 500
+PASS   rules /options/: the warning names the line Apache's log names (Options)
+PASS   rules /require/: live HTTP 403 with require/.htaccess's lines applied; no warning
+SHOWN  rules /requireall/: live HTTP 500 (Header not allowed in <RequireAll> context); the move: no warning; a line inside <RequireAll> is not judged (Apache judges it by AuthConfig alone) (not counted)
+PASS   rules /rwauth/: live HTTP 500 (RewriteRule not allowed here); the plan warns that Apache answered rwauth/.htaccess's folder with 500
+PASS   rules /rwauth/: the warning names the line Apache's log names (RewriteRule)
+PASS   rules /rwauth/below/: live HTTP 500 (RewriteRule not allowed here); the plan warns that Apache answered rwauth/.htaccess's folder with 500
+PASS   rules /rwfileinfo/old.html: live HTTP 200 with rwfileinfo/.htaccess's lines applied; no warning
+PASS   rules /rwnonfatal/: live HTTP 200 (AH02295: RewriteEngine in .htaccess forbidden by AllowOverride) (AH02295: RewriteRule in .htaccess forbidden by AllowOverride); the plan warns that Apache skipped a line of rwnonfatal/.htaccess
+PASS   rules /rwnonfatal/old.html: live HTTP 404 (AH02295: RewriteEngine in .htaccess forbidden by AllowOverride) (AH02295: RewriteRule in .htaccess forbidden by AllowOverride); the plan warns that Apache skipped a line of rwnonfatal/.htaccess
+PASS   rules /unknown/: live HTTP 500 (Invalid command 'ExpiresActive'); the plan warns that Apache answered unknown/.htaccess's folder with 500
+PASS   rules /unknown/: the warning names the line Apache's log names (ExpiresActive)
+PASS   rules /unknownnf/: live HTTP 200 (AH02296: Unknown directive expiresactive perhaps misspelled or defined by a module not included in the server configuration); the plan warns that Apache skipped a line of unknownnf/.htaccess
+PASS   rules /unknownov/: live HTTP 500 (Invalid command 'ExpiresActive'); the plan warns that Apache answered unknownov/.htaccess's folder with 500
+PASS   rules /unknownov/: the warning names the line Apache's log names (ExpiresActive)
+
+| request | Apache 2.4.58 answered | the move's warning |
+|---|---|---|
+| native /deep/ | HTTP 200 (AH02295: Header in .htaccess forbidden by AllowOverride) | warning on deep/.htaccess line 1 (Header): the old server's Apache skipped Header at line 1 of this file for the folder /deep/ |
+| native /old/ | HTTP 500 (RewriteEngine not allowed here) | warning on old/.htaccess line 1 (RewriteEngine): the old server's Apache answered the folder /old/ and those below it with 500 (RewriteEngine not allowed there) |
+| root / | HTTP 500 (Header not allowed here) | warning on .htaccess line 1 (Header): the old server's Apache answered every request for the website with 500 (Header not allowed there) |
+| rules /dirindex/ | HTTP 200 | no warning |
+| rules /filesctx/ | HTTP 500 (Header not allowed in <Files> context) | warning on filesctx/.htaccess line 2 (Header): the old server's Apache answered the folder /filesctx/ and those below it with 500 (Header not allowed there) |
+| rules /header/ | HTTP 200 [X-Proof-Header: applied] | no warning |
+| rules /ifmodrw/ | HTTP 500 (RewriteRule not allowed here) | no warning |
+| rules /limitfi/ | HTTP 500 (<Limit not allowed here) | warning on limitfi/.htaccess line 1 (<Limit>): the old server's Apache answered the folder /limitfi/ and those below it with 500 (<Limit not allowed there) |
+| rules /list/ | HTTP 200 [X-Proof-Header: listed] | no warning |
+| rules /listifmod/ | HTTP 500 (<IfModule not allowed here) | warning on listifmod/.htaccess line 2 (<IfModule>): the old server's Apache answered the folder /listifmod/ and those below it with 500 (<IfModule not allowed there) |
+| rules /listrw/ | HTTP 500 (RewriteRule not allowed here) | warning on listrw/.htaccess line 2 (RewriteRule): the old server's Apache answered the folder /listrw/ and those below it with 500 (RewriteRule not allowed there) |
+| rules /misspelled/ | HTTP 500 (Invalid command 'RewriteRul') | no warning |
+| rules /options/ | HTTP 500 (Options not allowed here) | warning on options/.htaccess line 1 (Options): the old server's Apache answered the folder /options/ and those below it with 500 (Options not allowed there) |
+| rules /require/ | HTTP 403 | no warning |
+| rules /requireall/ | HTTP 500 (Header not allowed in <RequireAll> context) | no warning |
+| rules /rwauth/ | HTTP 500 (RewriteRule not allowed here) | warning on rwauth/.htaccess line 1 (RewriteRule): the old server's Apache answered the folder /rwauth/ and those below it with 500 (RewriteRule not allowed there) |
+| rules /rwauth/below/ | HTTP 500 (RewriteRule not allowed here) | warning on rwauth/.htaccess line 1 (RewriteRule): the old server's Apache answered the folder /rwauth/ and those below it with 500 (RewriteRule not allowed there) |
+| rules /rwfileinfo/old.html | HTTP 200 | no warning |
+| rules /rwnonfatal/ | HTTP 200 (AH02295: RewriteEngine in .htaccess forbidden by AllowOverride) (AH02295: RewriteRule in .htaccess forbidden by AllowOverride) | warning on rwnonfatal/.htaccess line 2 (RewriteEngine): the old server's Apache skipped RewriteEngine at line 2 of this file, and 1 more line, for the folder /rwnonfatal/ |
+| rules /rwnonfatal/old.html | HTTP 404 (AH02295: RewriteEngine in .htaccess forbidden by AllowOverride) (AH02295: RewriteRule in .htaccess forbidden by AllowOverride) | warning on rwnonfatal/.htaccess line 2 (RewriteEngine): the old server's Apache skipped RewriteEngine at line 2 of this file, and 1 more line, for the folder /rwnonfatal/ |
+| rules /unknown/ | HTTP 500 (Invalid command 'ExpiresActive') | warning on unknown/.htaccess line 1 (ExpiresActive): the old server's Apache answered the folder /unknown/ and those below it with 500 (Invalid command 'ExpiresActive') |
+| rules /unknownnf/ | HTTP 200 (AH02296: Unknown directive expiresactive perhaps misspelled or defined by a module not included in the server configuration) | warning on unknownnf/.htaccess line 1 (ExpiresActive): the old server's Apache skipped ExpiresActive at line 1 of this file for the folder /unknownnf/ |
+| rules /unknownov/ | HTTP 500 (Invalid command 'ExpiresActive') | warning on unknownov/.htaccess line 1 (ExpiresActive): the old server's Apache answered the folder /unknownov/ and those below it with 500 (Invalid command 'ExpiresActive') |
+
+checks: 32 passed, 0 failed; 3 shown, not counted
+--- PASS: TestZZU01RulesProof (0.00s)
+PASS
+ok  	sifruno/internal/hostaccounts	0.017s
+go test exit (rules): 0
+
+### apache2 processes left that name the run's folder
+  (none)
+### apache2 processes at all
+  (none)
+### git status of the worktree (the overlay test is not in it)
+   M CHANGELOG.md
+   M docs/migration-design.md
+go test exits: rules=0

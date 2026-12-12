@@ -1,0 +1,21 @@
+# 2026-12-12T06:00:25Z worktree HEAD 61a2bcf (unmodified test file)
+# umask 0022; GOTOOLCHAIN=go1.27.1; go version: go version go1.27.1 linux/amd64
+# sfend users before: 82
+$ go test ./internal/hostaccounts -run '^TestRootOnlyEndProcessesTakesOnlyTheAccount$' -count=1 -v
+=== RUN   TestRootOnlyEndProcessesTakesOnlyTheAccount
+    native_linux_test.go:844: end the first user's processes: native account service unavailable
+--- FAIL: TestRootOnlyEndProcessesTakesOnlyTheAccount (0.11s)
+FAIL
+FAIL	sifruno/internal/hostaccounts	0.120s
+FAIL
+# exit code: 1
+# sfend users after: 83
+# new sfend users (passwd), compared with users-before:
+sfend59918
+# new sfend groups:
+sfend59918
+# processes owned by uids 59000-60000 right after the run
+  UID USER       PID  PPID STAT CMD
+59918 sfend59+ 23869     1 S    sleep 300
+59918 sfend59+ 23871 23869 S    sleep 300
+59918 sfend59+ 23872 23869 S    sleep 300

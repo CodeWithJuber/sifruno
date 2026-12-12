@@ -243,13 +243,18 @@ func TestUserINIRefusalReasons(t *testing.T) {
 	}
 }
 
-// short_open_tag in a folder's .htaccess applied to that folder only, and
+// short_open_tag in a <Files> section applied to those files only, and
 // leaving it behind there may show code: the reason says so when the line
-// turned it on.
+// turned it on. At the top of a folder's .htaccess it is the folder's line,
+// which a move judges (folderphp.go).
 func TestShortOpenTagInAFolderSaysWhatIsAtStake(t *testing.T) {
 	for value, risk := range map[string]bool{"on": true, "1": true, "off": false, "0": false} {
 		got := ConvertSite(siteOf(map[string]string{"forum/.htaccess": "php_flag short_open_tag " + value + "\n"}))
-		if got.Native || len(got.Refused) != 1 || got.Refused[0].File != "forum/.htaccess" {
+		if !got.Native || len(got.FolderLines) != 1 || got.FolderLines[0].Name != "short_open_tag" || got.FolderLines[0].Path != "/forum/" {
+			t.Fatalf("%s at the top: %+v", value, got)
+		}
+		got = ConvertSite(siteOf(map[string]string{"forum/.htaccess": "<Files old.php>\nphp_flag short_open_tag " + value + "\n</Files>\n"}))
+		if got.Native || len(got.Refused) != 1 || got.Refused[0].File != "forum/.htaccess" || len(got.FolderLines) != 0 {
 			t.Fatalf("%s: %+v", value, got)
 		}
 		why := got.Refused[0].Reason
@@ -303,10 +308,12 @@ func TestPHPLinesCarryFromTheRootTopLevelOnly(t *testing.T) {
 		{"inside <IfModule LiteSpeed>", ".htaccess", "<IfModule LiteSpeed>\nphp_value memory_limit 256M\n</IfModule>\n", false},
 		{"inside <Files>", ".htaccess", "<Files upload.php>\nphp_value upload_max_filesize 64M\n</Files>\n", false},
 		{"inside <If>", ".htaccess", "<If \"%{HTTP_HOST} == 'example.com'\">\nphp_value memory_limit 256M\n</If>\n", false},
-		{"a folder's .htaccess", "wp-admin/.htaccess", "php_value memory_limit 256M\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ConvertSite(siteOf(map[string]string{tc.file: tc.text}))
+			if len(got.FolderLines) != 0 {
+				t.Fatalf("folder lines from the root: %+v", got.FolderLines)
+			}
 			if tc.carried {
 				if !got.Native || len(got.PHPSettings) != 1 || got.PHPSettings[0].Name != "memory_limit" && got.PHPSettings[0].Name != "upload_max_filesize" {
 					t.Fatalf("%+v", got)
@@ -511,5 +518,44 @@ func TestScanReadsTheDocumentRootUserINI(t *testing.T) {
 	site = scan(t, root, LayoutSingle, DefaultLimits()).Sites[0]
 	if len(site.UserINI) != 1 || !strings.Contains(site.UserINI[0].Reason, "larger than 1 MiB") {
 		t.Fatalf("a large .user.ini: %+v", site.UserINI)
+	}
+}
+
+// RootPHPSettings makes the settings a move carries from the root lines
+// its old server applied: each setting once, its later line winning, in
+// the order the settings first appear, as sitePHPSettings does for every
+// carried line. So where Apache skipped the later line, the earlier one
+// carries.
+func TestRootPHPSettingsFromTheLinesApplied(t *testing.T) {
+	text := "php_value max_input_vars 3001\nphp_flag display_errors on\n<IfModule mod_php7.c>\n  php_value max_input_vars 3002\n</IfModule>\nphp_value memory_limit 128M\n"
+	all := ConvertSite(siteOf(map[string]string{".htaccess": text}))
+	if got := RootPHPSettings(all.RootLines); !reflect.DeepEqual(got, all.PHPSettings) {
+		t.Fatalf("all lines: %+v, want %+v", got, all.PHPSettings)
+	}
+	applied := []FolderPHPLine{all.RootLines[0], all.RootLines[1], all.RootLines[3]}
+	want := []PHPSetting{
+		{File: ".htaccess", Line: 1, Name: "max_input_vars", Value: "3001"},
+		{File: ".htaccess", Line: 2, Name: "display_errors", Value: "on", Flag: true},
+		{File: ".htaccess", Line: 6, Name: "memory_limit", Value: "128M"},
+	}
+	if got := RootPHPSettings(applied); !reflect.DeepEqual(got, want) {
+		t.Fatalf("applied: %+v, want %+v", got, want)
+	}
+	// A line that does not carry adds nothing; none, nothing.
+	if got := RootPHPSettings([]FolderPHPLine{{Path: "/", File: ".htaccess", Line: 1, Directive: "php_value", Name: "foo_bar", Value: "1"}}); got != nil {
+		t.Errorf("refused line: %+v", got)
+	}
+	if got := RootPHPSettings(nil); got != nil {
+		t.Errorf("no lines: %+v", got)
+	}
+}
+
+// The note on root .htaccess lines that do not carry names the website's
+// .htaccess, not a folder.
+func TestFolderPHPFileNotesForTheRoot(t *testing.T) {
+	lines := ConvertSite(siteOf(map[string]string{".htaccess": "php_value memory_limit 64M\nphp_flag display_errors on\n"})).RootLines
+	got := FolderPHPFileNotes(lines, "they did nothing there.")
+	if len(got) != 1 || got[0].File != ".htaccess" || got[0].Line != 1 || got[0].Text != "The PHP settings in the website's .htaccess (.htaccess line 1, and 1 more line) are not carried: they did nothing there." {
+		t.Errorf("%+v", got)
 	}
 }

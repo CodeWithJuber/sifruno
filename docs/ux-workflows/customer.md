@@ -233,7 +233,7 @@ Every signed-in viewer gets AdminHome, customers included. There is no customer 
 
 **[E] What exists.** Certificate state appears as a badge in the header (WebsiteLayout.tsx:147), as "No certificate yet" (SiteDomains.tsx:262), and as "Copied from the old server…" for migrated certificates (site-domains-api.ts:168). "Always use HTTPS" is customer-allowed (customer_routes.go:20-29).
 
-**Gap [I].** There is no per-domain status list showing why a certificate failed (for example, "the domain does not point here yet"). The customer sees a state, not a reason and a next step. I did not run a failing certificate as a customer, so this is **not checked**.
+**Gap [I].** There is no per-domain status list showing why a certificate failed (for example, "the domain does not point here yet"). The customer sees a state, not a reason and a next step. I did not run a failing certificate as a customer, so this is **not checked**. (Built since: ux-site-warnings tells a customer at the top of Domains and SSL when the certificate has not renewed, why where the panel can tell, and the next step: Check now, Files for a changed folder, or contacting the host. There is still no per-domain list of errors.)
 
 **Comparison.**
 - cPanel SSL/TLS Status shows each domain's certificate, AutoSSL errors and filters (https://docs.cpanel.net/cpanel/security/ssl-tls-status/).

@@ -145,9 +145,20 @@ const day = 24 * 60 * 60 * 1000;
 // Backups run every night, so one older than two days means a night was
 // missed (site-backups-api.ts, which the Backups page shares).
 export { recentBackupHours };
-// The panel renews a certificate once less than 30 days are left; with under
-// 14 days left, renewal has been failing for over two weeks.
+// The panel renews a certificate once less than 30 days are left; with 14
+// days or fewer left, renewal has been failing for over two weeks.
 export const certificateWarningDays = 14;
+
+// A certificate still in force that ends within certificateWarningDays has
+// missed its renewal. The one rule for the Overview's checklist (httpsLine)
+// and its header light (certificateFact in website-view.ts), the same as
+// Domains and SSL's "has not renewed" (renewalMissed in dns-help.ts),
+// Home's "certificate not renewed" and the server's alert: more than 0 and
+// at most 14 days left.
+export function renewalOverdue(until: Date, now: Date): boolean {
+  const left = until.getTime() - now.getTime();
+  return left > 0 && left <= certificateWarningDays * day;
+}
 
 // restricted is the shell's viewer.restricted: a customer, or an admin
 // viewing as one. A customer's login cannot open a website's Settings
@@ -180,8 +191,9 @@ function httpsLine(site: WebsiteDetail, now: Date): HealthLine {
   if (https.kind === "off") return line("problem", "No certificate yet: visitors reach the website over http.");
   if (https.kind === "expired") return line("problem", `The certificate expired on ${dayLabel(https.since)}. Visitors see a security warning.`);
   if (!https.until) return line("ok", "On.");
+  // Rounded up, as Domains and SSL counts them: the last day is 1.
   const left = Math.ceil((https.until.getTime() - now.getTime()) / day);
-  if (left < certificateWarningDays) return line("attention", `Valid until ${dayLabel(https.until)}, ${left === 1 ? "1 day" : `${left} days`} from now. The panel renews certificates 30 days before they end, so renewal has not worked yet.`);
+  if (renewalOverdue(https.until, now)) return line("attention", `Valid until ${dayLabel(https.until)}, ${left === 1 ? "1 day" : `${left} days`} from now. The panel renews certificates 30 days before they end, so renewal has not worked yet.`);
   return line("ok", `Valid until ${dayLabel(https.until)}.`);
 }
 

@@ -190,6 +190,30 @@
   shows the storage and its schedule, and says why the list is missing
   and to reload in a minute.
 
+- A website whose certificate has not renewed (14 days or fewer left)
+  says so at the top of its Domains and SSL tab: the day it ends, why,
+  and the next step, with a button to it. When certificates are not set
+  up on this server, an admin is told to run the installer again with
+  `--acme-email` and a customer to contact the host. When the website's
+  folder was changed, an admin is sent to the website's Settings tab and
+  a customer to Files to put `public_html` back. Otherwise the most
+  common cause is named as that (the domain does not point here), the
+  step is Check now on the Main domain's card, which then starts open,
+  and the panel tries again within 6 hours; if the domain already
+  points here, an admin gets the log command for that domain and a
+  customer is told to contact the host now. A certificate copied from
+  the old server gets its own words. The Overview's checklist, its
+  header light and this tab now use one rule, so 13.5 and 14 days left
+  warn in all three.
+
+- A WordPress website's Overview says under Details that the panel sets
+  up no way for the website to send email, so password resets may not
+  arrive, with a link to the Email page; a customer is told to send it
+  through their email provider's SMTP server. New website's WordPress
+  admin email field says what the address is for and that the email may
+  not arrive, in two sentences and without a link that would leave the
+  form.
+
 ### Fixed
 
 - On Move a website here, Mark ready, Accept and Compare again no longer

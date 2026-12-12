@@ -14,6 +14,9 @@ const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api
 const pageURL = moduleURL(read("./site-page.ts")
   .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)));
 const backupsApi = await import(backupsURL);
+const page = await import(pageURL);
+const hostURL = moduleURL(read("./your-host.ts"));
+const dns = await import(moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(hostURL))));
 const view = await import(moduleURL(read("./website-view.ts")
   .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)).replaceAll('"./site-page"', JSON.stringify(pageURL))));
 
@@ -70,6 +73,31 @@ test("the backup light says when the website was last backed up, or why not", ()
   const failed = view.backupFact(backups({ snapshots: [snapshot("2026-11-20T02:30:00Z")], last_backup: { kind: "backup", status: "failed", started_at: "2026-11-24T02:30:00Z", finished_at: "2026-11-24T02:31:00Z", actor: "scheduler", message: "no space" } }), false, now);
   assert.equal(failed.tone, "problem");
   assert.equal(failed.text, "Last backup failed");
+});
+
+// Finding 5: Domains and SSL says "has not renewed" (renewalMissed in
+// dns-help.ts, as Home and the server's alert) with more than 0 and at most
+// 14 days left. The Overview's checklist and its header light say the same
+// for the same certificate: one rule, renewalOverdue in site-page.ts.
+test("at 13.5 and at exactly 14 days left, Domains, the Overview checklist and the Overview header agree", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const detail = (https) => ({ account_id: "0123456789abcdef0123456789abcdef", username: "example", domain: "example.com", kind: "wordpress", state: "active",
+    https, php_version: "8.3", php_versions: ["8.3"], wordpress_version: "7.1.5", url: "https://example.com/", admin_url: "", created_at: "2026-11-01T00:00:00Z",
+    revision: 4, site_folder_changed: false, aliases: [], redirect_count: 0 });
+  for (const [ms, warns] of [[13.5 * day, true], [14 * day, true], [14 * day + 60_000, false], [13 * day, true], [20 * day, false], [2 * 60 * 60 * 1000, true]]) {
+    const https = { on: true, not_after: new Date(now.getTime() + ms).toISOString() };
+    const said = {
+      domains: dns.renewalMissed(https, now) !== undefined,
+      checklist: page.healthChecklist(detail(https), { failed: false }, { failed: false }, now).find((line) => line.id === "https").state === "attention",
+      header: view.certificateFact(https, now).tone === "attention",
+      rule: page.renewalOverdue(new Date(https.not_after), now),
+    };
+    assert.deepEqual(said, { domains: warns, checklist: warns, header: warns, rule: warns }, `${ms / day} days left`);
+  }
+  // The checklist counts the days as the notice does: 13.5 days left is 14.
+  const half = { on: true, not_after: new Date(now.getTime() + 13.5 * day).toISOString() };
+  assert.match(page.healthChecklist(detail(half), { failed: false }, { failed: false }, now).find((line) => line.id === "https").detail, /, 14 days from now\./);
+  assert.equal(dns.renewalMissed(half, now).daysLeft, 14);
 });
 
 test("the header shows state, certificate and backup, or only the state of a partly deleted website", () => {

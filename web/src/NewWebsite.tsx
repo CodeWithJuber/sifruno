@@ -20,6 +20,7 @@ import type { JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressF
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
 import { customerFromAddress, newCustomerSearch } from "@/lib/new-customer";
+import { websiteEmail } from "@/lib/email-page";
 import { useShell } from "@/shell/context";
 import { useNewSitePhp } from "@/websites/use-new-site-php";
 import { useHostName } from "@/websites/state";
@@ -239,6 +240,15 @@ function FieldProblem({ name, message }: { name: FormField; message?: string }) 
   return <FieldError id={`${fieldId(name)}-error`}><span className="sr-only">Error: </span>{message}</FieldError>;
 }
 
+// The WordPress admin's email field: what the address is for, and the
+// Email page's own sentence for an admin that the email may not arrive
+// (websiteEmail in email-page.ts). New website is the admin's (a customer
+// may not run it), so these are the admin's words. A field's description
+// is read with the field on every focus, so it holds two short sentences
+// and no link: a link would be read each time, and leaving the form loses
+// every entry. The website's Overview links to the Email page.
+const emailHint = `WordPress sends password resets to this address. ${websiteEmail.admin.notSent}`;
+
 function Hint({ name, children }: { name: FormField; children: ReactNode }) {
   return <FieldDescription id={`${fieldId(name)}-hint`} className="text-start">{children}</FieldDescription>;
 }
@@ -399,7 +409,7 @@ export function NewWebsite() {
             </Field>
             <Field data-invalid={errors.admin_email ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_email")}>{labels.admin_email}</FieldLabel>
-              <Hint name="admin_email">For password resets</Hint>
+              <Hint name="admin_email"><span data-testid="admin-email-hint">{emailHint}</span></Hint>
               <Input {...bind("admin_email")} className="user-invalid:border-destructive" type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={100} required
                 value={values.admin_email} onChange={(e) => change("admin_email", e.target.value)} />
               <FieldProblem name="admin_email" message={errors.admin_email} />

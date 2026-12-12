@@ -759,7 +759,8 @@ func TestUserRemovalBudgetMakesASlowScanBusy(t *testing.T) {
 
 // The broker's helper ends every process of one throwaway account, forks
 // included, and no process of another. Two users are made with the fixed
-// shadow tools and removed afterwards.
+// shadow tools and removed afterwards, every process of theirs ended first;
+// a removal that fails is an error.
 func TestRootOnlyEndProcessesTakesOnlyTheAccount(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root: makes two users and runs processes as them")
@@ -798,14 +799,48 @@ func TestRootOnlyEndProcessesTakesOnlyTheAccount(t *testing.T) {
 			t.Fatalf("%s %q: %v\n%s", path, args, err, out)
 		}
 	}
+	// endAll kills, as root, every process of a throwaway user, whatever the
+	// test reached, and waits until /proc shows none, an unreaped one
+	// included: userdel refuses a user that still has one. t.Context is
+	// already done when clean-ups run.
+	endAll := func(name string, uid int) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		for {
+			var exit *exec.ExitError
+			if err := exec.Command("/usr/bin/pkill", "-KILL", "-U", strconv.Itoa(uid)).Run(); err != nil && !errors.As(err, &exit) {
+				t.Errorf("end the processes of the throwaway user %s: %v", name, err)
+				return
+			}
+			running, err := accountRunning(ctx, uint32(uid))
+			if err == nil && !running {
+				return
+			}
+			if ctx.Err() != nil {
+				t.Errorf("processes of the throwaway user %s still run: %v", name, err)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	account := func(id int) record {
 		name := "sfend" + strconv.Itoa(id)
 		r := record{Account: Account{Username: name, UID: id, GID: id, Home: "/nonexistent/" + name}, Tag: "sifruno-test-" + name}
 		shadow("/usr/sbin/groupadd", "--gid", strconv.Itoa(id), "--", name)
-		t.Cleanup(func() { _ = exec.Command("/usr/sbin/groupdel", "--", name).Run() })
+		t.Cleanup(func() {
+			// userdel takes the private group too where USERGROUPS_ENAB is
+			// yes; groupdel's 6 is a group that is already gone.
+			var exit *exec.ExitError
+			if out, err := exec.Command("/usr/sbin/groupdel", "--", name).CombinedOutput(); err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 6) {
+				t.Errorf("the throwaway group %s is left: %v\n%s", name, err, out)
+			}
+		})
 		shadow("/usr/sbin/useradd", "--uid", strconv.Itoa(id), "--gid", strconv.Itoa(id), "--no-user-group", "--groups", "", "--no-create-home", "--home-dir", r.Account.Home, "--shell", nologin, "--comment", r.Tag, "--", name)
 		t.Cleanup(func() {
-			_ = exec.Command("/usr/sbin/userdel", "--", name).Run()
+			endAll(name, id)
+			if out, err := exec.Command("/usr/sbin/userdel", "--", name).CombinedOutput(); err != nil {
+				t.Errorf("the throwaway user %s is left: %v\n%s", name, err, out)
+			}
 			_ = os.Remove(filepath.Join(mailSpoolDir, name))
 		})
 		return r
@@ -826,8 +861,7 @@ func TestRootOnlyEndProcessesTakesOnlyTheAccount(t *testing.T) {
 	}
 	a, b := account(ids[0]), account(ids[1])
 	_, aDone := start(a, "sleep 300 & sleep 300 & exec sleep 300")
-	bCmd, bDone := start(b, "exec sleep 300")
-	t.Cleanup(func() { _ = bCmd.Process.Kill(); <-bDone })
+	_, bDone := start(b, "exec sleep 300")
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		if running, err := accountRunning(t.Context(), uint32(a.Account.UID)); err == nil && running {

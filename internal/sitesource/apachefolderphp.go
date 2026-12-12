@@ -158,7 +158,8 @@ const maxFolderLineNotes = 32
 //     AllowOverride did not allow where such a module is loaded: each such
 //     file is a warning instead.
 func HtaccessFolderPHP(site ServerSite, lines []htaccess.FolderPHPLine) (applied []htaccess.FolderPHPLine, notes []sitemodel.Item, warnings []htaccess.FileWarning) {
-	return site.htaccessPHP(lines, false)
+	applied, notes, warnings, _ = site.htaccessPHP(lines, false)
+	return applied, notes, warnings
 }
 
 // HtaccessRootPHP judges the php_value and php_flag lines of a site's root
@@ -196,20 +197,23 @@ func HtaccessFolderPHP(site ServerSite, lines []htaccess.FolderPHPLine) (applied
 // fetch, and hostaccounts keeps its own per-setting notes for an
 // OpenLiteSpeed site's root lines).
 func HtaccessRootPHP(site ServerSite, lines []htaccess.FolderPHPLine) (applied []htaccess.FolderPHPLine, notes []sitemodel.Item, warnings []htaccess.FileWarning) {
-	return site.htaccessPHP(lines, true)
+	applied, notes, warnings, _ = site.htaccessPHP(lines, true)
+	return applied, notes, warnings
 }
 
 // htaccessPHP is HtaccessFolderPHP for the lines of folders' .htaccess
-// files, or HtaccessRootPHP for those of the root .htaccess (root).
-func (site ServerSite) htaccessPHP(lines []htaccess.FolderPHPLine, root bool) (applied []htaccess.FolderPHPLine, notes []sitemodel.Item, warnings []htaccess.FileWarning) {
+// files, or HtaccessRootPHP for those of the root .htaccess (root); broken
+// are the files its warnings name (errorWarnings), which RefusedHtaccess
+// does not warn of again.
+func (site ServerSite) htaccessPHP(lines []htaccess.FolderPHPLine, root bool) (applied []htaccess.FolderPHPLine, notes []sitemodel.Item, warnings []htaccess.FileWarning, broken map[string]bool) {
 	if len(lines) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	switch {
 	case site.Server == "openlitespeed":
-		return nil, folderFileItems(lines, "OpenLiteSpeed does not read PHP settings from .htaccess files, so they did nothing on the old server"), nil
+		return nil, folderFileItems(lines, "OpenLiteSpeed does not read PHP settings from .htaccess files, so they did nothing on the old server"), nil, nil
 	case site.Server != "apache":
-		return nil, folderFileItems(lines, "the old server's web server, "+clip(site.Server)+", does not read .htaccess files, so they did nothing there"), nil
+		return nil, folderFileItems(lines, "the old server's web server, "+clip(site.Server)+", does not read .htaccess files, so they did nothing there"), nil, nil
 	}
 	// reads is what Apache let each file hold; unread are the lines of the
 	// files it never read, rest the others.
@@ -239,10 +243,10 @@ func (site ServerSite) htaccessPHP(lines []htaccess.FolderPHPLine, root bool) (a
 	if site.PHPValue.ModPHP || root && !fpm && !unreadable {
 		// A root line of a site whose handler is not known carries as
 		// written, as before (HtaccessRootPHP).
-		applied, more, warnings := modPHPHtaccess(mods, reads, rest, root, !site.PHPValue.ModPHP)
-		return applied, append(notes, more...), warnings
+		applied, more, warnings, broken := modPHPHtaccess(mods, reads, rest, root, !site.PHPValue.ModPHP)
+		return applied, append(notes, more...), warnings, broken
 	}
-	warnings, broken := errorWarnings(mods, reads, rest, unreadable, root)
+	warnings, broken = errorWarnings(mods, reads, rest, unreadable, root)
 	var others []htaccess.FolderPHPLine
 	for _, l := range rest {
 		if !broken[l.File] {
@@ -261,7 +265,7 @@ func (site ServerSite) htaccessPHP(lines []htaccess.FolderPHPLine, root bool) (a
 	default:
 		why = "nothing in the old server's configuration shows that the website's PHP ran in Apache's mod_php, the one PHP that applies such lines to a folder, so whether they applied is not known. On the copy the folder runs with the website's PHP settings: check its pages before cutover"
 	}
-	return nil, append(notes, folderFileItems(others, why)...), warnings
+	return nil, append(notes, folderFileItems(others, why)...), warnings, broken
 }
 
 // placeOf names the place of a .htaccess for a note on what held for it:
@@ -378,9 +382,9 @@ func folderFileItems(lines []htaccess.FolderPHPLine, why string) []sitemodel.Ite
 // whose PHP handler is not known (handlerUnknown, root only) each file
 // whose lines carry is one note that says whether its PHP applied them is
 // not known, which says too when whether Apache read the file is not
-// known (HtaccessRootPHP).
-func modPHPHtaccess(mods ApacheModules, reads map[string]htaccessRead, lines []htaccess.FolderPHPLine, root, handlerUnknown bool) (applied []htaccess.FolderPHPLine, notes []sitemodel.Item, warnings []htaccess.FileWarning) {
-	warnings, broken := errorWarnings(mods, reads, lines, false, root)
+// known (HtaccessRootPHP). broken are the files its warnings name.
+func modPHPHtaccess(mods ApacheModules, reads map[string]htaccessRead, lines []htaccess.FolderPHPLine, root, handlerUnknown bool) (applied []htaccess.FolderPHPLine, notes []sitemodel.Item, warnings []htaccess.FileWarning, broken map[string]bool) {
+	warnings, broken = errorWarnings(mods, reads, lines, false, root)
 	left := 0
 	note := func(l htaccess.FolderPHPLine, text string) {
 		if len(notes) == maxFolderLineNotes {
@@ -454,7 +458,7 @@ func modPHPHtaccess(mods ApacheModules, reads map[string]htaccessRead, lines []h
 			notes = append(notes, sitemodel.Item{Part: "php", Text: "Whether the old server's Apache read the .htaccess of the folder " + clip(l.Path) + " (" + clip(l.File) + ") is not known: " + strings.TrimSuffix(r.why, ".") + ". Sifruno carries its PHP settings as written: check the folder's pages on the copy before cutover.", Where: fmt.Sprintf("%s line %d", l.File, l.Line)})
 		}
 	}
-	return applied, notes, warnings
+	return applied, notes, warnings, broken
 }
 
 // moreLines is ", and N more lines" for n > 0.

@@ -14,19 +14,25 @@ import (
 // helper code (sitefiles.Serve) in the account's home, which the fake makes
 // as an ordinary folder of the test user. runs counts every run; when gate
 // is set, each run signals started and waits for the gate, so a test can
-// hold runs open.
+// hold runs open. reply, when set, is written as the helper's answer in
+// place of running it; badEnd makes a run end badly after its answer;
+// mute runs the helper but sends none of its answer and ends badly, as a
+// helper killed after its work and before its answer.
 type fakeFiles struct {
 	mu      sync.Mutex
 	runs    int
 	fail    bool
 	started chan string
 	gate    chan struct{}
+	reply   string
+	badEnd  bool
+	mute    bool
 }
 
 func (f *fakeNative) RunFiles(ctx context.Context, r record, stdin io.Reader, stdout io.Writer) error {
 	f.files.mu.Lock()
 	f.files.runs++
-	fail, started, gate := f.files.fail, f.files.started, f.files.gate
+	fail, started, gate, reply, badEnd, mute := f.files.fail, f.files.started, f.files.gate, f.files.reply, f.files.badEnd, f.files.mute
 	f.files.mu.Unlock()
 	// The native run needs a deadline, as every site step does.
 	if _, ok := ctx.Deadline(); !ok || fail {
@@ -40,6 +46,11 @@ func (f *fakeNative) RunFiles(ctx context.Context, r record, stdin io.Reader, st
 			return ErrUnavailable
 		}
 	}
+	if reply != "" {
+		io.Copy(io.Discard, stdin)
+		io.WriteString(stdout, reply)
+		return nil
+	}
 	if os.MkdirAll(r.Account.Home, 0o750) != nil {
 		return ErrUnavailable
 	}
@@ -48,7 +59,11 @@ func (f *fakeNative) RunFiles(ctx context.Context, r record, stdin io.Reader, st
 		return ErrUnavailable
 	}
 	defer home.Close()
-	if sitefiles.Serve(home, stdin, stdout) != nil {
+	if mute {
+		sitefiles.Serve(home, stdin, io.Discard)
+		return ErrUnavailable
+	}
+	if sitefiles.Serve(home, stdin, stdout) != nil || badEnd {
 		return ErrUnavailable
 	}
 	return nil

@@ -309,3 +309,98 @@ test("a move sends the rename route with the same name in the new folder", async
     await assert.rejects(api.moveEntry(accountId, "a.txt", "b"), (e) => e.message === "The panel could not confirm the change.");
   });
 });
+
+// Extract (internal/api/website_files.go extract-website-archive): one POST,
+// a count of what was written, and nothing sent when the panel can already
+// tell the request is wrong.
+const extracted = (change = {}) => ({ $schema: "http://localhost/schemas/WebsiteFileExtracted.json", path: "public_html/shop", new_folder: true, files: 214, folders: 31, replaced: 0, bytes: 1048576, links: 2, special: 0, unusable: 0, not_placed: 0, denied: 0, ...change });
+
+test("an extract sends the archive, the folder and the overwrite choice", async () => {
+  const sent = [];
+  await withFetch(async (url, init = {}) => {
+    if (url === "/api/v1/session") return json(session);
+    sent.push({ url, method: init.method, body: JSON.parse(init.body), csrf: init.headers["X-CSRF-Token"] });
+    return json(extracted({ path: JSON.parse(init.body).to }));
+  }, async () => {
+    const result = await api.extractArchive(accountId, "public_html/shop.zip", "public_html/shop", false);
+    assert.deepEqual(result, { path: "public_html/shop", new_folder: true, files: 214, folders: 31, replaced: 0, bytes: 1048576, links: 2, special: 0, unusable: 0, not_placed: 0, denied: 0 });
+    const home = await api.extractArchive(accountId, "site.tgz", "", true);
+    assert.equal(home.path, "");
+  });
+  assert.deepEqual(sent[0], { url: `/api/v1/websites/sites/${accountId}/files/extract`, method: "POST", body: { path: "public_html/shop.zip", to: "public_html/shop", overwrite: false }, csrf: "c".repeat(43) });
+  assert.deepEqual(sent[1].body, { path: "site.tgz", to: "", overwrite: true });
+  // An extract may take as long as an upload: the server allows 16 minutes.
+  assert.ok(api.extractTimeoutMs > 16 * 60 * 1000);
+  assert.equal(api.whatFailed.extract, "Nothing was extracted.");
+});
+
+test("an extract the panel can already tell is wrong sends nothing", async () => {
+  let calls = 0;
+  await withFetch(async () => { calls += 1; return json(session); }, async () => {
+    const cases = [
+      ["not a website", "x", "a.zip", "a"],
+      ["not an archive", accountId, "public_html/notes.txt", "public_html/notes"],
+      ["a .gz alone", accountId, "dump.sql.gz", "dump"],
+      ["no archive", accountId, "", "a"],
+      ["the archive itself", accountId, "a.zip", "a.zip"],
+      ["inside the archive", accountId, "a.zip", "a.zip/x"],
+      ["a broken folder", accountId, "a.zip", "a//b"],
+      ["outside the home", accountId, "a.zip", "/etc"],
+      ["the locked folder", accountId, "a.zip", ".lsns/a"],
+    ];
+    for (const [why, id, path, to] of cases) {
+      await assert.rejects(api.extractArchive(id, path, to, false), (e) => {
+        assert.equal(e.message, "Nothing was extracted.", why);
+        assert.ok(e.why.length > 20, why);
+        assert.match(e.technical, /nothing was sent$/, why);
+        return true;
+      });
+    }
+    await assert.rejects(api.extractArchive(accountId, "public_html/notes.txt", "public_html", false), (e) => /\.zip, \.tar, \.tar\.gz and \.tgz/.test(e.why));
+  });
+  assert.equal(calls, 0);
+});
+
+test("an extract's refusal is passed on in the server's words", async () => {
+  const detail = "Some files in the archive are already in that folder, so nothing was extracted and nothing was replaced. Tick \"Replace files that are already there\" to replace them, or extract into a new folder.";
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail, errors: [{ message: "account service: file operation failed: exists" }] }, 409), async () => {
+    await assert.rejects(api.extractArchive(accountId, "public_html/shop.zip", "public_html", false), (e) => {
+      assert.equal(e.message, "Nothing was extracted.");
+      assert.equal(e.status, 409);
+      assert.equal(e.why, detail);
+      assert.equal(e.next, "");
+      assert.match(e.technical, /^POST \/api\/v1\/websites\/sites\/[0-9a-f]{32}\/files\/extract returned HTTP 409 \(Conflict\); account service: file operation failed: exists$/);
+      return true;
+    });
+  });
+});
+
+test("an extract's answer that does not add up leaves the outcome open", async () => {
+  const bad = [
+    extracted({ path: "public_html/other" }),
+    extracted({ files: -1 }),
+    extracted({ folders: 1.5 }),
+    extracted({ replaced: 215 }),
+    extracted({ bytes: "1" }),
+    extracted({ new_folder: "yes" }),
+    extracted({ links: undefined }),
+    extracted({ denied: undefined }),
+    extracted({ denied: -2 }),
+    "Extracted",
+    [],
+  ];
+  for (const value of bad) {
+    await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json(value), async () => {
+      await assert.rejects(api.extractArchive(accountId, "public_html/shop.zip", "public_html/shop", false), (e) => {
+        assert.equal(e.message, "The panel could not confirm the change.", JSON.stringify(value));
+        assert.equal(e.next, "Reload the folder to see it as it is now, then try again.");
+        return true;
+      });
+    });
+  }
+  // Replaced files are only counted when replacing was asked for.
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json(extracted({ replaced: 3 })), async () => {
+    await assert.rejects(api.extractArchive(accountId, "public_html/shop.zip", "public_html/shop", false), (e) => e.message === "The panel could not confirm the change.");
+    assert.equal((await api.extractArchive(accountId, "public_html/shop.zip", "public_html/shop", true)).replaced, 3);
+  });
+});

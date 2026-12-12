@@ -90,6 +90,20 @@ func (c *client) UploadFile(ctx context.Context, id string, in FileUploadInput, 
 	return c.filePut(ctx, c.long, id, actor, req, map[string]any{"path": in.Path, "size": in.Size, "overwrite": in.Overwrite}, body)
 }
 
+func (c *client) ExtractArchive(ctx context.Context, id string, in FileExtractInput, actor string) (FileExtract, error) {
+	req := sitefiles.Request{Op: sitefiles.OpExtract, Path: in.Path, To: in.To, Overwrite: in.Overwrite}
+	var raw json.RawMessage
+	if err := c.fileCall(ctx, id, actor, req, &raw, 64<<10); err != nil {
+		return FileExtract{}, err
+	}
+	// The counts are checked as the helper's answer is, strictly.
+	a, err := sitefiles.ParseAnswer(req, append(append([]byte(`{"extract":`), bytes.TrimSpace(raw)...), '}'))
+	if err != nil {
+		return FileExtract{}, ErrUnavailable
+	}
+	return *a.Extract, nil
+}
+
 // fileInputFor is a JSON route's input: exactly the operation's keys.
 func fileInputFor(req sitefiles.Request) map[string]any {
 	in := map[string]any{}
@@ -101,6 +115,8 @@ func fileInputFor(req sitefiles.Request) map[string]any {
 			in[k] = req.To
 		case "mode":
 			in[k] = req.Mode
+		case "overwrite":
+			in[k] = req.Overwrite
 		}
 	}
 	return in
@@ -139,7 +155,13 @@ func (c *client) fileCall(ctx context.Context, id, actor string, req sitefiles.R
 	if err != nil || len(b) > MaxRequestBytes {
 		return ErrInvalid
 	}
-	resp, err := c.filePost(ctx, c.slow, id, req.Op, "application/json", bytes.NewReader(b), int64(len(b)))
+	// An operation on the transfer limit (an extract) waits on the long
+	// client: the slow one gives up before the broker does.
+	h := c.slow
+	if fileLimit(req.Op) > fileTimeout {
+		h = c.long
+	}
+	resp, err := c.filePost(ctx, h, id, req.Op, "application/json", bytes.NewReader(b), int64(len(b)))
 	if err != nil {
 		return err
 	}

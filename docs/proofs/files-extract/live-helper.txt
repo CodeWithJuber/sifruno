@@ -1,0 +1,164 @@
+=== setup
+uid=1001(sfx-proof) gid=1001(sfx-proof) groups=1001(sfx-proof)
+drwx--x--x sfx-proof $WORK/home
+--- find .
+drwx--x--x sfx-proof  4096 .
+drwxr-xr-x sfx-proof  4096 ./public_html
+-rw-r----- sfx-proof    18 ./public_html/index.php
+drwxr-xr-x sfx-proof  4096 ./uploads
+-rw-r--r-- sfx-proof   164 ./uploads/absolute.tar.gz
+-rw-r--r-- sfx-proof   178 ./uploads/into-link.zip
+-rw-r--r-- sfx-proof   282 ./uploads/links.zip
+-rw-r--r-- sfx-proof 10800206 ./uploads/many.zip
+-rw-r--r-- sfx-proof  1246 ./uploads/site.zip
+-rw-r--r-- sfx-proof   295 ./uploads/slip.zip
+-rw-r--r-- sfx-proof   333 ./uploads/theme.tar.gz
+-rw-r--r-- sfx-proof   279 ./uploads/update.zip
+
+uid running the helper: 1001 (root is 0; the helper refuses root)
+the helper as root:
+sifruno-files runs only as a website's user, started by the account broker
+EXIT: 2
+
+=== 1. a normal website zip into a new folder (made next to nothing yet: public_html/shop-new)
+REQUEST: {"op":"extract","path":"uploads/site.zip","to":"public_html/shop-new"}
+ANSWER:  {"extract":{"new_folder":true,"files":6,"folders":4,"replaced":0,"bytes":109,"links":1,"special":0,"unusable":0,"not_placed":0}}
+EXIT:    0
+--- find public_html/shop-new
+drwxr-xr-x sfx-proof  4096 public_html/shop-new
+drwxr-xr-x sfx-proof  4096 public_html/shop-new/shop
+-rw-r--r-- sfx-proof    25 public_html/shop-new/shop/.htaccess
+drwxr-xr-x sfx-proof  4096 public_html/shop-new/shop/bin
+-rwxr-xr-x sfx-proof    22 public_html/shop-new/shop/bin/deploy.sh
+-rwxr-xr-x sfx-proof    21 public_html/shop-new/shop/bin/setuid-tool
+drwxr-xr-x sfx-proof  4096 public_html/shop-new/shop/css
+-rw-r--r-- sfx-proof    15 public_html/shop-new/shop/css/site.css
+drwxr-xr-x sfx-proof  4096 public_html/shop-new/shop/img
+-rw-r--r-- sfx-proof     7 public_html/shop-new/shop/img/logo.svg
+-rw-r--r-- sfx-proof    19 public_html/shop-new/shop/index.php
+hidden temporary folders left anywhere in the home: 0
+
+=== 2. a tar.gz into the folder the archive is in (uploads)
+REQUEST: {"op":"extract","path":"uploads/theme.tar.gz","to":"uploads"}
+ANSWER:  {"extract":{"new_folder":false,"files":3,"folders":2,"replaced":0,"bytes":37,"links":2,"special":1,"unusable":0,"not_placed":0}}
+EXIT:    0
+--- find uploads/theme
+drwxr-xr-x sfx-proof  4096 uploads/theme
+-rw-r--r-- sfx-proof    15 uploads/theme/functions.php
+drwxr-xr-x sfx-proof  4096 uploads/theme/hooks
+-rwxr-xr-x sfx-proof    10 uploads/theme/hooks/run
+-rw-r--r-- sfx-proof    12 uploads/theme/style.css
+hidden temporary folders left anywhere in the home: 0
+
+=== 3. zip slip: an entry named ../../outside.txt
+REQUEST: {"op":"extract","path":"uploads/slip.zip","to":"public_html/slip"}
+ANSWER:  {"error":"unsafe_entry"}
+EXIT:    0
+public_html/slip exists: no
+outside.txt anywhere under the work folder: 0
+hidden temporary folders left anywhere in the home: 0
+
+=== 4. an absolute path: /tmp/sfx-absolute.txt
+REQUEST: {"op":"extract","path":"uploads/absolute.tar.gz","to":"public_html/abs"}
+ANSWER:  {"error":"unsafe_entry"}
+EXIT:    0
+public_html/abs exists: no; /tmp/sfx-absolute.txt exists: no
+hidden temporary folders left anywhere in the home: 0
+
+=== 5. a symlink entry (evil -> ../../../../etc) is skipped and counted
+REQUEST: {"op":"extract","path":"uploads/links.zip","to":"public_html/links"}
+ANSWER:  {"extract":{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":26,"links":1,"special":0,"unusable":0,"not_placed":0}}
+EXIT:    0
+--- find public_html/links
+drwxr-xr-x sfx-proof  4096 public_html/links
+-rw-r--r-- sfx-proof    26 public_html/links/readme.txt
+hidden temporary folders left anywhere in the home: 0
+
+=== 6. the destination folder replaced by a symlink (public_html/target -> ../uploads)
+lrwxrwxrwx 1 sfx-proof sfx-proof   10 Dec 12 05:12 target -> ../uploads
+REQUEST: {"op":"extract","path":"uploads/into-link.zip","to":"public_html/target"}
+ANSWER:  {"error":"is_link"}
+EXIT:    0
+REQUEST: {"op":"extract","path":"uploads/into-link.zip","to":"public_html/target/sub"}
+ANSWER:  {"error":"is_link"}
+EXIT:    0
+payload.txt written through the link: 0
+hidden temporary folders left anywhere in the home: 0
+
+=== 7. an archive over the entry limit (100,001 entries; the limit is 100,000)
+-rw-r--r-- 1 sfx-proof sfx-proof 10800206 Dec 12 05:12 $WORK/home/uploads/many.zip
+REQUEST: {"op":"extract","path":"uploads/many.zip","to":"public_html/many"}
+ANSWER:  {"error":"too_many"}
+EXIT:    0
+public_html/many exists: no
+hidden temporary folders left anywhere in the home: 0
+
+=== 8. overwrite: refused without it, nothing written; then with it
+--- find public_html/index.php
+-rw-r----- sfx-proof    18 public_html/index.php
+REQUEST: {"op":"extract","path":"uploads/update.zip","to":"public_html"}
+ANSWER:  {"error":"exists"}
+EXIT:    0
+index.php says: <?php echo "old";; new.txt exists: no
+REQUEST: {"op":"extract","path":"uploads/update.zip","to":"public_html","overwrite":true}
+ANSWER:  {"extract":{"new_folder":false,"files":2,"folders":0,"replaced":1,"bytes":27,"links":0,"special":0,"unusable":0,"not_placed":0}}
+EXIT:    0
+index.php says: <?php echo 'new';; new.txt exists: yes
+--- find public_html/index.php
+-rw-r----- sfx-proof    18 public_html/index.php
+--- find public_html/new.txt
+-rw-r--r-- sfx-proof     9 public_html/new.txt
+hidden temporary folders left anywhere in the home: 0
+
+=== the whole home afterwards (many.zip and the archives aside)
+drwx--x--x sfx-proof  4096 .
+drwxr-xr-x sfx-proof  4096 ./public_html
+-rw-r----- sfx-proof    18 ./public_html/index.php
+drwxr-xr-x sfx-proof  4096 ./public_html/links
+-rw-r--r-- sfx-proof    26 ./public_html/links/readme.txt
+-rw-r--r-- sfx-proof     9 ./public_html/new.txt
+drwxr-xr-x sfx-proof  4096 ./public_html/shop-new
+drwxr-xr-x sfx-proof  4096 ./public_html/shop-new/shop
+-rw-r--r-- sfx-proof    25 ./public_html/shop-new/shop/.htaccess
+drwxr-xr-x sfx-proof  4096 ./public_html/shop-new/shop/bin
+-rwxr-xr-x sfx-proof    22 ./public_html/shop-new/shop/bin/deploy.sh
+-rwxr-xr-x sfx-proof    21 ./public_html/shop-new/shop/bin/setuid-tool
+drwxr-xr-x sfx-proof  4096 ./public_html/shop-new/shop/css
+-rw-r--r-- sfx-proof    15 ./public_html/shop-new/shop/css/site.css
+drwxr-xr-x sfx-proof  4096 ./public_html/shop-new/shop/img
+-rw-r--r-- sfx-proof     7 ./public_html/shop-new/shop/img/logo.svg
+-rw-r--r-- sfx-proof    19 ./public_html/shop-new/shop/index.php
+lrwxrwxrwx sfx-proof    10 ./public_html/target -> ../uploads
+drwxr-xr-x sfx-proof  4096 ./uploads
+drwxr-xr-x sfx-proof  4096 ./uploads/theme
+-rw-r--r-- sfx-proof    15 ./uploads/theme/functions.php
+drwxr-xr-x sfx-proof  4096 ./uploads/theme/hooks
+-rwxr-xr-x sfx-proof    10 ./uploads/theme/hooks/run
+-rw-r--r-- sfx-proof    12 ./uploads/theme/style.css
+setuid/setgid/sticky files anywhere in the home: 0
+files or folders not owned by sfx-proof in the home: 0
+
+=== what the archives themselves say (read with Python's zipfile/tarfile, as root, in the archives folder)
+site.zip     shop/                        drwxr-xr-x 755
+site.zip     shop/index.php               -rw-r--r-- 644
+site.zip     shop/.htaccess               -rw-r--r-- 644
+site.zip     shop/css/                    drwxr-xr-x 755
+site.zip     shop/css/site.css            -rw------- 600
+site.zip     shop/img/logo.svg            -rw-r--r-- 644
+site.zip     shop/bin/deploy.sh           -rwxr-xr-x 755
+site.zip     shop/bin/setuid-tool         -rwsr-xr-x 4755
+site.zip     shop/link-to-passwd          lrwxrwxrwx 777
+theme.tar.gz .                            dir       755
+theme.tar.gz theme                        dir       755
+theme.tar.gz theme/style.css              file      644
+theme.tar.gz theme/functions.php          file      644
+theme.tar.gz theme/hooks/run              file      4755
+theme.tar.gz theme/latest                 symlink   777
+theme.tar.gz theme/copy.css               hardlink  0
+theme.tar.gz theme/null                   chardev   0
+many.zip entries: 100001
+
+=== cleanup
+userdel sfx-proof: exit 0; getent passwd/group sfx-proof: none; /etc/shadow and /etc/gshadow lines: 0
+home removed; files owned by uid 1001 left on the root filesystem: 4
+the 4 files owned by uid 1001 are in another task's stage folder, dated before this proof; this proof left them untouched

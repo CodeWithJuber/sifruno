@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -205,5 +206,100 @@ func TestServerPlanCarriesModPHPVirtualHostSettings(t *testing.T) {
 	}
 	if blog := sites[0]; blog.Movable || len(blog.Refused) != 1 || blog.Refused[0].Where != modPHPConf+" line 4" || !strings.Contains(blog.Refused[0].Text, "Sifruno does not move a website whose scripts were off") {
 		t.Fatalf("blog = %+v", blog)
+	}
+}
+
+// loadedSite is the blog site of vhost, read with Apache's list of loaded
+// modules naming the modules given (none: a list not read), as a move
+// from another server reads it.
+func loadedSite(t *testing.T, vhost string, modules ...string) sitesource.ServerSite {
+	t.Helper()
+	mods := sitesource.ApacheModules{}
+	if len(modules) > 0 {
+		mods = sitesource.ParseApacheModules([]byte("Loaded Modules:\n core_module (static)\n " + strings.Join(modules, " (shared)\n ") + " (shared)\n"))
+	}
+	sites, err := sitesource.ParseApacheLoaded(modPHPConf, []byte(vhost), mods)
+	if err != nil || len(sites) != 1 {
+		t.Fatalf("%v %+v", err, sites)
+	}
+	return sitesource.ServerSites(nil, sites, nil)[0]
+}
+
+// folderHtaccess is a folder's .htaccess: a line at the top, one for a
+// setting the virtual host locks, and one PHP 7's module read.
+const folderHtaccess = "php_value memory_limit 64M\nphp_value max_execution_time 90\n<IfModule mod_php7.c>\n  php_value max_input_vars 5000\n</IfModule>\n"
+
+// A folder's .htaccess under mod_php carries what mod_php applied for the
+// folder, over the site's settings as the copy carries them; a line for a
+// setting the virtual host locked, and one inside an <IfModule> for a PHP
+// module the old server did not load, did nothing there and are notes.
+func TestModPHPFolderHtaccessCarries(t *testing.T) {
+	vhost := "<VirtualHost *:80>\n    ServerName blog.example.test\n    DocumentRoot /var/www/blog\n    php_value memory_limit 111M\n    php_admin_value max_execution_time 17\n</VirtualHost>\n"
+	site := loadedSite(t, vhost, "mpm_prefork_module", "php_module")
+	scanned := scannedSite(t, map[string]string{".htaccess": "php_value memory_limit 99M\n", "sub/.htaccess": folderHtaccess})
+	conv := htaccess.ConvertSite(scanned)
+	if !conv.Native || len(conv.FolderLines) != 3 {
+		t.Fatalf("conversion %+v", conv)
+	}
+	items := serverPHPSettings(&conv, scanned, site)
+	want := []htaccess.FolderPHP{{Path: "/sub/", Settings: []htaccess.PHPSetting{{File: "sub/.htaccess", Line: 1, Name: "memory_limit", Value: "64M"}}}}
+	if !reflect.DeepEqual(conv.PHPFolders, want) || len(conv.Warnings) != 0 {
+		t.Fatalf("folders\n%+v\nwant\n%+v\nwarnings %+v", conv.PHPFolders, want, conv.Warnings)
+	}
+	notes := notesText(items)
+	for _, line := range []string{
+		"php sub/.htaccess line 4: The PHP setting max_input_vars for the folder /sub/, in the folder's .htaccess (sub/.htaccess line 4), is not carried: it is inside <IfModule mod_php7.c>, which Apache reads only when PHP 7's module is loaded, and the list of modules the old server's Apache loads (httpd -M) names PHP 8's module, php_module, so the line did nothing on the old server.",
+		"php sub/.htaccess line 2: The PHP setting max_execution_time for the folder /sub/, in the folder's .htaccess (sub/.htaccess line 2), is not carried: the old server locks it for the whole website with a php_admin line (" + modPHPConf + " line 5)",
+	} {
+		if !strings.Contains(notes, line) {
+			t.Errorf("not carried lacks %q:\n%s", line, notes)
+		}
+	}
+	if len(items) != 3 {
+		t.Errorf("%d items:\n%s", len(items), notes)
+	}
+	// The same folder on a server whose module was PHP 7's: its section
+	// held.
+	conv = htaccess.ConvertSite(scanned)
+	serverPHPSettings(&conv, scanned, loadedSite(t, vhost, "mpm_prefork_module", "php7_module"))
+	if len(conv.PHPFolders) != 1 || len(conv.PHPFolders[0].Settings) != 2 || conv.PHPFolders[0].Settings[0].Name != "max_input_vars" {
+		t.Fatalf("PHP 7: %+v", conv.PHPFolders)
+	}
+}
+
+// Under PHP-FPM a folder's .htaccess carries nothing and is a note; with
+// no module that reads php_value, Apache answered the folder with an
+// error, which is a warning the plan lists.
+func TestPHPFPMFolderHtaccessIsANote(t *testing.T) {
+	vhost := "<VirtualHost *:80>\n    ServerName blog.example.test\n    DocumentRoot /var/www/blog\n    <FilesMatch \\.php$>\n        SetHandler \"proxy:unix:/run/php-fpm/www.sock|fcgi://localhost\"\n    </FilesMatch>\n</VirtualHost>\n"
+	scanned := scannedSite(t, map[string]string{"sub/.htaccess": folderHtaccess})
+	conv := htaccess.ConvertSite(scanned)
+	items := serverPHPSettings(&conv, scanned, loadedSite(t, vhost, "mpm_event_module", "php_module", "proxy_module", "proxy_fcgi_module"))
+	if !conv.Native || conv.PHPFolders != nil || len(conv.Warnings) != 0 || len(items) != 1 ||
+		items[0].Text != "The PHP settings in the .htaccess of the folder /sub/ (sub/.htaccess line 1, and 2 more lines) are not carried: the website's PHP ran in PHP-FPM on the old server (proxy:unix:/run/php-fpm/www.sock|fcgi://localhost), and PHP-FPM reads no .htaccess file, so they did nothing for the website's PHP there. On the copy the folder runs with the website's PHP settings, as it did there." {
+		t.Fatalf("folders %+v warnings %+v notes\n%s", conv.PHPFolders, conv.Warnings, notesText(items))
+	}
+	conv = htaccess.ConvertSite(scanned)
+	items = serverPHPSettings(&conv, scanned, loadedSite(t, vhost, "mpm_event_module", "proxy_module", "proxy_fcgi_module"))
+	if !conv.Native || conv.PHPFolders != nil || len(items) != 0 || len(conv.Warnings) != 1 || conv.Warnings[0].File != "sub/.htaccess" || conv.Warnings[0].Line != 1 {
+		t.Fatalf("no PHP module: folders %+v warnings %+v notes\n%s", conv.PHPFolders, conv.Warnings, notesText(items))
+	}
+	if w := tierWarnings(conv, "php8.2-fpm"); len(w) != 1 || !strings.HasPrefix(w[0], "sub/.htaccess line 1 (php_value memory_limit): the old server's Apache loads no module that reads PHP settings") {
+		t.Errorf("tier warnings %q", w)
+	}
+}
+
+// A move from another server plans a folder's .htaccess settings mod_php
+// applied as the folder's, beside the virtual host's.
+func TestServerPlanCarriesAFoldersHtaccessSettings(t *testing.T) {
+	s, f, m := serverMigrate(t)
+	apacheOnly(t, f, modPHPConf, "<VirtualHost *:443>\n    ServerName blog.example.test\n    DocumentRoot /var/www/blog\n    php_value memory_limit 111M\n</VirtualHost>\n")
+	f.site = scannedSite(t, map[string]string{"wp-admin/.htaccess": "php_value memory_limit 256M\n"})
+	plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+	if err != nil || plan.Tier != "native" {
+		t.Fatalf("plan = %+v %v", plan, err)
+	}
+	if !slices.Contains(plan.Converted, MigrationFolder{File: "wp-admin/.htaccess", Path: "memory_limit", Rule: "PHP setting 256M for the folder /wp-admin/ and the folders below it"}) {
+		t.Errorf("converted %+v", plan.Converted)
 	}
 }

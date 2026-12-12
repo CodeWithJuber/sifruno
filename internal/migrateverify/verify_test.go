@@ -885,6 +885,8 @@ func TestContentTypeDifferenceFails(t *testing.T) {
 }
 
 func TestUnreachableNewCopyFails(t *testing.T) {
+	// Start the old site first so it cannot reuse the closed port.
+	old := serve(t, baseSite(), nil)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -895,7 +897,7 @@ func TestUnreachableNewCopyFails(t *testing.T) {
 	}
 	// A copy nothing answers for is a failing report, not an error: the
 	// operator sees which side failed.
-	r := verify(t, Options{Old: serve(t, baseSite(), nil).URL, New: closed, Probes: []Probe{{Path: "/about/", Kind: ProbeDeny}}})
+	r := verify(t, Options{Old: old.URL, New: closed, Probes: []Probe{{Path: "/about/", Kind: ProbeDeny}}})
 	if r.CutoverAllowed || r.Counts.PagesFail != 3 || r.Counts.PagesPass != 0 || r.Counts.PagesCompared != 0 || r.Verdict != "CUTOVER LOCKED: 4 failed check(s)" {
 		t.Fatalf("unreachable copy did not fail every check: %s %+v", r.Verdict, r.Counts)
 	}

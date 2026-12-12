@@ -227,7 +227,7 @@ func TestHostingFindingsReachTheWebhookInTheSameShape(t *testing.T) {
 	}
 	var m Message
 	_ = json.Unmarshal(bodies[0], &m)
-	for _, title := range []string{"- Needs attention: shop.example.com has used 84% of its disk space", "- Needs attention: The hosting account of shop.example.com needs a check", "- Needs attention: The last restore test failed on shop.example.com"} {
+	for _, title := range []string{"- Needs attention: shop.example.com has used 85% of its disk space", "- Needs attention: The hosting account of shop.example.com needs a check", "- Needs attention: The last restore test failed on shop.example.com"} {
 		if !strings.Contains(m.Text, title) {
 			t.Fatalf("text lacks %q: %q", title, m.Text)
 		}

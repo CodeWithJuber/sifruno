@@ -304,9 +304,12 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 			f.Title = w.Domain + " has used all of its disk space"
 			f.Detail = fmt.Sprintf("It uses %s of its %s disk limit, so it cannot take uploads, and new files fail to save.", used, limit) + websiteDiskNext
 		} else {
-			// Rounded down, so a website that is not full never reads 100%.
+			// The percent the website's own page and Home show for it
+			// (diskUse in web/src/lib/site-tools-api.ts: rounded, at most
+			// 100), so the two never disagree about one website.
+			percent := min(100, int(math.Round(float64(u.DiskUsedKiB)/float64(u.DiskLimitKiB)*100)))
 			f.Key = KindWebsiteDisk + ":" + w.ID + ":near"
-			f.Title = fmt.Sprintf("%s has used %d%% of its disk space", w.Domain, u.DiskUsedKiB*100/u.DiskLimitKiB)
+			f.Title = fmt.Sprintf("%s has used %d%% of its disk space", w.Domain, percent)
 			f.Detail = fmt.Sprintf("It uses %s of its %s disk limit. When it is full, it cannot take uploads, and new files fail to save.", used, limit) + websiteDiskNext
 		}
 		out = append(out, f)

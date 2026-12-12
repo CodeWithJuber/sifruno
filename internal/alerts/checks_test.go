@@ -229,7 +229,7 @@ const gibKiB = 1 << 20 // 1 GiB in KiB, the unit the account service counts in
 // is never near; a suspended website is left out; one the usage read does
 // not name is unknown, not fine, and not a finding.
 func TestWebsiteDiskCheck(t *testing.T) {
-	near, full, none, paused, under, edge, unread := site('a'), site('b'), site('c'), site('d'), site('e'), site('f'), site('9')
+	near, full, none, paused, under, edge, brim, unread := site('a'), site('b'), site('c'), site('d'), site('e'), site('f'), site('8'), site('9')
 	websites := &fakeWebsites{sites: []Website{
 		{ID: near, Domain: "shop.example.com"},
 		{ID: full, Domain: "blog.example.com"},
@@ -237,6 +237,7 @@ func TestWebsiteDiskCheck(t *testing.T) {
 		{ID: paused, Domain: "paused.example.com", Suspended: true},
 		{ID: under, Domain: "under.example.com"},
 		{ID: edge, Domain: "edge.example.com"},
+		{ID: brim, Domain: "brim.example.com"},
 		{ID: unread, Domain: "unread.example.com"},
 	}}
 	usage := &fakeUsage{items: []hostaccounts.SiteUsage{
@@ -246,17 +247,18 @@ func TestWebsiteDiskCheck(t *testing.T) {
 		{AccountID: paused, DiskUsedKiB: gibKiB, DiskLimitKiB: gibKiB},
 		{AccountID: under, DiskUsedKiB: gibKiB*8/10 - 1, DiskLimitKiB: gibKiB},
 		{AccountID: edge, DiskUsedKiB: 800, DiskLimitKiB: 1000},
+		{AccountID: brim, DiskUsedKiB: 9996, DiskLimitKiB: 10000},
 	}}
 	c := WebsiteDiskCheck{Websites: websites, Usage: usage}
 	if c.Kind() != KindWebsiteDisk || KindWebsiteDisk != "website-disk" || WebsiteDiskNearPercent != 80 {
 		t.Fatalf("kind %q, near %d", c.Kind(), WebsiteDiskNearPercent)
 	}
 	got, err := c.Run(context.Background(), now)
-	if err != nil || len(got) != 3 {
+	if err != nil || len(got) != 4 {
 		t.Fatalf("%+v %v", got, err)
 	}
-	n, f, e := got[0], got[1], got[2]
-	if n.Key != "website-disk:"+near+":near" || n.Kind != KindWebsiteDisk || n.Website != near || n.Title != "shop.example.com has used 84% of its disk space" ||
+	n, f, e, b := got[0], got[1], got[2], got[3]
+	if n.Key != "website-disk:"+near+":near" || n.Kind != KindWebsiteDisk || n.Website != near || n.Title != "shop.example.com has used 85% of its disk space" ||
 		!strings.HasPrefix(n.Detail, "It uses 870 MB of its 1.0 GB disk limit. When it is full, it cannot take uploads, and new files fail to save.") ||
 		!strings.Contains(n.Detail, "Delete files it no longer needs in its Files tab") || !strings.Contains(n.Detail, "no setting for a website's disk limit") {
 		t.Fatalf("near: %+v", n)
@@ -268,6 +270,12 @@ func TestWebsiteDiskCheck(t *testing.T) {
 	// Exactly 80% is near; one KiB under it is not (under.example.com).
 	if e.Key != "website-disk:"+edge+":near" || e.Title != "edge.example.com has used 80% of its disk space" {
 		t.Fatalf("80%%: %+v", e)
+	}
+	// The percent is the one the website's own page and Home show for it
+	// (site-tools-api.ts: rounded, at most 100): 870 MiB of 1 GiB reads 85%
+	// above, and 99.96% that is not full reads 100% here, with the near key.
+	if b.Key != "website-disk:"+brim+":near" || b.Title != "brim.example.com has used 100% of its disk space" {
+		t.Fatalf("99.96%%: %+v", b)
 	}
 	// Space freed: nothing.
 	usage.items = []hostaccounts.SiteUsage{{AccountID: full, DiskUsedKiB: gibKiB / 2, DiskLimitKiB: gibKiB}}

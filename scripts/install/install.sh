@@ -158,8 +158,9 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
                       writes point at it, and a moved website can be marked
                       ready for cutover only once the panel knows it. Without
                       it the installer uses the address of the default route
-                      when that address is public, and leaves it unset behind
-                      NAT.
+                      when that address is public, leaves it unset behind
+                      NAT, and stops when the server has no IPv4 address on
+                      its default route: websites are served over IPv4 only.
   --no-start          install everything, but do not enable or start the two
                       Sifruno units.
   --no-firewall       leave firewalld as it is. Without it, when firewalld
@@ -620,6 +621,7 @@ preflight() {
   fi
   preflight_firewall
   preflight_panel_host
+  preflight_public_ip
 }
 
 # What the installer opens in firewalld, one "KIND NAME" per line, as
@@ -2258,6 +2260,8 @@ print_public_ip() {
   case "$PUBLIC_IP_FROM" in
     option) printf '\nPublic address: %s (from --public-ip). DNS records and a moved website'"'"'s cutover use it.\n' "$PUBLIC_IP" ;;
     route) printf '\nPublic address: %s (the default route'"'"'s address). DNS records and a moved website'"'"'s cutover use it.\n  If visitors reach this server at another address, run install.sh again with --public-ip ADDR.\n' "$PUBLIC_IP" ;;
+    # Only a dry run gets here: a real run stops at preflight_public_ip.
+    no-ipv4) printf '\nPublic address: none. This server has no IPv4 address on its default route, so a real run stops at the refused check above.\n' ;;
     *) printf '\nPublic address: not set. This server'"'"'s own address is private (behind NAT?), so the panel cannot name DNS records,\n  and a moved website cannot be marked ready for cutover. Run install.sh again with --public-ip and the address visitors reach.\n' ;;
   esac
 }
@@ -2450,15 +2454,33 @@ public_ip_literal() {
 # find_public_ip sets PUBLIC_IP from the default route's source address
 # when --public-ip was not given and that address is public. Behind NAT the
 # address on the server is private, so PUBLIC_IP stays empty and the end of
-# the run says what to do.
+# the run says what to do. With no IPv4 default route, ip fails (under
+# pipefail that would end the run with no word) or names no source address:
+# PUBLIC_IP_FROM is then no-ipv4, and preflight_public_ip refuses.
 find_public_ip() {
   [ -z "$PUBLIC_IP" ] || return 0
   local src
-  src="$(ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
-  if [ -n "$src" ] && public_ip_literal "$src"; then
+  src="$(ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')" || src=""
+  if [ -z "$src" ]; then
+    PUBLIC_IP_FROM=no-ipv4
+  elif public_ip_literal "$src"; then
     PUBLIC_IP="$src"
     PUBLIC_IP_FROM=route
   fi
+}
+
+# preflight_public_ip refuses a server with no IPv4 address on its default
+# route when --public-ip was not given. Sifruno serves websites over IPv4
+# only: OpenLiteSpeed's listeners on 80 and 443 are "*", which binds IPv4
+# only, as an IPv6 listener would see IPv4 visitors as ::ffff: addresses
+# that a folder's deny list misses (internal/olsweb/access.go), and the
+# Compat tier's Apache listens on one IPv4 address. Such a server could
+# not serve a website, and the panel would have no address to name.
+preflight_public_ip() {
+  [ "$PUBLIC_IP_FROM" = no-ipv4 ] || return 0
+  refuse "This server has no IPv4 address on its default route, and --public-ip was not given." \
+    "Sifruno serves websites over IPv4 only, so it needs the public IPv4 address visitors reach this server at." \
+    "Run this again with --public-ip and that address, such as --public-ip 203.0.113.10. If the server has no IPv4 address at all, ask your provider for one first."
 }
 
 main() {

@@ -22,7 +22,16 @@
 //   links there for the steps;
 // - "Check now": what DNS says, from this server, about the names the
 //   card lists (dns-check-api.ts and internal/api/dns_check.go). The words
-//   for each answer are below, under "Check now".
+//   for each answer are below, under "Check now";
+// - IPv4 only: this server serves websites over IPv4 only. OpenLiteSpeed's
+//   listeners on 80 and 443 are "*" (webServer in
+//   internal/hostaccounts/web.go), which binds IPv4 only, as an IPv6
+//   listener would see IPv4 visitors as ::ffff: addresses that a folder's
+//   deny list misses (checkFolderListeners in internal/olsweb/access.go);
+//   the Compat tier's Apache listens on one IPv4 address
+//   (internal/hostweb/compiler.go). So with an A record to set, an AAAA
+//   record for the name sends visitors on IPv6 to another server, or to
+//   a port here where nothing listens.
 
 import { hostLabel, onlyYourHostCan } from "./your-host";
 
@@ -57,7 +66,9 @@ export interface DnsHelpView {
   title: Words;
   where: string;
   records: DnsRecord[];
-  // The record of the other type with the same name.
+  // The record of the other type with the same name. With an A record to
+  // set, that this server serves websites over IPv4 only, so a name keeps
+  // no AAAA record.
   otherType: string;
   timing: string;
   // Set when the card cannot show the value.
@@ -83,7 +94,16 @@ function where(count: number): string {
     : "Set this record where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another.";
 }
 
-function otherType(type: RecordType): string {
+// IPv4 only (see the top of this file): no AAAA record can point here.
+// Customers read it too, so it names nothing of the server's own.
+const ipv4Only = (count: number): string => count > 1
+  ? "This server serves websites over IPv4 only, so the A records are all you need. If either name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 reach another server or cannot connect."
+  : "This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 reach another server or cannot connect.";
+
+// known: the card shows the address, so its type is the server's. Without
+// it the type is a guess, and the words stay general.
+function otherType(type: RecordType, known: boolean, count: number): string {
+  if (known && type === "A") return ipv4Only(count);
   const other = type === "AAAA" ? "an A record (IPv4)" : "an AAAA record (IPv6)";
   return `If there is also ${other} with the same name that points at another server, remove it or point it here too. Otherwise some visitors still reach the other server.`;
 }
@@ -120,7 +140,7 @@ export function dnsHelp({ domain, names, address, admin, hostName }: { domain: s
     title: ["Point ", { name: domain }, " at this server"],
     where: where(records.length),
     records,
-    otherType: otherType(type),
+    otherType: otherType(type, known !== undefined, records.length),
     timing,
     address: addressProblem(address, admin, hostName),
     email: emailCheck(admin),
@@ -357,15 +377,45 @@ export const checkLabel = "Check now";
 export const checkingLabel = "Checking…";
 export const checkIntro = "See where these names point right now.";
 
+// A name with an AAAA record while the record to set is an A record
+// (pointTo): websites are served over IPv4 only (see the top of this file),
+// so its IPv6 addresses send visitors on IPv6 away, and an AAAA record
+// cannot hold this server's IPv4 address: the step is to remove it. Other
+// IPv4 addresses keep their own step. The server sorts the addresses, IPv4
+// first, before it cuts the list at 16, so a list with no IPv4 address
+// means the name has no A record. Undefined when the name has no IPv6
+// address besides this server's, or the record to set is not an A record:
+// the general words fit then.
+function aaaaWords(name: CheckedName, pointTo?: PointTo): { why: string; next: string } | undefined {
+  if (pointTo?.type !== "A") return undefined;
+  const other = name.addresses.filter((address) => address !== pointTo.address);
+  const v6 = other.filter((address) => address.includes(":")).length;
+  const v4 = other.length - v6;
+  if (v6 === 0) return undefined;
+  const records = v6 > 1 ? "AAAA records" : "AAAA record";
+  const sent = `on IPv6 are sent to the ${v6 > 1 ? "addresses" : "address"} in its ${records}`;
+  if (name.state === "partly_here") return v4 === 0
+    ? { why: `Visitors ${sent}, but this server serves websites over IPv4 only, so they do not reach the website here.`, next: `Remove the ${records} for this name where you manage the domain's DNS.` }
+    : { why: `It has this server's address and ${v4 > 1 ? "other IPv4 addresses" : "another IPv4 address"}, so some visitors still reach another server. Visitors ${sent}, but this server serves websites over IPv4 only.`,
+      next: `Remove the ${records} for this name. Remove the A records that give another address too, or change them to this server's address.` };
+  return v4 === 0
+    ? { why: `It has no A record, and visitors ${sent}. This server serves websites over IPv4 only.`, next: `Add the A record shown above, and remove the ${records}.` }
+    : { why: `Its address is not this server's. Visitors ${sent}, but this server serves websites over IPv4 only.`, next: `Set the record shown above, and remove or change the A records that give another address. Remove the ${records} too.` };
+}
+
 // admin: the reader runs this server. Anyone else is a customer: a lookup
 // this server could not make is for its host, by name when the admin set
 // one. A record is the domain owner's to change, so that step is the same
-// for both.
-export function checkResult(name: CheckedName, admin: boolean, hostName?: string): CheckResult {
+// for both. pointTo: the address the server compared with (the check's
+// point_to); with an A record, a name's AAAA record gets its own words
+// (aaaaWords).
+export function checkResult(name: CheckedName, admin: boolean, hostName?: string, pointTo?: PointTo): CheckResult {
   switch (name.state) {
     case "points_here": return { tone: "success", label: "Points here", addressesLead: "", addresses: [], why: "", next: "" };
-    case "partly_here": return { tone: "warning", label: "Points here and somewhere else", addressesLead: "DNS gave:", addresses: name.addresses, why: "It has this server's address and another one, so some visitors still reach the other server.", next: "Remove the records that give another address, or change them to this server's address." };
-    case "points_elsewhere": return { tone: "warning", label: "Points somewhere else", addressesLead: "DNS gave:", addresses: name.addresses, why: "Its address is not this server's.", next: "Set the record shown above, and remove or change the records that give another address." };
+    case "partly_here": return { tone: "warning", label: "Points here and somewhere else", addressesLead: "DNS gave:", addresses: name.addresses,
+      ...(aaaaWords(name, pointTo) ?? { why: "It has this server's address and another one, so some visitors still reach the other server.", next: "Remove the records that give another address, or change them to this server's address." }) };
+    case "points_elsewhere": return { tone: "warning", label: "Points somewhere else", addressesLead: "DNS gave:", addresses: name.addresses,
+      ...(aaaaWords(name, pointTo) ?? { why: "Its address is not this server's.", next: "Set the record shown above, and remove or change the records that give another address." }) };
     case "no_record": return { tone: "warning", label: "No record yet", addressesLead: "", addresses: [], why: "DNS has no address for this name yet.", next: "Add the record shown above." };
     case "not_checked": return {
       tone: "neutral", label: "Could not be checked", addressesLead: "DNS gave:", addresses: name.addresses,

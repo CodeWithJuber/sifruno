@@ -227,6 +227,9 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   const [askFor, setAskFor] = useState<Snapshot>();
   const login = viewer.session?.view_as ?? viewer.session?.username;
   const [exporting, setExporting] = useState(false);
+  const canStartExport = can.export && !exp.problem && exp.data && exp.data.state !== "running";
+  // A status check after a download can fail while the next export dialog is open.
+  useEffect(() => { if (!canStartExport) setExporting(false); }, [canStartExport]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
   const data = b.data;
@@ -251,7 +254,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   // details.
   const listed = listFailure(data);
   // The cPanel file comes from the live website, not off-server backup storage.
-  const exportButton = can.export && exp.data && exp.data.state !== "running" && <Button variant="outline" className="self-start" onClick={() => { exp.reset(); setExporting(true); }} data-testid="export-open">
+  const exportButton = canStartExport && <Button variant="outline" className="self-start" onClick={() => { exp.reset(); setExporting(true); }} data-testid="export-open">
     <FileArchive aria-hidden="true" />Download as a cPanel backup
   </Button>;
   const exportStatus = can.export && <ExportStatus exp={exp} accountId={accountId} timezone={data.timezone} restricted={viewer.restricted} hostName={hostName} />;
@@ -358,8 +361,8 @@ export function SiteBackups({ accountId }: { accountId: string }) {
     <RestoreDialog data={data} snapshot={restoreFrom} onClose={() => setRestoreFrom(undefined)} busy={b.busy === "restore"} problem={b.failed("restore")}
       onRestore={(snapshot, what, typed) => void b.restore(snapshot, what, typed).then((ok) => { if (ok) { setRestoreFrom(undefined); focusStatus(true); } })} />
     {ask && <AskRestoreDialog data={data} snapshot={askFor} login={login} onClose={() => setAskFor(undefined)} />}
-    {can.export && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
+    {canStartExport && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
     <div aria-live="polite" className="sr-only" data-testid="backups-announcer">{b.announcement}</div>
-    <div aria-live="polite" className="sr-only" data-testid="export-announcer">{exp.announcement}</div>
+    <div aria-live="polite" className="sr-only" data-testid="export-announcer">{can.export && !exp.problem && exp.announcement}</div>
   </div>;
 }

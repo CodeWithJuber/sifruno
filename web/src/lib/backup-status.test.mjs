@@ -226,12 +226,15 @@ test("a website that needs a check is named for that alone, with its Settings ta
   const pausedNever = { ...never, state: "suspended" };
   const both = statusOf(parsed({ websites: [pausedFailed, pausedNever] }));
   assert.deepEqual([both.failed.map((f) => f.domain), both.never.map((n) => n.domain), both.check], [["beta.example.com"], ["new.example.com"], []]);
-  // A state the server does not send (a partly deleted website is not
-  // listed) is left out, not guessed at.
+  // A state the panel does not know (today's server sends none; a partly
+  // deleted website is not listed) is not guessed at: the nightly backup
+  // does not take it, so it is not named among the backups, but it is
+  // counted, so no website drops off the page without a word.
   const gone = { ...never, account_id: id("7"), domain: "gone.example.com", state: "partly_deleted" };
   const left = statusOf(parsed({ websites: [gone, ok("a", "a.example.com")] }));
-  assert.deepEqual([left.never, left.check, left.line], [[], [], "The website's last backup succeeded"]);
-  assert.equal(statusOf(parsed({ websites: [gone] })), undefined);
+  assert.deepEqual([left.never, left.check, left.line, left.tone], [[], [], "1 with a state the panel does not know, 1 succeeded", "warning"]);
+  const alone = statusOf(parsed({ websites: [gone] }));
+  assert.deepEqual([alone.line, alone.tone], ["1 with a state the panel does not know", "warning"]);
 });
 
 // An older server sends no state and no created_at: each website is taken

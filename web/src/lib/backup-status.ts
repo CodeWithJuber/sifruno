@@ -43,8 +43,8 @@ export interface BackupStatus {
   // 1 waiting for a check, 1 succeeded, 1 new (first backup tonight)".
   line: string;
   tone: "success" | "warning" | "danger" | "neutral";
-  // The websites never backed up yet that are old enough to have had a
-  // night, by domain.
+  // The websites never backed up yet that were made over 2 days ago
+  // (isNew), by domain.
   never: NeverBackup[];
   // The websites whose last backup succeeded over two days ago, by domain.
   old: OldBackup[];
@@ -67,11 +67,13 @@ export function failedWhen(item: Pick<WebsiteLastBackup, "finished_at" | "actor"
 // The hosting account's state. A server older than state sends none: it
 // listed only websites with a hosting account and could not tell one that
 // needs a check, so the website is taken as active, and the page names what
-// it named before. (Without created_at a website is old enough to have had
-// a night: isNew says no.)
+// it named before. (Without created_at a website counts as made over 2 days
+// ago: isNew says no.)
 const stateOf = (w: WebsiteLastBackup) => w.state ?? "active";
 // A website the nightly backup takes: its hosting account is active or
-// suspended (liveSites in internal/sitebackups/manager.go).
+// suspended (liveSites in internal/sitebackups/manager.go, which also
+// needs the account service to report its PHP version; this list does not
+// carry that, and every website the panel made has one).
 const nightlyTakes = (w: WebsiteLastBackup) => stateOf(w) === "active" || stateOf(w) === "suspended";
 // One whose hosting account needs a check: the nightly backup skips it and
 // Back up now refuses it (backupReadySite in internal/api/backups.go) until
@@ -95,13 +97,18 @@ export function backupStatus(storage: BackupStorage, now: Date, newWebsite: type
   // is not listed: it has no hosting account to back up).
   const check = storage.websites.filter(needsCheck).map((w) => ({ accountId: w.account_id, domain: w.domain })).sort(byDomain);
   const list = storage.websites.filter(nightlyTakes);
-  if (list.length === 0 && check.length === 0) return undefined;
+  // A state the panel does not know is not guessed at, and the nightly
+  // backup does not take it: counted, so no website drops off unsaid.
+  const unknown = storage.websites.length - list.length - check.length;
+  if (list.length === 0 && check.length === 0 && unknown === 0) return undefined;
   const failed = list.filter((w) => w.status === "failed").map((w) => ({
     accountId: w.account_id, domain: w.domain, when: failedWhen(w, storage.timezone), why: w.reason,
     next: w.next || "Open the website's backups, put the cause right, then back it up again.", technical: w.technical,
   }));
-  // A website made less than recentBackupHours ago has had no night yet:
-  // counted, not named, as Home and its Overview do.
+  // A website made less than recentBackupHours ago is counted, not named,
+  // by the rule Home and its Overview use (isNew): it may not have had a
+  // nightly backup yet. (One made over a day ago may have had a night that
+  // did not take it; the rule does not tell that apart.)
   const fresh = list.filter((w) => w.status === "never" && newWebsite(w.created_at, now)).length;
   const never = list.filter((w) => w.status === "never" && !newWebsite(w.created_at, now)).map((w) => ({ accountId: w.account_id, domain: w.domain }));
   // A success is fine only while it is recent: the server sends when it ended.
@@ -110,7 +117,7 @@ export function backupStatus(storage: BackupStorage, now: Date, newWebsite: type
     return days === undefined ? [] : [{ accountId: w.account_id, domain: w.domain, days }];
   });
   const succeeded = list.length - failed.length - never.length - fresh - old.length;
-  if (failed.length === 0 && never.length === 0 && old.length === 0 && check.length === 0 && fresh === 0) {
+  if (failed.length === 0 && never.length === 0 && old.length === 0 && check.length === 0 && unknown === 0 && fresh === 0) {
     return { failed, never, old, check, tone: "success", line: list.length === 1 ? "The website's last backup succeeded" : `All ${count(list.length)}' last backups succeeded` };
   }
   const parts = [
@@ -118,12 +125,13 @@ export function backupStatus(storage: BackupStorage, now: Date, newWebsite: type
     old.length ? `${old.length} ${notBackedUpFor}` : "",
     never.length ? `${never.length} not backed up yet` : "",
     check.length ? `${check.length} waiting for a check` : "",
+    unknown ? `${unknown} with a state the panel does not know` : "",
     succeeded ? `${succeeded} succeeded` : "",
     fresh ? `${fresh} new (first backup tonight)` : "",
   ].filter(Boolean);
-  // A website old enough to have had nights and never backed up has missed
-  // them, as Home says ("no backup yet", a warning).
-  const tone = failed.length ? "danger" : old.length || never.length || check.length ? "warning" : succeeded ? "success" : "neutral";
+  // A website made over 2 days ago and never backed up has missed nights,
+  // as Home says ("no backup yet", a warning).
+  const tone = failed.length ? "danger" : old.length || never.length || check.length || unknown ? "warning" : succeeded ? "success" : "neutral";
   return { failed, never, old, check, tone, line: parts.join(", ") };
 }
 
@@ -159,7 +167,7 @@ export function oldLine(items: OldBackup[]): string {
 }
 
 // The websites never backed up yet, named: at most three, then how many
-// more, and what to do (they are old enough to have had a night).
+// more, and what to do (they were made over 2 days ago).
 export function neverParts(items: NeverBackup[]): NamedLine {
   return namedLine("Not backed up yet: ", items, () => "", `. ${backUpStep(items.length)}`);
 }

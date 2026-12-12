@@ -24,7 +24,7 @@ import (
 type WebsiteLastBackup struct {
 	AccountID  string     `json:"account_id" doc:"The website's hosting account. Its Backups tab is /websites/sites/{account_id}/backups."`
 	Domain     string     `json:"domain"`
-	State      string     `json:"state" doc:"The hosting account's state, as the Websites list sends it: active, suspended or recovery_required. The nightly backup takes an active or suspended website; one that is recovery_required waits for a check, and Back up now refuses it until then. A partly deleted website is not listed: its hosting account is gone, so there is nothing to back up."`
+	State      string     `json:"state" doc:"The hosting account's state, as the Websites list sends it: active, suspended or recovery_required. The nightly backup takes an active or suspended website whose PHP version the account service reports; one that is recovery_required waits for a check, and Back up now refuses it until then. A partly deleted website is not listed: its hosting account is gone, so there is nothing to back up."`
 	CreatedAt  string     `json:"created_at" doc:"When the wizard job that made the website started, RFC 3339, as the Websites list sends it. A website never backed up may be too new to have had a nightly backup."`
 	Status     string     `json:"status" enum:"failed,succeeded,never" doc:"How the website's last backup ended. never: no backup of it has ended yet."`
 	FinishedAt *time.Time `json:"finished_at" doc:"When the last backup ended. Null when never."`

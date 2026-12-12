@@ -706,6 +706,17 @@ Run 2026-12-12, as root, in a throwaway Ubuntu 24.04 container. Four private Apa
 
 40 checks passed, none failed, and the tests caught 17 of 17 mutations. Not run: AlmaLinux 9, RHEL's httpd, and a website moved end to end. The script, the test and the transcript: [move-root-htaccess-php/](move-root-htaccess-php/).
 
+## A move from another Linux server: a `.htaccess`'s other rules under `AllowOverride`
+
+Run 2026-12-12, as root, in a throwaway Ubuntu 24.04 container. One private Apache 2.4.58 configuration ran on loopback with mod_expires left out, one virtual host per case. curl fetched each folder and kept Apache's status and error log line, and the move's code read the same files.
+
+- A `.htaccess` line that `AllowOverride` did not allow (a `RewriteRule` under `AuthConfig`, `Options` under `FileInfo`, a `Header` inside `<Files>` under `AuthConfig`), or one whose module Apache did not load (`ExpiresActive`): Apache answered the folder, or the whole website for the root file, with 500, and the plan now warns, naming the line.
+- A line `Nonfatal` made Apache skip: 200, the line did nothing, and the plan warns.
+- Lines `AllowOverride` or `AllowOverrideList` allowed (`Header` under `FileInfo`, `Require` under `AuthConfig`, `DirectoryIndex` under `Indexes`): no warning.
+- What the move carries is unchanged.
+
+32 checks passed, none failed, and the tests caught 12 of 12 mutations. Three cases where Apache answered 500 and the plan gives no warning are shown and not counted: a line inside `<IfModule>`, a line inside `<RequireAll>`, and a misspelled directive. Not run: AlmaLinux 9, RHEL's httpd, and a website moved end to end. The script, the test and the transcript: [move-htaccess-rules/](move-htaccess-rules/).
+
 ## A database dump is loaded as utf8mb4
 
 A throwaway MariaDB 10.11.14 on a private socket, 2026-12-11, no broker and no dev VM: three small dumps loaded with the broker's import arguments before and after `--default-character-set=utf8mb4` was added. A dump with no `SET NAMES` line and an emoji stopped with `ERROR 1366 Incorrect string value` before and loads after; a dump that names utf8mb4 or latin1 stores the same bytes both times. 6 PASS, 0 FAIL. Not run: AlmaLinux 9's MariaDB, and a restore or a move through the broker. The script, its transcript and the notes: [import-charset/](import-charset/).

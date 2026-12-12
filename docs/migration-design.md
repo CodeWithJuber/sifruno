@@ -1249,9 +1249,16 @@ each PHP version), and names each file in the plan; it takes every
 either, and carries the root `.htaccess`'s PHP lines as written. A move
 from another Linux server reads `AllowOverride` for the `.htaccess` PHP
 lines only, a folder's and the root's. It still carries the other rules
-of a file Apache never read, with a warning, and it does not yet judge
-whether `AllowOverride` let a file hold its other rules: a `RewriteRule`
+of a file Apache never read, with a warning. It also judges a file's
+other rules by `AllowOverride`, `AllowOverrideList` and the directives'
+declarations in httpd 2.4.58, and warns of three cases. A `RewriteRule`
 under `AllowOverride AuthConfig` made Apache answer the folder with 500.
+A line whose module Apache did not load did the same, unless
+`Nonfatal=Unknown` held. A line `Nonfatal` made Apache skip did nothing.
+The move still carries the rules in each case. It does not yet judge a
+line inside or after an `<IfModule>` or another conditional section, or
+after a `<RequireAll>`, `<RequireAny>` or `<RequireNone>`, because the
+scan does not record which section holds a line.
 Where it cannot tell whether a root `.htaccess` PHP line applied (the main
 server's configuration not read, a PHP handler it does not know, an
 `<IfModule>` it cannot decide), it carries the line as written with a

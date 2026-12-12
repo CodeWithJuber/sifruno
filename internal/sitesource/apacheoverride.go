@@ -4,7 +4,9 @@ package sitesource
 // which lines it let them hold: the AllowOverride and AllowOverrideList
 // lines of the main server's and the virtual host's <Directory> sections
 // (apacheOverrides). HtaccessFolderPHP judges a folder's .htaccess PHP
-// lines by them, and UnreadHtaccess warns of a file Apache never read.
+// lines by them, UnreadHtaccess warns of a file Apache never read, and
+// RefusedHtaccess of one whose other lines it refused or skipped
+// (apacheoverride_directives.go).
 //
 // How Apache comes to them (github.com/apache/httpd, 2.4.58):
 //
@@ -61,6 +63,7 @@ package sitesource
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -498,18 +501,41 @@ func (r htaccessRead) neverRead(place string) string {
 	return r.by.line() + " holds for " + place + ", with no AllowOverrideList"
 }
 
-// refused says why Apache answered with an error for a line with
+// refused says why Apache answered with an error for a PHP line with
 // directive (in lower case) that it read in the .htaccess of place ("the
 // folder", "the website's document root").
 func (r htaccessRead) refused(directive, place string) string {
+	return r.refusedFor(directive, place, "it needs Options")
+}
+
+// refusedFor says why Apache answered with an error for a line with
+// directive that it read in the .htaccess of place, which AllowOverride
+// allows as needs says ("it needs Options").
+func (r htaccessRead) refusedFor(directive, place, needs string) string {
 	t := "no AllowOverride line holds for " + place + ", and without one Apache 2.4 lets a .htaccess hold no directive"
 	if r.by != nil {
-		t = r.by.line() + " holds there and does not allow " + directive + " (it needs Options)"
+		t = r.by.line() + " holds there and does not allow " + directive + " (" + needs + ")"
 	}
 	if r.byList != nil {
 		t += ", nor does " + r.byList.line()
 	}
 	return t
+}
+
+// rulesRead is htaccessRead for the lines of the .htaccess of the site's
+// folder at urlPath other than its PHP lines: not known when the virtual
+// hosts that serve the site give the folder different groups or lists.
+func (s ServerSite) rulesRead(urlPath string) htaccessRead {
+	r := s.htaccessRead(urlPath)
+	if !r.known {
+		return r
+	}
+	for _, o := range s.overrides[1:] {
+		if x := o.folder(urlPath); x.groups != r.groups || !maps.Equal(x.list, r.list) {
+			return htaccessRead{why: "the website's virtual hosts give the folder different AllowOverride lines (" + r.lines() + "; " + x.lines() + ")"}
+		}
+	}
+	return r
 }
 
 // UnreadHtaccess warns of each .htaccess file (files, from the scan of the
@@ -543,6 +569,59 @@ func UnreadHtaccess(site ServerSite, files []htaccess.FileResult) []htaccess.Fil
 	}
 	if left > 0 {
 		out = append(out, htaccess.FileWarning{Directive: "AllowOverride", Reason: strconv.Itoa(left) + " more .htaccess files the old server's Apache never read (AllowOverride None held for their folders) hold rules the copy applies. Check those folders before cutover."})
+	}
+	return out
+}
+
+// RefusedHtaccess warns of each .htaccess file (files, from the scan of
+// the site's document root) that the old server's Apache read and that
+// held a line, beside its PHP lines, that AllowOverride and
+// AllowOverrideList did not let it hold, or that no module Apache loaded
+// declares (judgeHtaccess, apacheoverride_directives.go): Apache answered
+// every request for its folder and the folders below it, or for the
+// website, with 500, or, where Nonfatal held, skipped the line, which did
+// nothing there. The move carries the file's rules as it did before, so
+// that folder answers on the copy, and a person checks it before cutover.
+// A file the scan found malformed is not one, nor one whose PHP lines
+// HtaccessFolderPHP (folderLines), or HtaccessRootPHP for the root
+// .htaccess (rootLines), warns of already, nor one of a site served by
+// another web server, or whose Apache Sifruno cannot judge: its main
+// server's configuration not read, or virtual hosts that give the folder
+// different lines (rulesRead). At most maxFolderBrokenFiles, and one more
+// that counts the rest.
+func RefusedHtaccess(site ServerSite, files []htaccess.FileResult, rootLines, folderLines []htaccess.FolderPHPLine) []htaccess.FileWarning {
+	if site.Server != "apache" {
+		return nil
+	}
+	warned := map[string]bool{}
+	for _, b := range []struct {
+		lines []htaccess.FolderPHPLine
+		root  bool
+	}{{rootLines, true}, {folderLines, false}} {
+		_, _, _, broken := site.htaccessPHP(b.lines, b.root)
+		maps.Copy(warned, broken)
+	}
+	var out []htaccess.FileWarning
+	left := 0
+	for _, f := range files {
+		if f.Error != "" || len(f.Problems) > 0 || warned[f.Path] {
+			continue
+		}
+		r := site.rulesRead(f.URLPath)
+		if !r.known || !r.read() {
+			continue
+		}
+		w, ok := r.refusedWarning(f, site.mods)
+		switch {
+		case !ok:
+		case len(out) == maxFolderBrokenFiles:
+			left++
+		default:
+			out = append(out, w)
+		}
+	}
+	if left > 0 {
+		out = append(out, htaccess.FileWarning{Directive: "AllowOverride", Reason: strconv.Itoa(left) + " more .htaccess files hold lines the old server's Apache did not let them hold, or did not know, so it answered their folders with 500 or skipped those lines, and the copy applies them. Check those folders before cutover."})
 	}
 	return out
 }

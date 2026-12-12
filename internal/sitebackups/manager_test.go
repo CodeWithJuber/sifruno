@@ -663,6 +663,35 @@ func TestWaitsFirstNightly(t *testing.T) {
 // The nights are counted on the server's clock: at 01:00 UTC on 25 Nov it
 // is 05:00 at UTC+4, past that day's 02:30, so the night of the 25th is due
 // there, while at UTC it is not.
+// A website moved in from another server is made with the move's start
+// as its created_at, and its hosting account appears minutes later. A move
+// that starts before the night's listing and whose account appears after
+// it was not listed that night, whatever its created_at says, so it waits
+// for the next night; that night backs it up.
+func TestAWebsiteThatAppearsAfterTheListingWaitsWhateverItsCreatedAt(t *testing.T) {
+	b := &fakeBroker{configured: true, accounts: []hostaccounts.Account{site("a", "alpha", true)}, drill: hostaccounts.DrillResult{Passed: true}}
+	m, now := testManager(t, b)
+	moved := site("b", "beta", true)
+	moved.CreatedAt = time.Date(2026, 11, 23, 2, 25, 0, 0, time.UTC) // the move started at 02:25
+	*now = time.Date(2026, 11, 23, 2, 31, 0, 0, time.UTC)
+	m.RunDue(context.Background(), *now) // lists alpha alone, and ends
+	if m.st.LastNightlyRun != "2026-11-23" {
+		t.Fatalf("the night did not end: %+v", m.st)
+	}
+	b.accounts = append(b.accounts, moved) // the account appears at 02:40
+	if !m.WaitsFirstNightly(moved, time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)) {
+		t.Fatal("a website the night did not list, made before it began, does not wait for the next night")
+	}
+	*now = time.Date(2026, 11, 24, 2, 31, 0, 0, time.UTC)
+	m.RunDue(context.Background(), *now)
+	if m.WaitsFirstNightly(moved, time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)) {
+		t.Fatal("still waits after the night that backed it up")
+	}
+	if s := m.Site(moved.ID); s.LastBackup == nil || s.LastBackup.Status != "succeeded" {
+		t.Fatalf("the next night did not back it up: %+v", s.LastBackup)
+	}
+}
+
 func TestNightsAreLateOnTheServersClock(t *testing.T) {
 	m, _ := testManager(t, &fakeBroker{})
 	m.st.LastNightly = "2026-11-23"

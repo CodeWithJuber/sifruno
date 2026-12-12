@@ -9,7 +9,9 @@ const sitesURL = moduleURL(readFileSync(new URL("./sites-api.ts", import.meta.ur
 const hostURL = moduleURL(readFileSync(new URL("./your-host.ts", import.meta.url), "utf8"));
 const host = await import(hostURL);
 const dnsURL = moduleURL(readFileSync(new URL("./dns-help.ts", import.meta.url), "utf8").replace('"./your-host"', JSON.stringify(hostURL)));
-const api = await import(moduleURL(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8").replace('"./dns-help"', JSON.stringify(dnsURL)).replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./your-host"', JSON.stringify(hostURL))));
+const websitesURL = moduleURL(readFileSync(new URL("./websites-api.ts", import.meta.url), "utf8").replace('"./sites-api"', JSON.stringify(sitesURL)));
+const websites = await import(websitesURL);
+const api = await import(moduleURL(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8").replace('"./dns-help"', JSON.stringify(dnsURL)).replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./your-host"', JSON.stringify(hostURL)).replace('"./websites-api"', JSON.stringify(websitesURL))));
 
 const accountId = "0123456789abcdef0123456789abcdef";
 const detail = (change = {}) => ({
@@ -52,6 +54,40 @@ test("parsing keeps the domains contract and refuses anything else", () => {
   ]) assert.equal(api.parseSiteDomains(detail(bad)), undefined, JSON.stringify(bad));
   assert.equal(site.always_https, true);
   assert.equal(api.parseSiteDomains(detail({ always_https: false })).always_https, false);
+});
+
+// Finding 2: the tab says why a certificate is not renewed when the
+// website's folder was changed, so it keeps site_folder_changed, which the
+// server always sends (Website in internal/api/websites.go).
+test("parsing keeps whether the website's folder was changed", () => {
+  assert.equal(api.parseSiteDomains(detail()).site_folder_changed, false);
+  assert.equal(api.parseSiteDomains(detail({ site_folder_changed: true })).site_folder_changed, true);
+  for (const bad of [undefined, null, "true", 1]) {
+    assert.equal(api.parseSiteDomains(detail({ site_folder_changed: bad })), undefined, JSON.stringify(bad));
+  }
+});
+
+// Finding 1: with no certificate manager the server marks every alias its
+// certificate does not cover "off" (websiteAliases in
+// internal/api/websites_domains.go); that is the read's only sign of it.
+test("certificates are not set up on this server when an alias says off", () => {
+  const site = api.parseSiteDomains(detail());
+  assert.equal(api.certificatesNotSetUp(site), false);
+  assert.equal(api.certificatesNotSetUp({ ...site, aliases: [{ name: "www.example.com", https: "on" }, { name: "shop.example.com", https: "off" }] }), true);
+  for (const https of ["on", "pending", "waiting_for_dns"]) assert.equal(api.certificatesNotSetUp({ ...site, aliases: [{ name: "www.example.com", https }] }), false, https);
+  // Without aliases the read cannot tell.
+  assert.equal(api.certificatesNotSetUp({ ...site, aliases: [] }), false);
+});
+
+test("the Domains tab's not-renewed notice is told when certificates are off and when the folder changed", () => {
+  const screen = readFileSync(new URL("../SiteDomains.tsx", import.meta.url), "utf8");
+  const notice = /function RenewalMissed[^]*?\n}\n/.exec(screen)?.[0] ?? "";
+  assert.ok(notice, "SiteDomains.tsx has RenewalMissed");
+  assert.match(notice, /renewalNotice\(\{[^}]*certificatesOff: certificatesNotSetUp\(site\)/);
+  assert.match(notice, /renewalNotice\(\{[^}]*folderChanged: site\.site_folder_changed/);
+  assert.match(notice, /renewalNotice\(\{[^}]*address: addressFrom\(site\.point_to\)/);
+  // Always use HTTPS reads certificates being off by the same rule.
+  assert.match(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8"), /function alwaysHttps[^]*?if \(certificatesNotSetUp\(site\)\)/);
 });
 
 test("point_to is kept when the server names this server's address, and is optional", () => {
@@ -347,6 +383,26 @@ test("a certificate copied from the old server says so, with its date", () => {
   assert.equal(api.certificateOrigin(api.parseSiteDomains(detail({ https: { on: false, not_after: "", source: "copied" } })), "en-GB"), undefined);
   for (const source of ["", "lets_encrypt", 1, null]) {
     assert.equal(api.parseSiteDomains(detail({ https: { on: true, not_after: "2027-02-22T15:44:09Z", source } })), undefined, JSON.stringify(source));
+  }
+});
+
+// Finding 6: the copied certificate's line and the not-renewed notice name
+// one certificate on one tab, so they say one day: the reader's, as
+// dayLabel (websites-api.ts) gives it. 03:00 UTC on 22 December is still 21
+// December in Los Angeles. Run this file with TZ=America/Los_Angeles too.
+test("a copied certificate's day is the reader's day, as the not-renewed notice says it", () => {
+  const before = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    const copied = api.parseSiteDomains(detail({ https: { on: true, not_after: "2026-12-22T03:00:00Z", source: "copied" } }));
+    const day = websites.dayLabel(copied.https.not_after, "en-US");
+    assert.equal(day, "Dec 21, 2026", "the reader's day in Los Angeles");
+    const said = api.certificateOrigin(copied, "en-US");
+    assert.equal(said, `Copied from the old server when the website moved here, valid until ${day}. The panel replaces it with a Let's Encrypt certificate before then, once example.com points at this server.`);
+    // And the same day as the screen's notice, which formats with dayLabel.
+    assert.match(readFileSync(new URL("../SiteDomains.tsx", import.meta.url), "utf8"), /renewalNotice\(\{ domain: site\.domain, day: dayLabel\(missed\.until\)/);
+  } finally {
+    if (before === undefined) delete process.env.TZ; else process.env.TZ = before;
   }
 });
 

@@ -55,6 +55,18 @@ type Website struct {
 	// LastBackup comes from the panel's own record of its backup jobs
 	// (sitebackups.Manager), in the list only.
 	LastBackup *sitebackups.BackupResult `json:"last_backup,omitempty" doc:"The website's last backup as the panel recorded it, in the words of its Backups tab: a failed one says what happened and why in plain words for the website's customer as well as an admin, with the admin's step and the account service's words in detail. In the list only; read from the panel's record, never from the backup storage, so it says nothing of the backups kept there. Left out when no backup of the website has ended, for a partly deleted website, and when the panel runs without backups."`
+	// Move comes from the job that made the website (websiteMove), in the
+	// list only.
+	Move *WebsiteMove `json:"move,omitempty" doc:"The move that brought the website here from another server, read from the move's own record, so it is there however many websites were created or moved since. In the list only, and only for an admin: left out for a customer's session and for an admin viewing the panel as a customer, whose list never shows moves. Left out for a website made with New website and for a partly deleted website."`
+}
+
+// WebsiteMove is where the move that made a website is, in the words the
+// Move page uses (web/src/lib/move-history.ts MoveState, and the Cutover
+// gate of migrate.go).
+type WebsiteMove struct {
+	JobID string `json:"job_id" doc:"The move's ID: its page is /websites/move/{job_id}, and GET /api/v1/websites/jobs/{id} reads it."`
+	State string `json:"state" enum:"comparing,finishing,copied,ready" doc:"Where the move is. comparing: the copy is being compared with the old website. finishing: copied, and its last step runs (it removes the move's key from the old server, or deletes the uploaded backup file). copied: copied, and waiting for the admin to check the differences with the old website or to mark it ready for Cutover. ready: marked ready for Cutover, so only the domain's DNS change is left."`
+	Gate  string `json:"gate" enum:"closed,open,accepted,ready" doc:"The move's Cutover gate. closed: Cutover waits until the comparison finds no difference and nothing is left to check, or an admin accepts the differences. open: nothing is left to check. accepted: an admin accepted the differences, with a reason. ready: the website is marked ready for Cutover."`
 }
 
 // WebsiteSuspension is what the panel kept when the website was suspended.
@@ -550,7 +562,12 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 			continue
 		}
 		if a, ok := byID[id]; ok {
-			sites = append(sites, website(a, j, o.Certificates))
+			site := website(a, j, o.Certificates)
+			// The move is the admin's: a customer's list never shows it.
+			if mayNameOthers(ctx) {
+				site.Move = websiteMove(j)
+			}
+			sites = append(sites, site)
 		} else if j.DeleteRevision > 0 {
 			sites = append(sites, partlyDeletedWebsite(j))
 		} else {
@@ -630,6 +647,48 @@ func partlyDeletedWebsite(j wizard.Job) Website {
 		WordPressVersion: j.Result.WordPressVersion, URL: j.Result.URL, AdminURL: j.Result.AdminURL, CreatedAt: j.CreatedAt, Revision: j.DeleteRevision,
 		Aliases: []WebsiteDomain{},
 	}
+}
+
+// websiteMove is where the move that made the website is, read from its
+// job, or nil for a website the move did not make (New website made it) or
+// whose job has no move record. The job is the one the list names the
+// website by, so it is "succeeded" with its copy done (migrate.go saves
+// that before it compares the copy and removes the key). The order is the
+// Move page's (move-history.ts moveLine): a comparison that runs, the move
+// again or the move's own, says comparing; a step that still runs, or the
+// key step not yet ended, says finishing (move-queue.ts holdsSlot); then
+// the gate, which ReadyMigration sets to ready, v1's Cutover. A panel
+// restart closes a comparison and a last step it cut short (job.go
+// closedAfterRestart), so neither reads as running after one.
+func websiteMove(j wizard.Job) *WebsiteMove {
+	m := j.Migration
+	if j.Kind != wizard.KindMigration || m == nil {
+		return nil
+	}
+	running := func(name string) bool {
+		for _, s := range j.Steps {
+			if (name == "" || s.Name == name) && s.State == wizard.StepRunning {
+				return true
+			}
+		}
+		return false
+	}
+	keyOpen := false
+	for _, s := range j.Steps {
+		if s.Name == wizard.StepKey {
+			keyOpen = s.State != wizard.StepDone && s.State != wizard.StepFailed
+		}
+	}
+	state := "copied"
+	switch {
+	case m.Verify != nil && m.Verify.Running, running(wizard.StepVerify):
+		state = "comparing"
+	case running(""), keyOpen:
+		state = "finishing"
+	case m.Gate == wizard.GateReady:
+		state = "ready"
+	}
+	return &WebsiteMove{JobID: j.ID, State: state, Gate: m.Gate}
 }
 
 func website(a hostaccounts.Account, j wizard.Job, certs SiteCertificates) Website {

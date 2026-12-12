@@ -1,3 +1,4 @@
+import type { Gate } from "./migration-record";
 import { validSession } from "./sites-api";
 
 // Client for Websites: the WordPress and PHP sites the New website wizard
@@ -67,7 +68,18 @@ export interface Website {
   // ended, for a partly deleted website, and by a server from before it.
   // It says nothing of the backups kept in the backup storage.
   last_backup?: WebsiteBackupResult;
+  // The move that brought the website here, read from the move's own
+  // record, however long ago it was. In an admin's list only: left out for
+  // a customer and an admin viewing as one, for a website made with New
+  // website, for a partly deleted website, and by a server from before it.
+  move?: WebsiteMove;
 }
+// Where a website's move is, in the Move page's words (move-history.ts
+// MoveState): comparing the copy with the old website; finishing, copied
+// with its last step running; copied, waiting for the admin; or marked
+// ready for Cutover. gate is the move's Cutover gate.
+export type WebsiteMoveState = "comparing" | "finishing" | "copied" | "ready";
+export interface WebsiteMove { job_id: string; state: WebsiteMoveState; gate: Gate }
 // A finished backup (restore or drill) as the panel recorded it. A failed
 // one's message says what happened and why in plain words for both readers;
 // step and detail are for Technical details. The same shape as a website's
@@ -181,6 +193,7 @@ export function parseWebsite(v: unknown): Website | undefined {
   if (v.suspension !== undefined && !suspension) return undefined;
   const lastBackup = v.last_backup === undefined || v.last_backup === null ? undefined : parseBackupResult(v.last_backup);
   if (v.last_backup !== undefined && v.last_backup !== null && !lastBackup) return undefined;
+  const move = parseMove(v.move);
   return {
     account_id: v.account_id, username: v.username, domain: v.domain, kind: v.kind, state: v.state,
     https: { on: https.on, not_after: https.not_after as string, ...(https.source === "copied" ? { source: "copied" as const } : {}) },
@@ -192,7 +205,18 @@ export function parseWebsite(v: unknown): Website | undefined {
     aliases, redirect_count: redirectCount as number,
     ...(suspension ? { suspension } : {}),
     ...(lastBackup ? { last_backup: lastBackup } : {}),
+    ...(move ? { move } : {}),
   };
+}
+
+// A website's move. Only a mark on its row hangs on it, so one the page
+// cannot read (a word from a newer server) leaves the website listed
+// without its mark, rather than the list unread.
+const moveStates: readonly string[] = ["comparing", "finishing", "copied", "ready"];
+const gates: readonly string[] = ["closed", "open", "accepted", "ready"];
+function parseMove(v: unknown): WebsiteMove | undefined {
+  if (!object(v) || !text(v.job_id) || !/^[0-9a-f]{32}$/.test(v.job_id) || !text(v.state) || !moveStates.includes(v.state) || !text(v.gate) || !gates.includes(v.gate)) return undefined;
+  return { job_id: v.job_id, state: v.state as WebsiteMoveState, gate: v.gate as Gate };
 }
 
 // The checks a website's backups read makes of its last backup

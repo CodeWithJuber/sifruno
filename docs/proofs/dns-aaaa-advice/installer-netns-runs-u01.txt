@@ -1,0 +1,42 @@
+### empty netns, real ip: /usr/sbin/ip
+RTNETLINK answers: Network is unreachable
+ip exit=2
+--- new installer
+opts: ehuB  pipefail=on
+PUBLIC_IP= PUBLIC_IP_FROM=no-ipv4
+REFUSED: This server has no IPv4 address on its default route, and --public-ip was not given.
+  Why: Sifruno serves websites over IPv4 only, so it needs the public IPv4 address visitors reach this server at.
+  What to do: Run this again with --public-ip and that address, such as --public-ip 203.0.113.10. If the server has no IPv4 address at all, ask your provider for one first.
+REFUSALS=1
+
+Public address: none. This server has no IPv4 address on its default route, so a real run stops at the refused check above.
+reached the end
+exit=0
+--- base installer (66c3d30)
+opts: ehuB  pipefail=on
+exit=2
+--- new installer, --public-ip 203.0.113.10
+opts: ehuB  pipefail=on
+PUBLIC_IP=203.0.113.10 PUBLIC_IP_FROM=option
+REFUSALS=0
+
+Public address: 203.0.113.10 (from --public-ip). DNS records and a moved website's cutover use it.
+reached the end
+exit=0
+--- new installer, --public-ip 2001:db8::10 (IPv6)
+opts: ehuB  pipefail=on
+PUBLIC_IP=2001:db8::10 PUBLIC_IP_FROM=option
+REFUSALS=0
+
+Public address: 2001:db8::10 (from --public-ip). DNS records and a moved website's cutover use it.
+reached the end
+exit=0
+--- real host netns (this container), new installer
+opts: ehuB  pipefail=on
+PUBLIC_IP=192.0.2.2 PUBLIC_IP_FROM=route
+REFUSALS=0
+
+Public address: 192.0.2.2 (the default route's address). DNS records and a moved website's cutover use it.
+  If visitors reach this server at another address, run install.sh again with --public-ip ADDR.
+reached the end
+exit=0

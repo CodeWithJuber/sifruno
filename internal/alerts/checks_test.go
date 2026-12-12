@@ -41,6 +41,52 @@ type fakeBackups map[string]*sitebackups.BackupResult
 
 func (f fakeBackups) Site(id string) sitebackups.Site { return sitebackups.Site{LastBackup: f[id]} }
 
+type serviceMonitor struct{ sample serverinfo.Services }
+
+func (m *serviceMonitor) Services() serverinfo.Services { return m.sample }
+
+func TestServiceAlertsKeepUnknownAndResolveIndependently(t *testing.T) {
+	monitor := &serviceMonitor{}
+	monitor.sample.Available = true
+	monitor.sample.Manager = "systemd"
+	store := openStore(t)
+	if _, err := store.SaveSettings(true, ptr(secretHook), 0); err != nil {
+		t.Fatal(err)
+	}
+	sender := &recorder{}
+	eval := NewEvaluator(store, ServiceChecks(monitor), sender, "host1", nil)
+	run := func(items ...serverinfo.Service) {
+		monitor.sample.Items = items
+		eval.RunOnce(t.Context())
+	}
+	web := serverinfo.Service{Name: "lshttpd.service", Status: "stopped"}
+	db := serverinfo.Service{Name: "mariadb.service", Status: "stopped"}
+	run(web, db, serverinfo.Service{Name: "httpd.service", Status: "stopped"})
+	if sender.count() != 1 || len(sender.last().New) != 2 {
+		t.Fatal("expected only web and database alerts")
+	}
+	web.Name = "lsws.service"
+	db.Status = "pending"
+	run(web, db)
+	monitor.sample.Available = false
+	web.Status = "running"
+	run(web)
+	if sender.count() != 1 {
+		t.Fatal("alias, pending or stale samples changed alerts")
+	}
+	monitor.sample.Available = true
+	run(web, serverinfo.Service{Name: "sifruno-broker.service", Status: "stopped"})
+	if sender.count() != 2 || len(sender.last().Resolved) != 1 || sender.last().Resolved[0].Kind != KindWebService ||
+		len(sender.last().New) != 1 || sender.last().New[0].Kind != KindBrokerService {
+		t.Fatal("expected only web recovery and broker outage; database is missing")
+	}
+	db.Status = "stopped"
+	run(db, serverinfo.Service{Name: "mysqld.service", Status: "running"})
+	if sender.count() != 3 || len(sender.last().Resolved) != 1 || sender.last().Resolved[0].Kind != KindDatabaseService {
+		t.Fatal("expected database recovery only")
+	}
+}
+
 func TestDiskCheck(t *testing.T) {
 	m := &fakeMonitor{percent: 40}
 	c := DiskCheck{Monitor: m}

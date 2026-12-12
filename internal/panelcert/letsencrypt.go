@@ -35,6 +35,10 @@ const (
 	// before it asks anyway, and how often it looks meanwhile.
 	reachWait  = 2 * time.Minute
 	reachEvery = 5 * time.Second
+	// renewLead is internal/acme's renewBefore: its renewal check (2
+	// minutes after start, then every 12 hours) renews a certificate with
+	// less than this left, and Obtain keeps one with more.
+	renewLead = 30 * 24 * time.Hour
 )
 
 // notPublic are the top-level names kept out of public DNS: for tests,
@@ -80,11 +84,66 @@ type Issued struct {
 	mu       sync.Mutex // one Install at a time
 	current  atomic.Pointer[issuedCert]
 	revision atomic.Uint64
+	// failed is why the request Obtain made at start got no certificate;
+	// nil once one is installed.
+	failed atomic.Pointer[failure]
 }
 
 type issuedCert struct {
-	cert     tls.Certificate // Leaf set
-	notAfter time.Time
+	cert        tls.Certificate // Leaf set
+	notAfter    time.Time
+	fingerprint string // SHA-256 of the leaf, as browsers show it
+}
+
+type failure struct {
+	at     time.Time
+	reason acme.Reason
+}
+
+// Status is the panel's Let's Encrypt certificate as the Panel address
+// page shows it, read at each request: the certificate may arrive, renew
+// or run out while the panel runs. It holds no key material.
+type Status struct {
+	// Names are the names the certificate is asked for, the first the one
+	// it is for.
+	Names []string
+	// The certificate the panel has, if any: the names it covers, when it
+	// ends, from when the renewal check renews it, and its SHA-256
+	// fingerprint. Empty and zero when there is none yet.
+	Covered     []string
+	NotAfter    time.Time
+	RenewFrom   time.Time
+	Fingerprint string
+	// ForFirstName says the certificate names Names[0], by the check
+	// GetCertificate makes, so the panel serves it there while it is
+	// valid. Every certificate Install takes does. One OpenIssued loaded,
+	// saved before the installer renamed the panel, may not: then the first
+	// name gets the self-signed certificate, this one only a name it still
+	// covers, and Obtain and the renewal check ask for one for the names
+	// now. False when there is none.
+	ForFirstName bool
+	// When the request Obtain made at start got no certificate, and why
+	// (acme.ReasonOther when there is no finer reason). Zero once a
+	// certificate is installed. The renewal loop's later tries are in the
+	// log only.
+	FailedAt time.Time
+	Failure  acme.Reason
+}
+
+// Status answers the certificate as it is now.
+func (i *Issued) Status() Status {
+	s := Status{Names: slices.Clone(i.names)}
+	if c := i.current.Load(); c != nil {
+		s.Covered = slices.Clone(c.cert.Leaf.DNSNames)
+		s.NotAfter = c.notAfter
+		s.RenewFrom = c.notAfter.Add(-renewLead)
+		s.Fingerprint = c.fingerprint
+		s.ForFirstName = c.cert.Leaf.VerifyHostname(i.names[0]) == nil
+	}
+	if f := i.failed.Load(); f != nil {
+		s.FailedAt, s.Failure = f.at, f.reason
+	}
+	return s
 }
 
 // OpenIssued reads the certificate saved in stateDir/tls, if there is one
@@ -121,7 +180,7 @@ func parseIssued(chainAndKey []byte, now time.Time) (*issuedCert, error) {
 		return nil, errors.New("not a server certificate valid now")
 	}
 	cert.Leaf = leaf
-	return &issuedCert{cert: cert, notAfter: leaf.NotAfter}, nil
+	return &issuedCert{cert: cert, notAfter: leaf.NotAfter, fingerprint: fingerprint(leaf.Raw)}, nil
 }
 
 // GetCertificate is the HTTPS listeners' tls.Config.GetCertificate: the
@@ -166,6 +225,7 @@ func (i *Issued) Install(_ context.Context, accountID string, _ uint64, certPEM,
 		return 0, time.Time{}, fmt.Errorf("panelcert: saving the certificate in %s: %w", i.dir, err)
 	}
 	i.current.Store(c)
+	i.failed.Store(nil)
 	return i.revision.Add(1), c.notAfter, nil
 }
 
@@ -210,7 +270,7 @@ type Certificates interface {
 // way it writes one line in plain words: the certificate, or why it got
 // none, which certificate it keeps serving and what to do.
 func (i *Issued) Obtain(ctx context.Context, certs Certificates, log io.Writer) {
-	if c := i.current.Load(); c != nil && c.notAfter.Sub(i.now()) > 30*24*time.Hour && i.coversAll(c) {
+	if c := i.current.Load(); c != nil && c.notAfter.Sub(i.now()) > renewLead && i.coversAll(c) {
 		fmt.Fprintln(log, i.valid(c))
 		return
 	}
@@ -231,6 +291,12 @@ func (i *Issued) Obtain(ctx context.Context, certs Certificates, log io.Writer) 
 	if ctx.Err() != nil {
 		return
 	}
+	// The Panel address page says when and why.
+	reason := acme.ReasonOf(err)
+	if reason == "" {
+		reason = acme.ReasonOther
+	}
+	i.failed.Store(&failure{at: i.now(), reason: reason})
 	// A certificate it has that is still valid for the name stays served.
 	keeps := "its self-signed certificate"
 	if c := i.current.Load(); c != nil && i.now().Before(c.notAfter) && c.cert.Leaf.VerifyHostname(i.names[0]) == nil {

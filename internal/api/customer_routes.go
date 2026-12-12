@@ -189,6 +189,11 @@ var customerRoutes = map[string]customerAccess{
 	// website on the server. Admin only.
 	"GET /api/v1/activity": adminOnly,
 
+	// Settings, Panel address (panel_address.go): how people reach the
+	// panel and the certificate it serves there. It is about the server,
+	// not a customer's websites. Admin only.
+	"GET /api/v1/settings/panel-address": adminOnly,
+
 	// Hosting accounts: create, suspend, plans, delete, previews.
 	"GET /api/v1/accounts":              adminOnly,
 	"POST /api/v1/accounts":             adminOnly,

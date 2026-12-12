@@ -98,6 +98,14 @@ func Load(stateDir, operatorCert, operatorKey string, hosts []string, now time.T
 	return create(dir, hosts, now)
 }
 
+// SelfSignedRenewFrom is when the panel replaces a self-signed certificate
+// that ends at notAfter: Load makes a new one when the panel starts with
+// renewBefore (30 days) or less left. Until the panel starts again, it
+// keeps serving the one it has.
+func SelfSignedRenewFrom(notAfter time.Time) time.Time {
+	return notAfter.Add(-renewBefore)
+}
+
 func fingerprint(der []byte) string {
 	sum := sha256.Sum256(der)
 	parts := make([]string, len(sum))

@@ -51,9 +51,7 @@ The first customer is HostLelo itself.
 ## Quick install
 
 > [!NOTE]
-> The one-line installer works once the first release is published on GitHub and `get.hostlelo.com` is deployed. Until then, the command installs nothing.
->
-> To install today, build the release yourself and run its installer, as [docs/installation.md](docs/installation.md#build-the-release) describes. It takes a few more commands.
+> The installer downloads the [latest published release](https://github.com/CodeWithJuber/sifruno/releases/latest). To try changes merged into `main` since that release, [build from source](docs/installation.md#build-the-release).
 
 On a fresh AlmaLinux 9 server, as root, once `/home` is ready (see [Requirements](#requirements)):
 

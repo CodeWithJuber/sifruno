@@ -903,7 +903,7 @@ function ExtractForm({ accountId, entry, folder, taken, onBusy, onDone, onCancel
     try {
       const result = await extractArchive(accountId, joinPath(folder, entry.name), to, choice === "here" && overwrite);
       onBusy(false);
-      onDone(extractSummary(result, formatNumber), result.not_placed > 0);
+      onDone(extractSummary(result, formatNumber), result.not_placed > 0 || result.denied > 0);
     } catch (failure) {
       onBusy(false);
       setProblem(problemFrom(failure, "Nothing was extracted."));

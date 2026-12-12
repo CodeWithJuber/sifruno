@@ -15,7 +15,7 @@ const x = await import(moduleURL(read("./files-extract.ts").replaceAll('"./files
 const routes = JSON.parse(read("./customer-routes.json"));
 
 const when = "2026-11-24T10:00:00.5Z";
-const result = (change = {}) => ({ path: "public_html/shop", new_folder: true, files: 0, folders: 0, replaced: 0, bytes: 0, links: 0, special: 0, unusable: 0, not_placed: 0, ...change });
+const result = (change = {}) => ({ path: "public_html/shop", new_folder: true, files: 0, folders: 0, replaced: 0, bytes: 0, links: 0, special: 0, unusable: 0, not_placed: 0, denied: 0, ...change });
 
 test("the archive endings are the server's (sitefiles.ArchiveKind)", () => {
   const table = {
@@ -68,6 +68,12 @@ test("the result line says what was written, where, and what was not", () => {
     "Nothing was extracted into /public_html. 1 device or pipe was not extracted. 2 names the file manager cannot show were not extracted; use SFTP for them.");
   assert.equal(x.extractSummary(result({ new_folder: false, path: "public_html", files: 4, not_placed: 2 })),
     "Extracted 4 files into /public_html. 2 files or folders were not put in place because the folder changed while the archive was extracted. Reload the folder to see it as it is now.");
+  // Denied are kept out by the website's own permissions, not by a change
+  // of the folder: the line says so and what to do, apart from not_placed.
+  assert.equal(x.extractSummary(result({ new_folder: false, path: "public_html", files: 4, denied: 3 })),
+    "Extracted 4 files into /public_html. 3 files or folders were not put in place because the website's own permissions no longer allow adding files to the folder they go in. Change that folder's permissions in the file manager, then extract again.");
+  assert.equal(x.extractSummary(result({ new_folder: false, path: "public_html", files: 4, not_placed: 1, denied: 1 })),
+    "Extracted 4 files into /public_html. 1 file or folder was not put in place because the folder changed while the archive was extracted. Reload the folder to see it as it is now. 1 file or folder was not put in place because the website's own permissions no longer allow adding files to the folder it goes in. Change that folder's permissions in the file manager, then extract again.");
   assert.equal(x.extractSummary(result({ files: 1214, folders: 2 }), (n) => n.toLocaleString("en")), "Extracted 1,214 files and 2 folders into /public_html/shop.");
 });
 

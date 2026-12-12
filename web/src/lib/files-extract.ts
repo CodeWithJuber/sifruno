@@ -75,5 +75,6 @@ export function extractSummary(r: ExtractResult, format: (n: number) => string =
   if (r.special > 0) parts.push(`${plural(r.special, "device or pipe", "devices or pipes", format)} ${were(r.special)} not extracted.`);
   if (r.unusable > 0) parts.push(`${plural(r.unusable, "name", "names", format)} the file manager cannot show ${were(r.unusable)} not extracted; use SFTP for ${r.unusable === 1 ? "it" : "them"}.`);
   if (r.not_placed > 0) parts.push(`${plural(r.not_placed, "file or folder", "files or folders", format)} ${were(r.not_placed)} not put in place because the folder changed while the archive was extracted. Reload the folder to see it as it is now.`);
+  if (r.denied > 0) parts.push(`${plural(r.denied, "file or folder", "files or folders", format)} ${were(r.denied)} not put in place because the website's own permissions no longer allow adding files to the folder ${r.denied === 1 ? "it goes" : "they go"} in. Change that folder's permissions in the file manager, then extract again.`);
   return parts.join(" ");
 }

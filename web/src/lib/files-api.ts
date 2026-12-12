@@ -302,12 +302,13 @@ export function parseFileText(v: unknown, path: string): FileText | undefined {
 // there already, and the new folder itself. links, special and unusable are
 // entries of the archive that were not extracted; not_placed are files and
 // folders the extract wrote but did not put in place because the folder
-// changed meanwhile (they were removed).
+// changed meanwhile, and denied those the website's own permissions kept out
+// of their folder (both were removed).
 export interface ExtractResult {
   path: string; new_folder: boolean; files: number; folders: number; replaced: number; bytes: number;
-  links: number; special: number; unusable: number; not_placed: number;
+  links: number; special: number; unusable: number; not_placed: number; denied: number;
 }
-const counts = ["files", "folders", "replaced", "bytes", "links", "special", "unusable", "not_placed"] as const;
+const counts = ["files", "folders", "replaced", "bytes", "links", "special", "unusable", "not_placed", "denied"] as const;
 const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
 export function parseExtractResult(v: unknown, to: string, overwrite: boolean): ExtractResult | undefined {

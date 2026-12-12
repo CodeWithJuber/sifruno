@@ -313,7 +313,7 @@ test("a move sends the rename route with the same name in the new folder", async
 // Extract (internal/api/website_files.go extract-website-archive): one POST,
 // a count of what was written, and nothing sent when the panel can already
 // tell the request is wrong.
-const extracted = (change = {}) => ({ $schema: "http://localhost/schemas/WebsiteFileExtracted.json", path: "public_html/shop", new_folder: true, files: 214, folders: 31, replaced: 0, bytes: 1048576, links: 2, special: 0, unusable: 0, not_placed: 0, ...change });
+const extracted = (change = {}) => ({ $schema: "http://localhost/schemas/WebsiteFileExtracted.json", path: "public_html/shop", new_folder: true, files: 214, folders: 31, replaced: 0, bytes: 1048576, links: 2, special: 0, unusable: 0, not_placed: 0, denied: 0, ...change });
 
 test("an extract sends the archive, the folder and the overwrite choice", async () => {
   const sent = [];
@@ -323,7 +323,7 @@ test("an extract sends the archive, the folder and the overwrite choice", async 
     return json(extracted({ path: JSON.parse(init.body).to }));
   }, async () => {
     const result = await api.extractArchive(accountId, "public_html/shop.zip", "public_html/shop", false);
-    assert.deepEqual(result, { path: "public_html/shop", new_folder: true, files: 214, folders: 31, replaced: 0, bytes: 1048576, links: 2, special: 0, unusable: 0, not_placed: 0 });
+    assert.deepEqual(result, { path: "public_html/shop", new_folder: true, files: 214, folders: 31, replaced: 0, bytes: 1048576, links: 2, special: 0, unusable: 0, not_placed: 0, denied: 0 });
     const home = await api.extractArchive(accountId, "site.tgz", "", true);
     assert.equal(home.path, "");
   });
@@ -384,6 +384,8 @@ test("an extract's answer that does not add up leaves the outcome open", async (
     extracted({ bytes: "1" }),
     extracted({ new_folder: "yes" }),
     extracted({ links: undefined }),
+    extracted({ denied: undefined }),
+    extracted({ denied: -2 }),
     "Extracted",
     [],
   ];

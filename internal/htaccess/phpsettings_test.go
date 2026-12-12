@@ -243,13 +243,18 @@ func TestUserINIRefusalReasons(t *testing.T) {
 	}
 }
 
-// short_open_tag in a folder's .htaccess applied to that folder only, and
+// short_open_tag in a <Files> section applied to those files only, and
 // leaving it behind there may show code: the reason says so when the line
-// turned it on.
+// turned it on. At the top of a folder's .htaccess it is the folder's line,
+// which a move judges (folderphp.go).
 func TestShortOpenTagInAFolderSaysWhatIsAtStake(t *testing.T) {
 	for value, risk := range map[string]bool{"on": true, "1": true, "off": false, "0": false} {
 		got := ConvertSite(siteOf(map[string]string{"forum/.htaccess": "php_flag short_open_tag " + value + "\n"}))
-		if got.Native || len(got.Refused) != 1 || got.Refused[0].File != "forum/.htaccess" {
+		if !got.Native || len(got.FolderLines) != 1 || got.FolderLines[0].Name != "short_open_tag" || got.FolderLines[0].Path != "/forum/" {
+			t.Fatalf("%s at the top: %+v", value, got)
+		}
+		got = ConvertSite(siteOf(map[string]string{"forum/.htaccess": "<Files old.php>\nphp_flag short_open_tag " + value + "\n</Files>\n"}))
+		if got.Native || len(got.Refused) != 1 || got.Refused[0].File != "forum/.htaccess" || len(got.FolderLines) != 0 {
 			t.Fatalf("%s: %+v", value, got)
 		}
 		why := got.Refused[0].Reason
@@ -303,10 +308,12 @@ func TestPHPLinesCarryFromTheRootTopLevelOnly(t *testing.T) {
 		{"inside <IfModule LiteSpeed>", ".htaccess", "<IfModule LiteSpeed>\nphp_value memory_limit 256M\n</IfModule>\n", false},
 		{"inside <Files>", ".htaccess", "<Files upload.php>\nphp_value upload_max_filesize 64M\n</Files>\n", false},
 		{"inside <If>", ".htaccess", "<If \"%{HTTP_HOST} == 'example.com'\">\nphp_value memory_limit 256M\n</If>\n", false},
-		{"a folder's .htaccess", "wp-admin/.htaccess", "php_value memory_limit 256M\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ConvertSite(siteOf(map[string]string{tc.file: tc.text}))
+			if len(got.FolderLines) != 0 {
+				t.Fatalf("folder lines from the root: %+v", got.FolderLines)
+			}
 			if tc.carried {
 				if !got.Native || len(got.PHPSettings) != 1 || got.PHPSettings[0].Name != "memory_limit" && got.PHPSettings[0].Name != "upload_max_filesize" {
 					t.Fatalf("%+v", got)

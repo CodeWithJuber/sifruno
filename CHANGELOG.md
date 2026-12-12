@@ -15,6 +15,15 @@
   Apache reads later can change it. Where that is not certain, the
   plan's note says what Apache printed and why the move did not take it.
   `Define NAME ""` now counts as no value, as it does in Apache.
+- Moves: a `php_value` or `php_flag` line in a folder's `.htaccess` no
+  longer keeps a website off OpenLiteSpeed. A move from
+  another Linux server carries it into that folder's own PHP settings
+  where the old server's PHP module applied it, merged with the virtual
+  host's lines in Apache's order. Where it did nothing on the old server
+  (PHP-FPM, another PHP version's `<IfModule>`), or gave Apache's
+  "Invalid command" error, the plan says so and carries nothing. A move
+  from cPanel names each such file in its plan, because the move does not
+  read which PHP handler ran the website.
 
 ## [0.2.0] - 2026-12-12
 

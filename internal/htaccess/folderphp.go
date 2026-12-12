@@ -17,10 +17,26 @@ import (
 //     and php_admin_flag lines, judged as the virtual host's other lines);
 //   - the folder's own .htaccess: its php_value and php_flag lines at the
 //     top level or inside <IfModule> sections Apache reads, as the root
-//     .htaccess's are read (HtaccessFolderPHPLines). Apache takes
-//     php_admin_value and php_admin_flag from its own configuration only
-//     (ACCESS_CONF | RSRC_CONF in php-src sapi/apache2handler), never from
-//     a .htaccess, so none carries from there.
+//     .htaccess's are read (the scan's Finding.FolderPHP, which
+//     ConvertSite gathers into SiteConversion.FolderLines, and
+//     HtaccessFolderPHPLines for one file). Apache takes php_admin_value
+//     and php_admin_flag from its own configuration only (ACCESS_CONF |
+//     RSRC_CONF in php-src sapi/apache2handler), never from a .htaccess:
+//     there it answers every request for the folder with an error (500,
+//     "php_admin_value not allowed here"), so none carries from there and
+//     the scan refuses the line.
+//
+// mod_php declares php_value and php_flag for .htaccess files too
+// (OR_OPTIONS), so with a PHP module loaded Apache took a folder's lines.
+// Only mod_php then applied them: PHP-FPM, CGI and FastCGI PHP read no
+// .htaccess file, so for a site whose PHP ran there the lines did nothing
+// (Apache skipped them in an <IfModule> for PHP's module, and with no
+// module that declares them it answered every request for the folder with
+// an error instead: "Invalid command 'php_value'"). Apache 2.4.58 with
+// mod_php 8.3.6, and with PHP-FPM 8.3.6 behind proxy_fcgi, did so on a
+// running server. sitesource's HtaccessFolderPHP judges a site's lines by
+// its PHP and its lines' <IfModule> sections, and FolderPHPFileNotes names
+// those that do not carry, one note per file.
 //
 // For a request, ap_directory_walk (server/request.c of
 // github.com/apache/httpd, 2.4.58) merges, from the document root down to
@@ -44,14 +60,18 @@ import (
 // .htaccess line as a line of the root .htaccess (CarryPHP). A line that
 // does not carry is a note with the same reason, and a line that did
 // nothing on the old server (a later line for the name in the same place,
-// a lock above it) is a note saying so. php_flag engine off is a note
-// too: carried, OpenLiteSpeed would answer the folder's PHP files with
-// 403 Forbidden where mod_php sent them as text, a stricter change than a
-// move makes on its own. A folder whose name this server does not put in
-// its configuration (the alphabet of protected folders, validRulePath),
-// and a folder with more than MaxSitePHPSettings settings of its own or
-// past MaxSitePHPFolders or MaxSiteFolderPHPSettings, are a note each, not
-// a refusal of the site.
+// a lock above it) is a note saying so. A line that made PHP run a file
+// before or after every script of the folder (auto_prepend_file,
+// auto_append_file) is a warning a person checks before cutover, from a
+// <Directory> section or a .htaccess alike. A <Directory> section's
+// php_flag engine off is a note too: carried, OpenLiteSpeed would answer
+// the folder's PHP files with 403 Forbidden where mod_php sent them as
+// text, a stricter change than a move makes on its own (a .htaccess's is
+// an access rule the scan judges). A folder whose name this server does
+// not put in its configuration (the alphabet of protected folders,
+// validRulePath), and a folder with more than MaxSitePHPSettings settings
+// of its own or past MaxSitePHPFolders or MaxSiteFolderPHPSettings, are a
+// note each, not a refusal of the site.
 
 // FolderPHPLine is one PHP line mod_php applied to one folder below the
 // document root and the folders below it. Path is the folder as a
@@ -60,15 +80,20 @@ import (
 // php_admin_flag, in lower case, and Name and Value are its two words as
 // Apache read them. Section names the virtual host's <Directory> section
 // the line stands in ("<Directory /var/www/blog/wp-admin> (FILE line 8)"),
-// and is empty for a line of the folder's .htaccess.
+// and is empty for a line of the folder's .htaccess. Modules are, for a
+// .htaccess line, the names the <IfModule> sections around it give,
+// outermost first ("mod_php.c"): Apache applied the line only when each
+// named a loaded module. None is negated or names LiteSpeed: the scan
+// refuses a line in such a section.
 type FolderPHPLine struct {
-	Path      string `json:"path"`
-	File      string `json:"file"`
-	Line      int    `json:"line"`
-	Directive string `json:"directive"`
-	Name      string `json:"name"`
-	Value     string `json:"value"`
-	Section   string `json:"section,omitempty"`
+	Path      string   `json:"path"`
+	File      string   `json:"file"`
+	Line      int      `json:"line"`
+	Directive string   `json:"directive"`
+	Name      string   `json:"name"`
+	Value     string   `json:"value"`
+	Section   string   `json:"section,omitempty"`
+	Modules   []string `json:"if_module,omitempty"`
 }
 
 // FolderPHPNote is a line FolderPHPSettings does not carry, or a folder it
@@ -83,9 +108,9 @@ type FolderPHPNote struct {
 // FolderPHPResult is FolderPHPSettings' answer: the folders the copy
 // carries PHP settings for, sorted by path, each folder's settings by
 // name; a note for each line or folder that is not carried; and a warning
-// for each <Directory> line that made PHP run a file before or after every
-// script of a folder (auto_prepend_file, auto_append_file), which a person
-// checks before cutover as the virtual host's own.
+// for each <Directory> or .htaccess line that made PHP run a file before
+// or after every script of a folder (auto_prepend_file, auto_append_file),
+// which a person checks before cutover as the virtual host's own.
 type FolderPHPResult struct {
 	Folders  []FolderPHP
 	Notes    []FolderPHPNote
@@ -100,58 +125,33 @@ const maxFolderPHPNotes = 64
 // .htaccess f of the folder at urlPath ("/blog/wp-admin/"), named file,
 // that mod_php applied to the folder: two-word lines at the file's top
 // level or inside <IfModule> sections Apache reads, the lines the root
-// .htaccess carries for the whole site (convertPHP, movable). A line in
-// another section (<Files>, <If>, a negated or LiteSpeed <IfModule>)
-// applied to part of the folder only, or not at all; a php_admin line
-// Apache refuses in a .htaccess; and a line without two words Apache
-// refuses too: the scan names each of them already, so none is read here.
-// The site root's own file (urlPath "/") is the site's, not a folder's,
-// and a file with lines Apache cannot read (Problems) applied none: Apache
-// answers every request in its folder with an error, and the scan refuses
-// the site for it.
+// .htaccess carries for the whole site (convertPHP, movable), as the scan
+// finds them (Finding.FolderPHP). A line in another section (<Files>,
+// <If>, a negated or LiteSpeed <IfModule>) applied to part of the folder
+// only, or not at all; a php_admin line Apache refuses in a .htaccess; a
+// line without two words Apache refuses too; and php_flag engine off is
+// an access rule the scan judges as one: the scan names each of them
+// already, so none is read here. The site root's own file (urlPath "/") is
+// the site's, not a folder's, and a file with lines Apache cannot read
+// (Problems) applied none: Apache answers every request in its folder with
+// an error, and the scan refuses the site for it.
 func HtaccessFolderPHPLines(f *File, file, urlPath string) []FolderPHPLine {
 	if f == nil || urlPath == "/" || len(f.Problems) > 0 {
 		return nil
 	}
-	var out []FolderPHPLine
-	var walk func(nodes []*Node, sc scope)
-	walk = func(nodes []*Node, sc scope) {
-		for _, n := range nodes {
-			switch n.Kind {
-			case KindSection:
-				walk(n.Children, sectionScope(n, sc))
-			case KindDirective:
-				name := strings.ToLower(n.Name)
-				if (name == "php_value" || name == "php_flag") && len(n.Args) == 2 && movable(sc) {
-					out = append(out, FolderPHPLine{Path: urlPath, File: file, Line: n.Line, Directive: name, Name: n.Args[0], Value: n.Args[1]})
-				}
-			}
-		}
-	}
-	walk(f.Nodes, scope{})
-	return out
+	return fileFolderLines(Classify(f, file, urlPath))
 }
 
-// sectionScope is the scope inside section n of a .htaccess, as the
-// classifier's section sets it for what movable reads: an <IfModule> keeps
-// its lines movable unless it is negated or names LiteSpeed, and every
-// other section scopes them.
-func sectionScope(n *Node, sc scope) scope {
-	if !strings.EqualFold(n.Name, "IfModule") {
-		sc.scoped, sc.conditional = true, true
-		return sc
+// fileFolderLines are a classified file's folder PHP lines, in the order
+// they stand.
+func fileFolderLines(r FileResult) []FolderPHPLine {
+	var out []FolderPHPLine
+	for _, g := range r.Findings {
+		if g.FolderPHP != nil {
+			out = append(out, *g.FolderPHP)
+		}
 	}
-	arg := ""
-	if len(n.Args) > 0 {
-		arg = n.Args[0]
-	}
-	if strings.HasPrefix(arg, "!") {
-		sc.negated = true
-	}
-	if strings.EqualFold(strings.TrimPrefix(arg, "!"), "litespeed") {
-		sc.vendor = true
-	}
-	return sc
+	return out
 }
 
 // folderEntry is the line that holds a setting at a folder on the old
@@ -338,6 +338,20 @@ func judgeFolderLine(l FolderPHPLine, out *FolderPHPResult, notCarried func(Fold
 		}
 		return e, false
 	}
+	if name := strings.ToLower(l.Name); l.Section == "" && (name == "auto_prepend_file" || name == "auto_append_file") {
+		// A file PHP ran before or after every script of the folder is a
+		// warning a person checks before cutover, as a <Directory> line's
+		// and a folder's .user.ini's are; "none" names no file.
+		ini, _ := ApachePHPSettings(l.File, []PoolLine{{Line: l.Line, Directive: l.Directive, Name: name, Value: l.Value}})
+		if len(ini.Warnings) == 0 {
+			return e, false
+		}
+		for _, w := range ini.Warnings {
+			w.Reason = strings.Replace(w.Reason, "the old server's Apache virtual host set it", "the folder's .htaccess on the old server set it for the folder "+l.Path, 1)
+			out.Warnings = append(out.Warnings, w)
+		}
+		return e, true
+	}
 	if l.Section == "" {
 		s, ok, why := CarryPHP(l.Name, l.Value, l.Directive == "php_flag")
 		switch {
@@ -447,6 +461,45 @@ func more(n int) string {
 		return ", and " + strconv.Itoa(n) + " more lines"
 	}
 	return ""
+}
+
+// maxFolderFileNotes bounds the notes FolderPHPFileNotes gives; one more
+// says how many files it left out.
+const maxFolderFileNotes = 16
+
+// FolderPHPFileNotes names the .htaccess PHP lines of a site's folders
+// (SiteConversion.FolderLines) that a move does not carry for one reason
+// that holds for every one of them: why says what they did on the old
+// server and what to do, without a full stop. It gives one note per file,
+// with its folder, its first line and how many more it holds, in the
+// order the lines come: at most maxFolderFileNotes, and one more that
+// counts the other files.
+func FolderPHPFileNotes(lines []FolderPHPLine, why string) []FolderPHPNote {
+	type file struct {
+		first FolderPHPLine
+		lines int
+	}
+	var files []*file
+	byFile := map[string]*file{}
+	for _, l := range lines {
+		if f := byFile[l.File]; f != nil {
+			f.lines++
+			continue
+		}
+		f := &file{first: l, lines: 1}
+		byFile[l.File] = f
+		files = append(files, f)
+	}
+	var out []FolderPHPNote
+	for i, f := range files {
+		if i == maxFolderFileNotes {
+			out = append(out, FolderPHPNote{Text: strconv.Itoa(len(files)-i) + " more folders' .htaccess files set PHP settings that are not carried, for the same reason. Check those folders' pages on the copy before cutover."})
+			break
+		}
+		l := f.first
+		out = append(out, FolderPHPNote{File: l.File, Line: l.Line, Text: "The PHP settings in the .htaccess of the folder " + clipName(l.Path) + " (" + clipName(l.File) + " line " + strconv.Itoa(l.Line) + more(f.lines-1) + ") are not carried: " + strings.TrimSuffix(why, ".") + "."})
+	}
+	return out
 }
 
 // clipName bounds a name or value from the old server's files in a note.

@@ -1226,13 +1226,19 @@ func (s *store) serverChainFile(ctx context.Context, m migrationRecord, file str
 // carried; the pool's and PHP_VALUE's own are the site's notes already. A
 // conversion that is not Native carries nothing, so it is left as it is.
 // An Apache site whose PHP was mod_php lays its virtual host's settings
-// instead (modPHPSettings).
+// instead (modPHPSettings). The php_value and php_flag lines of the
+// folders' .htaccess files carry for their folders only where mod_php
+// applied them (sitesource.HtaccessFolderPHP); the plan names the others
+// and why, and warns of a folder the old server's Apache answered with an
+// error because it could not read such a line.
 func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
 	if !conv.Native {
 		return nil
 	}
+	applied, folderNotes, folderWarnings := sitesource.HtaccessFolderPHP(site, conv.FolderLines)
+	conv.Warnings = append(conv.Warnings, folderWarnings...)
 	if site.Server == "apache" && site.PHPValue.ModPHP {
-		return modPHPSettings(conv, scanned, site)
+		return modPHPSettings(conv, scanned, site, applied, folderNotes)
 	}
 	var items []sitemodel.Item
 	source := "PHP-FPM pool"
@@ -1302,7 +1308,7 @@ func serverPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResul
 		items = append(items, folderItems(notes)...)
 	}
 	conv.PHPSettings = htaccess.MergePHPSettings(conv.PHPSettings, later...)
-	return items
+	return append(items, folderNotes...)
 }
 
 // userINIWhat opens a plan note on the .user.ini files a site's PHP did
@@ -1340,7 +1346,10 @@ func folderItems(notes []htaccess.FolderNote) []sitemodel.Item {
 // configuration hands PHP files to it (site.ModPHP, read where Apache
 // reads it), or the virtual host alone shows it, which a person can check.
 // The virtual host's lines that do not carry are the site's notes already.
-func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite) []sitemodel.Item {
+// The folders' settings merge the virtual host's <Directory> lines with
+// the lines of the folders' .htaccess files mod_php applied (htaccess),
+// after the notes on those it did not (htaccessNotes).
+func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, site sitesource.ServerSite, htaccessLines []htaccess.FolderPHPLine, htaccessNotes []sitemodel.Item) []sitemodel.Item {
 	vhost := site.PHPValue
 	items := []sitemodel.Item{{Part: "info", Text: "The website's PHP ran in Apache's mod_php on the old server: its virtual host hands PHP files to no other handler, and Apache took the virtual host's PHP lines, which it takes only with a PHP module loaded. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's. If the old server's own configuration hands PHP to PHP-FPM all the same (Debian's php8.x-fpm.conf enabled beside mod_php does), those lines did nothing there: check the carried PHP settings before cutover.", Where: site.Where}}
 	if site.ModPHP != "" {
@@ -1371,9 +1380,11 @@ func modPHPSettings(conv *htaccess.SiteConversion, scanned htaccess.SiteResult, 
 	conv.PHPSettings = htaccess.MergePHPSettings(vhost.Settings, kept)
 	// The PHP settings the old server gave single folders below the
 	// document root, over the site's own as the copy carries them.
-	folders, notes, warnings := sitesource.ModPHPFolders(site.FolderPHP, conv.PHPSettings, vhost.AdminNotCarried)
+	lines := append(slices.Clone(site.FolderPHP), htaccessLines...)
+	folders, notes, warnings := sitesource.ModPHPFolders(lines, conv.PHPSettings, vhost.AdminNotCarried)
 	conv.PHPFolders = folders
 	conv.Warnings = append(conv.Warnings, warnings...)
+	items = append(items, htaccessNotes...)
 	items = append(items, notes...)
 	if site.Pool != "" {
 		items = append(items, sitemodel.Item{Part: "php", Text: "The PHP-FPM pool " + clipText(site.Pool, 256) + " did not run this website's PHP on the old server, mod_php did, so the pool's PHP settings are not carried.", Where: clipText(site.Pool, 256)})

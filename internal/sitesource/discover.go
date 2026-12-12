@@ -43,6 +43,10 @@ type ServerSite struct {
 	// lists, when its PHP ran in mod_php (ModPHP, or PHPValue.ModPHP:
 	// ApacheSite.modPHP, which ApacheMain.Inherit sets for both).
 	modPHP int
+	// mods is the old server's list of loaded modules (httpd -M) as an
+	// Apache site's PHP lines were judged by it: HtaccessFolderPHP judges
+	// the <IfModule> sections of its folders' .htaccess PHP lines by it.
+	mods ApacheModules
 	// modPHPWhy says why neither the package that installed mod_php's
 	// library nor the version PHP built into it gave the site's PHP
 	// version, once ModPHPPackage looked (modPHPVersion's note).
@@ -230,8 +234,12 @@ func nginxBlock(s Server, dump map[string]*NginxFile) ServerSite {
 }
 
 func apacheBlock(a ApacheSite) ServerSite {
-	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, ModPHP: a.ModPHP, modPHP: a.modPHP, TLS: a.TLS, PHPValue: a.PHPValue, FolderPHP: slices.Clone(a.FolderPHP),
+	s := ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, ModPHP: a.ModPHP, modPHP: a.modPHP, TLS: a.TLS, PHPValue: a.PHPValue, FolderPHP: slices.Clone(a.FolderPHP),
 		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes), listen: slices.Clone(a.Addresses)}
+	if a.php != nil {
+		s.mods = a.php.mods
+	}
+	return s
 }
 
 // olsBlock is an OpenLiteSpeed virtual host as a site. Its phpIniOverride

@@ -104,6 +104,20 @@ func (c *client) ExtractArchive(ctx context.Context, id string, in FileExtractIn
 	return *a.Extract, nil
 }
 
+func (c *client) CompressFiles(ctx context.Context, id string, in FileCompressInput, actor string) (FileCompress, error) {
+	req := sitefiles.Request{Op: sitefiles.OpCompress, Path: in.Path, To: in.To, Names: in.Names}
+	var raw json.RawMessage
+	if err := c.fileCall(ctx, id, actor, req, &raw, 64<<10); err != nil {
+		return FileCompress{}, err
+	}
+	// The counts are checked as the helper's answer is, strictly.
+	a, err := sitefiles.ParseAnswer(req, append(append([]byte(`{"compress":`), bytes.TrimSpace(raw)...), '}'))
+	if err != nil {
+		return FileCompress{}, ErrUnavailable
+	}
+	return *a.Compress, nil
+}
+
 // fileInputFor is a JSON route's input: exactly the operation's keys.
 func fileInputFor(req sitefiles.Request) map[string]any {
 	in := map[string]any{}
@@ -117,6 +131,12 @@ func fileInputFor(req sitefiles.Request) map[string]any {
 			in[k] = req.Mode
 		case "overwrite":
 			in[k] = req.Overwrite
+		case "names":
+			names := req.Names
+			if names == nil {
+				names = []string{}
+			}
+			in[k] = names
 		}
 	}
 	return in
@@ -152,10 +172,10 @@ func (c *client) fileCall(ctx context.Context, id, actor string, req sitefiles.R
 		Input map[string]any `json:"input"`
 		Actor string         `json:"actor"`
 	}{fileInputFor(req), actor})
-	if err != nil || len(b) > MaxRequestBytes {
+	if err != nil || int64(len(b)) > fileBodyLimit(req.Op) {
 		return ErrInvalid
 	}
-	// An operation on the transfer limit (an extract) waits on the long
+	// An operation on the transfer limit (an extract, a compress) waits on the long
 	// client: the slow one gives up before the broker does.
 	h := c.slow
 	if fileLimit(req.Op) > fileTimeout {

@@ -17,6 +17,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -40,6 +41,10 @@ const (
 	// read with Go's standard library only) into the folder at To. See
 	// extract_linux.go for what it writes and what it refuses.
 	OpExtract = "extract"
+	// OpCompress packs a folder of the home, or names ticked in one folder,
+	// into a new .zip in that folder, with Go's standard library only. See
+	// compress_linux.go for what it packs and what it refuses.
+	OpCompress = "compress"
 	// OpAccess is not the file manager's: the broker asks it for the access
 	// rules of the .htaccess files in a site's folder, as a website applies
 	// them (htaccess.LiveRules), so that root reads none of the tenant's
@@ -59,9 +64,13 @@ const (
 	MaxUploadBytes   = 64 << 20
 	MaxDownloadBytes = 1 << 30
 	MaxEntries       = 5000
-	// MaxRequestLine bounds the JSON request line; MaxAnswerLine the JSON
-	// answer line, which holds up to MaxEntries entries.
-	MaxRequestLine = 8 << 10
+	// MaxRequestLine bounds the JSON request line, which a compress's names
+	// make the longest: MaxCompressNameBytes of names, each byte two in
+	// JSON at most (a quote or a backslash; a control character is
+	// refused), and two paths (TestTheLargestCompressRequestFitsItsLine).
+	// MaxAnswerLine bounds the JSON answer line, which holds up to
+	// MaxEntries entries.
+	MaxRequestLine = 96 << 10
 	MaxAnswerLine  = 4 << 20
 )
 
@@ -108,24 +117,64 @@ const (
 	ExtractRatioFloor   = 16 << 20
 )
 
+// Compress bounds. Like an extract, a compress runs in the account's slice,
+// with the account's memory, and the disk quota bounds what it writes;
+// these bounds refuse a folder that would only fail there, before anything
+// is written.
+//
+//   - MaxCompressEntries: every name a compress reads in the folders it
+//     packs, those it leaves out included, 100 000, as an extract makes at
+//     most. Go's zip writer keeps a record of each file and folder it packs,
+//     with its name, until it writes the zip's directory at the end, so the
+//     names a compress reads are bounded too, 32 MiB in all, as an
+//     extract's are; past either bound the folder is refused as too_many.
+//   - MaxCompressBytes: the files packed, 4 GiB, as an extract unpacks at
+//     most.
+//   - MaxCompressNames: the names ticked in one folder, 1 000 (the panel
+//     ticks at most the names one list shows, MaxEntries; more than this
+//     many is the folder itself, which a compress packs by its path), and
+//     MaxCompressNameBytes their bytes in all, 32 KiB.
+//   - CompressTime: a compress that has not finished packing after 13
+//     minutes stops, removes what it wrote and answers time_limit. The
+//     broker ends the helper at 15 minutes, its time for a transfer
+//     (hostaccounts' fileTransferTimeout), with no chance to remove
+//     anything; the two minutes between are for writing the zip's
+//     directory, syncing it to the disk and moving it into place.
+const (
+	MaxCompressEntries   = 100_000
+	MaxCompressBytes     = 4 << 30
+	MaxCompressNames     = 1000
+	MaxCompressNameBytes = 32 << 10
+	CompressTime         = 13 * time.Minute
+)
+
+// EmptyZipBytes is the size of a zip with no entry: its end record alone.
+const EmptyZipBytes = 22
+
 // Request is one operation. Path names the file or folder, relative to the
 // home ("" is the home itself, for list only). To is a rename's new path.
 // For extract, Path is the archive and To the folder it unpacks into: ""
 // is the home; a folder that is not there yet is made, in a folder that
-// is. Size is how many bytes follow the line for write and upload. Mode is the
-// permission bits for mode, as three or four octal digits ("0644");
+// is. For compress, To is the new .zip, which must end in ".zip" and must
+// not be there yet. Without Names, Path is the folder to pack and To goes
+// beside it, in the folder that holds it; with Names, Path is the folder
+// that holds the names ticked in it, and To goes in that folder too. Names
+// is a compress's only: one name each, in Path, given once, never To's
+// name. Size is how many bytes follow the line for write and upload. Mode
+// is the permission bits for mode, as three or four octal digits ("0644");
 // setuid, setgid and sticky are refused. Overwrite lets an upload, or an
 // extract, replace a file. A write's ExpectedVersion is the Version the editor opened: the
 // write fails with "changed" unless the file still has it. Empty makes a
 // new file only: the write fails with "exists" if the name is taken.
 type Request struct {
-	Op              string `json:"op"`
-	Path            string `json:"path"`
-	To              string `json:"to,omitempty"`
-	Size            int64  `json:"size,omitempty"`
-	Mode            string `json:"mode,omitempty"`
-	Overwrite       bool   `json:"overwrite,omitempty"`
-	ExpectedVersion string `json:"expected_version,omitempty"`
+	Op              string   `json:"op"`
+	Path            string   `json:"path"`
+	To              string   `json:"to,omitempty"`
+	Size            int64    `json:"size,omitempty"`
+	Mode            string   `json:"mode,omitempty"`
+	Overwrite       bool     `json:"overwrite,omitempty"`
+	ExpectedVersion string   `json:"expected_version,omitempty"`
+	Names           []string `json:"names,omitempty"`
 }
 
 // Entry is one name in a folder, or the file an operation read, wrote or
@@ -150,7 +199,7 @@ type Entry struct {
 // codes below. A list fills Entries (sorted by name), Skipped (names the
 // file manager cannot show: not UTF-8, control characters, too long) and
 // Truncated (more than MaxEntries names). An access request fills Access,
-// an extract Extract. Every other success fills File.
+// an extract Extract, a compress Compress. Every other success fills File.
 type Answer struct {
 	Error     string                   `json:"error,omitempty"`
 	Entries   []Entry                  `json:"entries,omitempty"`
@@ -159,6 +208,7 @@ type Answer struct {
 	File      *Entry                   `json:"file,omitempty"`
 	Access    *htaccess.LiveConversion `json:"access,omitempty"`
 	Extract   *ExtractResult           `json:"extract,omitempty"`
+	Compress  *CompressResult          `json:"compress,omitempty"`
 }
 
 // ExtractResult says what an extract did. NewFolder is whether it made the
@@ -193,13 +243,33 @@ type ExtractResult struct {
 	Denied    int   `json:"denied"`
 }
 
+// CompressResult says what a compress packed. Files and Folders are the
+// files and folders in the .zip, Bytes the files' size before packing, and
+// Size the .zip's own size. Links (symbolic links), Special (devices,
+// pipes, sockets), Locked (the home's LockedFolder, when it is ticked) and
+// Unusable (a name that is not UTF-8 or holds a control character, or a
+// folder past MaxDepth or MaxPathBytes from the home) are names it left
+// out; none of them is read, and a folder left out is not looked into.
+type CompressResult struct {
+	Files    int   `json:"files"`
+	Folders  int   `json:"folders"`
+	Bytes    int64 `json:"bytes"`
+	Size     int64 `json:"size"`
+	Links    int   `json:"links"`
+	Special  int   `json:"special"`
+	Locked   int   `json:"locked"`
+	Unusable int   `json:"unusable"`
+}
+
 // LockedFolder is OpenLiteSpeed's working folder in each website's home:
 // the PHP of a site in its own namespace has .lsns/tmp as its /tmp, and the
 // web server makes the folder again whenever it is gone (seen on a real
 // server on 2026-11-27, where nothing else was in a new site's home). None
 // of it is the owner's, so the file manager changes nothing in it: the
-// panel refuses a change to a path there (Locked), and an extract refuses
-// an archive any entry of which would land there (locked).
+// panel refuses a change to a path there (Locked), an extract refuses an
+// archive any entry of which would land there (locked), and a compress
+// refuses to pack anything in it (locked) and leaves it out, unread, when
+// it is ticked in the home.
 const LockedFolder = ".lsns"
 
 // Locked reports whether path, relative to the home, is LockedFolder or a
@@ -243,9 +313,18 @@ const (
 	ErrUnsafe     = "unsafe_entry" // an entry's name leaves the folder, or the archive names one path twice
 	ErrTooMany    = "too_many"     // over MaxExtractEntries entries, files and folders, or a zip's directory or a tar's names over 32 MiB
 	ErrLocked     = "locked"       // the destination, or an entry's place, is in LockedFolder
+	// A compress's own refusal. It also answers exists (To is taken, or was
+	// taken while it packed), not_found, is_link and not_a_folder (the
+	// folder, or a ticked name, is not there, is a link or is a file),
+	// locked (the folder is in LockedFolder), permission (a folder or file
+	// it packs is not readable by the user, or the folder the .zip goes in
+	// is not writable), too_many and too_large (over the compress bounds),
+	// and no_space and quota (less free room than the files and a margin
+	// before it starts, or a full disk or quota while it writes).
+	ErrTimeLimit = "time_limit" // a compress still packing after CompressTime
 )
 
-var errorCodes = map[string]bool{ErrInvalid: true, ErrNotFound: true, ErrExists: true, ErrNotAFolder: true, ErrIsAFolder: true, ErrNotAFile: true, ErrIsLink: true, ErrTooLarge: true, ErrBinary: true, ErrChanged: true, ErrPermission: true, ErrQuota: true, ErrNoSpace: true, ErrTooDeep: true, ErrFailed: true, ErrUnsupported: true, ErrNotArchive: true, ErrUnsafe: true, ErrTooMany: true, ErrLocked: true}
+var errorCodes = map[string]bool{ErrInvalid: true, ErrNotFound: true, ErrExists: true, ErrNotAFolder: true, ErrIsAFolder: true, ErrNotAFile: true, ErrIsLink: true, ErrTooLarge: true, ErrBinary: true, ErrChanged: true, ErrPermission: true, ErrQuota: true, ErrNoSpace: true, ErrTooDeep: true, ErrFailed: true, ErrUnsupported: true, ErrNotArchive: true, ErrUnsafe: true, ErrTooMany: true, ErrLocked: true, ErrTimeLimit: true}
 
 // ErrorCode reports whether code is one an answer may carry.
 func ErrorCode(code string) bool { return errorCodes[code] }
@@ -316,7 +395,7 @@ func ArchiveKind(name string) string {
 // exactly its own fields.
 func Validate(r Request) error {
 	names, ok := SplitPath(r.Path)
-	if !ok {
+	if !ok || (r.Names != nil && r.Op != OpCompress) {
 		return errInvalid
 	}
 	modified := r.ExpectedVersion == "" || versionPattern.MatchString(r.ExpectedVersion)
@@ -344,6 +423,8 @@ func Validate(r Request) error {
 		_, valid := SplitPath(r.To)
 		ok = target && valid && ArchiveKind(names[len(names)-1]) != "" && r.Size == 0 && r.Mode == "" && r.ExpectedVersion == "" &&
 			r.To != r.Path && !strings.HasPrefix(r.To, r.Path+"/")
+	case OpCompress:
+		ok = validCompress(r, names)
 	default:
 		ok = false
 	}
@@ -354,6 +435,36 @@ func Validate(r Request) error {
 }
 
 var errInvalid = errors.New("invalid file request")
+
+// validCompress checks a compress's fields: To a .zip beside the folder at
+// Path, or, with Names, in it; each ticked name one name, given once, and
+// not the .zip's.
+func validCompress(r Request, names []string) bool {
+	to, ok := SplitPath(r.To)
+	if !ok || len(to) == 0 || ArchiveKind(to[len(to)-1]) != "zip" || r.Size != 0 || r.Mode != "" || r.Overwrite || r.ExpectedVersion != "" {
+		return false
+	}
+	folder := names
+	if len(r.Names) == 0 {
+		if len(names) == 0 || r.To == r.Path {
+			return false
+		}
+		folder = names[:len(names)-1]
+	}
+	if !slices.Equal(to[:len(to)-1], folder) || len(r.Names) > MaxCompressNames {
+		return false
+	}
+	seen := map[string]bool{to[len(to)-1]: true}
+	total := 0
+	for _, n := range r.Names {
+		if !ValidName(n) || seen[n] {
+			return false
+		}
+		seen[n] = true
+		total += len(n)
+	}
+	return total <= MaxCompressNameBytes
+}
 
 // validModified accepts a time as an Entry shows it.
 func validModified(s string) bool {
@@ -451,13 +562,19 @@ func ParseAnswer(r Request, line []byte) (Answer, error) {
 		return Answer{}, errInvalid
 	}
 	if a.Error != "" {
-		if !ErrorCode(a.Error) || a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil || a.Extract != nil {
+		if !ErrorCode(a.Error) || a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil || a.Extract != nil || a.Compress != nil {
 			return Answer{}, errInvalid
 		}
 		return a, nil
 	}
-	if (r.Op == OpAccess) != (a.Access != nil) || (r.Op == OpExtract) != (a.Extract != nil) {
+	if (r.Op == OpAccess) != (a.Access != nil) || (r.Op == OpExtract) != (a.Extract != nil) || (r.Op == OpCompress) != (a.Compress != nil) {
 		return Answer{}, errInvalid
+	}
+	if r.Op == OpCompress {
+		if a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || !validCompressed(*a.Compress, r) {
+			return Answer{}, errInvalid
+		}
+		return a, nil
 	}
 	if r.Op == OpExtract {
 		if a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || !validExtract(*a.Extract, r.Overwrite) {
@@ -533,6 +650,33 @@ func validExtract(x ExtractResult, overwrite bool) bool {
 	}
 	return x.Files+x.Folders+x.NotPlaced+x.Denied <= MaxExtractEntries && x.Links+x.Special+x.Unusable <= MaxExtractEntries &&
 		x.Replaced <= x.Files && (overwrite || x.Replaced == 0) && x.Bytes >= 0 && x.Bytes <= MaxExtractBytes
+}
+
+// validCompressed bounds a compress's counts: none below zero, all the
+// names it read within MaxCompressEntries, the locked folder left out only
+// when it was ticked in the home, the bytes within MaxCompressBytes, and
+// the .zip's size at least an empty zip's and at most what the files take
+// unpacked, deflate's overhead for data that does not pack (5 bytes in 64
+// KiB, well within 1 in 1 024), and each entry's records: a local header,
+// a data descriptor and a directory record of under 160 bytes with their
+// extra fields, and the name twice, at most MaxPathBytes and a slash.
+func validCompressed(c CompressResult, r Request) bool {
+	locked := 0
+	if r.Path == "" && slices.Contains(r.Names, LockedFolder) {
+		locked = 1
+	}
+	total := 0
+	for _, n := range []int{c.Files, c.Folders, c.Links, c.Special, c.Locked, c.Unusable} {
+		if n < 0 || n > MaxCompressEntries {
+			return false
+		}
+		total += n
+	}
+	if total > MaxCompressEntries || c.Locked > locked || c.Bytes < 0 || c.Bytes > MaxCompressBytes {
+		return false
+	}
+	most := c.Bytes + c.Bytes>>10 + int64(c.Files+c.Folders+1)*(2*MaxPathBytes+512)
+	return c.Size >= EmptyZipBytes && c.Size <= most
 }
 
 // validAccess bounds an access answer: its counts, and every word in it a

@@ -23,7 +23,7 @@ const NO_REVISION = "expected_revision must be the revision the website's entry 
 
 /** The keys each POST takes, as wizardFields spells them: true for a whole number. */
 const FIELDS = [
-    'wordpress' => ['domain' => false, 'title' => false, 'admin_user' => false, 'admin_email' => false, 'admin_password' => false, 'php_version' => false],
+    'wordpress' => ['domain' => false, 'title' => false, 'admin_user' => false, 'admin_email' => false, 'admin_password' => false, 'php_version' => false, 'quota_mib' => true],
     'state' => ['state' => false, 'expected_revision' => true],
     'delete' => ['confirm_domain' => false, 'expected_revision' => true],
 ];
@@ -151,6 +151,10 @@ function strictJSON(array $fields, ?array &$refusal): ?array
     $in = [];
     foreach ($fields as $name => $whole) {
         $value = $decoded[$name] ?? null;
+        if ($name === 'quota_mib' && array_key_exists($name, $decoded) && (!is_int($value) || $value < 1024 || $value > 1048576)) {
+            $refusal = humaError(422, 'quota_mib must be a whole number from 1024 to 1048576.');
+            return null;
+        }
         if ($whole && $value !== null && !(is_int($value) && $value >= 0)) {
             $refusal = operatorError(422, 'invalid_request', $name . ' must be a whole number.');
             return null;

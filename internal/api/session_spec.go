@@ -279,15 +279,15 @@ func documentOperator(a huma.API) {
 			if op == nil {
 				continue
 			}
-			op.Description = "Authenticated app-owned static website operation. Loopback only; OS accounts, DNS, TLS, PHP, mail, databases and full host backups are outside this slice."
-			if isAccountPath(path) {
+			switch {
+			case isAccountPath(path):
 				op.Description = "Authenticated native Linux identity/home operation through a separate root broker. Domain is reserved metadata only. No web, DNS, mail or full cPanel provisioning. Suspension sets account expiry for new PAM-aware access; existing processes are unaffected. A timed-out create must be reconciled by refreshing the list before retrying."
-			}
-			if isWizardPath(path) {
-				op.Description = "Authenticated WordPress website job. The POST checks the request (exactly the six keys, each once, at most 4 KiB; 422 names the field), starts a background job and answers 202; the job creates the hosting account, puts its site live, creates the database and installs WordPress through the root broker and the database service, and on a failure removes what it created, newest first. Poll the job by ID. Job records hold no passwords. Sites are plain HTTP for now; certificates are a later slice."
-			}
-			if isSiteDatabasePath(path) {
+			case isSiteDatabasePath(path):
 				op.Description = "Authenticated database management for one website. The owner is the account service's username for the account in the address, never a name from the request; names are <username>_<suffix>, and a name that belongs to another website answers 404 like one that does not exist. Each POST takes exactly its own keys, each once, each text, at most 4 KiB. Passwords go to the database server only: they are never stored, logged or returned, and error text is scrubbed of them. Deleting a database leaves its users in place."
+			case op.OperationID == "create-wordpress-website" || op.OperationID == "create-php-website":
+				op.Description = "Starts a website creation job. Send one JSON object of at most 4 KiB, each key at most once. Optional quota_mib sets the initial disk limit in whole MiB from 1024 to 1048576; omit it for 1024 MiB. Invalid fields return 422 before the job starts. On 202, poll the job by ID. Job records hold no passwords."
+			case !isWizardPath(path):
+				op.Description = "Authenticated app-owned static website operation. Loopback only; OS accounts, DNS, TLS, PHP, mail, databases and full host backups are outside this slice."
 			}
 			op.Security = readSecurity
 			if op.Method != http.MethodGet {

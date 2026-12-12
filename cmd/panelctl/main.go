@@ -48,11 +48,18 @@ const usage = `panelctl [--state .state/sifruno] [--panel-url http://127.0.0.1:8
  whm-token create --user USER --name NAME | list | revoke --name NAME
  accounts create --username USER --domain DOMAIN --reason TEXT
  accounts state --id ID --state active|suspended --revision N --reason TEXT
+ accounts plan --id ID --plan NAME --revision N --reason TEXT
+   [--processes TASKS --memory MiB --cpu PERCENT]
+ accounts disk --id ID --revision N --disk MiB
  migrate verify --old URL --new URL [--new-connect HOST:PORT] [--pages N] [--path P]...
    [--probe auth:P|deny:P]... [--probes-file FILE] [--insecure-new-tls] [--accept-warnings]
    [--json] [--out NEW.json]              compare old and new site; exit 3 = cutover locked
 Local operator commands; sites require the running panel and its private access.key.
 Accounts require the local panel, its access.key and a separately installed Linux broker.
+Set all three plan limits together or omit them to keep the current limits:
+32-4096 tasks, 256-65536 MiB of memory, 10-6400 percent CPU (100 = one CPU).
+Disk is a separate increase to a new total of 64-1048576 MiB for an active website.
+Use accounts list for the current ID and revision before each change.
 Account suspension restricts new PAM-aware access; existing processes and mail are unaffected.
 Sites manage app-owned static files only. Original WHM/cPanel compatibility is unverified.
 ZIP transfer supports native Sifruno v1 static-site archives only, not cPanel host backups.

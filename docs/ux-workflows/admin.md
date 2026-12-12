@@ -5,7 +5,7 @@
 1. Scope: the Admin role's jobs, words and workflows (not visual style), read from origin/main 195ae50. I ran nothing on the dev VM, so every finding comes from code and docs.
 2. The biggest Phase 1 gap: no single "New customer" job. Today the Admin creates a website in Websites, then a login in Customers, then pastes a 24-hour link into their own email. WHM, Plesk and DirectAdmin each do this on one form.
 3. A Customer is only a username plus websites. There is no name and no contact email, so the panel cannot hold who the customer is or email them.
-4. Phase 1 update: new websites start at 1 GiB. Admins can increase an active website's existing disk limit in Settings → Disk space (W4).
+4. Phase 1 update: admins choose the initial disk limit in New website (default 1 GiB) and can increase an active website's limit in Settings → Disk space (W4).
 5. Settings → Limits changes processes, memory and CPU separately. Named plans remain Phase 2.
 6. Suspend works per website only, with a fixed reason ("Suspended on the website's page"), so suspending a non-paying customer takes about 4 clicks per website plus a separate "Turn off" of their login.
 7. The Websites list has no search, no filter and no Customer column. The website page does not say whose site it is and has no "View as customer" button.
@@ -60,7 +60,7 @@ The Admin's sidebar today:
 | Route / API | `/websites/new` → `POST /api/v1/websites/wordpress` (wizard job `/websites/jobs/$jobId`), then `/customers` → `POST /api/v1/session/customers` (`web/src/lib/customers-api.ts:8-19`) |
 | Steps today [E] | (1) Websites → New website. (2) Fill "Website type", "Domain", "Site title", "PHP version", "Database" (plus "Database password"), and "WordPress sign-in" (Username, Email address, Password) (`NewWebsite.tsx:110-112, 314-395`). (3) Wait on the job page; one build runs at a time (`internal/wizard/runner.go:235, 238`). (4) Customers → "New customer login" (`Customers.tsx:392`). (5) Enter "Username" and tick websites (`:225-245`). (6) "Create login". (7) A dialog shows a setup link: "It works once, until …. Send it privately." (`:172`). (8) The Admin copies it into their own email or chat. |
 | Count [I] | 2 screens, about 10 fields, about 8 actions, plus an email the Admin writes by hand. Nothing records the customer's real name or email. |
-| Hidden choices [E] | The hosting-account username is derived from the domain (`runner.go:397`). The initial disk quota is 1024 MiB (`runner.go:85`, applied by SetWeb at `:516`). There is no plan or limits choice during creation. |
+| Initial limits (Phase 1 update) | The hosting-account username is derived from the domain. Both WordPress and PHP creation accept an optional `quota_mib` (1024 to 1048576 whole MiB, default 1024). `SetWeb` applies it with the PHP version. WHMCS products can set the same limit for new WordPress websites. |
 | Dead-ends [E] | With no website yet, the login form says "Make a website first, then give a login to it." (`Customers.tsx:134`) and the submit button is disabled (`:241`). Limits: 500 customer logins (`internal/operator/customers.go:30`), 64 websites each (`:33`). |
 | WHM [E] | One form: "Domain", "Username", "Password", "Email" (contact), "Choose a Package", optional manual resources, settings, DNS (docs.cpanel.net/whm/account-functions/create-a-new-account/). |
 

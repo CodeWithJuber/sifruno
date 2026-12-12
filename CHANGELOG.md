@@ -4,6 +4,15 @@
 
 ### Added
 
+- Admins can set the disk limit when creating a WordPress or PHP website.
+  The panel, creation API (`quota_mib`) and WHMCS WordPress module accept
+  1024 to 1048576 MiB. Leaving it out keeps the 1 GiB default.
+
+- `panelctl accounts plan` can set process, memory and CPU limits together.
+  Omit all three to keep the current limits. `panelctl accounts disk` takes
+  the new total in MiB for a disk increase. Each change needs the current
+  revision from `panelctl accounts list`.
+
 - Home, Settings › Alerts and the configured webhook report when systemd
   shows OpenLiteSpeed, MariaDB or the Sifruno broker has stopped. Missing
   readings keep the last alert until the service is seen running again.

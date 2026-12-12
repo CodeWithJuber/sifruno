@@ -392,6 +392,38 @@ func TestWordPressJobSucceeds(t *testing.T) {
 	}
 }
 
+func TestNewWebsiteSetsQuotaWithPHP(t *testing.T) {
+	for _, tc := range []struct {
+		in    Input
+		quota int
+		web   string
+	}{
+		{input("example.com"), 4096, "web 0001 php=8.3 quota=4096 rev=1 reason=WordPress wizard"},
+		{phpInput("example.com", true), 1048576, "web 0001 php=8.2 quota=1048576 rev=1 reason=PHP site wizard"},
+	} {
+		f := newFixture(t)
+		tc.in.QuotaMiB = tc.quota
+		done := f.runJob(t, tc.in)
+		if got := calls(f.order, "web "); done.State != StateSucceeded || !slices.Equal(got, []string{tc.web}) {
+			t.Errorf("%s: state %s, web changes %q", done.Kind, done.State, got)
+		}
+	}
+}
+
+func TestNewWebsiteRefusesOutOfRangeQuotaBeforeBroker(t *testing.T) {
+	for _, in := range []Input{input("example.com"), phpInput("example.com", false)} {
+		for _, quota := range []int{-1, 64, 1023, 1048577} {
+			f := newFixture(t)
+			in.QuotaMiB = quota
+			_, err := f.runner.Start(context.Background(), in, "local-operator")
+			f.runner.Wait()
+			if !errors.Is(err, ErrInvalid) || !strings.HasPrefix(err.Error(), "quota_mib ") || len(f.acc.calls) != 0 || len(f.runner.List()) != 0 {
+				t.Errorf("PHP %s, quota %d: expected refusal before broker contact, got %v, calls %q", in.PHPVersion, quota, err, f.acc.calls)
+			}
+		}
+	}
+}
+
 func TestUsernameFromDomain(t *testing.T) {
 	for domain, want := range map[string]string{
 		"example.com":                     "example",

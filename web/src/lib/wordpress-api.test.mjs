@@ -309,6 +309,33 @@ const phpSteps = (states = ["done", "done", "skipped", "done", "done"]) => [
 ].map((step, i) => ({ ...step, state: states[i], message: "", started_at: "2026-11-23T10:00:00Z", finished_at: "" }));
 const phpJob = (change = {}) => job({ kind: "php", php_version: "8.2", state: "succeeded", steps: phpSteps(), result: { url: "https://example.com/", admin_url: "", wordpress_version: "", account_id: "a".repeat(32), database: "example_wp" }, ...change });
 
+for (const [kind, create, values] of [
+  ["wordpress", api.createWordPressSite, input()],
+  ["php", api.createPhpSite, phpInput({ database: "none", database_password: "" })],
+]) {
+  test(`${kind} creation sends a custom disk limit as an integer and omits the default`, async () => {
+    const posts = [];
+    await withFetch(async (url, options) => {
+      if (url === "/api/v1/session") return json(session);
+      posts.push(JSON.parse(options.body));
+      return json({ job: job({ kind }) }, 202);
+    }, async () => {
+      for (const quota_mib of ["", "1024", "1025", "1048576"]) await create({ ...values, quota_mib });
+    });
+    assert.deepEqual(posts, [values, values, { ...values, quota_mib: 1025 }, { ...values, quota_mib: 1048576 }]);
+  });
+
+  test(`${kind} creation rejects invalid disk limits before even reading the session`, async () => {
+    let requests = 0;
+    await withFetch(async () => { requests++; return json(session); }, async () => {
+      for (const quota_mib of ["0", "1023", "1048577", "-2048", "+2048", "1024.5", "1e4", "0x1000", "2,048", "2048 MiB", " ", " 2048", "2048 ", null, false, ["2048"]]) {
+        await assert.rejects(create({ ...values, quota_mib }), { status: 422, detail: /whole number.*1024.*1048576 MiB/, technical: /quota_mib/ });
+      }
+    });
+    assert.equal(requests, 0);
+  });
+}
+
 test("PHP site jobs parse with no WordPress and their database's name", () => {
   const parsed = api.parseJob(phpJob());
   assert.equal(parsed.kind, "php"); assert.equal(parsed.php_version, "8.2");

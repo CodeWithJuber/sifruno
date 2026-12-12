@@ -11,6 +11,8 @@ import type { MigrationRecord } from "./migration-record";
 export const phpVersions = ["8.1", "8.2", "8.3", "8.4"] as const;
 export type PhpVersion = (typeof phpVersions)[number];
 export const defaultPhpVersion: PhpVersion = "8.3";
+export const defaultQuotaMiB = 1024;
+export const maxQuotaMiB = 1048576;
 
 export interface WordPressInput {
   domain: string;
@@ -19,6 +21,7 @@ export interface WordPressInput {
   admin_email: string;
   admin_password: string;
   php_version: string;
+  quota_mib?: string;
 }
 export type WordPressField = keyof WordPressInput;
 
@@ -33,6 +36,7 @@ export type JobKind = WebsiteKind | "migration";
 export interface PhpSiteInput {
   domain: string;
   php_version: string;
+  quota_mib?: string;
   database: "none" | "create";
   database_password: string;
 }
@@ -151,6 +155,12 @@ export function checkPhpVersion(value: string): string | undefined {
   return (phpVersions as readonly string[]).includes(value) ? undefined : "Choose PHP 8.1, 8.2, 8.3 or 8.4.";
 }
 
+function checkQuotaMiB(value: string): string | undefined {
+  if (value === "") return undefined;
+  if (typeof value !== "string" || !/^[1-9]\d{0,6}$/.test(value) || Number(value) < defaultQuotaMiB || Number(value) > maxQuotaMiB)
+    return `Enter a whole number from ${defaultQuotaMiB} to ${maxQuotaMiB} MiB, or leave it blank for ${defaultQuotaMiB} MiB.`;
+}
+
 export const fieldChecks: Record<WordPressField, (value: string) => string | undefined> = {
   domain: checkDomain,
   title: checkTitle,
@@ -158,6 +168,7 @@ export const fieldChecks: Record<WordPressField, (value: string) => string | und
   admin_email: checkAdminEmail,
   admin_password: checkAdminPassword,
   php_version: checkPhpVersion,
+  quota_mib: checkQuotaMiB,
 };
 
 // The server applies the WordPress admin password's rule to the database
@@ -169,14 +180,22 @@ export function checkDatabasePassword(value: string): string | undefined {
 export const phpSiteChecks: Record<PhpSiteField, (value: string, input: PhpSiteInput) => string | undefined> = {
   domain: checkDomain,
   php_version: checkPhpVersion,
+  quota_mib: checkQuotaMiB,
   database: (value) => (value === "none" || value === "create" ? undefined : "Choose whether the website gets a database."),
   database_password: (value, input) => (input.database === "create" ? checkDatabasePassword(value) : undefined),
 };
 
+// Only an omitted quota may default to blank. Keep malformed values for the
+// quota check rather than silently requesting the default disk limit.
+function fieldValue(field: WordPressField | PhpSiteField, value: string | undefined): string {
+  if (field === "quota_mib" && value !== undefined) return value;
+  return typeof value === "string" ? value : "";
+}
+
 export function checkPhpSiteInput(input: PhpSiteInput): Partial<Record<PhpSiteField, string>> {
   const problems: Partial<Record<PhpSiteField, string>> = {};
   for (const field of Object.keys(phpSiteChecks) as PhpSiteField[]) {
-    const problem = phpSiteChecks[field](typeof input[field] === "string" ? input[field] : "", input);
+    const problem = phpSiteChecks[field](fieldValue(field, input[field]), input);
     if (problem) problems[field] = problem;
   }
   return problems;
@@ -185,7 +204,7 @@ export function checkPhpSiteInput(input: PhpSiteInput): Partial<Record<PhpSiteFi
 export function checkWordPressInput(input: WordPressInput): Partial<Record<WordPressField, string>> {
   const problems: Partial<Record<WordPressField, string>> = {};
   for (const field of Object.keys(fieldChecks) as WordPressField[]) {
-    const problem = fieldChecks[field](typeof input[field] === "string" ? input[field] : "");
+    const problem = fieldChecks[field](fieldValue(field, input[field]));
     if (problem) problems[field] = problem;
   }
   return problems;
@@ -416,14 +435,20 @@ export async function csrfToken(signal?: AbortSignal): Promise<string> {
   return value.csrf_token;
 }
 
+// Older servers accept only the original fields and already use this default.
+function quotaForRequest(value?: string): number | undefined {
+  const mib = Number(value || defaultQuotaMiB);
+  return mib === defaultQuotaMiB ? undefined : mib;
+}
+
 export async function createWordPressSite(input: WordPressInput, options: { signal?: AbortSignal } = {}): Promise<WebsiteJob> {
   const problems = checkWordPressInput(input);
   const fields = Object.keys(problems) as WordPressField[];
   if (fields.length) throw new WordPressApiError(422, whatFailed.create, problems[fields[0]] ?? "", "Fix the marked fields, then press Create website again.", `not sent: ${fields.join(", ")} failed the panel's checks`);
   const csrf = await csrfToken(options.signal);
-  // Exactly the six keys the server accepts, nothing else. The title is sent
-  // trimmed, as the server would store it.
-  const body = { domain: input.domain, title: input.title.trim(), admin_user: input.admin_user, admin_email: input.admin_email, admin_password: input.admin_password, php_version: input.php_version };
+  // The title is sent trimmed, as the server would store it.
+  const body = { domain: input.domain, title: input.title.trim(), admin_user: input.admin_user, admin_email: input.admin_email, admin_password: input.admin_password,
+    php_version: input.php_version, quota_mib: quotaForRequest(input.quota_mib) };
   const url = "/api/v1/websites/wordpress";
   const job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal: options.signal }));
   if (!job || job.domain !== input.domain || job.kind !== "wordpress") throw unexpected("create", `POST ${url}`);
@@ -435,10 +460,10 @@ export async function createPhpSite(input: PhpSiteInput, options: { signal?: Abo
   const fields = Object.keys(problems) as PhpSiteField[];
   if (fields.length) throw new WordPressApiError(422, whatFailed.create, problems[fields[0]] ?? "", "Fix the marked fields, then press Create website again.", `not sent: ${fields.join(", ")} failed the panel's checks`);
   const csrf = await csrfToken(options.signal);
-  // Exactly the four keys the server accepts; the password only with a
-  // database.
+  // Send the password only with a database.
   const database = input.database === "create" ? "create" : "none";
-  const body = { domain: input.domain, php_version: input.php_version, database, database_password: database === "create" ? input.database_password : "" };
+  const body = { domain: input.domain, php_version: input.php_version, database, database_password: database === "create" ? input.database_password : "",
+    quota_mib: quotaForRequest(input.quota_mib) };
   const url = "/api/v1/websites/php";
   const job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal: options.signal }));
   if (!job || job.domain !== input.domain || job.kind !== "php") throw unexpected("create", `POST ${url}`);

@@ -132,6 +132,9 @@ func (c *siteClient) request(method, path string, body any) (json.RawMessage, er
 			message = "website or resource not found"
 		case 409:
 			message = "website changed; reload its revision and file hash before retrying"
+			if strings.HasPrefix(path, "/api/v1/websites/sites/") && strings.HasSuffix(path, "/disk") {
+				message = "disk increase blocked; check that the website is active and its folder is confirmed, then run panelctl accounts list for the current revision before retrying"
+			}
 		case 422:
 			message = "invalid website operation"
 		case 429:

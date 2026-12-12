@@ -528,7 +528,7 @@ func (j *run) web(ctx context.Context) (string, *stepError) {
 		webCtx, cancel = stepContext(ctx, j.runner.waits[StepWeb])
 		defer cancel()
 	}
-	res, err := j.runner.accounts.SetWeb(webCtx, j.accountID, hostaccounts.WebInput{PHPVersion: j.in.PHPVersion, QuotaMiB: quotaMiB, ExpectedRevision: j.revision, Reason: reason}, j.actor)
+	res, err := j.runner.accounts.SetWeb(webCtx, j.accountID, hostaccounts.WebInput{PHPVersion: j.in.PHPVersion, QuotaMiB: j.in.QuotaMiB, ExpectedRevision: j.revision, Reason: reason}, j.actor)
 	if err != nil {
 		if errors.Is(err, hostaccounts.ErrWebRejected) {
 			failure = &stepError{why: "The web server's configuration test failed with the new site, so the server kept its old configuration.", next: checkWebServer + ", then create the website again.", technical: j.technical(err)}

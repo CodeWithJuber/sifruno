@@ -120,16 +120,42 @@ test("a customer's Home words a failed backup: when, why, the step the customer 
   const late = { kind: "backup", status: "failed", started_at: "2026-11-24T02:30:00Z", finished_at: "2026-11-24T02:31:00Z", actor: "scheduler", message: "The backup storage could not be reached." };
   assert.deepEqual(view.backupNote(backups({ snapshots: [snapshot("2026-11-23T02:30:00Z")], last_backup: late })), { failed: {
     when: formatWhen("2026-11-24T02:31:00Z", "UTC"), why: "The backup storage could not be reached.",
-    next: "The nightly backup tries again tonight. If it keeps failing, contact your host.", newest: formatWhen("2026-11-23T02:30:00Z", "UTC") } });
+    next: "The nightly backup tries again tonight. If it keeps failing, contact your host.", newest: formatWhen("2026-11-23T02:30:00Z", "UTC"),
+    detail: `It failed ${formatWhen("2026-11-24T02:31:00Z", "UTC")}. The backup storage could not be reached. The newest backup is from ${formatWhen("2026-11-23T02:30:00Z", "UTC")}.` } });
   // In the backups' time zone, and with the host named when it has a name.
   const named = view.backupNote(backups({ timezone: "Asia/Karachi", last_backup: late }), "HostLelo (your host)").failed;
   assert.equal(named.when, formatWhen("2026-11-24T02:31:00Z", "Asia/Karachi"));
   assert.equal(named.next, "The nightly backup tries again tonight. If it keeps failing, contact HostLelo (your host).");
   assert.equal(named.newest, undefined, "no backup was ever made");
+  assert.match(named.detail, / There is no backup of the website yet\.$/, "the backups were listed, and there are none");
   // Nothing to say when the last backup did not fail (failedBackup's rule).
   assert.deepEqual(view.backupNote(backups({ snapshots: [snapshot("2026-11-24T09:00:00Z")], last_backup: late })), {});
   assert.deepEqual(view.backupNote(backups({ configured: false, last_backup: late })), {});
   assert.deepEqual(view.backupNote(backups()), {});
+});
+
+test("a failed backup never claims there is no backup when the backups were not listed", () => {
+  const { formatWhen } = backupsApi;
+  const late = { kind: "backup", status: "failed", started_at: "2026-11-24T02:30:00Z", finished_at: "2026-11-24T02:31:00Z", actor: "scheduler", message: "The backup storage could not be reached." };
+  // The backup storage could not list them: the read answers snapshots [] and says why.
+  const unlisted = view.backupNote(backups({ snapshots: [], snapshots_error: "The backup storage server could not be reached, so the backups cannot be listed.", last_backup: late }));
+  assert.equal(unlisted.failed.detail, `It failed ${formatWhen("2026-11-24T02:31:00Z", "UTC")}. The backup storage could not be reached.`);
+  assert.doesNotMatch(JSON.stringify(unlisted), /There is no backup/);
+  assert.equal(unlisted.failed.newest, undefined);
+  // The Websites list carries the last backup alone (no list, no time zone): the same, on the reader's clock.
+  const fromList = view.backupNote({ last_backup: late });
+  assert.equal(fromList.failed.detail, `It failed ${formatWhen("2026-11-24T02:31:00Z")}. The backup storage could not be reached.`);
+  assert.doesNotMatch(JSON.stringify(fromList), /There is no backup/);
+  // Without the backups' state, a failure is still a failure: the backup tools
+  // that could not run are the server's reason, not a reason to say nothing.
+  assert.equal(view.failedBackup({ last_backup: late }), late);
+  assert.equal(view.backupNote({ last_backup: { ...late, status: "succeeded" } }).failed, undefined);
+  assert.equal(view.backupNote({ last_backup: null }).failed, undefined);
+  // The website's page says the same: its light and its checklist line do not say "No backup yet".
+  const page = backups({ snapshots: [], snapshots_error: "The backup storage server could not be reached, so the backups cannot be listed." });
+  assert.deepEqual(view.backupFact(page, false, now), { id: "backup", tone: "neutral", text: "Backups not listed" });
+  assert.equal(view.backupFact(page, false, now, "2026-11-24T08:00:00Z").text, "Backups not listed");
+  assert.equal(view.backupFact({ ...page, last_backup: late }, false, now).text, "Last backup failed");
 });
 
 test("an alias's certificate light says on, on its way, waiting for DNS or http only", () => {

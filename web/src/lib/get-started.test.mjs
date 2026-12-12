@@ -27,6 +27,7 @@ const storage = (change = {}) => ({
   nightly_at: "02:30", timezone: "UTC", last_drill: null, last_prune: null, ...change,
 });
 const drill = (passed, change = {}) => ({ account_id: id(1), domain: "example.com", passed, checked_at: "2026-11-27T00:22:00Z", files: 10, message: "", ...change });
+const backup = { kind: "backup", status: "succeeded", started_at: "2026-11-27T02:30:00Z", finished_at: "2026-11-27T02:31:00Z", actor: "scheduler", message: "Backed up." };
 const migration = (gate) => ({ source: id(9), source_host: "old.example.net", source_user: "root", tier: "", php_source: "", wordpress: true, databases: [], database_users: [],
   tables: [], notes: [], verify: null, gate, accepted: null, address: "", dns: [], key_removed: false, activity: [] });
 const job = (change = {}) => ({ id: id(7), kind: "migration", domain: "shop.example", username: "shop", php_version: "", state: "running", steps: [],
@@ -102,7 +103,7 @@ test("moving a website is optional and follows the latest move", () => {
   assert.equal(ready.action.to, `/websites/move/${id(7)}`);
 });
 
-test("backups: storage, password, restore test", () => {
+test("backups: set up storage and save the password before testing a restore", () => {
   const sites = ok([site()]);
   const none = gs.backupsStep(ok(storage({ configured: false })), sites, day);
   assert.equal(none.state, "todo");
@@ -110,24 +111,96 @@ test("backups: storage, password, restore test", () => {
 
   const unsaved = gs.backupsStep(ok(storage({ password_saved: false })), sites, day);
   assert.equal(unsaved.action.label, "Save the backup password");
+});
 
-  const untested = gs.backupsStep(ok(storage()), sites, day);
-  assert.equal(untested.state, "todo");
-  assert.deepEqual(untested.action, { kind: "page", label: "Test a restore", to: `/websites/sites/${id(1)}/backups` });
-  assert.match(untested.status, /every night at 02:30/);
+test("backups: prefer an eligible website with a successful backup, but check what is still listed", () => {
+  const sites = [
+    site({ state: "partly_deleted" }),
+    site({ account_id: id(2), state: "recovery_required", last_backup: backup }),
+    site({ account_id: id(3), waits_first_nightly: true }),
+    site({ account_id: id(4), last_backup: { ...backup, status: "failed" } }),
+    site({ account_id: id(5), domain: "shop.example", state: "suspended", last_backup: backup }),
+  ];
+  const step = gs.backupsStep(ok(storage()), ok(sites), day);
+  assert.equal(step.state, "todo");
+  assert.equal(step.action.to, `/websites/sites/${id(5)}/backups`);
+  assert.match(step.status, /shop\.example/);
+  assert.match(step.status, /if .*listed/i);
+  assert.match(step.status, /Test a restore/);
+  assert.match(step.status, /Back up now/);
+});
 
+test("backups: an older website list can use the storage summary only for a matching eligible account", () => {
+  const summary = { status: "succeeded", finished_at: backup.finished_at, actor: "scheduler", reason: "", next: "", technical: "" };
+  const websites = [2, 3, 4].map((n) => ({ ...summary, account_id: id(n), domain: `site${n}.example` }));
+  const sites = [site(), site({ account_id: id(3), state: "recovery_required" }), site({ account_id: id(4), domain: "site4.example" })];
+  const step = gs.backupsStep(ok(storage({ websites })), ok(sites), day);
+  assert.equal(step.action.to, `/websites/sites/${id(4)}/backups`);
+  assert.match(step.status, /site4\.example/);
+});
+
+test("backups: without a successful record, show how to make a backup before testing", () => {
+  for (const change of [{}, { waits_first_nightly: false }, { last_backup: { ...backup, status: "failed" } }]) {
+    const sites = [site({ state: "recovery_required" }), site({ account_id: id(2), domain: "new.example", ...change })];
+    const step = gs.backupsStep(ok(storage()), ok(sites), day);
+    assert.equal(step.state, "todo");
+    assert.equal(step.action.to, `/websites/sites/${id(2)}/backups`);
+    assert.doesNotMatch(step.action.label, /Test a restore/i);
+    assert.match(step.status, /new\.example/);
+    assert.match(step.status, /Back up now.*Test a restore/);
+    assert.doesNotMatch(step.status, /no backups? (exist|available)|every night|02:30/i);
+  }
+  const waiting = gs.backupsStep(ok(storage()), ok([site({ waits_first_nightly: true })]), day);
+  assert.match(waiting.status, /every night at 02:30 \(UTC\)/);
+  assert.match(waiting.status, /Back up now/);
+});
+
+test("backups: distinguish no websites, blocked accounts and a missing backup program", () => {
   const noSites = gs.backupsStep(ok(storage()), ok([]), day);
   assert.equal(noSites.state, "waiting");
+  assert.equal(noSites.action.to, "/websites/new");
 
-  const failed = gs.backupsStep(ok(storage({ last_drill: drill(false) })), sites, day);
-  assert.equal(failed.state, "todo");
-  assert.equal(failed.action.to, `/websites/sites/${id(1)}/backups`);
-  const failedGone = gs.backupsStep(ok(storage({ last_drill: drill(false, { account_id: id(5) }) })), sites, day);
-  assert.equal(failedGone.action.to, "/server/backups");
+  const blocked = gs.backupsStep(ok(storage()), ok(["partly_deleted", "recovery_required", "unknown"].map((state, i) => site({ account_id: id(i), state }))), day);
+  assert.equal(blocked.state, "todo");
+  assert.equal(blocked.action.to, "/websites");
+  assert.match(blocked.status, /active or suspended/);
 
-  const passed = gs.backupsStep(ok(storage({ last_drill: drill(true) })), sites, day);
-  assert.equal(passed.state, "done");
-  assert.match(passed.status, /restore test passed on 2026-11-27/);
+  const unavailable = gs.backupsStep(ok(storage({ ready: false })), ok([site({ last_backup: backup })]), day);
+  assert.equal(unavailable.state, "todo");
+  assert.equal(unavailable.action.to, "/server/backups");
+  assert.match(unavailable.status, /backup program/i);
+});
+
+test("backups: unread website or storage data is not an empty website list", () => {
+  for (const reading of [{ loading: true }, { error: "Timed out." }]) {
+    for (const step of [gs.backupsStep(ok(storage()), reading), gs.backupsStep(reading, ok([site()]))]) {
+      assert.equal(step.state, "unknown");
+      assert.equal(step.action, undefined);
+      assert.match(step.status, reading.error ? /Timed out/ : /Checking/);
+    }
+  }
+});
+
+test("backups: a failed test opens the server's explanation even if the tested website was removed", () => {
+  const failed = ok(storage({ last_drill: drill(false) }));
+  for (const sites of [ok([site()]), ok([site({ account_id: id(2) })]), ok([]), { error: "Timed out." }]) {
+    const step = gs.backupsStep(failed, sites, day);
+    assert.equal(step.state, "todo");
+    assert.equal(step.action.to, "/server/backups");
+    assert.match(step.status, /example\.com.*failed/);
+    assert.match(step.status, /Last restore test/);
+  }
+});
+
+test("backups: a passing test completes the step without claiming every website is backed up", () => {
+  const passed = ok(storage({ last_drill: drill(true) }));
+  for (const sites of [ok([site(), site({ account_id: id(2), state: "recovery_required" })]), { loading: true }]) {
+    const step = gs.backupsStep(passed, sites, day);
+    assert.equal(step.state, "done");
+    assert.equal(step.action, undefined);
+    assert.match(step.status, /restore test passed on 2026-11-27/);
+    assert.doesNotMatch(step.status, /every website/i);
+  }
 });
 
 test("customer logins: none, waiting, expired, set up", () => {

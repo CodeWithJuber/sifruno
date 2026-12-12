@@ -888,6 +888,14 @@ test("the admin's website with no certificate while certificates are not set up 
   assert.equal(home.homeModel({ ...ready, websites: ok([site(2, { https: { on: true, not_after: "2026-11-20T00:00:00Z" }, certificates_set_up: true })]) }).attention.find((a) => a.id === `cert-${id(2)}`).detail, `Ended ${dateOf("2026-11-20T00:00:00Z")}`);
 });
 
+test("a changed folder blocks a first certificate on customer Home before DNS advice", () => {
+  const site = own(7, "depot.example.com", { ...noCertificate, site_folder_changed: true, certificates_set_up: true });
+  const item = customer([site]).attention.find(entry => entry.id === `cert-${id(7)}`);
+  assert.match(item.detail, /public_html/);
+  assert.doesNotMatch(item.next, /DNS|comes by itself|within a day/);
+  assert.match(item.next, /host/);
+});
+
 test("a customer's website with no certificate while certificates are not set up: why, and only its host can act", () => {
   const off = { ...noCertificate, certificates_set_up: false };
   const m = customer([own(7, "depot.example.com", off), own(8, "forge.example.com", { certificates_set_up: false, aliases: coveredAlias("forge.example.com") })]);

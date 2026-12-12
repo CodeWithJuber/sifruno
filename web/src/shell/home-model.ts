@@ -767,10 +767,16 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
         }
       } else if (certificate.state === "none") {
         const warns = "Visitors cannot open the website over https:// without a security warning.";
-        add(2, site, certificatesOff
-          ? { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate`, detail: `${warns} ${certificatesOffNone(here)}`, next: hostSetsUp }
-          : { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate`, detail: warns,
-            next: link(site, "domains") ? `Point ${name} at your website with the DNS record shown in ${siteTab("domains").label}. A certificate then comes by itself; if none comes within a day, contact ${yourHost}.` : contactYourHost, ...openTab(site, "domains") });
+        const missing = { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate` } as const;
+        if (certificatesOff) {
+          add(2, site, { ...missing, detail: `${warns} ${certificatesOffNone(here)}`, next: hostSetsUp });
+        } else if (site.site_folder_changed) {
+          const next = link(site, "files") ? `${folderChanged.renameBack} ${onlyYourHostCan(folderChanged.hostCan, host)}` : contactYourHost;
+          add(2, site, { ...missing, detail: `${warns} The changed public_html folder prevents installation of a certificate.`, next, ...openTab(site, "files") });
+        } else {
+          add(2, site, { ...missing, detail: warns,
+            next: link(site, "domains") ? `Point ${name} at your website with the DNS record shown in ${siteTab("domains").label}. If no certificate comes within a day, contact ${yourHost}.` : contactYourHost, ...openTab(site, "domains") });
+        }
       }
     }
     if (site.usage && site.usage.disk_limit_bytes > 0 && quotaShare(site.usage) >= quotaWarnPercent) {

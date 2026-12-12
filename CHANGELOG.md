@@ -108,6 +108,31 @@
 
 ### Added
 
+- Move a website here lists the moves in progress and the recent ones,
+  newest first. It shows the moves among the server's 20 newest attempts
+  to create or move a website, failed ones included, and says that an
+  older move is not listed. Each line names the website and where it
+  comes from, and says where the move is: copying (step N of M),
+  comparing, finishing, copied, ready for Cutover, failed, stopped by a
+  panel restart, or website deleted since. It links to the move's own
+  page; a failed or stopped move says what happened, why and what to do
+  next. A move that failed while the server is still removing what it
+  made here now says so, on the list and on the move's page, instead of
+  "Copying". While the server makes or moves a website, the page says it
+  does one at a time and links to the move that runs.
+
+- The Websites list marks a website that is being moved in, with a link
+  to its move, and shows a move whose website has no row yet as one line
+  above the list. A partly deleted website gets no mark. Customers, and
+  admins viewing as a customer, never see the admin's moves.
+
+- When the moves cannot be read, both pages say why and what to do next:
+  after a panel restart, a move that was running has stopped; when
+  website creation is not set up, no move can start. The Move page keeps
+  the last answer without spinners and marks each move it can no longer
+  follow as "Not known now". Both pages read again by themselves, every
+  5 seconds at first and then less often.
+
 - A website's Settings tab has PHP settings. An admin sets
   `memory_limit` (up to the website's memory), `upload_max_filesize` and
   `post_max_size` (1 MB to 2 GB), `max_execution_time` and

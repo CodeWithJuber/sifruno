@@ -787,7 +787,8 @@ export function SiteActions(props: SiteActionsProps) {
 
     {can.phpSettings && !s.partly && <PhpSettingsSection site={site} onChanged={({ revision }) => onPatch({ revision })} onReload={onReload} announcer={announcer} />}
 
-    {can.limits && <LimitsSection site={site} onChanged={({ revision, limits }) => onPatch({ revision, limits })} onReload={onReload} announcer={announcer} />}
+    {/* Discard the account's open form and its outcome when only the database remains. */}
+    {can.limits && <LimitsSection key={s.partly ? "deleted" : "account"} site={site} onChanged={({ revision, limits }) => onPatch({ revision, limits })} onReload={onReload} announcer={announcer} />}
 
     {(can.state || can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
       {can.state && <div data-testid="site-action-state">

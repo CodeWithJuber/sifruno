@@ -122,6 +122,25 @@ func TestBackupCheck(t *testing.T) {
 	}
 }
 
+// The nightly backup backs up a suspended website too (sitebackups'
+// liveSites), so a failed backup of one is a finding. Its certificate is
+// not renewed on purpose (the account service renews an active website's
+// only), so one that is ending is not.
+func TestSuspendedWebsiteBackupIsCheckedButNotItsCertificate(t *testing.T) {
+	ends := now.Add(time.Hour).Unix()
+	src := AccountWebsites{Accounts: fakeAccounts{list: []hostaccounts.Account{
+		{ID: "a2", Domain: "two.example.com", State: "suspended", Certificate: hostaccounts.CertificateState{NotAfter: ends}},
+	}}, Jobs: fakeJobs{"a2"}}
+	backups := fakeBackups{"a2": &sitebackups.BackupResult{Status: "failed", FinishedAt: now, Message: "The backup storage could not be reached."}}
+	got, err := BackupCheck{Websites: src, Backups: backups}.Run(context.Background(), now)
+	if err != nil || len(got) != 1 || got[0].Key != "backup:a2" || got[0].Title != "The last backup of two.example.com failed" {
+		t.Fatalf("a suspended website's failed backup: %+v %v", got, err)
+	}
+	if got, err := (CertificateCheck{Websites: src}).Run(context.Background(), now); err != nil || len(got) != 0 {
+		t.Fatalf("a suspended website's certificate: %+v %v", got, err)
+	}
+}
+
 type fakeAccounts struct{ list []hostaccounts.Account }
 
 func (f fakeAccounts) List(context.Context) ([]hostaccounts.Account, error) { return f.list, nil }
@@ -143,7 +162,8 @@ func (f fakeJobsWithNil) Succeeded() []wizard.Job {
 	return append(fakeJobs(f).Succeeded(), wizard.Job{})
 }
 
-// Only an active account a wizard job made is a website the checks see.
+// Only an account a wizard job made, active or suspended, is a website the
+// checks see; a suspended one is marked.
 func TestAccountWebsites(t *testing.T) {
 	ends := now.Add(time.Hour).Unix()
 	accounts := fakeAccounts{list: []hostaccounts.Account{
@@ -152,7 +172,7 @@ func TestAccountWebsites(t *testing.T) {
 		{ID: "a3", Domain: "plain.example.com", State: "active"},
 	}}
 	got, err := AccountWebsites{Accounts: accounts, Jobs: fakeJobsWithNil{"a1", "a2"}}.Websites(context.Background())
-	if err != nil || len(got) != 1 || got[0].ID != "a1" || got[0].CertificateEnds.Unix() != ends {
+	if err != nil || len(got) != 2 || got[0].ID != "a1" || got[0].Suspended || got[0].CertificateEnds.Unix() != ends || got[1].ID != "a2" || !got[1].Suspended {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if _, err := (AccountWebsites{}).Websites(context.Background()); !errors.Is(err, ErrUnavailable) {

@@ -100,6 +100,12 @@
   and its pages are headed Server health, so the menu, the browser tab
   and the page agree. API tokens is listed under Security.
 
+- A suspended website whose last backup failed is in the admin's "Needs
+  attention" and in Alerts, as an active one is. The nightly backup backs
+  up suspended websites too, but the check left them out, so a failed
+  backup of one went unseen. A suspended website's certificate is still
+  left out: it is not renewed on purpose.
+
 ### Added
 
 - A website's Settings tab has PHP settings. An admin sets

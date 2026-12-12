@@ -229,6 +229,12 @@ $messages[] = $r;
 $again = array_filter(received($mark), static fn (array $q): bool => $q['path'] === '/api/v1/websites/wordpress');
 check('a repeated CreateAccount finds the website this service made and starts nothing', $r === 'success' && count($again) === 0 && siteFor('shop.example.com') !== null, $r);
 
+$mark = count(mockState()['requests']);
+$r = sifruno_CreateAccount($params(1, 'shop.example.com', ['configoption2' => 'invalid']));
+$messages[] = $r;
+check('an invalid new product limit does not block a retry for an existing website',
+    $r === 'success' && array_column(received($mark), 'method') === ['GET'] && $service->password === $sent['body']['admin_password'], $r);
+
 $r = sifruno_CreateAccount($params(1, 'bad domain', []));
 $messages[] = $r;
 check('a service without a plain domain is refused before anything is sent', str_contains($r, 'not a plain domain name'), $r);
@@ -330,6 +336,11 @@ $messages[] = $r;
 $took = microtime(true) - $started;
 check('CreateAccount returns success while the job still runs, after at most its wait', $r === 'success' && $took >= SifrunoPanel::CREATE_WAIT && $took < SifrunoPanel::CREATE_WAIT + SifrunoPanel::POLL_EVERY + 5, $r . ' after ' . round($took, 1) . ' s');
 check('the job ID is saved, the account ID not yet', SifrunoSite::validId(SifrunoTestWHMCS::service(3)->serviceProperties->get(SifrunoPanel::JOB_FIELD)) && SifrunoTestWHMCS::service(3)->serviceProperties->get(SifrunoPanel::ACCOUNT_FIELD) === null);
+$mark = count(mockState()['requests']);
+$r = sifruno_CreateAccount($params(3, 'slow-news.example.com', ['configoption2' => 'invalid']));
+$messages[] = $r;
+check('an invalid new product limit does not block a retry for a running job',
+    $r === 'success' && array_column(received($mark), 'method') === ['GET'], $r);
 $fields = sifruno_AdminServicesTabFields($params(3, 'slow-news.example.com'));
 $messages[] = implode("\n", $fields);
 check('the admin tab shows the step it is on', ($fields['Sifruno website'] ?? '') === 'Being created (now: Create the hosting account)', json_encode($fields));

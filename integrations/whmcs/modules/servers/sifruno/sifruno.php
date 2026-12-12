@@ -354,7 +354,7 @@ final class SifrunoSite
             return [];
         }
         if ($value === null || preg_match('/^[1-9][0-9]{3,6}$/D', $value) !== 1 || (int) $value < 1024 || (int) $value > 1048576) {
-            throw new SifrunoError($what . '. The product\'s Disk limit (MiB) is invalid, so nothing was sent to the panel. On the product\'s Module Settings tab, enter a whole number from 1024 to 1048576 or leave it blank.');
+            throw new SifrunoError($what . '. The product\'s Disk limit (MiB) is invalid, so no new website was started. On the product\'s Module Settings tab, enter a whole number from 1024 to 1048576 or leave it blank.');
         }
         return ['quota_mib' => (int) $value];
     }
@@ -665,7 +665,6 @@ function sifruno_CreateAccount(array $params): string
         if (!in_array($php, SifrunoPanel::PHP_VERSIONS, true)) {
             throw new SifrunoError($what . '. The product\'s PHP version setting is not 8.1, 8.2, 8.3 or 8.4, so nothing was sent to the panel. Choose one on the product\'s Module Settings tab, then try again.');
         }
-        $disk = SifrunoSite::diskLimit($params, $what);
         $email = trim((string) ($params['clientsdetails']['email'] ?? ''));
         if ($email === '' || strlen($email) > 100 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             throw new SifrunoError($what . '. The client\'s email address is missing or is not a plain address, and WordPress needs one for its admin, so nothing was sent to the panel. Correct it on the client\'s profile, then try again.');
@@ -678,6 +677,7 @@ function sifruno_CreateAccount(array $params): string
         if ($found['site'] !== null || ($found['job']['state'] ?? '') === 'running') {
             return;
         }
+        $disk = SifrunoSite::diskLimit($params, $what);
         $user = SifrunoSite::adminUser($params, $domain);
         $password = SifrunoSite::newPassword();
         $panel->secret($password);

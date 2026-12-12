@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
@@ -243,6 +244,27 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 			t.Fatalf("point_to %s", raw)
 		}
 		delete(item, "point_to")
+	}
+	// last_backup is in the list when the panel has a record of the
+	// website's last backup: the record's keys, the optional ones only
+	// when they are set.
+	if raw, ok := item["last_backup"]; ok {
+		var last map[string]json.RawMessage
+		if json.Unmarshal(raw, &last) != nil {
+			t.Fatalf("last_backup %s", raw)
+		}
+		for _, key := range []string{"kind", "status", "started_at", "finished_at", "actor", "message"} {
+			if last[key] == nil {
+				t.Fatalf("last_backup lacks %s: %s", key, raw)
+			}
+			delete(last, key)
+		}
+		for key := range last {
+			if !slices.Contains([]string{"snapshot", "what", "step", "detail"}, key) {
+				t.Fatalf("last_backup has %s: %s", key, raw)
+			}
+		}
+		delete(item, "last_backup")
 	}
 	// suspension_warning is in the state action's answer only, when a
 	// reason could not be kept.
@@ -630,5 +652,76 @@ func TestResumingAWebsiteAsksForItsCertificate(t *testing.T) {
 	}
 	if got := refreshes(); len(got) != 1 {
 		t.Fatalf("refreshes %+v", got)
+	}
+}
+
+// TestWebsitesListCarriesTheLastBackup: each entry of the list carries the
+// website's last backup from the panel's own record, the same words its
+// Backups tab gives, so a customer's Home names a failed one without a read
+// of each website's backups. The list asks the account service for neither
+// the backup status nor the backups in the storage: that is a restic run
+// over SSH for each website. Here the backup tools cannot run (restic
+// missing, or not the version the panel was built for), so the backup ends
+// as failed, as the nightly one does then.
+func TestWebsitesListCarriesTheLastBackup(t *testing.T) {
+	f, b, m, site := backupsFixture(t)
+	adminCookie, adminCSRF := websiteSignIn(t, f)
+	b.configured = true
+	b.backupErr = hostaccounts.ErrUnavailable
+	backUp := func() {
+		t.Helper()
+		if w := websiteRequest(f.handler, "POST", sitePath(site, "backups"), map[string]any{}, adminCookie, adminCSRF); w.Code != 202 {
+			t.Fatalf("back up now %d: %s", w.Code, w.Body)
+		}
+		m.Wait()
+	}
+	// Before any backup has ended there is nothing to carry.
+	if sites := decodeSites(t, websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, adminCookie, "").Body.Bytes()); len(sites) != 1 || sites[0].LastBackup != nil {
+		t.Fatalf("no backup yet %+v", sites)
+	}
+	backUp()
+	cookie, _ := customerSession(t, f, adminCookie, adminCSRF, "alice", loopback(f), site.AccountID)
+	b.bmu.Lock()
+	b.statuses, b.lists = 0, 0
+	b.bmu.Unlock()
+	list := func(who string, cookie *http.Cookie) *sitebackups.BackupResult {
+		t.Helper()
+		w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, cookie, "")
+		if w.Code != 200 {
+			t.Fatalf("%s list %d: %s", who, w.Code, w.Body)
+		}
+		if !strings.Contains(w.Body.String(), `"last_backup":{"kind":"backup","status":`) {
+			t.Fatalf("%s list has no last_backup: %s", who, w.Body)
+		}
+		sites := decodeSites(t, w.Body.Bytes())
+		if len(sites) != 1 || sites[0].AccountID != site.AccountID || sites[0].LastBackup == nil {
+			t.Fatalf("%s sites %+v", who, sites)
+		}
+		return sites[0].LastBackup
+	}
+	for _, who := range []struct {
+		name   string
+		cookie *http.Cookie
+	}{{"customer", cookie}, {"admin", adminCookie}} {
+		got := list(who.name, who.cookie)
+		if got.Status != "failed" || got.Message != "The server's backup tools could not run, so nothing was backed up." || got.Actor != "local-operator" || got.FinishedAt.IsZero() {
+			t.Fatalf("%s: last backup %+v", who.name, got)
+		}
+		plainForBoth(t, who.name, got.Message)
+		if !strings.Contains(got.Detail, "run the installer again") {
+			t.Fatalf("%s: Technical details lack the admin's step: %q", who.name, got.Detail)
+		}
+	}
+	b.bmu.Lock()
+	statuses, lists := b.statuses, b.lists
+	b.bmu.Unlock()
+	if statuses != 0 || lists != 0 {
+		t.Fatalf("the list asked the account service for the backup status %d times and for the backups %d times", statuses, lists)
+	}
+	// A backup that worked is the last one now.
+	b.backupErr = nil
+	backUp()
+	if got := list("customer", cookie); got.Status != "succeeded" || got.Message != "The site and its databases were backed up." || got.Detail != "" {
+		t.Fatalf("after a backup that worked %+v", got)
 	}
 }

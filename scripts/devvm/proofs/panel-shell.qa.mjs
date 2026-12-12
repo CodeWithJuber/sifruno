@@ -157,7 +157,7 @@ try {
   await page.getByRole("heading", { name: "This server" }).waitFor();
   await page.getByTestId("get-started").waitFor();
   const shown = () => page.locator('nav[aria-label="Panel sections"] [data-slot="sidebar-menu-button"]').evaluateAll((items) => items.filter((i) => i.checkVisibility()).map((i) => i.textContent.trim()).join(","));
-  const jobs = "Home,Websites,Files,Customers,Backups,Server,Security,Settings,Updates";
+  const jobs = "Home,Websites,Files,Customers,Backups,Health,Security,Settings,Updates";
   const older = "Activity,Hosting accounts,Static sites (old),Static site backups (old)";
   const folded = await shown();
   check("the sidebar names 9 jobs, with the older screens folded away", folded === jobs, folded);

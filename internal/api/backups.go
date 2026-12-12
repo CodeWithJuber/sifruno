@@ -352,6 +352,18 @@ func registerSiteBackups(a huma.API, o Options) {
 	})
 }
 
+// lastBackupRecord is a website's last backup as the panel's record keeps
+// it (the admin's words, the step and the account service's words), or nil
+// when none has ended or the panel runs without backups. It is held in
+// memory, so it asks the account service and the backup storage nothing,
+// and a list can carry it for every website at once.
+func lastBackupRecord(o Options, id string) *sitebackups.BackupResult {
+	if o.Backups == nil {
+		return nil
+	}
+	return o.Backups.Site(id).LastBackup
+}
+
 // backupSite is the site in the address with its account: 404 for one that
 // is not a listed website, 409 for a partly deleted one.
 func backupSite(ctx context.Context, o Options, id string) (Website, hostaccounts.Account, error) {

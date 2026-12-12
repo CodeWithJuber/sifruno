@@ -73,6 +73,7 @@ The Admin's sidebar today:
 | UI [E] | The website Overview shows "Resource limits" read-only (`WebsiteLayout.tsx:292-293`). The type comment reads "The plan sets them; the site page only shows them." (`websites-api.ts:18-19`). |
 | Dead-end [E] | When the quota is full, the file API says: "The website's disk quota is full… Delete files the site does not need, or raise the website's quota, then try again." (`internal/api/website_files.go:151`). Nothing can raise it. Changing PHP keeps the quota (`websites.go:174, 324`). A moved website takes its quota from the source (`internal/wizard/migrate.go:869-881`). |
 | Roadmap [E] | "Resellers and plans (Phase 2)." (`internal/operator/README.md:120`). The README status claims "per-account limits" for Phase 1 (`README.md:9`). |
+| Search (ux-batch-q) | The Admin's search finds nothing for "plan" or "package", and says so: "Sifruno has no hosting plans or packages. Each website has its own limits, on its Settings tab, under Limits." "limits" (or a domain and "limits") opens that part of the website's Settings tab (`web/src/shell/palette.ts` asksForPlans, plansHelp; `web/src/shell/CommandPalette.tsx`). |
 
 ### J5. List customers and websites with usage and status
 
@@ -154,9 +155,9 @@ The Admin's sidebar today:
 
 ### J15. Server health, updates, security
 
-- **[E] Server:** a read-only service list, titled "Web server", "Databases", "PHP", "Panel", "Panel helper" (the broker), "SSH", "Cron jobs", "Firewall", "Clock" (`web/src/shell/server-model.ts:34-44`), from `GET /api/v1/services` (adminOnly, `customer_routes.go:200`). There is no restart action (no "Restart" string found).
+- **[E] Server:** a read-only service list, titled "Web server", "Databases", "PHP", "Panel", "Panel helper" (the broker), "SSH", "Cron jobs", "Firewall", "Clock" (`web/src/shell/server-model.ts:34-44`), from `GET /api/v1/services` (adminOnly, `customer_routes.go:200`). There is no restart action (no "Restart" string found). (ux-batch-q: its menu entry under the Server heading is "Health", N26, and its pages are headed "Server health", so the menu, the browser tab and the page agree.)
 - **[E]** Storage (`/server/storage`) and Network (`/server/network`) pages exist (`router.tsx:107-108`).
-- **[E] Security:** "Sessions signed in to this panel." and API tokens (`pages.ts:72-73`).
+- **[E] Security:** "Sessions signed in to this panel." and API tokens (`pages.ts:72-73`). (ux-batch-q: API tokens is listed under Security in the menu, N27.)
 - **[E] Missing:** no OS or panel update screen, no firewall rules view and no brute-force list (no `dnf`, update or firewall UI strings found in `web/src`).
 
 ### J16. Notifications
@@ -216,6 +217,7 @@ The ranking is my judgement [I]. Phase 1 is "WordPress and PHP sites… customer
 | G11 | **One Admin only; recovery by moving files** | Root plus 2FA "Manage Users" disable | CloudPanel roles; HestiaCP Role | `admins.go:31` has no route; `installation.md:317` | A lost phone locks the business out until someone has root. |
 | G12 | **WHMCS creates no Customer login and maps no plan** | (WHMCS is a third party; cPanel's module is not compared) | — | `integrations/whmcs/README.md:14, 41` | Clients who pay in WHMCS cannot see the panel. Limits cannot follow the product. |
 | G13 | **Moving many sites is one at a time** | Transfer Tool: "one or more cPanel accounts, packages" | — | Per-row Move (`MoveWebsite.tsx:328-349`); one build at a time | Migrating a 40-account cPanel server is 40 sittings. This matters for Phase 1's own goal: proving migration on HostLelo's servers. |
+| G15 | **Search does not know a website's tools** (found by the ux-o audit; built in ux-batch-q) | Not checked | Not checked | The Admin's search had no Tools group: "ssl", "dns", "plan" and "package" found nothing, "limits" offered Settings › AI spending, "php" New website, "cron" and "database" the server's services. Now each website's tabs and the parts of its Settings tab (Domains and SSL, File manager, Databases, Backups, Cron jobs, Logs, PHP version, PHP settings, Limits) are found by their words and a website's domain, and lead when their name says what is typed (`web/src/shell/palette.ts` adminToolCommands; `web/src/shell/tools.ts` adminWebsiteTools). | The Admin knows the job ("SSL for bakery") but not the tab it sits on. |
 | G14 | **Mail, DNS, OS updates, firewall** | Present | Present in HestiaCP, CyberPanel, DirectAdmin, Plesk | None; replacements in progress (AGENTS.md) | Expected later; not Phase 1 per the README status. Say so in the UI ("Email stays with your current provider") rather than showing nothing. |
 
 ---
@@ -251,6 +253,8 @@ The rules come from GLOSSARY.md: Admin (avoid operator, root), Customer, Custome
 | N23 | "AI spending" as the only Settings section (ux-audit) | `views.tsx:131-132` | Settings looks empty and unrelated to hosting. | Move it below Panel address and Email and alerts (IA). |
 | N24 | "Files": "View and edit your website's files." | `pages.ts:49` | Admin-facing copy says "your website" (the subtitle is shared with customers). | For the Admin: "View and edit any website's files." |
 | N25 | "Create admin account" | `AuthGate.tsx:466` | Fine under the glossary's "Account"; noted only for consistency. | Keep. |
+| N26 | "Server" (menu entry) under the "Server" heading (ux-o audit) | `web/src/shell/pages.ts` server page | The entry repeats its heading and does not say what it shows. | "Health", with the pages headed "Server health" (built in ux-batch-q). Other screens' "the Server page" still finds it: it is the page under the Server heading. |
+| N27 | "Security" holds only sessions; API tokens is reached from Settings › Other settings or search (ux-o audit) | `web/src/shell/pages.ts` menuActions | The Admin looks for tokens under Security. | API tokens is listed under Security in the menu (built in ux-batch-q). |
 
 Glossary additions [I]: **Setup link**, **Suspend / Resume** (website and customer), **Block sign-in**, **Limits**, **Disk quota**, **Panel helper**, **Plan** (Phase 2), **Contact email**.
 
@@ -269,9 +273,9 @@ Customers             list: name, contact email, websites, disk used, sign-in, s
   New customer        one flow: who → website → access → send
   {customer}          Overview · Websites · Sign-in · Activity
 Backups               storage, schedule, last result per website, restore test
-Server                Overview (services) · Storage · Network   [later: Updates, Firewall]
+Server                Health (services) · Storage · Network   [later: Updates, Firewall]
 Activity              who did what, when (audit log); filter by website/customer/admin
-Security              Sessions · API tokens · Admins
+Security              Sessions · API tokens (listed, ux-batch-q) · Admins
 Settings              Panel address and certificates · Email and alerts · AI spending
 More                  Hosting accounts (old) · Static sites (old) · Static site backups (old)
                       · File checkpoints · Panel tour

@@ -27,7 +27,8 @@ import { useRead } from "@/websites/state";
 // readings into what Home shows (home-model.ts), and offers the one thing
 // Home changes: hiding Get started once it is complete. That choice is this
 // browser's only; the list comes back if a step stops being done. A
-// customer's (useCustomerHome): one read, of its own websites.
+// customer's (useCustomerHome): one read, of its own websites, each with its
+// last backup.
 
 const hiddenKey = "sifruno-get-started-hidden";
 function readHidden(): boolean {
@@ -106,10 +107,11 @@ export function useHome({ revision, server, origin, restricted = false, alerts: 
 }
 
 // A customer's Home: the website list, read again on Refresh and on "Try
-// again", folded into what Home shows (customerHome). It is the only read:
-// the list carries each website's state, certificate, disk space and
-// traffic. The read is reported to the shell as Home's, as every page that
-// reads for itself does.
+// again", folded into what Home shows (customerHome). The list carries each
+// website's state, certificate, disk space, traffic and last backup, so the
+// one answer decides everything Home lists, and the order of the websites
+// with it. The list's read is reported to the shell as Home's, as every page
+// that reads for itself does.
 export function useCustomerHome(): CustomerHomeModel & { retry: () => void; reading: boolean; username?: string } {
   const { viewer, hostContact } = useShell();
   const session = viewer.session;

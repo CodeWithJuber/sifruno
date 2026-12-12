@@ -25,11 +25,14 @@ const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api
 const sitePageURL = moduleURL(read("./site-page.ts")
   .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(siteToolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)));
 const sitePage = await import(sitePageURL);
+// A customer's Home words a failed backup as website-view.ts does (backupNote).
+const viewURL = moduleURL(read("./website-view.ts")
+  .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)).replaceAll('"./site-page"', JSON.stringify(sitePageURL)));
 // The admin's Home folds in the server's checks (alerts-api.ts: a finding's words, order and fix).
 const alertsURL = moduleURL(read("./alerts-api.ts"));
 const home = await import(moduleURL(read("../shell/home-model.ts").replace('"../lib/get-started"', JSON.stringify(getStartedURL)).replace('"../lib/format"', JSON.stringify(formatURL))
   .replace('"../lib/site-page"', JSON.stringify(sitePageURL)).replace('"../lib/site-tools-api"', JSON.stringify(siteToolsURL)).replaceAll('"../lib/websites-api"', JSON.stringify(websitesURL))
-  .replace('"../lib/your-host"', JSON.stringify(yourHostURL)).replace('"../lib/alerts-api"', JSON.stringify(alertsURL))));
+  .replace('"../lib/your-host"', JSON.stringify(yourHostURL)).replace('"../lib/alerts-api"', JSON.stringify(alertsURL)).replace('"../lib/website-view"', JSON.stringify(viewURL))));
 
 // The server's customer table: the routes a customer's session carries.
 const table = JSON.parse(read("./customer-routes.json"));

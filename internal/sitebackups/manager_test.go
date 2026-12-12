@@ -18,6 +18,9 @@ type fakeBroker struct {
 	mu         sync.Mutex
 	accounts   []hostaccounts.Account
 	configured bool
+	// notReady: the backup tools cannot run (restic missing, or not the
+	// version the panel was built for), so the status says ready false.
+	notReady bool
 	calls      []string
 	backupErr  error
 	drill      hostaccounts.DrillResult
@@ -37,7 +40,7 @@ func (b *fakeBroker) List(context.Context) ([]hostaccounts.Account, error) {
 	return slices.Clone(b.accounts), nil
 }
 func (b *fakeBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus, error) {
-	return hostaccounts.BackupStatus{Ready: true, Configured: b.configured}, nil
+	return hostaccounts.BackupStatus{Ready: !b.notReady, Configured: b.configured}, nil
 }
 func (b *fakeBroker) SetBackupTarget(context.Context, hostaccounts.BackupTargetInput, string) (hostaccounts.BackupTargetResult, error) {
 	return hostaccounts.BackupTargetResult{}, nil
@@ -249,6 +252,31 @@ func TestNothingRunsWithoutStorage(t *testing.T) {
 	m.RunDue(context.Background(), now.Add(time.Hour))
 	if len(b.calls) != 0 || m.st.LastNightly != "2026-11-23" {
 		t.Fatalf("ran without storage: %q", b.calls)
+	}
+}
+
+// When the backup tools cannot run, the night still backs up each site, and
+// each backup fails as the account service refuses it: every site the night
+// covers, suspended ones included, then has a failed last backup, which the
+// Websites list carries to the site's customer in plain words.
+func TestANightWithoutBackupToolsRecordsEachSiteAsFailed(t *testing.T) {
+	suspended := site("b", "beta", true)
+	suspended.State = "suspended"
+	b := &fakeBroker{configured: true, notReady: true, backupErr: hostaccounts.ErrUnavailable, accounts: []hostaccounts.Account{site("a", "alpha", true), suspended, site("c", "gamma", false)}}
+	m, now := testManager(t, b)
+	m.RunDue(context.Background(), now.Add(31*time.Minute))
+	for _, id := range []string{"a", "b"} {
+		got := WebsiteResult(m.Site(strings.Repeat(id, 32)).LastBackup)
+		if got == nil || got.Status != "failed" || got.Actor != "scheduler" || got.Message != "The server's backup tools could not run, so nothing was backed up." || !strings.Contains(got.Detail, "run the installer again") {
+			t.Fatalf("site %s after the night: %+v", id, got)
+		}
+	}
+	// A site the night does not cover (no PHP version) has no record.
+	if got := m.Site(strings.Repeat("c", 32)).LastBackup; got != nil {
+		t.Fatalf("site c %+v", got)
+	}
+	if m.st.LastNightly != "2026-11-23" {
+		t.Fatalf("the night is not done: %q", m.st.LastNightly)
 	}
 }
 

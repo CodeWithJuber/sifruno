@@ -1,7 +1,7 @@
 import { dayLabel, httpsState } from "./websites-api";
 import type { WebsiteAccessNote, WebsiteDetail, WebsiteUsage } from "./websites-api";
 import { diskUse } from "./site-tools-api";
-import { actorLabel, formatWhen } from "./site-backups-api";
+import { actorLabel, formatWhen, recentBackupHours } from "./site-backups-api";
 import type { SiteBackups } from "./site-backups-api";
 
 // One website's page: which tabs it shows in Simple and Advanced view, the
@@ -142,8 +142,9 @@ type Act = Pick<HealthLine, "fix" | "host" | "technical">;
 export interface Reading<T> { data?: T; failed: boolean }
 
 const day = 24 * 60 * 60 * 1000;
-// Backups run every night, so one older than two days means a night was missed.
-export const recentBackupHours = 48;
+// Backups run every night, so one older than two days means a night was
+// missed (site-backups-api.ts, which the Backups page shares).
+export { recentBackupHours };
 // The panel renews a certificate once less than 30 days are left; with under
 // 14 days left, renewal has been failing for over two weeks.
 export const certificateWarningDays = 14;

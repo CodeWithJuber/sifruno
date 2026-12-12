@@ -18,9 +18,21 @@ export interface DrillRecord {
   message: string; step?: string; detail?: string;
 }
 export interface PruneRecord { at: string; passed: boolean; removed: number; message: string; step?: string; detail?: string }
+// One website's last backup, from the server's own records (no backup
+// storage is read). A failed one has the reason in plain words, the admin's
+// next step and what goes under Technical details; the others have them
+// empty. finished_at is null when the website was never backed up.
+export type LastBackupStatus = "failed" | "succeeded" | "never";
+export interface WebsiteLastBackup {
+  account_id: string; domain: string; status: LastBackupStatus; finished_at: string | null; actor: string;
+  reason: string; next: string; technical: string;
+}
+// websites, from a server that sends it, is each website's last backup,
+// failed first; websites_error says why the websites could not be read.
 export interface BackupStorage {
   ready: boolean; public_key: string; configured: boolean; target: BackupTarget | null; password_saved: boolean;
   nightly_at: string; timezone: string; last_drill: DrillRecord | null; last_prune: PruneRecord | null;
+  websites?: WebsiteLastBackup[]; websites_error?: string; websites_error_technical?: string;
 }
 export interface BackupStorageSaved extends BackupStorage { initialized: boolean; password?: string }
 export interface RunningJob { kind: JobKind; started_at: string; actor: string }
@@ -44,6 +56,9 @@ export const readTimeoutMs = 150000; // the server waits up to 2 minutes for the
 export const saveTimeoutMs = 300000; // opening or making a repository may take 3 minutes
 export const pollIntervalMs = 5000;
 export const retention = "7 daily and 4 weekly";
+// Backups run every night, so one older than two days means a night was
+// missed: the website's page and the Backups page both say so.
+export const recentBackupHours = 48;
 
 // ---- Checks that mirror the server ----------------------------------------
 
@@ -232,13 +247,34 @@ function parsePrune(v: unknown): PruneRecord | null | undefined {
   return { at: v.at, passed: v.passed, removed: v.removed, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined };
 }
 
+const lastStatuses: readonly string[] = ["failed", "succeeded", "never"];
+
+function parseLastBackup(v: unknown): WebsiteLastBackup | undefined {
+  if (!object(v) || !validAccountId(v.account_id) || !text(v.domain) || !v.domain || v.domain.length > 253 || !text(v.status) || !lastStatuses.includes(v.status)) return undefined;
+  if (!(v.status === "never" ? v.finished_at === null : date(v.finished_at)) || !optionalText(v.actor, 200) || !optionalText(v.reason) || !optionalText(v.next) || !optionalText(v.technical)) return undefined;
+  if (!text(v.actor) || !text(v.reason) || !text(v.next) || !text(v.technical) || (v.status === "failed" && !v.reason)) return undefined;
+  return { account_id: v.account_id, domain: v.domain, status: v.status as LastBackupStatus, finished_at: v.status === "never" ? null : v.finished_at as string, actor: v.actor, reason: v.reason, next: v.next, technical: v.technical };
+}
+
+// The websites' last backups, when the server sends them: undefined for an
+// older server, which has none; null for an answer not in the agreed form.
+function parseLastBackups(v: ObjectValue): Pick<BackupStorage, "websites" | "websites_error" | "websites_error_technical"> | null {
+  if (v.websites === undefined) return {};
+  if (!Array.isArray(v.websites) || v.websites.length > 5000 || !optionalText(v.websites_error) || !optionalText(v.websites_error_technical)) return null;
+  const websites = (v.websites as unknown[]).map(parseLastBackup);
+  if (websites.some((w) => w === undefined)) return null;
+  const error = text(v.websites_error) ? v.websites_error : "";
+  return { websites: websites as WebsiteLastBackup[], websites_error: error, ...(error && text(v.websites_error_technical) && v.websites_error_technical ? { websites_error_technical: v.websites_error_technical } : {}) };
+}
+
 export function parseBackupStorage(v: unknown): BackupStorage | undefined {
   if (!object(v) || !bool(v.ready) || !text(v.public_key) || !bool(v.configured) || !text(v.nightly_at) || !text(v.timezone)) return undefined;
   const target = parseTarget(v.target);
   const drill = parseDrill(v.last_drill);
   const prune = parsePrune(v.last_prune);
-  if (target === undefined || drill === undefined || prune === undefined || !bool(v.password_saved)) return undefined;
-  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, last_drill: drill, last_prune: prune };
+  const websites = parseLastBackups(v);
+  if (target === undefined || drill === undefined || prune === undefined || websites === null || !bool(v.password_saved)) return undefined;
+  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, last_drill: drill, last_prune: prune, ...websites };
 }
 
 // The password shown again: exactly the field, 43 base64url characters.

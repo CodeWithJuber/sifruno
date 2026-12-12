@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleCheck, HardDrive, KeyRound, LoaderCircle, Pencil, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -13,6 +14,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusLight } from "@/components/ui/status-light";
+import { backupStatus, failedHeading, neverLine, oldLine } from "@/lib/backup-status";
+import type { BackupStatus, FailedBackup } from "@/lib/backup-status";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { nightlyInstant } from "@/lib/people";
@@ -27,10 +30,12 @@ import { resultTechnical } from "@/lib/site-backups-api";
 import { useShell } from "@/shell/context";
 
 // backup storage: where every website's backups go, shown as state first:
-// the storage, the nightly time in the reader's own clock, whether the
-// password is saved, and the last restore test as a receipt, with "Test a
-// restore now" beside it. Setting or changing the storage is a dialog with
-// the server's key as its first step. The password arrives in the answer to
+// each website whose last backup failed, named, with when, why, the next
+// step and its Backups tab (absent when none failed); the storage, the
+// nightly time in the reader's own clock, the websites' last backups in one
+// line, whether the password is saved, and the last restore test as a
+// receipt, with "Test a restore now" beside it. Setting or changing the
+// storage is a dialog with the server's key as its first step. The password arrives in the answer to
 // a save, and can be shown again, until the admin confirms it is saved: the
 // dialog stays until the server has recorded that, and the page keeps the
 // password only while it is open.
@@ -143,6 +148,41 @@ function RestoreReceipt({ drill, configured }: { drill: DrillRecord | null; conf
     {!drill.passed && <div className="text-sm text-foreground">{drill.message}</div>}
     {technical && <TechnicalDetails>{drill.passed ? `${drill.message}\n` : ""}{technical}</TechnicalDetails>}
   </div>;
+}
+
+// Each website whose last backup failed, first on the page: when and what
+// ran it, why in plain words, the next step, Technical details, and its
+// Backups tab, where it can be backed up again. Absent when none failed.
+function FailedBackups({ items }: { items: FailedBackup[] }) {
+  if (items.length === 0) return null;
+  return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="failed-backups-heading" data-testid="failed-backups">
+    <h2 id="failed-backups-heading" className="flex items-center gap-2 px-4 pt-4 pb-3 md:px-6"><CircleAlert className="size-5 shrink-0 text-destructive" aria-hidden="true" />{failedHeading(items.length)}</h2>
+    <ul role="list" className="border-t border-border">
+      {items.map((item) => <li key={item.accountId} className="flex flex-wrap items-start gap-x-4 gap-y-3 border-t border-border px-4 py-4 first:border-t-0 md:px-6" data-testid="failed-backup" data-account-id={item.accountId}>
+        <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1 text-sm">
+          <h3 className="font-medium wrap-anywhere text-foreground"><span className="sr-only">Problem: </span><bdi translate="no">{item.domain}</bdi></h3>
+          <div className="text-muted-foreground" data-testid="failed-backup-when">{item.when}</div>
+          <div className="text-foreground" data-testid="failed-backup-why">{item.why}</div>
+          <div className="text-foreground" data-testid="failed-backup-next"><span className="font-medium">Next step:</span> {item.next}</div>
+          {item.technical && <div className="pt-1"><TechnicalDetails>{item.technical}</TechnicalDetails></div>}
+        </div>
+        <Link to="/websites/sites/$accountId/backups" params={{ accountId: item.accountId }} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="failed-backup-open">
+          Open its Backups tab<span className="sr-only">: {item.domain}</span>
+        </Link>
+      </li>)}
+    </ul>
+  </section>;
+}
+
+// The websites' last backups in one line of the storage's facts, and the
+// websites not backed up for over two days or not yet, named.
+function LastBackupsFact({ status }: { status: BackupStatus }) {
+  return <><dt className="text-muted-foreground">Last backups</dt>
+    <dd className="flex min-w-0 flex-col gap-1" data-testid="last-backups" data-tone={status.tone}>
+      <StatusLight tone={status.tone} label={status.line} />
+      {status.old.length > 0 && <span className="text-foreground wrap-anywhere" data-testid="last-backups-old">{oldLine(status.old)}</span>}
+      {status.never.length > 0 && <span className="text-muted-foreground wrap-anywhere" data-testid="last-backups-never">{neverLine(status.never)}</span>}
+    </dd></>;
 }
 
 function FieldProblem({ id, message }: { id: string; message?: string }) {
@@ -331,6 +371,7 @@ export function BackupStorage() {
   </div>;
 
   const target = storage.target;
+  const last = backupStatus(storage);
   const nightly = nightlyInstant(storage.nightly_at, storage.timezone);
   const nightlyText = nightly ? `Every night at ${formatDateTime(new Date(nightly), "time")}, your time` : `Every night at ${storage.nightly_at}, ${storage.timezone || "server time"}`;
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="backup-storage" data-configured={String(storage.configured)}>
@@ -348,6 +389,8 @@ export function BackupStorage() {
       <CircleCheck aria-hidden="true" />
       <AlertTitle className="wrap-anywhere">{notice}</AlertTitle>
     </Alert>}
+    {last?.unread && <ProblemAlert problem={{ ...last.unread, status: 0 }} onRetry={model.reload} testId="last-backups-problem" />}
+    {last && <FailedBackups items={last.failed} />}
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="backup-storage-heading">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -363,6 +406,7 @@ export function BackupStorage() {
             <dd className="text-foreground" data-testid="backup-schedule">{nightlyText}</dd>
             <dt className="text-muted-foreground">Kept</dt>
             <dd className="text-foreground">{retention}</dd></>}
+          {last && <LastBackupsFact status={last} />}
           {storage.configured && <><dt className="text-muted-foreground">Password</dt>
             <dd className="text-foreground">{storage.password_saved ? <Badge variant="success"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Saved</Badge> : <Badge variant="warning">Not saved yet</Badge>}</dd></>}
         </dl>

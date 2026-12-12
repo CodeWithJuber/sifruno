@@ -14,18 +14,22 @@ import (
 )
 
 // BackupStorage is the Backup storage page: the broker's key to install on
-// the storage server, the target, the schedule and the last drill and
-// prune. It never carries the repository password.
+// the storage server, the target, the schedule, the last drill and prune,
+// and each website's last backup, so the page can name a website whose
+// backup failed. It never carries the repository password.
 type BackupStorage struct {
-	Ready         bool                      `json:"ready" doc:"restic is installed and is the version the panel was built for."`
-	PublicKey     string                    `json:"public_key" doc:"This server's backup key. Install it for the storage user on the storage server."`
-	Configured    bool                      `json:"configured"`
-	Target        *BackupStorageTarget      `json:"target"`
-	PasswordSaved bool                      `json:"password_saved" doc:"The admin confirmed saving the repository password. Until then a signed-in admin can show it again."`
-	NightlyAt     string                    `json:"nightly_at" doc:"When the nightly backup of every site starts, HH:MM in the server's timezone."`
-	Timezone      string                    `json:"timezone"`
-	LastDrill     *sitebackups.RestoreDrill `json:"last_drill"`
-	LastPrune     *sitebackups.BackupPrune  `json:"last_prune"`
+	Ready                  bool                      `json:"ready" doc:"restic is installed and is the version the panel was built for."`
+	PublicKey              string                    `json:"public_key" doc:"This server's backup key. Install it for the storage user on the storage server."`
+	Configured             bool                      `json:"configured"`
+	Target                 *BackupStorageTarget      `json:"target"`
+	PasswordSaved          bool                      `json:"password_saved" doc:"The admin confirmed saving the repository password. Until then a signed-in admin can show it again."`
+	NightlyAt              string                    `json:"nightly_at" doc:"When the nightly backup of every site starts, HH:MM in the server's timezone."`
+	Timezone               string                    `json:"timezone"`
+	LastDrill              *sitebackups.RestoreDrill `json:"last_drill"`
+	LastPrune              *sitebackups.BackupPrune  `json:"last_prune"`
+	Websites               []WebsiteLastBackup       `json:"websites" nullable:"false" doc:"Each website with its last backup: failed first, then never backed up, then succeeded, each by domain. Read from the panel's own record of its backup jobs, never from the backup storage. Empty when websites_error says why the websites could not be read."`
+	WebsitesError          string                    `json:"websites_error" doc:"Why the websites could not be read, or not within 5 seconds, in plain words, or empty."`
+	WebsitesErrorTechnical string                    `json:"websites_error_technical,omitempty" doc:"What websites_error leaves out, for Technical details."`
 }
 
 // BackupStorageTarget is the configured SFTP storage server.
@@ -196,6 +200,7 @@ func registerSiteBackups(a huma.API, o Options) {
 		if t := status.Target; t != nil {
 			out.Target = &BackupStorageTarget{Host: t.Host, Port: t.Port, User: t.User, Path: t.Path, HostKeys: t.HostKeys}
 		}
+		out.Websites, out.WebsitesError, out.WebsitesErrorTechnical = lastBackups(ctx, o)
 		return out, nil
 	}
 	huma.Register(a, op("get-backup-storage", http.MethodGet, "/api/v1/websites/backup-storage", http.StatusOK), func(ctx context.Context, _ *struct{}) (*backupStorageOutput, error) {
@@ -226,6 +231,7 @@ func registerSiteBackups(a huma.API, o Options) {
 		if err != nil {
 			// The target is saved; show what the broker answered.
 			out = BackupStorage{Ready: res.Status.Ready, PublicKey: res.Status.PublicKey, Configured: true, PasswordSaved: res.Status.PasswordSaved}
+			out.Websites, out.WebsitesError, out.WebsitesErrorTechnical = lastBackups(ctx, o)
 		}
 		if t := res.Status.Target; t != nil {
 			out.Target = &BackupStorageTarget{Host: t.Host, Port: t.Port, User: t.User, Path: t.Path, HostKeys: t.HostKeys}

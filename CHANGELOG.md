@@ -100,6 +100,12 @@
   and its pages are headed Server health, so the menu, the browser tab
   and the page agree. API tokens is listed under Security.
 
+- A suspended website whose last backup failed is in the admin's "Needs
+  attention" and in Alerts, as an active one is. The nightly backup backs
+  up suspended websites too, but the check left them out, so a failed
+  backup of one went unseen. A suspended website's certificate is still
+  left out: it is not renewed on purpose.
+
 ### Added
 
 - A website's Settings tab has PHP settings. An admin sets
@@ -172,6 +178,17 @@
   "plan" or "package" says that each website has its own limits, where
   they are and how to find them. Opening PHP settings or Limits keeps
   that section in view while the sections above it load.
+
+- The admin's Backups page lists each website with its last backup:
+  failed first, with when it failed, why, the next step and a link to
+  that website's Backups tab; then websites never backed up; then those
+  that succeeded. A website whose last backup succeeded more than 2 days
+  ago is named as not backed up for over 2 days, not as fine. The list
+  comes from the panel's own record, so the page reads nothing from the
+  backup storage for it. When the list of websites does not come within
+  5 seconds (a change to a website is still running), the page still
+  shows the storage and its schedule, and says why the list is missing
+  and to reload in a minute.
 
 ### Fixed
 

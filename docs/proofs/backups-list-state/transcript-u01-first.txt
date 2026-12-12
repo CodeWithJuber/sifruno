@@ -1,0 +1,72 @@
+== admin 1440 Backups page (state and created_at)
+  facts (danger): "1 failed, 2 not backed up for over 2 days, 1 not backed up yet, 2 waiting for a check, 1 succeeded, 1 new (first backup tonight)Not backed up for over 2 days: older.example.com (5 days), paused.example.com (4 days). Back each one up from its Backups tab.Not backed up yet: month.example.com. Back it up from its Backups tab.Waiting for a check: broken.example.com, repair.example.com. Their hosting accounts need a check, and until then the panel does not back them up. Each one's Settings tab says what to do."
+  never: "Not backed up yet: month.example.com. Back it up from its Backups tab." links [["month.example.com, Backups tab","/websites/sites/000000000000000000000000000000f2/backups"]]
+  old: "Not backed up for over 2 days: older.example.com (5 days), paused.example.com (4 days). Back each one up from its Backups tab." links [["older.example.com, Backups tab","/websites/sites/000000000000000000000000000000f3/backups"],["paused.example.com, Backups tab","/websites/sites/000000000000000000000000000000f6/backups"]]
+  check: "Waiting for a check: broken.example.com, repair.example.com. Their hosting accounts need a check, and until then the panel does not back them up. Each one's Settings tab says what to do." links [["broken.example.com, Settings tab","/websites/sites/000000000000000000000000000000f5/settings"],["repair.example.com, Settings tab","/websites/sites/000000000000000000000000000000f4/settings"]]
+  failed section: ["000000000000000000000000000000f7"]
+PASS admin 1440 Backups page (state and created_at): the facts line counts each case once
+PASS admin 1440 Backups page (state and created_at): a failure still leads (danger)
+PASS admin 1440 Backups page (state and created_at): the website made 2 hours ago with no record is not named anywhere on the page
+PASS admin 1440 Backups page (state and created_at): the website made 30 days ago with no record is named, with its Backups tab and what to do
+PASS admin 1440 Backups page (state and created_at): the old line names the active and the suspended website
+PASS admin 1440 Backups page (state and created_at): each old one links to its Backups tab
+PASS admin 1440 Backups page (state and created_at): the website that needs a check is not in the old line
+PASS admin 1440 Backups page (state and created_at): the websites that need a check are named on their own line: what happens, why, what next
+PASS admin 1440 Backups page (state and created_at): each links to its Settings tab
+PASS admin 1440 Backups page (state and created_at): the failed section names only the active website's failure (not broken.example.com, which needs a check)
+PASS admin 1440 Backups page (state and created_at): the partly deleted website is not named
+PASS admin 1440 Backups page (state and created_at): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Backups page (state and created_at): no page errors
+PASS admin 1440 Backups page (state and created_at): every request answered, none refused
+PASS admin 1440 Backups page (state and created_at): the repair.example.com link opens its Settings tab (/websites/sites/000000000000000000000000000000f4/settings)
+PASS admin 1440 Backups page (state and created_at), Settings tab: no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Backups page (state and created_at), Settings tab: no page errors
+PASS admin 1440 Backups page (state and created_at), Settings tab: every request answered, none refused
+== admin 1440 Backups page (older server)
+  facts: "2 failed, 3 not backed up for over 2 days, 2 not backed up yet, 1 succeededNot backed up for over 2 days: older.example.com (5 days), paused.example.com (4 days), repair.example.com (4 days). Back each one up from its Backups tab.Not backed up yet: fresh.example.com, month.example.com. Back each one up from its Backups tab."
+  failed section: ["000000000000000000000000000000f5","000000000000000000000000000000f7"]
+PASS admin 1440 Backups page (older server): without created_at every website is old enough: both named, as before
+PASS admin 1440 Backups page (older server): without state every website is taken as active: repair.example.com is in the old line, as before
+PASS admin 1440 Backups page (older server): no check line
+PASS admin 1440 Backups page (older server): both failures are in the failed section, as before
+PASS admin 1440 Backups page (older server): the facts line, as before
+PASS admin 1440 Backups page (older server): no sideways scrolling (1440/1440 <= 1440)
+PASS admin 1440 Backups page (older server): no page errors
+PASS admin 1440 Backups page (older server): every request answered, none refused
+== admin 390 Backups page (state and created_at)
+  facts (danger): "1 failed, 2 not backed up for over 2 days, 1 not backed up yet, 2 waiting for a check, 1 succeeded, 1 new (first backup tonight)Not backed up for over 2 days: older.example.com (5 days), paused.example.com (4 days). Back each one up from its Backups tab.Not backed up yet: month.example.com. Back it up from its Backups tab.Waiting for a check: broken.example.com, repair.example.com. Their hosting accounts need a check, and until then the panel does not back them up. Each one's Settings tab says what to do."
+  never: "Not backed up yet: month.example.com. Back it up from its Backups tab." links [["month.example.com, Backups tab","/websites/sites/000000000000000000000000000000f2/backups"]]
+  old: "Not backed up for over 2 days: older.example.com (5 days), paused.example.com (4 days). Back each one up from its Backups tab." links [["older.example.com, Backups tab","/websites/sites/000000000000000000000000000000f3/backups"],["paused.example.com, Backups tab","/websites/sites/000000000000000000000000000000f6/backups"]]
+  check: "Waiting for a check: broken.example.com, repair.example.com. Their hosting accounts need a check, and until then the panel does not back them up. Each one's Settings tab says what to do." links [["broken.example.com, Settings tab","/websites/sites/000000000000000000000000000000f5/settings"],["repair.example.com, Settings tab","/websites/sites/000000000000000000000000000000f4/settings"]]
+  failed section: ["000000000000000000000000000000f7"]
+PASS admin 390 Backups page (state and created_at): the facts line counts each case once
+PASS admin 390 Backups page (state and created_at): a failure still leads (danger)
+PASS admin 390 Backups page (state and created_at): the website made 2 hours ago with no record is not named anywhere on the page
+PASS admin 390 Backups page (state and created_at): the website made 30 days ago with no record is named, with its Backups tab and what to do
+PASS admin 390 Backups page (state and created_at): the old line names the active and the suspended website
+PASS admin 390 Backups page (state and created_at): each old one links to its Backups tab
+PASS admin 390 Backups page (state and created_at): the website that needs a check is not in the old line
+PASS admin 390 Backups page (state and created_at): the websites that need a check are named on their own line: what happens, why, what next
+PASS admin 390 Backups page (state and created_at): each links to its Settings tab
+PASS admin 390 Backups page (state and created_at): the failed section names only the active website's failure (not broken.example.com, which needs a check)
+PASS admin 390 Backups page (state and created_at): the partly deleted website is not named
+PASS admin 390 Backups page (state and created_at): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Backups page (state and created_at): no page errors
+PASS admin 390 Backups page (state and created_at): every request answered, none refused
+PASS admin 390 Backups page (state and created_at): the repair.example.com link opens its Settings tab (/websites/sites/000000000000000000000000000000f4/settings)
+PASS admin 390 Backups page (state and created_at), Settings tab: no sideways scrolling (390/390 <= 390)
+PASS admin 390 Backups page (state and created_at), Settings tab: no page errors
+PASS admin 390 Backups page (state and created_at), Settings tab: every request answered, none refused
+== admin 390 Backups page (older server)
+  facts: "2 failed, 3 not backed up for over 2 days, 2 not backed up yet, 1 succeededNot backed up for over 2 days: older.example.com (5 days), paused.example.com (4 days), repair.example.com (4 days). Back each one up from its Backups tab.Not backed up yet: fresh.example.com, month.example.com. Back each one up from its Backups tab."
+  failed section: ["000000000000000000000000000000f5","000000000000000000000000000000f7"]
+PASS admin 390 Backups page (older server): without created_at every website is old enough: both named, as before
+PASS admin 390 Backups page (older server): without state every website is taken as active: repair.example.com is in the old line, as before
+PASS admin 390 Backups page (older server): no check line
+PASS admin 390 Backups page (older server): both failures are in the failed section, as before
+PASS admin 390 Backups page (older server): the facts line, as before
+PASS admin 390 Backups page (older server): no sideways scrolling (390/390 <= 390)
+PASS admin 390 Backups page (older server): no page errors
+PASS admin 390 Backups page (older server): every request answered, none refused
+
+52 PASS, 0 FAIL

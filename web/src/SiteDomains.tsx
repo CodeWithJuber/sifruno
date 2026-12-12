@@ -366,7 +366,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
         </li>)}
       </ul>
       <PointDomain site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} />
-      {d.stillPending && <div className="text-sm text-muted-foreground" data-testid="domains-still-pending">A certificate is still on its way. The server keeps asking; reload later to see it.</div>}
+      {d.stillPending && <div className="text-sm text-muted-foreground" data-testid="domains-still-pending">At least one domain still has no certificate. This page has stopped checking. Reload later to check again.</div>}
       {!adding && !removing && domainsSaid && <div className="wrap-anywhere"><Outcome text={domainsSaid} testId="domains-notice" /></div>}
     </section>
 

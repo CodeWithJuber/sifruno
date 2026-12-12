@@ -16,6 +16,12 @@ export interface SiteDatabases { databases: SiteDatabase[]; users: DatabaseUser[
 
 // What WordPress or another app on the site connects to.
 export const databaseHost = "127.0.0.1";
+
+export function connectionDetails(database: SiteDatabase, user: string): string | undefined {
+  if (!database.users.includes(user)) return undefined;
+  return `Host: ${databaseHost}\nDatabase: ${database.name}\nUsername: ${user}`;
+}
+
 export const databaseNameLimit = 64;
 export const databaseUserLimit = 47;
 export const readTimeoutMs = 10000;

@@ -20,6 +20,13 @@ import { useShell } from "@/shell/context";
 
 const panel = "rounded-lg border border-border bg-card";
 
+const recoveryGuide = <p className="text-sm text-muted-foreground">
+  Once the update has stopped, you can manually restore a saved release as root on the server. Rollback keeps current panel and broker state by default. It does not restore websites or databases.{" "}
+  <a href="https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md#go-back-to-the-previous-release" target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-4">
+    Go back to the previous release<ExternalLink className="ms-1 inline size-3.5 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens GitHub in a new tab)</span>
+  </a>
+</p>;
+
 // ---- Behaviour --------------------------------------------------------------
 
 function useUpdates() {
@@ -125,6 +132,7 @@ export function Updates() {
   const { report, problem } = model;
   // Which question the dialog asks: Update now, or install a release over a development build.
   const [confirming, setConfirming] = useState<"update" | "replace" | null>(null);
+  const cancelUpdate = useRef<HTMLButtonElement>(null);
   if (!report) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="updates">
     {problem ? <ProblemAlert problem={problem} onRetry={problem.status === 401 ? () => window.location.reload() : model.reload} retryLabel={problem.status === 401 ? "Sign in again" : "Try again"} testId="updates-problem" />
       : <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the update information…</span><Skeleton className="h-8 w-2/3" /><Skeleton className="h-20 w-full" /></div>}
@@ -185,7 +193,10 @@ export function Updates() {
           </div>}
         </AlertDescription>
       </Alert>}
-      {run.kind === "problem" && <ProblemAlert problem={run.problem} testId="update-failed" />}
+      {run.kind === "problem" && <div className="flex flex-col gap-3">
+        <ProblemAlert problem={run.problem} testId="update-failed" />
+        {recoveryGuide}
+      </div>}
       {report.run_problem && report.can_update && <Alert variant="warning" role="status" data-testid="update-run-problem">
         <TriangleAlert aria-hidden="true" />
         <AlertTitle>The state of an update could not be read</AlertTitle>
@@ -206,7 +217,7 @@ export function Updates() {
     </details>
 
     <Dialog open={confirming !== null} onOpenChange={(open) => { if (!model.starting && !open) setConfirming(null); }}>
-      <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid="update-confirm">
+      <DialogContent className="sm:max-w-md" showCloseButton={false} initialFocus={cancelUpdate} data-testid="update-confirm">
         <DialogHeader>
           <DialogTitle>{replacing ? `Install Sifruno ${tag} instead of this development build?` : `Update Sifruno to ${tag}?`}</DialogTitle>
           <DialogDescription>{replacing
@@ -218,10 +229,10 @@ export function Updates() {
           <li>Websites keep running.</li>
           <li>This page shows how the update went when the panel is back.</li>
         </ul>
+        {recoveryGuide}
         {model.startProblem && confirming !== null && <ProblemAlert problem={model.startProblem} testId="update-confirm-problem" />}
         <DialogFooter>
-          {/* The safe action comes first, so it has focus when the dialog opens. */}
-          <DialogClose render={<Button type="button" variant="outline" />} disabled={model.starting} data-testid="update-cancel">Not now</DialogClose>
+          <DialogClose ref={cancelUpdate} render={<Button type="button" variant="outline" />} disabled={model.starting} data-testid="update-cancel">Not now</DialogClose>
           <Button type="button" disabled={model.starting} focusableWhenDisabled onClick={() => { void model.start(tag, replacing).then((ok) => { if (ok) setConfirming(null); }); }} data-testid="update-confirm-start">
             {model.starting ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <CircleArrowUp aria-hidden="true" data-icon="inline-start" />}{model.starting ? "Starting…" : replacing ? `Install ${tag}` : "Update now"}
           </Button>

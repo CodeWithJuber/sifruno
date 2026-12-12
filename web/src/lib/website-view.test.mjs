@@ -212,12 +212,12 @@ test("a customer's Home words a failed backup: when, why, the step the customer 
   const late = { kind: "backup", status: "failed", started_at: "2026-11-24T02:30:00Z", finished_at: "2026-11-24T02:31:00Z", actor: "scheduler", message: "The backup storage could not be reached." };
   assert.deepEqual(view.backupNote(backups({ snapshots: [snapshot("2026-11-23T02:30:00Z")], last_backup: late })), { failed: {
     when: formatWhen("2026-11-24T02:31:00Z", "UTC"), why: "The backup storage could not be reached.",
-    next: "The nightly backup tries again tonight. If it keeps failing, contact your host.", newest: formatWhen("2026-11-23T02:30:00Z", "UTC"),
+    next: "Ask your host to check the failure and run another backup.", newest: formatWhen("2026-11-23T02:30:00Z", "UTC"),
     detail: `It failed ${formatWhen("2026-11-24T02:31:00Z", "UTC")}. The backup storage could not be reached. The newest backup is from ${formatWhen("2026-11-23T02:30:00Z", "UTC")}.` } });
   // In the backups' time zone, and with the host named when it has a name.
   const named = view.backupNote(backups({ timezone: "Asia/Karachi", last_backup: late }), "HostLelo (your host)").failed;
   assert.equal(named.when, formatWhen("2026-11-24T02:31:00Z", "Asia/Karachi"));
-  assert.equal(named.next, "The nightly backup tries again tonight. If it keeps failing, contact HostLelo (your host).");
+  assert.equal(named.next, "Ask HostLelo (your host) to check the failure and run another backup.");
   assert.equal(named.newest, undefined, "no backup was ever made");
   assert.match(named.detail, / There is no backup of the website yet\.$/, "the backups were listed, and there are none");
   // Nothing to say when the last backup did not fail (failedBackup's rule).
@@ -250,10 +250,10 @@ test("a failed backup never claims there is no backup when the backups were not 
   assert.equal(view.backupFact({ ...page, last_backup: late }, false, now).text, "Last backup failed");
 });
 
-test("an alias's certificate light says on, on its way, waiting for DNS or http only", () => {
+test("an alias without coverage distinguishes pending from a DNS problem without promising issuance", () => {
   assert.deepEqual(view.aliasFact("on"), { tone: "ok", text: "HTTPS" });
-  assert.equal(view.aliasFact("pending").text, "Certificate on its way");
-  assert.equal(view.aliasFact("waiting_for_dns").tone, "attention");
+  assert.deepEqual(view.aliasFact("pending"), { tone: "neutral", text: "No certificate yet" });
+  assert.deepEqual(view.aliasFact("waiting_for_dns"), { tone: "attention", text: "Check DNS" });
   assert.equal(view.aliasFact("off").text, "http only");
 });
 

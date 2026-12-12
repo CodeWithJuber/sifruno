@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { contactView, hasWayToReach } from "@/lib/host-contact";
 import { capNotice, copiedText, prepareRequest, utcTime } from "@/lib/restore-request";
 import { formatBytes } from "@/lib/format";
-import { checkConfirmDomain, formatWhen, jobFailure, listFailure, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
+import { checkConfirmDomain, emptyBackupLine, formatWhen, jobFailure, listFailure, restoreEffect, retention, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
 import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
 import { TechnicalDetails } from "@/BackupParts";
@@ -259,7 +259,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
         <EmptyHeader>
           <EmptyMedia variant="icon"><HardDrive aria-hidden="true" /></EmptyMedia>
           <EmptyTitle>Backup storage is not set up</EmptyTitle>
-          <EmptyDescription data-testid="backups-not-configured-next">{can.setUpStorage ? "Choose where backups are kept; then every website is backed up each night." : `This website is not backed up until it is. ${onlyYourHostCan("set up backup storage", hostName)}`}</EmptyDescription>
+          <EmptyDescription data-testid="backups-not-configured-next">{can.setUpStorage ? "Choose where to keep backups before running one." : `This website is not backed up until it is. ${onlyYourHostCan("set up backup storage", hostName)}`}</EmptyDescription>
         </EmptyHeader>
         {can.setUpStorage && <Link to="/server/backups" className={linkButton("default")} data-testid="go-backup-storage">Set up backup storage</Link>}
       </Empty>
@@ -302,14 +302,17 @@ export function SiteBackups({ accountId }: { accountId: string }) {
         <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="backups-list-heading">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 id="backups-list-heading">Backups</h3>
-            <span className="text-sm text-muted-foreground tabular-nums" data-testid="snapshots-count">Every night at {data.nightly_at || "02:30"} ({data.timezone || "server time"}); keeps 7 daily, 4 weekly</span>
+            <span className="text-sm text-muted-foreground tabular-nums" data-testid="snapshots-count">
+              {data.ready && data.snapshots.length > 0 && data.last_backup?.status !== "failed" && data.nightly_at && `Server schedule: nightly at ${data.nightly_at} (${data.timezone || "server time"}). `}
+              Kept: {retention}
+            </span>
           </div>
           {/* A customer sees its backups but cannot use them itself: say who can. */}
           {viewer.restricted && !can.restore && <div className="text-sm text-foreground wrap-anywhere" data-testid="backups-host-only">{onlyYourHostCan("restore a backup or run one now", hostName)}</div>}
           {data.snapshots_error
             ? <ProblemAlert problem={{ what: "The backups could not be listed", why: viewer.restricted ? serverWordsForCustomer(listed.why, hostName) : listed.why, next: nextStepFor(viewer.restricted, listed.adminNext, `Try again. If it keeps failing, contact ${hostLabel(hostName)}.`), technical: listed.technical, status: 0 }} onRetry={b.reload} testId="snapshots-error" />
             : data.snapshots.length === 0
-              ? <div className="text-sm text-muted-foreground" data-testid="snapshots-empty">No backups yet. The first runs tonight{can.backUp ? ", or choose Back up now" : ""}.</div>
+              ? <div className="text-sm text-muted-foreground" data-testid="snapshots-empty">{emptyBackupLine(data, can.backUp, hostLabel(hostName))}</div>
               : <Table aria-labelledby="backups-list-heading" data-testid="snapshots-table">
                 <TableHeader>
                   <TableRow>

@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from "react";
 import { cn } from "cn";
 import { Database, ExternalLink, Eye, EyeOff, Plus, Trash2, TriangleAlert, UserRound } from "lucide-react";
 import { InstallerSteps } from "@/components/command-line";
+import { CopyButton } from "@/BackupParts";
 import { PanelTrustNote } from "@/components/panel-trust-note";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +14,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { checkConfirmName, checkConnectionLimit, checkDatabaseChoice, checkPassword, checkSuffix, databaseHost, databasesFor, fullName, phpMyAdminNotSetUp, suffixLimit, usedByWordPress } from "@/lib/databases-api";
+import { checkConfirmName, checkConnectionLimit, checkDatabaseChoice, checkPassword, checkSuffix, connectionDetails, databasesFor, fullName, phpMyAdminNotSetUp, suffixLimit, usedByWordPress } from "@/lib/databases-api";
 import type { NameKind, NewDatabaseUser, SiteDatabase } from "@/lib/databases-api";
 import { panelNameSetUp } from "@/lib/dns-help";
 import { hostLabel } from "@/lib/your-host";
@@ -281,6 +282,33 @@ function DeleteDialog({ target, onClose, busy, problem, announcer, onDelete }: {
 
 // ---- The page -------------------------------------------------------------------
 
+function ConnectionDetails({ databases }: { databases: SiteDatabase[] }) {
+  const [name, setName] = useState("");
+  const [user, setUser] = useState("");
+  const database = databases.find(item => item.name === name) ?? databases.find(item => item.users.length) ?? databases[0];
+  const username = database.users.includes(user) ? user : database.users[0] ?? "";
+  const text = connectionDetails(database, username);
+  return <div className="mt-3 flex min-w-0 flex-col gap-3">
+    {databases.length > 1 && <Field>
+      <FieldLabel htmlFor="app-database">Database</FieldLabel>
+      <NativeSelect id="app-database" className="w-full" value={database.name} onChange={event => { setName(event.target.value); setUser(""); }}>
+        {databases.map(item => <NativeSelectOption key={item.name} value={item.name}>{item.name}</NativeSelectOption>)}
+      </NativeSelect>
+    </Field>}
+    {database.users.length > 1 && <Field>
+      <FieldLabel htmlFor="app-user">Database user</FieldLabel>
+      <NativeSelect id="app-user" className="w-full" value={username} onChange={event => setUser(event.target.value)}>
+        {database.users.map(value => <NativeSelectOption key={value} value={value}>{value}</NativeSelectOption>)}
+      </NativeSelect>
+    </Field>}
+    {text ? <>
+      <pre dir="ltr" translate="no" className="select-all rounded-md bg-muted p-3 whitespace-pre-wrap wrap-anywhere" data-testid="app-connection">{text}</pre>
+      <span className="text-muted-foreground">Use the password set for this user. The panel does not keep it.</span>
+      <CopyButton key={text} text={text} label="Copy details" testId="copy-connection" />
+    </> : <span>Choose New user to give an app access to this database.</span>}
+  </div>;
+}
+
 export function SiteDatabases({ accountId }: { accountId: string }) {
   const { viewer } = useShell();
   const hostName = useHostName();
@@ -374,11 +402,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
         </ul>}
       {hasDatabases && <details className="text-sm" data-testid="connection-details">
         <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Connect an app</summary>
-        <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1">
-          <dt className="text-muted-foreground">Host</dt><dd className="text-foreground"><code translate="no">{databaseHost}</code></dd>
-          <dt className="text-muted-foreground">Database and user</dt><dd className="text-foreground">The names above</dd>
-          <dt className="text-muted-foreground">Password</dt><dd className="text-foreground">The one chosen for the user; the panel does not keep it</dd>
-        </dl>
+        <ConnectionDetails key={accountId} databases={list.databases} />
       </details>}
     </section>
 

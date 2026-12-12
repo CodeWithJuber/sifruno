@@ -497,8 +497,8 @@ test("a customer's own failed backup is in Needs attention from the website list
   // storage, so Home neither names the newest one nor says there is none.
   assert.equal(failed.detail, `It failed ${backupsApi.formatWhen("2026-12-01T02:31:00Z")}. The backup storage could not be reached.`);
   assert.doesNotMatch(failed.detail, /no backup|newest backup/i);
-  // A customer cannot back up itself: the nightly backup tries again, and the host can act.
-  assert.equal(failed.next, "The nightly backup tries again tonight. If it keeps failing, contact your host.");
+  // A failed job does not confirm that another backup is scheduled.
+  assert.equal(failed.next, "Ask your host to check the failure and run another backup.");
   assert.deepEqual(failed.action, { label: "Open Backups", to: tabs(2)[2] });
   assert.ok(customerMayOpen(failed.action.to));
   assert.deepEqual(m.primary, { label: "Open Backups", to: tabs(2)[2], source: "attention" });
@@ -507,7 +507,7 @@ test("a customer's own failed backup is in Needs attention from the website list
 
   // The host by its name; a reason in the server's words is said in the customer's.
   const named = customer([worked(1, "bakery.example.com"), failing(2, "shop.example.com", { last_backup: failedRun("The backup storage is full. Ask whoever runs this server to free space.") })], { hostName: "HostLelo" }).attention[0];
-  assert.equal(named.next, "The nightly backup tries again tonight. If it keeps failing, contact HostLelo (your host).");
+  assert.equal(named.next, "Ask HostLelo (your host) to check the failure and run another backup.");
   assert.match(named.detail, /The backup storage is full\. Ask HostLelo \(your host\) to free space\.$/);
   assert.doesNotMatch(named.detail, /whoever runs/);
   // The backup tools could not run (restic missing or not the expected
@@ -524,6 +524,9 @@ test("a customer's own failed backup is in Needs attention from the website list
   // Without the Backups tab's route the item stays, with no button: who to ask is in its next step.
   const noTab = customer(websites, { can: (route) => can(route) && route !== "GET /api/v1/websites/sites/{account_id}/backups" });
   assert.deepEqual([noTab.attention[0].id, noTab.attention[0].action], [`backup-${id(2)}`, undefined]);
+  assert.equal(noTab.attention[0].next, failed.next);
+  const suspended = customer([failing(2, "shop.example.com", { state: "suspended", last_backup: { ...failedRun(), actor: "local-operator" } })]);
+  assert.equal(suspended.attention.find((item) => item.id === failed.id)?.next, failed.next);
 });
 
 test("a failed backup ranks with what is broken now: after a website's state, before what needs a look soon", () => {
@@ -883,6 +886,14 @@ test("the admin's website with no certificate while certificates are not set up 
   const expired = home.homeModel({ ...ready, websites: ok([site(2, { https: { on: true, not_after: "2026-11-20T00:00:00Z" }, certificates_set_up: false })]) }).attention.find((a) => a.id === `cert-${id(2)}`);
   assert.equal(expired.detail, `Ended ${dateOf("2026-11-20T00:00:00Z")}. ${dns.certificatesOffCause()}`);
   assert.equal(home.homeModel({ ...ready, websites: ok([site(2, { https: { on: true, not_after: "2026-11-20T00:00:00Z" }, certificates_set_up: true })]) }).attention.find((a) => a.id === `cert-${id(2)}`).detail, `Ended ${dateOf("2026-11-20T00:00:00Z")}`);
+});
+
+test("a changed folder blocks a first certificate on customer Home before DNS advice", () => {
+  const site = own(7, "depot.example.com", { ...noCertificate, site_folder_changed: true, certificates_set_up: true });
+  const item = customer([site]).attention.find(entry => entry.id === `cert-${id(7)}`);
+  assert.match(item.detail, /public_html/);
+  assert.doesNotMatch(item.next, /DNS|comes by itself|within a day/);
+  assert.match(item.next, /host/);
 });
 
 test("a customer's website with no certificate while certificates are not set up: why, and only its host can act", () => {

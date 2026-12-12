@@ -767,10 +767,16 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
         }
       } else if (certificate.state === "none") {
         const warns = "Visitors cannot open the website over https:// without a security warning.";
-        add(2, site, certificatesOff
-          ? { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate`, detail: `${warns} ${certificatesOffNone(here)}`, next: hostSetsUp }
-          : { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate`, detail: warns,
-            next: link(site, "domains") ? `Point ${name} at your website with the DNS record shown in ${siteTab("domains").label}. A certificate then comes by itself; if none comes within a day, contact ${yourHost}.` : contactYourHost, ...openTab(site, "domains") });
+        const missing = { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate` } as const;
+        if (certificatesOff) {
+          add(2, site, { ...missing, detail: `${warns} ${certificatesOffNone(here)}`, next: hostSetsUp });
+        } else if (site.site_folder_changed) {
+          const next = link(site, "files") ? `${folderChanged.renameBack} ${onlyYourHostCan(folderChanged.hostCan, host)}` : contactYourHost;
+          add(2, site, { ...missing, detail: `${warns} The changed public_html folder prevents installation of a certificate.`, next, ...openTab(site, "files") });
+        } else {
+          add(2, site, { ...missing, detail: warns,
+            next: link(site, "domains") ? `Point ${name} at your website with the DNS record shown in ${siteTab("domains").label}. If no certificate comes within a day, contact ${yourHost}.` : contactYourHost, ...openTab(site, "domains") });
+        }
       }
     }
     if (site.usage && site.usage.disk_limit_bytes > 0 && quotaShare(site.usage) >= quotaWarnPercent) {
@@ -782,11 +788,8 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
         detail: `${disk.used} of ${disk.limit}. ${disk.full ? "Uploads and updates of the website can fail until there is room." : "When it is full, uploads and updates of the website can fail."}`,
         next: link(site, "files") ? `Delete files you do not need. ${more}` : `${more} ${contactYourHost}`, ...openTab(site, "files") });
     }
-    // The last backup failed, as its page's header says. The website itself
-    // is not affected, but the newest backup to go back to is older. A
-    // customer cannot back up itself: the nightly backup tries again, and
-    // its host can act. The list says nothing of the backups kept, so
-    // neither does this: its Backups tab lists them.
+    // The list reports the failure but not the backups kept or a future
+    // retry. Use the same host guidance as the website's Backups tab.
     const failed = site.last_backup ? backupNote({ last_backup: site.last_backup }, yourHost).failed : undefined;
     if (failed) {
       add(1, site, { id: `backup-${site.account_id}`, tone: "danger", title: `${name}: the last backup failed`,

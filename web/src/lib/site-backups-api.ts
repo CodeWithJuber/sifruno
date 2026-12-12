@@ -215,6 +215,19 @@ export function scheduleLine(nightlyAt: string, timezone: string): string {
   return `Every night at ${nightlyAt || "02:30"}, ${timezone || "server time"}. Kept: ${retention}.`;
 }
 
+// The site's answer gives the server's clock, not this site's eligibility.
+// Only waits_first_nightly confirms a first run, even for a suspended site.
+export function emptyBackupLine(data: SiteBackups, canBackUp: boolean, host: string): string {
+  const empty = "No backups are available.";
+  if (!data.ready || data.running || data.last_backup?.status === "failed") return empty;
+  if (!data.last_backup && data.waits_first_nightly === true) {
+    const time = data.nightly_at ? ` at ${data.nightly_at} (${data.timezone || "server time"})` : "";
+    return `The first backup is scheduled for the next nightly run${time}.${canBackUp ? " To start sooner, choose Back up now." : ""}`;
+  }
+  if (data.last_backup) return `${empty} ${canBackUp ? "Check the backup storage." : `Ask ${host} to check the backup storage.`}`;
+  return `${empty} ${canBackUp ? "Check the Settings tab for account issues before choosing Back up now." : `Ask ${host} to check backups for this website.`}`;
+}
+
 // The API calls a restore test a drill; people read "restore test".
 export const kindLabel: Record<JobKind, string> = { backup: "Backup", restore: "Restore", drill: "Restore test" };
 export const whatLabel: Record<RestoreWhat, string> = { files: "Files", database: "Database", both: "Files and database" };
@@ -388,15 +401,17 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
 // for each reader, and Technical details: the step, the admin's step and the
 // server's own words, then the backup's id. host is the screen's words for
 // the customer's host (hostLabel in lib/your-host.ts). A customer cannot
-// back up or restore itself: the nightly backup tries again, and a restore
-// is its host's to run.
-export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
+// back up or restore itself. The Backups tab cannot infer a retry from a
+// failed job, even when the scheduler started it.
+export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot">, host = "your host", surface: "home" | "backups" = "home"): { why: string; adminNext: string; customerNext: string; technical: string } {
   const technical = resultTechnical(result);
   const again = result.kind === "restore" ? "restore the backup again" : "back up again";
   return {
     why: result.message, technical,
     adminNext: technical ? `Open Technical details to see what to check, then ${again}.` : `${again[0].toUpperCase()}${again.slice(1)}. If it fails again, check the Sifruno service log.`,
-    customerNext: result.kind === "restore" ? `Ask ${host} to restore the backup again.` : `The nightly backup tries again tonight. If it keeps failing, contact ${host}.`,
+    customerNext: result.kind === "restore" ? `Ask ${host} to restore the backup again.`
+      : surface === "backups" ? `Ask ${host} to check the failure and run another backup.`
+      : `The nightly backup tries again tonight. If it keeps failing, contact ${host}.`,
   };
 }
 

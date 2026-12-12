@@ -1,0 +1,21 @@
+# go test ./internal/acme/ -count=1 -run TestLoopTranscript -v   (worktree 34bd17f+transcript test, 2026-12-12T02:03:53Z)
+=== RUN   TestLoopTranscript
+    acme_test.go:695: No real certificate authority: the issuer, the broker and the clock are fakes.
+    acme_test.go:711: --- check at 2026-11-23T10:00:00Z: folder.example is not served; example.com's alias has a CAA record for another authority
+    acme_test.go:711: acme: folder.example (account aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa): the certificate runs out on 2026-12-03 and is not renewed: the website is not served (its PHP is off or its site folder changed), and the account service installs a certificate only on a website it serves; the panel asks for none until the website is served again, and renews it at the first check after that
+    acme_test.go:711: acme: example.com, shop.example.net (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    acme_test.go:711: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): shop.example.net stopped the certificate for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net) are served over http until a later check gets a certificate that names them
+    acme_test.go:711: acme: example.com (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): certificate installed, valid until 2027-02-21
+    acme_test.go:711: orders this check: ["example.com,shop.example.net" "example.com"]; next check in 12h0m0s
+    acme_test.go:719: --- check at 2026-11-23T22:00:00Z: nothing changed
+    acme_test.go:719: acme: example.com, shop.example.net (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    acme_test.go:719: orders this check: ["example.com,shop.example.net"]; next check in 12h0m0s
+    acme_test.go:725: --- check at 2026-11-24T10:00:00Z: folder.example's folder was put back, so it is served again
+    acme_test.go:725: acme: folder.example (account aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa): certificate installed, valid until 2027-02-21
+    acme_test.go:725: acme: example.com, shop.example.net (account bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+    acme_test.go:725: orders this check: ["folder.example" "example.com,shop.example.net"]; next check in 12h0m0s
+    acme_test.go:735: installs: ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb rev=7 chain example.com" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rev=4 chain folder.example"]
+--- PASS: TestLoopTranscript (0.01s)
+PASS
+ok  	sifruno/internal/acme	0.013s
+exit=0

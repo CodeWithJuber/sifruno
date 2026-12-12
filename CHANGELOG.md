@@ -137,6 +137,58 @@
 
 ### Added
 
+- Move a website here lists the moves in progress and the recent ones,
+  newest first. It shows the moves among the server's 20 newest attempts
+  to create or move a website, failed ones included, and says that an
+  older move is not listed. Each line names the website and where it
+  comes from, and says where the move is: copying (step N of M),
+  comparing, finishing, copied, ready for Cutover, failed, stopped by a
+  panel restart, or website deleted since. It links to the move's own
+  page; a failed or stopped move says what happened, why and what to do
+  next. A move that failed while the server is still removing what it
+  made here now says so, on the list and on the move's page, instead of
+  "Copying". While the server makes or moves a website, the page says it
+  does one at a time and links to the move that runs.
+
+- The Websites list marks a website that is being moved in, with a link
+  to its move, and shows a move whose website has no row yet as one line
+  above the list. A partly deleted website gets no mark. Customers, and
+  admins viewing as a customer, never see the admin's moves.
+
+- A move's own page no longer offers Compare again, Accept the
+  differences or Mark ready for Cutover when they cannot apply. When the
+  website the move made was deleted since, the page says so, when, why
+  its last steps no longer apply and what to do next (start a new move),
+  with the job and the server's 409 under Technical details. When it was
+  partly deleted (its hosting account is gone), the page says so and
+  links to the website's page to delete the rest; it reads the website
+  once, only for a move a delete was asked for. While a copied move still
+  runs its own last steps (its comparison, then removing its key or the
+  uploaded backup file), the page says which step runs and that the
+  actions come once every step has ended, and reads the move again by
+  itself until then. A failed move's key removal reads in progress
+  instead of "Stopped". In the list of several websites being moved, a
+  failed move that the server is still undoing reads Failed, and the next
+  website still waits for the server.
+
+- When the moves cannot be read, both pages say why and what to do next:
+  after a panel restart, a move that was running has stopped; when
+  website creation is not set up, no move can start. The Move page keeps
+  the last answer without spinners and marks each move it can no longer
+  follow as "Not known now". Both pages read again by themselves, every
+  5 seconds at first and then less often.
+
+- A moved website keeps its mark on the Websites list however old its
+  move is. Each website in the list's answer carries the move that made
+  it, with where that move is (comparing, finishing, copied or ready for
+  Cutover), read from the move's own record, so a website is still
+  marked once its move is older than the server's 20 newest jobs. A
+  website marked ready for Cutover gets no mark. While a row's move
+  compares the copy or ends its last step, the page reads that move again
+  every 5 seconds, and the list once the move has ended, instead of
+  reading the whole list each time. Customers, and admins viewing as a
+  customer, are not sent the move.
+
 - A website's Settings tab has PHP settings. An admin sets
   `memory_limit` (up to the website's memory), `upload_max_filesize` and
   `post_max_size` (1 MB to 2 GB), `max_execution_time` and
@@ -259,6 +311,39 @@
   each website it names as not backed up yet, or not for over 2 days, to
   its Backups tab, as it does the failed ones.
 
+- The Backups page names only the websites the nightly backup takes. A
+  website made less than 2 days ago and not backed up yet is counted as
+  "new (first backup tonight)", the rule Home and the website's Overview
+  use, instead of being named as not backed up. One made earlier and
+  never backed up is named in warning tone, with "Back it up from its
+  Backups tab". A website whose hosting account needs a check is left out
+  of the failed, old and not-backed-up lines and named on its own line,
+  "Waiting for a check", which links to its Settings tab: until it is
+  checked the panel does not back it up and Back up now refuses it. A
+  state the panel does not know is counted, not named. The Backup storage
+  answer's websites carry each website's `state` and `created_at`, as the
+  Websites list sends them; a partly deleted website stays off that list.
+  An answer from an older server, without those fields, names the same
+  websites as before.
+
+- Whether a website with no backup waits for its first nightly backup is
+  now the server's answer, so the Backups page, admin and customer Home,
+  and the website's Overview name the same websites. A website the nightly
+  backup takes waits until a backup of it ends, however it was made (a
+  moved-in website too), unless the nightly backups have stopped: when
+  neither of the last two nights finished, every website without a backup
+  is named "No backup yet". On a server without backup storage no website
+  waits. A website whose hosting account needs a check is no longer
+  promised a first nightly backup; its Overview says the nightly backup
+  skips it until it is checked. Until a night finishes after backup
+  storage is set up, the Backups page says "No nightly backup has finished
+  since backup storage was set up" and when the next one starts. The
+  Websites list, the Backups list and a website's backups answer carry
+  `waits_first_nightly`, and the Backups list `nightly`; the Backup storage
+  answer's `last_nightly_started_at` is when the last finished night first
+  listed the websites, recorded so it stays right on the nights the clocks
+  change. A panel talking to an older server keeps the 48-hour rule.
+
 - Home's "certificate not renewed" item and the HTTPS line on a
   website's Overview give the cause in the Domains and SSL notice's
   words. They no longer say the panel renews a month before the end or
@@ -277,10 +362,108 @@
 
 ### Fixed
 
+- On Move a website here, Mark ready, Accept and Compare again no longer
+  get lost when they are pressed while the move is still running its last
+  steps (comparing the copy, or removing its key from the old server).
+  The move saves "copied" before those steps end and used to write its
+  older record over the action: the page said ready or accepted, and on
+  the next read the cutover gate was back to open or closed and the DNS
+  records were gone. A website deleted during those steps came back in
+  Websites the same way. Now the panel refuses the three actions while
+  the move's steps still run, says that nothing was changed and to wait
+  until every step has ended, and keeps a delete's marks. Two actions
+  pressed together no longer drop each other's change, and pressing
+  Compare again twice starts one comparison. Mark ready waits for a
+  running comparison, whose result decides whether the gate stays open.
+
 - The SFTP guide on a website's Files tab no longer tells an admin to
   use "the port your host gave you". Its app steps now say, to every
   reader, to type another port only if this server's SSH uses one; the
   Port line above them still says who to ask.
+
+- Moves from Apache: a website whose folder or names use a
+  `${VARIABLE}` set by a `Define` in a file the move does not read now
+  moves with the value Apache itself prints in `httpd -S`, where nothing
+  Apache reads later can change it. Where that is not certain, the
+  plan's note says what Apache printed and why the move did not take it.
+  `Define NAME ""` now counts as no value, as it does in Apache.
+- Moves: a `php_value` or `php_flag` line in a folder's `.htaccess` no
+  longer keeps a website off OpenLiteSpeed. A move from
+  another Linux server carries it into that folder's own PHP settings
+  where the old server's PHP module applied it, merged with the virtual
+  host's lines in Apache's order. Where it did nothing on the old server
+  (PHP-FPM, another PHP version's `<IfModule>`), or gave Apache's
+  "Invalid command" error, the plan says so and carries nothing. A move
+  from cPanel names each such file in its plan, because the move does not
+  read which PHP handler ran the website.
+- Moves: a folder's `.htaccess` PHP lines carry only where the old
+  server's Apache read them. A move from another Linux server reads
+  Apache's `AllowOverride` and `AllowOverrideList` for each folder. Where
+  `AllowOverride None` held, Apache never read the file, so nothing from
+  it carries and the plan says why; if the file holds other rules, the
+  plan warns that the copy would apply them. Where the file was read but
+  `Options` was not allowed, Apache answered that folder with an error,
+  and the plan warns. Where Sifruno cannot tell, the lines carry as
+  before, with a note.
+
+- Moves: the root `.htaccess`'s `php_value` and `php_flag` lines are
+  judged as a folder's are. A move from another Linux server used to
+  carry them always. Now they carry only where the old server's Apache
+  read the file, let it hold them, and applied them through mod_php.
+  Under PHP-FPM, inside an `<IfModule>` for another PHP version's
+  module, or where `AllowOverride` kept Apache from reading them, they
+  carry nothing and the plan says why. Where Apache answered the website
+  with an error because of such a line, the plan warns. Where Sifruno
+  cannot tell (an unknown PHP handler, a module list it could not
+  read), they carry as before, with a note. A move from cPanel is
+  unchanged.
+
+- Moves from another Linux server: the plan now warns about a folder's
+  or the website's `.htaccess` whose other rules the old server's
+  Apache did not let it hold. Examples are a `RewriteRule` under
+  `AllowOverride AuthConfig`, and an `ExpiresActive` line where
+  mod_expires was not loaded. Apache answered that folder with 500,
+  and the copy applies the rules. A line that `Nonfatal` made Apache
+  skip did nothing there, and gets a warning too. Each warning names
+  the line and the `AllowOverride` line that held, and asks for a
+  check before cutover. What the move carries is unchanged.
+
+- Certificate renewal no longer orders a certificate for a website the
+  web server does not serve (its PHP is off or its folder was changed).
+  Such an order ended in a refused install and held the website back a
+  week; the panel now logs once why it waits, and renews at the first
+  check after the website is served again.
+
+- An alias the certificate authority refuses (a CAA record for another
+  authority, a name it will not issue for) no longer lets the website's
+  own certificate run out. When a renewal for the domain and its aliases
+  fails for any reason other than a rate limit, a refused install or no
+  answer from the authority, the panel asks for the main domain alone
+  and logs which alias stopped it.
+
+- Resuming a suspended website on its page asks for its certificate at
+  once, instead of waiting up to 12 hours for the next renewal check.
+
+- Resuming an account on the Hosting accounts screen now asks for its
+  website's certificate at once, as resuming the website on its own page
+  does. A suspend, an account that is already active and a change that
+  failed ask for nothing.
+
+- When a website's alias stops the certificate order for all of its
+  domains (a CAA record for another authority, a name the authority
+  refuses, a validation that fails), the panel leaves that alias out of
+  the certificate for a day instead of failing an order at every check.
+  After the day it asks for all of the domains again once, or at once if
+  the website's aliases change. The main domain keeps renewing, and an
+  alias the installed certificate still names keeps https until that
+  certificate is due. The log says which alias is left out, why and until
+  when. The list is kept in its own file, `certificates-left-out.json`,
+  so older panels still read `certificates.json` after a downgrade.
+
+- A list that was being read when a change answered no longer puts back
+  what the change replaced: suspending or resuming a website on the
+  Websites list, saving PHP settings, alerts or the host's contact
+  details. The read starts again instead.
 
 ## [0.2.0] - 2026-12-12
 

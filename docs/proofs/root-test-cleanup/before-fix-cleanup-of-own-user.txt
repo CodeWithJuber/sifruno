@@ -1,0 +1,20 @@
+# 2026-12-12T06:00:43Z removing only sfend59918, which the before-fix run above made and left
+# its processes (started by that run):
+  UID USER       PID  PPID STAT CMD
+59918 sfend59+ 23869     1 S    sleep 300
+59918 sfend59+ 23871 23869 S    sleep 300
+59918 sfend59+ 23872 23869 S    sleep 300
+$ /usr/bin/pkill -KILL -U 59918
+# exit: 0
+# processes of uid 59918 left:
+  UID USER       PID  PPID STAT CMD
+(none)
+$ /usr/sbin/userdel -- sfend59918
+# exit: 0
+$ /usr/sbin/groupdel -- sfend59918
+groupdel: group 'sfend59918' does not exist
+# exit: 6
+ls: cannot access '/var/spool/mail/sfend59918': No such file or directory
+# sfend users now: 82, groups: 82
+# diff of names against users-before (empty = same):
+(identical)

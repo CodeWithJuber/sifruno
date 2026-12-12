@@ -43,6 +43,10 @@ type ServerSite struct {
 	// lists, when its PHP ran in mod_php (ModPHP, or PHPValue.ModPHP:
 	// ApacheSite.modPHP, which ApacheMain.Inherit sets for both).
 	modPHP int
+	// mods is the old server's list of loaded modules (httpd -M) as an
+	// Apache site's PHP lines were judged by it: HtaccessFolderPHP judges
+	// the <IfModule> sections of its folders' .htaccess PHP lines by it.
+	mods ApacheModules
 	// modPHPWhy says why neither the package that installed mod_php's
 	// library nor the version PHP built into it gave the site's PHP
 	// version, once ModPHPPackage looked (modPHPVersion's note).
@@ -87,6 +91,11 @@ type ServerSite struct {
 	listen []string
 	// userINI says an OpenLiteSpeed site's LSPHP read its .user.ini files.
 	userINI bool
+	// overrides are, for an Apache site, what decides which of its
+	// .htaccess files Apache read, one for each virtual host that serves it
+	// (ApacheSite.overrides, nil where ApacheMain.Inherit did not run):
+	// htaccessRead judges a folder by them.
+	overrides []*apacheOverrides
 }
 
 // ReadsUserINI reports a site whose PHP read its .user.ini files on the
@@ -230,8 +239,12 @@ func nginxBlock(s Server, dump map[string]*NginxFile) ServerSite {
 }
 
 func apacheBlock(a ApacheSite) ServerSite {
-	return ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, ModPHP: a.ModPHP, modPHP: a.modPHP, TLS: a.TLS, PHPValue: a.PHPValue, FolderPHP: slices.Clone(a.FolderPHP),
-		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes), listen: slices.Clone(a.Addresses)}
+	s := ServerSite{Server: "apache", Where: fmt.Sprintf("%s line %d", a.File, a.Line), DocRoot: cleanRoot(a.Root), PHPSource: a.PHPSource, PHPPass: a.PHPHandler, ModPHP: a.ModPHP, modPHP: a.modPHP, TLS: a.TLS, PHPValue: a.PHPValue, FolderPHP: slices.Clone(a.FolderPHP),
+		Refused: slices.Clone(a.Refused), Notes: slices.Clone(a.Notes), listen: slices.Clone(a.Addresses), overrides: []*apacheOverrides{a.overrides}}
+	if a.php != nil {
+		s.mods = a.php.mods
+	}
+	return s
 }
 
 // olsBlock is an OpenLiteSpeed virtual host as a site. Its phpIniOverride
@@ -337,6 +350,8 @@ func merge(blocks []ServerSite) ServerSite {
 			if site.TLS == nil {
 				site.TLS = b.TLS
 			}
+			// Both virtual hosts serve the website's files.
+			site.overrides = slices.Concat(site.overrides, b.overrides)
 			site.WWW = site.WWW || b.WWW
 			for _, a := range b.Aliases {
 				if !slices.Contains(site.Aliases, a) && len(site.Aliases) < sitemodel.MaxAliases {

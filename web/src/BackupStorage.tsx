@@ -14,7 +14,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusLight } from "@/components/ui/status-light";
-import { backupStatus, failedHeading, neverParts, oldParts } from "@/lib/backup-status";
+import { backupStatus, checkParts, failedHeading, firstNightlyNote, neverParts, oldParts } from "@/lib/backup-status";
 import type { BackupStatus, FailedBackup, NamedLine } from "@/lib/backup-status";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -174,14 +174,19 @@ function FailedBackups({ items }: { items: FailedBackup[] }) {
   </section>;
 }
 
-// A line of named websites, each a link to its Backups tab, where it can
-// be backed up; past three, how many more (they are in the Websites list).
+// A line of named websites, each a link to the tab where the line's step is
+// taken: its Backups tab, where it can be backed up, or its Settings tab,
+// which says what a check needs; past three, how many more (they are in the
+// Websites list).
 function NamedWebsites({ line, className, testId }: { line: NamedLine; className: string; testId: string }) {
+  const linkClass = "text-primary underline underline-offset-4 hover:decoration-2";
   return <span className={`${className} wrap-anywhere`} data-testid={testId}>
     {line.lead}
     {line.names.map((name, i) => <span key={name.accountId}>
       {i > 0 && ", "}
-      <Link to="/websites/sites/$accountId/backups" params={{ accountId: name.accountId }} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid={`${testId}-link`}><bdi translate="no">{name.domain}</bdi><span className="sr-only">, Backups tab</span></Link>
+      {line.tab === "settings"
+        ? <Link to="/websites/sites/$accountId/settings" params={{ accountId: name.accountId }} className={linkClass} data-testid={`${testId}-link`}><bdi translate="no">{name.domain}</bdi><span className="sr-only">, Settings tab</span></Link>
+        : <Link to="/websites/sites/$accountId/backups" params={{ accountId: name.accountId }} className={linkClass} data-testid={`${testId}-link`}><bdi translate="no">{name.domain}</bdi><span className="sr-only">, Backups tab</span></Link>}
       {name.note}
     </span>)}
     {line.more}{line.tail}
@@ -190,13 +195,17 @@ function NamedWebsites({ line, className, testId }: { line: NamedLine; className
 
 // The websites' last backups in one line of the storage's facts, and the
 // websites not backed up for over two days or not yet, named, each a link
-// to its Backups tab.
-function LastBackupsFact({ status }: { status: BackupStatus }) {
+// to its Backups tab; then those waiting for a check, each a link to its
+// Settings tab. Until a nightly backup has finished with backup storage
+// set up, when the next one starts (nightlyAt, as the Schedule says it).
+function LastBackupsFact({ status, nightlyAt }: { status: BackupStatus; nightlyAt: string }) {
   return <><dt className="text-muted-foreground">Last backups</dt>
     <dd className="flex min-w-0 flex-col gap-1" data-testid="last-backups" data-tone={status.tone}>
       <StatusLight tone={status.tone} label={status.line} />
+      {status.noNightlyYet && status.waiting > 0 && <span className="text-muted-foreground" data-testid="last-backups-first-nightly">{firstNightlyNote(nightlyAt)}</span>}
       {status.old.length > 0 && <NamedWebsites line={oldParts(status.old)} className="text-foreground" testId="last-backups-old" />}
-      {status.never.length > 0 && <NamedWebsites line={neverParts(status.never)} className="text-muted-foreground" testId="last-backups-never" />}
+      {status.never.length > 0 && <NamedWebsites line={neverParts(status.never)} className="text-foreground" testId="last-backups-never" />}
+      {status.check.length > 0 && <NamedWebsites line={checkParts(status.check)} className="text-foreground" testId="last-backups-check" />}
     </dd></>;
 }
 
@@ -386,9 +395,10 @@ export function BackupStorage() {
   </div>;
 
   const target = storage.target;
-  const last = backupStatus(storage);
+  const last = backupStatus(storage, new Date());
   const nightly = nightlyInstant(storage.nightly_at, storage.timezone);
-  const nightlyText = nightly ? `Every night at ${formatDateTime(new Date(nightly), "time")}, your time` : `Every night at ${storage.nightly_at}, ${storage.timezone || "server time"}`;
+  const nightlyAt = nightly ? `${formatDateTime(new Date(nightly), "time")}, your time` : `${storage.nightly_at}, ${storage.timezone || "server time"}`;
+  const nightlyText = `Every night at ${nightlyAt}`;
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="backup-storage" data-configured={String(storage.configured)}>
     {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The settings below are from the last successful read.` }} onRetry={model.reload} testId="backup-storage-problem" />}
     {!storage.ready && <Alert variant="destructive" data-testid="restic-not-ready">
@@ -421,7 +431,7 @@ export function BackupStorage() {
             <dd className="text-foreground" data-testid="backup-schedule">{nightlyText}</dd>
             <dt className="text-muted-foreground">Kept</dt>
             <dd className="text-foreground">{retention}</dd></>}
-          {last && <LastBackupsFact status={last} />}
+          {last && <LastBackupsFact status={last} nightlyAt={nightlyAt} />}
           {storage.configured && <><dt className="text-muted-foreground">Password</dt>
             <dd className="text-foreground">{storage.password_saved ? <Badge variant="success"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Saved</Badge> : <Badge variant="warning">Not saved yet</Badge>}</dd></>}
         </dl>

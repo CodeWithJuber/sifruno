@@ -1,0 +1,32 @@
+classify-modules     caught      internal/htaccess/classify.go: the <IfModule> names around a line are kept | failing: TestConvertSiteGathersFolderLines, TestHtaccessFolderPHPLines, TestHtaccessFolderPHPUnderModPHP, TestHtaccessFolderPHPUnderPHPFPM ...
+classify-line        caught      internal/htaccess/classify.go: a folder line keeps its line number | failing: TestConvertSiteGathersFolderLines, TestHtaccessFolderPHPElsewhere, TestHtaccessFolderPHPLines, TestHtaccessFolderPHPUnderModPHP ...
+convertphp-folder    caught      internal/htaccess/phpsettings.go: a folder's line is the folder's, not the site's | failing: TestConvertSiteGathersFolderLines, TestHtaccessFolderPHPElsewhere, TestHtaccessFolderPHPLines, TestHtaccessFolderPHPUnderModPHP ...
+convertphp-modules   caught      internal/htaccess/phpsettings.go: a folder line carries its <IfModule> names | failing: TestConvertSiteGathersFolderLines, TestHtaccessFolderPHPLines, TestHtaccessFolderPHPUnderModPHP, TestHtaccessFolderPHPUnderPHPFPM ...
+convertphp-movable   caught      internal/htaccess/phpsettings.go: a line in <Files>/<If>/negated <IfModule> refuses | failing: TestConvertSiteGathersFolderLines, TestHtaccessFolderPHPLines, TestPHPLinesCarryFromTheRootTopLevelOnly, TestPHPLinesCarryFromTheRootTopLevelOnly/inside_<Files> ...
+convert-collect      caught      internal/htaccess/convert.go: ConvertSite gathers the folder lines | failing: TestConvertSiteGathersFolderLines, TestMigrationPlanReadsTheAccount, TestModPHPFolderHtaccessCarries, TestPHPFPMFolderHtaccessIsANote ...
+convert-clear        caught      internal/htaccess/convert.go: a site that is not Native carries no folder line | failing: TestConvertSiteGathersFolderLines
+filenotes-group      caught      internal/htaccess/folderphp.go: one note per .htaccess file | failing: TestFolderPHPFileNotes, TestHtaccessFolderPHPUnderPHPFPM, TestMigrationPlanReadsTheAccount, TestPHPFPMFolderHtaccessIsANote
+filenotes-bound      caught      internal/htaccess/folderphp.go: file notes stop at 16 plus a count | failing: TestFolderPHPFileNotes
+prepend-warning      caught      internal/htaccess/folderphp.go: a folder .htaccess auto_prepend_file is a warning | failing: TestFolderPHPSettingsPrependFromAFoldersHtaccess
+holdall-version      caught      internal/sitesource/apachefolderphp.go: <IfModule> of another PHP version did nothing | failing: TestHtaccessFolderPHPBoundsTheLineNotes, TestHtaccessFolderPHPUnderModPHP, TestModPHPFolderHtaccessCarries
+holdall-unknown-php  caught      internal/sitesource/apachefolderphp.go: <IfModule> of a PHP module with no list is unknown | failing: TestHtaccessFolderPHPUnderModPHP
+holdall-listed       caught      internal/sitesource/apachefolderphp.go: <IfModule> of a module not loaded did nothing | failing: TestHtaccessFolderPHPUnderModPHP
+holdall-nolist       NOT caught  internal/sitesource/apachefolderphp.go: <IfModule> with no module list is unknown | failing:
+unreadable           caught      internal/sitesource/apachefolderphp.go: no PHP module: the folder answered 500, a warning | failing: TestHtaccessFolderPHPElsewhere, TestHtaccessFolderPHPUnderPHPFPM, TestPHPFPMFolderHtaccessIsANote
+unreadable-lsapi     caught      internal/sitesource/apachefolderphp.go: lsapi_module reads php_value | failing: TestHtaccessFolderPHPUnderPHPFPM
+broken-bound         caught      internal/sitesource/apachefolderphp.go: 500 warnings stop at 16 plus a count | failing: TestHtaccessFolderPHPUnderPHPFPM
+ols-note             caught      internal/sitesource/apachefolderphp.go: OpenLiteSpeed read no .htaccess PHP line | failing: TestHtaccessFolderPHPElsewhere
+other-server         caught      internal/sitesource/apachefolderphp.go: nginx and others read no .htaccess | failing: TestHtaccessFolderPHPElsewhere
+modphp-branch        caught      internal/sitesource/apachefolderphp.go: mod_php applied the lines | failing: TestHtaccessFolderPHPBoundsTheLineNotes, TestHtaccessFolderPHPUnderModPHP, TestModPHPFolderHtaccessCarries, TestServerPlanCarriesAFoldersHtaccessSettings
+fpm-reason           caught      internal/sitesource/apachefolderphp.go: PHP-FPM reads no .htaccess (named reason) | failing: TestHtaccessFolderPHPUnderPHPFPM, TestPHPFPMFolderHtaccessIsANote
+line-bound           caught      internal/sitesource/apachefolderphp.go: line notes stop at 32 plus a count | failing: TestHtaccessFolderPHPBoundsTheLineNotes
+discover-mods        caught      internal/sitesource/discover.go: a site keeps the old server's module list | failing: TestHtaccessFolderPHPElsewhere, TestHtaccessFolderPHPUnderModPHP, TestHtaccessFolderPHPUnderPHPFPM, TestModPHPFolderHtaccessCarries ...
+server-warnings      caught      internal/hostaccounts/migrate_server.go: 500 warnings reach the plan | failing: TestPHPFPMFolderHtaccessIsANote
+server-notes         caught      internal/hostaccounts/migrate_server.go: non-mod_php notes reach the plan | failing: TestPHPFPMFolderHtaccessIsANote
+modphp-lines         caught      internal/hostaccounts/migrate_server.go: mod_php's applied lines carry | failing: TestModPHPFolderHtaccessCarries, TestServerPlanCarriesAFoldersHtaccessSettings
+modphp-notes         caught      internal/hostaccounts/migrate_server.go: mod_php's not-applied lines are notes | failing: TestModPHPFolderHtaccessCarries
+cpanel-notes         caught      internal/hostaccounts/store_migrate.go: a cPanel move names folder PHP lines | failing: TestMigrationPlanReadsTheAccount
+
+27 of 28 caught
+
+After the first run, an assertion was added to TestHtaccessFolderPHPUnderModPHP (in the same commit, 1b2975b); with it, holdall-nolist fails that test: 28 of 28 caught.

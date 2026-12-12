@@ -281,8 +281,9 @@ func TestFolderPHPSettingsBoundTheNotes(t *testing.T) {
 }
 
 // A folder's .htaccess gives the lines Apache read for the whole folder:
-// at the top level or in an <IfModule> it reads, two words each, php_value
-// and php_flag only.
+// at the top level or in an <IfModule> that is not negated and does not
+// name LiteSpeed, with the module names around them, two words each,
+// php_value and php_flag only.
 func TestHtaccessFolderPHPLines(t *testing.T) {
 	f, err := Parse([]byte(`php_value memory_limit 64M
 <IfModule mod_php.c>
@@ -310,7 +311,7 @@ php_value post_max_size 8M extra
 	got := HtaccessFolderPHPLines(f, "blog/wp-admin/.htaccess", "/blog/wp-admin/")
 	want := []FolderPHPLine{
 		{Path: "/blog/wp-admin/", File: "blog/wp-admin/.htaccess", Line: 1, Directive: "php_value", Name: "memory_limit", Value: "64M"},
-		{Path: "/blog/wp-admin/", File: "blog/wp-admin/.htaccess", Line: 3, Directive: "php_flag", Name: "display_errors", Value: "on"},
+		{Path: "/blog/wp-admin/", File: "blog/wp-admin/.htaccess", Line: 3, Directive: "php_flag", Name: "display_errors", Value: "on", Modules: []string{"mod_php.c"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("lines\n%+v\nwant\n%+v", got, want)
@@ -324,5 +325,94 @@ php_value post_max_size 8M extra
 	}
 	if got := HtaccessFolderPHPLines(broken, "sub/.htaccess", "/sub/"); got != nil {
 		t.Errorf("a file Apache cannot read: %+v", got)
+	}
+}
+
+// A folder's php_value and php_flag lines, at the top of its .htaccess or
+// in <IfModule> sections Apache reads, are the folder's: the site stays
+// Native, and ConvertSite gathers them for the move to judge, each with
+// the modules around it. A line in another section, and a php_admin line
+// Apache answers with an error, still refuse the site, which then gives
+// no folder lines.
+func TestConvertSiteGathersFolderLines(t *testing.T) {
+	got := ConvertSite(siteOf(map[string]string{
+		".htaccess":               "php_value memory_limit 256M\n",
+		"blog/wp-admin/.htaccess": "php_value memory_limit 64M\n<IfModule mod_php.c>\n  <IfModule mod_php7.c>\n    php_flag display_errors on\n  </IfModule>\n</IfModule>\nOptions -Indexes\n",
+	}))
+	want := []FolderPHPLine{
+		{Path: "/blog/wp-admin/", File: "blog/wp-admin/.htaccess", Line: 1, Directive: "php_value", Name: "memory_limit", Value: "64M"},
+		{Path: "/blog/wp-admin/", File: "blog/wp-admin/.htaccess", Line: 4, Directive: "php_flag", Name: "display_errors", Value: "on", Modules: []string{"mod_php.c", "mod_php7.c"}},
+	}
+	if !got.Native || len(got.PHPSettings) != 1 || got.PHPSettings[0].Value != "256M" || len(got.PHPFolders) != 0 || !reflect.DeepEqual(got.FolderLines, want) {
+		t.Fatalf("%+v\nwant folder lines %+v", got, want)
+	}
+	// Beside the folder's access rules the line is the folder's too, and
+	// the rules convert.
+	got = ConvertSite(siteOf(map[string]string{"private/.htaccess": "Require all denied\nphp_value memory_limit 64M\n"}))
+	if !got.Native || len(got.Rules) != 1 || len(got.FolderLines) != 1 || got.FolderLines[0].Line != 2 {
+		t.Fatalf("beside access rules: %+v", got)
+	}
+	for name, text := range map[string]string{
+		"<Files>":               "<Files upload.php>\nphp_value upload_max_filesize 64M\n</Files>\n",
+		"<If>":                  "<If \"%{HTTP_HOST} == 'example.com'\">\nphp_value memory_limit 64M\n</If>\n",
+		"<IfModule !mod_php.c>": "<IfModule !mod_php.c>\nphp_value memory_limit 64M\n</IfModule>\n",
+		"<IfModule LiteSpeed>":  "<IfModule LiteSpeed>\nphp_value memory_limit 64M\n</IfModule>\n",
+		"php_admin_value":       "php_admin_value memory_limit 64M\n",
+		"one word":              "php_value memory_limit\n",
+	} {
+		got := ConvertSite(siteOf(map[string]string{"blog/.htaccess": text, "shop/.htaccess": "php_value memory_limit 64M\n"}))
+		if got.Native || len(got.FolderLines) != 0 || len(got.Refused) != 1 || got.Refused[0].File != "blog/.htaccess" || got.Refused[0].Cause != CauseNotConverted {
+			t.Fatalf("%s: %+v", name, got)
+		}
+		checkReasonShape(t, name, got.Refused[0].Reason)
+	}
+}
+
+// A move that carries none of a site's folder lines for one reason names
+// each .htaccess once, with its folder, its first line and how many more
+// it holds, in the order the lines come, and counts the files past the
+// bound.
+func TestFolderPHPFileNotes(t *testing.T) {
+	lines := []FolderPHPLine{
+		accessLine("/blog/", 2, "php_value", "memory_limit", "64M"),
+		accessLine("/shop/", 1, "php_flag", "display_errors", "on"),
+		accessLine("/blog/", 3, "php_value", "max_input_vars", "3000"),
+		accessLine("/blog/", 5, "php_value", "upload_max_filesize", "8M"),
+	}
+	got := FolderPHPFileNotes(lines, "PHP-FPM read no .htaccess file, so they did nothing there.")
+	want := []FolderPHPNote{
+		{File: "blog/.htaccess", Line: 2, Text: "The PHP settings in the .htaccess of the folder /blog/ (blog/.htaccess line 2, and 2 more lines) are not carried: PHP-FPM read no .htaccess file, so they did nothing there."},
+		{File: "shop/.htaccess", Line: 1, Text: "The PHP settings in the .htaccess of the folder /shop/ (shop/.htaccess line 1) are not carried: PHP-FPM read no .htaccess file, so they did nothing there."},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("notes\n%s\nwant\n%s", noteText(got), noteText(want))
+	}
+	if got := FolderPHPFileNotes(nil, "why"); got != nil {
+		t.Errorf("no lines: %+v", got)
+	}
+	var many []FolderPHPLine
+	for i := range maxFolderFileNotes + 4 {
+		many = append(many, accessLine(fmt.Sprintf("/f%02d/", i), 1, "php_value", "memory_limit", "64M"))
+	}
+	got = FolderPHPFileNotes(many, "why")
+	if len(got) != maxFolderFileNotes+1 || got[maxFolderFileNotes-1].File != "f15/.htaccess" || got[maxFolderFileNotes].File != "" || !strings.HasPrefix(got[maxFolderFileNotes].Text, "4 more folders' .htaccess files") {
+		t.Fatalf("%s", noteText(got))
+	}
+}
+
+// A folder's .htaccess line that made mod_php run a file before or after
+// every script of the folder is a warning a person checks before cutover,
+// as a <Directory> section's is; "none" names no file.
+func TestFolderPHPSettingsPrependFromAFoldersHtaccess(t *testing.T) {
+	got := FolderPHPSettings([]FolderPHPLine{
+		accessLine("/blog/", 1, "php_value", "auto_prepend_file", "/home/u/public_html/blog/wordfence-waf.php"),
+		accessLine("/blog/", 2, "php_value", "Auto_Append_File", "none"),
+		accessLine("/blog/", 3, "php_value", "memory_limit", "64M"),
+	}, nil, nil)
+	if len(got.Warnings) != 1 || len(got.Notes) != 0 || len(got.Folders) != 1 || len(got.Folders[0].Settings) != 1 || got.Folders[0].Settings[0].Name != "memory_limit" {
+		t.Fatalf("%+v", got)
+	}
+	if w := got.Warnings[0]; w.File != "blog/.htaccess" || w.Line != 1 || w.Directive != "auto_prepend_file" || !strings.HasPrefix(w.Reason, "the folder's .htaccess on the old server set it for the folder /blog/ for mod_php, which made PHP run a file before every script") {
+		t.Errorf("%+v", w)
 	}
 }

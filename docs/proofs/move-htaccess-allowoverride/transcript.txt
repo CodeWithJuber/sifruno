@@ -1,0 +1,760 @@
+## AllowOverride and a folder's .htaccess PHP lines: what Apache read, and what the move makes of it
+date: 2026-12-12T01:10:26Z
+commit: e8f1d78 + working tree (0 changed files)
+  sha256 internal/sitesource/apacheoverride.go 867eaae6699bd3d9
+  sha256 internal/sitesource/apachefolderphp.go 89587ddacd5d86c7
+  sha256 internal/sitesource/apachemain.go b1ddc47cdc5bc270
+  sha256 internal/sitesource/apache.go 139d5ec4c9b4aaa5
+  sha256 internal/sitesource/discover.go 417e4d72ac0b6872
+  sha256 internal/hostaccounts/migrate_server.go bdf6a3a640da763e
+  Server version: Apache/2.4.58 (Ubuntu); libapache2-mod-php8.3 8.3.6-0ubuntu0.24.04.14; php8.3-fpm 8.3.6-0ubuntu0.24.04.14
+B = the run's folder below /tmp (removed by its literal path after the run); W = B/www
+
+--- W/blog/deep/.htaccess
+     1	php_value max_input_vars 3006
+--- W/blog/deep/off/.htaccess
+     1	php_value max_input_vars 3007
+--- W/blog/deep2/sub/.htaccess
+     1	php_value max_input_vars 3009
+--- W/blog/fileinfo/.htaccess
+     1	php_value max_input_vars 3003
+--- W/blog/list/.htaccess
+     1	php_value max_input_vars 3005
+--- W/blog/list/pf/.htaccess
+     1	php_flag display_errors on
+--- W/blog/none/.htaccess
+     1	php_value max_input_vars 3002
+--- W/blog/nonfatal/.htaccess
+     1	php_value max_input_vars 3014
+--- W/blog/optidx/.htaccess
+     1	php_value max_input_vars 3004
+--- W/blog/rwauth/.htaccess
+     1	RewriteEngine On
+--- W/blog/rx/.htaccess
+     1	php_value max_input_vars 3012
+--- W/blog/rxlit/.htaccess
+     1	php_value max_input_vars 3016
+--- W/blog/same/.htaccess
+     1	php_value max_input_vars 3010
+--- W/blog/same2/.htaccess
+     1	php_value max_input_vars 3011
+--- W/blog/sub/.htaccess
+     1	php_value max_input_vars 3001
+--- W/fpm/all/.htaccess
+     1	php_value max_input_vars 3040
+--- W/fpm/fileinfo/.htaccess
+     1	php_value max_input_vars 3041
+--- W/fpm/none/.htaccess
+     1	php_value max_input_vars 3042
+--- W/three/bracket/.htaccess
+     1	php_value max_input_vars 3023
+--- W/two/ifdef/.htaccess
+     1	php_value max_input_vars 3024
+--- W/two/none/.htaccess
+     1	php_value max_input_vars 3020
+--- W/two/nonedeny/.htaccess
+     1	Require all denied
+     2	php_value max_input_vars 3021
+--- W/two/wild/.htaccess
+     1	php_value max_input_vars 3022
+--- W/unset/sub/.htaccess
+     1	php_value max_input_vars 3030
+
+### 1. modphp: Apache with mod_php 8.3 on 127.0.0.1:4573
+--- B/run/modphp/conf/httpd.conf
+     1	ServerRoot B/run/modphp/conf
+     2	ServerName localhost
+     3	Listen 127.0.0.1:4573
+     4	PidFile B/run/modphp/run/httpd.pid
+     5	DefaultRuntimeDir B/run/modphp/run
+     6	Mutex file:B/run/modphp/run default
+     7	ErrorLog B/run/modphp/logs/error.log
+     8	LogLevel warn
+     9	User nobody
+    10	Group nogroup
+    11	StartServers 1
+    12	ServerLimit 2
+    13	LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so
+    14	LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+    15	LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+    16	LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+    17	LoadModule php_module /usr/lib/apache2/modules/libphp8.3.so
+    18	LoadModule rewrite_module /usr/lib/apache2/modules/mod_rewrite.so
+    19	TypesConfig /etc/mime.types
+    20	DirectoryIndex index.php
+    21	IncludeOptional conf.d/*.conf
+    22	IncludeOptional sites/*.conf
+--- B/run/modphp/conf/conf.d/php.conf
+     1	# mod_php's handler, as Debian's mods-available/php8.3.conf sets it.
+     2	<FilesMatch ".+\.ph(?:ar|p|tml)$">
+     3	    SetHandler application/x-httpd-php
+     4	</FilesMatch>
+--- B/run/modphp/conf/conf.d/dirs.conf
+     1	<Directory />
+     2	    AllowOverride None
+     3	    Require all denied
+     4	</Directory>
+     5	<Directory B/www>
+     6	    AllowOverride None
+     7	    Require all granted
+     8	</Directory>
+     9	# A deeper section of the main server's goes over the virtual host's.
+    10	<Directory B/www/blog/deep2>
+    11	    AllowOverride None
+    12	</Directory>
+    13	# For the same folder the virtual host's goes over the main server's.
+    14	<Directory B/www/blog/same>
+    15	    AllowOverride None
+    16	</Directory>
+    17	<Directory B/www/blog/same2>
+    18	    AllowOverride All
+    19	</Directory>
+    20	# The folders the virtual host's regular expressions name.
+    21	<Directory B/www/blog/rx>
+    22	    AllowOverride None
+    23	</Directory>
+    24	<Directory B/www/blog/rxlit>
+    25	    AllowOverride None
+    26	</Directory>
+    27	# A path with a wildcard, matched part by part.
+    28	<Directory B/www/*/wild>
+    29	    AllowOverride All
+    30	</Directory>
+    31	# A condition that does not hold (no -D U01_NEVER).
+    32	<IfDefine U01_NEVER>
+    33	    <Directory B/www/two/ifdef>
+    34	        AllowOverride All
+    35	    </Directory>
+    36	</IfDefine>
+    37	# A path the move does not match.
+    38	<Directory "B/www/three/[b]racket">
+    39	    AllowOverride All
+    40	</Directory>
+--- B/run/modphp/conf/sites/blog.conf
+     1	<VirtualHost 127.0.0.1:4573>
+     2	    ServerName blog.test
+     3	    DocumentRoot B/www/blog
+     4	    <Directory B/www/blog>
+     5	        AllowOverride All
+     6	    </Directory>
+     7	    <Directory B/www/blog/none>
+     8	        AllowOverride None
+     9	    </Directory>
+    10	    <Directory B/www/blog/fileinfo>
+    11	        AllowOverride FileInfo
+    12	    </Directory>
+    13	    <Directory B/www/blog/optidx>
+    14	        AllowOverride Options=Indexes
+    15	    </Directory>
+    16	    <Directory B/www/blog/list>
+    17	        AllowOverride None
+    18	        AllowOverrideList php_value
+    19	    </Directory>
+    20	    <Directory B/www/blog/deep/off>
+    21	        AllowOverride None
+    22	    </Directory>
+    23	    <Directory B/www/blog/same>
+    24	        AllowOverride All
+    25	    </Directory>
+    26	    <Directory B/www/blog/same2>
+    27	        AllowOverride None
+    28	    </Directory>
+    29	    <DirectoryMatch "^B/www/blog/rx/">
+    30	        AllowOverride All
+    31	        php_value precision 9
+    32	    </DirectoryMatch>
+    33	    <Directory ~ "^B/www/blog/rxlit/">
+    34	        AllowOverride All
+    35	        php_value precision 10
+    36	    </Directory>
+    37	    <Directory B/www/blog/nonfatal>
+    38	        AllowOverride FileInfo Nonfatal=Override
+    39	    </Directory>
+    40	    <Directory B/www/blog/rwauth>
+    41	        AllowOverride AuthConfig
+    42	    </Directory>
+    43	</VirtualHost>
+--- B/run/modphp/conf/sites/two.conf
+     1	<VirtualHost 127.0.0.1:4573>
+     2	    ServerName two.test
+     3	    DocumentRoot B/www/two
+     4
+     5	</VirtualHost>
+--- B/run/modphp/conf/sites/three.conf
+     1	<VirtualHost 127.0.0.1:4573>
+     2	    ServerName three.test
+     3	    DocumentRoot B/www/three
+     4
+     5	</VirtualHost>
+--- apache2 -t (modphp)
+  AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+  Syntax OK
+AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+--- started apache2 (modphp): pid 10346 from B/run/modphp/run/httpd.pid
+--- apache2 -M (modphp):
+   core_module (static) so_module (static) watchdog_module (static) http_module (static) log_config_module (static) logio_module (static) version_module (static) unixd_module (static) mpm_prefork_module (shared) authz_core_module (shared) mime_module (shared) dir_module (shared) php_module (shared) rewrite_module (shared)
+--- GET http://blog.test/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://blog.test/sub/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3001'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://blog.test/none/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://blog.test/fileinfo/index.php (modphp): HTTP 500
+  500 Internal Server Error
+  Internal Server Error
+  The server encountered an internal error or
+  misconfiguration and was unable to complete
+  your request.
+  Please contact the server administrato
+--- GET http://blog.test/optidx/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3004'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://blog.test/list/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3005'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://blog.test/list/pf/index.php (modphp): HTTP 500
+  500 Internal Server Error
+  Internal Server Error
+  The server encountered an internal error or
+  misconfiguration and was unable to complete
+  your request.
+  Please contact the server administrato
+--- GET http://blog.test/deep/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3006'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://blog.test/deep/off/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3006'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://blog.test/deep2/sub/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://blog.test/same/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3010'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://blog.test/same2/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://blog.test/rx/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='9'
+  display_errors=''
+--- GET http://blog.test/rxlit/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='10'
+  display_errors=''
+--- GET http://blog.test/nonfatal/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://blog.test/rwauth/index.php (modphp): HTTP 500
+  500 Internal Server Error
+  Internal Server Error
+  The server encountered an internal error or
+  misconfiguration and was unable to complete
+  your request.
+  Please contact the server administrato
+--- GET http://two.test/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://two.test/none/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://two.test/nonedeny/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://two.test/wild/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3022'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://two.test/wild/a/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3022'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://two.test/ifdef/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://three.test/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://three.test/bracket/index.php (modphp): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='3023'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- stopped apache2 (modphp) pid 10346 (by its pid file)
+--- error.log (modphp)
+  [Sat Dec 12 01:10:26.881007 2026] [mpm_prefork:notice] [pid 10346] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Sat Dec 12 01:10:26.881022 2026] [core:notice] [pid 10346] AH00094: Command line: 'apache2 -f B/run/modphp/conf/httpd.conf'
+  [Sat Dec 12 01:10:26.992824 2026] [core:alert] [pid 10349] [client 127.0.0.1:43244] B/www/blog/fileinfo/.htaccess: php_value not allowed here
+  [Sat Dec 12 01:10:27.014924 2026] [core:alert] [pid 10349] [client 127.0.0.1:43272] B/www/blog/list/pf/.htaccess: php_flag not allowed here
+  [Sat Dec 12 01:10:27.077854 2026] [core:warn] [pid 10349] AH02295: php_value in .htaccess forbidden by AllowOverride
+  [Sat Dec 12 01:10:27.085494 2026] [core:alert] [pid 10349] [client 127.0.0.1:43348] B/www/blog/rwauth/.htaccess: RewriteEngine not allowed here
+  [Sat Dec 12 01:10:27.166133 2026] [mpm_prefork:notice] [pid 10346] AH00169: caught SIGTERM, shutting down
+
+### The move's code on the same files (modphp): go test -overlay, temporary zz_u01_proof_test.go
+
+=== site blog.test (/etc/apache2/sites/blog.conf line 1), DocumentRoot W/blog
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 14 folder lines
+plan: carried: deep/.htaccess max_input_vars: PHP setting 3006 for the folder /deep/ and the folders below it
+plan: carried: list/.htaccess max_input_vars: PHP setting 3005 for the folder /list/ and the folders below it
+plan: carried: optidx/.htaccess max_input_vars: PHP setting 3004 for the folder /optidx/ and the folders below it
+plan: carried: same/.htaccess max_input_vars: PHP setting 3010 for the folder /same/ and the folders below it
+plan: carried: sub/.htaccess max_input_vars: PHP setting 3001 for the folder /sub/ and the folders below it
+plan: warning: fileinfo/.htaccess line 1 (php_value max_input_vars): the old server's Apache answered the folder /fileinfo/ and those below it with 500 (php_value not allowed here): AllowOverride FileInfo (/etc/apache2/sites/blog.conf line 11) holds there and does not allow php_value (it needs Options). Its PHP settings are not carried: check the folder on the copy before cutover.
+plan: warning: list/pf/.htaccess line 1 (php_flag display_errors): the old server's Apache answered the folder /list/pf/ and those below it with 500 (php_flag not allowed here): AllowOverride None (/etc/apache2/sites/blog.conf line 17) holds there and does not allow php_flag (it needs Options), nor does AllowOverrideList php_value (/etc/apache2/sites/blog.conf line 18). Its PHP settings are not carried: check the folder on the copy before cutover.
+plan: not carried [info] /etc/apache2/sites/blog.conf line 1: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+plan: not carried [php] deep/off/.htaccess line 1: The PHP settings in the .htaccess of the folder /deep/off/ (deep/off/.htaccess line 1) are not carried: the old server's Apache never read that file, because AllowOverride None (/etc/apache2/sites/blog.conf line 21) holds for the folder, with no AllowOverrideList, so they did nothing there.
+plan: not carried [php] deep2/sub/.htaccess line 1: The PHP settings in the .htaccess of the folder /deep2/sub/ (deep2/sub/.htaccess line 1) are not carried: the old server's Apache never read that file, because AllowOverride None (/etc/apache2/conf.d/dirs.conf line 11) holds for the folder, with no AllowOverrideList, so they did nothing there.
+plan: not carried [php] none/.htaccess line 1: The PHP settings in the .htaccess of the folder /none/ (none/.htaccess line 1) are not carried: the old server's Apache never read that file, because AllowOverride None (/etc/apache2/sites/blog.conf line 8) holds for the folder, with no AllowOverrideList, so they did nothing there.
+plan: not carried [php] rx/.htaccess line 1: The PHP settings in the .htaccess of the folder /rx/ (rx/.htaccess line 1) are not carried: the old server's Apache never read that file, because AllowOverride None (/etc/apache2/conf.d/dirs.conf line 22) holds for the folder, with no AllowOverrideList, so they did nothing there.
+plan: not carried [php] rxlit/.htaccess line 1: The PHP settings in the .htaccess of the folder /rxlit/ (rxlit/.htaccess line 1) are not carried: the old server's Apache never read that file, because AllowOverride None (/etc/apache2/conf.d/dirs.conf line 25) holds for the folder, with no AllowOverrideList, so they did nothing there.
+plan: not carried [php] same2/.htaccess line 1: The PHP settings in the .htaccess of the folder /same2/ (same2/.htaccess line 1) are not carried: the old server's Apache never read that file, because AllowOverride None (/etc/apache2/sites/blog.conf line 27) holds for the folder, with no AllowOverrideList, so they did nothing there.
+plan: not carried [php] nonfatal/.htaccess line 1: The PHP setting max_input_vars for the folder /nonfatal/, in the folder's .htaccess (nonfatal/.htaccess line 1), is not carried: AllowOverride FileInfo Nonfatal=Override (/etc/apache2/sites/blog.conf line 38) holds there and does not allow php_value (it needs Options), and its Nonfatal option made Apache skip such a line, so the line did nothing on the old server.
+PASS   blog /deep/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /deep/ max_input_vars: live 3006, copy 3006
+PASS   blog /deep/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   blog /deep/off/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /deep/off/ max_input_vars: live 3006, copy 3006
+PASS   blog /deep/off/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   blog /deep/off/: deep/off/.htaccess carries nothing, and the plan names it
+PASS   blog /deep2/sub/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /deep2/sub/ max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   blog /deep2/sub/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   blog /deep2/sub/: deep2/sub/.htaccess carries nothing, and the plan names it
+PASS   blog /fileinfo/: live HTTP 500; the plan warns of fileinfo/.htaccess (the copy would serve the folder)
+PASS   blog /fileinfo/: nothing of fileinfo/.htaccess carries
+PASS   blog /list/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /list/ max_input_vars: live 3005, copy 3005
+PASS   blog /list/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   blog /list/pf/: live HTTP 500; the plan warns of list/pf/.htaccess (the copy would serve the folder)
+PASS   blog /list/pf/: nothing of list/pf/.htaccess carries
+PASS   blog /none/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /none/ max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   blog /none/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   blog /none/: none/.htaccess carries nothing, and the plan names it
+PASS   blog /nonfatal/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /nonfatal/ max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   blog /nonfatal/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   blog /nonfatal/: nonfatal/.htaccess carries nothing, and the plan names it
+PASS   blog /optidx/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /optidx/ max_input_vars: live 3004, copy 3004
+PASS   blog /optidx/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   blog / memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog / max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   blog / max_execution_time: live 30, copy (not set: php.ini's)
+GAP    blog /rwauth/: live HTTP 500 (RewriteEngine not allowed here), and the move does not judge a .htaccess's other rules by AllowOverride yet (documented follow-up, not counted)
+PASS   blog /rx/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /rx/ max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   blog /rx/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   blog /rx/: rx/.htaccess carries nothing, and the plan names it
+PASS   blog /rxlit/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /rxlit/ max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   blog /rxlit/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   blog /rxlit/: rxlit/.htaccess carries nothing, and the plan names it
+PASS   blog /same/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /same/ max_input_vars: live 3010, copy 3010
+PASS   blog /same/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   blog /same2/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /same2/ max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   blog /same2/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   blog /same2/: same2/.htaccess carries nothing, and the plan names it
+PASS   blog /sub/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   blog /sub/ max_input_vars: live 3001, copy 3001
+PASS   blog /sub/ max_execution_time: live 30, copy (not set: php.ini's)
+
+=== site three.test (/etc/apache2/sites/three.conf line 1), DocumentRoot W/three
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 1 folder lines
+plan: carried: bracket/.htaccess max_input_vars: PHP setting 3023 for the folder /bracket/ and the folders below it
+plan: not carried [info] /etc/apache2/sites/three.conf line 1: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+plan: not carried [php] bracket/.htaccess line 1: Whether the old server's Apache read the .htaccess of the folder /bracket/ (bracket/.htaccess) is not known: AllowOverride All (/etc/apache2/conf.d/dirs.conf line 39) may hold for the folder, and Sifruno cannot tell what it set: it stands in <Directory W/three/[b]racket> (/etc/apache2/conf.d/dirs.conf line 38), whose path Sifruno does not match against the website's folders. Sifruno carries its PHP settings as written: check the folder's pages on the copy before cutover.
+PASS   three /bracket/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   three /bracket/ max_input_vars: live 3023, copy 3023
+PASS   three /bracket/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   three /bracket/: not known: bracket/.htaccess carries as read, with a note that says so
+PASS   three / memory_limit: live 128M, copy (not set: php.ini's)
+PASS   three / max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   three / max_execution_time: live 30, copy (not set: php.ini's)
+
+=== site two.test (/etc/apache2/sites/two.conf line 1), DocumentRoot W/two
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict compat, native true, 4 folder lines
+plan: carried: ifdef/.htaccess max_input_vars: PHP setting 3024 for the folder /ifdef/ and the folders below it
+plan: carried: wild/.htaccess max_input_vars: PHP setting 3022 for the folder /wild/ and the folders below it
+plan: warning: nonedeny/.htaccess (AllowOverride): the old server's Apache never read this file, because AllowOverride None (/etc/apache2/conf.d/dirs.conf line 6) holds for the folder, with no AllowOverrideList, so its rules did nothing there. The copy applies the rules Sifruno carries from it to the folder /nonedeny/ and those below it: check them before cutover, and if they are not wanted, delete the file on the old server before the move.
+plan: not carried [info] /etc/apache2/sites/two.conf line 1: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+plan: not carried [php] none/.htaccess line 1: The PHP settings in the .htaccess of the folder /none/ (none/.htaccess line 1) are not carried: the old server's Apache never read that file, because AllowOverride None (/etc/apache2/conf.d/dirs.conf line 6) holds for the folder, with no AllowOverrideList, so they did nothing there.
+plan: not carried [php] nonedeny/.htaccess line 2: The PHP settings in the .htaccess of the folder /nonedeny/ (nonedeny/.htaccess line 2) are not carried: the old server's Apache never read that file, because AllowOverride None (/etc/apache2/conf.d/dirs.conf line 6) holds for the folder, with no AllowOverrideList, so they did nothing there.
+plan: not carried [php] ifdef/.htaccess line 1: Whether the old server's Apache read the .htaccess of the folder /ifdef/ (ifdef/.htaccess) is not known: AllowOverride All (/etc/apache2/conf.d/dirs.conf line 34) may hold for the folder, and Sifruno cannot tell what it set: it stands inside <IfDefine U01_NEVER> (/etc/apache2/conf.d/dirs.conf line 32), which Apache reads only when its condition holds, and whether it held on the old server is not known. Sifruno carries its PHP settings as written: check the folder's pages on the copy before cutover.
+PASS   two /ifdef/ memory_limit: live 128M, copy (not set: php.ini's)
+UNKNOWN two /ifdef/ max_input_vars: live 1000, copy 3024: the plan says whether Apache read ifdef/.htaccess is not known, and carries its lines as read (not counted)
+PASS   two /ifdef/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   two /ifdef/: not known: ifdef/.htaccess carries as read, with a note that says so
+PASS   two /none/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   two /none/ max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   two /none/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   two /none/: none/.htaccess carries nothing, and the plan names it
+PASS   two /nonedeny/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   two /nonedeny/ max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   two /nonedeny/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   two /nonedeny/: nonedeny/.htaccess carries nothing, and the plan names it
+PASS   two /nonedeny/: live HTTP 200 although nonedeny/.htaccess says Require all denied (Apache never read it); the plan warns that the copy would apply it
+PASS   two / memory_limit: live 128M, copy (not set: php.ini's)
+PASS   two / max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   two / max_execution_time: live 30, copy (not set: php.ini's)
+PASS   two /wild/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   two /wild/ max_input_vars: live 3022, copy 3022
+PASS   two /wild/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   two /wild/a/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   two /wild/a/ max_input_vars: live 3022, copy 3022
+PASS   two /wild/a/ max_execution_time: live 30, copy (not set: php.ini's)
+
+| folder | Apache 2.4.58 answered | the move's plan |
+|---|---|---|
+| blog /deep/ | HTTP 200 max_input_vars=3006 | carries its PHP lines |
+| blog /deep/off/ | HTTP 200 max_input_vars=3006 | note: never read, PHP lines not carried |
+| blog /deep2/sub/ | HTTP 200 max_input_vars=1000 | note: never read, PHP lines not carried |
+| blog /fileinfo/ | HTTP 500 (php_value not allowed here) | warning: 500 not allowed here |
+| blog /list/ | HTTP 200 max_input_vars=3005 | carries its PHP lines |
+| blog /list/pf/ | HTTP 500 (php_flag not allowed here) | warning: 500 not allowed here |
+| blog /none/ | HTTP 200 max_input_vars=1000 | note: never read, PHP lines not carried |
+| blog /nonfatal/ | HTTP 200 max_input_vars=1000 | note: Apache skipped the line (Nonfatal) |
+| blog /optidx/ | HTTP 200 max_input_vars=3004 | carries its PHP lines |
+| blog / | HTTP 200 max_input_vars=1000 | (no .htaccess) |
+| blog /rwauth/ | HTTP 500 (RewriteEngine not allowed here) | nothing |
+| blog /rx/ | HTTP 200 max_input_vars=1000 precision=9 | note: never read, PHP lines not carried |
+| blog /rxlit/ | HTTP 200 max_input_vars=1000 precision=10 | note: never read, PHP lines not carried |
+| blog /same/ | HTTP 200 max_input_vars=3010 | carries its PHP lines |
+| blog /same2/ | HTTP 200 max_input_vars=1000 | note: never read, PHP lines not carried |
+| blog /sub/ | HTTP 200 max_input_vars=3001 | carries its PHP lines |
+| three /bracket/ | HTTP 200 max_input_vars=3023 | carries its PHP lines; note: whether Apache read it is not known |
+| three / | HTTP 200 max_input_vars=1000 | (no .htaccess) |
+| two /ifdef/ | HTTP 200 max_input_vars=1000 | carries its PHP lines; note: whether Apache read it is not known |
+| two /none/ | HTTP 200 max_input_vars=1000 | note: never read, PHP lines not carried |
+| two /nonedeny/ | HTTP 200 max_input_vars=1000 | note: never read, PHP lines not carried; warning: Apache never read it, the copy applies its rules |
+| two / | HTTP 200 max_input_vars=1000 | (no .htaccess) |
+| two /wild/ | HTTP 200 max_input_vars=3022 | carries its PHP lines |
+| two /wild/a/ | HTTP 200 max_input_vars=3022 | (no .htaccess) |
+
+checks: 78 passed, 0 failed
+--- PASS: TestZZU01AllowOverrideProof (0.00s)
+PASS
+ok  	sifruno/internal/hostaccounts	0.016s
+go test exit (modphp): 0
+
+### 2. unset: Apache with mod_php 8.3 and no AllowOverride line, on 127.0.0.1:4574
+--- B/run/unset/conf/httpd.conf
+     1	ServerRoot B/run/unset/conf
+     2	ServerName localhost
+     3	Listen 127.0.0.1:4574
+     4	PidFile B/run/unset/run/httpd.pid
+     5	DefaultRuntimeDir B/run/unset/run
+     6	Mutex file:B/run/unset/run default
+     7	ErrorLog B/run/unset/logs/error.log
+     8	LogLevel warn
+     9	User nobody
+    10	Group nogroup
+    11	StartServers 1
+    12	ServerLimit 2
+    13	LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so
+    14	LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+    15	LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+    16	LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+    17	LoadModule php_module /usr/lib/apache2/modules/libphp8.3.so
+    18
+    19	TypesConfig /etc/mime.types
+    20	DirectoryIndex index.php
+    21	IncludeOptional conf.d/*.conf
+    22	IncludeOptional sites/*.conf
+--- B/run/unset/conf/conf.d/php.conf
+     1	# mod_php's handler, as Debian's mods-available/php8.3.conf sets it.
+     2	<FilesMatch ".+\.ph(?:ar|p|tml)$">
+     3	    SetHandler application/x-httpd-php
+     4	</FilesMatch>
+--- B/run/unset/conf/conf.d/dirs.conf
+     1	<Directory />
+     2	    Require all granted
+     3	</Directory>
+--- B/run/unset/conf/sites/unset.conf
+     1	<VirtualHost 127.0.0.1:4574>
+     2	    ServerName unset.test
+     3	    DocumentRoot B/www/unset
+     4
+     5	</VirtualHost>
+--- apache2 -t (unset)
+  AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+  Syntax OK
+AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+--- started apache2 (unset): pid 10714 from B/run/unset/run/httpd.pid
+--- apache2 -M (unset):
+   core_module (static) so_module (static) watchdog_module (static) http_module (static) log_config_module (static) logio_module (static) version_module (static) unixd_module (static) mpm_prefork_module (shared) authz_core_module (shared) mime_module (shared) dir_module (shared) php_module (shared)
+--- GET http://unset.test/index.php (unset): HTTP 200
+  sapi=apache2handler
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://unset.test/sub/index.php (unset): HTTP 500
+  500 Internal Server Error
+  Internal Server Error
+  The server encountered an internal error or
+  misconfiguration and was unable to complete
+  your request.
+  Please contact the server administrato
+--- stopped apache2 (unset) pid 10714 (by its pid file)
+--- error.log (unset)
+  [Sat Dec 12 01:10:36.595189 2026] [mpm_prefork:notice] [pid 10714] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Sat Dec 12 01:10:36.595283 2026] [core:notice] [pid 10714] AH00094: Command line: 'apache2 -f B/run/unset/conf/httpd.conf'
+  [Sat Dec 12 01:10:36.693667 2026] [core:alert] [pid 10717] [client 127.0.0.1:50238] B/www/unset/sub/.htaccess: php_value not allowed here
+  [Sat Dec 12 01:10:36.715387 2026] [mpm_prefork:notice] [pid 10714] AH00169: caught SIGTERM, shutting down
+
+### The move's code on the same files (unset): go test -overlay, temporary zz_u01_proof_test.go
+
+=== site unset.test (/etc/apache2/sites/unset.conf line 1), DocumentRoot W/unset
+site: server apache, mod_php true, PHPPass "", refused 0
+scan: verdict native, native true, 1 folder lines
+plan: warning: sub/.htaccess line 1 (php_value max_input_vars): the old server's Apache answered the folder /sub/ and those below it with 500 (php_value not allowed here): no AllowOverride line holds for the folder, and without one Apache 2.4 lets a .htaccess hold no directive. Its PHP settings are not carried: check the folder on the copy before cutover.
+plan: not carried [info] /etc/apache2/sites/unset.conf line 1: The website's PHP ran in Apache's mod_php on the old server: the old server's own Apache configuration hands PHP files to it (/etc/apache2/conf.d/php.conf line 3), and the virtual host to no other handler. So the PHP settings Apache gave it are carried: its virtual host's and those of Apache's main server that held for it, merged as Apache merged them, under the root .htaccess's as mod_php applied them, and no PHP-FPM pool's or .user.ini's.
+PASS   unset / memory_limit: live 128M, copy (not set: php.ini's)
+PASS   unset / max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   unset / max_execution_time: live 30, copy (not set: php.ini's)
+PASS   unset /sub/: live HTTP 500; the plan warns of sub/.htaccess (the copy would serve the folder)
+PASS   unset /sub/: nothing of sub/.htaccess carries
+
+| folder | Apache 2.4.58 answered | the move's plan |
+|---|---|---|
+| unset / | HTTP 200 max_input_vars=1000 | (no .htaccess) |
+| unset /sub/ | HTTP 500 (php_value not allowed here) | warning: 500 not allowed here |
+
+checks: 5 passed, 0 failed
+--- PASS: TestZZU01AllowOverrideProof (0.00s)
+PASS
+ok  	sifruno/internal/hostaccounts	0.012s
+go test exit (unset): 0
+
+### PHP-FPM 8.3 (private)
+--- started php-fpm8.3: pid 10806 from B/run/fpm/php-fpm.pid, socket B/run/fpm/php-fpm.sock
+
+### 3. fpmmodphp: Apache with mod_php loaded, the vhost handing PHP to PHP-FPM 8.3, on 127.0.0.1:4575
+--- B/run/fpmmodphp/conf/httpd.conf
+     1	ServerRoot B/run/fpmmodphp/conf
+     2	ServerName localhost
+     3	Listen 127.0.0.1:4575
+     4	PidFile B/run/fpmmodphp/run/httpd.pid
+     5	DefaultRuntimeDir B/run/fpmmodphp/run
+     6	Mutex file:B/run/fpmmodphp/run default
+     7	ErrorLog B/run/fpmmodphp/logs/error.log
+     8	LogLevel warn
+     9	User nobody
+    10	Group nogroup
+    11	StartServers 1
+    12	ServerLimit 2
+    13	LoadModule mpm_prefork_module /usr/lib/apache2/modules/mod_mpm_prefork.so
+    14	LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+    15	LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+    16	LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+    17	LoadModule php_module /usr/lib/apache2/modules/libphp8.3.so
+    18	LoadModule proxy_module /usr/lib/apache2/modules/mod_proxy.so
+    19	LoadModule proxy_fcgi_module /usr/lib/apache2/modules/mod_proxy_fcgi.so
+    20	TypesConfig /etc/mime.types
+    21	DirectoryIndex index.php
+    22	IncludeOptional conf.d/*.conf
+    23	IncludeOptional sites/*.conf
+--- B/run/fpmmodphp/conf/conf.d/dirs.conf
+     1	<Directory />
+     2	    AllowOverride None
+     3	    Require all denied
+     4	</Directory>
+     5	<Directory B/www>
+     6	    AllowOverride None
+     7	    Require all granted
+     8	</Directory>
+--- B/run/fpmmodphp/conf/sites/fpm.conf
+     1	<VirtualHost 127.0.0.1:4575>
+     2	    ServerName fpm.test
+     3	    DocumentRoot B/www/fpm
+     4	    <FilesMatch "\.php$">
+     5	        SetHandler "proxy:unix:B/run/fpm/php-fpm.sock|fcgi://localhost"
+     6	    </FilesMatch>
+     7	    <Directory B/www/fpm>
+     8	        AllowOverride All
+     9	    </Directory>
+    10	    <Directory B/www/fpm/fileinfo>
+    11	        AllowOverride FileInfo
+    12	    </Directory>
+    13	    <Directory B/www/fpm/none>
+    14	        AllowOverride None
+    15	    </Directory>
+    16	</VirtualHost>
+--- apache2 -t (fpmmodphp)
+  AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+  Syntax OK
+AH00180: WARNING: MaxRequestWorkers of 256 exceeds ServerLimit value of 2 servers, decreasing MaxRequestWorkers to 2. To increase, please see the ServerLimit directive.
+--- started apache2 (fpmmodphp): pid 10826 from B/run/fpmmodphp/run/httpd.pid
+--- apache2 -M (fpmmodphp):
+   core_module (static) so_module (static) watchdog_module (static) http_module (static) log_config_module (static) logio_module (static) version_module (static) unixd_module (static) mpm_prefork_module (shared) authz_core_module (shared) mime_module (shared) dir_module (shared) php_module (shared) proxy_module (shared) proxy_fcgi_module (shared)
+--- GET http://fpm.test/index.php (fpmmodphp): HTTP 200
+  sapi=fpm-fcgi
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://fpm.test/all/index.php (fpmmodphp): HTTP 200
+  sapi=fpm-fcgi
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- GET http://fpm.test/fileinfo/index.php (fpmmodphp): HTTP 500
+  500 Internal Server Error
+  Internal Server Error
+  The server encountered an internal error or
+  misconfiguration and was unable to complete
+  your request.
+  Please contact the server administrato
+--- GET http://fpm.test/none/index.php (fpmmodphp): HTTP 200
+  sapi=fpm-fcgi
+  memory_limit='128M'
+  max_input_vars='1000'
+  max_execution_time='30'
+  precision='14'
+  display_errors=''
+--- stopped apache2 (fpmmodphp) pid 10826 (by its pid file)
+--- error.log (fpmmodphp)
+  [Sat Dec 12 01:10:38.723818 2026] [mpm_prefork:notice] [pid 10826] AH00163: Apache/2.4.58 (Ubuntu) configured -- resuming normal operations
+  [Sat Dec 12 01:10:38.723835 2026] [core:notice] [pid 10826] AH00094: Command line: 'apache2 -f B/run/fpmmodphp/conf/httpd.conf'
+  [Sat Dec 12 01:10:38.832922 2026] [core:alert] [pid 10829] [client 127.0.0.1:56170] B/www/fpm/fileinfo/.htaccess: php_value not allowed here
+  [Sat Dec 12 01:10:38.862260 2026] [mpm_prefork:notice] [pid 10826] AH00169: caught SIGTERM, shutting down
+
+### The move's code on the same files (fpmmodphp): go test -overlay, temporary zz_u01_proof_test.go
+
+=== site fpm.test (/etc/apache2/sites/fpm.conf line 1), DocumentRoot W/fpm
+site: server apache, mod_php false, PHPPass "proxy:unix:R/fpm/php-fpm.sock|fcgi://localhost", refused 0
+scan: verdict native, native true, 3 folder lines
+plan: warning: fileinfo/.htaccess line 1 (php_value max_input_vars): the old server's Apache answered the folder /fileinfo/ and those below it with 500 (php_value not allowed here): AllowOverride FileInfo (/etc/apache2/sites/fpm.conf line 11) holds there and does not allow php_value (it needs Options). Its PHP settings are not carried: check the folder on the copy before cutover.
+plan: not carried [php] none/.htaccess line 1: The PHP settings in the .htaccess of the folder /none/ (none/.htaccess line 1) are not carried: the old server's Apache never read that file, because AllowOverride None (/etc/apache2/sites/fpm.conf line 14) holds for the folder, with no AllowOverrideList, so they did nothing there.
+plan: not carried [php] all/.htaccess line 1: The PHP settings in the .htaccess of the folder /all/ (all/.htaccess line 1) are not carried: the website's PHP ran in PHP-FPM on the old server (proxy:unix:R/fpm/php-fpm.sock|fcgi://localhost), and PHP-FPM reads no .htaccess file, so they did nothing for the website's PHP there. On the copy the folder runs with the website's PHP settings, as it did there.
+PASS   fpm /all/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   fpm /all/ max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   fpm /all/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   fpm /all/: all/.htaccess carries nothing, and the plan names it
+PASS   fpm /fileinfo/: live HTTP 500; the plan warns of fileinfo/.htaccess (the copy would serve the folder)
+PASS   fpm /fileinfo/: nothing of fileinfo/.htaccess carries
+PASS   fpm /none/ memory_limit: live 128M, copy (not set: php.ini's)
+PASS   fpm /none/ max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   fpm /none/ max_execution_time: live 30, copy (not set: php.ini's)
+PASS   fpm /none/: none/.htaccess carries nothing, and the plan names it
+PASS   fpm / memory_limit: live 128M, copy (not set: php.ini's)
+PASS   fpm / max_input_vars: live 1000, copy (not set: php.ini's)
+PASS   fpm / max_execution_time: live 30, copy (not set: php.ini's)
+
+| folder | Apache 2.4.58 answered | the move's plan |
+|---|---|---|
+| fpm /all/ | HTTP 200 max_input_vars=1000 | note: PHP-FPM read no .htaccess |
+| fpm /fileinfo/ | HTTP 500 (php_value not allowed here) | warning: 500 not allowed here |
+| fpm /none/ | HTTP 200 max_input_vars=1000 | note: never read, PHP lines not carried |
+| fpm / | HTTP 200 max_input_vars=1000 | (no .htaccess) |
+
+checks: 13 passed, 0 failed
+--- PASS: TestZZU01AllowOverrideProof (0.00s)
+PASS
+ok  	sifruno/internal/hostaccounts	0.014s
+go test exit (fpmmodphp): 0
+
+--- stopped php-fpm8.3 pid 10806 (by its pid file)
+--- php-fpm.log
+  [12-Dec-2026 01:10:38] NOTICE: fpm is running, pid 10806
+  [12-Dec-2026 01:10:38] NOTICE: ready to handle connections
+  [12-Dec-2026 01:10:38] NOTICE: systemd monitor interval set to 10000ms
+  [12-Dec-2026 01:10:40] NOTICE: Terminating ...
+  [12-Dec-2026 01:10:40] NOTICE: exiting, bye-bye!
+
+### apache2 or php-fpm processes left that name the run's folder
+  (none)
+### git status of the worktree (the overlay test is not in it)
+go test exits: modphp=0 unset=0 fpmmodphp=0
+base folder to remove: <tmp>

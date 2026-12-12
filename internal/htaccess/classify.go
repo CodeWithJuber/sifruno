@@ -132,10 +132,14 @@ type Finding struct {
 	// Redirect and ErrorPage are what a converted redirect or
 	// ErrorDocument line becomes in the vhost (redirect.go), and
 	// PHPSetting what a converted php_value or php_flag line becomes
-	// (phpsettings.go).
-	Redirect   *Redirect   `json:"redirect,omitempty"`
-	ErrorPage  *ErrorPage  `json:"error_page,omitempty"`
-	PHPSetting *PHPSetting `json:"php_setting,omitempty"`
+	// (phpsettings.go). FolderPHP is a php_value or php_flag line of a
+	// folder's .htaccess as a move judges it for that folder
+	// (folderphp.go): carried where the old server's PHP applied it,
+	// named in the move's plan otherwise.
+	Redirect   *Redirect      `json:"redirect,omitempty"`
+	ErrorPage  *ErrorPage     `json:"error_page,omitempty"`
+	PHPSetting *PHPSetting    `json:"php_setting,omitempty"`
+	FolderPHP  *FolderPHPLine `json:"folder_php,omitempty"`
 }
 
 // AccessRule groups access findings that a verify step would test together.
@@ -261,6 +265,10 @@ type scope struct {
 	// skips as a whole.
 	headers bool
 	vendor  bool
+	// modules are the names the <IfModule> sections around a line give,
+	// outermost first, as written ("!" included): a move judges a folder's
+	// PHP line by them (FolderPHPLine.Modules).
+	modules []string
 }
 
 func (s scope) plain() bool { return s.files == "" && s.methods == "" && !s.conditional }
@@ -342,6 +350,7 @@ func (c *classifier) section(n *Node, sc scope) {
 	case "ifmodule":
 		f.Honoured = true
 		f.Reason = "module wrapper; OLS reads through it without testing the module"
+		inner.modules = append(sc.modules[:len(sc.modules):len(sc.modules)], strings.Join(n.Args, " "))
 		if strings.HasPrefix(arg, "!") {
 			inner.negated = true
 			f.Reason = "negated module wrapper; Apache skips it when the module is loaded, OLS reads through it"
@@ -529,7 +538,7 @@ func (c *classifier) directive(n *Node, sc scope) Finding {
 		case "errordocument":
 			f.Handling, reason, f.ErrorPage = c.convertErrorDocument(n.Args, sc)
 		case "php_value", "php_flag", "php_admin_value", "php_admin_flag":
-			f.Handling, reason, f.PHPSetting = c.convertPHP(name, n.Args, sc)
+			f.Handling, reason, f.PHPSetting, f.FolderPHP = c.convertPHP(name, n.Args, sc)
 		default:
 			f.Handling, reason, f.PHP = handle(name, n.Args, c.envRead, c.headerEnv)
 		}
@@ -545,6 +554,9 @@ func (c *classifier) directive(n *Node, sc scope) Finding {
 		}
 		if f.PHPSetting != nil {
 			f.PHPSetting.Line = n.Line
+		}
+		if f.FolderPHP != nil {
+			f.FolderPHP.Line = n.Line
 		}
 	}
 	if f.Reason == "" {

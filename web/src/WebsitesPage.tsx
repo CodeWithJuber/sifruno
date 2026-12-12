@@ -3,7 +3,7 @@ import type { ComponentProps, FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Menu } from "@base-ui/react/menu";
 import { cn } from "cn";
-import { ArrowRightLeft, CircleAlert, CircleCheck, ExternalLink, Globe, MoreHorizontal, Plus, RefreshCw, Search, SearchX, TriangleAlert } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, CircleAlert, CircleCheck, ExternalLink, Globe, LoaderCircle, MoreHorizontal, Plus, RefreshCw, Search, SearchX, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,10 +17,13 @@ import type { StatusTone } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { dateLabel } from "@/lib/api";
 import { listCustomers } from "@/lib/customers-api";
+import { arrivingText, busyRowMoves, moveStillChanging, movesReadProblem, recentMovesPollMs, rereadDelay, rowMoveText, websiteMoves } from "@/lib/move-history";
+import type { MoveLine, RowMark } from "@/lib/move-history";
 import { adminSuspendedState, changeReasonHint, noReasonGiven, reasonBody, reasonCount, reasonHint, reasonLabel, reasonProblem, suspendedBy } from "@/lib/suspend-reason";
 import { SuspensionReason } from "@/websites/SuspensionReason";
 import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
+import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import type { Website, WebsiteDeleted, WebsiteDetail, WebsiteSuspension } from "@/lib/websites-api";
 import {
@@ -31,6 +34,7 @@ import type { Fact, Tone, WebsiteCustomerFilter, WebsiteListFilter, WebsiteStatu
 import { replaceRow, rowEntries, rowProblemWhat, stateDone, stateFailed, viewAsFailed } from "@/lib/website-rows";
 import type { RowAccess, RowCustomers, RowEntry } from "@/lib/website-rows";
 import { contactHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
+import { useRecentMoves } from "@/move/MoveHistory";
 import { useShell } from "@/shell/context";
 import { LimitsSection } from "@/websites/LimitsSection";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
@@ -238,6 +242,66 @@ export function WebsitesList() {
   const whose = useMemo(() => customers.data ? loginsByWebsite(customers.data.items) : undefined, [customers.data]);
   const column: CustomerColumn | undefined = !showCustomers ? undefined : whose ? { state: "ready", whose } : customers.problem ? { state: "failed" } : { state: "reading" };
   const rows = useRowActions(sites, replace, retry, showCustomers ? whose : undefined);
+  // The admin's moves (lib/move-history.ts): a website being moved in is
+  // marked on its row from the move it carries in the list (read from the
+  // move's own record, however old), and a running move, which has no row
+  // until it is copied, is one line above the table, from the server's
+  // newest 20 jobs. Moves are the admin's only; a customer, and an admin
+  // viewing as one (this list may stay open across the switch), sees none
+  // of them. While the jobs could not be read, only that line is missing.
+  const readsMoves = !viewer.restricted && viewer.can("GET /api/v1/websites/jobs");
+  const moves = useRecentMoves(readsMoves);
+  const into = useMemo(() => websiteMoves(readsMoves, sites, moves.jobs, moves.problem), [readsMoves, sites, moves.jobs, moves.problem]);
+  // A row whose move still compares or ends its last step changes soon.
+  // Each such move is read again on its own after each answer, as the Move
+  // page reads its moves (a cheap read; the whole list costs the server a
+  // disk-use reading per website), and the websites once a move would give
+  // its row a new mark. A read that failed is tried again later, less often
+  // each time (rereadDelay); a move that is gone, or a sign-in that ended,
+  // reads the websites again, whose answer or problem says what is true.
+  // A login that cannot read a move on its own reads the websites instead.
+  const readsMove = readsMoves && viewer.can("GET /api/v1/websites/jobs/{id}");
+  const busyMoves = busyRowMoves(into.rows).join(",");
+  useEffect(() => {
+    if (!busyMoves) return;
+    if (!readsMove) {
+      const timer = window.setTimeout(retry, recentMovesPollMs);
+      return () => window.clearTimeout(timer);
+    }
+    const ids = busyMoves.split(",");
+    const controller = new AbortController();
+    let timer: number | undefined;
+    let failures = 0;
+    const read = async () => {
+      try {
+        const jobs = await Promise.all(ids.map((id) => getWebsiteJob(id, { signal: controller.signal })));
+        if (controller.signal.aborted) return;
+        failures = 0;
+        if (jobs.every(moveStillChanging)) { timer = window.setTimeout(() => void read(), recentMovesPollMs); return; }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const status = error instanceof WordPressApiError ? error.status : 0;
+        failures += 1;
+        const wait = status === 404 ? 0 : rereadDelay(status, failures);
+        if (wait > 0) { timer = window.setTimeout(() => void read(), wait); return; }
+      }
+      retry();
+    };
+    timer = window.setTimeout(() => void read(), recentMovesPollMs);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [busyMoves, readsMove, sites, retry]);
+  // A running move that has ended while the list is open: the websites are
+  // read again, so its row shows. Only a fresh answer counts: a move that
+  // is hidden because the moves could not be read has not ended.
+  const fresh = readsMoves && !moves.problem && Boolean(moves.jobs);
+  const arriving = into.arriving.map((line) => line.id).join(",");
+  const wereArriving = useRef("");
+  useEffect(() => {
+    if (!fresh) return;
+    const now = arriving.split(",");
+    if (wereArriving.current.split(",").some((id) => id && !now.includes(id))) retry();
+    wereArriving.current = arriving;
+  }, [fresh, arriving, retry]);
 
   const [asked, setFilter] = useAddressFilter(websiteListFilter, websiteListSearch);
   // A filter the viewer has no control for, or that cannot be answered
@@ -271,11 +335,13 @@ export function WebsitesList() {
       what: "The customers of these websites could not be read.",
       next: `${customers.problem.next} ${whose ? "The Customer column is from the last successful read." : `Every website is still listed${asked.customer === "none" ? ", so the No customer filter is not applied" : ""}.`}`,
     }} />}
+    {readsMoves && sites && moves.problem && <ProblemAlert testId="website-moves-problem" problem={movesReadProblem(moves.problem)} onRetry={moves.retry} />}
+    {into.arriving.map((line) => <ArrivingMove key={line.id} line={line} />)}
     {(!sites && loading || sites && waiting) && <ListLoading />}
     {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} restricted={viewer.restricted} />}
     {sites && sites.length > 0 && !waiting && shown.length === 0 && <NoMatch filter={filter} total={sites.length} onClear={clear} />}
     {rows.notice}
-    {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} column={column} actionsOf={rows.actionsOf} busyId={rows.busyId} />}
+    {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} column={column} actionsOf={rows.actionsOf} busyId={rows.busyId} moves={into.rows} />}
     {rows.dialog}
     {canStatic && <div className="text-sm text-muted-foreground">
       Older static sites: <Link to="/websites/static" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="static-sites-link">Static sites (old)</Link>
@@ -361,6 +427,34 @@ function CustomerCell({ site, column }: { site: Website; column: CustomerColumn 
   </span>;
 }
 
+// A running move, above the table: it has no row until it is copied (the
+// list names copied websites only), so one line says where it is, with the
+// move's own page.
+function ArrivingMove({ line }: { line: MoveLine }) {
+  return <div className={`${panel} flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-3 text-sm`} data-testid="website-move-arriving" data-job={line.id}>
+    <span className="flex min-w-0 flex-1 basis-64 items-start gap-2">
+      <LoaderCircle className="mt-0.5 size-4 shrink-0 text-primary motion-safe:animate-spin" aria-hidden="true" />
+      <span className="min-w-0 wrap-anywhere text-foreground" data-testid="website-move-arriving-text">{arrivingText(line)}</span>
+    </span>
+    <Link to="/websites/move/$jobId" params={{ jobId: line.id }} className={linkButton("outline", "", "sm")} data-testid="website-move-arriving-link">
+      Open the move<span className="sr-only">: {line.title}</span><ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" />
+    </Link>
+  </div>;
+}
+
+// Under a row's status: the website is being moved in, and the link to its move.
+function RowMove({ line, domain }: { line: RowMark; domain: string }) {
+  return <span className="flex min-w-0 flex-col gap-0.5 text-xs @min-[62rem]:max-w-56" data-testid="website-move" data-state={line.state}>
+    <span className="flex min-w-0 items-start gap-1.5">
+      <ArrowRightLeft className="mt-0.5 size-3 shrink-0 text-primary" aria-hidden="true" />
+      <span className="min-w-0 wrap-anywhere text-foreground" data-testid="website-move-text">{rowMoveText(line)}</span>
+    </span>
+    <Link to="/websites/move/$jobId" params={{ jobId: line.id }} className="w-fit text-primary underline underline-offset-4 hover:decoration-2" data-testid="website-move-link">
+      Open the move<span className="sr-only"> of {domain}</span>
+    </Link>
+  </span>;
+}
+
 // The website's other domains and redirects under its name, when it has any.
 function OtherDomains({ site }: { site: Website }) {
   if (site.aliases.length === 0 && site.redirect_count === 0) return null;
@@ -442,7 +536,7 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
 const stacked = "@max-[62rem]:block";
 const stackedCell = `${stacked} @max-[62rem]:grid @max-[62rem]:grid-cols-[6rem_minmax(0,1fr)] @max-[62rem]:items-center @max-[62rem]:gap-x-3 @max-[62rem]:px-0 @max-[62rem]:py-1 @max-[62rem]:before:content-[attr(data-label)] @max-[62rem]:before:text-muted-foreground`;
 
-function SiteTable({ sites, column, actionsOf, busyId }: { sites: Website[]; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string }) {
+function SiteTable({ sites, column, actionsOf, busyId, moves }: { sites: Website[]; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string; moves: ReadonlyMap<string, RowMark> }) {
   return <div className={`${panel} @container`}>
     {/* Focusable so a keyboard can scroll it if the table is ever wider than the panel. */}
     <div className="overflow-x-auto p-2 @max-[62rem]:p-3" role="region" aria-label="Your websites" tabIndex={0}>
@@ -477,6 +571,7 @@ function SiteTable({ sites, column, actionsOf, busyId }: { sites: Website[]; col
                 <StatusBadge state={site.state} />
                 {/* The reason under the status, held to the column's width so the table does not grow. */}
                 {site.state === "suspended" && site.suspension?.reason && <SuspensionReason reason={site.suspension.reason} className="text-xs text-muted-foreground @min-[62rem]:max-w-56" testId="website-suspension-reason" />}
+                {moves.has(site.account_id) && <RowMove line={moves.get(site.account_id)!} domain={site.domain} />}
               </span>
             </TableCell>
             <TableCell data-label="Certificate" className={`${stackedCell} whitespace-normal`} data-testid="website-https" data-https={site.https.on ? "on" : "off"}>

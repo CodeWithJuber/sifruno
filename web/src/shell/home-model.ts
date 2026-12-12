@@ -7,13 +7,13 @@ import type { Reading, ServerState, Step, StepId } from "../lib/get-started";
 import { backUpStep, daysNote } from "../lib/backup-status";
 import { certificatesOffCause, certificatesOffContact, certificatesOffOn, plain, renewalCause, renewalNotice, renewalRetry } from "../lib/dns-help";
 import { formatWhen } from "../lib/site-backups-api";
-import { backupDaysOld, lastBackupAge, notBackedUpFor, siteTab } from "../lib/site-page";
+import { awaitsFirstNightly, backupDaysOld, lastBackupAge, notBackedUpFor, siteTab } from "../lib/site-page";
 import { diskUse, monthLabel } from "../lib/site-tools-api";
 import type { ApiToken, TokenList } from "../lib/tokens-api";
 import { limitsSummary } from "../lib/websites-api";
 import type { Website, WebsiteUsage } from "../lib/websites-api";
 import type { WebsiteJob } from "../lib/wordpress-api";
-import { backupNote, isNew, noBackupRecord } from "../lib/website-view";
+import { backupNote, noBackupRecord } from "../lib/website-view";
 import { contactHost, hostLabel, hostLabelStart, onlyYourHostCan, serverWordsForCustomer } from "../lib/your-host";
 import type { Problem } from "../components/problem-alert";
 import type { StatusTone } from "../components/ui/status-light";
@@ -204,18 +204,20 @@ function notRenewed(site: Website, until: Date, now: Date, admin: boolean, certi
 // A website's last backup as the list carries it (last_backup, the panel's
 // own record), by the rule of the website's Overview and the Backups page:
 // old, when it succeeded more than recentBackupHours ago (backupDaysOld, in
-// whole days); none, when the panel has no record of one and it is no
-// longer new (isNew: made less than recentBackupHours ago, so it has had no
-// night yet). A failed one has its own item. Only a website the nightly
-// backup takes, active or suspended (liveSites in
-// internal/sitebackups/manager.go): one whose hosting account needs a
-// check is skipped at night and refused by Back up now (backupReadySite in
-// internal/api/backups.go), and has its own item; a partly deleted one has
-// nothing to back up.
+// whole days); none, when the panel has no record of one and a nightly
+// backup should have taken it or none is sure to come (not
+// awaitsFirstNightly: the server's waits_first_nightly in the Websites
+// list, which both Homes read; from a server older than it, made more than
+// recentBackupHours ago). A failed one has its own item. Only a
+// website the nightly backup takes, active or suspended (TakesNightly in
+// internal/sitebackups/manager.go; the list carries no nightly flag): one
+// whose hosting account needs a check is skipped at night and refused by
+// Back up now (backupReadySite in internal/api/backups.go), and has its
+// own item; a partly deleted one has nothing to back up.
 export function backupAge(site: Website, now: Date): { state: "old"; days: number; when: string } | { state: "none" } | undefined {
   if (site.state !== "active" && site.state !== "suspended") return undefined;
   const last = site.last_backup;
-  if (!last) return isNew(site.created_at, now) ? undefined : { state: "none" };
+  if (!last) return awaitsFirstNightly(site.waits_first_nightly, site.created_at, now) ? undefined : { state: "none" };
   if (last.status !== "succeeded") return undefined;
   const days = backupDaysOld(Date.parse(last.finished_at), now);
   return days === undefined ? undefined : { state: "old", days, when: formatWhen(last.finished_at) };
@@ -740,7 +742,9 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
     // and in the words of its Overview (backupAge). Only its host can back
     // it up now. The list's record says nothing of the backups kept, so for
     // one with no record the customer looks on its Backups tab, which lists
-    // them, and contacts its host when none is listed.
+    // them, and contacts its host when none is listed. Whether a website
+    // with no record waits for its first nightly backup is the list's own
+    // waits_first_nightly, as on the admin's Home.
     const age = backupAge(site, now);
     if (age?.state === "old") {
       add(2, site, { id: `backup-${site.account_id}`, tone: "warning", title: `${name}: ${notBackedUpFor}`, detail: lastBackupAge(age.days, age.when),

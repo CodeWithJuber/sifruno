@@ -4,7 +4,7 @@ import { parseMovePhp } from "./migration-php";
 import type { MovePhp, PhpChoice } from "./migration-php";
 import { parseSites } from "./migration-server";
 import type { ServerSite, TypedDatabaseFields } from "./migration-server";
-import { csrfToken, getWebsiteJob, parseJobResponse, problemError, readTimeoutMs, request, WordPressApiError } from "./wordpress-api";
+import { csrfToken, parseJobResponse, problemError, readTimeoutMs, request, validJobId, WordPressApiError } from "./wordpress-api";
 import type { WebsiteJob } from "./wordpress-api";
 
 // Client for "Move a website here": migration v1 from a cPanel server over
@@ -325,35 +325,68 @@ export async function clearStaleKey(id: string, options: { signal?: AbortSignal 
   if (!object(value) || value.cleared !== id) throw unexpected(what, `POST ${url}`);
 }
 
-async function jobChange(what: string, url: string, body: unknown, signal?: AbortSignal): Promise<WebsiteJob> {
+// Two fields of the server's job that the panel's job reader
+// (wordpress-api.ts parseJob) does not keep and a move's page needs
+// (internal/wizard job.go, both omitempty): when the website the move made
+// was deleted from its page (RemovedAt, "" if it was not), and the hosting
+// account's revision a delete from that page was asked at (DeleteRevision,
+// 0 if none was). move-page.ts websiteGone reads them.
+export interface MoveExtras { removed_at: string; delete_revision: number }
+export type MoveJob = WebsiteJob & MoveExtras;
+
+const dateText = (v: unknown): v is string => typeof v === "string" && v.length <= 64 && Number.isFinite(Date.parse(v));
+const revision = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+
+// The job as read, with its extras from the same answer (raw is the whole
+// { job: {...} } body). Another job's entry, or a value that is not a date
+// or a revision, gives "" and 0.
+export function withMoveExtras(raw: unknown, job: WebsiteJob): MoveJob {
+  const own = object(raw) && object(raw.job) && raw.job.id === job.id ? raw.job : {};
+  return { ...job, removed_at: dateText(own.removed_at) ? own.removed_at : "", delete_revision: revision(own.delete_revision) ? own.delete_revision : 0 };
+}
+
+// Each answer is the whole job (internal/api wordpress.go websiteJobBody),
+// read with its extras (withMoveExtras above).
+async function jobChange(what: string, url: string, body: unknown, signal?: AbortSignal): Promise<MoveJob> {
   const csrf = await csrfToken(signal);
-  const job = parseJobResponse(await request("move", url, { method: "POST", body, csrf, timeoutMs: 20000, signal, what }));
+  const raw = await request("move", url, { method: "POST", body, csrf, timeoutMs: 20000, signal, what });
+  const job = parseJobResponse(raw);
   if (!job || job.kind !== "migration" || !job.migration) throw unexpected(what, `POST ${url}`);
-  return job;
+  return withMoveExtras(raw, job);
 }
 
 // php is what to do when the site's PHP version is not installed here;
 // left out, the server installs it. database is the database typed in
 // for a website on another Linux server that is not WordPress; its
 // password is sent once, here, and kept nowhere.
-export function startMigration(source: string, username: string, options: { signal?: AbortSignal; site?: string; php?: PhpChoice; database?: TypedDatabaseFields } = {}): Promise<WebsiteJob> {
+export function startMigration(source: string, username: string, options: { signal?: AbortSignal; site?: string; php?: PhpChoice; database?: TypedDatabaseFields } = {}): Promise<MoveJob> {
   const body: Record<string, unknown> = { source, username };
   if (options.site) body.site = options.site;
   if (options.php) body.php = options.php;
   if (options.database) Object.assign(body, options.database);
   return jobChange("The move was not started.", base, body, options.signal);
 }
-export function verifyMigration(id: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteJob> {
+export function verifyMigration(id: string, options: { signal?: AbortSignal } = {}): Promise<MoveJob> {
   return jobChange("The comparison was not started.", `${base}/${id}/verify`, {}, options.signal);
 }
-export function acceptMigration(id: string, reason: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteJob> {
+export function acceptMigration(id: string, reason: string, options: { signal?: AbortSignal } = {}): Promise<MoveJob> {
   return jobChange("The red lines were not accepted.", `${base}/${id}/accept`, { reason: reason.trim() }, options.signal);
 }
-export function readyMigration(id: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteJob> {
+export function readyMigration(id: string, options: { signal?: AbortSignal } = {}): Promise<MoveJob> {
   return jobChange("The website was not marked ready.", `${base}/${id}/ready`, {}, options.signal);
 }
-export async function getMigrationJob(id: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteJob> {
-  const job = await getWebsiteJob(id, options);
+// A move's job (GET /api/v1/websites/jobs/{id}, the whole wizard.Job), with
+// when its website was deleted and the revision a delete was asked at,
+// which the panel's job reader (wordpress-api.ts getWebsiteJob) leaves out:
+// the move's page needs them to stop offering Cutover for a website that is
+// gone (move-page.ts websiteGone).
+export async function getMigrationJob(id: string, options: { signal?: AbortSignal } = {}): Promise<MoveJob> {
+  const what = "The move's progress could not be loaded.";
+  if (!validJobId(id)) throw new WordPressApiError(404, what, "This address does not point to a move.", "Start again from Move a website here.", "job id is not 32 lowercase hex characters; nothing was sent");
+  const url = `/api/v1/websites/jobs/${id}`;
+  const raw = await request("read", url, { timeoutMs: readTimeoutMs, signal: options.signal, what });
+  const job = parseJobResponse(raw);
+  if (!job || job.id !== id) throw unexpected(what, `GET ${url}`);
   if (job.kind !== "migration" || !job.migration) throw new WordPressApiError(404, "This move was not found.", "The address points to a website setup, not a move.", "Open it from Websites, or start again from Move a website here.", "job kind is not migration");
-  return job;
+  return withMoveExtras(raw, job);
 }

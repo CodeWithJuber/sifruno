@@ -161,6 +161,24 @@ const daysWord = (n: number) => n === 1 ? "1 day" : `${n} days`;
 export const lastBackupAge = (days: number, when: string) => `The last backup is ${daysWord(days)} old, ${when}.`;
 // What the Backups page and Home call such a website.
 export const notBackedUpFor = `not backed up for over ${recentBackupHours / 24} days`;
+
+// A website with no backup waits for its first nightly backup when the
+// server says so: waits is its waits_first_nightly (WaitsFirstNightly in
+// internal/sitebackups/manager.go: the nightly backup takes it, no backup
+// of it has ended, backup storage is set up and the nightly backups are on
+// time, so the next one backs it up). Otherwise no backup is sure to come
+// and it needs a look. A server older than the flag does not send it
+// (undefined), and then a website made less than recentBackupHours ago
+// waits, as before. The one rule for the checklist below, the header's
+// light (backupFact in website-view.ts), the Backups page
+// (backup-status.ts) and both Homes (shell/home-model.ts).
+export function awaitsFirstNightly(waits: boolean | undefined, createdAt: string | undefined, now: Date): boolean {
+  if (waits !== undefined) return waits;
+  const age = now.getTime() - (createdAt ? Date.parse(createdAt) : NaN);
+  return Number.isFinite(age) && age < recentBackupHours * 60 * 60 * 1000;
+}
+// When the first backup of such a website comes, at the server's nightly time.
+export const firstNightly = (nightlyAt: string) => `First backup at the next nightly backup, ${nightlyAt || "02:30"} server time.`;
 // The panel renews a certificate once less than 30 days are left; with 14
 // days or fewer left, renewal has been failing for over two weeks.
 export const certificateWarningDays = 14;
@@ -324,7 +342,14 @@ export function lastBackupAt(backups: Pick<SiteBackups, "snapshots" | "last_back
 // An admin acts on the Backups tab (Back up now, the link to Backup
 // storage). A customer's login can only read the backups there, so where
 // only a backup or a repair helps, the line names the host instead.
-function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolean): HealthLine {
+// createdAt is when the website was made, for a website with no backup
+// from a server older than waits_first_nightly. A website whose hosting
+// account needs a check (state recovery_required) is skipped by the
+// nightly backup and refused by Back up now (TakesNightly in
+// internal/sitebackups/manager.go, backupReadySite in
+// internal/api/backups.go): its line promises no nightly backup, and the
+// step is that check, on its Settings tab or by its host.
+function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolean, createdAt?: string, state?: string): HealthLine {
   const line = (state: HealthState, detail: string, act?: Act): HealthLine => ({ id: "backups", label: "Recent backup", state, detail, ...(act ?? (state === "attention" || state === "problem" ? (restricted ? { host: "run a backup now" } : { fix: "backups" as const }) : {})) });
   const data = backups.data;
   if (!data) return backups.failed ? line("unknown", "The backups could not be read.") : line("checking", "Checking…");
@@ -336,16 +361,18 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
     // The Backups tab shows what the failed backup said, to both readers.
     return line("problem", `The last backup failed, ${formatWhen(data.last_backup!.finished_at, data.timezone)}.`, restricted ? { fix: "backups", host: "run a backup now" } : { fix: "backups" });
   }
-  const nightly = `Backups run every night at ${data.nightly_at || "02:30"}.`;
+  const skipped = state === "recovery_required";
+  const nightly = skipped ? `The nightly backup skips this website until its hosting account is checked.${restricted ? "" : " Its Settings tab says what to do."}` : `Backups run every night at ${data.nightly_at || "02:30"}.`;
+  const act: Act | undefined = skipped ? (restricted ? { host: "run that check" } : { fix: "settings" }) : undefined;
   // The backup storage could not list the backups, so whether there are
   // any is not known: the reason, in words for both readers.
   if (last === undefined && data.snapshots_error) return line("unknown", data.snapshots_error);
-  // needsAttention (website-view.ts) leaves this line out for a new website
-  // by its first words, so they stay as they are.
-  if (last === undefined) return line("attention", `No backup yet. ${nightly}`);
+  // No backup: waiting for its first nightly backup needs no look, and the
+  // line says when it comes; otherwise no backup is sure to come.
+  if (last === undefined) return !skipped && awaitsFirstNightly(data.waits_first_nightly, createdAt, now) ? line("ok", firstNightly(data.nightly_at)) : line("attention", `No backup yet. ${nightly}`, act);
   const when = formatWhen(new Date(last).toISOString(), data.timezone);
   const days = backupDaysOld(last, now);
-  if (days !== undefined) return line("attention", `${lastBackupAge(days, when)} ${nightly}`);
+  if (days !== undefined) return line("attention", `${lastBackupAge(days, when)} ${nightly}`, act);
   return line("ok", `Last backup ${when}.`);
 }
 
@@ -355,7 +382,7 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
 // no line sends it to a screen or an action only an admin has.
 export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false): HealthLine[] {
   if (site.state === "partly_deleted") return [servingLine(site, restricted)];
-  return [servingLine(site, restricted), httpsLine(site, now, restricted), phpLine(site, restricted), backupLine(backups, now, restricted), diskLine(usage, restricted)];
+  return [servingLine(site, restricted), httpsLine(site, now, restricted), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at, site.state), diskLine(usage, restricted)];
 }
 
 // ---- Recent activity ------------------------------------------------------------

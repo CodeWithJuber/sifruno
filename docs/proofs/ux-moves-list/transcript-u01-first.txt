@@ -1,0 +1,820 @@
+== Move page admin 1440 no-moves
+PASS Move page admin 1440 no-moves: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 1440 no-moves: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 1440 no-moves: no note about the server being busy
+  empty: "No recent moves Moves you start below are listed here while they run and after they end."
+PASS Move page admin 1440 no-moves: it says there are no recent moves
+  lines: none
+PASS Move page admin 1440 no-moves: the list shows 0 moves, newest first, and nothing else
+PASS Move page admin 1440 no-moves: no horizontal overflow (1440/1440 <= 1440)
+PASS Move page admin 1440 no-moves: no page errors
+PASS Move page admin 1440 no-moves: every request answered, none refused
+== Move page admin 1440 running-no-domain
+PASS Move page admin 1440 running-no-domain: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 1440 running-no-domain: the three ways to start a move come before the list
+  busy note: "This server moves or creates one website at a time, so a new move can start once this one has ended. Open the move : Hosting account olduser"
+PASS Move page admin 1440 running-no-domain: it says the server makes one website at a time
+PASS Move page admin 1440 running-no-domain: the one-at-a-time note comes before the choice of where the website is
+PASS Move page admin 1440 running-no-domain: the note links to the move that runs (/websites/move/11111111111111111111111111111111)
+  lines: 1111
+PASS Move page admin 1440 running-no-domain: the list shows 1 move, newest first, and nothing else
+  [1111 running] "Hosting account olduser" | Copying | "From old.example.net" | "Its domain shows once the website has been read." | "Step 1 of 10: Read the website on the old server" | "Started Dec 11, 2026, 6:41 PM" | <a href=/websites/move/11111111111111111111111111111111>Open the move</a>
+PASS Move page admin 1440 running-no-domain Hosting account olduser (Copying): its state is "Copying"
+PASS Move page admin 1440 running-no-domain Hosting account olduser (Copying): it is named "Hosting account olduser"
+PASS Move page admin 1440 running-no-domain Hosting account olduser (Copying): it says where it comes from: "From old.example.net"
+PASS Move page admin 1440 running-no-domain Hosting account olduser (Copying): it says why it has no domain: "Its domain shows once the website has been read."
+PASS Move page admin 1440 running-no-domain Hosting account olduser (Copying): it says "Step 1 of 10: Read the website on the old server"
+PASS Move page admin 1440 running-no-domain Hosting account olduser (Copying): it says when it started on the reader's clock (Started Dec 11, 2026, 6:41 PM)
+PASS Move page admin 1440 running-no-domain Hosting account olduser (Copying): one link, "Open the move", to /websites/move/11111111111111111111111111111111
+PASS Move page admin 1440 running-no-domain Hosting account olduser (Copying): the line has exactly one link
+PASS Move page admin 1440 running-no-domain Hosting account olduser (Copying): no "job", "migration" or "kind" in its words
+PASS Move page admin 1440 running-no-domain: no horizontal overflow (1440/1440 <= 1440)
+PASS Move page admin 1440 running-no-domain: no page errors
+PASS Move page admin 1440 running-no-domain: every request answered, none refused
+== Move page admin 1440 running-step-5
+PASS Move page admin 1440 running-step-5: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 1440 running-step-5: the three ways to start a move come before the list
+  busy note: "This server moves or creates one website at a time, so a new move can start once this one has ended. Open the move : shop.example.com"
+PASS Move page admin 1440 running-step-5: it says the server makes one website at a time
+PASS Move page admin 1440 running-step-5: the one-at-a-time note comes before the choice of where the website is
+PASS Move page admin 1440 running-step-5: the note links to the move that runs (/websites/move/22222222222222222222222222222222)
+  lines: 2222
+PASS Move page admin 1440 running-step-5: the list shows 1 move, newest first, and nothing else
+  [2222 running] "shop.example.com" | Copying | "From old.example.net, hosting account shopuser" | "" | "Step 5 of 10: Copy the website's files" | "Started Dec 11, 2026, 6:29 PM" | <a href=/websites/move/22222222222222222222222222222222>Open the move</a>
+PASS Move page admin 1440 running-step-5 shop.example.com (Copying): its state is "Copying"
+PASS Move page admin 1440 running-step-5 shop.example.com (Copying): it is named "shop.example.com"
+PASS Move page admin 1440 running-step-5 shop.example.com (Copying): it says where it comes from: "From old.example.net, hosting account shopuser"
+PASS Move page admin 1440 running-step-5 shop.example.com (Copying): no note about its name
+PASS Move page admin 1440 running-step-5 shop.example.com (Copying): it says "Step 5 of 10: Copy the website's files"
+PASS Move page admin 1440 running-step-5 shop.example.com (Copying): it says when it started on the reader's clock (Started Dec 11, 2026, 6:29 PM)
+PASS Move page admin 1440 running-step-5 shop.example.com (Copying): one link, "Open the move", to /websites/move/22222222222222222222222222222222
+PASS Move page admin 1440 running-step-5 shop.example.com (Copying): the line has exactly one link
+PASS Move page admin 1440 running-step-5 shop.example.com (Copying): no "job", "migration" or "kind" in its words
+PASS Move page admin 1440 running-step-5: no horizontal overflow (1440/1440 <= 1440)
+PASS Move page admin 1440 running-step-5: the link opens the move's own page (/websites/move/22222222222222222222222222222222)
+PASS Move page admin 1440 running-step-5: no page errors
+PASS Move page admin 1440 running-step-5: every request answered, none refused
+== Move page admin 1440 finished
+PASS Move page admin 1440 finished: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 1440 finished: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 1440 finished: no note about the server being busy
+  lines: 3333, 4444
+PASS Move page admin 1440 finished: the list shows 2 moves, newest first, and nothing else
+  [3333 copied] "shop.example.com" | Copied | "From old.example.net, hosting account shopuser" | "" | "Next: check the differences with the old website." | "Started Dec 11, 2026, 3:41 PM" | <a href=/websites/move/33333333333333333333333333333333>Its last steps</a>
+PASS Move page admin 1440 finished shop.example.com (Copied): its state is "Copied"
+PASS Move page admin 1440 finished shop.example.com (Copied): it is named "shop.example.com"
+PASS Move page admin 1440 finished shop.example.com (Copied): it says where it comes from: "From old.example.net, hosting account shopuser"
+PASS Move page admin 1440 finished shop.example.com (Copied): no note about its name
+PASS Move page admin 1440 finished shop.example.com (Copied): it says "Next: check the differences with the old website."
+PASS Move page admin 1440 finished shop.example.com (Copied): it says when it started on the reader's clock (Started Dec 11, 2026, 3:41 PM)
+PASS Move page admin 1440 finished shop.example.com (Copied): one link, "Its last steps", to /websites/move/33333333333333333333333333333333
+PASS Move page admin 1440 finished shop.example.com (Copied): the line has exactly one link
+PASS Move page admin 1440 finished shop.example.com (Copied): no "job", "migration" or "kind" in its words
+  [4444 ready] "blog.example.com" | Ready for Cutover | "From old.example.net, hosting account bloguser" | "" | "Next: change the domain's DNS records." | "Started Dec 10, 2026, 12:41 PM" | <a href=/websites/move/44444444444444444444444444444444>Open the move</a>
+PASS Move page admin 1440 finished blog.example.com (Ready for Cutover): its state is "Ready for Cutover"
+PASS Move page admin 1440 finished blog.example.com (Ready for Cutover): it is named "blog.example.com"
+PASS Move page admin 1440 finished blog.example.com (Ready for Cutover): it says where it comes from: "From old.example.net, hosting account bloguser"
+PASS Move page admin 1440 finished blog.example.com (Ready for Cutover): no note about its name
+PASS Move page admin 1440 finished blog.example.com (Ready for Cutover): it says "Next: change the domain's DNS records."
+PASS Move page admin 1440 finished blog.example.com (Ready for Cutover): it says when it started on the reader's clock (Started Dec 10, 2026, 12:41 PM)
+PASS Move page admin 1440 finished blog.example.com (Ready for Cutover): one link, "Open the move", to /websites/move/44444444444444444444444444444444
+PASS Move page admin 1440 finished blog.example.com (Ready for Cutover): the line has exactly one link
+PASS Move page admin 1440 finished blog.example.com (Ready for Cutover): no "job", "migration" or "kind" in its words
+PASS Move page admin 1440 finished: no horizontal overflow (1440/1440 <= 1440)
+PASS Move page admin 1440 finished: the link opens the move's own page (/websites/move/33333333333333333333333333333333)
+PASS Move page admin 1440 finished: no page errors
+PASS Move page admin 1440 finished: every request answered, none refused
+== Move page admin 1440 finishing
+PASS Move page admin 1440 finishing: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 1440 finishing: the three ways to start a move come before the list
+  busy note: "This server moves or creates one website at a time, so a new move can start once this one has ended. Open the move : store.example.com"
+PASS Move page admin 1440 finishing: it says the server makes one website at a time
+PASS Move page admin 1440 finishing: the one-at-a-time note comes before the choice of where the website is
+PASS Move page admin 1440 finishing: the note links to the move that runs (/websites/move/55555555555555555555555555555555)
+  lines: 5555
+PASS Move page admin 1440 finishing: the list shows 1 move, newest first, and nothing else
+  [5555 finishing] "store.example.com" | Finishing | "From old.example.net, hosting account storeuser" | "" | "Copied. Its last step removes the move's key from the old server." | "Started Dec 11, 2026, 5:41 PM" | <a href=/websites/move/55555555555555555555555555555555>Open the move</a>
+PASS Move page admin 1440 finishing store.example.com (Finishing): its state is "Finishing"
+PASS Move page admin 1440 finishing store.example.com (Finishing): it is named "store.example.com"
+PASS Move page admin 1440 finishing store.example.com (Finishing): it says where it comes from: "From old.example.net, hosting account storeuser"
+PASS Move page admin 1440 finishing store.example.com (Finishing): no note about its name
+PASS Move page admin 1440 finishing store.example.com (Finishing): it says "Copied. Its last step removes the move's key from the old server."
+PASS Move page admin 1440 finishing store.example.com (Finishing): it says when it started on the reader's clock (Started Dec 11, 2026, 5:41 PM)
+PASS Move page admin 1440 finishing store.example.com (Finishing): one link, "Open the move", to /websites/move/55555555555555555555555555555555
+PASS Move page admin 1440 finishing store.example.com (Finishing): the line has exactly one link
+PASS Move page admin 1440 finishing store.example.com (Finishing): no "job", "migration" or "kind" in its words
+PASS Move page admin 1440 finishing: no horizontal overflow (1440/1440 <= 1440)
+PASS Move page admin 1440 finishing: no page errors
+PASS Move page admin 1440 finishing: every request answered, none refused
+== Move page admin 1440 failed
+PASS Move page admin 1440 failed: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 1440 failed: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 1440 failed: no note about the server being busy
+  lines: 6666
+PASS Move page admin 1440 failed: the list shows 1 move, newest first, and nothing else
+  [6666 failed] "cafe.example.com" | Failed | "From old.example.net, hosting account cafeuser" | "" | "" | "Started Dec 11, 2026, 12:41 PM" | <a href=/websites/move/66666666666666666666666666666666>See what happened</a>
+PASS Move page admin 1440 failed cafe.example.com (Failed): its state is "Failed"
+PASS Move page admin 1440 failed cafe.example.com (Failed): it is named "cafe.example.com"
+PASS Move page admin 1440 failed cafe.example.com (Failed): it says where it comes from: "From old.example.net, hosting account cafeuser"
+PASS Move page admin 1440 failed cafe.example.com (Failed): no note about its name
+PASS Move page admin 1440 failed cafe.example.com (Failed): no line beyond its problem
+PASS Move page admin 1440 failed cafe.example.com (Failed): it says when it started on the reader's clock (Started Dec 11, 2026, 12:41 PM)
+PASS Move page admin 1440 failed cafe.example.com (Failed): one link, "See what happened", to /websites/move/66666666666666666666666666666666
+PASS Move page admin 1440 failed cafe.example.com (Failed): the line has exactly one link
+PASS Move page admin 1440 failed cafe.example.com (Failed): no "job", "migration" or "kind" in its words
+PASS Move page admin 1440 failed cafe.example.com (Failed): it says what happened, why, and the next step
+PASS Move page admin 1440 failed cafe.example.com (Failed): the ids are not shown until Technical details is opened
+  technical: "Technical details Step: database Job: 66666666666666666666666666666666 mysqldump: exit status 2: Lost connection to server during query"
+PASS Move page admin 1440 failed cafe.example.com (Failed): Technical details holds the move's id and the server's own words
+PASS Move page admin 1440 failed cafe.example.com (Failed): an old failure is not announced as an alert
+PASS Move page admin 1440 failed: no horizontal overflow (1440/1440 <= 1440)
+PASS Move page admin 1440 failed: the link opens the move's own page (/websites/move/66666666666666666666666666666666)
+PASS Move page admin 1440 failed: no page errors
+PASS Move page admin 1440 failed: every request answered, none refused
+== Move page admin 1440 stopped
+PASS Move page admin 1440 stopped: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 1440 stopped: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 1440 stopped: no note about the server being busy
+  lines: 7777
+PASS Move page admin 1440 stopped: the list shows 1 move, newest first, and nothing else
+  [7777 stopped] "news.example.com" | Stopped | "From old.example.net, hosting account newsuser" | "" | "" | "Started Dec 11, 2026, 8:41 AM" | <a href=/websites/move/77777777777777777777777777777777>See what happened</a>
+PASS Move page admin 1440 stopped news.example.com (Stopped): its state is "Stopped"
+PASS Move page admin 1440 stopped news.example.com (Stopped): it is named "news.example.com"
+PASS Move page admin 1440 stopped news.example.com (Stopped): it says where it comes from: "From old.example.net, hosting account newsuser"
+PASS Move page admin 1440 stopped news.example.com (Stopped): no note about its name
+PASS Move page admin 1440 stopped news.example.com (Stopped): no line beyond its problem
+PASS Move page admin 1440 stopped news.example.com (Stopped): it says when it started on the reader's clock (Started Dec 11, 2026, 8:41 AM)
+PASS Move page admin 1440 stopped news.example.com (Stopped): one link, "See what happened", to /websites/move/77777777777777777777777777777777
+PASS Move page admin 1440 stopped news.example.com (Stopped): the line has exactly one link
+PASS Move page admin 1440 stopped news.example.com (Stopped): no "job", "migration" or "kind" in its words
+PASS Move page admin 1440 stopped news.example.com (Stopped): it says what happened, why, and the next step
+PASS Move page admin 1440 stopped news.example.com (Stopped): the ids are not shown until Technical details is opened
+  technical: "Technical details Step: files Job: 77777777777777777777777777777777 job was running when the panel stopped; nothing was undone"
+PASS Move page admin 1440 stopped news.example.com (Stopped): Technical details holds the move's id and the server's own words
+PASS Move page admin 1440 stopped news.example.com (Stopped): an old failure is not announced as an alert
+PASS Move page admin 1440 stopped: no horizontal overflow (1440/1440 <= 1440)
+PASS Move page admin 1440 stopped: no page errors
+PASS Move page admin 1440 stopped: every request answered, none refused
+== Move page admin 1440 mixed-20
+PASS Move page admin 1440 mixed-20: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 1440 mixed-20: the three ways to start a move come before the list
+  busy note: "A website is being created on this server right now. It makes one website at a time, so a new move can start once that has ended."
+PASS Move page admin 1440 mixed-20: it says the server makes one website at a time
+PASS Move page admin 1440 mixed-20: the one-at-a-time note comes before the choice of where the website is
+PASS Move page admin 1440 mixed-20: the note has no link: the website being created is not a move
+  lines: 3333, 6666, 7777, eeee, 4444
+PASS Move page admin 1440 mixed-20: the list shows 5 moves, newest first, and nothing else
+  [3333 copied] "shop.example.com" | Copied | "From old.example.net, hosting account shopuser" | "" | "Next: check the differences with the old website." | "Started Dec 11, 2026, 3:41 PM" | <a href=/websites/move/33333333333333333333333333333333>Its last steps</a>
+PASS Move page admin 1440 mixed-20 shop.example.com (Copied): its state is "Copied"
+PASS Move page admin 1440 mixed-20 shop.example.com (Copied): it is named "shop.example.com"
+PASS Move page admin 1440 mixed-20 shop.example.com (Copied): it says where it comes from: "From old.example.net, hosting account shopuser"
+PASS Move page admin 1440 mixed-20 shop.example.com (Copied): no note about its name
+PASS Move page admin 1440 mixed-20 shop.example.com (Copied): it says "Next: check the differences with the old website."
+PASS Move page admin 1440 mixed-20 shop.example.com (Copied): it says when it started on the reader's clock (Started Dec 11, 2026, 3:41 PM)
+PASS Move page admin 1440 mixed-20 shop.example.com (Copied): one link, "Its last steps", to /websites/move/33333333333333333333333333333333
+PASS Move page admin 1440 mixed-20 shop.example.com (Copied): the line has exactly one link
+PASS Move page admin 1440 mixed-20 shop.example.com (Copied): no "job", "migration" or "kind" in its words
+  [6666 failed] "cafe.example.com" | Failed | "From old.example.net, hosting account cafeuser" | "" | "" | "Started Dec 11, 2026, 12:41 PM" | <a href=/websites/move/66666666666666666666666666666666>See what happened</a>
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): its state is "Failed"
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): it is named "cafe.example.com"
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): it says where it comes from: "From old.example.net, hosting account cafeuser"
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): no note about its name
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): no line beyond its problem
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): it says when it started on the reader's clock (Started Dec 11, 2026, 12:41 PM)
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): one link, "See what happened", to /websites/move/66666666666666666666666666666666
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): the line has exactly one link
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): no "job", "migration" or "kind" in its words
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): it says what happened, why, and the next step
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): the ids are not shown until Technical details is opened
+  technical: "Technical details Step: database Job: 66666666666666666666666666666666 mysqldump: exit status 2: Lost connection to server during query"
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): Technical details holds the move's id and the server's own words
+PASS Move page admin 1440 mixed-20 cafe.example.com (Failed): an old failure is not announced as an alert
+  [7777 stopped] "news.example.com" | Stopped | "From old.example.net, hosting account newsuser" | "" | "" | "Started Dec 11, 2026, 8:41 AM" | <a href=/websites/move/77777777777777777777777777777777>See what happened</a>
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): its state is "Stopped"
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): it is named "news.example.com"
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): it says where it comes from: "From old.example.net, hosting account newsuser"
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): no note about its name
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): no line beyond its problem
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): it says when it started on the reader's clock (Started Dec 11, 2026, 8:41 AM)
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): one link, "See what happened", to /websites/move/77777777777777777777777777777777
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): the line has exactly one link
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): no "job", "migration" or "kind" in its words
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): it says what happened, why, and the next step
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): the ids are not shown until Technical details is opened
+  technical: "Technical details Step: files Job: 77777777777777777777777777777777 job was running when the panel stopped; nothing was undone"
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): Technical details holds the move's id and the server's own words
+PASS Move page admin 1440 mixed-20 news.example.com (Stopped): an old failure is not announced as an alert
+  [eeee failed] "photos.example.com" | Failed | "From a cPanel backup file, hosting account photos" | "" | "" | "Started Dec 11, 2026, 6:41 AM" | <a href=/websites/move/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee>See what happened</a>
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): its state is "Failed"
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): it is named "photos.example.com"
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): it says where it comes from: "From a cPanel backup file, hosting account photos"
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): no note about its name
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): no line beyond its problem
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): it says when it started on the reader's clock (Started Dec 11, 2026, 6:41 AM)
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): one link, "See what happened", to /websites/move/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): the line has exactly one link
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): no "job", "migration" or "kind" in its words
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): it says what happened, why, and the next step
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): the ids are not shown until Technical details is opened
+  technical: "Technical details Step: web Job: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee lswsctrl: config test failed"
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): Technical details holds the move's id and the server's own words
+PASS Move page admin 1440 mixed-20 photos.example.com (Failed): an old failure is not announced as an alert
+  [4444 ready] "blog.example.com" | Ready for Cutover | "From old.example.net, hosting account bloguser" | "" | "Next: change the domain's DNS records." | "Started Dec 10, 2026, 12:41 PM" | <a href=/websites/move/44444444444444444444444444444444>Open the move</a>
+PASS Move page admin 1440 mixed-20 blog.example.com (Ready for Cutover): its state is "Ready for Cutover"
+PASS Move page admin 1440 mixed-20 blog.example.com (Ready for Cutover): it is named "blog.example.com"
+PASS Move page admin 1440 mixed-20 blog.example.com (Ready for Cutover): it says where it comes from: "From old.example.net, hosting account bloguser"
+PASS Move page admin 1440 mixed-20 blog.example.com (Ready for Cutover): no note about its name
+PASS Move page admin 1440 mixed-20 blog.example.com (Ready for Cutover): it says "Next: change the domain's DNS records."
+PASS Move page admin 1440 mixed-20 blog.example.com (Ready for Cutover): it says when it started on the reader's clock (Started Dec 10, 2026, 12:41 PM)
+PASS Move page admin 1440 mixed-20 blog.example.com (Ready for Cutover): one link, "Open the move", to /websites/move/44444444444444444444444444444444
+PASS Move page admin 1440 mixed-20 blog.example.com (Ready for Cutover): the line has exactly one link
+PASS Move page admin 1440 mixed-20 blog.example.com (Ready for Cutover): no "job", "migration" or "kind" in its words
+PASS Move page admin 1440 mixed-20: no horizontal overflow (1440/1440 <= 1440)
+PASS Move page admin 1440 mixed-20: no page errors
+PASS Move page admin 1440 mixed-20: every request answered, none refused
+== Move page admin 1440 twenty-no-moves
+PASS Move page admin 1440 twenty-no-moves: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 1440 twenty-no-moves: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 1440 twenty-no-moves: no note about the server being busy
+  empty: "No recent moves None of the 20 most recent websites created or moved on this server was a move; an older move is not listed. Moves you start below are listed here."
+PASS Move page admin 1440 twenty-no-moves: it says there are no recent moves, and that an older move is not listed
+  lines: none
+PASS Move page admin 1440 twenty-no-moves: the list shows 0 moves, newest first, and nothing else
+PASS Move page admin 1440 twenty-no-moves: no horizontal overflow (1440/1440 <= 1440)
+PASS Move page admin 1440 twenty-no-moves: no page errors
+PASS Move page admin 1440 twenty-no-moves: every request answered, none refused
+== Move page admin 1440 read-fails
+PASS Move page admin 1440 read-fails: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 1440 read-fails: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 1440 read-fails: no note about the server being busy
+  read problem: "The recent moves could not be read. Website creation is not set up on this server Next step: Press Try again in a moment. A move that is running goes on on the server, and you can still start a move below. Technical details Try again"
+PASS Move page admin 1440 read-fails: it says the list could not be read, and why (the server's words)
+PASS Move page admin 1440 read-fails: it says what to do next
+PASS Move page admin 1440 read-fails: no list and no "No recent moves" while it could not be read
+PASS Move page admin 1440 read-fails: starting a move still works
+PASS Move page admin 1440 read-fails: no horizontal overflow before Try again (1440/1440 <= 1440)
+PASS Move page admin 1440 read-fails: Try again reads the list again and the problem goes
+  lines: 3333, 4444
+PASS Move page admin 1440 read-fails: the list shows 2 moves, newest first, and nothing else
+  [3333 copied] "shop.example.com" | Copied | "From old.example.net, hosting account shopuser" | "" | "Next: check the differences with the old website." | "Started Dec 11, 2026, 3:41 PM" | <a href=/websites/move/33333333333333333333333333333333>Its last steps</a>
+PASS Move page admin 1440 read-fails shop.example.com (Copied): its state is "Copied"
+PASS Move page admin 1440 read-fails shop.example.com (Copied): it is named "shop.example.com"
+PASS Move page admin 1440 read-fails shop.example.com (Copied): it says where it comes from: "From old.example.net, hosting account shopuser"
+PASS Move page admin 1440 read-fails shop.example.com (Copied): no note about its name
+PASS Move page admin 1440 read-fails shop.example.com (Copied): it says "Next: check the differences with the old website."
+PASS Move page admin 1440 read-fails shop.example.com (Copied): it says when it started on the reader's clock (Started Dec 11, 2026, 3:41 PM)
+PASS Move page admin 1440 read-fails shop.example.com (Copied): one link, "Its last steps", to /websites/move/33333333333333333333333333333333
+PASS Move page admin 1440 read-fails shop.example.com (Copied): the line has exactly one link
+PASS Move page admin 1440 read-fails shop.example.com (Copied): no "job", "migration" or "kind" in its words
+  [4444 ready] "blog.example.com" | Ready for Cutover | "From old.example.net, hosting account bloguser" | "" | "Next: change the domain's DNS records." | "Started Dec 10, 2026, 12:41 PM" | <a href=/websites/move/44444444444444444444444444444444>Open the move</a>
+PASS Move page admin 1440 read-fails blog.example.com (Ready for Cutover): its state is "Ready for Cutover"
+PASS Move page admin 1440 read-fails blog.example.com (Ready for Cutover): it is named "blog.example.com"
+PASS Move page admin 1440 read-fails blog.example.com (Ready for Cutover): it says where it comes from: "From old.example.net, hosting account bloguser"
+PASS Move page admin 1440 read-fails blog.example.com (Ready for Cutover): no note about its name
+PASS Move page admin 1440 read-fails blog.example.com (Ready for Cutover): it says "Next: change the domain's DNS records."
+PASS Move page admin 1440 read-fails blog.example.com (Ready for Cutover): it says when it started on the reader's clock (Started Dec 10, 2026, 12:41 PM)
+PASS Move page admin 1440 read-fails blog.example.com (Ready for Cutover): one link, "Open the move", to /websites/move/44444444444444444444444444444444
+PASS Move page admin 1440 read-fails blog.example.com (Ready for Cutover): the line has exactly one link
+PASS Move page admin 1440 read-fails blog.example.com (Ready for Cutover): no "job", "migration" or "kind" in its words
+PASS Move page admin 1440 read-fails: no horizontal overflow (1440/1440 <= 1440)
+PASS Move page admin 1440 read-fails: no page errors
+PASS Move page admin 1440 read-fails: every request answered, none refused
+== Move page admin 390 no-moves
+PASS Move page admin 390 no-moves: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 390 no-moves: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 390 no-moves: no note about the server being busy
+  empty: "No recent moves Moves you start below are listed here while they run and after they end."
+PASS Move page admin 390 no-moves: it says there are no recent moves
+  lines: none
+PASS Move page admin 390 no-moves: the list shows 0 moves, newest first, and nothing else
+PASS Move page admin 390 no-moves: no horizontal overflow (390/390 <= 390)
+PASS Move page admin 390 no-moves: no page errors
+PASS Move page admin 390 no-moves: every request answered, none refused
+== Move page admin 390 running-no-domain
+PASS Move page admin 390 running-no-domain: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 390 running-no-domain: the three ways to start a move come before the list
+  busy note: "This server moves or creates one website at a time, so a new move can start once this one has ended. Open the move : Hosting account olduser"
+PASS Move page admin 390 running-no-domain: it says the server makes one website at a time
+PASS Move page admin 390 running-no-domain: the one-at-a-time note comes before the choice of where the website is
+PASS Move page admin 390 running-no-domain: the note links to the move that runs (/websites/move/11111111111111111111111111111111)
+  lines: 1111
+PASS Move page admin 390 running-no-domain: the list shows 1 move, newest first, and nothing else
+  [1111 running] "Hosting account olduser" | Copying | "From old.example.net" | "Its domain shows once the website has been read." | "Step 1 of 10: Read the website on the old server" | "Started Dec 11, 2026, 6:41 PM" | <a href=/websites/move/11111111111111111111111111111111>Open the move</a>
+PASS Move page admin 390 running-no-domain Hosting account olduser (Copying): its state is "Copying"
+PASS Move page admin 390 running-no-domain Hosting account olduser (Copying): it is named "Hosting account olduser"
+PASS Move page admin 390 running-no-domain Hosting account olduser (Copying): it says where it comes from: "From old.example.net"
+PASS Move page admin 390 running-no-domain Hosting account olduser (Copying): it says why it has no domain: "Its domain shows once the website has been read."
+PASS Move page admin 390 running-no-domain Hosting account olduser (Copying): it says "Step 1 of 10: Read the website on the old server"
+PASS Move page admin 390 running-no-domain Hosting account olduser (Copying): it says when it started on the reader's clock (Started Dec 11, 2026, 6:41 PM)
+PASS Move page admin 390 running-no-domain Hosting account olduser (Copying): one link, "Open the move", to /websites/move/11111111111111111111111111111111
+PASS Move page admin 390 running-no-domain Hosting account olduser (Copying): the line has exactly one link
+PASS Move page admin 390 running-no-domain Hosting account olduser (Copying): no "job", "migration" or "kind" in its words
+PASS Move page admin 390 running-no-domain: no horizontal overflow (390/390 <= 390)
+PASS Move page admin 390 running-no-domain: no page errors
+PASS Move page admin 390 running-no-domain: every request answered, none refused
+== Move page admin 390 running-step-5
+PASS Move page admin 390 running-step-5: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 390 running-step-5: the three ways to start a move come before the list
+  busy note: "This server moves or creates one website at a time, so a new move can start once this one has ended. Open the move : shop.example.com"
+PASS Move page admin 390 running-step-5: it says the server makes one website at a time
+PASS Move page admin 390 running-step-5: the one-at-a-time note comes before the choice of where the website is
+PASS Move page admin 390 running-step-5: the note links to the move that runs (/websites/move/22222222222222222222222222222222)
+  lines: 2222
+PASS Move page admin 390 running-step-5: the list shows 1 move, newest first, and nothing else
+  [2222 running] "shop.example.com" | Copying | "From old.example.net, hosting account shopuser" | "" | "Step 5 of 10: Copy the website's files" | "Started Dec 11, 2026, 6:29 PM" | <a href=/websites/move/22222222222222222222222222222222>Open the move</a>
+PASS Move page admin 390 running-step-5 shop.example.com (Copying): its state is "Copying"
+PASS Move page admin 390 running-step-5 shop.example.com (Copying): it is named "shop.example.com"
+PASS Move page admin 390 running-step-5 shop.example.com (Copying): it says where it comes from: "From old.example.net, hosting account shopuser"
+PASS Move page admin 390 running-step-5 shop.example.com (Copying): no note about its name
+PASS Move page admin 390 running-step-5 shop.example.com (Copying): it says "Step 5 of 10: Copy the website's files"
+PASS Move page admin 390 running-step-5 shop.example.com (Copying): it says when it started on the reader's clock (Started Dec 11, 2026, 6:29 PM)
+PASS Move page admin 390 running-step-5 shop.example.com (Copying): one link, "Open the move", to /websites/move/22222222222222222222222222222222
+PASS Move page admin 390 running-step-5 shop.example.com (Copying): the line has exactly one link
+PASS Move page admin 390 running-step-5 shop.example.com (Copying): no "job", "migration" or "kind" in its words
+PASS Move page admin 390 running-step-5: no horizontal overflow (390/390 <= 390)
+PASS Move page admin 390 running-step-5: no page errors
+PASS Move page admin 390 running-step-5: every request answered, none refused
+== Move page admin 390 finished
+PASS Move page admin 390 finished: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 390 finished: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 390 finished: no note about the server being busy
+  lines: 3333, 4444
+PASS Move page admin 390 finished: the list shows 2 moves, newest first, and nothing else
+  [3333 copied] "shop.example.com" | Copied | "From old.example.net, hosting account shopuser" | "" | "Next: check the differences with the old website." | "Started Dec 11, 2026, 3:41 PM" | <a href=/websites/move/33333333333333333333333333333333>Its last steps</a>
+PASS Move page admin 390 finished shop.example.com (Copied): its state is "Copied"
+PASS Move page admin 390 finished shop.example.com (Copied): it is named "shop.example.com"
+PASS Move page admin 390 finished shop.example.com (Copied): it says where it comes from: "From old.example.net, hosting account shopuser"
+PASS Move page admin 390 finished shop.example.com (Copied): no note about its name
+PASS Move page admin 390 finished shop.example.com (Copied): it says "Next: check the differences with the old website."
+PASS Move page admin 390 finished shop.example.com (Copied): it says when it started on the reader's clock (Started Dec 11, 2026, 3:41 PM)
+PASS Move page admin 390 finished shop.example.com (Copied): one link, "Its last steps", to /websites/move/33333333333333333333333333333333
+PASS Move page admin 390 finished shop.example.com (Copied): the line has exactly one link
+PASS Move page admin 390 finished shop.example.com (Copied): no "job", "migration" or "kind" in its words
+  [4444 ready] "blog.example.com" | Ready for Cutover | "From old.example.net, hosting account bloguser" | "" | "Next: change the domain's DNS records." | "Started Dec 10, 2026, 12:41 PM" | <a href=/websites/move/44444444444444444444444444444444>Open the move</a>
+PASS Move page admin 390 finished blog.example.com (Ready for Cutover): its state is "Ready for Cutover"
+PASS Move page admin 390 finished blog.example.com (Ready for Cutover): it is named "blog.example.com"
+PASS Move page admin 390 finished blog.example.com (Ready for Cutover): it says where it comes from: "From old.example.net, hosting account bloguser"
+PASS Move page admin 390 finished blog.example.com (Ready for Cutover): no note about its name
+PASS Move page admin 390 finished blog.example.com (Ready for Cutover): it says "Next: change the domain's DNS records."
+PASS Move page admin 390 finished blog.example.com (Ready for Cutover): it says when it started on the reader's clock (Started Dec 10, 2026, 12:41 PM)
+PASS Move page admin 390 finished blog.example.com (Ready for Cutover): one link, "Open the move", to /websites/move/44444444444444444444444444444444
+PASS Move page admin 390 finished blog.example.com (Ready for Cutover): the line has exactly one link
+PASS Move page admin 390 finished blog.example.com (Ready for Cutover): no "job", "migration" or "kind" in its words
+PASS Move page admin 390 finished: no horizontal overflow (390/390 <= 390)
+PASS Move page admin 390 finished: no page errors
+PASS Move page admin 390 finished: every request answered, none refused
+== Move page admin 390 finishing
+PASS Move page admin 390 finishing: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 390 finishing: the three ways to start a move come before the list
+  busy note: "This server moves or creates one website at a time, so a new move can start once this one has ended. Open the move : store.example.com"
+PASS Move page admin 390 finishing: it says the server makes one website at a time
+PASS Move page admin 390 finishing: the one-at-a-time note comes before the choice of where the website is
+PASS Move page admin 390 finishing: the note links to the move that runs (/websites/move/55555555555555555555555555555555)
+  lines: 5555
+PASS Move page admin 390 finishing: the list shows 1 move, newest first, and nothing else
+  [5555 finishing] "store.example.com" | Finishing | "From old.example.net, hosting account storeuser" | "" | "Copied. Its last step removes the move's key from the old server." | "Started Dec 11, 2026, 5:41 PM" | <a href=/websites/move/55555555555555555555555555555555>Open the move</a>
+PASS Move page admin 390 finishing store.example.com (Finishing): its state is "Finishing"
+PASS Move page admin 390 finishing store.example.com (Finishing): it is named "store.example.com"
+PASS Move page admin 390 finishing store.example.com (Finishing): it says where it comes from: "From old.example.net, hosting account storeuser"
+PASS Move page admin 390 finishing store.example.com (Finishing): no note about its name
+PASS Move page admin 390 finishing store.example.com (Finishing): it says "Copied. Its last step removes the move's key from the old server."
+PASS Move page admin 390 finishing store.example.com (Finishing): it says when it started on the reader's clock (Started Dec 11, 2026, 5:41 PM)
+PASS Move page admin 390 finishing store.example.com (Finishing): one link, "Open the move", to /websites/move/55555555555555555555555555555555
+PASS Move page admin 390 finishing store.example.com (Finishing): the line has exactly one link
+PASS Move page admin 390 finishing store.example.com (Finishing): no "job", "migration" or "kind" in its words
+PASS Move page admin 390 finishing: no horizontal overflow (390/390 <= 390)
+PASS Move page admin 390 finishing: no page errors
+PASS Move page admin 390 finishing: every request answered, none refused
+== Move page admin 390 failed
+PASS Move page admin 390 failed: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 390 failed: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 390 failed: no note about the server being busy
+  lines: 6666
+PASS Move page admin 390 failed: the list shows 1 move, newest first, and nothing else
+  [6666 failed] "cafe.example.com" | Failed | "From old.example.net, hosting account cafeuser" | "" | "" | "Started Dec 11, 2026, 12:41 PM" | <a href=/websites/move/66666666666666666666666666666666>See what happened</a>
+PASS Move page admin 390 failed cafe.example.com (Failed): its state is "Failed"
+PASS Move page admin 390 failed cafe.example.com (Failed): it is named "cafe.example.com"
+PASS Move page admin 390 failed cafe.example.com (Failed): it says where it comes from: "From old.example.net, hosting account cafeuser"
+PASS Move page admin 390 failed cafe.example.com (Failed): no note about its name
+PASS Move page admin 390 failed cafe.example.com (Failed): no line beyond its problem
+PASS Move page admin 390 failed cafe.example.com (Failed): it says when it started on the reader's clock (Started Dec 11, 2026, 12:41 PM)
+PASS Move page admin 390 failed cafe.example.com (Failed): one link, "See what happened", to /websites/move/66666666666666666666666666666666
+PASS Move page admin 390 failed cafe.example.com (Failed): the line has exactly one link
+PASS Move page admin 390 failed cafe.example.com (Failed): no "job", "migration" or "kind" in its words
+PASS Move page admin 390 failed cafe.example.com (Failed): it says what happened, why, and the next step
+PASS Move page admin 390 failed cafe.example.com (Failed): the ids are not shown until Technical details is opened
+  technical: "Technical details Step: database Job: 66666666666666666666666666666666 mysqldump: exit status 2: Lost connection to server during query"
+PASS Move page admin 390 failed cafe.example.com (Failed): Technical details holds the move's id and the server's own words
+PASS Move page admin 390 failed cafe.example.com (Failed): an old failure is not announced as an alert
+PASS Move page admin 390 failed: no horizontal overflow (390/390 <= 390)
+PASS Move page admin 390 failed: no page errors
+PASS Move page admin 390 failed: every request answered, none refused
+== Move page admin 390 stopped
+PASS Move page admin 390 stopped: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 390 stopped: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 390 stopped: no note about the server being busy
+  lines: 7777
+PASS Move page admin 390 stopped: the list shows 1 move, newest first, and nothing else
+  [7777 stopped] "news.example.com" | Stopped | "From old.example.net, hosting account newsuser" | "" | "" | "Started Dec 11, 2026, 8:41 AM" | <a href=/websites/move/77777777777777777777777777777777>See what happened</a>
+PASS Move page admin 390 stopped news.example.com (Stopped): its state is "Stopped"
+PASS Move page admin 390 stopped news.example.com (Stopped): it is named "news.example.com"
+PASS Move page admin 390 stopped news.example.com (Stopped): it says where it comes from: "From old.example.net, hosting account newsuser"
+PASS Move page admin 390 stopped news.example.com (Stopped): no note about its name
+PASS Move page admin 390 stopped news.example.com (Stopped): no line beyond its problem
+PASS Move page admin 390 stopped news.example.com (Stopped): it says when it started on the reader's clock (Started Dec 11, 2026, 8:41 AM)
+PASS Move page admin 390 stopped news.example.com (Stopped): one link, "See what happened", to /websites/move/77777777777777777777777777777777
+PASS Move page admin 390 stopped news.example.com (Stopped): the line has exactly one link
+PASS Move page admin 390 stopped news.example.com (Stopped): no "job", "migration" or "kind" in its words
+PASS Move page admin 390 stopped news.example.com (Stopped): it says what happened, why, and the next step
+PASS Move page admin 390 stopped news.example.com (Stopped): the ids are not shown until Technical details is opened
+  technical: "Technical details Step: files Job: 77777777777777777777777777777777 job was running when the panel stopped; nothing was undone"
+PASS Move page admin 390 stopped news.example.com (Stopped): Technical details holds the move's id and the server's own words
+PASS Move page admin 390 stopped news.example.com (Stopped): an old failure is not announced as an alert
+PASS Move page admin 390 stopped: no horizontal overflow (390/390 <= 390)
+PASS Move page admin 390 stopped: no page errors
+PASS Move page admin 390 stopped: every request answered, none refused
+== Move page admin 390 mixed-20
+PASS Move page admin 390 mixed-20: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 390 mixed-20: the three ways to start a move come before the list
+  busy note: "A website is being created on this server right now. It makes one website at a time, so a new move can start once that has ended."
+PASS Move page admin 390 mixed-20: it says the server makes one website at a time
+PASS Move page admin 390 mixed-20: the one-at-a-time note comes before the choice of where the website is
+PASS Move page admin 390 mixed-20: the note has no link: the website being created is not a move
+  lines: 3333, 6666, 7777, eeee, 4444
+PASS Move page admin 390 mixed-20: the list shows 5 moves, newest first, and nothing else
+  [3333 copied] "shop.example.com" | Copied | "From old.example.net, hosting account shopuser" | "" | "Next: check the differences with the old website." | "Started Dec 11, 2026, 3:41 PM" | <a href=/websites/move/33333333333333333333333333333333>Its last steps</a>
+PASS Move page admin 390 mixed-20 shop.example.com (Copied): its state is "Copied"
+PASS Move page admin 390 mixed-20 shop.example.com (Copied): it is named "shop.example.com"
+PASS Move page admin 390 mixed-20 shop.example.com (Copied): it says where it comes from: "From old.example.net, hosting account shopuser"
+PASS Move page admin 390 mixed-20 shop.example.com (Copied): no note about its name
+PASS Move page admin 390 mixed-20 shop.example.com (Copied): it says "Next: check the differences with the old website."
+PASS Move page admin 390 mixed-20 shop.example.com (Copied): it says when it started on the reader's clock (Started Dec 11, 2026, 3:41 PM)
+PASS Move page admin 390 mixed-20 shop.example.com (Copied): one link, "Its last steps", to /websites/move/33333333333333333333333333333333
+PASS Move page admin 390 mixed-20 shop.example.com (Copied): the line has exactly one link
+PASS Move page admin 390 mixed-20 shop.example.com (Copied): no "job", "migration" or "kind" in its words
+  [6666 failed] "cafe.example.com" | Failed | "From old.example.net, hosting account cafeuser" | "" | "" | "Started Dec 11, 2026, 12:41 PM" | <a href=/websites/move/66666666666666666666666666666666>See what happened</a>
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): its state is "Failed"
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): it is named "cafe.example.com"
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): it says where it comes from: "From old.example.net, hosting account cafeuser"
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): no note about its name
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): no line beyond its problem
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): it says when it started on the reader's clock (Started Dec 11, 2026, 12:41 PM)
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): one link, "See what happened", to /websites/move/66666666666666666666666666666666
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): the line has exactly one link
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): no "job", "migration" or "kind" in its words
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): it says what happened, why, and the next step
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): the ids are not shown until Technical details is opened
+  technical: "Technical details Step: database Job: 66666666666666666666666666666666 mysqldump: exit status 2: Lost connection to server during query"
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): Technical details holds the move's id and the server's own words
+PASS Move page admin 390 mixed-20 cafe.example.com (Failed): an old failure is not announced as an alert
+  [7777 stopped] "news.example.com" | Stopped | "From old.example.net, hosting account newsuser" | "" | "" | "Started Dec 11, 2026, 8:41 AM" | <a href=/websites/move/77777777777777777777777777777777>See what happened</a>
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): its state is "Stopped"
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): it is named "news.example.com"
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): it says where it comes from: "From old.example.net, hosting account newsuser"
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): no note about its name
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): no line beyond its problem
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): it says when it started on the reader's clock (Started Dec 11, 2026, 8:41 AM)
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): one link, "See what happened", to /websites/move/77777777777777777777777777777777
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): the line has exactly one link
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): no "job", "migration" or "kind" in its words
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): it says what happened, why, and the next step
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): the ids are not shown until Technical details is opened
+  technical: "Technical details Step: files Job: 77777777777777777777777777777777 job was running when the panel stopped; nothing was undone"
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): Technical details holds the move's id and the server's own words
+PASS Move page admin 390 mixed-20 news.example.com (Stopped): an old failure is not announced as an alert
+  [eeee failed] "photos.example.com" | Failed | "From a cPanel backup file, hosting account photos" | "" | "" | "Started Dec 11, 2026, 6:41 AM" | <a href=/websites/move/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee>See what happened</a>
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): its state is "Failed"
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): it is named "photos.example.com"
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): it says where it comes from: "From a cPanel backup file, hosting account photos"
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): no note about its name
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): no line beyond its problem
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): it says when it started on the reader's clock (Started Dec 11, 2026, 6:41 AM)
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): one link, "See what happened", to /websites/move/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): the line has exactly one link
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): no "job", "migration" or "kind" in its words
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): it says what happened, why, and the next step
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): the ids are not shown until Technical details is opened
+  technical: "Technical details Step: web Job: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee lswsctrl: config test failed"
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): Technical details holds the move's id and the server's own words
+PASS Move page admin 390 mixed-20 photos.example.com (Failed): an old failure is not announced as an alert
+  [4444 ready] "blog.example.com" | Ready for Cutover | "From old.example.net, hosting account bloguser" | "" | "Next: change the domain's DNS records." | "Started Dec 10, 2026, 12:41 PM" | <a href=/websites/move/44444444444444444444444444444444>Open the move</a>
+PASS Move page admin 390 mixed-20 blog.example.com (Ready for Cutover): its state is "Ready for Cutover"
+PASS Move page admin 390 mixed-20 blog.example.com (Ready for Cutover): it is named "blog.example.com"
+PASS Move page admin 390 mixed-20 blog.example.com (Ready for Cutover): it says where it comes from: "From old.example.net, hosting account bloguser"
+PASS Move page admin 390 mixed-20 blog.example.com (Ready for Cutover): no note about its name
+PASS Move page admin 390 mixed-20 blog.example.com (Ready for Cutover): it says "Next: change the domain's DNS records."
+PASS Move page admin 390 mixed-20 blog.example.com (Ready for Cutover): it says when it started on the reader's clock (Started Dec 10, 2026, 12:41 PM)
+PASS Move page admin 390 mixed-20 blog.example.com (Ready for Cutover): one link, "Open the move", to /websites/move/44444444444444444444444444444444
+PASS Move page admin 390 mixed-20 blog.example.com (Ready for Cutover): the line has exactly one link
+PASS Move page admin 390 mixed-20 blog.example.com (Ready for Cutover): no "job", "migration" or "kind" in its words
+PASS Move page admin 390 mixed-20: no horizontal overflow (390/390 <= 390)
+PASS Move page admin 390 mixed-20: no page errors
+PASS Move page admin 390 mixed-20: every request answered, none refused
+== Move page admin 390 twenty-no-moves
+PASS Move page admin 390 twenty-no-moves: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 390 twenty-no-moves: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 390 twenty-no-moves: no note about the server being busy
+  empty: "No recent moves None of the 20 most recent websites created or moved on this server was a move; an older move is not listed. Moves you start below are listed here."
+PASS Move page admin 390 twenty-no-moves: it says there are no recent moves, and that an older move is not listed
+  lines: none
+PASS Move page admin 390 twenty-no-moves: the list shows 0 moves, newest first, and nothing else
+PASS Move page admin 390 twenty-no-moves: no horizontal overflow (390/390 <= 390)
+PASS Move page admin 390 twenty-no-moves: no page errors
+PASS Move page admin 390 twenty-no-moves: every request answered, none refused
+== Move page admin 390 read-fails
+PASS Move page admin 390 read-fails: the list says it holds the recent moves, from the 20 most recent websites created or moved on this server
+PASS Move page admin 390 read-fails: the three ways to start a move come before the list
+  busy note: ""
+PASS Move page admin 390 read-fails: no note about the server being busy
+  read problem: "The recent moves could not be read. Website creation is not set up on this server Next step: Press Try again in a moment. A move that is running goes on on the server, and you can still start a move below. Technical details Try again"
+PASS Move page admin 390 read-fails: it says the list could not be read, and why (the server's words)
+PASS Move page admin 390 read-fails: it says what to do next
+PASS Move page admin 390 read-fails: no list and no "No recent moves" while it could not be read
+PASS Move page admin 390 read-fails: starting a move still works
+PASS Move page admin 390 read-fails: no horizontal overflow before Try again (390/390 <= 390)
+PASS Move page admin 390 read-fails: Try again reads the list again and the problem goes
+  lines: 3333, 4444
+PASS Move page admin 390 read-fails: the list shows 2 moves, newest first, and nothing else
+  [3333 copied] "shop.example.com" | Copied | "From old.example.net, hosting account shopuser" | "" | "Next: check the differences with the old website." | "Started Dec 11, 2026, 3:41 PM" | <a href=/websites/move/33333333333333333333333333333333>Its last steps</a>
+PASS Move page admin 390 read-fails shop.example.com (Copied): its state is "Copied"
+PASS Move page admin 390 read-fails shop.example.com (Copied): it is named "shop.example.com"
+PASS Move page admin 390 read-fails shop.example.com (Copied): it says where it comes from: "From old.example.net, hosting account shopuser"
+PASS Move page admin 390 read-fails shop.example.com (Copied): no note about its name
+PASS Move page admin 390 read-fails shop.example.com (Copied): it says "Next: check the differences with the old website."
+PASS Move page admin 390 read-fails shop.example.com (Copied): it says when it started on the reader's clock (Started Dec 11, 2026, 3:41 PM)
+PASS Move page admin 390 read-fails shop.example.com (Copied): one link, "Its last steps", to /websites/move/33333333333333333333333333333333
+PASS Move page admin 390 read-fails shop.example.com (Copied): the line has exactly one link
+PASS Move page admin 390 read-fails shop.example.com (Copied): no "job", "migration" or "kind" in its words
+  [4444 ready] "blog.example.com" | Ready for Cutover | "From old.example.net, hosting account bloguser" | "" | "Next: change the domain's DNS records." | "Started Dec 10, 2026, 12:41 PM" | <a href=/websites/move/44444444444444444444444444444444>Open the move</a>
+PASS Move page admin 390 read-fails blog.example.com (Ready for Cutover): its state is "Ready for Cutover"
+PASS Move page admin 390 read-fails blog.example.com (Ready for Cutover): it is named "blog.example.com"
+PASS Move page admin 390 read-fails blog.example.com (Ready for Cutover): it says where it comes from: "From old.example.net, hosting account bloguser"
+PASS Move page admin 390 read-fails blog.example.com (Ready for Cutover): no note about its name
+PASS Move page admin 390 read-fails blog.example.com (Ready for Cutover): it says "Next: change the domain's DNS records."
+PASS Move page admin 390 read-fails blog.example.com (Ready for Cutover): it says when it started on the reader's clock (Started Dec 10, 2026, 12:41 PM)
+PASS Move page admin 390 read-fails blog.example.com (Ready for Cutover): one link, "Open the move", to /websites/move/44444444444444444444444444444444
+PASS Move page admin 390 read-fails blog.example.com (Ready for Cutover): the line has exactly one link
+PASS Move page admin 390 read-fails blog.example.com (Ready for Cutover): no "job", "migration" or "kind" in its words
+PASS Move page admin 390 read-fails: no horizontal overflow (390/390 <= 390)
+PASS Move page admin 390 read-fails: no page errors
+PASS Move page admin 390 read-fails: every request answered, none refused
+== Websites admin 1440 no-moves
+  rows: bakery.example.com
+PASS Websites admin 1440 no-moves: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 1440 no-moves: no line above the table
+PASS Websites admin 1440 no-moves: no row marked as being moved here
+PASS Websites admin 1440 no-moves: no "job" or "migration" on the page
+PASS Websites admin 1440 no-moves: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 no-moves: no page errors
+PASS Websites admin 1440 no-moves: every request answered, none refused
+== Websites admin 1440 running-no-domain
+  rows: bakery.example.com
+PASS Websites admin 1440 running-no-domain: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 1440 running-no-domain: one line above the table for the running move
+  arriving: "Moving hosting account olduser here from old.example.net: step 1 of 10. It is listed below once it is copied." -> /websites/move/11111111111111111111111111111111
+PASS Websites admin 1440 running-no-domain: it says "Moving hosting account olduser here from old.example.net: step 1 of 10. It is listed below once it is copied."
+PASS Websites admin 1440 running-no-domain: "Open the move" links to /websites/move/11111111111111111111111111111111
+PASS Websites admin 1440 running-no-domain: the running move's line is above the table
+PASS Websites admin 1440 running-no-domain: no row marked as being moved here
+PASS Websites admin 1440 running-no-domain: no "job" or "migration" on the page
+PASS Websites admin 1440 running-no-domain: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 running-no-domain: "Open the move" opens the move's own page (/websites/move/11111111111111111111111111111111)
+PASS Websites admin 1440 running-no-domain: no page errors
+PASS Websites admin 1440 running-no-domain: every request answered, none refused
+== Websites admin 1440 running-step-5
+  rows: bakery.example.com
+PASS Websites admin 1440 running-step-5: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 1440 running-step-5: one line above the table for the running move
+  arriving: "Moving shop.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." -> /websites/move/22222222222222222222222222222222
+PASS Websites admin 1440 running-step-5: it says "Moving shop.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied."
+PASS Websites admin 1440 running-step-5: "Open the move" links to /websites/move/22222222222222222222222222222222
+PASS Websites admin 1440 running-step-5: the running move's line is above the table
+PASS Websites admin 1440 running-step-5: no row marked as being moved here
+PASS Websites admin 1440 running-step-5: no "job" or "migration" on the page
+PASS Websites admin 1440 running-step-5: no horizontal overflow (1440/1440 <= 1440)
+  after the move is copied: arriving lines 0; websites read 1 more time(s); shop row: "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 1440 running-step-5: when the move is copied, its line above the table goes and its row shows, marked, without a reload
+PASS Websites admin 1440 running-step-5: "Open the move" opens the move's own page (/websites/move/22222222222222222222222222222222)
+PASS Websites admin 1440 running-step-5: no page errors
+PASS Websites admin 1440 running-step-5: every request answered, none refused
+== Websites admin 1440 finished
+  rows: shop.example.com, bakery.example.com, blog.example.com
+PASS Websites admin 1440 finished: the table lists the server's websites and no made-up row (bakery.example.com, blog.example.com, shop.example.com)
+PASS Websites admin 1440 finished: no line above the table
+PASS Websites admin 1440 finished: 1 row marked as being moved here
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 1440 finished: shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 1440 finished: shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 1440 finished: no "job" or "migration" on the page
+PASS Websites admin 1440 finished: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 finished: "Open the move" opens the move's own page (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 1440 finished: no page errors
+PASS Websites admin 1440 finished: every request answered, none refused
+== Websites admin 1440 finishing
+  rows: store.example.com, bakery.example.com
+PASS Websites admin 1440 finishing: the table lists the server's websites and no made-up row (bakery.example.com, store.example.com)
+PASS Websites admin 1440 finishing: no line above the table
+PASS Websites admin 1440 finishing: 1 row marked as being moved here
+  store.example.com: [finishing] "Being moved here. Copied; its last step is running." -> /websites/move/55555555555555555555555555555555
+PASS Websites admin 1440 finishing: store.example.com's row says "Being moved here. Copied; its last step is running."
+PASS Websites admin 1440 finishing: store.example.com's row links to its move (/websites/move/55555555555555555555555555555555)
+PASS Websites admin 1440 finishing: no "job" or "migration" on the page
+PASS Websites admin 1440 finishing: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 finishing: no page errors
+PASS Websites admin 1440 finishing: every request answered, none refused
+== Websites admin 1440 failed
+  rows: bakery.example.com
+PASS Websites admin 1440 failed: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 1440 failed: no line above the table
+PASS Websites admin 1440 failed: no row marked as being moved here
+PASS Websites admin 1440 failed: no "job" or "migration" on the page
+PASS Websites admin 1440 failed: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 failed: no page errors
+PASS Websites admin 1440 failed: every request answered, none refused
+== Websites admin 1440 stopped
+  rows: bakery.example.com
+PASS Websites admin 1440 stopped: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 1440 stopped: no line above the table
+PASS Websites admin 1440 stopped: no row marked as being moved here
+PASS Websites admin 1440 stopped: no "job" or "migration" on the page
+PASS Websites admin 1440 stopped: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 stopped: no page errors
+PASS Websites admin 1440 stopped: every request answered, none refused
+== Websites admin 1440 mixed-20
+  rows: shop.example.com, bakery.example.com, blog.example.com
+PASS Websites admin 1440 mixed-20: the table lists the server's websites and no made-up row (bakery.example.com, blog.example.com, shop.example.com)
+PASS Websites admin 1440 mixed-20: no line above the table
+PASS Websites admin 1440 mixed-20: 1 row marked as being moved here
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 1440 mixed-20: shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 1440 mixed-20: shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 1440 mixed-20: no "job" or "migration" on the page
+PASS Websites admin 1440 mixed-20: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 mixed-20: no page errors
+PASS Websites admin 1440 mixed-20: every request answered, none refused
+== Websites admin 1440 twenty-no-moves
+  rows: bakery.example.com
+PASS Websites admin 1440 twenty-no-moves: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 1440 twenty-no-moves: no line above the table
+PASS Websites admin 1440 twenty-no-moves: no row marked as being moved here
+PASS Websites admin 1440 twenty-no-moves: no "job" or "migration" on the page
+PASS Websites admin 1440 twenty-no-moves: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 twenty-no-moves: no page errors
+PASS Websites admin 1440 twenty-no-moves: every request answered, none refused
+== Websites admin 1440 read-fails
+  read problem: "Moves in progress could not be read. Website creation is not set up on this server Next step: Press Try again. Every website is still listed; only the mark on a website being moved here is missing. Technical details Try again"
+PASS Websites admin 1440 read-fails: it says the moves could not be read, and why
+PASS Websites admin 1440 read-fails: it says what to do next, and that every website is still listed
+PASS Websites admin 1440 read-fails: every website is still listed
+PASS Websites admin 1440 read-fails: no horizontal overflow before Try again (1440/1440 <= 1440)
+PASS Websites admin 1440 read-fails: Try again reads the moves again and the problem goes
+  rows: shop.example.com, bakery.example.com, blog.example.com
+PASS Websites admin 1440 read-fails: the table lists the server's websites and no made-up row (bakery.example.com, blog.example.com, shop.example.com)
+PASS Websites admin 1440 read-fails: no line above the table
+PASS Websites admin 1440 read-fails: 1 row marked as being moved here
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 1440 read-fails: shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 1440 read-fails: shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 1440 read-fails: no "job" or "migration" on the page
+PASS Websites admin 1440 read-fails: no horizontal overflow (1440/1440 <= 1440)
+PASS Websites admin 1440 read-fails: no page errors
+PASS Websites admin 1440 read-fails: every request answered, none refused
+== Websites admin 390 no-moves
+  rows: bakery.example.com
+PASS Websites admin 390 no-moves: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 390 no-moves: no line above the table
+PASS Websites admin 390 no-moves: no row marked as being moved here
+PASS Websites admin 390 no-moves: no "job" or "migration" on the page
+PASS Websites admin 390 no-moves: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 no-moves: no page errors
+PASS Websites admin 390 no-moves: every request answered, none refused
+== Websites admin 390 running-no-domain
+  rows: bakery.example.com
+PASS Websites admin 390 running-no-domain: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 390 running-no-domain: one line above the table for the running move
+  arriving: "Moving hosting account olduser here from old.example.net: step 1 of 10. It is listed below once it is copied." -> /websites/move/11111111111111111111111111111111
+PASS Websites admin 390 running-no-domain: it says "Moving hosting account olduser here from old.example.net: step 1 of 10. It is listed below once it is copied."
+PASS Websites admin 390 running-no-domain: "Open the move" links to /websites/move/11111111111111111111111111111111
+PASS Websites admin 390 running-no-domain: the running move's line is above the table
+PASS Websites admin 390 running-no-domain: no row marked as being moved here
+PASS Websites admin 390 running-no-domain: no "job" or "migration" on the page
+PASS Websites admin 390 running-no-domain: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 running-no-domain: no page errors
+PASS Websites admin 390 running-no-domain: every request answered, none refused
+== Websites admin 390 running-step-5
+  rows: bakery.example.com
+PASS Websites admin 390 running-step-5: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 390 running-step-5: one line above the table for the running move
+  arriving: "Moving shop.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied." -> /websites/move/22222222222222222222222222222222
+PASS Websites admin 390 running-step-5: it says "Moving shop.example.com here from old.example.net: step 5 of 10. It is listed below once it is copied."
+PASS Websites admin 390 running-step-5: "Open the move" links to /websites/move/22222222222222222222222222222222
+PASS Websites admin 390 running-step-5: the running move's line is above the table
+PASS Websites admin 390 running-step-5: no row marked as being moved here
+PASS Websites admin 390 running-step-5: no "job" or "migration" on the page
+PASS Websites admin 390 running-step-5: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 running-step-5: no page errors
+PASS Websites admin 390 running-step-5: every request answered, none refused
+== Websites admin 390 finished
+  rows: shop.example.com, bakery.example.com, blog.example.com
+PASS Websites admin 390 finished: the table lists the server's websites and no made-up row (bakery.example.com, blog.example.com, shop.example.com)
+PASS Websites admin 390 finished: no line above the table
+PASS Websites admin 390 finished: 1 row marked as being moved here
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 390 finished: shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 390 finished: shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 390 finished: no "job" or "migration" on the page
+PASS Websites admin 390 finished: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 finished: no page errors
+PASS Websites admin 390 finished: every request answered, none refused
+== Websites admin 390 finishing
+  rows: store.example.com, bakery.example.com
+PASS Websites admin 390 finishing: the table lists the server's websites and no made-up row (bakery.example.com, store.example.com)
+PASS Websites admin 390 finishing: no line above the table
+PASS Websites admin 390 finishing: 1 row marked as being moved here
+  store.example.com: [finishing] "Being moved here. Copied; its last step is running." -> /websites/move/55555555555555555555555555555555
+PASS Websites admin 390 finishing: store.example.com's row says "Being moved here. Copied; its last step is running."
+PASS Websites admin 390 finishing: store.example.com's row links to its move (/websites/move/55555555555555555555555555555555)
+PASS Websites admin 390 finishing: no "job" or "migration" on the page
+PASS Websites admin 390 finishing: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 finishing: no page errors
+PASS Websites admin 390 finishing: every request answered, none refused
+== Websites admin 390 failed
+  rows: bakery.example.com
+PASS Websites admin 390 failed: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 390 failed: no line above the table
+PASS Websites admin 390 failed: no row marked as being moved here
+PASS Websites admin 390 failed: no "job" or "migration" on the page
+PASS Websites admin 390 failed: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 failed: no page errors
+PASS Websites admin 390 failed: every request answered, none refused
+== Websites admin 390 stopped
+  rows: bakery.example.com
+PASS Websites admin 390 stopped: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 390 stopped: no line above the table
+PASS Websites admin 390 stopped: no row marked as being moved here
+PASS Websites admin 390 stopped: no "job" or "migration" on the page
+PASS Websites admin 390 stopped: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 stopped: no page errors
+PASS Websites admin 390 stopped: every request answered, none refused
+== Websites admin 390 mixed-20
+  rows: shop.example.com, bakery.example.com, blog.example.com
+PASS Websites admin 390 mixed-20: the table lists the server's websites and no made-up row (bakery.example.com, blog.example.com, shop.example.com)
+PASS Websites admin 390 mixed-20: no line above the table
+PASS Websites admin 390 mixed-20: 1 row marked as being moved here
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 390 mixed-20: shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 390 mixed-20: shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 390 mixed-20: no "job" or "migration" on the page
+PASS Websites admin 390 mixed-20: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 mixed-20: no page errors
+PASS Websites admin 390 mixed-20: every request answered, none refused
+== Websites admin 390 twenty-no-moves
+  rows: bakery.example.com
+PASS Websites admin 390 twenty-no-moves: the table lists the server's websites and no made-up row (bakery.example.com)
+PASS Websites admin 390 twenty-no-moves: no line above the table
+PASS Websites admin 390 twenty-no-moves: no row marked as being moved here
+PASS Websites admin 390 twenty-no-moves: no "job" or "migration" on the page
+PASS Websites admin 390 twenty-no-moves: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 twenty-no-moves: no page errors
+PASS Websites admin 390 twenty-no-moves: every request answered, none refused
+== Websites admin 390 read-fails
+  read problem: "Moves in progress could not be read. Website creation is not set up on this server Next step: Press Try again. Every website is still listed; only the mark on a website being moved here is missing. Technical details Try again"
+PASS Websites admin 390 read-fails: it says the moves could not be read, and why
+PASS Websites admin 390 read-fails: it says what to do next, and that every website is still listed
+PASS Websites admin 390 read-fails: every website is still listed
+PASS Websites admin 390 read-fails: no horizontal overflow before Try again (390/390 <= 390)
+PASS Websites admin 390 read-fails: Try again reads the moves again and the problem goes
+  rows: shop.example.com, bakery.example.com, blog.example.com
+PASS Websites admin 390 read-fails: the table lists the server's websites and no made-up row (bakery.example.com, blog.example.com, shop.example.com)
+PASS Websites admin 390 read-fails: no line above the table
+PASS Websites admin 390 read-fails: 1 row marked as being moved here
+  shop.example.com: [copied] "Being moved here. Next: check the differences with the old website." -> /websites/move/33333333333333333333333333333333
+PASS Websites admin 390 read-fails: shop.example.com's row says "Being moved here. Next: check the differences with the old website."
+PASS Websites admin 390 read-fails: shop.example.com's row links to its move (/websites/move/33333333333333333333333333333333)
+PASS Websites admin 390 read-fails: no "job" or "migration" on the page
+PASS Websites admin 390 read-fails: no horizontal overflow (390/390 <= 390)
+PASS Websites admin 390 read-fails: no page errors
+PASS Websites admin 390 read-fails: every request answered, none refused
+== Websites customer 1440
+PASS Websites customer 1440: the list does not ask for the server's moves
+PASS Websites customer 1440: no move line and no problem about moves
+PASS Websites customer 1440: no page errors
+PASS Websites customer 1440: every request answered, none refused
+== Websites customer 390
+PASS Websites customer 390: the list does not ask for the server's moves
+PASS Websites customer 390: no move line and no problem about moves
+PASS Websites customer 390: no page errors
+PASS Websites customer 390: every request answered, none refused
+
+657 PASS, 0 FAIL

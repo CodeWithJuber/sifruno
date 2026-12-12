@@ -323,3 +323,81 @@ func TestUnreadHtaccess(t *testing.T) {
 		t.Errorf("bound: %d %+v", len(got), got[len(got)-1])
 	}
 }
+
+// rootLines are the PHP lines of a root .htaccess holding text that the
+// scan carries for the whole site (SiteConversion.RootLines).
+func rootLines(t *testing.T, text string) []htaccess.FolderPHPLine {
+	t.Helper()
+	conv := htaccess.ConvertSite(htaccess.SiteResult{Verdict: htaccess.VerdictNative, Files: []htaccess.FileResult{htaccess.ClassifyFile(".htaccess", "/", []byte(text))}})
+	if !conv.Native || len(conv.RootLines) == 0 {
+		t.Fatalf("root .htaccess not carried: %+v", conv)
+	}
+	return conv.RootLines
+}
+
+// The root .htaccess's PHP lines are judged by the AllowOverride lines
+// that held for the document root, as a folder's are, and as Apache 2.4.58
+// with mod_php 8.3 read them on a running server: read and allowed,
+// they carry; never read, they did nothing and are one note; read but not
+// allowed, Apache answered every request for the website with 500, a
+// warning, unless Nonfatal skipped the line; not known, they carry as
+// written with a note.
+func TestHtaccessRootPHPByAllowOverride(t *testing.T) {
+	lines := rootLines(t, "php_value memory_limit 64M\nphp_flag display_errors on\n")
+
+	// Allowed: both carry, nothing more.
+	site := overrideSite(t, overrideTop(), blogVhost(dir("/var/www/blog", "AllowOverride All")))
+	applied, notes, warnings := HtaccessRootPHP(site, lines)
+	if len(applied) != 2 || applied[0].Path != "/" || len(notes) != 0 || len(warnings) != 0 {
+		t.Errorf("All: applied %+v notes %s warnings %+v", applied, items(notes), warnings)
+	}
+
+	// Never read: the virtual host's None, or httpd.conf's for /var/www.
+	for _, tc := range []struct{ vhost, by string }{
+		{blogVhost(dir("/var/www/blog", "AllowOverride None")), "AllowOverride None (" + rhelBlog + " line 5)"},
+		{blogVhost(), "AllowOverride None (" + rhelConf + " line 8)"},
+	} {
+		applied, notes, warnings = HtaccessRootPHP(overrideSite(t, overrideTop(), tc.vhost), lines)
+		want := ".htaccess line 1: The PHP settings in the website's .htaccess (.htaccess line 1, and 1 more line) are not carried: the old server's Apache never read that file, because " + tc.by + " holds for the website's document root, with no AllowOverrideList, so they did nothing there."
+		if got := items(notes); applied != nil || len(warnings) != 0 || got != want {
+			t.Errorf("None: applied %+v warnings %+v notes\n%s\nwant\n%s", applied, warnings, got, want)
+		}
+	}
+
+	// Not allowed: 500 for the whole website.
+	site = overrideSite(t, overrideTop(), blogVhost(dir("/var/www/blog", "AllowOverride FileInfo")))
+	applied, notes, warnings = HtaccessRootPHP(site, lines)
+	if applied != nil || len(notes) != 0 || len(warnings) != 1 {
+		t.Fatalf("FileInfo: applied %+v warnings %+v notes %s", applied, warnings, items(notes))
+	}
+	if w := warnings[0]; w.File != ".htaccess" || w.Line != 1 || w.Directive != "php_value memory_limit" || w.Reason != "the old server's Apache answered every request for the website with 500 (php_value not allowed here): AllowOverride FileInfo ("+rhelBlog+" line 5) holds there and does not allow php_value (it needs Options). Its PHP settings are not carried: check the website on the copy before cutover." {
+		t.Errorf("FileInfo: warning %+v", w)
+	}
+
+	// No AllowOverride line at all: Apache read the file and refused it.
+	site = overrideSite(t, "ServerRoot \"/etc/httpd\"\nInclude conf.modules.d/*.conf\nIncludeOptional conf.d/*.conf\n", blogVhost())
+	if applied, _, warnings := HtaccessRootPHP(site, lines); applied != nil || len(warnings) != 1 || !strings.HasSuffix(warnings[0].Reason, "with 500 (php_value not allowed here): no AllowOverride line holds for the website's document root, and without one Apache 2.4 lets a .htaccess hold no directive. Its PHP settings are not carried: check the website on the copy before cutover.") {
+		t.Errorf("unset: applied %+v warnings %+v", applied, warnings)
+	}
+
+	// Nonfatal=Override: skipped, a note.
+	site = overrideSite(t, overrideTop(), blogVhost(dir("/var/www/blog", "AllowOverride FileInfo Nonfatal=Override")))
+	applied, notes, warnings = HtaccessRootPHP(site, lines[:1])
+	if got := items(notes); applied != nil || len(warnings) != 0 || got != ".htaccess line 1: The PHP setting memory_limit in the website's .htaccess (.htaccess line 1) is not carried: AllowOverride FileInfo Nonfatal=Override ("+rhelBlog+" line 5) holds there and does not allow php_value (it needs Options), and its Nonfatal option made Apache skip such a line, so the line did nothing on the old server." {
+		t.Errorf("Nonfatal: applied %+v warnings %+v notes\n%s", applied, warnings, got)
+	}
+
+	// Not allowed, and inside a section Sifruno cannot decide: the line
+	// did not apply either way, so it does not carry.
+	applied, notes, warnings = HtaccessRootPHP(site, rootLines(t, "<IfModule mod_rewrite.c>\nphp_value memory_limit 64M\n</IfModule>\n"))
+	if got := items(notes); applied != nil || len(warnings) != 0 || !strings.HasSuffix(got, "and Sifruno cannot tell that module from the old server's list of loaded modules (httpd -M), and AllowOverride FileInfo Nonfatal=Override ("+rhelBlog+" line 5) holds there and does not allow php_value (it needs Options), so the line did not apply on the old server, whether that section held or not. Check the website's pages on the copy before cutover.") {
+		t.Errorf("not allowed, section not known: applied %+v warnings %+v notes\n%s", applied, warnings, got)
+	}
+
+	// Not known: the lines carry as written, and one note says why.
+	site = overrideSite(t, overrideTop(), blogVhost("<IfDefine STAGING>", dir("/var/www/blog", "AllowOverride All"), "</IfDefine>"))
+	applied, notes, warnings = HtaccessRootPHP(site, lines)
+	if got := items(notes); len(applied) != 2 || len(warnings) != 0 || got != ".htaccess line 1: Whether the old server's Apache read the website's .htaccess (.htaccess) is not known: AllowOverride All ("+rhelBlog+" line 6) may hold for the folder, and Sifruno cannot tell what it set: it stands inside <IfDefine STAGING> ("+rhelBlog+" line 4), which Apache reads only when its condition holds, and whether it held on the old server is not known. Sifruno carries its PHP settings as written: check the website's pages on the copy before cutover." {
+		t.Errorf("not known: applied %+v warnings %+v notes\n%s", applied, warnings, got)
+	}
+}

@@ -58,7 +58,13 @@ func TestServerPlanCarriesTheVirtualHostsDirectoriesAboveTheDocumentRoot(t *test
 	command, _ := inc.FilesCommand()
 	f.answers[sitesource.ApacheIncludesCommand] = list
 	enc := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
-	f.answers[command] = "== " + debianApacheConf + "\n" + enc("IncludeOptional mods-enabled/*.load\nIncludeOptional mods-enabled/*.conf\nIncludeOptional conf-enabled/*.conf\nIncludeOptional sites-enabled/*.conf\n") + "\n" +
+	// apache2.conf ends with AllowOverride All for the document root: with
+	// no AllowOverride line at all Apache 2.4.58 reads the root .htaccess
+	// but answers its php_value line with 500 ("not allowed here"), so the
+	// line would carry nothing (sitesource.HtaccessRootPHP). Real Debian
+	// and RHEL configurations always set one. It stands last, so no line
+	// number this test expects moves.
+	f.answers[command] = "== " + debianApacheConf + "\n" + enc("IncludeOptional mods-enabled/*.load\nIncludeOptional mods-enabled/*.conf\nIncludeOptional conf-enabled/*.conf\nIncludeOptional sites-enabled/*.conf\n<Directory /var/www/blog>\n    AllowOverride All\n</Directory>\n") + "\n" +
 		"== /etc/apache2/mods-enabled/php8.3.load\n" + enc("LoadModule php_module /usr/lib/apache2/modules/libphp8.3.so\n") + "\n" +
 		"== /etc/apache2/mods-enabled/php8.3.conf\n" + enc("<FilesMatch \".+\\.ph(?:ar|p|tml)$\">\n    SetHandler application/x-httpd-php\n</FilesMatch>\n") + "\n" +
 		"== " + settings + "\n" + enc(settingsConf) + "\n" +

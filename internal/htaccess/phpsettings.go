@@ -271,9 +271,12 @@ func phpValue(shape phpShape, minusOne bool, v string, fromFlag bool) (string, b
 
 // convertPHP reads a php_value, php_flag, php_admin_value or
 // php_admin_flag line OpenLiteSpeed ignores ("engine off" is access
-// control and never gets here). It returns the setting the vhost carries,
-// the line a folder's .htaccess gives its folder, a handling class for
-// the two lines that do nothing either way, or no handling and why not.
+// control and never gets here). It returns the setting the vhost carries
+// with the line itself (Path "/", its <IfModule> sections kept), so that
+// a move from another server can judge it as the old server's Apache read
+// it (SiteConversion.RootLines); the line a folder's .htaccess gives its
+// folder; a handling class for the two lines that do nothing either way;
+// or no handling and why not.
 func (c *classifier) convertPHP(name string, args []string, sc scope) (Handling, string, *PHPSetting, *FolderPHPLine) {
 	if name == "php_admin_value" || name == "php_admin_flag" {
 		return "", "a PHP setting only the old server's administrator could set (" + name + "): this server does not take one from a website", nil, nil
@@ -303,7 +306,8 @@ func (c *classifier) convertPHP(name string, args []string, sc scope) (Handling,
 	if !ok {
 		return "", why, nil, nil
 	}
-	return HandlingConverted, "PHP setting: OpenLiteSpeed does not read it from .htaccess, so this server writes it into the site's web server configuration, where the site's PHP reads it", &carried, nil
+	l := &FolderPHPLine{Path: c.urlPath, File: c.file, Directive: name, Name: args[0], Value: value, Modules: slices.Clone(sc.modules)}
+	return HandlingConverted, "PHP setting: OpenLiteSpeed does not read it from .htaccess, so this server writes it into the site's web server configuration, where the site's PHP reads it. A move from another server leaves it out where the old server's PHP did not apply it, and its plan says why", &carried, l
 }
 
 // CarryPHP checks one setting against what this server carries into a
@@ -467,6 +471,30 @@ func sitePHPSettings(files []FileResult) ([]PHPSetting, *FileRefusal) {
 		}
 	}
 	return out, nil
+}
+
+// RootPHPSettings are the PHP settings a move from another server carries
+// from the root .htaccess lines its old server applied (SiteConversion.
+// RootLines, as sitesource's HtaccessRootPHP keeps them): each setting
+// once, its later line winning, in the order the settings first appear, as
+// sitePHPSettings collects them from every carried line. So where Apache
+// skipped a later line (an <IfModule> for another PHP version's module),
+// the earlier line it applied is the one that carries.
+func RootPHPSettings(lines []FolderPHPLine) []PHPSetting {
+	var out []PHPSetting
+	for _, l := range lines {
+		s, ok, _ := CarryPHP(l.Name, l.Value, l.Directive == "php_flag")
+		if !ok {
+			continue
+		}
+		s.File, s.Line = l.File, l.Line
+		if i := slices.IndexFunc(out, func(p PHPSetting) bool { return p.Name == s.Name }); i >= 0 {
+			out[i] = s
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // The document root's .user.ini. CGI and FastCGI PHP (PHP-FPM, as on

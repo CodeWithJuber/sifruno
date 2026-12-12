@@ -39,7 +39,13 @@ export interface PanelHTTPS {
   why_not_lets_encrypt?: WhyNot;
   lets_encrypt: LetsEncrypt | null;
 }
-export interface PanelAddress { loopback: string; release: string; https: PanelHTTPS | null }
+export interface PanelAddress {
+  loopback: string;
+  release: string;
+  https: PanelHTTPS | null;
+  // From the HTTP Date header, not the JSON body.
+  observedAt?: Date;
+}
 
 // ---- Reading the server's answer ------------------------------------------------
 
@@ -303,9 +309,11 @@ function lapsed(le: LetsEncrypt, lapse: CertificateProblem, failedWhat: string, 
 // The certificate the panel serves at its names, in words: which one, what
 // browsers make of it, when it ends and when it is renewed, and what needs
 // the admin. Undefined without an HTTPS listener.
-export function certificateView(report: PanelAddress, now: Date, day: (iso: string) => string = isoDay, datetime: (iso: string) => string = isoTime): CertificateView | undefined {
+export function certificateView(report: PanelAddress, browserTime: Date, day: (iso: string) => string = isoDay, datetime: (iso: string) => string = isoTime): CertificateView | undefined {
   const h = report.https;
   if (!h) return undefined;
+  // Judge renewal and expiry at the same snapshot as the server's certificate state.
+  const now = report.observedAt ?? browserTime;
   const c = h.certificate;
   const le = h.lets_encrypt;
   const compare = "compare its fingerprint, under Technical details, with the one your browser shows before you continue.";
@@ -542,6 +550,8 @@ export async function getPanelAddress(options: { signal?: AbortSignal } = {}): P
     }
     const report = parsePanelAddress(value);
     if (!report) throw new PanelAddressError(0, "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the panel address contract`);
+    const observedAt = Date.parse(response.headers.get("Date") ?? "");
+    if (Number.isFinite(observedAt)) report.observedAt = new Date(observedAt);
     return report;
   } finally {
     clearTimeout(timer);

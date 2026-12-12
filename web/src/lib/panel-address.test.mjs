@@ -375,6 +375,30 @@ test("the technical details name the certificates by fingerprint", () => {
   assert.match(pa.technicalDetails(pa.parsePanelAddress(report({ serves: "operator", certificate: { kind: "operator", not_after: "2027-06-01T00:00:00Z", fingerprint_sha256: selfFP } }))), /Your certificate file: SHA-256 /);
 });
 
+test("the response date keeps renewal and expiry guidance independent of browser clock skew", async () => {
+  const readAt = async (value, date, browserTime) => {
+    const response = json(value);
+    if (date) response.headers.set("Date", date);
+    let view;
+    await withFetch(async () => response, async () => {
+      view = pa.certificateView(await pa.getPanelAddress(), browserTime, day);
+    });
+    return view;
+  };
+  const overdue = report({ serves: "lets_encrypt", lets_encrypt: inPlace({
+    renew_from: ago(20), not_after: ahead(10), last_failure: { at: ago(1), reason: "too_soon" },
+  }) });
+  const late = await readAt(overdue, now.toUTCString(), new Date(ago(25)));
+  assert.match(late.problems[0].what, /not renewed on time/);
+
+  const own = report({ serves: "operator", certificate: { kind: "operator", not_after: ahead(60), fingerprint_sha256: selfFP } });
+  const fast = new Date(ahead(61));
+  assert.equal((await readAt(own, now.toUTCString(), fast)).status, "In place");
+  for (const date of [null, "invalid"]) {
+    assert.equal((await readAt(own, date, fast)).status, "Ended");
+  }
+});
+
 test("the request, and its errors in words", async () => {
   const calls = [];
   await withFetch(async (url, init) => { calls.push({ url, method: init.method, credentials: init.credentials }); return json(report()); }, async () => {

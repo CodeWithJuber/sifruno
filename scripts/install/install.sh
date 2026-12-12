@@ -5,7 +5,7 @@
 #   ./install.sh [--panel-host NAME] [--acme-email ADDR] [--no-start] [--no-firewall] [--dry-run]
 #
 # It checks the server first and changes nothing when a check fails. Running
-# it again is safe: a second run changes nothing. It never changes the
+# it again keeps a recovery copy of the installed release. It never changes the
 # SELinux mode. When firewalld runs, it opens the web ports in it
 # (--no-firewall leaves firewalld alone); it never installs or starts a
 # firewall. The dev VM's provisioning (scripts/devvm/provision.sh) runs this
@@ -24,7 +24,7 @@ readonly UI_DIR="$PREFIX/ui"
 # panel: the broker's update operation starts sifruno-update, which runs this
 # release's get.sh for the release the panel's admin chose; the broker
 # checks both the same way before it starts them.
-readonly PROGRAMS=(sifruno hostbroker hostsetup panelctl sifruno-files sifruno-update get.sh)
+readonly PROGRAMS=(sifruno hostbroker hostsetup panelctl sifruno-files sifruno-update sifruno-rollback get.sh)
 readonly BROKER_STATE=/var/lib/sifruno-broker
 # The options this run was given, which an update from the panel passes to
 # the next release's install.sh, and sifruno-update's status and log.
@@ -1872,6 +1872,34 @@ remove_old_cache_stores() {
   fi
 }
 
+KEPT_RELEASE=""
+keep_previous_release() {
+  [ -f "$BIN_DIR/sifruno" ] || return 0
+  # A fresh install copies programs before layout and writes the panel unit
+  # last. Never skip the copy if either writer has already saved data.
+  if [[ ! -e $UNIT_DIR/$PANEL_UNIT && ! -L $UNIT_DIR/$PANEL_UNIT &&
+        ! -e $INSTALL_OPTIONS && ! -L $INSTALL_OPTIONS &&
+        ! -L $PANEL_STATE && ! -L $BROKER_STATE ]] &&
+     broker_state_fresh && dir_fresh "$PANEL_STATE"; then
+    log "Continuing an unfinished first install; no previous release to keep."
+    return 0
+  fi
+  # Load only after verify_release checks the script against SHA256SUMS.
+  # shellcheck source=/dev/null
+  source "$HERE/bin/sifruno-rollback"
+  step "Keep programs, UI, units, install options and panel and broker state in $RB_STORE (not websites, homes, databases or mail)" step_keep_release
+}
+
+step_keep_release() {
+  local target rb_name=""
+  # get.sh can unpack onto a noexec filesystem.
+  target="$("$HERE/bin/sifruno" --version 2>/dev/null)" || target=unknown
+  rb_lock
+  rb_snapshot "$target" update
+  KEPT_RELEASE="$RB_STORE/${rb_name:?}"
+  rb_prune
+}
+
 step_programs() {
   local name
   ensure_dir root root 0755 "$PREFIX"
@@ -2373,6 +2401,10 @@ print_firewall_rollback() {
 }
 
 print_rollback() {
+  if [ -n "$KEPT_RELEASE" ]; then
+    echo "Previous release: $KEPT_RELEASE"
+    echo "To preview going back: $BIN_DIR/sifruno-rollback --dry-run ${KEPT_RELEASE##*/}"
+  fi
   local nss_backup="$NSS_BACKUP" ols_backup="$OLS_BACKUP" sshd_backup="$SSHD_BACKUP"
   local admin_backup="$OLS_ADMIN_BACKUP" mariadb_backup="$MARIADB_BACKUP"
   [ -n "$nss_backup" ] || nss_backup="$(latest_backup "$NSSWITCH")"
@@ -2531,6 +2563,7 @@ main() {
   if [ "$DRY_RUN" = yes ]; then
     printf '\nPlan (dry run: none of this is done now)\n'
   fi
+  keep_previous_release
   step "Add the LiteSpeed, EPEL, CRB and Remi repositories" step_repositories
   step "Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, cronie and Apache (for the Compat tier; left off)" step_packages
   step "Label $HOMES, create the system user $PANEL_USER and Sifruno's folders in /etc and /var/lib" step_host_folders

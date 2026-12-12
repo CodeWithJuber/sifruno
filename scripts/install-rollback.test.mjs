@@ -1,0 +1,304 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { createServer } from "node:net";
+import { dirname, join } from "node:path";
+import test from "node:test";
+
+// Use the Linux tools the installer requires. Rewrite only the scratch copies:
+// no environment variable can redirect a root install or restore.
+const linux = process.platform === "linux" ? test : test.skip;
+const bin = "/usr/local/lib/sifruno/bin";
+const ui = "/usr/local/lib/sifruno/ui/index.html";
+const panel = "/var/lib/sifpanel/state/sites.db";
+const broker = "/var/lib/sifruno-broker/hostaccounts.db";
+const options = "/etc/sifruno/install-options";
+const units = ["/etc/systemd/system/sifruno.service", "/etc/systemd/system/sifruno-broker.service"];
+const read = path => readFileSync(path, "utf8");
+const mode = path => statSync(path).mode & 0o777;
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), "sifruno-rollback-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = root + "/var/lib/sifruno-rollback";
+  const socket = createServer().listen(root + "/control.sock");
+  t.after(() => socket.close());
+  const write = (path, data, permissions = 0o600) => {
+    mkdirSync(dirname(root + path), { recursive: true });
+    writeFileSync(root + path, data);
+    chmodSync(root + path, permissions);
+  };
+  const version = tag => `#!/bin/bash\necho "Sifruno ${tag}"\n`;
+  const install = tag => {
+    write(`${bin}/sifruno`, version(tag), 0o755);
+    for (const file of [ui, panel, broker, options, ...units]) write(file, tag, file === ui ? 0o644 : 0o600);
+  };
+  const scratch = name => read(new URL(`install/${name}`, import.meta.url))
+    .replaceAll("/run/sifruno-broker/control.sock", root + "/control.sock")
+    .replaceAll(/\/(var\/lib|usr\/local\/lib)\/sif|\/etc\/(systemd\/system|sifruno)/g, path => root + path)
+    .replaceAll(/\/usr\/(bin|sbin)\/(systemctl|curl|restorecon|selinuxenabled|df|cp|sleep)\b/g, (_, dir, tool) => `${root}/${tool}`)
+    .replaceAll("$EUID", "0").replaceAll("0:0:700", `${process.getuid()}:${process.getgid()}:700`);
+  write("/install.sh", scratch("install.sh"));
+  write("/bin/sifruno-rollback", scratch("sifruno-rollback"), 0o755);
+  write("/bin/sifruno", version("v2.0.0"), 0o755);
+  const tool = (name, body) => write(`/${name}`, `#!/bin/bash\n${body}\n`, 0o755);
+  tool("systemctl", `echo "$*" >> "${root}/calls"
+case "$1" in
+  show) echo inactive ;;
+  is-active) [[ ! -e "${root}/off-$3" ]] || exit 3 ;;
+  is-failed) [[ -e "${root}/failed-$3" ]] ;;
+  stop) shift; for unit in "$@"; do : > "${root}/off-$unit"; done ;;
+  start|daemon-reload)
+    if [[ -e "${root}/fail-$*" ]]; then
+      mv "${root}/fail-$*" "${root}/injected"
+      exit 1
+    fi
+    if [[ $1 == start ]]; then
+      shift
+      for unit in "$@"; do rm -f -- "${root}/off-$unit"; done
+    fi ;;
+esac`);
+  tool("sleep", `echo "sleep $*" >> "${root}/calls"`);
+  tool("curl", `echo "$*" >> "${root}/calls"`);
+  tool("selinuxenabled", "exit 0");
+  tool("restorecon", `echo "restorecon $*" >> "${root}/calls"`);
+  tool("df", 'exec /usr/bin/df "$@"');
+  tool("cp", 'exec /usr/bin/cp "$@"');
+  function run(args, success = true) {
+    const result = spawnSync("/bin/bash", args, { cwd: root, encoding: "utf8", timeout: 15000 });
+    const text = result.stdout + result.stderr;
+    assert.ifError(result.error);
+    assert.equal(result.status === 0, success, text);
+    return text;
+  }
+  const keep = (dry = "no", ok = true) => run(["-c", `SIFRUNO_INSTALL_FUNCTIONS_ONLY=1 source ./install.sh
+DRY_RUN=${dry}
+keep_previous_release`], ok);
+  const rollback = (args = [], ok = true) => run(["bin/sifruno-rollback", ...args], ok);
+  const names = () => existsSync(store) ? readdirSync(store).sort() : [];
+  return { root, store, install, write, tool, keep, rollback, names };
+}
+
+linux("fresh install and dry run leave no snapshot or service changes", t => {
+  const { root, store, install, keep } = fixture(t);
+  keep();
+  install("v1.0.0");
+  assert.ok(keep("yes").includes(store));
+  assert.ok(!existsSync(store) && !existsSync(root + "/calls"));
+});
+
+linux("retry a first install interrupted before layout or during unit creation, but protect existing data", t => {
+  const { root, store, install, keep, write, names } = fixture(t);
+  install("v1.0.0");
+  for (const file of [options, ...units, panel, broker, ui]) rmSync(root + file);
+  for (const file of [panel, broker]) rmSync(dirname(root + file), { recursive: true });
+  keep();
+  for (const file of [panel, broker]) mkdirSync(dirname(root + file));
+  write(units[1], "broker");
+  keep();
+  assert.ok(!existsSync(store) && !existsSync(root + "/calls"));
+  write(broker, "records");
+  assert.match(keep("no", false), /Cannot copy/);
+  assert.deepEqual(names(), []);
+  install("v1.0.0");
+  rmSync(root + options);
+  for (const file of [panel, broker]) rmSync(root + file);
+  keep();
+  assert.equal(names().length, 1);
+});
+
+linux("an unexecutable downloaded binary does not block the snapshot", t => {
+  const { root, store, install, keep, names } = fixture(t);
+  install("v1.0.0");
+  chmodSync(root + "/bin/sifruno", 0o644);
+  keep();
+  assert.match(read(join(store, names()[0], "manifest")), /target=unknown/);
+});
+
+linux("recover after the installer moved ui aside, preserving the interrupted release separately", t => {
+  const { root, store, install, keep, rollback, names } = fixture(t);
+  install("v1.0.0");
+  keep();
+  const [name] = names();
+  install("v2.0.0");
+  rmSync(dirname(root + ui), { recursive: true });
+  assert.match(keep("no", false), /Cannot copy/);
+  assert.match(rollback([name]), /partial-/);
+  assert.equal(read(root + ui), "v1.0.0");
+  const partial = names().find(entry => entry.startsWith("partial-"));
+  assert.ok(partial);
+  assert.equal(read(join(store, partial, "state/sites.db")), "v2.0.0");
+  assert.match(read(join(store, partial, "bin/sifruno")), /v2\.0\.0/);
+  assert.ok(!rollback().includes(partial));
+  rollback([partial], false);
+});
+
+linux("keep three private releases and restore the oldest even when undo needs its slot", t => {
+  const { root, store, install, keep, rollback, names, write } = fixture(t);
+  for (let i = 0; i < 4; i++) {
+    install(`v1.0.${i}`);
+    keep();
+  }
+  assert.equal(names().length, 3);
+  const [name] = names();
+  assert.equal(mode(store), 0o700);
+  assert.equal(mode(join(store, name)), 0o700);
+  const manifest = read(join(store, name, "manifest"));
+  for (const value of ["v1.0.1", "v2.0.0", "sifruno-broker", "sifpanel"]) assert.ok(manifest.includes(value), manifest);
+  assert.ok(rollback().includes(name));
+  const calls = () => read(root + "/calls");
+  const before = calls();
+  assert.match(rollback(["--dry-run", name]), /state/);
+  assert.equal(calls(), before);
+  write(`${bin}/new-only`, "new");
+  const output = rollback([name]);
+  t.diagnostic(output + calls().slice(before.length));
+  for (const file of [ui, options, ...units]) assert.equal(read(root + file), "v1.0.1");
+  assert.equal(read(root + panel), "v1.0.3");
+  assert.equal(read(root + broker), "v1.0.3");
+  assert.equal(mode(root + ui), 0o644);
+  assert.equal(mode(root + bin + "/sifruno"), 0o755);
+  assert.ok(!existsSync(root + bin + "/new-only"));
+  assert.ok(existsSync(root + bin + "/sifruno-rollback"));
+  assert.match(calls().slice(before.length), /stop .*sifruno\.service.*restorecon.*daemon-reload.*start .*sifruno-broker.*is-active.*127\.0\.0\.1:8080/s);
+  assert.equal(names().length, 3);
+  install("v3.0.0");
+  rollback(["--restore-state", names().at(-1)]);
+  for (const file of [panel, broker, ui]) {
+    assert.equal(read(root + file), "v1.0.3");
+    assert.equal(mode(root + file), file === ui ? 0o644 : 0o600);
+  }
+});
+
+linux("space refusal precedes stop; failed copy resumes services without publishing", t => {
+  const { root, install, keep, tool, names } = fixture(t);
+  install("v1.0.0");
+  tool("df", "echo Avail; echo 0");
+  assert.match(keep("no", false), /space/i);
+  assert.ok(!existsSync(root + "/calls"));
+  tool("df", 'exec /usr/bin/df "$@"');
+  tool("cp", 'if [[ "$*" == *sifpanel* ]]; then exit 1; fi\nexec /usr/bin/cp "$@"');
+  assert.match(keep("no", false), /copy/i);
+  assert.deepEqual(names(), []);
+  assert.match(read(root + "/calls"), /stop .*start /s);
+  assert.equal(read(root + ui), "v1.0.0");
+});
+
+linux("refuse unknown names, an active update and a non-root caller", t => {
+  const { root, install, keep, tool, rollback, names, write } = fixture(t);
+  install("v1.0.0");
+  keep();
+  rollback(["../"], false);
+  rollback(["unknown"], false);
+  for (const state of ["active", "activating", "deactivating", "unknown"]) {
+    tool("systemctl", `echo ${state}`);
+    assert.match(rollback(names(), false), /update/);
+  }
+  assert.equal(names().length, 1);
+  const path = "/bin/sifruno-rollback";
+  write(path, read(root + path).replace("0 -ne 0", "1 -ne 0"));
+  assert.match(rollback([], false), /root/);
+});
+
+linux("a staging failure puts the current programs back and resumes services", t => {
+  const { root, install, keep, rollback, names, tool } = fixture(t);
+  install("v1.0.0");
+  keep();
+  install("v2.0.0");
+  tool("cp", 'if [[ "$*" == *sifruno-rollback/*/ui\\ * ]]; then exit 1; fi\nexec /usr/bin/cp "$@"');
+  assert.match(rollback(names(), false), /Recovery copy/);
+  assert.match(read(root + bin + "/sifruno"), /v2\.0\.0/);
+  assert.equal(read(root + ui), "v2.0.0");
+  assert.match(read(root + "/calls"), /start sifruno-broker\.service sifruno\.service\n$/);
+  assert.equal(names().length, 2);
+});
+
+for (const failure of ["restorecon", "daemon-reload", "start sifruno-broker.service"]) {
+  linux(`reverse swapped files on ${failure} failure and resume only the previously active broker`, t => {
+    const { root, install, keep, rollback, names, tool, write } = fixture(t);
+    install("v1.0.0");
+    keep();
+    install("v2.0.0");
+    write("/off-sifruno.service", "");
+    write("/calls", "");
+    if (failure === "restorecon") {
+      tool("restorecon", `echo "label $2" >> "${root}/calls"
+if [[ "$2" == */ui ]]; then
+  cat "${root + ui}" > "${root}/injected"
+  exit 1
+fi`);
+    } else {
+      write(`/fail-${failure}`, "injected");
+    }
+    assert.match(rollback(["--restore-state", ...names()], false), /Recovery copy/);
+    assert.ok(existsSync(root + "/injected"));
+    if (failure === "restorecon") assert.equal(read(root + "/injected"), "v1.0.0");
+    for (const file of [ui, panel, broker, options, ...units]) assert.equal(read(root + file), "v2.0.0");
+    assert.match(read(root + bin + "/sifruno"), /v2\.0\.0/);
+    const calls = read(root + "/calls");
+    assert.match(calls, /start sifruno-broker\.service\n$/);
+    assert.doesNotMatch(calls, /start .*sifruno\.service/);
+    if (failure !== "restorecon") assert.equal(calls.match(/daemon-reload/g).length, 2);
+  });
+}
+
+linux("a failed restore leaves two inactive services stopped", t => {
+  const { root, install, keep, rollback, names, write, tool } = fixture(t);
+  install("v1.0.0");
+  keep();
+  write("/calls", "");
+  for (const unit of units) write(`/off-${unit.split("/").at(-1)}`, "");
+  tool("restorecon", "exit 1");
+  rollback(names(), false);
+  assert.doesNotMatch(read(root + "/calls"), /^start /m);
+});
+
+linux("a release without install options restores their absence; its undo restores the file", t => {
+  const { root, install, keep, rollback, names } = fixture(t);
+  install("v1.0.0");
+  rmSync(root + options);
+  keep();
+  install("v2.0.0");
+  rollback(names());
+  assert.ok(!existsSync(root + options));
+  rollback([names().at(-1)]);
+  assert.equal(read(root + options), "v2.0.0");
+});
+
+linux("a panel timeout exhausts the retry budget without reversing files after broker start", t => {
+  const { root, install, keep, rollback, names, tool } = fixture(t);
+  install("v1.0.0");
+  keep();
+  install("v2.0.0");
+  tool("curl", "exit 1");
+  const output = rollback(names(), false);
+  assert.match(output, /Rollback failed.*journalctl.*Recovery copy/);
+  assert.ok(output.includes(names().at(-1)));
+  assert.doesNotMatch(output, /Both services are active/);
+  assert.equal(read(root + ui), "v1.0.0");
+  assert.equal(read(root + "/calls").match(/^sleep 2$/gm).length, 90);
+});
+
+linux("a failed panel unit ends the health wait immediately", t => {
+  const { root, install, keep, rollback, names, tool, write } = fixture(t);
+  install("v1.0.0");
+  keep();
+  write("/off-sifruno.service", "");
+  write("/failed-sifruno.service", "");
+  tool("curl", "exit 1");
+  rollback(names(), false);
+  assert.match(read(root + "/calls"), /is-failed --quiet sifruno\.service/);
+  assert.doesNotMatch(read(root + "/calls"), /^sleep /m);
+  assert.ok(existsSync(root + "/off-sifruno.service"));
+  assert.ok(!existsSync(root + "/off-sifruno-broker.service"));
+});
+
+linux("a slow panel can recover during the health wait", t => {
+  const { root, install, keep, rollback, names, tool } = fixture(t);
+  install("v1.0.0");
+  keep();
+  tool("curl", `[[ $(grep -c '^sleep 2$' "${root}/calls") == 2 ]]`);
+  assert.match(rollback(names()), /Both services are active/);
+  assert.equal(read(root + "/calls").match(/^sleep 2$/gm).length, 2);
+});

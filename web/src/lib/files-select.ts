@@ -8,8 +8,8 @@ import { onlyYourHostCan } from "./your-host";
 // sentence the page says; SiteFiles.tsx draws them.
 //
 // The work is one request per entry with the routes that exist (a move is
-// the rename route, a delete the delete route), one after another. There is
-// no route that acts on several entries; nothing here adds one.
+// the rename route, a delete the delete route), except Compress which
+// takes the whole selection in one request.
 
 // ---- What the login may do ------------------------------------------------------------
 
@@ -23,6 +23,7 @@ export const fileRoutes = {
   rename: filesRoute("POST", "rename"),
   remove: filesRoute("POST", "delete"),
   permissions: filesRoute("POST", "mode"),
+  compress: filesRoute("POST", "compress"),
   read: filesRoute("GET", "content"),
   download: filesRoute("GET", "download"),
   sftpKeys: "PUT /api/v1/websites/sites/{account_id}/sftp-keys",
@@ -46,6 +47,7 @@ const changeWords: readonly [FileRight, string][] = [
   ["rename", "rename or move"],
   ["remove", "delete"],
   ["permissions", "change permissions"],
+  ["compress", "compress files"],
 ];
 
 const joinWords = (words: readonly string[], last = "or") => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${last} ${words[words.length - 1]}`;
@@ -66,11 +68,11 @@ export function rightsNote(rights: FileRights, hostName?: string): string | unde
 
 // ---- Ticking entries --------------------------------------------------------------------
 
-// Whether an entry gets a tick box: it can be moved or deleted, and the
-// login may do one of them. A locked entry (the website's folder,
+// Only files and folders can be packed. A locked entry (the website's folder,
 // OpenLiteSpeed's) and anything on a read-only page get none.
-export function selectable(entryActions: { move: boolean; remove: boolean }, rights: Pick<FileRights, "rename" | "remove">): boolean {
-  return (entryActions.move && rights.rename) || (entryActions.remove && rights.remove);
+export function selectable(entryActions: { move: boolean; remove: boolean }, rights: Pick<FileRights, "rename" | "remove" | "compress">, type: FileEntry["type"]): boolean {
+  const pack = rights.compress && (type === "file" || type === "folder");
+  return (entryActions.move && (rights.rename || pack)) || (entryActions.remove && rights.remove);
 }
 
 // The selection kept to the names the list shows now: an entry that is gone

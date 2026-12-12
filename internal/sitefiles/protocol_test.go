@@ -2,6 +2,7 @@ package sitefiles
 
 import (
 	"bufio"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -327,6 +328,167 @@ func TestParseAnswerChecksTheExtractCounts(t *testing.T) {
 		{extract, `{"error":"not_archive","extract":{"new_folder":true,` + counts + `}}`},
 		{read, `{"extract":{"new_folder":true,` + counts + `}}`},
 		{read, `{"file":{"name":"a.txt","type":"file","size":1,"mode":"0644","modified":"2026-11-24T10:00:00Z","version":"0123456789abcdef"},"extract":{"new_folder":true,` + counts + `}}`},
+	}
+	for _, b := range bad {
+		if _, err := ParseAnswer(b.r, []byte(b.line)); err == nil {
+			t.Errorf("%s: %s must be refused", b.r.Op, b.line)
+		}
+	}
+}
+
+func TestValidateTakesCompressFields(t *testing.T) {
+	many := make([]string, MaxCompressNames)
+	for i := range many {
+		many[i] = "n" + strconv.Itoa(10000+i)
+	}
+	for _, r := range []Request{
+		{Op: OpCompress, Path: "public_html/blog", To: "public_html/blog.zip"},
+		{Op: OpCompress, Path: "public_html", To: "public_html.zip"},
+		{Op: OpCompress, Path: "public_html", To: "Site.ZIP"},
+		{Op: OpCompress, Path: "public_html/blog", To: "public_html/blog", Names: []string{}},
+		{Op: OpCompress, Path: "public_html", To: "public_html/pick.zip", Names: []string{"a.txt", "wp-content"}},
+		{Op: OpCompress, Path: "", To: "site.zip", Names: []string{"public_html", ".lsns"}},
+		{Op: OpCompress, Path: "a", To: "a/many.zip", Names: many},
+	} {
+		if r.To == "public_html/blog" {
+			r.To = "public_html/blog-2.zip"
+		}
+		if err := Validate(r); err != nil {
+			t.Errorf("%+v must be accepted", r)
+		}
+	}
+	long := strings.Repeat("n", MaxNameBytes)
+	var heavy []string
+	for i := 0; len(heavy)*MaxNameBytes <= MaxCompressNameBytes; i++ {
+		heavy = append(heavy, long[:MaxNameBytes-4]+strconv.Itoa(1000+i))
+	}
+	for _, r := range []Request{
+		{Op: OpCompress},
+		{Op: OpCompress, Path: "public_html/blog"},
+		{Op: OpCompress, Path: "public_html/blog", To: "public_html/blog.tar.gz"},
+		{Op: OpCompress, Path: "public_html/blog", To: "public_html/blog.txt"},
+		{Op: OpCompress, Path: "public_html/blog", To: "blog.zip"},
+		{Op: OpCompress, Path: "public_html/blog", To: "public_html/blog/blog.zip"},
+		{Op: OpCompress, Path: "public_html/blog", To: "../blog.zip"},
+		{Op: OpCompress, Path: "", To: "home.zip"},
+		{Op: OpCompress, Path: "", To: "home.zip", Names: []string{}},
+		{Op: OpCompress, Path: "public_html", To: "pick.zip", Names: []string{"a.txt"}},
+		{Op: OpCompress, Path: "public_html", To: "public_html/a/pick.zip", Names: []string{"a.txt"}},
+		{Op: OpCompress, Path: "public_html", To: "public_html/pick.zip", Names: []string{"a/b.txt"}},
+		{Op: OpCompress, Path: "public_html", To: "public_html/pick.zip", Names: []string{""}},
+		{Op: OpCompress, Path: "public_html", To: "public_html/pick.zip", Names: []string{".."}},
+		{Op: OpCompress, Path: "public_html", To: "public_html/pick.zip", Names: []string{"."}},
+		{Op: OpCompress, Path: "public_html", To: "public_html/pick.zip", Names: []string{"a\x00b"}},
+		{Op: OpCompress, Path: "public_html", To: "public_html/pick.zip", Names: []string{"a\nb"}},
+		{Op: OpCompress, Path: "public_html", To: "public_html/pick.zip", Names: []string{"a.txt", "a.txt"}},
+		{Op: OpCompress, Path: "public_html", To: "public_html/pick.zip", Names: []string{"pick.zip"}},
+		{Op: OpCompress, Path: "public_html", To: "public_html/pick.zip", Names: []string{long + "x"}},
+		{Op: OpCompress, Path: "a", To: "a/many.zip", Names: append(many, "one-more")},
+		{Op: OpCompress, Path: "a", To: "a/heavy.zip", Names: heavy},
+		{Op: OpCompress, Path: "public_html/blog", To: "public_html/blog.zip", Overwrite: true},
+		{Op: OpCompress, Path: "public_html/blog", To: "public_html/blog.zip", Size: 1},
+		{Op: OpCompress, Path: "public_html/blog", To: "public_html/blog.zip", Mode: "0644"},
+		{Op: OpCompress, Path: "public_html/blog", To: "public_html/blog.zip", ExpectedVersion: "0123456789abcdef"},
+		// Names belong to compress only.
+		{Op: OpList, Names: []string{}},
+		{Op: OpDelete, Path: "a", Names: []string{"b"}},
+		{Op: OpExtract, Path: "a.zip", To: "a", Names: []string{"b"}},
+	} {
+		if err := Validate(r); err == nil {
+			t.Errorf("%+v must be refused", r)
+		}
+	}
+}
+
+// TestTheLargestCompressRequestFitsItsLine: the helper reads one request
+// line of at most MaxRequestLine bytes, and a compress's names make the
+// longest request there is. The longest JSON takes for every name and path
+// the bounds allow is within the line.
+func TestTheLargestCompressRequestFitsItsLine(t *testing.T) {
+	// A quote and a backslash each take two bytes in JSON, and nothing a
+	// name may hold takes more (a control character is refused).
+	quotes := func(n int) string { return strings.Repeat(`"`, n) }
+	folder := strings.Repeat(quotes(MaxNameBytes)+"/", 3) + quotes(MaxPathBytes-len(`/""".zip`)-3*(MaxNameBytes+1))
+	r := Request{Op: OpCompress, Path: folder, To: folder + `/""".zip`}
+	per, longer := MaxCompressNameBytes/MaxCompressNames, MaxCompressNameBytes%MaxCompressNames
+	total := 0
+	for i := range MaxCompressNames {
+		name := []byte(quotes(per))
+		if i < longer {
+			name = append(name, '"')
+		}
+		for bit := range 10 {
+			if i>>bit&1 == 1 {
+				name[bit] = '\\'
+			}
+		}
+		r.Names = append(r.Names, string(name))
+		total += len(name)
+	}
+	if len(r.To) != MaxPathBytes || total != MaxCompressNameBytes {
+		t.Fatalf("the request is not the largest: to %d bytes, names %d bytes", len(r.To), total)
+	}
+	if err := Validate(r); err != nil {
+		t.Fatalf("the largest request is refused: path %d bytes, to %d bytes: %v", len(r.Path), len(r.To), err)
+	}
+	line, err := EncodeLine(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(line) > MaxRequestLine {
+		t.Fatalf("the largest compress request is %d bytes, over the line's %d", len(line), MaxRequestLine)
+	}
+	if got, err := ParseRequest(line[:len(line)-1]); err != nil || len(got.Names) != MaxCompressNames {
+		t.Fatalf("the largest compress request does not read back: %v", err)
+	}
+}
+
+// TestParseAnswerChecksTheCompressCounts: the counts come from a process
+// with the tenant's rights, so each is bounded and a compress answers with
+// its counts only.
+func TestParseAnswerChecksTheCompressCounts(t *testing.T) {
+	folder := Request{Op: OpCompress, Path: "public_html/blog", To: "public_html/blog.zip"}
+	home := Request{Op: OpCompress, Path: "", To: "site.zip", Names: []string{"public_html", ".lsns"}}
+	read := Request{Op: OpRead, Path: "a.txt"}
+	const counts = `"files":214,"folders":31,"bytes":13000000,"size":12400000,"links":2,"special":1,"locked":0,"unusable":3`
+	good := []struct {
+		r    Request
+		line string
+	}{
+		{folder, `{"compress":{` + counts + `}}`},
+		{folder, `{"compress":{"files":0,"folders":0,"bytes":0,"size":22,"links":0,"special":0,"locked":0,"unusable":0}}`},
+		{home, `{"compress":{"files":3,"folders":1,"bytes":30,"size":500,"links":0,"special":0,"locked":1,"unusable":0}}`},
+		{folder, `{"error":"exists"}`},
+		{folder, `{"error":"too_many"}`},
+		{folder, `{"error":"locked"}`},
+		{folder, `{"error":"no_space"}`},
+	}
+	for _, g := range good {
+		if _, err := ParseAnswer(g.r, []byte(g.line)); err != nil {
+			t.Errorf("%s: %s must be accepted", g.r.Op, g.line)
+		}
+	}
+	bad := []struct {
+		r    Request
+		line string
+	}{
+		{folder, `{}`},
+		{folder, `{"file":{"name":"blog.zip","type":"file","size":22,"mode":"0600","modified":"2026-11-24T10:00:00Z","version":"0123456789abcdef"}}`},
+		{folder, `{"compress":{` + counts + `},"skipped":1}`},
+		{folder, `{"compress":{` + counts + `,"extra":1}}`},
+		{folder, `{"error":"exists","compress":{` + counts + `}}`},
+		{folder, `{"extract":{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":1,"links":0,"special":0,"unusable":0,"not_placed":0}}`},
+		{folder, `{"compress":{"files":-1,"folders":0,"bytes":0,"size":22,"links":0,"special":0,"locked":0,"unusable":0}}`},
+		{folder, `{"compress":{"files":1,"folders":0,"bytes":-1,"size":22,"links":0,"special":0,"locked":0,"unusable":0}}`},
+		{folder, `{"compress":{"files":1,"folders":0,"bytes":4294967297,"size":22,"links":0,"special":0,"locked":0,"unusable":0}}`},
+		{folder, `{"compress":{"files":100001,"folders":0,"bytes":0,"size":22,"links":0,"special":0,"locked":0,"unusable":0}}`},
+		{folder, `{"compress":{"files":50000,"folders":0,"bytes":0,"size":22,"links":50001,"special":0,"locked":0,"unusable":0}}`},
+		{folder, `{"compress":{"files":0,"folders":0,"bytes":0,"size":21,"links":0,"special":0,"locked":0,"unusable":0}}`},
+		{folder, `{"compress":{"files":1,"folders":0,"bytes":10,"size":1000000,"links":0,"special":0,"locked":0,"unusable":0}}`},
+		// Only the home's own working folder is locked, and only when it is ticked there.
+		{folder, `{"compress":{"files":0,"folders":0,"bytes":0,"size":22,"links":0,"special":0,"locked":1,"unusable":0}}`},
+		{home, `{"compress":{"files":0,"folders":0,"bytes":0,"size":22,"links":0,"special":0,"locked":2,"unusable":0}}`},
+		{read, `{"compress":{` + counts + `}}`},
 	}
 	for _, b := range bad {
 		if _, err := ParseAnswer(b.r, []byte(b.line)); err == nil {

@@ -25,14 +25,16 @@ import { useCustomerHome, useWorkingSite } from "@/shell/use-home";
 import "@/new-website.css";
 
 // A customer's Home, laid out as a hosting control panel's home: what needs
-// attention on its websites and who can act; its websites as cards (with
-// several, the card picked is the website the tools open); its tools in
-// groups with a search box; and beside them (below them on a phone) its
-// account at a glance: the login, each website's state, disk space and
-// traffic, and who to ask. No server readings, no Get started and no "New
-// website": those are the admin's. Everything it shows comes from
-// useCustomerHome (the one read), home-model's customerHome and tools.ts's
-// customerToolGrid (the rules); this file is layout.
+// attention on its websites and who can act; its websites as cards, each
+// name opening its website (with several, the card picked is the website
+// the tools open, at first the one the attention list leads with); its
+// tools in groups with a search box; and beside them (below them on a
+// phone) its account at a glance: the login, each website's state, disk
+// space and traffic, and who to ask. No server readings, no Get started and
+// no "New website": those are the admin's. Everything it shows comes from
+// useCustomerHome (the website list, then each website's backups),
+// home-model's customerHome and tools.ts's customerToolGrid (the rules);
+// this file is layout.
 
 const panel = "rounded-lg border border-border bg-card";
 
@@ -72,11 +74,11 @@ function AllClear() {
 }
 
 // One website as a card: its name with its kind and PHP version, its state
-// and HTTPS in words, and its quick buttons. With several websites the
-// card's body is a toggle that makes it the website the tools open, marked
-// "Working on" on the card's top edge; with one, its name opens the
-// website's page. Three short rows, so three cards and the first tools fit
-// a phone's screen.
+// and HTTPS in words, and its quick buttons. Its name opens the website's
+// page, as in the Websites list. With several websites the rest of the
+// card is a toggle that makes it the website the tools open, marked
+// "Working on" on the card's top edge. Three short rows, so three cards and
+// the first tools fit a phone's screen.
 function WebsiteCard({ site, choosable, picked, onPick }: { site: CustomerSite; choosable: boolean; picked: boolean; onPick: (id: string) => void }) {
   const files = site.kind === "PHP" ? site.links.find((link) => link.id === "files") : undefined;
   const marked = choosable && picked;
@@ -85,14 +87,18 @@ function WebsiteCard({ site, choosable, picked, onPick }: { site: CustomerSite; 
     data-testid="customer-website" data-account-id={site.id} data-working={marked ? "true" : undefined}>
     {marked && <Badge className="absolute -top-3 end-3" data-testid="customer-working-on"><Check data-icon="inline-start" aria-hidden="true" />Working on</Badge>}
     <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
-      <h3 className="min-w-0 text-base font-semibold wrap-anywhere text-foreground">
-        {choosable
-          ? <button type="button" aria-pressed={picked} onClick={() => onPick(site.id)} className="cursor-pointer text-start after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none" data-testid="customer-website-pick"><Domain name={site.domain} /></button>
-          : site.to ? <Link to={site.to} className="text-primary underline-offset-4 hover:underline"><Domain name={site.domain} /></Link> : <Domain name={site.domain} />}
+      {/* The name sits above the card's toggle, as the quick buttons do. */}
+      <h3 className="relative z-10 min-w-0 text-base font-semibold wrap-anywhere text-foreground">
+        {site.to ? <Link to={site.to} className="text-primary underline-offset-4 hover:underline" data-testid="customer-card-name"><Domain name={site.domain} /></Link> : <Domain name={site.domain} />}
       </h3>
       {/* "WordPress" and "PHP 8.3"; a PHP website says its kind and version in one, "PHP 8.2". */}
       <span className="flex gap-x-2 text-sm text-muted-foreground">{site.kind === "PHP" && site.php ? <span>PHP {site.php}</span> : <><span>{site.kind}</span>{site.php && <span>PHP {site.php}</span>}</>}</span>
     </div>
+    {/* The card's toggle: it covers the card, under the name and the quick
+        buttons. Its words are for screen readers and voice control. */}
+    {choosable && <button type="button" aria-pressed={picked} onClick={() => onPick(site.id)} className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none" data-testid="customer-website-pick">
+      <span className="sr-only">Tools for <Domain name={site.domain} /></span>
+    </button>}
     <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
       <StatusLight tone={site.state.tone} label={site.state.word} />
       {site.https && <StatusLight tone={site.https.tone} label={site.https.word} />}
@@ -283,7 +289,8 @@ export function CustomerHome() {
     {home.sites.length > 0
       ? <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="flex min-w-0 flex-col gap-5 md:gap-6">
-          <WebsiteCards sites={home.sites} picked={picked} onPick={pick} quiet={quiet} />
+          {/* "Nothing needs attention" only once each website's backups were read too. */}
+          <WebsiteCards sites={home.sites} picked={picked} onPick={pick} quiet={home.allClear} />
           {working && <Tools site={working} named={home.sites.length > 1} />}
         </div>
         <AtAGlance username={home.username} sites={home.sites} usage={home.usage} help={home.help} />

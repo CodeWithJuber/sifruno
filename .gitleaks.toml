@@ -38,4 +38,8 @@ regexes = [
   # The client test in web/src/lib/wordpress-api.test.mjs sends the header line of
   # an OpenSSH key alone, with no key in it, as the body of the install-key call.
   '''installKey\(sourceId, \{ private_key: "-{5}BEGIN OPENSSH PRIVATE [K]EY-{5}", passphrase: "" \}\)''',
+  # The case tables of the browser proofs under docs/proofs (such as
+  # ux-site-warnings/proof.mjs): each case's name, such as copied-10-days,
+  # as `key`, beside the letter of its stand-in website.
+  '''^\s*\{ key: "[a-z0-9.-]+", site: [A-Z],''',
 ]

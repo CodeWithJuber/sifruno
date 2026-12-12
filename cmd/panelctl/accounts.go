@@ -6,8 +6,11 @@ import (
 	"flag"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"sifruno/internal/hostaccounts"
 )
@@ -16,14 +19,20 @@ import (
 // They never run an OS utility or open privileged broker state directly.
 func runAccounts(args []string, state, base string, out, errs io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("accounts requires capability, list, web-preview, create, state, plan or delete")
+		return errors.New("accounts requires capability, list, web-preview, create, state, plan, disk or delete")
+	}
+	if args[0] == "plan" || args[0] == "disk" {
+		endpoint, body, err := accountResourceChange(args)
+		if err != nil {
+			return err
+		}
+		return sendAccountRequest(state, base, http.MethodPost, endpoint, body, out)
 	}
 	f := flag.NewFlagSet("accounts "+args[0], flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	username := f.String("username", "", "Native Linux username")
 	domain := f.String("domain", "", "Reserved domain metadata")
 	reason := f.String("reason", "", "Operator reason")
-	plan := f.String("plan", "", "Reserved package/plan metadata")
 	id := f.String("id", "", "Managed account ID")
 	wanted := f.String("state", "", "active or suspended")
 	revision := f.Uint64("revision", 0, "Expected account revision")
@@ -60,14 +69,6 @@ func runAccounts(args []string, state, base string, out, errs io.Writer) error {
 		endpoint += "/" + *id + "/state"
 		method = http.MethodPost
 		body = hostaccounts.StateInput{State: *wanted, ExpectedRevision: *revision, Reason: *reason}
-	case "plan":
-		allowed = map[string]bool{"id": true, "plan": true, "revision": true, "reason": true}
-		if len(*id) < 1 || len(*id) > 64 || strings.ContainsAny(*id, "/\\?#%") || strings.TrimSpace(*plan) == "" || len(*plan) > 64 || *revision == 0 || strings.TrimSpace(*reason) == "" || len(*reason) > 500 {
-			return errors.New("plan requires --id, bounded --plan, --revision and bounded --reason")
-		}
-		endpoint += "/" + *id + "/plan"
-		method = http.MethodPost
-		body = hostaccounts.PlanInput{Plan: *plan, ExpectedRevision: *revision, Reason: *reason}
 	case "delete":
 		allowed = map[string]bool{"id": true, "revision": true, "reason": true}
 		if len(*id) < 1 || len(*id) > 64 || strings.ContainsAny(*id, "/\\?#%") || *revision == 0 || strings.TrimSpace(*reason) == "" || len(*reason) > 500 {
@@ -88,13 +89,114 @@ func runAccounts(args []string, state, base string, out, errs io.Writer) error {
 	if invalidFlag {
 		return errors.New("flag is not valid for this accounts subcommand")
 	}
+	return sendAccountRequest(state, base, method, endpoint, body, out)
+}
+
+func accountResourceFlags(args []string) (map[string]string, error) {
+	names := []string{"id", "revision", "disk"}
+	if args[0] == "plan" {
+		names = []string{"id", "revision", "plan", "reason", "processes", "memory", "cpu"}
+	}
+	flags := flag.NewFlagSet("accounts "+args[0], flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	values := make(map[string]string)
+	for _, name := range names {
+		flags.Func(name, "", func(value string) error {
+			if value == "" || values[name] != "" {
+				return errors.New("missing or repeated flag")
+			}
+			// A missing plan or reason must not swallow the next limit flag.
+			if strings.HasPrefix(value, "-") {
+				key, _, _ := strings.Cut(strings.TrimLeft(value, "-"), "=")
+				if key == "disk" || flags.Lookup(key) != nil {
+					return errors.New("flag supplied instead of a value")
+				}
+			}
+			values[name] = value
+			return nil
+		})
+	}
+	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
+		return nil, errors.New("invalid or repeated flags; run panelctl help and change plan and disk separately")
+	}
+	return values, nil
+}
+
+// A plan and a disk increase each require the current revision. Never turn
+// one command into two writes that could succeed only in part.
+func accountResourceChange(args []string) (string, any, error) {
+	values, err := accountResourceFlags(args)
+	if err != nil {
+		return "", nil, err
+	}
+	id := values["id"]
+	revision, err := strconv.ParseUint(values["revision"], 10, 64)
+	if !transferID(id) || err != nil || revision == 0 || strings.HasPrefix(values["revision"], "0") {
+		return "", nil, errors.New("provide a valid --id and positive --revision from accounts list")
+	}
+	if args[0] == "disk" {
+		quota := accountLimit(values["disk"], 64, 1<<20)
+		if quota == 0 {
+			return "", nil, errors.New("disk requires --disk as a new total from 64 to 1048576 MiB, greater than the current quota")
+		}
+		body := struct {
+			QuotaMiB         int    `json:"quota_mib"`
+			ExpectedRevision uint64 `json:"expected_revision"`
+		}{quota, revision}
+		return "/api/v1/websites/sites/" + id + "/disk", body, nil
+	}
+	body, err := accountPlan(values, revision)
+	return "/api/v1/accounts/" + id + "/plan", body, err
+}
+
+func accountPlan(values map[string]string, revision uint64) (hostaccounts.PlanInput, error) {
+	plain := func(text string, max int) bool {
+		return text != "" && len(text) <= max && strings.TrimSpace(text) == text && utf8.ValidString(text) && !strings.ContainsFunc(text, unicode.IsControl)
+	}
+	if !plain(values["plan"], 64) || !plain(values["reason"], 500) {
+		return hostaccounts.PlanInput{}, errors.New("plan requires --plan (1 to 64 bytes) and --reason (1 to 500 bytes) as plain text without surrounding spaces")
+	}
+	body := hostaccounts.PlanInput{Plan: values["plan"], ExpectedRevision: revision, Reason: values["reason"]}
+	// PlanInput omits zero limits, which keeps the existing limits on a rename.
+	if values["processes"] == "" && values["memory"] == "" && values["cpu"] == "" {
+		return body, nil
+	}
+	body.Limits = hostaccounts.AccountLimits{
+		Processes:  accountLimit(values["processes"], 32, 4096),
+		MemoryMiB:  accountLimit(values["memory"], 256, 65536),
+		CPUPercent: accountLimit(values["cpu"], 10, 6400),
+	}
+	if body.Limits.Processes == 0 || body.Limits.MemoryMiB == 0 || body.Limits.CPUPercent == 0 {
+		return hostaccounts.PlanInput{}, errors.New("set all three limits together: --processes 32 to 4096, --memory 256 to 65536 MiB and --cpu 10 to 6400 percent")
+	}
+	return body, nil
+}
+
+// Zero is outside every limit's range. Parse decimal only, never octal or hex.
+func accountLimit(text string, min, max uint64) int {
+	value, err := strconv.ParseUint(text, 10, 64)
+	if err != nil || strings.HasPrefix(text, "0") || value < min || value > max {
+		return 0
+	}
+	return int(value)
+}
+
+func sendAccountRequest(state, base, method, endpoint string, body any, out io.Writer) error {
 	c, err := newSiteClient(base)
 	if err != nil {
 		return err
 	}
-	c.client.Timeout = 50 * time.Second
+	const sessionTimeout = 50 * time.Second
+	c.client.Timeout = sessionTimeout
+	// Allow the panel's full response window for a web change (api.go).
+	wait := sessionTimeout
+	if strings.HasSuffix(endpoint, "/disk") {
+		wait = 11*time.Minute + 30*time.Second
+	} else if strings.HasSuffix(endpoint, "/plan") {
+		wait = 65 * time.Second
+	}
 	if transport, ok := c.client.Transport.(*http.Transport); ok {
-		transport.ResponseHeaderTimeout = 50 * time.Second
+		transport.ResponseHeaderTimeout = wait
 	}
 	key, err := readOperatorKey(state)
 	if err != nil {
@@ -105,7 +207,9 @@ func runAccounts(args []string, state, base string, out, errs io.Writer) error {
 	}
 	key = ""
 	defer func() { _, _ = c.request(http.MethodPost, "/api/v1/session/logout", map[string]any{}) }()
+	c.client.Timeout = wait
 	raw, err := c.request(method, endpoint, body)
+	c.client.Timeout = sessionTimeout
 	if err != nil {
 		return err
 	}

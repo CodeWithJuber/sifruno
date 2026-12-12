@@ -41,6 +41,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-website-state:active": "Resumed a website",
   "delete-website": "Deleted a website",
   "set-website-php": "Changed a website's PHP version",
+  "set-website-disk": "Increased a website's disk quota",
   "set-website-php-settings": "Changed the PHP settings of a website",
   "use-website-folder": "Repaired a website's folder",
   "add-website-domain": "Added a domain to a website",

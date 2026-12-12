@@ -18,8 +18,9 @@ const cert = { key: `certificate:${siteId}`, kind: "certificate", title: "The ce
 // The three kinds the server added (internal/alerts/checks.go), in its words.
 const otherId = "b".repeat(32);
 const since = "2026-12-11T12:00:00Z";
-const usageNear = { key: `website-disk:${siteId}:near`, kind: "website-disk", title: "shop.example.com has used 84% of its disk space", detail: "It uses 870 MB of its 1.0 GB disk limit. When it is full, it cannot take uploads, and new files fail to save. Delete files it no longer needs in its Files tab; the panel has no setting for a website's disk limit.", since, website: siteId };
-const usageFull = { ...usageNear, key: `website-disk:${siteId}:full`, title: "shop.example.com has used all of its disk space", detail: "It uses 1.0 GB of its 1.0 GB disk limit, so it cannot take uploads, and new files fail to save. Delete files it no longer needs in its Files tab; the panel has no setting for a website's disk limit." };
+const diskNext = "In the website's Settings tab, increase the limit under Disk space if available, or delete unneeded files in the Files tab.";
+const usageNear = { key: `website-disk:${siteId}:near`, kind: "website-disk", title: "shop.example.com has used 84% of its disk space", detail: `It uses 870 MB of its 1.0 GB disk limit. When it is full, it cannot take uploads, and new files fail to save. ${diskNext}`, since, website: siteId };
+const usageFull = { ...usageNear, key: `website-disk:${siteId}:full`, title: "shop.example.com has used all of its disk space", detail: `It uses 1.0 GB of its 1.0 GB disk limit, so it cannot take uploads, and new files fail to save. ${diskNext}` };
 const recovery = { key: `recovery:${siteId}`, kind: "recovery", title: "The hosting account of shop.example.com needs a check", detail: "Until it is checked, the server refuses every change to every hosting account. New websites and moves … all wait.", since, website: siteId };
 const recoveryAccount = { key: `recovery:${otherId}`, kind: "recovery", title: "The hosting account of plain.example.com needs a check", detail: "Until it is checked, the server refuses every change to every hosting account.", since };
 const restore = { key: `restore-test:${siteId}`, kind: "restore-test", title: "The last restore test failed on shop.example.com", detail: "The test that ran at 03:12 on 10 December 2026 (UTC) failed: The drill could not restore the latest backup.", since, website: siteId };
@@ -58,10 +59,8 @@ test("each finding links to the screen that fixes it", () => {
   assert.deepEqual(al.fixLink(cert), { page: "site-domains", accountId: siteId, label: "Open its Domains and SSL tab" });
   assert.deepEqual(al.fixLink({ ...cert, kind: "backup", key: `backup:${siteId}` }), { page: "site-backups", accountId: siteId, label: "Open its Backups tab" });
   assert.equal(al.fixLink({ ...cert, website: undefined }), undefined);
-  // A website near or at its disk limit: its Files tab (Limits on its
-  // Settings tab are processes, memory and CPU, not disk space).
-  assert.deepEqual(al.fixLink(usageNear), { page: "site-files", accountId: siteId, label: "Open its Files tab" });
-  assert.deepEqual(al.fixLink(usageFull), { page: "site-files", accountId: siteId, label: "Open its Files tab" });
+  assert.deepEqual(al.fixLink(usageNear), { page: "site-settings", accountId: siteId, label: "Open its Settings tab" });
+  assert.deepEqual(al.fixLink(usageFull), { page: "site-settings", accountId: siteId, label: "Open its Settings tab" });
   assert.equal(al.fixLink({ ...usageNear, website: undefined }), undefined);
   // A hosting account that needs a check: a website's Settings tab, where
   // Use current public_html is; another hosting account's list.
@@ -267,8 +266,8 @@ test("each fix link as an address, and Settings at Alerts", () => {
   assert.equal(al.fixHref(al.fixLink(disk)), "/server/storage");
   assert.equal(al.fixHref(al.fixLink(cert)), `/websites/sites/${siteId}/domains`);
   assert.equal(al.fixHref(al.fixLink({ ...cert, kind: "backup", key: `backup:${siteId}` })), `/websites/sites/${siteId}/backups`);
-  assert.equal(al.fixHref(al.fixLink(usageNear)), `/websites/sites/${siteId}/files`);
-  assert.equal(al.fixHref(al.fixLink(usageFull)), `/websites/sites/${siteId}/files`);
+  assert.equal(al.fixHref(al.fixLink(usageNear)), `/websites/sites/${siteId}/settings`);
+  assert.equal(al.fixHref(al.fixLink(usageFull)), `/websites/sites/${siteId}/settings`);
   assert.equal(al.fixHref(al.fixLink(recovery)), `/websites/sites/${siteId}/settings`);
   assert.equal(al.fixHref(al.fixLink(recoveryAccount)), "/customers/accounts");
   assert.equal(al.fixHref(al.fixLink(restore)), "/server/backups");

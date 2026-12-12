@@ -320,10 +320,8 @@ type WebsiteDiskCheck struct {
 
 func (WebsiteDiskCheck) Kind() string { return KindWebsiteDisk }
 
-// The next step of a website-disk finding. The website's Settings tab has
-// Limits, but they are processes, memory and CPU: no screen changes a
-// website's disk limit, so the step is the website's Files tab.
-const websiteDiskNext = " Delete files it no longer needs in its Files tab; the panel has no setting for a website's disk limit."
+// Files remains an option even at the maximum disk limit.
+const websiteDiskNext = " In the website's Settings tab, increase the limit under Disk space if available, or delete unneeded files in the Files tab."
 
 func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
 	if c.Websites == nil || c.Usage == nil {

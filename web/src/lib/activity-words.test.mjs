@@ -38,7 +38,10 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 107);
+  assert.equal(Object.keys(aw.sentences).length, 108);
+  const disk = entry({ operation: "set-website-disk", route: "/api/v1/websites/sites/{account_id}/disk" });
+  assert.equal(aw.what(disk), "Increased a website's disk quota");
+  assert.deepEqual(aw.targets(disk, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
   // A compress reads apart from an extract, about the website by its domain.
   const compress = entry({ operation: "compress-website-files", route: "/api/v1/websites/sites/{account_id}/files/compress" });
   assert.equal(aw.what(compress), "Compressed files in a website");

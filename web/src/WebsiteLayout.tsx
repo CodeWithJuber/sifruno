@@ -17,7 +17,7 @@ import { limitsAnchor } from "@/lib/site-limits";
 import { healthChecklist, recentActivity, siteTab, tabFromPath, tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import { diskUse } from "@/lib/site-tools-api";
-import { deletedSummary, limitsSummary } from "@/lib/websites-api";
+import { canIncreaseDisk, deletedSummary, limitsSummary } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
 import { needsAttention } from "@/lib/website-view";
 import type { Fact } from "@/lib/website-view";
@@ -26,6 +26,7 @@ import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reas
 import { useShell } from "@/shell/context";
 import { LoadingState } from "@/shell/views";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
+import { DiskSection } from "@/websites/LimitsSection";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
@@ -55,6 +56,7 @@ interface Website {
   navigated: boolean;
   replace: (site: WebsiteDetail) => void;
   reload: () => void;
+  reloadUsage: () => void;
   announcer: Announcer;
   onDeleted: (done: WebsiteDeleted) => void;
 }
@@ -144,7 +146,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 
   const site = w.site;
   const shown = w.sections.some((t) => t.id === tab);
-  const website: Website = { site, usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, reload: w.retry, announcer: w.announcer, onDeleted: w.onDeleted };
+  const website: Website = { site, usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, reload: w.retry, reloadUsage: w.retryUsage, announcer: w.announcer, onDeleted: w.onDeleted };
 
   return <WebsiteContext.Provider value={website}>
     <div className="flex w-full max-w-5xl min-w-0 flex-col gap-4" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
@@ -464,12 +466,17 @@ function WordPressEmail({ restricted }: { restricted: boolean }) {
 // ---- Settings, Cron jobs and Logs ---------------------------------------------
 
 export function WebsiteSettingsTab() {
-  const { site, replace, reload, announcer, onDeleted } = useWebsiteContext();
+  const { site, replace, reload, reloadUsage, announcer, onDeleted } = useWebsiteContext();
+  const [increased, setIncreased] = useState<WebsiteDetail>();
   const { viewer } = useShell();
   const hostName = useHostName();
   const ids = useId();
   return <TabBody testId="site-settings">
     <h2 id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">Settings</h2>
+    {increased === site && <p className="text-sm text-success">Disk limit increased to {site.quota_mib} MiB.</p>}
+    {!viewer.restricted && viewer.can("POST /api/v1/websites/sites/{account_id}/disk") && canIncreaseDisk(site) &&
+      <DiskSection key={`${site.account_id}-${site.revision}`} site={site} announcer={announcer}
+        onChanged={next => { setIncreased(next); replace(next); reloadUsage(); }} onReload={() => { reload(); reloadUsage(); }} />}
     {siteActionsFor(viewer.can)
       ? <SiteActions site={site} onChanged={replace} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
       // A customer's login, or an admin viewing as one: the PHP settings to

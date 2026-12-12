@@ -139,6 +139,8 @@ export interface WebsiteAccessRules { changed_at: string; applied: WebsiteAccess
 // install (empty from a server before PHP versions), and its access rules
 // once the server has checked them.
 export interface WebsiteDetail extends Website {
+  // Zero means no limit; older servers omit it.
+  quota_mib?: number;
   php_versions: string[];
   php_installable: string[];
   access_rules?: WebsiteAccessRules;
@@ -294,9 +296,11 @@ export function parseWebsiteDetail(v: unknown): WebsiteDetail | undefined {
   if (!site || !object(v) || !versionList(v.php_versions) || !(v.php_installable === undefined || versionList(v.php_installable))) return undefined;
   const access = v.access_rules === undefined ? undefined : parseAccessRules(v.access_rules);
   if (v.access_rules !== undefined && !access) return undefined;
+  if (v.quota_mib !== undefined && !count(v.quota_mib)) return undefined;
   if (v.suspension_warning !== undefined && !(shortText(v.suspension_warning, 1000) && v.suspension_warning)) return undefined;
   return {
     ...site, php_versions: [...v.php_versions], php_installable: [...(v.php_installable ?? [])], ...(access ? { access_rules: access } : {}),
+    ...(v.quota_mib !== undefined ? { quota_mib: v.quota_mib } : {}),
     ...(text(v.suspension_warning) ? { suspension_warning: v.suspension_warning } : {}),
   };
 }
@@ -429,11 +433,12 @@ export function deletedSummary(done: WebsiteDeleted): string {
 
 // ---- Errors -----------------------------------------------------------------
 
-type Operation = "list" | "read" | "php" | "install" | "suspend" | "resuspend" | "reason" | "resume" | "folder" | "delete";
-const changes: readonly Operation[] = ["php", "install", "suspend", "resuspend", "reason", "resume", "folder", "delete"];
+type Operation = "list" | "read" | "disk" | "php" | "install" | "suspend" | "resuspend" | "reason" | "resume" | "folder" | "delete";
+const changes: readonly Operation[] = ["disk", "php", "install", "suspend", "resuspend", "reason", "resume", "folder", "delete"];
 const isChange = (operation: Operation) => changes.includes(operation);
 
 const whatFailed: Record<Operation, string> = {
+  disk: "The disk limit was not increased.",
   list: "Your websites could not be loaded.",
   read: "This website could not be loaded.",
   php: "The PHP version was not changed.",
@@ -468,6 +473,7 @@ function serverText(v: unknown, limit = 500): string {
 }
 
 const rejectedNext: Partial<Record<Operation, string>> = {
+  disk: "Reload the website and check the current disk limit before trying again.",
   php: "Choose another PHP version, or check the web server on the Server page.",
   install: "Read Technical details, put the cause right, then reload the page and try again.",
   suspend: "Try again after the web server has been checked.",
@@ -589,7 +595,7 @@ async function csrfToken(operation: Operation, signal?: AbortSignal): Promise<st
 
 // One change to one site: the body's own field plus the revision the page
 // has. The revision is named under "Technical details" when it fails.
-async function change(operation: Operation, site: Website, action: "php" | "state" | "folder" | "delete", field: Record<string, string>, signal?: AbortSignal): Promise<unknown> {
+async function change(operation: Operation, site: Website, action: "php" | "state" | "folder" | "delete" | "disk", field: Record<string, string | number>, signal?: AbortSignal): Promise<unknown> {
   if (!validAccountId(site.account_id)) throw new WebsitesApiError(404, whatFailed[operation], "This page does not point to a website.", "Go back to Websites and choose the website there.", "account id is not 32 lowercase hex characters; nothing was sent");
   const csrf = await csrfToken(operation, signal);
   const url = `/api/v1/websites/sites/${site.account_id}/${action}`;
@@ -599,6 +605,32 @@ async function change(operation: Operation, site: Website, action: "php" | "stat
 function changedSite(operation: Operation, site: Website, action: string, value: unknown): WebsiteDetail {
   const next = parseWebsiteDetail(value);
   if (!next || next.account_id !== site.account_id) throw unexpected(operation, `POST /api/v1/websites/sites/${site.account_id}/${action}`);
+  return next;
+}
+
+export const maxDiskMiB = 1048576;
+
+// validateDiskIncrease checks olsweb.PHPVersions, not the installed versions.
+const diskPHP = ["7.4", "8.0", "8.1", "8.2", "8.3", "8.4"];
+
+export function canIncreaseDisk(site: WebsiteDetail): site is WebsiteDetail & { quota_mib: number } {
+  return site.state === "active" && !site.site_folder_changed && diskPHP.includes(site.php_version)
+    && count(site.quota_mib) && site.quota_mib >= 64 && site.quota_mib < maxDiskMiB;
+}
+
+export function diskProblem(site: WebsiteDetail, value: string): string | undefined {
+  if (!canIncreaseDisk(site)) return "This website has no disk limit that can be increased.";
+  if (!/^\d+$/.test(value) || Number(value) <= site.quota_mib || Number(value) > maxDiskMiB)
+    return `Enter a whole number greater than ${site.quota_mib} and at most ${maxDiskMiB} MiB.`;
+}
+
+export async function increaseDisk(site: WebsiteDetail, value: string): Promise<WebsiteDetail> {
+  const problem = diskProblem(site, value);
+  if (problem) throw new WebsitesApiError(422, whatFailed.disk, problem, rejectedNext.disk!, "Invalid disk limit; nothing was sent");
+  const quota_mib = Number(value);
+  const next = changedSite("disk", site, "disk", await change("disk", site, "disk", { quota_mib }));
+  if (next.quota_mib !== quota_mib || next.revision <= site.revision || next.php_version !== site.php_version)
+    throw unexpected("disk", `POST /api/v1/websites/sites/${site.account_id}/disk`);
   return next;
 }
 

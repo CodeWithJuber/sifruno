@@ -4,7 +4,7 @@
 2. Three records face people today, and none is a "customer" in the business sense. They are the Admin (admins.json); the Customer login (customers.json: a username, 1 to 64 website IDs, credentials, but no name, email or plan); and the Hosting account (kept by the broker, one per Website).
 3. A Website exists only when a New website or Move job made its hosting account. Accounts made on Hosting accounts, or through WHM createacct, never appear as Websites and cannot be given to a customer.
 4. No one owns a website. The link is a list on each login, so one website can sit on several logins. Removing a login leaves its sites running with no owner, and no website screen says whose it is.
-5. Processes, memory and CPU limits are set per hosting account and change only through an API call. The disk quota is fixed when the site is created and has no way to change. "Plan" is a free-text label shown nowhere, and WHM packages are not connected to limits.
+5. Phase 1 update: admins can increase the disk quota under Website Settings → Disk space. Processes, memory and CPU have a separate Limits editor. WHM packages are not connected to limits.
 6. Suspending is split in two, and there is no "suspend customer". Turning a login off leaves its sites up; suspending a site leaves the login working. Two texts are also wrong: the Hosting accounts suspend dialog says sites keep running (the broker README says they answer 403), and a suspended customer is told to "Resume the website in Settings", which they cannot do.
 7. WHMCS creates one website per service, but it cannot create a customer login (those routes need an admin's own session, not a token). It also has no package change, single sign-on or usage.
 8. Words: the admin role has at least five names, and "account service" appears 69 times in API messages. Old screens still say "operator session", "native" and "inventory".
@@ -41,8 +41,8 @@
 | **View as** | A field on the admin's own session (`viewAs`) | The admin clicks "View as customer". The broker then records actions as `admin:<name> as customer:<customer>`. | viewas.go:7-13, 43-69; Customers.tsx:365; internal/operator/README.md:40-41 |
 | **Hosting account** | Broker record `hostaccounts.Account`: ID, Username, Domain, **Plan (string)**, Home, PublicHTML, State, UID, GID, Revision, Certificate, **Limits**, PlainHTTP, **Web {PHPVersion, QuotaMiB}**, SiteDomains. **There is no owner field.** | (a) The New website or Move wizard, as the step "Create the hosting account", with no plan given. (b) More > Hosting accounts > "New hosting account": username, domain and reason only. (c) WHM API `createacct` (frozen layer). (d) `panelctl accounts create`. | internal/hostaccounts/types.go:55-105, 106-112 ("Plan is reserved package metadata (WHM package name)"); wizard/runner.go:411; api/accounts.go:365-366 (a plan is refused at create); web/src/Accounts.tsx:385, 432-433; whmapi/handlers.go:121-134; cmd/panelctl/accounts.go:48-54 |
 | **Website** | **Not stored as its own record.** It is worked out from a hosting account plus a finished wizard or Move job that names it. API type: account_id, domain, state ("The hosting account's state"), PHP and so on. It has **no customer field and no plan field**. | Only through New website or Move. | api/websites.go:25-52, 30, 473-509 (listWebsites); wizard/job.go:49-51, 509-519; api/websites.go:164 ("...or it was not made with New website.") |
-| **Limits** | `AccountLimits{Processes, MemoryMiB, CPUPercent}` on the hosting account, written to a systemd user-slice drop-in. The default is {100, 1024 MiB, 100 %}. | Only through `POST /api/v1/accounts/{id}/plan` with `limits`. `panelctl plan` sends no limits, and no screen edits them. | hostaccounts/limits.go:10-28, 38, 43-50; api/accounts.go:146-155, 292-307; cmd/panelctl/accounts.go:26, 63-70 |
-| **Disk quota** | `Web.QuotaMiB`, which may be 64 MiB to 1 TiB | Fixed when the site is made: 1024 MiB from the wizard, or max(1024, used×2+256) from a Move. A later PHP change keeps it as it is. No API or screen changes it. | hostaccounts/web.go:48-51, 63-66; wizard/runner.go:85; wizard/migrate.go:801; api/websites.go:319-324 |
+| **Limits** | `AccountLimits{Processes, MemoryMiB, CPUPercent}` on the hosting account, written to a systemd user-slice drop-in. The default is {100, 1024 MiB, 100 %}. | Settings → Limits calls `POST /api/v1/accounts/{id}/plan` with `limits`. | hostaccounts/limits.go:10-28, 38, 43-50; api/accounts.go:146-155, 292-307; web/src/lib/site-limits.ts |
+| **Disk quota** | `Web.QuotaMiB`, 64 MiB to 1 TiB | Initially 1024 MiB from the wizard, or calculated by `migrationQuota` for a Move. Admins can increase it under Settings → Disk space (F4). Changing PHP preserves the quota. | hostaccounts/web.go:48-51, 63-66; wizard/runner.go:85; wizard/migrate.go:800-806; api/websites.go |
 | **Plan / package** | (a) `Account.Plan`, a free string. (b) WHM `packages.json` through hostpkgs, which mirrors cPanel getpkginfo. They are **not linked to each other or to Limits**. | (a) The /plan API. (b) WHM API addpkg and changepackage. changepackage only sets the plan name. | types.go:118-124; hostpkgs/hostpkgs.go:1-5; whmapi/lifecycle.go:97-101, 323-350; whmapi/hostadapter.go:145-183 |
 | **Database** | dbhost `Database{Name, Owner (hosting account), Users}` | Made in the wizard ("Named after the hosting account") or on a website's Databases tab. | dbhost/types.go:25-29; web/src/NewWebsite.tsx:125 |
 | **Domains** | Main domain on the hosting account; Aliases and redirects in `SiteDomains` per website | The wizard, and the Domains tab | types.go:55-105; GLOSSARY.md:40, 44 |
@@ -76,7 +76,7 @@
                  v
    Website  ==  Hosting account (+ a wizard/move job)    <- WHMCS service (1:1, by account ID)
      |              |-- Limits {processes, memory, CPU}   (API only)
-     |              |-- Web {PHP, QuotaMiB fixed}         (no way to change quota)
+     |              |-- Web {PHP, QuotaMiB}               (admin increases only)
      |              |-- Plan "free text"                  (shown nowhere)
      |              |-- Databases 1:N (Owner)
      |              '-- Main domain; Aliases/redirects; Certificate
@@ -331,7 +331,7 @@ Admin (1..16; more admins later)            [Reseller: later, from accesspolicy]
 | `POST /api/v1/session/customers/{id}/suspend` and `/resume` (reason; suspends each website through the existing website state route, and optionally blocks sign-in) | new in customer_admin.go, calling api/websites.go:334-366 logic | 1 |
 | Website list and detail include `customer {id, name}` for admins | api/websites.go:25-52, 473-509 | 1 |
 | Wizard and Move input take an optional `customer` (existing ID, or new {name, email, sign-in name}). On success the website is added to that customer. | wizard/input.go:21-31; wizard/runner.go; wizard/migrate.go | 1 |
-| Limits route accepts disk quota as well; the panel calls the existing `/plan` route with `limits` | api/accounts.go:146-155, 292-307; quota via the web-state path (hostaccounts/web.go:48-66). **If the broker's typed operation does not already accept a new QuotaMiB for an existing account, this is a broker change.** Not verified. | 1 |
+| Disk increases use the website's `/disk` route; the panel calls `/plan` for processes, memory and CPU | api/websites.go; api/accounts.go; web/src/lib/websites-api.ts; web/src/lib/site-limits.ts | 1 |
 | `panelctl accounts plan` sends `--processes --memory --cpu --disk` | cmd/panelctl/accounts.go:26, 63-70 | 1 |
 | Allow an **API token** on customer create, change and suspend, so WHMCS can make customers. The README says tokens already have full admin access (operator/README.md:121). | operator/sessions.go, customer_admin.go:13-17 | 1 (needs human review) or later |
 | One-time sign-in link for WHMCS "Log in to panel" | operator (new credential) | later |
@@ -437,16 +437,15 @@ Leaving View as should return to the page it started from. The banner should use
 
 Today (evidence):
 
-- No screen for this exists. The only way is `POST /api/v1/accounts/{id}/plan` with `plan` and `limits` (accounts.go:146-155, 292-307).
+- Phase 1 update: **Settings → Limits** uses `POST /api/v1/accounts/{id}/plan` with `plan` and `limits` (accounts.go:146-155, 292-307).
 - `panelctl accounts plan` sends no limits (cmd/panelctl/accounts.go:63-70), and docs/proofs/README.md notes an earlier empty-plan bug (102a70b).
-- The disk quota cannot change (runner.go:85; web.go:48-66; websites.go:319-324).
+- **Settings → Disk space** sends `quota_mib` (the new total in whole MiB) and `expected_revision` to `POST /api/v1/websites/sites/{account_id}/disk`. Only admins can increase an active website's existing quota, up to 1048576 MiB. The folder must be confirmed and PHP supported. A stale revision requires a fresh read. Older servers that omit `quota_mib` show no control.
 - WHM `changepackage` changes the name only (hostadapter.go:145-183).
 - The customer sees "Resource limits" under Technical details (WebsiteLayout.tsx:292-293).
 - docs/proofs/real-server-2026-11-25/account-limits.txt proves that a plan change through the API moves the limits.
 
 Proposed:
 
-- Phase 1: Website > Settings > **Limits** (admin): disk, processes, memory and CPU, each shown against current usage, then Save. The customer's "Your plan" card updates.
 - Later: a **Plans** page; Website or Customer > **Change plan** (pick a plan); Plan edit > "Apply to N websites".
 
 ### F5. Admin suspends

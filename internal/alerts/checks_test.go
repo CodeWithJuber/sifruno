@@ -359,13 +359,13 @@ func TestWebsiteDiskCheck(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	n, f, e, b := got[0], got[1], got[2], got[3]
+	const next = " In the website's Settings tab, increase the limit under Disk space if available, or delete unneeded files in the Files tab."
 	if n.Key != "website-disk:"+near+":near" || n.Kind != KindWebsiteDisk || n.Website != near || n.Title != "shop.example.com has used 85% of its disk space" ||
-		!strings.HasPrefix(n.Detail, "It uses 870 MB of its 1.0 GB disk limit. When it is full, it cannot take uploads, and new files fail to save.") ||
-		!strings.Contains(n.Detail, "Delete files it no longer needs in its Files tab") || !strings.Contains(n.Detail, "no setting for a website's disk limit") {
+		n.Detail != "It uses 870 MB of its 1.0 GB disk limit. When it is full, it cannot take uploads, and new files fail to save."+next {
 		t.Fatalf("near: %+v", n)
 	}
 	if f.Key != "website-disk:"+full+":full" || f.Website != full || f.Title != "blog.example.com has used all of its disk space" ||
-		!strings.HasPrefix(f.Detail, "It uses 1.0 GB of its 1.0 GB disk limit, so it cannot take uploads, and new files fail to save.") || !strings.Contains(f.Detail, "Files tab") {
+		f.Detail != "It uses 1.0 GB of its 1.0 GB disk limit, so it cannot take uploads, and new files fail to save."+next {
 		t.Fatalf("full: %+v", f)
 	}
 	// Exactly 80% is near; one KiB under it is not (under.example.com).

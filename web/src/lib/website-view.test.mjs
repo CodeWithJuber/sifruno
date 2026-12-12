@@ -66,6 +66,10 @@ test("a new website, and an old backup, by the rules Home shares", () => {
     assert.equal(fact.tone === "attention", page.backupDaysOld(Date.parse(at), now) !== undefined, `${age / hour} hours`);
   }
   assert.equal(view.noBackupYet, "There is no backup of the website yet.");
+  // Home reads only the panel's record of its backup jobs, which says
+  // nothing of the backups kept (Website.LastBackup in
+  // internal/api/websites.go), so it says what that record shows.
+  assert.equal(view.noBackupRecord, "The panel has no record of a backup of it.");
 });
 
 test("the backup light says when the website was last backed up, or why not", () => {

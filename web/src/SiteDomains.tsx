@@ -59,16 +59,19 @@ function PointDomain({ site, admin, hostName, canCheck }: { site: Domains; admin
 // (renewalNotice). Where the step is on this tab, "Go to" opens the Main
 // domain's card below, under Domains (it starts open in this state), and
 // moves focus to the check, or to the card's title when the card offers
-// none. Where it is the website's folder, "Go to" opens Settings (an
-// admin) or Files (a customer). With certificates not set up on this
-// server, nothing on the panel does it, so there is no button.
+// none. Where it is the website's folder, "Go to" opens an admin's
+// Settings; a customer's step there is its host, so there is no button.
+// With certificates not set up on this server, nothing on the panel does
+// it, so there is no button. The tab shows it only while the website runs
+// (live, below); its state goes in all the same, so the notice never gives
+// a running website's cause to one that is suspended or needs a check.
 const goClass = "w-fit pointer-coarse:min-h-11";
 function RenewalMissed({ site, admin, hostName, canCheck }: { site: Domains; admin: boolean; hostName?: string; canCheck: boolean }) {
   const missed = renewalMissed(site.https);
   if (!missed) return null;
   const check = offersCheck(site, canCheck);
   const words = renewalNotice({ domain: site.domain, day: dayLabel(missed.until), daysLeft: missed.daysLeft, copied: site.https.source === "copied", canCheck: check, address: addressFrom(site.point_to), admin, hostName,
-    certificatesOff: certificatesNotSetUp(site), folderChanged: site.site_folder_changed });
+    certificatesOff: certificatesNotSetUp(site), folderChanged: site.site_folder_changed, state: site.state });
   const toCard = () => {
     const card = document.getElementById(pointDomainCard);
     if (!(card instanceof HTMLDetailsElement)) return;
@@ -87,7 +90,6 @@ function RenewalMissed({ site, admin, hostName, canCheck }: { site: Domains; adm
       <div className="font-medium" data-testid="certificate-not-renewed-next"><DnsWords words={words.next} /></div>
       {go?.to === "card" && <Button type="button" variant="outline" size="sm" className={goClass} onClick={toCard} data-testid="certificate-not-renewed-go">{go.label}</Button>}
       {go?.to === "settings" && <Link to="/websites/sites/$accountId/settings" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
-      {go?.to === "files" && <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
       {words.after && <div className="text-muted-foreground" data-testid="certificate-not-renewed-after">{words.after}{words.command && <> <code className="font-mono text-xs text-foreground" dir="ltr" translate="no" data-testid="certificate-not-renewed-command">{words.command}</code></>}</div>}
     </AlertDescription>
   </Alert>;

@@ -43,9 +43,13 @@ export const isNew = (createdAt: string | undefined, now: Date) => {
   return Number.isFinite(made) && now.getTime() - made < recentBackupHours * 60 * 60 * 1000;
 };
 
-// Said of a website the backups were listed for and none was found, and on
-// Home of a website the panel has no backup record of.
+// Said of a website the backups were listed for and none was found.
 export const noBackupYet = "There is no backup of the website yet.";
+// Said on Home of a website the panel has no backup record of: Home reads
+// only the list's last_backup, the panel's own record of its backup jobs,
+// which "says nothing of the backups kept" (Website.LastBackup in
+// internal/api/websites.go). The website's Backups tab lists those.
+export const noBackupRecord = "The panel has no record of a backup of it.";
 
 // What is known of a website's backups. Its page reads them all
 // (SiteBackups); a customer's Home has only the last backup the Websites

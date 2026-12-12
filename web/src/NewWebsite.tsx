@@ -15,7 +15,7 @@ import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
-import { checkDatabasePassword, createPhpSite, createWordPressSite, defaultPhpVersion, fieldChecks, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, phpVersions, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
+import { checkDatabasePassword, createPhpSite, createWordPressSite, defaultPhpVersion, defaultQuotaMiB, fieldChecks, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, maxQuotaMiB, phpVersions, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
 import type { JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
@@ -83,21 +83,22 @@ const createLoginRoute = "POST /api/v1/session/customers";
 // What the form holds: the WordPress fields, the website type, and for a PHP
 // site whether it gets a database and that database user's password.
 type FormField = WordPressField | "database_password";
-interface FormValues extends WordPressInput { kind: WebsiteKind; database: "none" | "create"; database_password: string }
+interface FormValues extends WordPressInput { kind: WebsiteKind; quota_mib: string; database: "none" | "create"; database_password: string }
 type Draft = Omit<FormValues, "admin_password" | "database_password">;
 const draftKey = "sifruno-new-website-draft";
-const emptyDraft: Draft = { kind: "wordpress", domain: "", title: "", admin_user: "", admin_email: "", php_version: defaultPhpVersion, database: "none" };
+const emptyDraft: Draft = { kind: "wordpress", domain: "", title: "", admin_user: "", admin_email: "", php_version: defaultPhpVersion, quota_mib: "", database: "none" };
 
 // Set by "Back to the form" on a failed setup, read once by the form. Never
 // holds a password.
 let retryDraft: Draft | undefined;
 
-// A draft saved before the website type existed has no kind or database.
-type StoredDraft = Omit<Draft, "kind" | "database"> & Partial<Pick<Draft, "kind" | "database">>;
+// Older drafts may predate the website type or the disk limit.
+type StoredDraft = Omit<Draft, "kind" | "database" | "quota_mib"> & Partial<Pick<Draft, "kind" | "database" | "quota_mib">>;
 function validDraft(value: unknown): value is StoredDraft {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
   return (["domain", "title", "admin_user", "admin_email", "php_version"] as const).every((key) => typeof record[key] === "string" && (record[key] as string).length <= 1000)
+    && (record.quota_mib === undefined || (typeof record.quota_mib === "string" && !fieldChecks.quota_mib(record.quota_mib)))
     && (record.kind === undefined || (websiteKinds as readonly unknown[]).includes(record.kind))
     && (record.database === undefined || record.database === "none" || record.database === "create");
 }
@@ -105,16 +106,16 @@ function validDraft(value: unknown): value is StoredDraft {
 // The non-secret fields are kept for this tab only, so "Back to the form"
 // still works after a reload of the progress page.
 function saveDraft(jobId: string, draft: Draft) {
-  const { kind, domain, title, admin_user, admin_email, php_version, database } = draft;
-  try { sessionStorage.setItem(draftKey, JSON.stringify({ jobId, kind, domain, title, admin_user, admin_email, php_version, database })); }
+  const { kind, domain, title, admin_user, admin_email, php_version, quota_mib, database } = draft;
+  try { sessionStorage.setItem(draftKey, JSON.stringify({ jobId, kind, domain, title, admin_user, admin_email, php_version, quota_mib, database })); }
   catch { /* Optional: private windows can refuse storage; the form then keeps only the domain. */ }
 }
 function loadDraft(jobId: string): Draft | undefined {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(draftKey) ?? "null");
     if (!validDraft(value) || (value as { jobId?: unknown }).jobId !== jobId) return undefined;
-    const { kind = "wordpress", domain, title, admin_user, admin_email, php_version, database = "none" } = value;
-    return { kind, domain, title, admin_user, admin_email, php_version, database };
+    const { kind = "wordpress", domain, title, admin_user, admin_email, php_version, quota_mib = "", database = "none" } = value;
+    return { kind, domain, title, admin_user, admin_email, php_version, quota_mib, database };
   } catch { return undefined; /* Unreadable or refused storage: start from the job's domain. */ }
 }
 function forgetDraft() {
@@ -125,7 +126,7 @@ function forgetDraft() {
 // ---- Form -------------------------------------------------------------------
 
 const labels: Record<FormField, string> = {
-  domain: "Domain", title: "Site title", php_version: "PHP version",
+  domain: "Domain", title: "Site title", php_version: "PHP version", quota_mib: "Disk limit (MiB)",
   admin_user: "Username", admin_email: "Email address", admin_password: "Password",
   database_password: "Database password",
 };
@@ -296,7 +297,7 @@ export function NewWebsite() {
     setValues((current) => ({ ...current, [name]: value, ...(name === "domain" && !ownTitle ? { title: value } : {}) }));
   };
   // Leaving with entries asks first; a successful create leaves on purpose.
-  const entered = Boolean(values.domain || values.admin_user || values.admin_email || values.admin_password || values.database_password);
+  const entered = Boolean(values.domain || values.quota_mib || values.admin_user || values.admin_email || values.admin_password || values.database_password);
   const [created, setCreated] = useState(false);
   useLeaveGuard(entered && !created, "Leave without creating the website? Your entries are lost.");
   // Choosing a type or the database keeps every entry, so switching back
@@ -310,14 +311,14 @@ export function NewWebsite() {
     event.preventDefault();
     if (busy) return;
     // checkValidity marks each wrong field (its error shows under it) with no
-    // browser bubble; focus goes to the first.
-    if (!event.currentTarget.checkValidity()) { event.currentTarget.querySelector<HTMLElement>(":invalid")?.focus(); return; }
+    // browser bubble. Skip fieldsets, which also match :invalid.
+    if (!event.currentTarget.checkValidity()) { event.currentTarget.querySelector<Control>("input:invalid, select:invalid")?.focus(); return; }
     setBusy(true);
     setProblem(undefined);
     const input = { ...values };
     try {
       const job = input.kind === "php"
-        ? await createPhpSite({ domain: input.domain, php_version: input.php_version, database: input.database, database_password: input.database === "create" ? input.database_password : "" })
+        ? await createPhpSite({ domain: input.domain, php_version: input.php_version, quota_mib: input.quota_mib, database: input.database, database_password: input.database === "create" ? input.database_password : "" })
         : await createWordPressSite(input);
       // saveDraft copies the non-secret fields only.
       saveDraft(job.id, input);
@@ -377,6 +378,13 @@ export function NewWebsite() {
                 {phpChoices.map((choice) => <NativeSelectOption key={choice.version} value={choice.version} disabled={choice.disabled} data-state={choice.state}>{choice.label}</NativeSelectOption>)}
               </NativeSelect>
               <FieldProblem name="php_version" message={errors.php_version} />
+            </Field>
+            <Field data-invalid={errors.quota_mib ? true : undefined}>
+              <FieldLabel htmlFor={fieldId("quota_mib")}>{labels.quota_mib}</FieldLabel>
+              <Hint name="quota_mib">{defaultQuotaMiB} to {maxQuotaMiB} MiB. Leave blank for {defaultQuotaMiB} MiB (1 GiB).</Hint>
+              <Input {...bind("quota_mib")} className="tabular-nums user-invalid:border-destructive" type="text" inputMode="numeric" autoComplete="off" placeholder={String(defaultQuotaMiB)}
+                value={values.quota_mib} onChange={(e) => change("quota_mib", e.target.value)} />
+              <FieldProblem name="quota_mib" message={errors.quota_mib} />
             </Field>
           </FieldSet>
           {!wordpress && <FieldSet data-testid="database-choice">

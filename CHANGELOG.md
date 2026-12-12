@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Home, Settings › Alerts and the alert webhook now report websites at
+  80% of their disk limit, hosting accounts that need a check and a failed
+  restore test. A website that fills its disk space triggers a new alert.
+
 ### Changed
 
 - When certificates are not set up on the server (it was installed

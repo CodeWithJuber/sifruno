@@ -1192,6 +1192,26 @@ const tokenList = (...items) => ok({ items, capacity: 32 });
 const login = (username, setup, expires, change = {}) => ({ username, websites: [id(1)], disabled: false, setup, setup_expires_at: setup === "done" ? null : expires, created_at: "2026-11-01T00:00:00Z", ...change });
 const logins = (...items) => ok({ items: [login("bakery", "done", null), ...items], capacity: 50 });
 
+test("Home counts live problems once and keeps alerts for websites it could not read", () => {
+  const alert = (kind, n, suffix = "") => ({ ...finding.backup(n), kind, key: `${kind}:${id(n)}${suffix}` });
+  const alerts = alertsAnswer([
+    alert("website-disk", 1, ":near"), alert("website-disk", 2, ":full"),
+    alert("recovery", 3), alert("restore-test", 1), alert("website-disk", 4, ":near"),
+  ]);
+  const model = home.homeModel({
+    ...ready, alerts, websites: ok([filled(1, 1), filled(2, 0.85), site(3, { state: "recovery_required" })]),
+    backups: ok(storage({ last_drill: { ...storage().last_drill, passed: false } })),
+  });
+  assert.deepEqual(ids(model).sort(), [`site-${id(3)}`, "website-disk", "drill-failed", `alert-website-disk:${id(4)}:near`].sort());
+  assert.equal(itemOf(model, "website-disk").tone, "danger");
+  const resolved = home.homeModel({
+    ...ready, alerts, websites: ok([filled(1, 0.5), site(2, { usage: undefined }), site(3)]),
+  });
+  assert.deepEqual(ids(resolved), [`alert-website-disk:${id(2)}:full`, `alert-website-disk:${id(4)}:near`]);
+  const unread = home.homeModel({ ...ready, alerts, websites: { error: "Unavailable" }, backups: { error: "Unavailable" } });
+  assert.equal(unread.attention.filter(item => item.source === "alerts").length, 5);
+});
+
 test("a website near its own disk limit: from the website page's line, not rounded, linking to its page", () => {
   assert.equal(tools.usageWarningPercent, 80);
   // 79.6% shows as 80% in whole percents and is still below the line.

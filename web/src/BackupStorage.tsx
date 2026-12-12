@@ -196,8 +196,8 @@ function NamedWebsites({ line, className, testId }: { line: NamedLine; className
 // The websites' last backups in one line of the storage's facts, and the
 // websites not backed up for over two days or not yet, named, each a link
 // to its Backups tab; then those waiting for a check, each a link to its
-// Settings tab. Right after backup storage is set up, when the first
-// nightly backup runs (nightlyAt, as the Schedule says it).
+// Settings tab. Until a nightly backup has finished with backup storage
+// set up, when the next one starts (nightlyAt, as the Schedule says it).
 function LastBackupsFact({ status, nightlyAt }: { status: BackupStatus; nightlyAt: string }) {
   return <><dt className="text-muted-foreground">Last backups</dt>
     <dd className="flex min-w-0 flex-col gap-1" data-testid="last-backups" data-tone={status.tone}>

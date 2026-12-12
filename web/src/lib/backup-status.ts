@@ -12,9 +12,9 @@ import { awaitsFirstNightly, backupDaysOld, notBackedUpFor } from "./site-page";
 // backup that succeeded long ago means nights were missed).
 // Only websites the nightly backup takes are named for their backups (the
 // server's nightly flag, by the nightly run's own rule): a website with no
-// backup that waits for its first nightly backup (awaitsFirstNightly in
-// site-page.ts, the rule Home and the website's Overview use) is counted,
-// not named; one whose hosting account needs a check is named on its own
+// backup that waits for its first nightly backup (the server's
+// waits_first_nightly, read by awaitsFirstNightly in site-page.ts, the rule
+// both Homes and the website's Overview use) is counted, not named; one whose hosting account needs a check is named on its own
 // line, with its Settings tab.
 // Nothing is said while backup storage is not set up (the page's next step
 // is to set it up), for a server too old to send the list, or with no
@@ -48,8 +48,8 @@ export interface BackupStatus {
   // (not waiting for their first), by domain.
   never: NeverBackup[];
   // How many websites with no backup wait for their first nightly backup,
-  // and whether no nightly backup has ended since backup storage was set up
-  // (the server's last_nightly_started_at is null).
+  // and whether no nightly backup has finished since backup storage was set
+  // up (the server's last_nightly_started_at is null).
   waiting: number;
   noNightlyYet: boolean;
   // The websites whose last backup succeeded over two days ago, by domain.
@@ -113,9 +113,10 @@ export function backupStatus(storage: BackupStorage, now: Date): BackupStatus | 
     next: w.next || "Open the website's backups, put the cause right, then back it up again.", technical: w.technical,
   }));
   // A website with no backup that waits for its first nightly backup is
-  // counted, not named, by the rule Home and its Overview use: no nightly
-  // backup has ended yet, or it was made after the last one began.
-  const waits = (w: WebsiteLastBackup) => awaitsFirstNightly(w.created_at, storage.last_nightly_started_at, now);
+  // counted, not named, by the rule both Homes and its Overview use: the
+  // server says so (waits_first_nightly), or, from a server older than the
+  // flag, it was made less than recentBackupHours ago.
+  const waits = (w: WebsiteLastBackup) => awaitsFirstNightly(w.waits_first_nightly, w.created_at, now);
   const fresh = list.filter((w) => w.status === "never" && waits(w)).length;
   const never = list.filter((w) => w.status === "never" && !waits(w)).map((w) => ({ accountId: w.account_id, domain: w.domain }));
   // A success is fine only while it is recent: the server sends when it ended.
@@ -184,10 +185,11 @@ export function neverLine(items: NeverBackup[]): string {
   return items.length === 0 ? "" : partsText(neverParts(items));
 }
 
-// Right after backup storage is set up no nightly backup has run, so no
-// website has a backup yet and none is late: the page says when the first
-// one runs, on the reader's clock as its Schedule says it.
-export const firstNightlyNote = (at: string) => `No nightly backup has run since backup storage was set up. The first one runs at ${at}.`;
+// Until a nightly backup has finished with backup storage set up, the
+// websites waiting for their first nightly backup have none: the page says
+// when the next one starts, on the reader's clock as its Schedule says it.
+// It does not call it the first: one may have started and not finished.
+export const firstNightlyNote = (at: string) => `No nightly backup has finished since backup storage was set up. The next one starts at ${at}.`;
 
 // The websites whose hosting account needs a check, named, each a link to
 // its Settings tab, which says what the check needs (as the website's

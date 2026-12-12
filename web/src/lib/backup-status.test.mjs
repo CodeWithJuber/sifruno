@@ -24,25 +24,28 @@ const model = await import(moduleURL(read("./backup-status.ts").replaceAll('"./s
 
 const id = (c) => c.repeat(32);
 // Each website's hosting account state and when it was made, as the
-// Websites list sends them, and whether the nightly backup takes it: these
-// were made a month before the reader's now.
+// Websites list sends them, whether the nightly backup takes it, and
+// whether it waits for its first nightly backup (waits_first_nightly):
+// these were made a month before the reader's now, and nights have ended
+// since, so none waits.
 const made = "2026-11-12T09:00:00Z";
-// When the last nightly backup that ended began (last_nightly_started_at).
-const lastNight = "2026-12-12T02:30:00Z";
+// When the last nightly backup that ended began (last_nightly_started_at):
+// the Backups page's alone.
+const lastNight = "2026-12-12T02:30:41Z";
 const failedBeta = {
-  account_id: id("b"), domain: "beta.example.com", state: "active", nightly: true, created_at: made, status: "failed", finished_at: "2026-12-12T00:40:47.523556462Z", actor: "scheduler",
+  account_id: id("b"), domain: "beta.example.com", state: "active", nightly: true, waits_first_nightly: false, created_at: made, status: "failed", finished_at: "2026-12-12T00:40:47.523556462Z", actor: "scheduler",
   reason: "There is not enough free disk space on this server, so nothing was backed up.",
   next: "Free up disk space on this server, then back up the website again.",
   technical: "step: space\nfree up disk space on the server, then try again\nThe server has less than 2.0 GiB of disk free.",
 };
 const failedShop = {
-  account_id: id("a"), domain: "example.com", state: "active", nightly: true, created_at: made, status: "failed", finished_at: "2026-12-12T00:40:47.523247376Z", actor: "local-operator",
+  account_id: id("a"), domain: "example.com", state: "active", nightly: true, waits_first_nightly: false, created_at: made, status: "failed", finished_at: "2026-12-12T00:40:47.523247376Z", actor: "local-operator",
   reason: "The backup storage server could not be reached, so nothing was backed up.",
   next: "Check the storage server's address, user and host key on this page, and that this server's backup key is installed for that user, then back up the website again.",
   technical: "step: connect\nssh: connect to host backup.example.com port 22: Connection refused",
 };
-const never = { account_id: id("c"), domain: "new.example.com", state: "active", nightly: true, created_at: made, status: "never", finished_at: null, actor: "", reason: "", next: "", technical: "" };
-const ok = (c, domain) => ({ account_id: id(c), domain, state: "active", nightly: true, created_at: made, status: "succeeded", finished_at: "2026-12-12T00:40:47.523845456Z", actor: "scheduler", reason: "", next: "", technical: "" });
+const never = { account_id: id("c"), domain: "new.example.com", state: "active", nightly: true, waits_first_nightly: false, created_at: made, status: "never", finished_at: null, actor: "", reason: "", next: "", technical: "" };
+const ok = (c, domain) => ({ account_id: id(c), domain, state: "active", nightly: true, waits_first_nightly: false, created_at: made, status: "succeeded", finished_at: "2026-12-12T00:40:47.523845456Z", actor: "scheduler", reason: "", next: "", technical: "" });
 const storage = (extra = {}) => ({
   $schema: "http://127.0.0.1:8080/BackupStorage.json", ready: true, public_key: "ssh-ed25519 AAAA sifruno-backup", configured: true,
   target: { host: "backup.example.test", port: 22, user: "sifbackup", path: "/srv/restic", host_keys: ["ssh-ed25519 AAAA"] },
@@ -156,56 +159,73 @@ test("a last backup that succeeded more than two days ago is not called fine, an
   assert.equal(model.oldLine([]), "");
 });
 
-// A website with no backup waits for its first nightly backup when it was
-// made after the last nightly backup that ended began (that night listed
-// the websites as it began): counted, not named. One made before it was
-// there that night and was not taken: named, in warning tone, as Home and
-// the website's Overview say it. The rule is site-page.ts's
-// awaitsFirstNightly, which Home and the Overview call too.
-test("a website made after the last nightly backup began waits for its first; one made before it is named", () => {
-  const made = (c, domain, created_at) => ({ ...never, account_id: id(c), domain, created_at });
-  const after = made("f", "fresh.example.com", "2026-12-12T07:00:00Z");
-  const month = made("e", "month.example.com", "2026-11-12T09:00:00Z");
+// A website with no backup waits for its first nightly backup when the
+// server says so (waits_first_nightly): counted, not named. One the server
+// says does not wait (a night should have taken it, or the nightly backups
+// have stopped) is named, in warning tone, as Home and the website's
+// Overview say it. The rule is site-page.ts's awaitsFirstNightly, which
+// Home and the Overview call too; when the website was made does not
+// matter once the server says.
+test("the server's waits_first_nightly decides which websites with no backup wait for their first nightly backup", () => {
+  const made = (c, domain, created_at, waits) => ({ ...never, account_id: id(c), domain, created_at, waits_first_nightly: waits });
+  const after = made("f", "fresh.example.com", "2026-12-12T07:00:00Z", true);
+  const month = made("e", "month.example.com", "2026-11-12T09:00:00Z", false);
   // 30 hours before now: under the 48-hour rule it was "new"; a night
-  // began since and did not take it.
-  const missed = made("d", "missed.example.com", "2026-12-11T03:00:00Z");
+  // ended since and did not take it.
+  const missed = made("d", "missed.example.com", "2026-12-11T03:00:00Z", false);
   const status = statusOf(parsed({ websites: [after, missed, month, ok("a", "a.example.com")] }));
   assert.deepEqual(status.never, [{ accountId: id("d"), domain: "missed.example.com" }, { accountId: id("e"), domain: "month.example.com" }]);
   assert.equal(status.line, "2 not backed up yet, 1 succeeded, 1 waiting for its first nightly backup");
   assert.equal(status.tone, "warning");
   assert.doesNotMatch(model.neverLine(status.never), /fresh\.example\.com/);
+  // The nightly backups have stopped: a website made an hour ago that no
+  // night will take is named, not left waiting.
+  const stopped = statusOf(parsed({ websites: [made("7", "stopped.example.com", "2026-12-12T08:00:00Z", false), ok("a", "a.example.com")] }));
+  assert.deepEqual([stopped.never, stopped.waiting, stopped.tone, stopped.line], [[{ accountId: id("7"), domain: "stopped.example.com" }], 0, "warning", "1 not backed up yet, 1 succeeded"]);
+  assert.equal(model.neverLine(stopped.never), "Not backed up yet: stopped.example.com. Back it up from its Backups tab.");
   // Only waiting ones: nothing is wrong, and nothing is named.
   const onlyNew = statusOf(parsed({ websites: [after] }));
   assert.deepEqual([onlyNew.never, onlyNew.tone, onlyNew.line], [[], "neutral", "1 waiting for its first nightly backup"]);
   const withOk = statusOf(parsed({ websites: [ok("a", "a.example.com"), ok("b", "b.example.com"), after, { ...after, account_id: id("8"), domain: "g.example.com" }] }));
   assert.deepEqual([withOk.never, withOk.tone, withOk.line], [[], "success", "2 succeeded, 2 waiting for their first nightly backup"]);
-  // Each website by the one rule, at the edge and on either side.
-  for (const created of ["2026-12-12T02:29:59Z", lastNight, "2026-12-12T02:30:01Z", "2026-12-11T09:00:00Z", "2026-12-12T08:59:00Z"]) {
-    const edge = made("9", "edge.example.com", created);
-    const named = statusOf(parsed({ websites: [edge] })).never;
-    assert.deepEqual(named, page.awaitsFirstNightly(created, lastNight, now) ? [] : [{ accountId: id("9"), domain: "edge.example.com" }], created);
+  // Each website by the one rule, whenever it was made.
+  for (const created of ["2026-10-01T09:00:00Z", "2026-12-11T09:00:00Z", "2026-12-12T08:59:00Z"]) {
+    for (const waits of [true, false]) {
+      const named = statusOf(parsed({ websites: [made("9", "edge.example.com", created, waits)] })).never;
+      assert.deepEqual(named, page.awaitsFirstNightly(waits, created, now) ? [] : [{ accountId: id("9"), domain: "edge.example.com" }], `${created} ${waits}`);
+      assert.deepEqual(named, waits ? [] : [{ accountId: id("9"), domain: "edge.example.com" }], `${created} ${waits}`);
+    }
   }
-  // The page calls site-page.ts's rule with the answer's own field; the
+  // The page calls site-page.ts's rule with each website's own flag; the
   // rule is not copied, and the screen passes none in.
   const source = read("./backup-status.ts");
-  assert.match(source, /awaitsFirstNightly\(w\.created_at, storage\.last_nightly_started_at, now\)/);
+  assert.match(source, /awaitsFirstNightly\(w\.waits_first_nightly, w\.created_at, now\)/);
   assert.doesNotMatch(source, /\b48\b|recentBackupHours \*|60 \* 60|isNew/);
   const screen = read("../BackupStorage.tsx");
   assert.match(screen, /backupStatus\(storage, new Date\(\)\)/);
   assert.doesNotMatch(screen, /isNew/);
 });
 
-// Right after backup storage is set up no nightly backup has ended yet
-// (last_nightly_started_at null): every website without a backup waits for
-// the first one, however long ago it was made. The page counts them in a
-// neutral line, not a list of websites to back up by hand.
+// Right after backup storage is set up no nightly backup has finished yet
+// (last_nightly_started_at null), and the server says every website without
+// a backup waits for the first one, however long ago it was made. The page
+// counts them in a neutral line, not a list of websites to back up by
+// hand, and says when the next nightly backup starts: while the first one
+// runs, it has not finished, and the next one is tomorrow's.
 test("right after backup storage is set up, the first nightly backup is still to come: no warning list", () => {
-  const old = (c, domain) => ({ ...never, account_id: id(c), domain, created_at: "2026-10-01T09:00:00Z" });
+  const old = (c, domain) => ({ ...never, account_id: id(c), domain, created_at: "2026-10-01T09:00:00Z", waits_first_nightly: true });
   const status = statusOf(parsed({ last_nightly_started_at: null, websites: [old("a", "a.example.com"), old("b", "b.example.com"), old("c", "c.example.com")] }));
   assert.deepEqual([status.never, status.old, status.failed, status.check, status.tone, status.line], [[], [], [], [], "neutral", "3 waiting for their first nightly backup"]);
   assert.deepEqual([status.waiting, status.noNightlyYet], [3, true]);
-  // The page says when the first one runs, as its Schedule says the time.
-  assert.equal(model.firstNightlyNote("06:30, your time"), "No nightly backup has run since backup storage was set up. The first one runs at 06:30, your time.");
+  // The page says when the next one starts, as its Schedule says the time.
+  // It says "finished", not "run", and "the next one", not "the first
+  // one", so it is true while the first night is running.
+  assert.equal(model.firstNightlyNote("06:30, your time"), "No nightly backup has finished since backup storage was set up. The next one starts at 06:30, your time.");
+  // The first night is running: some websites are backed up, the rest
+  // still wait, and none has a nightly backup that finished the night.
+  const running = statusOf(parsed({ last_nightly_started_at: null, websites: [{ ...ok("a", "a.example.com"), finished_at: "2026-12-12T02:31:00Z" }, old("b", "b.example.com")] }));
+  assert.deepEqual([running.noNightlyYet, running.waiting, running.never, running.tone], [true, 1, [], "success"]);
+  assert.doesNotMatch(model.firstNightlyNote("02:30, your time"), /has run|The first one runs/);
   const screen = read("../BackupStorage.tsx");
   assert.match(screen, /status\.noNightlyYet && status\.waiting > 0/);
   assert.match(screen, /firstNightlyNote\(nightlyAt\)/);
@@ -221,19 +241,22 @@ test("right after backup storage is set up, the first nightly backup is still to
   assert.equal(statusOf(parsed({ last_nightly_started_at: null, websites: [failedBeta, old("b", "b.example.com")] })).tone, "danger");
 });
 
-// An answer from a server older than last_nightly_started_at keeps the rule
-// the page had: a website made less than recentBackupHours ago waits.
-test("an answer without last_nightly_started_at keeps the 48-hour rule", () => {
+// An answer from a server older than waits_first_nightly keeps the rule
+// the page had: a website made less than recentBackupHours ago waits. The
+// last nightly backup's time does not decide it.
+test("an answer without waits_first_nightly keeps the 48-hour rule", () => {
   const hoursAgo = (hours) => new Date(now.getTime() - hours * 60 * 60 * 1000).toISOString();
   const older = (websites) => {
     const answer = storage({ websites });
     delete answer.last_nightly_started_at;
     const value = api.parseBackupStorage(answer);
     assert.ok(value && !("last_nightly_started_at" in value), "nothing is made up for it");
+    assert.ok(value.websites.every((w) => !("waits_first_nightly" in w)), "nothing is made up for them");
     return value;
   };
+  const { waits_first_nightly: _w, ...unflagged } = never;
   for (const [hours, waits] of [[1, true], [30, true], [47.99, true], [48, false], [48.01, false], [72, false]]) {
-    const edge = { ...never, account_id: id("9"), domain: "edge.example.com", created_at: hoursAgo(hours) };
+    const edge = { ...unflagged, account_id: id("9"), domain: "edge.example.com", created_at: hoursAgo(hours) };
     const status = statusOf(older([edge]));
     assert.deepEqual([status.never, status.line], waits ? [[], "1 waiting for its first nightly backup"] : [[{ accountId: id("9"), domain: "edge.example.com" }], "1 not backed up yet"], `${hours} hours`);
   }
@@ -311,16 +334,16 @@ test("a website that needs a check is named for that alone, with its Settings ta
   assert.deepEqual([alone.line, alone.tone], ["1 with a state the panel does not know", "warning"]);
 });
 
-// An older server sends no state, no created_at, no nightly flag and no
-// last nightly: each website is taken as active (that server could not tell
+// An older server sends no state, no created_at, no nightly flag, no
+// waits_first_nightly and no last nightly: each website is taken as active (that server could not tell
 // one that needs a check) and as old enough to have had a night, so the
 // page says what it said before.
 test("an answer from an older server, without state or created_at, still reads", () => {
-  const strip = (w) => { const { state: _s, created_at: _c, nightly: _n, ...rest } = w; return rest; };
+  const strip = (w) => { const { state: _s, created_at: _c, nightly: _n, waits_first_nightly: _w, ...rest } = w; return rest; };
   const repairOld = { ...ok("1", "repair.example.com"), finished_at: "2026-12-08T00:40:47Z" };
   const value = parsed({ websites: [failedBeta, never, repairOld].map(strip), last_nightly_started_at: undefined });
   assert.deepEqual(value.websites.map((w) => [w.state, w.created_at]), [[undefined, undefined], [undefined, undefined], [undefined, undefined]]);
-  assert.ok(value.websites.every((w) => !("state" in w) && !("created_at" in w) && !("nightly" in w)), "nothing is made up for them");
+  assert.ok(value.websites.every((w) => !("state" in w) && !("created_at" in w) && !("nightly" in w) && !("waits_first_nightly" in w)), "nothing is made up for them");
   assert.ok(!("last_nightly_started_at" in value));
   const status = statusOf(value);
   assert.deepEqual([status.failed.length, status.never.map((n) => n.domain), status.old.map((o) => o.domain), status.check], [1, ["new.example.com"], ["repair.example.com"], []]);
@@ -371,6 +394,9 @@ test("the list is read only in the agreed form", () => {
     { websites: [{ ...failedBeta, nightly: "yes" }] },
     { websites: [{ ...failedBeta, nightly: null }] },
     { websites: [{ ...failedBeta, nightly: 1 }] },
+    { websites: [{ ...failedBeta, waits_first_nightly: "yes" }] },
+    { websites: [{ ...failedBeta, waits_first_nightly: null }] },
+    { websites: [{ ...failedBeta, waits_first_nightly: 0 }] },
     { last_nightly_started_at: "" },
     { last_nightly_started_at: "last night" },
     { last_nightly_started_at: 7 },
@@ -382,10 +408,11 @@ test("the list is read only in the agreed form", () => {
   const kept = parsed({ websites_error_technical: "stray" });
   assert.equal(kept.websites_error_technical, undefined);
   assert.deepEqual(kept.websites.map((w) => w.status), ["failed", "failed", "never", "succeeded"]);
-  // state, nightly and created_at are kept as sent, and when the last
-  // nightly backup began: a time, or null before any.
-  const sent = parsed({ websites: [{ ...failedBeta, state: "recovery_required", nightly: false, created_at: "2026-12-12T08:00:00Z" }] }).websites[0];
-  assert.deepEqual([sent.state, sent.nightly, sent.created_at], ["recovery_required", false, "2026-12-12T08:00:00Z"]);
+  // state, nightly, waits_first_nightly and created_at are kept as sent,
+  // and when the last nightly backup began: a time, or null before any.
+  const sent = parsed({ websites: [{ ...failedBeta, state: "recovery_required", nightly: false, waits_first_nightly: false, created_at: "2026-12-12T08:00:00Z" }] }).websites[0];
+  assert.deepEqual([sent.state, sent.nightly, sent.waits_first_nightly, sent.created_at], ["recovery_required", false, false, "2026-12-12T08:00:00Z"]);
+  assert.equal(parsed({ websites: [{ ...never, waits_first_nightly: true }] }).websites[0].waits_first_nightly, true);
   assert.equal(parsed().last_nightly_started_at, lastNight);
   assert.equal(parsed({ last_nightly_started_at: null }).last_nightly_started_at, null);
 });

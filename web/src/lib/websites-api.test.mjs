@@ -476,3 +476,14 @@ test("a website in the list carries its last backup as the panel recorded it, ch
     { ...worked, snapshot: "e".repeat(65) }, { ...worked, what: "everything" }, "failed", [],
   ]) assert.equal(api.parseWebsite(site({ last_backup: bad })), undefined, JSON.stringify(bad).slice(0, 60));
 });
+
+// Whether the website waits for its first nightly backup, as the server
+// says it in the list (waits_first_nightly, internal/api/websites.go): a
+// boolean, or left out (a partly deleted website, a panel without backups,
+// a server from before it), and then nothing is made up.
+test("a website in the list carries whether it waits for its first nightly backup, or nothing", () => {
+  assert.equal(api.parseWebsite(site({ waits_first_nightly: true })).waits_first_nightly, true);
+  assert.equal(api.parseWebsite(site({ waits_first_nightly: false })).waits_first_nightly, false);
+  assert.equal("waits_first_nightly" in api.parseWebsite(site()), false);
+  for (const bad of ["yes", "true", 1, 0, null, {}]) assert.equal(api.parseWebsite(site({ waits_first_nightly: bad })), undefined, JSON.stringify(bad));
+});

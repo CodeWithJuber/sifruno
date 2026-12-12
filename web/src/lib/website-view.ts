@@ -93,9 +93,12 @@ export function backupNote(backups: BackupRecord, host = "your host"): BackupNot
 // The newest backup, or why there is none. failed: the backups could not
 // be read; no data and not failed is still being read. A website with no
 // backup that waits for its first nightly backup (awaitsFirstNightly in
-// site-page.ts, by the answer's last_nightly_started_at) is not a problem:
-// the light says when that backup comes, at the server's nightly time.
-export function backupFact(backups: SiteBackups | undefined, failed: boolean, now: Date = new Date(), createdAt?: string): Fact {
+// site-page.ts, by the answer's waits_first_nightly) is not a problem: the
+// light says when that backup comes, at the server's nightly time. One
+// whose hosting account needs a check (state recovery_required) is skipped
+// by the nightly backup, so with no backup it needs a look, whatever an
+// older server's answer would let the 48-hour rule say.
+export function backupFact(backups: SiteBackups | undefined, failed: boolean, now: Date = new Date(), createdAt?: string, state?: string): Fact {
   if (!backups) return failed ? { id: "backup", tone: "neutral", text: "Backups not read" } : { id: "backup", tone: "neutral", text: "Reading backups" };
   if (!backups.configured) return { id: "backup", tone: "problem", text: "Backups not set up" };
   if (!backups.ready) return { id: "backup", tone: "problem", text: "Backups cannot run" };
@@ -105,7 +108,7 @@ export function backupFact(backups: SiteBackups | undefined, failed: boolean, no
   // The backups could not be listed: there may well be some.
   if (last === undefined && backups.snapshots_error) return { id: "backup", tone: "neutral", text: "Backups not listed" };
   if (last === undefined) {
-    return awaitsFirstNightly(createdAt, backups.last_nightly_started_at, now)
+    return state !== "recovery_required" && awaitsFirstNightly(backups.waits_first_nightly, createdAt, now)
       ? { id: "backup", tone: "neutral", text: "First backup at the next nightly backup", when: `${backups.nightly_at || "02:30"} server time` }
       : { id: "backup", tone: "attention", text: "No backup yet" };
   }
@@ -117,7 +120,7 @@ export function backupFact(backups: SiteBackups | undefined, failed: boolean, no
 // hosting account, so only its state is said.
 export function headerFacts(site: Pick<WebsiteDetail, "state" | "https" | "created_at">, backups: SiteBackups | undefined, backupsFailed: boolean, now: Date = new Date()): Fact[] {
   if (site.state === "partly_deleted") return [stateFact(site.state)];
-  return [stateFact(site.state), certificateFact(site.https, now), backupFact(backups, backupsFailed, now, site.created_at)];
+  return [stateFact(site.state), certificateFact(site.https, now), backupFact(backups, backupsFailed, now, site.created_at, site.state)];
 }
 
 // Every section is a tab of its own: no Simple and Advanced view. Settings

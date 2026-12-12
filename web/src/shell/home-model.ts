@@ -205,21 +205,19 @@ function notRenewed(site: Website, until: Date, now: Date, admin: boolean, certi
 // own record), by the rule of the website's Overview and the Backups page:
 // old, when it succeeded more than recentBackupHours ago (backupDaysOld, in
 // whole days); none, when the panel has no record of one and a nightly
-// backup should have taken it (not awaitsFirstNightly: a nightly backup
-// has ended, and it was made before the last one began). lastNightly is
-// the backup storage answer's last_nightly_started_at: the admin's Home
-// reads it; a customer's Home reads only the Websites list, which does not
-// carry it, so it passes none and keeps the rule for an older server (made
-// less than recentBackupHours ago). A failed one has its own item. Only a
+// backup should have taken it or none is sure to come (not
+// awaitsFirstNightly: the server's waits_first_nightly in the Websites
+// list, which both Homes read; from a server older than it, made more than
+// recentBackupHours ago). A failed one has its own item. Only a
 // website the nightly backup takes, active or suspended (TakesNightly in
 // internal/sitebackups/manager.go; the list carries no nightly flag): one
 // whose hosting account needs a check is skipped at night and refused by
 // Back up now (backupReadySite in internal/api/backups.go), and has its
 // own item; a partly deleted one has nothing to back up.
-export function backupAge(site: Website, now: Date, lastNightly?: string | null): { state: "old"; days: number; when: string } | { state: "none" } | undefined {
+export function backupAge(site: Website, now: Date): { state: "old"; days: number; when: string } | { state: "none" } | undefined {
   if (site.state !== "active" && site.state !== "suspended") return undefined;
   const last = site.last_backup;
-  if (!last) return awaitsFirstNightly(site.created_at, lastNightly, now) ? undefined : { state: "none" };
+  if (!last) return awaitsFirstNightly(site.waits_first_nightly, site.created_at, now) ? undefined : { state: "none" };
   if (last.status !== "succeeded") return undefined;
   const days = backupDaysOld(Date.parse(last.finished_at), now);
   return days === undefined ? undefined : { state: "old", days, when: formatWhen(last.finished_at) };
@@ -387,7 +385,7 @@ export function homeModel(input: HomeInput): HomeModel {
   // website: its Backups tab, where it is backed up; several: the Backups
   // page, which names each with a link.
   if (storage?.configured) {
-    const ages = sites.flatMap((site) => { const age = backupAge(site, now, storage.last_nightly_started_at); return age ? [{ site, age }] : []; });
+    const ages = sites.flatMap((site) => { const age = backupAge(site, now); return age ? [{ site, age }] : []; });
     const old = ages.flatMap(({ site, age }) => age.state === "old" ? [{ site, ...age }] : []);
     const never = ages.filter(({ age }) => age.state === "none").map(({ site }) => site);
     const one = (site: Website) => ({ label: "Open its Backups tab", to: sitePage(site, "backups") });
@@ -744,9 +742,9 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
     // and in the words of its Overview (backupAge). Only its host can back
     // it up now. The list's record says nothing of the backups kept, so for
     // one with no record the customer looks on its Backups tab, which lists
-    // them, and contacts its host when none is listed. A customer's Home
-    // reads no backup answer, so it has no last nightly backup's time to
-    // pass: the 48-hour rule.
+    // them, and contacts its host when none is listed. Whether a website
+    // with no record waits for its first nightly backup is the list's own
+    // waits_first_nightly, as on the admin's Home.
     const age = backupAge(site, now);
     if (age?.state === "old") {
       add(2, site, { id: `backup-${site.account_id}`, tone: "warning", title: `${name}: ${notBackedUpFor}`, detail: lastBackupAge(age.days, age.when),

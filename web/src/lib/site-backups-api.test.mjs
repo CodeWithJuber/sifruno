@@ -143,18 +143,30 @@ test("answers are read strictly", () => {
 });
 
 // When the last nightly backup that ended began (last_nightly_started_at,
-// internal/api/backups.go): a time in RFC 3339, or null before any has
-// ended. Both answers carry it; a server older than it sends neither, and
-// the field is left out, so the panel keeps the 48-hour rule.
-test("both answers read when the last nightly backup began: a time, null, or nothing from an older server", () => {
-  const began = "2026-11-23T22:30:00Z";
-  for (const [name, parse, answer] of [["BackupStorage", api.parseBackupStorage, storage], ["SiteBackups", api.parseSiteBackups, site]]) {
-    assert.equal(parse(answer({ last_nightly_started_at: began })).last_nightly_started_at, began, name);
-    assert.equal(parse(answer({ last_nightly_started_at: null })).last_nightly_started_at, null, name);
-    assert.equal("last_nightly_started_at" in parse(answer()), false, `${name}: nothing made up for an older server`);
-    for (const bad of ["", "last night", 7, false, {}, "x".repeat(65)]) assert.equal(parse(answer({ last_nightly_started_at: bad })), undefined, `${name} ${JSON.stringify(bad).slice(0, 20)}`);
-  }
+// internal/api/backups.go) is the admin's Backup storage answer's alone: a
+// time in RFC 3339, or null before any has ended; a server older than it
+// sends nothing, and nothing is made up.
+test("backup storage reads when the last nightly backup began: a time, null, or nothing from an older server", () => {
+  const began = "2026-11-23T22:30:41Z";
+  assert.equal(api.parseBackupStorage(storage({ last_nightly_started_at: began })).last_nightly_started_at, began);
+  assert.equal(api.parseBackupStorage(storage({ last_nightly_started_at: null })).last_nightly_started_at, null);
+  assert.equal("last_nightly_started_at" in api.parseBackupStorage(storage()), false, "nothing made up for an older server");
+  for (const bad of ["", "last night", 7, false, {}, "x".repeat(65)]) assert.equal(api.parseBackupStorage(storage({ last_nightly_started_at: bad })), undefined, JSON.stringify(bad).slice(0, 20));
   assert.equal(api.parseBackupStorageSaved({ ...storage({ last_nightly_started_at: null }), initialized: true }).last_nightly_started_at, null);
+});
+
+// A website's own backups answer says whether the website waits for its
+// first nightly backup (waits_first_nightly, internal/api/backups.go): the
+// server decides it, so the customer reads nothing about the server's
+// other websites or its nights. A server older than it sends nothing, and
+// the panel keeps the 48-hour rule (awaitsFirstNightly in site-page.ts).
+test("a website's backups answer reads whether it waits for its first nightly backup, and nothing about the server's nights", () => {
+  assert.equal(api.parseSiteBackups(site({ waits_first_nightly: true })).waits_first_nightly, true);
+  assert.equal(api.parseSiteBackups(site({ waits_first_nightly: false })).waits_first_nightly, false);
+  assert.equal("waits_first_nightly" in api.parseSiteBackups(site()), false, "nothing made up for an older server");
+  for (const bad of ["yes", "true", 1, 0, null, {}]) assert.equal(api.parseSiteBackups(site({ waits_first_nightly: bad })), undefined, JSON.stringify(bad));
+  // The website's answer carries no night of the server's; the panel keeps none from it.
+  assert.equal("last_nightly_started_at" in api.parseSiteBackups(site({ waits_first_nightly: true, last_nightly_started_at: "2026-11-23T22:30:41Z" })), false);
 });
 
 test("saving the target sends the CSRF token and the exact body, and returns the password once", async () => {

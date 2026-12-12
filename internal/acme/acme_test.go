@@ -617,3 +617,33 @@ func TestAlongsideRenewsASiteThatIsNoHostingAccount(t *testing.T) {
 		t.Fatalf("the panel's certificate: asked for %q, installed %q\n%s", f.issuer.domains, installer.calls, f.log)
 	}
 }
+
+// A website resumed with its certificate due: the renewal check left it
+// alone while it was suspended, so nothing was tried, and the panel's
+// Refresh on the resume renews it at once (renew's refresh path: the last
+// attempt is far more than refreshWait old).
+func TestRefreshRenewsAResumedSiteThatIsDue(t *testing.T) {
+	f := newManagerFixture(t)
+	id := strings.Repeat("c", 32)
+	day := 24 * time.Hour
+	notAfter := f.now.Add(10 * day)
+	f.m.records.change(id, func(r *record) {
+		r.Domain, r.NotAfter, r.LastAttempt, r.LastResult = "resumed.example", notAfter, f.now.Add(-80*day), "installed"
+	})
+	site := Site{AccountID: id, Domain: "resumed.example", Covered: []string{"resumed.example"}, Revision: 5, NotAfter: notAfter}
+	f.sites.sites = []Site{site}
+	if wait := f.m.check(context.Background()); wait != checkEvery || len(f.issuer.domains) != 0 {
+		t.Fatalf("a suspended site: next check in %v, asked for %q", wait, f.issuer.domains)
+	}
+	site.Active, site.Live, site.Revision = true, true, 6
+	f.now = f.now.Add(time.Hour)
+	if err := f.m.Refresh(context.Background(), site); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.issuer.domains, []string{"resumed.example"}) || !slices.Equal(f.installer.calls, []string{id + " rev=6 chain resumed.example"}) {
+		t.Fatalf("asked for %q, installed %q", f.issuer.domains, f.installer.calls)
+	}
+	if r, _ := f.m.records.get(id); r.LastResult != "installed" || !r.NotAfter.Equal(f.installer.notAfter) || !r.LastAttempt.Equal(f.now) {
+		t.Fatalf("record %+v", r)
+	}
+}

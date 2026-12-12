@@ -143,6 +143,23 @@ test("each change reads the session token, then posts exactly the contract's key
   }
 });
 
+test("new database users can have a bounded simultaneous connection limit", async () => {
+  const { calls, mock } = server(() => json({ name: "example_app" }, 201));
+  const form = { name_suffix: "app", password: typedSecret, database: "example_shop" };
+  await withFetch(mock, async () => {
+    for (const limit of [1, 1000]) {
+      await api.createDatabaseUser(accountId, "example", { ...form, max_user_connections: limit });
+      assert.equal(calls.at(-1).body.max_user_connections, limit);
+    }
+    for (const limit of [0, -1, 1.5, 1001, NaN, null, "5"]) {
+      await assert.rejects(api.createDatabaseUser(accountId, "example", { ...form, max_user_connections: limit }), error => error.status === 422);
+    }
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(api.checkConnectionLimit(""), undefined);
+  for (const invalid of ["1e2", "0", "1001", "1.5", " 4"]) assert.match(api.checkConnectionLimit(invalid), /1 to 1000/);
+});
+
 test("a value the server would refuse is not sent, and the reason names no password", async () => {
   const { calls, mock } = server(() => json({ name: "example_shop" }, 201));
   let requests = 0;

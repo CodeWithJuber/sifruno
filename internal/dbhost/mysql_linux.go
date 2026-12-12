@@ -208,6 +208,19 @@ func (s *LocalService) CreateDatabaseStrict(ctx context.Context, owner, name str
 // ErrNotRegistered means the server made the user but the registry write
 // failed.
 func (s *LocalService) CreateUserStrict(ctx context.Context, owner, name, password string) error {
+	return s.createUserStrict(ctx, owner, name, password, 0)
+}
+
+// CreateUserStrictWithLimit sets the concurrent connection limit at creation.
+// Zero would inherit the server default, so only the uncapped path uses it.
+func (s *LocalService) CreateUserStrictWithLimit(ctx context.Context, owner, name, password string, limit int) error {
+	if limit < 1 || limit > 1000 {
+		return errors.New("connection limit must be between 1 and 1000")
+	}
+	return s.createUserStrict(ctx, owner, name, password, limit)
+}
+
+func (s *LocalService) createUserStrict(ctx context.Context, owner, name, password string, limit int) error {
 	if err := ValidateIdentifier("user", name, MaxUserLen); err != nil {
 		return err
 	}
@@ -220,7 +233,11 @@ func (s *LocalService) CreateUserStrict(ctx context.Context, owner, name, passwo
 	if _, err := s.Probe(ctx); err != nil {
 		return err
 	}
-	if _, err := s.Run.Run(ctx, sqlCreateUserStrict(name, s.host(), password)); err != nil {
+	stmt := sqlCreateUserStrict(name, s.host(), password)
+	if limit > 0 {
+		stmt += " WITH MAX_USER_CONNECTIONS " + strconv.Itoa(limit)
+	}
+	if _, err := s.Run.Run(ctx, stmt); err != nil {
 		if isServerError(err, 1396) {
 			return fmt.Errorf("%w: %v", ErrExists, err)
 		}

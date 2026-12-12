@@ -337,5 +337,5 @@ func (m *Manager) finishSetup(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 401, "unauthorized", "The admin account was created, but this session ended. Sign in with it.")
 		return
 	}
-	writeJSON(w, Session{Authenticated: true, CSRFToken: s.Values["csrf"].(string), ExpiresAt: current.expires, Username: input.Username})
+	writeJSON(w, m.publicSession(current, s.Values["csrf"].(string)))
 }

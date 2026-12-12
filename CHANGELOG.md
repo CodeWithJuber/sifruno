@@ -210,6 +210,22 @@
 - Resuming a suspended website on its page asks for its certificate at
   once, instead of waiting up to 12 hours for the next renewal check.
 
+- Resuming an account on the Hosting accounts screen now asks for its
+  website's certificate at once, as resuming the website on its own page
+  does. A suspend, an account that is already active and a change that
+  failed ask for nothing.
+
+- When a website's alias stops the certificate order for all of its
+  domains (a CAA record for another authority, a name the authority
+  refuses, a validation that fails), the panel leaves that alias out of
+  the certificate for a day instead of failing an order at every check.
+  After the day it asks for all of the domains again once, or at once if
+  the website's aliases change. The main domain keeps renewing, and an
+  alias the installed certificate still names keeps https until that
+  certificate is due. The log says which alias is left out, why and until
+  when. The list is kept in its own file, `certificates-left-out.json`,
+  so older panels still read `certificates.json` after a downgrade.
+
 ## [0.2.0] - 2026-12-12
 
 ### Changed

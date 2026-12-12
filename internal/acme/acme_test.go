@@ -299,9 +299,13 @@ type issuerFake struct {
 	domains []string
 	keys    [][]byte
 	// unreachable names the domains that do not reach this server;
-	// failMany fails a request for more than one name.
+	// failMany fails a request for more than one name; failNames fails a
+	// request that names one of its domains with that domain's error.
+	// failed are the requests that failed.
 	unreachable map[string]bool
 	failMany    error
+	failNames   map[string]error
+	failed      []string
 	probes      []string
 	// onProbe, when set, runs on every probe, outside the fake's lock.
 	onProbe func(domain string)
@@ -324,10 +328,18 @@ func (f *issuerFake) Issue(_ context.Context, names []string) (Certificate, erro
 	defer f.mu.Unlock()
 	f.domains = append(f.domains, domain)
 	if f.err != nil {
+		f.failed = append(f.failed, domain)
 		return Certificate{}, f.err
 	}
 	if f.failMany != nil && len(names) > 1 {
+		f.failed = append(f.failed, domain)
 		return Certificate{}, f.failMany
+	}
+	for _, name := range names {
+		if err := f.failNames[name]; err != nil {
+			f.failed = append(f.failed, domain)
+			return Certificate{}, err
+		}
 	}
 	key := []byte("-----BEGIN EC PRIVATE KEY-----\nfake\n-----END EC PRIVATE KEY-----\n")
 	f.keys = append(f.keys, key)

@@ -141,9 +141,12 @@ func TestSuspendedWebsiteBackupIsCheckedButNotItsCertificate(t *testing.T) {
 	}
 }
 
-type fakeAccounts struct{ list []hostaccounts.Account }
+type fakeAccounts struct {
+	list []hostaccounts.Account
+	err  error
+}
 
-func (f fakeAccounts) List(context.Context) ([]hostaccounts.Account, error) { return f.list, nil }
+func (f fakeAccounts) List(context.Context) ([]hostaccounts.Account, error) { return f.list, f.err }
 
 type fakeJobs []string
 
@@ -200,5 +203,227 @@ func TestMessageText(t *testing.T) {
 	}
 	if m := testMessage("host1"); !strings.HasPrefix(m.Text, "Test alert from Sifruno on host1.") {
 		t.Fatalf("%q", m.Text)
+	}
+}
+
+// ---- Website disk, recovery, restore test ---------------------------------------
+
+// site is a website id as the account service makes it: 32 hex characters.
+func site(c byte) string { return strings.Repeat(string(c), 32) }
+
+type fakeUsage struct {
+	items []hostaccounts.SiteUsage
+	err   error
+	calls int
+}
+
+func (f *fakeUsage) UsageAll(context.Context) ([]hostaccounts.SiteUsage, error) {
+	f.calls++
+	return f.items, f.err
+}
+
+const gibKiB = 1 << 20 // 1 GiB in KiB, the unit the account service counts in
+
+// A website at or past 80% of its own disk limit is near, at 100% full;
+// each has its own key, so going from near to full is news. No limit (0)
+// is never near; a suspended website is left out; one the usage read does
+// not name is unknown, not fine, and not a finding.
+func TestWebsiteDiskCheck(t *testing.T) {
+	near, full, none, paused, under, edge, unread := site('a'), site('b'), site('c'), site('d'), site('e'), site('f'), site('9')
+	websites := &fakeWebsites{sites: []Website{
+		{ID: near, Domain: "shop.example.com"},
+		{ID: full, Domain: "blog.example.com"},
+		{ID: none, Domain: "nolimit.example.com"},
+		{ID: paused, Domain: "paused.example.com", Suspended: true},
+		{ID: under, Domain: "under.example.com"},
+		{ID: edge, Domain: "edge.example.com"},
+		{ID: unread, Domain: "unread.example.com"},
+	}}
+	usage := &fakeUsage{items: []hostaccounts.SiteUsage{
+		{AccountID: near, DiskUsedKiB: 870 << 10, DiskLimitKiB: gibKiB},
+		{AccountID: full, DiskUsedKiB: gibKiB, DiskLimitKiB: gibKiB},
+		{AccountID: none, DiskUsedKiB: 5 * gibKiB, DiskLimitKiB: 0},
+		{AccountID: paused, DiskUsedKiB: gibKiB, DiskLimitKiB: gibKiB},
+		{AccountID: under, DiskUsedKiB: gibKiB*8/10 - 1, DiskLimitKiB: gibKiB},
+		{AccountID: edge, DiskUsedKiB: 800, DiskLimitKiB: 1000},
+	}}
+	c := WebsiteDiskCheck{Websites: websites, Usage: usage}
+	if c.Kind() != KindWebsiteDisk || KindWebsiteDisk != "website-disk" || WebsiteDiskNearPercent != 80 {
+		t.Fatalf("kind %q, near %d", c.Kind(), WebsiteDiskNearPercent)
+	}
+	got, err := c.Run(context.Background(), now)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	n, f, e := got[0], got[1], got[2]
+	if n.Key != "website-disk:"+near+":near" || n.Kind != KindWebsiteDisk || n.Website != near || n.Title != "shop.example.com has used 84% of its disk space" ||
+		!strings.HasPrefix(n.Detail, "It uses 870 MB of its 1.0 GB disk limit. When it is full, it cannot take uploads, and new files fail to save.") ||
+		!strings.Contains(n.Detail, "Delete files it no longer needs in its Files tab") || !strings.Contains(n.Detail, "no setting for a website's disk limit") {
+		t.Fatalf("near: %+v", n)
+	}
+	if f.Key != "website-disk:"+full+":full" || f.Website != full || f.Title != "blog.example.com has used all of its disk space" ||
+		!strings.HasPrefix(f.Detail, "It uses 1.0 GB of its 1.0 GB disk limit, so it cannot take uploads, and new files fail to save.") || !strings.Contains(f.Detail, "Files tab") {
+		t.Fatalf("full: %+v", f)
+	}
+	// Exactly 80% is near; one KiB under it is not (under.example.com).
+	if e.Key != "website-disk:"+edge+":near" || e.Title != "edge.example.com has used 80% of its disk space" {
+		t.Fatalf("80%%: %+v", e)
+	}
+	// Space freed: nothing.
+	usage.items = []hostaccounts.SiteUsage{{AccountID: full, DiskUsedKiB: gibKiB / 2, DiskLimitKiB: gibKiB}}
+	if got, err := c.Run(context.Background(), now); err != nil || len(got) != 0 {
+		t.Fatalf("freed: %+v %v", got, err)
+	}
+	// A failing usage read is an error, which keeps the earlier findings.
+	usage.err = errors.New("the account service did not answer")
+	if _, err := c.Run(context.Background(), now); err == nil || errors.Is(err, ErrUnavailable) {
+		t.Fatalf("failing usage: %v", err)
+	}
+	websites.err, usage.err = errors.New("broker down"), nil
+	if _, err := c.Run(context.Background(), now); err == nil {
+		t.Fatal("a failing website list is not an empty one")
+	}
+	// No live website: the usage is not read at all.
+	calls := usage.calls
+	websites.err, websites.sites = nil, []Website{{ID: paused, Domain: "paused.example.com", Suspended: true}}
+	if got, err := c.Run(context.Background(), now); err != nil || len(got) != 0 || usage.calls != calls {
+		t.Fatalf("only a suspended website: %+v %v, %d reads", got, err, usage.calls-calls)
+	}
+	for _, unset := range []WebsiteDiskCheck{{}, {Websites: websites}, {Usage: usage}} {
+		if _, err := unset.Run(context.Background(), now); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("not set up %+v: %v", unset, err)
+		}
+	}
+}
+
+// A suspended website at its limit is left out: Files cannot delete from
+// it, so nothing can be done until it is resumed. The account list is the
+// Websites page's (AccountWebsites).
+func TestWebsiteDiskCheckLeavesOutASuspendedWebsite(t *testing.T) {
+	a, b := site('a'), site('b')
+	src := AccountWebsites{Accounts: fakeAccounts{list: []hostaccounts.Account{
+		{ID: a, Domain: "live.example.com", State: "active"},
+		{ID: b, Domain: "paused.example.com", State: "suspended"},
+	}}, Jobs: fakeJobs{a, b}}
+	usage := &fakeUsage{items: []hostaccounts.SiteUsage{{AccountID: a, DiskUsedKiB: gibKiB, DiskLimitKiB: gibKiB}, {AccountID: b, DiskUsedKiB: gibKiB, DiskLimitKiB: gibKiB}}}
+	got, err := WebsiteDiskCheck{Websites: src, Usage: usage}.Run(context.Background(), now)
+	if err != nil || len(got) != 1 || got[0].Website != a {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// Every hosting account in recovery_required is a finding, read from the
+// account list itself: AccountWebsites leaves such accounts out. A website
+// (an account a wizard job made) is named as one and linked; another
+// hosting account is not. An active or suspended account is not, and a
+// partly deleted website has no hosting account left to need a check.
+func TestRecoveryCheck(t *testing.T) {
+	stuck, fine, paused, plain, gone := site('a'), site('b'), site('c'), site('d'), site('e')
+	accounts := fakeAccounts{list: []hostaccounts.Account{
+		{ID: stuck, Domain: "shop.example.com", State: "recovery_required"},
+		{ID: fine, Domain: "fine.example.com", State: "active"},
+		{ID: paused, Domain: "paused.example.com", State: "suspended"},
+		{ID: plain, Domain: "plain.example.com", State: "recovery_required"},
+	}}
+	// gone: a partly deleted website, whose job is kept and account is not.
+	c := RecoveryCheck{Accounts: accounts, Jobs: fakeJobs{stuck, fine, paused, gone}}
+	if c.Kind() != KindRecovery || KindRecovery != "recovery" {
+		t.Fatalf("kind %q", c.Kind())
+	}
+	got, err := c.Run(context.Background(), now)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	w, a := got[0], got[1]
+	if w.Key != "recovery:"+stuck || w.Kind != KindRecovery || w.Website != stuck || w.Title != "The hosting account of shop.example.com needs a check" {
+		t.Fatalf("website: %+v", w)
+	}
+	for _, want := range []string{
+		"Until it is checked, the server refuses every change to every hosting account.",
+		"New websites and moves, suspending, resuming and deleting, PHP versions and settings, limits, domains and HTTPS, SFTP keys, scheduled jobs, restores and WordPress installs all wait, .htaccess changes are not applied, and no certificate is installed or renewed.",
+		"a change the account service did not finish, or a change made outside Sifruno",
+		"Backups and Files of the other websites go on; this website's own Files and backups wait too.",
+		"If its public_html was changed, choose Use current public_html on its Settings tab.",
+		"journalctl -u sifruno-broker",
+	} {
+		if !strings.Contains(w.Detail, want) {
+			t.Fatalf("website detail lacks %q: %s", want, w.Detail)
+		}
+	}
+	if a.Key != "recovery:"+plain || a.Website != "" || a.Title != "The hosting account of plain.example.com needs a check" ||
+		!strings.Contains(a.Detail, "refuses every change to every hosting account") || strings.Contains(a.Detail, "public_html") || !strings.Contains(a.Detail, "journalctl -u sifruno-broker") {
+		t.Fatalf("account: %+v", a)
+	}
+	// Checked: nothing.
+	accounts.list[0].State, accounts.list[3].State = "active", "suspended"
+	if got, err := (RecoveryCheck{Accounts: accounts, Jobs: fakeJobs{stuck}}).Run(context.Background(), now); err != nil || len(got) != 0 {
+		t.Fatalf("checked: %+v %v", got, err)
+	}
+	// Without the jobs, every account is a hosting account: no link.
+	accounts.list[0].State = "recovery_required"
+	if got, err := (RecoveryCheck{Accounts: accounts}).Run(context.Background(), now); err != nil || len(got) != 1 || got[0].Website != "" {
+		t.Fatalf("no jobs: %+v %v", got, err)
+	}
+	if _, err := (RecoveryCheck{Accounts: fakeAccounts{err: errors.New("broker down")}}).Run(context.Background(), now); err == nil || errors.Is(err, ErrUnavailable) {
+		t.Fatalf("a failing list: %v", err)
+	}
+	if _, err := (RecoveryCheck{Jobs: fakeJobs{stuck}}).Run(context.Background(), now); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("not set up: %v", err)
+	}
+}
+
+type fakeRestoreTests struct{ last *sitebackups.RestoreDrill }
+
+func (f *fakeRestoreTests) Server() sitebackups.Server { return sitebackups.Server{LastDrill: f.last} }
+
+// The server's last restore test, of whichever website it was: one finding
+// while it failed, gone once a later one passes.
+func TestRestoreTestCheck(t *testing.T) {
+	a, b := site('a'), site('b')
+	ran := time.Date(2026, 12, 10, 3, 12, 0, 0, time.UTC)
+	src := &fakeRestoreTests{}
+	c := RestoreTestCheck{Tests: src}
+	if c.Kind() != KindRestoreTest || KindRestoreTest != "restore-test" {
+		t.Fatalf("kind %q", c.Kind())
+	}
+	if got, err := c.Run(context.Background(), now); err != nil || len(got) != 0 {
+		t.Fatalf("no test yet: %+v %v", got, err)
+	}
+	src.last = &sitebackups.RestoreDrill{AccountID: a, Domain: "shop.example.com", Passed: true, CheckedAt: ran}
+	if got, err := c.Run(context.Background(), now); err != nil || len(got) != 0 {
+		t.Fatalf("passed: %+v %v", got, err)
+	}
+	const why = "The drill could not restore the latest backup. The backup may be damaged or out of reach. Make a new backup and run the drill again; open Technical details for restic's message."
+	src.last = &sitebackups.RestoreDrill{AccountID: a, Domain: "shop.example.com", CheckedAt: ran, Message: why, Step: "restore", Detail: "restic: SYNTHETIC"}
+	got, err := c.Run(context.Background(), now)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("failed: %+v %v", got, err)
+	}
+	f := got[0]
+	if f.Key != "restore-test:"+a || f.Kind != KindRestoreTest || f.Website != a || f.Title != "The last restore test failed on shop.example.com" ||
+		!strings.HasPrefix(f.Detail, "The test that ran at 03:12 on 10 December 2026 (UTC) failed: "+why) ||
+		!strings.Contains(f.Detail, "Until a restore test passes, nobody knows that the backups can bring a website back.") ||
+		!strings.Contains(f.Detail, "Open Server, Backups") || !strings.Contains(f.Detail, "Test a restore now") || strings.Contains(f.Detail, "SYNTHETIC") {
+		t.Fatalf("failed: %+v", f)
+	}
+	// Another website's test fails: the finding names it, under its key.
+	src.last = &sitebackups.RestoreDrill{AccountID: b, Domain: "blog.example.com", CheckedAt: ran.Add(7 * 24 * time.Hour)}
+	if got, _ := c.Run(context.Background(), now); len(got) != 1 || got[0].Key != "restore-test:"+b || !strings.HasPrefix(got[0].Detail, "The test that ran at 03:12 on 17 December 2026 (UTC) failed.") {
+		t.Fatalf("another: %+v", got)
+	}
+	// A later test passes: it clears.
+	src.last = &sitebackups.RestoreDrill{AccountID: b, Domain: "blog.example.com", Passed: true, CheckedAt: ran.Add(8 * 24 * time.Hour)}
+	if got, _ := c.Run(context.Background(), now); len(got) != 0 {
+		t.Fatalf("cleared: %+v", got)
+	}
+	// A record without a domain or a well-formed id still says something,
+	// and a long message is cut.
+	src.last = &sitebackups.RestoreDrill{AccountID: "../x", CheckedAt: ran, Message: strings.Repeat("x", 5000)}
+	got, _ = c.Run(context.Background(), now)
+	if len(got) != 1 || got[0].Title != "The last restore test failed on a website" || got[0].Website != "" || got[0].Key != "restore-test" || len(got[0].Detail) > 1500 {
+		t.Fatalf("odd record: %+v", got)
+	}
+	if _, err := (RestoreTestCheck{}).Run(context.Background(), now); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("not set up: %v", err)
 	}
 }

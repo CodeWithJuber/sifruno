@@ -7,7 +7,7 @@ There are two ways to run Sifruno:
 
 ## Install on a fresh AlmaLinux 9 server
 
-The installer is `install.sh` inside the release tarball. It checks the server first and changes nothing if a check fails. You can run it again at any time: a second run changes nothing.
+The installer is `install.sh` inside the release tarball. It checks the server first and changes nothing if a check fails. Running it again [keeps a recovery copy](#go-back-to-the-previous-release), even when reinstalling the same version.
 
 Status: `scripts/devvm/fresh-install-test.sh` installs on a new server and saves a transcript. It passed on a new AlmaLinux 9.8 cloud server ([docs/proofs/real-server-2026-11-25/fresh-install.txt](proofs/real-server-2026-11-25/fresh-install.txt)), and `.github/workflows/nightly-install.yml` runs it every night on a throwaway one once the owner adds its Linode token.
 
@@ -107,7 +107,7 @@ npm --prefix web ci --ignore-scripts --no-audit --no-fund
 scripts/install/build-release.sh
 ```
 
-This writes `artifacts/release/sifruno-linux-amd64.tar.gz` and `sifruno-linux-amd64.tar.gz.sha256`. The published releases are built the same way, by the Release workflow (`.github/workflows/release.yml`) when the maintainer pushes a version tag. The tarball holds the programs (with the updater `sifruno-update` and the `get.sh` it runs), the panel UI, `install.sh` and a `SHA256SUMS` of those files.
+This writes `artifacts/release/sifruno-linux-amd64.tar.gz` and `sifruno-linux-amd64.tar.gz.sha256`. The published releases are built the same way, by the Release workflow (`.github/workflows/release.yml`) when the maintainer pushes a version tag. The tarball holds the programs (including `sifruno-update`, `get.sh` and `sifruno-rollback`), the panel UI, `install.sh` and a `SHA256SUMS` of those files.
 
 The programs say which Sifruno they are (`sifruno --version`, and the panel's **Updates** page). A release is built from its tag: on a clean checkout whose commit carries a tag such as `v1.2.3`, or with `SIFRUNO_RELEASE_TAG=v1.2.3 scripts/install/build-release.sh`. Any other build says `dev (<commit>)`. `SIFRUNO_RELEASE_TAG` is taken as given, also on a checkout with changes the tag's commit does not hold, so set it only when you build that tag's commit.
 
@@ -226,6 +226,35 @@ sudo bash get.sh --version v1.3.0 -- --panel-host panel.example.com --acme-email
 Give the options again every time. A run without them installs the release as if they had never been given: the panel answers on loopback only instead of on its host name and port 8443, Let's Encrypt is off for websites and the panel, and on a server installed with `--no-firewall` the installer opens ports in a running firewalld. That run also records its own options, so the next update from the panel uses them too. Add `--dry-run` after `--` to see the plan first.
 
 With sudo, keep the SSH connection's details for the check above: `sudo --preserve-env=SSH_CONNECTION bash get.sh ...`. To install a release you built yourself, follow [Install](#install) with the same options.
+
+#### Go back to the previous release
+
+Before replacing an installed release, the installer checks free space and briefly stops the panel and broker so neither writes during the copy. Schedule a quiet period. It keeps the last three complete copies in `/var/lib/sifruno-rollback/`, named by UTC date and time. The store and each copy are root-only (0700). They contain private keys and account records. Keep them private.
+
+Each copy contains `bin`, the panel UI, both systemd units, `/etc/sifruno/install-options` if present, `/var/lib/sifpanel/state` and `/var/lib/sifruno-broker`. The manifest records the old version, target and time. **This is not a site backup.** Websites, homes, databases, mail and backups are not copied. Going back does not undo package upgrades, host configuration or changes to Linux users.
+
+Wait for the update to finish. As root, list the copies, replace `NAME` with the exact name from the first column, preview, then run:
+
+```bash
+cd /usr/local/lib/sifruno
+bin/sifruno-rollback
+bin/sifruno-rollback --dry-run NAME
+bin/sifruno-rollback NAME
+```
+
+The command saves the current release first, stops both services for the copy and restore, puts back the programs, UI, units and install options, then reloads systemd and checks both services and the panel on `127.0.0.1:8080`. It retains the rollback command even when going back to a release that lacked it. To undo, run it again with the new name printed after `Kept`. If startup fails, check `journalctl -u sifruno -u sifruno-broker` and use that recovery copy.
+
+If an interrupted update left the UI folder missing, rollback still saves the surviving files in a private `partial-` folder. This copy is for manual recovery only. It is not listed or rotated with complete releases. Remove it manually once the restored release works and you no longer need the files.
+
+**Current panel and broker state stays by default.** An older program might not read newer state. Only if you have checked that the host still matches the saved accounts and have independent backups, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records and the broker journal. It can bring back old access settings. Creating or deleting accounts since then can leave users, homes, databases and site permissions out of sync. Use `--restore-state` when undoing a state restore too.
+
+If space runs low, wait until no update or rollback is running. Check the list and the manifest. To permanently discard **one** old copy, substitute its exact name in `rm -rI -- /var/lib/sifruno-rollback/NAME`. Keep a known working copy.
+
+### Uninstall Sifruno and keep the data
+
+1. Back up the server and verify that you can sign in over SSH without the panel. Wait for updates, backups and restores to finish.
+2. As root, follow **step 1 only** of [Roll back](#roll-back) to disable and remove the two units. Check that neither service is active with `systemctl is-active sifruno.service sifruno-broker.service`.
+3. Remove only the panel programs and UI: `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Leave `/home`, `/var/lib`, `/etc/sifruno`, backup repositories, accounts and the web and database services in place. Websites, databases, homes, backups and private recovery copies stay. Panel-managed jobs such as certificate renewal stop; arrange replacements.
 
 ### Roll back
 

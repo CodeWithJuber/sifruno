@@ -24,8 +24,8 @@ import (
 // Suspended: reads (list, read, download) are allowed, so an operator can
 // look at a suspended site and take its files; changes are refused, so a
 // suspension stays a freeze until the site is resumed. Changes (an
-// extract among them, fileWrites) are also refused while a WordPress
-// install or a restore writes into the home.
+// extract and a compress among them, fileWrites) are also refused while a
+// WordPress install or a restore writes into the home.
 func (s *store) fileReady(ctx context.Context, id string, write bool) (record, func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -100,7 +100,8 @@ var errFileStream = errors.New("file helper stream stopped")
 // it put folders in place, or after that and before its answer). A refusal
 // comes before anything is put in place and asks for none. The wakes are
 // coalesced: the watcher restarts at most once per window, however many
-// extracts ask.
+// extracts ask. A compress puts one new file in place and no folder, so it
+// asks for none.
 func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Request, body io.Reader, sink func(sitefiles.Answer) (io.Writer, error)) (sitefiles.Answer, error) {
 	if ctx == nil {
 		return sitefiles.Answer{}, ErrInvalid

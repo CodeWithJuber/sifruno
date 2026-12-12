@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -154,6 +155,13 @@ func (b *filesBroker) ExtractArchive(_ context.Context, id string, in hostaccoun
 		return hostaccounts.FileExtract{}, err
 	}
 	return *a.Extract, nil
+}
+func (b *filesBroker) CompressFiles(_ context.Context, id string, in hostaccounts.FileCompressInput, actor string) (hostaccounts.FileCompress, error) {
+	a, _, err := b.serve(id, actor, sitefiles.Request{Op: sitefiles.OpCompress, Path: in.Path, To: in.To, Names: in.Names}, nil)
+	if err != nil {
+		return hostaccounts.FileCompress{}, err
+	}
+	return *a.Compress, nil
 }
 func (b *filesBroker) entry(id, actor string, req sitefiles.Request) (hostaccounts.FileEntry, error) {
 	a, _, err := b.serve(id, actor, req, nil)
@@ -908,5 +916,209 @@ func TestWebsiteFilesExtractedSaysWhatCanStay(t *testing.T) {
 	}
 	if d := doc("Denied"); !strings.Contains(d, "adds or replaces names in") {
 		t.Errorf("Denied: %q", d)
+	}
+}
+
+func decodeCompressed(t *testing.T, w *httptest.ResponseRecorder) WebsiteFileCompressed {
+	t.Helper()
+	var x WebsiteFileCompressed
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &x) != nil {
+		t.Fatalf("compress answer %d: %s", w.Code, w.Body.String())
+	}
+	return x
+}
+
+// compressSite is a small site in public_html/blog, with a link the
+// compress leaves out.
+func compressSite(t *testing.T, home string) {
+	t.Helper()
+	blog := filepath.Join(home, "public_html", "blog")
+	os.MkdirAll(filepath.Join(blog, "css"), 0o755)
+	os.WriteFile(filepath.Join(blog, "index.php"), []byte("<?php echo 1;"), 0o644)
+	os.WriteFile(filepath.Join(blog, "css", "site.css"), []byte("body{}"), 0o644)
+	os.Symlink("/etc/passwd", filepath.Join(blog, "evil"))
+}
+
+// A compress packs a folder, or names ticked in one, into a new .zip
+// beside them, as the site's user, and answers what it packed and what it
+// left out. Each refusal says what happened, why and what to do, with the
+// helper's code under the technical details.
+func TestWebsiteFilesCompressFolders(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	post := func(body any) *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "POST", filesURL(site, "/compress"), body, cookie, csrf)
+	}
+	home := broker.home(site.AccountID)
+	compressSite(t, home)
+	x := decodeCompressed(t, post(map[string]any{"path": "public_html/blog", "to": "public_html/blog.zip"}))
+	info, err := os.Lstat(filepath.Join(home, "public_html", "blog.zip"))
+	if err != nil || info.Mode() != 0o600 {
+		t.Fatalf("blog.zip %v %v", info, err)
+	}
+	if x != (WebsiteFileCompressed{Path: "public_html/blog.zip", Files: 2, Folders: 1, Bytes: 19, Size: info.Size(), Links: 1}) {
+		t.Fatalf("compress %+v", x)
+	}
+	w := post(map[string]any{"path": "public_html/blog", "to": "public_html/blog.zip"})
+	if w.Code != 409 || problemDetail(t, w) != compressErrorText[sitefiles.ErrExists].detail || problemTechnical(t, w) != "account service: file operation failed: exists" {
+		t.Fatalf("compress onto a taken name %d %s", w.Code, w.Body.String())
+	}
+	// Ticked names, and the home with OpenLiteSpeed's folder ticked.
+	if x := decodeCompressed(t, post(map[string]any{"path": "public_html/blog", "names": []string{"index.php", "css", "evil"}, "to": "public_html/blog/pick.zip"})); x.Files != 2 || x.Folders != 1 || x.Links != 1 || x.Path != "public_html/blog/pick.zip" {
+		t.Fatalf("compress of ticked names %+v", x)
+	}
+	os.MkdirAll(filepath.Join(home, ".lsns", "tmp"), 0o755)
+	if x := decodeCompressed(t, post(map[string]any{"path": "", "names": []string{"public_html", ".lsns"}, "to": "site.zip"})); x.Locked != 1 || x.Files != 4 || x.Path != "site.zip" {
+		t.Fatalf("compress of the home %+v", x)
+	}
+
+	// The helper's refusals, explained for a compress.
+	os.Symlink(t.TempDir(), filepath.Join(home, "elsewhere"))
+	for name, tc := range map[string]struct {
+		body   map[string]any
+		status int
+		code   string
+	}{
+		"missing":      {map[string]any{"path": "public_html/gone", "to": "public_html/gone.zip"}, 404, sitefiles.ErrNotFound},
+		"ticked gone":  {map[string]any{"path": "public_html", "names": []string{"gone"}, "to": "public_html/gone.zip"}, 404, sitefiles.ErrNotFound},
+		"a link":       {map[string]any{"path": "elsewhere", "to": "elsewhere.zip"}, 422, sitefiles.ErrIsLink},
+		"through link": {map[string]any{"path": "elsewhere/x", "to": "elsewhere/x.zip"}, 422, sitefiles.ErrIsLink},
+		"a file":       {map[string]any{"path": "public_html/blog/index.php", "to": "public_html/blog/index.zip"}, 422, sitefiles.ErrNotAFolder},
+	} {
+		w := post(tc.body)
+		if w.Code != tc.status || problemDetail(t, w) != compressErrorText[tc.code].detail || problemTechnical(t, w) != "account service: file operation failed: "+tc.code {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	for code, text := range compressErrorText {
+		if text.detail == "" || !strings.Contains(text.detail, ".") || !sitefiles.ErrorCode(code) {
+			t.Errorf("%s: %+v", code, text)
+		}
+	}
+
+	// Refused by the panel before the account service is asked.
+	var many []string
+	for i := range sitefiles.MaxCompressNames + 1 {
+		many = append(many, "n"+strconv.Itoa(i))
+	}
+	before := len(broker.calls)
+	for name, tc := range map[string]struct {
+		body   any
+		status int
+		detail string
+	}{
+		"not a zip":         {map[string]any{"path": "public_html/blog", "to": "public_html/blog.tar.gz"}, 422, filesNotAZip},
+		"no name":           {map[string]any{"path": "public_html/blog", "to": "public_html/.zip/x"}, 422, filesNotAZip},
+		"not beside it":     {map[string]any{"path": "public_html/blog", "to": "blog.zip"}, 422, filesZipBeside},
+		"inside it":         {map[string]any{"path": "public_html/blog", "to": "public_html/blog/blog.zip"}, 422, filesZipBeside},
+		"ticked elsewhere":  {map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "blog.zip"}, 422, filesZipBeside},
+		"the home":          {map[string]any{"path": "", "to": "home.zip"}, 422, filesCompressHome},
+		"omitted path":      {map[string]any{"names": []string{"public_html"}, "to": "silent.zip"}, 422, ""},
+		"omitted to":        {map[string]any{"path": "public_html/blog"}, 422, ""},
+		"empty names":       {map[string]any{"path": "public_html", "names": []string{}, "to": "public_html/a.zip"}, 422, filesNoneTicked},
+		"an empty name":     {map[string]any{"path": "public_html", "names": []string{""}, "to": "public_html/a.zip"}, 422, filesTickedName},
+		"a path as a name":  {map[string]any{"path": "public_html", "names": []string{"blog/css"}, "to": "public_html/a.zip"}, 422, filesTickedName},
+		"a name twice":      {map[string]any{"path": "public_html", "names": []string{"blog", "blog"}, "to": "public_html/a.zip"}, 422, filesTickedName},
+		"the zip ticked":    {map[string]any{"path": "public_html", "names": []string{"a.zip"}, "to": "public_html/a.zip"}, 422, filesTickedName},
+		"too many ticked":   {map[string]any{"path": "public_html", "names": many, "to": "public_html/a.zip"}, 413, filesTooManyTicked},
+		"in .lsns":          {map[string]any{"path": ".lsns/tmp", "to": ".lsns/tmp.zip"}, 409, filesLsns},
+		"ticked in .lsns":   {map[string]any{"path": ".lsns", "names": []string{"tmp"}, "to": ".lsns/tmp.zip"}, 409, filesLsns},
+		"outside":           {map[string]any{"path": "../x", "to": "x.zip"}, 422, filesBadPath},
+		"names not a list":  {map[string]any{"path": "public_html", "names": "blog", "to": "public_html/a.zip"}, 422, ""},
+		"a number as name":  {map[string]any{"path": "public_html", "names": []any{1}, "to": "public_html/a.zip"}, 422, ""},
+		"null names":        {map[string]any{"path": "public_html", "names": nil, "to": "public_html/a.zip"}, 422, ""},
+		"unknown key":       {map[string]any{"path": "public_html/blog", "to": "public_html/x.zip", "overwrite": true}, 422, ""},
+		"path not text":     {map[string]any{"path": 7, "to": "public_html/x.zip"}, 422, ""},
+		"over the body cap": {map[string]any{"path": "public_html", "names": []string{strings.Repeat("<", 300<<10)}, "to": "public_html/a.zip"}, 413, ""},
+	} {
+		w := post(tc.body)
+		if w.Code != tc.status || (tc.detail != "" && problemDetail(t, w) != tc.detail) {
+			t.Errorf("%s: %d, want %d: %s", name, w.Code, tc.status, w.Body.String())
+		}
+	}
+	if len(broker.calls) != before {
+		t.Fatalf("a refused compress reached the account service: %q", broker.calls[before:])
+	}
+
+	// The most names a compress takes pass the panel's bound on the body.
+	var most []string
+	for i := range sitefiles.MaxCompressNames {
+		most = append(most, strings.Repeat("<", sitefiles.MaxCompressNameBytes/sitefiles.MaxCompressNames-4)+strconv.Itoa(1000+i))
+	}
+	if w := post(map[string]any{"path": "public_html", "names": most, "to": "public_html/most.zip"}); w.Code != 404 || problemDetail(t, w) != compressErrorText[sitefiles.ErrNotFound].detail {
+		t.Fatalf("the most names: %d %.300s", w.Code, w.Body.String())
+	}
+
+	// A suspended website's files are not changed.
+	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "suspended" })
+	if w := post(map[string]any{"path": "public_html/blog", "to": "public_html/blog-2.zip"}); w.Code != 409 || problemDetail(t, w) != filesSuspended {
+		t.Fatalf("suspended compress %d %s", w.Code, w.Body.String())
+	}
+	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "active" })
+	broker.fmu.Lock()
+	defer broker.fmu.Unlock()
+	if broker.calls[0] != "compress public_html/blog actor=local-operator" {
+		t.Fatalf("calls %q", broker.calls)
+	}
+	r := httptest.NewRequest("POST", filesURL(site, "/compress"), nil)
+	if fileRouteWait(r) != transfer || !slices.Contains(tokenRefusedSiteFiles, "compress") || fileRoute(r) != "compress" {
+		t.Fatal("a compress waits on the transfer limit, and a token may not use it")
+	}
+}
+
+func TestWebsiteFilesCompressWordsFitEveryCause(t *testing.T) {
+	for code, causes := range map[string][]string{
+		sitefiles.ErrTooMany:    {"100,000", "32 MiB"},
+		sitefiles.ErrTooLarge:   {"4 GiB"},
+		sitefiles.ErrTimeLimit:  {"13 minutes", "removed"},
+		sitefiles.ErrChanged:    {"changed", "reload the folder", "try again"},
+		sitefiles.ErrExists:     {"already there", "while the files were compressed", "Choose another name"},
+		sitefiles.ErrNoSpace:    {"free space", "space free for the server's other websites", "removed"},
+		sitefiles.ErrQuota:      {"quota", "removed"},
+		sitefiles.ErrPermission: {"cannot read", "cannot write in the folder the .zip goes in"},
+		sitefiles.ErrLocked:     {".lsns"},
+		sitefiles.ErrNotFound:   {"not there"},
+		sitefiles.ErrIsLink:     {"link"},
+		sitefiles.ErrNotAFolder: {"a file"},
+	} {
+		text, ok := compressErrorText[code]
+		if !ok {
+			t.Errorf("%s: no words", code)
+			continue
+		}
+		for _, cause := range causes {
+			if !strings.Contains(text.detail, cause) {
+				t.Errorf("%s: %q does not say %q", code, text.detail, cause)
+			}
+		}
+		if !strings.Contains(text.detail, "nothing was compressed") && !strings.Contains(text.detail, "no .zip was made") {
+			t.Errorf("%s: %q does not say nothing was made", code, text.detail)
+		}
+	}
+	if d := reflect.TypeFor[WebsiteFileCompressed]().Field(0).Tag.Get("doc"); !strings.Contains(d, "0600") {
+		t.Errorf("the answer does not say the .zip is the website user's only: %q", d)
+	}
+}
+
+// A customer compresses their own website's files, and nobody else's.
+func TestWebsiteFilesCompressForACustomer(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	compressSite(t, broker.home(site.AccountID))
+	customer, customerCSRF := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
+	w := websiteRequest(f.handler, "POST", filesURL(site, "/compress"), map[string]any{"path": "public_html", "names": []string{"blog"}, "to": "public_html/blog.zip"}, customer, customerCSRF)
+	if x := decodeCompressed(t, w); x.Path != "public_html/blog.zip" || x.Files != 2 || x.Folders != 2 || x.Links != 1 {
+		t.Fatalf("customer compress %+v", x)
+	}
+	w = websiteRequest(f.handler, "POST", filesURL(site, "/compress"), map[string]any{"path": "public_html/blog", "to": "public_html/blog.zip"}, customer, customerCSRF)
+	if w.Code != 409 || problemDetail(t, w) != compressErrorText[sitefiles.ErrExists].detail {
+		t.Fatalf("customer compress over a file %d %s", w.Code, w.Body.String())
+	}
+	w = websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+strings.Repeat("d", 32)+"/files/compress", map[string]any{"path": "a", "to": "a.zip"}, customer, customerCSRF)
+	if w.Code != 404 || problem(w) != "website_not_found" {
+		t.Fatalf("customer compress elsewhere %d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "POST", filesURL(site, "/compress"), map[string]any{"path": "public_html/blog", "to": "public_html/b.zip"}, customer, ""); w.Code != 403 {
+		t.Fatalf("customer compress without CSRF: %d", w.Code)
 	}
 }

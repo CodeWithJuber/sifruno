@@ -1,7 +1,11 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { InstallerStep } from "@/lib/dns-help";
+import { installerRows, type InstallerStep } from "@/lib/dns-help";
+
+function commandWords(command: string) {
+  return command.split(" ").map((word, index) => <Fragment key={index}>{index > 0 && " "}<span className="inline-block max-w-full wrap-anywhere">{word}</span></Fragment>);
+}
 
 // A command to run on the server, in a block of its own with a button that
 // copies it whole. It reads left to right in any page direction and is not
@@ -23,7 +27,7 @@ export function CommandLine({ command, testId }: { command: string; testId: stri
   };
   return <div className="flex min-w-0 flex-col items-start gap-1.5">
     <code dir="ltr" translate="no" className="block w-full rounded-lg border border-border bg-muted px-3 py-2 text-start font-mono text-xs text-foreground" data-testid={testId}>
-      {command.split(" ").map((word, index) => <Fragment key={index}>{index > 0 && " "}<span className="inline-block max-w-full wrap-anywhere">{word}</span></Fragment>)}
+      {commandWords(command)}
     </code>
     <span className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={() => void copy()} data-testid={`${testId}-copy`}><Copy aria-hidden="true" data-icon="inline-start" />Copy command</Button>
@@ -38,6 +42,18 @@ export function InstallerSteps({ step, testId, className = "" }: { step: Install
   return <div className={`flex min-w-0 flex-col gap-1.5 ${className}`} data-testid={testId}>
     <p data-testid={`${testId}-after`}>{step.after}</p>
     <CommandLine command={step.command} testId={`${testId}-command`} />
-    <p className="text-muted-foreground" data-testid={`${testId}-fill`}>{step.fill}</p>
+    <ul className="text-muted-foreground max-sm:list-disc max-sm:space-y-2 max-sm:ps-5 max-sm:wrap-anywhere" data-testid={`${testId}-fill`}>
+      {installerRows(step.fill).map(({ label, description, command, intro, examples, note }, index) =>
+        <li key={index} className="sm:inline">
+          {index > 0 && " "}
+          {label && <><bdi dir="ltr" translate="no" className="max-sm:font-semibold max-sm:text-foreground">{label}</bdi>: </>}
+          {description}
+          {command && <> <bdi dir="ltr" translate="no" className="max-sm:mt-1 max-sm:block max-sm:text-xs">{command}</bdi> {intro}</>}
+          {examples.map(example => <Fragment key={example}> <bdi dir="ltr" translate="no" className="max-sm:my-1 max-sm:block max-sm:text-xs">
+            {commandWords(example)}
+          </bdi></Fragment>)}
+          {note && ` ${note}`}
+        </li>)}
+    </ul>
   </div>;
 }

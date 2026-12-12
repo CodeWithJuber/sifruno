@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"time"
 
 	"sifruno/internal/hostaccounts"
@@ -83,7 +84,8 @@ type Website struct {
 	// Suspended: its certificate is not renewed on purpose (the account
 	// service renews an active website's only), but the nightly backup
 	// still backs it up (sitebackups' liveSites).
-	Suspended bool
+	Suspended         bool
+	SiteFolderChanged bool
 	// CertificateEnds is when the certificate in force ends; zero when the
 	// website has none (no certificate is not this check's finding: the
 	// Domains tab says why one is missing).
@@ -132,7 +134,7 @@ func (s AccountWebsites) Websites(ctx context.Context) ([]Website, error) {
 		if !made[a.ID] || a.State != "active" && a.State != "suspended" {
 			continue
 		}
-		w := Website{ID: a.ID, Domain: a.Domain, Suspended: a.State == "suspended"}
+		w := Website{ID: a.ID, Domain: a.Domain, Suspended: a.State == "suspended", SiteFolderChanged: a.SiteFolderChanged}
 		if a.Certificate.NotAfter > 0 {
 			w.CertificateEnds = time.Unix(a.Certificate.NotAfter, 0).UTC()
 		}
@@ -144,9 +146,11 @@ func (s AccountWebsites) Websites(ctx context.Context) ([]Website, error) {
 // ---- Certificate ------------------------------------------------------------
 
 // CertificateCheck finds each website whose certificate ends within
-// CertificateDays, or has ended. The panel renews 30 days before the end,
-// so one this close is one that is not renewing.
-type CertificateCheck struct{ Websites Websites }
+// CertificateDays, or has ended, even when renewal is disabled.
+type CertificateCheck struct {
+	Websites        Websites
+	CertificatesOff bool
+}
 
 func (CertificateCheck) Kind() string { return KindCertificate }
 
@@ -171,9 +175,18 @@ func (c CertificateCheck) Run(ctx context.Context, now time.Time) ([]Finding, er
 		} else {
 			left := int(math.Ceil(w.CertificateEnds.Sub(now).Hours() / 24))
 			f.Title = fmt.Sprintf("The certificate of %s expires in %d %s", w.Domain, left, plural(left, "day", "days"))
-			f.Detail = fmt.Sprintf("It ends on %s (UTC). The panel renews certificates 30 days before they end, so this one is not renewing.", day)
+			f.Detail = fmt.Sprintf("It ends on %s (UTC).", day)
+			if !c.CertificatesOff {
+				f.Detail += " The panel renews certificates 30 days before they end, so this one is not renewing."
+			}
 		}
-		f.Detail += " Open the website's Domains and SSL tab and check that its domains still point at this server."
+		if c.CertificatesOff {
+			f.Detail += " Certificates are not set up on this server, so the panel cannot renew this certificate. Open the website's Domains and SSL tab for setup instructions."
+		} else if w.SiteFolderChanged {
+			f.Detail += " The website's folder, public_html, changed, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab."
+		} else {
+			f.Detail += " Open the website's Domains and SSL tab and check that its domains still point at this server."
+		}
 		out = append(out, f)
 	}
 	return out, nil
@@ -229,4 +242,232 @@ func (c BackupCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
 		})
 	}
 	return out, nil
+}
+
+// ---- Website disk -----------------------------------------------------------
+
+// Usage is every hosting account's disk use against its own limit, in one
+// read: the one the Websites list makes (hostaccounts.SiteToolsService).
+type Usage interface {
+	UsageAll(ctx context.Context) ([]hostaccounts.SiteUsage, error)
+}
+
+// WebsiteDiskCheck finds each website the Websites page lists that has used
+// WebsiteDiskNearPercent or more of its own disk limit (near), or all of it
+// (full). Near and full each have their own key, so a website that goes on
+// to fill is news, and the panel shows a full one as the more urgent. A
+// website with no limit (0) is never near, and one the usage read does not
+// name is unknown, not near. A suspended website is left out: Files cannot
+// delete anything from it, so nothing can be done about its space until it
+// is resumed.
+type WebsiteDiskCheck struct {
+	Websites Websites
+	Usage    Usage
+}
+
+func (WebsiteDiskCheck) Kind() string { return KindWebsiteDisk }
+
+// The next step of a website-disk finding. The website's Settings tab has
+// Limits, but they are processes, memory and CPU: no screen changes a
+// website's disk limit, so the step is the website's Files tab.
+const websiteDiskNext = " Delete files it no longer needs in its Files tab; the panel has no setting for a website's disk limit."
+
+func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
+	if c.Websites == nil || c.Usage == nil {
+		return nil, ErrUnavailable
+	}
+	sites, err := c.Websites.Websites(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var live []Website
+	for _, w := range sites {
+		if !w.Suspended {
+			live = append(live, w)
+		}
+	}
+	if len(live) == 0 {
+		return nil, nil
+	}
+	items, err := c.Usage.UsageAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	usage := make(map[string]hostaccounts.SiteUsage, len(items))
+	for _, u := range items {
+		usage[u.AccountID] = u
+	}
+	var out []Finding
+	for _, w := range live {
+		u, ok := usage[w.ID]
+		// A limit past what a percentage can be taken of is not one the
+		// account service reports; it is skipped, not overflowed.
+		if !ok || u.DiskLimitKiB <= 0 || u.DiskLimitKiB > math.MaxInt64/100 || u.DiskUsedKiB < 0 {
+			continue
+		}
+		full := u.DiskUsedKiB >= u.DiskLimitKiB
+		if !full && u.DiskUsedKiB*100 < u.DiskLimitKiB*WebsiteDiskNearPercent {
+			continue
+		}
+		used, limit := size(uint64(u.DiskUsedKiB)<<10), size(uint64(u.DiskLimitKiB)<<10)
+		f := Finding{Kind: KindWebsiteDisk, Website: w.ID}
+		if full {
+			f.Key = KindWebsiteDisk + ":" + w.ID + ":full"
+			f.Title = w.Domain + " has used all of its disk space"
+			f.Detail = fmt.Sprintf("It uses %s of its %s disk limit, so it cannot take uploads, and new files fail to save.", used, limit) + websiteDiskNext
+		} else {
+			// The percent the website's own page and Home show for it
+			// (diskUse in web/src/lib/site-tools-api.ts: rounded, at most
+			// 100), so the two never disagree about one website.
+			percent := min(100, int(math.Round(float64(u.DiskUsedKiB)/float64(u.DiskLimitKiB)*100)))
+			f.Key = KindWebsiteDisk + ":" + w.ID + ":near"
+			f.Title = fmt.Sprintf("%s has used %d%% of its disk space", w.Domain, percent)
+			f.Detail = fmt.Sprintf("It uses %s of its %s disk limit. When it is full, it cannot take uploads, and new files fail to save.", used, limit) + websiteDiskNext
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// ---- Recovery ---------------------------------------------------------------
+
+// RecoveryCheck finds each hosting account that needs a check. The account
+// service lists one as recovery_required while an operation of its own on
+// the account is unfinished, or after it found a change to what only root
+// controls (the account's user, group or home) that it did not make. The
+// check reads the account list itself, so every hosting account on the
+// server counts: AccountWebsites leaves these accounts out. Jobs, when set,
+// says which accounts are websites (made by a wizard job), so the finding
+// names one as a website and links to it.
+//
+// What one such account holds up is the account service's own rule
+// (mutationReady in internal/hostaccounts): while any account has an
+// unfinished operation, every operation that changes any account is
+// refused. Backups, restore tests and Files check only their own account
+// (backupReady, store_files.go), so those of the other accounts go on.
+type RecoveryCheck struct {
+	Accounts Accounts
+	Jobs     Jobs
+}
+
+func (RecoveryCheck) Kind() string { return KindRecovery }
+
+// What a recovery finding says it holds up, and why: the operations that
+// go through mutationReady, in the panel's words.
+const recoveryHolds = "Until it is checked, the server refuses every change to every hosting account. " +
+	"New websites and moves, suspending, resuming and deleting, PHP versions and settings, limits, domains and HTTPS, SFTP keys, scheduled jobs, restores and WordPress installs all wait, " +
+	".htaccess changes are not applied, and no certificate is installed or renewed. " +
+	"The account has a change the account service did not finish, or a change made outside Sifruno."
+
+// The next step, as the panel words it for this state: the website's
+// folder notice (folderNotice in web/src/lib/websites-api.ts) and the
+// account service's log the API names (websiteRecoveryNote).
+const (
+	recoveryWebsiteNext = " Backups and Files of the other websites go on; this website's own Files and backups wait too. " +
+		"Check the hosting account on the server: journalctl -u sifruno-broker names the operation and the step that stopped. " +
+		"If an older version flagged only a changed folder, check that public_html holds the website before choosing Use current public_html on its Settings tab."
+	recoveryAccountNext = " Backups and Files of the websites go on. " +
+		"Check the hosting account on the server: journalctl -u sifruno-broker names the operation and the step that stopped."
+)
+
+func (c RecoveryCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
+	if c.Accounts == nil {
+		return nil, ErrUnavailable
+	}
+	accounts, err := c.Accounts.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	websites := map[string]bool{}
+	if c.Jobs != nil {
+		for _, j := range c.Jobs.Succeeded() {
+			if j.Result != nil {
+				websites[j.Result.AccountID] = true
+			}
+		}
+	}
+	var out []Finding
+	for _, a := range accounts {
+		if a.State != "recovery_required" {
+			continue
+		}
+		f := Finding{
+			Key: KindRecovery + ":" + a.ID, Kind: KindRecovery,
+			Title:  fmt.Sprintf("The hosting account of %s needs a check", a.Domain),
+			Detail: recoveryHolds + recoveryAccountNext,
+		}
+		if websites[a.ID] {
+			f.Website, f.Detail = a.ID, recoveryHolds+recoveryWebsiteNext
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// ---- Restore test -----------------------------------------------------------
+
+// RestoreTests is the server's last restore test (sitebackups.Manager).
+type RestoreTests interface {
+	Server() sitebackups.Server
+}
+
+// RestoreTestCheck finds the server's last restore test when it failed.
+// There is one for the whole server, of whichever website it was: the
+// weekly test takes the next website, Test a restore now the one chosen.
+// Its key names that website, so a failed test of another website is news,
+// and a later test that passes clears it.
+type RestoreTestCheck struct{ Tests RestoreTests }
+
+func (RestoreTestCheck) Kind() string { return KindRestoreTest }
+
+// websiteID is a website's id as the account service makes it, the only
+// form the panel links to.
+var websiteID = regexp.MustCompile(`^[a-f0-9]{32}$`)
+
+// maxMessageBytes bounds the recorded words a finding carries.
+const maxMessageBytes = 1000
+
+func (c RestoreTestCheck) Run(_ context.Context, _ time.Time) ([]Finding, error) {
+	if c.Tests == nil {
+		return nil, ErrUnavailable
+	}
+	d := c.Tests.Server().LastDrill
+	if d == nil || d.Passed {
+		return nil, nil
+	}
+	f := Finding{Key: KindRestoreTest, Kind: KindRestoreTest}
+	if websiteID.MatchString(d.AccountID) {
+		f.Key, f.Website = KindRestoreTest+":"+d.AccountID, d.AccountID
+	}
+	domain := d.Domain
+	if domain == "" {
+		domain = "a website"
+	}
+	f.Title = "The last restore test failed on " + domain
+	detail := "The test"
+	if !d.CheckedAt.IsZero() {
+		detail += " that ran at " + d.CheckedAt.UTC().Format("15:04 on 2 January 2006") + " (UTC)"
+	}
+	if m := clip(d.Message, maxMessageBytes); m != "" {
+		detail += " failed: " + m
+	} else {
+		detail += " failed."
+	}
+	f.Detail = detail + " Until a restore test passes, nobody knows that the backups can bring a website back. Open Server, Backups to see what failed under Last restore test, put it right, then choose Test a restore now."
+	return []Finding{f}, nil
+}
+
+// clip cuts s to at most n bytes, at a character, and marks the cut.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	end := 0
+	for i := range s {
+		if i > n {
+			break
+		}
+		end = i
+	}
+	return s[:end] + "…"
 }

@@ -79,7 +79,7 @@ func TestRefreshAsksForTheAliasesThatReachHere(t *testing.T) {
 func TestRefreshWaitsForTheSitesLastAttempt(t *testing.T) {
 	f := newManagerFixture(t)
 	id := strings.Repeat("c", 32)
-	site := Site{AccountID: id, Domain: "example.com", Aliases: []string{"www.example.com"}, Covered: []string{"example.com"}, NotAfter: f.now.Add(60 * 24 * time.Hour), Revision: 2, Active: true}
+	site := Site{AccountID: id, Domain: "example.com", Aliases: []string{"www.example.com"}, Covered: []string{"example.com"}, NotAfter: f.now.Add(60 * 24 * time.Hour), Revision: 2, Active: true, Live: true}
 	for _, c := range []struct {
 		name   string
 		ago    time.Duration
@@ -180,11 +180,11 @@ func TestRenewalCheckFollowsTheAliases(t *testing.T) {
 	f.issuer.unreachable = map[string]bool{"later.waiting.example": true}
 	f.sites.sites = []Site{
 		// An alias that now reaches this server: a new certificate.
-		{AccountID: fresh, Domain: "fresh.example", Aliases: []string{"www.fresh.example"}, Covered: []string{"fresh.example"}, NotAfter: f.now.Add(60 * day), Revision: 3, Active: true},
+		{AccountID: fresh, Domain: "fresh.example", Aliases: []string{"www.fresh.example"}, Covered: []string{"fresh.example"}, NotAfter: f.now.Add(60 * day), Revision: 3, Active: true, Live: true},
 		// An alias still waiting for its DNS: nothing to ask for.
-		{AccountID: waiting, Domain: "waiting.example", Aliases: []string{"later.waiting.example"}, Covered: []string{"waiting.example"}, NotAfter: f.now.Add(60 * day), Revision: 4, Active: true},
+		{AccountID: waiting, Domain: "waiting.example", Aliases: []string{"later.waiting.example"}, Covered: []string{"waiting.example"}, NotAfter: f.now.Add(60 * day), Revision: 4, Active: true, Live: true},
 		// No aliases: only the expiry matters, and no alias is probed.
-		{AccountID: plain, Domain: "plain.example", Covered: []string{"plain.example"}, NotAfter: f.now.Add(60 * day), Revision: 5, Active: true},
+		{AccountID: plain, Domain: "plain.example", Covered: []string{"plain.example"}, NotAfter: f.now.Add(60 * day), Revision: 5, Active: true, Live: true},
 	}
 	f.m.check(context.Background())
 	if !slices.Equal(f.issuer.domains, []string{"fresh.example,www.fresh.example"}) {

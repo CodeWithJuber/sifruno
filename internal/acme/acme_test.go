@@ -478,14 +478,14 @@ func TestRenewalCheck(t *testing.T) {
 	set("moved", "old.example", f.now.Add(60*day), f.now.Add(-30*day))          // the account's domain changed
 	set("suspended", "suspended.example", time.Time{}, f.now.Add(-7*time.Hour)) // not active: left alone
 	f.sites.sites = []Site{
-		{AccountID: ids["fresh"], Domain: "fresh.example", Revision: 4, Active: true},
-		{AccountID: ids["expiring"], Domain: "expiring.example", Revision: 5, Active: true},
-		{AccountID: ids["pending"], Domain: "pending.example", Revision: 6, Active: true},
-		{AccountID: ids["tried"], Domain: "tried.example", Revision: 7, Active: true},
+		{AccountID: ids["fresh"], Domain: "fresh.example", Revision: 4, Active: true, Live: true},
+		{AccountID: ids["expiring"], Domain: "expiring.example", Revision: 5, Active: true, Live: true},
+		{AccountID: ids["pending"], Domain: "pending.example", Revision: 6, Active: true, Live: true},
+		{AccountID: ids["tried"], Domain: "tried.example", Revision: 7, Active: true, Live: true},
 		{AccountID: ids["moved"], Domain: "new.example", Revision: 8, Active: true},
 		{AccountID: ids["suspended"], Domain: "suspended.example", Revision: 9, Active: false},
 		// The broker reports a certificate the panel has no record of.
-		{AccountID: ids["brokerOnly"], Domain: "broker.example", Revision: 10, Active: true, NotAfter: f.now.Add(5 * day)},
+		{AccountID: ids["brokerOnly"], Domain: "broker.example", Revision: 10, Active: true, Live: true, NotAfter: f.now.Add(5 * day)},
 		// An active account with no record and no certificate whose site
 		// is not live: the broker would refuse a certificate, so it is
 		// left alone (first_test.go has the live ones).
@@ -591,5 +591,29 @@ func TestUnusableRecordsFileIsSetAside(t *testing.T) {
 	}
 	if r, err = openRecords(dir, &log); err != nil || len(r.all()) != 1 {
 		t.Fatalf("reopen %v %d", err, len(r.all()))
+	}
+}
+
+// The panel's own certificate has a manager alongside the websites'. Its
+// site is no hosting account and says nothing of Live (panelcert.Issued's
+// Site), and no account service refuses its certificate, so the renewal
+// loop renews it as before.
+func TestAlongsideRenewsASiteThatIsNoHostingAccount(t *testing.T) {
+	f := newManagerFixture(t)
+	day := 24 * time.Hour
+	until := f.now.Add(10 * day)
+	installer := &installerFake{notAfter: f.now.Add(90 * day)}
+	sites := &sitesFake{sites: []Site{{AccountID: "panel", Domain: "panel.example.com", Covered: []string{"panel.example.com"}, Revision: 1, Active: true, NotAfter: until}}}
+	panel, err := f.m.Alongside(installer, sites, filepath.Join(t.TempDir(), "panel"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel.log, panel.records.log, panel.now = f.log, f.log, f.m.now
+	panel.records.change("panel", func(r *record) {
+		r.Domain, r.NotAfter, r.LastAttempt, r.LastResult = "panel.example.com", until, f.now.Add(-80*day), "installed"
+	})
+	panel.check(context.Background())
+	if !slices.Equal(f.issuer.domains, []string{"panel.example.com"}) || !slices.Equal(installer.calls, []string{"panel rev=1 chain panel.example.com"}) {
+		t.Fatalf("the panel's certificate: asked for %q, installed %q\n%s", f.issuer.domains, installer.calls, f.log)
 	}
 }

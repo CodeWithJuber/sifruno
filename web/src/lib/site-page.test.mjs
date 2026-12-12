@@ -194,18 +194,23 @@ test("HTTPS: a renewal missed says why in Domains and SSL's words, for an admin 
       assert.equal(folder.detail, `${valid} ${whenOf(folderNotice)} ${dns.plain(folderNotice.cause)} ${stepOf(folderNotice.next)} ${dns.folderRetry}`);
       assert.ok(folderNotice.after.startsWith(dns.folderRetry));
     } else {
-      // A customer's step is its host, by name: the Domains tab's notice
-      // says it, and this line opens that tab. Files is no step: it does
-      // not rename, delete or re-permission public_html.
-      assert.deepEqual([folder.fix, folder.host], ["domains", undefined]);
-      assert.equal(folder.detail, `${valid} ${whenOf(folderNotice)} ${dns.plain(folderNotice.cause)}`);
-      assert.equal(folderNotice.go, undefined);
+      // A customer's step is the folder's own, as the Domains tab's notice
+      // says it to a login that can open Files: put a public_html that was
+      // only renamed or moved back in Files; the rest only its host can do
+      // (the screen adds "Only <host> can …"). One cause, one step, the
+      // same as the Serving visitors line and Home.
+      const filesNotice = notice({ admin, folderChanged: true, canFiles: true });
+      assert.deepEqual([folder.fix, folder.host], ["files", page.folderChanged.hostCan]);
+      assert.equal(folder.detail, `${valid} ${whenOf(filesNotice)} ${dns.plain(filesNotice.cause)} ${dns.folderBack} ${filesNotice.after}`);
+      assert.ok(stepOf(filesNotice.next).startsWith(`${dns.folderBack} Otherwise, contact `), stepOf(filesNotice.next));
+      assert.equal(page.folderChanged.renameBack, dns.folderBack);
+      assert.deepEqual(filesNotice.go, { label: "Go to Files", to: "files" });
     }
   }
   assert.equal(httpsOf({ https: ending, site_folder_changed: true }).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab. Then the panel tries again by itself, within a week.`);
-  assert.equal(httpsOf({ https: ending, site_folder_changed: true }, true).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate.`);
-  // A customer is never sent to Settings or Files for it, and nothing names the server's insides.
-  assert.doesNotMatch(httpsOf({ https: ending, site_folder_changed: true }, true).detail, /Settings|\bFiles\b|journalctl|on the server/);
+  assert.equal(httpsOf({ https: ending, site_folder_changed: true }, true).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Then the panel tries again by itself, within a week.`);
+  // A customer is never sent to Settings for it, and nothing names the server's insides.
+  assert.doesNotMatch(httpsOf({ https: ending, site_folder_changed: true }, true).detail, /Settings|journalctl|on the server/);
   // An expired certificate keeps its own words; the folder does not change them.
   assert.match(httpsOf({ https: { on: true, not_after: "2026-11-20T00:00:00Z" }, site_folder_changed: true }).detail, /^The certificate expired on /);
 });
@@ -547,7 +552,7 @@ test("a customer's lines say what only its host can do, and where it can act its
   // A renamed folder is its own to put back, in Files; the rest is its host's.
   const folder = serving({ site_folder_changed: true });
   assert.deepEqual([folder.state, folder.fix, folder.host], ["problem", "files", "make the website use public_html as it is now"]);
-  assert.match(folder.detail, /If it was only renamed or moved, rename that folder back to public_html in Files\.$/);
+  assert.ok(folder.detail.endsWith(" If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html."), folder.detail);
   const php = line(customerLines({ php_version: "8.1" }), "php");
   assert.deepEqual([php.state, php.fix, php.host], ["problem", undefined, "change the website's PHP version"]);
   assert.equal(php.detail, "PHP 8.1 is not one of the versions installed on this server (8.2, 8.3).");
@@ -566,10 +571,16 @@ test("a customer's lines say what only its host can do, and where it can act its
 // or the home (TestWebsiteFilesPutARenamedSiteFolderBack in
 // internal/api/website_files_test.go). Using public_html as it is now is
 // the admin's folder action (adminOnly), on Settings.
-test("the serving line of a changed folder: a customer renames it back in Files, and only its host can use the folder as it is now", () => {
+// Files' Rename takes a name only (checkName in files-api.ts refuses "/"),
+// and its Move keeps the name, so a folder moved into another folder takes
+// both: a Move to the home folder, then a Rename.
+test("the serving line of a changed folder: a customer puts it back in Files, and only its host can use the folder as it is now", () => {
   const customer = line(customerLines({ site_folder_changed: true }), "serving");
   assert.deepEqual([customer.state, customer.fix, customer.host], ["problem", "files", "make the website use public_html as it is now"]);
-  assert.equal(customer.detail, "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, rename that folder back to public_html in Files.");
+  assert.equal(customer.detail, "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html.");
+  const files = read("./files-api.ts");
+  assert.match(files, /if \(name\.includes\("\/"\)\) return "A name cannot hold a slash/);
+  assert.match(files, /a move is a rename that keeps the name and changes\n\/\/ the folder/);
   assert.equal(`${customer.detail} ${host.onlyYourHostCan(customer.host)}`, `${page.folderChanged.cause} ${page.folderChanged.renameBack} Only your host can make the website use public_html as it is now.`);
   assert.doesNotMatch(`${customer.detail} ${customer.host}`, adminWords);
   // Nothing promises Files can change public_html itself, its permissions or the home.

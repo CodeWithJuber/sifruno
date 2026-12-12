@@ -202,9 +202,11 @@ export function certificateOf(site: Pick<Website, "https">, now: Date): { state:
 // list says whether the website's folder was changed, so that cause is
 // named; otherwise the notice's own: the panel does not show why, and DNS
 // is the most common cause. Home lists it only for a website that runs.
-function notRenewed(site: Website, until: Date, now: Date, admin: boolean, certificatesOff: boolean, hostName?: string) {
+// canFiles: a customer's login may open the website's Files, its step for
+// a changed folder.
+function notRenewed(site: Website, until: Date, now: Date, admin: boolean, certificatesOff: boolean, hostName?: string, canFiles = false) {
   return renewalNotice({ domain: site.domain, day: day(until.toISOString()), daysLeft: Math.ceil((until.getTime() - now.getTime()) / dayMs), copied: site.https.source === "copied",
-    canCheck: false, address: { state: "unknown" }, admin, hostName, certificatesOff, folderChanged: site.site_folder_changed, state: site.state });
+    canCheck: false, address: { state: "unknown" }, admin, hostName, certificatesOff, folderChanged: site.site_folder_changed, state: site.state, canFiles });
 }
 
 // A website's last backup as the list carries it (last_backup, the panel's
@@ -699,8 +701,9 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
       add(0, site, { id: `state-${site.account_id}`, tone: "warning", title: `${name} has a state the panel does not know`, detail: "The panel cannot tell whether visitors reach the website.", next: contactYourHost });
     }
     if (site.state === "active" && site.site_folder_changed) {
-      // A renamed public_html is renamed back in Files; the rest is its
-      // host's (folderChanged in site-page.ts, as the website's Overview says).
+      // A public_html that was only renamed or moved goes back in Files; the
+      // rest is its host's (folderChanged in site-page.ts, as the website's
+      // Overview says).
       const hostCan = onlyYourHostCan(folderChanged.hostCan, host);
       add(1, site, { id: `folder-${site.account_id}`, tone: "danger", title: `${name}: the website's folder was changed`, detail: "public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load.",
         next: link(site, "files") ? `${folderChanged.renameBack} ${hostCan}` : `${hostCan} ${contactYourHost}`, ...openTab(site, "files") });
@@ -720,20 +723,20 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
           ? { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired`, detail: `${ended} ${certificatesOffCause(here)}`, next: hostSetsUp }
           : { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired`, detail: ended, next: check, ...openTab(site, "domains") });
       } else if (certificate.state === "ending") {
-        // Why, as its Domains and SSL tab says it, said of "your website"
-        // where the tab says "this server": Home names no server.
-        // Certificates not set up, and a changed folder: its host acts, so
-        // there is no link (Files does not change public_html itself; the
-        // folder's own item links Files for a folder that was only
-        // renamed). Otherwise the domain is checked on Domains and SSL.
-        const notice = notRenewed(site, certificate.until!, now, false, certificatesOff, host);
+        // Why, as its Domains and SSL tab says it; the most common cause is
+        // said of "your website". Certificates not set up: its host acts,
+        // so there is no link. A changed folder: the folder's own step
+        // (folderBack in dns-help.ts, the folder item's words), with Files
+        // when this login may open it, else its host. Otherwise the domain
+        // is checked on Domains and SSL.
+        const notice = notRenewed(site, certificate.until!, now, false, certificatesOff, host, Boolean(link(site, "files")));
         const title = `${name}: certificate not renewed`;
         const ends = `It ends ${day(certificate.until!.toISOString())}.`;
         if (notice.why === "certificates-off") {
           const contact = certificatesOffContact(host, here);
           add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${certificatesOffCause(here)}`, next: `${contact[0].toUpperCase()}${contact.slice(1)}` });
         } else if (notice.why === "folder-changed") {
-          add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${plain(notice.cause)}`, next: `${plain(notice.next)} ${notice.after}` });
+          add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${plain(notice.cause)}`, next: `${plain(notice.next)} ${notice.after}`, ...(notice.go?.to === "files" ? openTab(site, "files") : {}) });
         } else {
           add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${plain(renewalCause(name, site.https.source === "copied", "your website"))}`,
             next: link(site, "domains") ? `Check in ${siteTab("domains").label} that ${name} still points at your website. ${notice.after}` : contactYourHost, ...openTab(site, "domains") });

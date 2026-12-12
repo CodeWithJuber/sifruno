@@ -309,19 +309,28 @@ test("renewal missed: a changed website folder is the cause, with the step that 
   assert.deepEqual(admin.go, { label: "Go to Settings", to: "settings" });
   assert.equal(admin.after, "Then the panel tries again by itself, within a week.");
   assert.equal(admin.command, undefined);
-  // A customer is told to contact its host, with what to tell them: Files
-  // does not rename, delete or change the permissions of public_html
-  // (lockedFile in internal/api/website_files.go), and only an admin can
-  // use the folder as it is now (use-website-folder is adminOnly), so
-  // there is no button. Home's own folder item gives no Files link either.
-  const customer = notice({ folderChanged: true, admin: false, hostName: "HostLelo" });
+  // A customer's step is the folder's own (folderChanged in site-page.ts):
+  // Files renames or moves another folder to public_html, so one that was
+  // only renamed or moved goes back; Files never changes public_html
+  // itself, and only an admin can use the folder as it is now
+  // (use-website-folder is adminOnly), so for the rest the customer
+  // contacts its host, with what to tell them. One cause, one step: Home
+  // and the Overview say the same.
+  const customer = notice({ folderChanged: true, admin: false, hostName: "HostLelo", canFiles: true });
   assert.equal(customer.why, "folder-changed");
   assert.equal(dns.plain(customer.cause), "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate.");
-  assert.equal(dns.plain(customer.next), "Next step: contact HostLelo (your host) before then, and tell them the website's folder, public_html, was changed.");
-  assert.equal(dns.plain(notice({ folderChanged: true, admin: false }).next), "Next step: contact your host before then, and tell them the website's folder, public_html, was changed.");
-  assert.equal(customer.go, undefined, "no Files button");
+  assert.equal(dns.plain(customer.next), "Next step: if it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Otherwise, contact HostLelo (your host) before then, and tell them the website's folder, public_html, was changed.");
+  assert.equal(dns.folderBack, "If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html.");
+  assert.deepEqual(customer.go, { label: "Go to Files", to: "files" });
   assert.equal(customer.after, "Then the panel tries again by itself, within a week.");
-  assert.doesNotMatch(all(customer), /\bFiles\b|put the old public_html back/);
+  // A login that cannot open Files: its host only, and no button.
+  const noFiles = notice({ folderChanged: true, admin: false, hostName: "HostLelo" });
+  assert.equal(dns.plain(noFiles.next), "Next step: contact HostLelo (your host) before then, and tell them the website's folder, public_html, was changed.");
+  assert.equal(dns.plain(notice({ folderChanged: true, admin: false }).next), "Next step: contact your host before then, and tell them the website's folder, public_html, was changed.");
+  assert.equal(noFiles.go, undefined, "no Files button");
+  assert.doesNotMatch(all(noFiles), /\bFiles\b|put the old public_html back/);
+  // The admin fixes it on Settings, whatever Files allows.
+  assert.deepEqual(notice({ folderChanged: true, canFiles: true }).go, { label: "Go to Settings", to: "settings" });
   for (const change of [{}, { admin: false }, { copied: true }, { canCheck: false, address: unknown }]) {
     const view = notice({ ...change, folderChanged: true });
     assert.match(dns.plain(view.cause), /folder/, JSON.stringify(change));

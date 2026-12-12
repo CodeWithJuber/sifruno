@@ -153,8 +153,11 @@ test("the Domains tab's not-renewed notice is told when certificates are off and
   // (Run in internal/acme/acme.go skips an account that is not active), so
   // the notice is told the website's state.
   assert.match(notice, /renewalNotice\(\{[^}]*state: site\.state/);
-  // The customer's step for a changed folder is its host: no Files button.
-  assert.doesNotMatch(notice, /\/files"/);
+  // A customer's step for a changed folder is Files when its login can
+  // open Files (siteTab's needs, as Home links it), else its host.
+  assert.match(notice, /renewalNotice\(\{[^}]*canFiles\b/);
+  assert.match(screen, /const canFiles = siteTab\("files"\)\.needs\.every\(viewer\.can\)/);
+  assert.match(notice, /go\?\.to === "files" && <Link to="\/websites\/sites\/\$accountId\/files"/);
   // Always use HTTPS reads certificates being off by the same rule.
   assert.match(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8"), /function alwaysHttps[^]*?if \(certificatesNotSetUp\(site\)\)/);
 });

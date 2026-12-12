@@ -196,19 +196,23 @@ export function renewalOverdue(until: Date, now: Date): boolean {
 
 // A changed folder (site_folder_changed), for the website's customer:
 // what happened, what it can put back itself, and what only its host can
-// do. Files renames another folder to public_html, so a public_html that
-// was only renamed or moved goes back, the same folder, and the server
-// then finds it as it recorded it (VerifySiteFiles in
-// internal/hostaccounts). Files never renames, deletes or re-permissions
-// public_html itself or the home (lockedFile and checkFilePath in
-// internal/api/website_files.go; TestWebsiteFilesPutARenamedSiteFolderBack),
-// so a replaced or removed public_html, or changed permissions, are its
-// host's: the admin's folder action on Settings (adminOnly in
-// internal/api/customer_routes.go) uses public_html as it is now and puts
-// back the permissions. Home's folder item says the same.
+// do. Files renames or moves another folder to public_html, so a
+// public_html that was only renamed or moved goes back, the same folder,
+// and the server then finds it as it recorded it (VerifySiteFiles in
+// internal/hostaccounts). Its Rename takes a name only (checkName in
+// files-api.ts) and its Move keeps the name, so a folder moved into
+// another one is moved to the home folder first, then renamed. Files
+// never renames, deletes or re-permissions public_html itself or the home
+// (lockedFile and checkFilePath in internal/api/website_files.go;
+// TestWebsiteFilesPutARenamedSiteFolderBack), so a replaced or removed
+// public_html, or changed permissions, are its host's: the admin's folder
+// action on Settings (adminOnly in internal/api/customer_routes.go) uses
+// public_html as it is now and puts back the permissions. Home's folder
+// item, and the certificate's notice on Domains and SSL (folderBack in
+// dns-help.ts, held equal by the tests), say the same.
 export const folderChanged = {
   cause: "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load.",
-  renameBack: "If it was only renamed or moved, rename that folder back to public_html in Files.",
+  renameBack: "If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html.",
   hostCan: "make the website use public_html as it is now",
 } as const;
 
@@ -256,9 +260,8 @@ export const certificatesOff = (site: Pick<WebsiteDetail, "aliases" | "certifica
 // every sentence equal to the notice's, so the two cannot drift. Only the
 // step loses the notice's "Next step: ", as the checklist's other lines
 // say theirs; a customer's step that names its host is the screen's
-// "Only <host> can …" (host), or, for the folder, the notice itself on
-// Domains and SSL, which the line opens. A customer's words name "your
-// website's server" (customerServer in dns-help.ts), as its Home does.
+// "Only <host> can …" (host). A customer's words name "your website's
+// server" (customerServer in dns-help.ts), as its Home does.
 const renewal = {
   tries: "The panel tries to renew from 30 days before the end, so every try since then has failed.",
   copied: "It is the certificate copied from the old server, and the panel has not replaced it yet.",
@@ -294,10 +297,11 @@ const renewal = {
 };
 
 // restricted: a customer, who is never sent to Settings: where only its
-// host can act, the line says what (host); for a changed folder it opens
-// Domains and SSL, whose notice names the host and what to tell them.
-// Files is no step there: it does not rename, delete or change the
-// permissions of public_html (lockedFile in internal/api/website_files.go).
+// host can act, the line says what (host). For a changed folder its step
+// is the folder's own (folderChanged above): Files puts back a public_html
+// that was only renamed or moved, and only its host can use the folder as
+// it is now. Files never changes public_html itself (lockedFile in
+// internal/api/website_files.go).
 function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthLine {
   const line = (state: HealthState, detail: string, act: Act = { fix: "domains" }): HealthLine => ({ id: "https", label: "HTTPS certificate", state, detail, ...(state === "ok" ? {} : act) });
   const https = httpsState(site.https, now);
@@ -333,7 +337,7 @@ function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthL
     }
     if (site.site_folder_changed) {
       return restricted
-        ? line("attention", `${valid} ${renewal.tries} ${renewal.folderCause(true)}`)
+        ? line("attention", `${valid} ${renewal.tries} ${renewal.folderCause(true)} ${folderChanged.renameBack} ${renewal.folderRetry}`, { fix: "files", host: folderChanged.hostCan })
         : line("attention", `${valid} ${renewal.tries} ${renewal.folderCause(false)} ${renewal.folderStep} ${renewal.folderRetry}`, { fix: "settings" });
     }
     const copied = site.https.source === "copied";

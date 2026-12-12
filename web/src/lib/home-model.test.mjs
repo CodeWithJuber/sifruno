@@ -442,7 +442,7 @@ test("a link shows only when this login may open its tab, and never leads to an 
   assert.equal(item(`state-${id(5)}`).next, "Contact your host.");
   for (const key of [`suspended-${id(2)}`, `check-${id(3)}`, `deleted-${id(4)}`, `state-${id(5)}`]) assert.equal(item(key).action, undefined, key);
   // A renamed folder is the customer's to rename back, in Files; the rest is its host's.
-  assert.match(item(`folder-${id(6)}`).next, /^If it was only renamed or moved, rename that folder back to public_html in Files\. Only your host can make the website use public_html as it is now\.$/);
+  assert.equal(item(`folder-${id(6)}`).next, "If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Only your host can make the website use public_html as it is now.");
   assert.deepEqual(item(`folder-${id(6)}`).action, { label: "Open Files", to: `/websites/sites/${id(6)}/files` });
   // Where the customer can act, the button opens the tab that does it.
   assert.deepEqual(item(`cert-${id(1)}`).action, { label: "Open Domains and SSL", to: `/websites/sites/${id(1)}/domains` });
@@ -723,27 +723,36 @@ test("a customer's certificate not renewed: the most common cause, where to chec
   assert.equal(noTab.attention.find((a) => a.id === `cert-${id(8)}`).next, "Contact your host.");
 });
 
-// Finding 7: Files does not rename, delete or change the permissions of
-// public_html (lockedFile in internal/api/website_files.go), and only an
-// admin can use the folder as it is now, so a customer is told to contact
-// its host and what to tell them, with no Files link, as the folder's own
-// item gives none.
-test("a customer's certificate not renewed while the website's folder is changed: the folder is the cause, and its host is told", () => {
-  const m = customer([own(6, "atelier.example.com", { site_folder_changed: true, https: { on: true, not_after: "2026-12-10T00:00:00Z" } })]);
+// One cause, one step: a changed folder stops the certificate as well, and
+// what puts the folder back is the folder's own item's step (folderChanged
+// in site-page.ts): Files renames or moves another folder to public_html,
+// so one that was only renamed or moved goes back, and the panel then
+// tries again. Files never changes public_html itself, and only an admin
+// can use the folder as it is now, so otherwise the customer contacts its
+// host and tells them what changed. The Domains tab's notice says the same.
+test("a customer's certificate not renewed while the website's folder is changed: the folder is the cause, with the folder's step", () => {
+  const ending = { site_folder_changed: true, https: { on: true, not_after: "2026-12-10T00:00:00Z" } };
+  const m = customer([own(6, "atelier.example.com", ending)]);
   const item = m.attention.find((a) => a.id === `cert-${id(6)}`);
   assert.equal(item.tone, "warning");
   assert.equal(item.detail, `It ends ${dateOf("2026-12-10T00:00:00Z")}. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate.`);
   assert.ok(item.detail.endsWith(dns.plain(renewal({ folderChanged: true }).cause)));
-  assert.equal(item.next, "Next step: contact your host before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week.");
-  assert.equal(item.next, `${dns.plain(renewal({ folderChanged: true }).next)} ${renewal({ folderChanged: true }).after}`);
-  assert.equal(item.action, undefined, "no Files link");
-  assert.doesNotMatch(`${item.detail} ${item.next}`, /points at|6 hours|Settings|\bFiles\b/);
+  assert.equal(item.next, "Next step: if it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Otherwise, contact your host before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week.");
+  assert.equal(item.next, `${dns.plain(renewal({ folderChanged: true, canFiles: true }).next)} ${renewal({ folderChanged: true, canFiles: true }).after}`);
+  assert.ok(item.next.includes(dns.folderBack.replace(/^I/, "i")));
+  assert.equal(pageModule.folderChanged.renameBack, dns.folderBack, "the folder item's words");
+  assert.deepEqual(item.action, { label: "Open Files", to: `/websites/sites/${id(6)}/files` });
+  assert.doesNotMatch(`${item.detail} ${item.next}`, /points at|6 hours|Settings/);
   // The folder's own item is still there, first, with Files, where a renamed folder goes back.
   assert.deepEqual(m.attention.map((a) => a.id), [`folder-${id(6)}`, `cert-${id(6)}`]);
   assert.deepEqual(m.attention[0].action, { label: "Open Files", to: `/websites/sites/${id(6)}/files` });
   // The host by its name.
-  const named = customer([own(6, "atelier.example.com", { site_folder_changed: true, https: { on: true, not_after: "2026-12-10T00:00:00Z" } })], { hostName: "HostLelo" }).attention.find((a) => a.id === `cert-${id(6)}`);
-  assert.match(named.next, /^Next step: contact HostLelo \(your host\) before then, and tell them/);
+  const named = customer([own(6, "atelier.example.com", ending)], { hostName: "HostLelo" }).attention.find((a) => a.id === `cert-${id(6)}`);
+  assert.match(named.next, /Otherwise, contact HostLelo \(your host\) before then, and tell them/);
+  // A login that cannot open Files: only its host, with no link.
+  const noFiles = customer([own(6, "atelier.example.com", ending)], { can: (route) => can(route) && route !== "GET /api/v1/websites/sites/{account_id}/files" }).attention.find((a) => a.id === `cert-${id(6)}`);
+  assert.equal(noFiles.next, "Next step: contact your host before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week.");
+  assert.equal(noFiles.action, undefined);
 });
 
 test("the admin's certificate not renewed: the folder is the cause when it changed, with the website's Settings; otherwise DNS, with Domains and SSL", () => {
@@ -896,7 +905,7 @@ test("a customer's changed folder: rename it back in Files if it was only rename
   const m = customer([own(6, "atelier.example.com", { site_folder_changed: true })]);
   const item = m.attention.find((a) => a.id === `folder-${id(6)}`);
   assert.equal(item.detail, "public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load.");
-  assert.equal(item.next, "If it was only renamed or moved, rename that folder back to public_html in Files. Only your host can make the website use public_html as it is now.");
+  assert.equal(item.next, "If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Only your host can make the website use public_html as it is now.");
   assert.equal(item.next, `${pageModule.folderChanged.renameBack} ${yourHost.onlyYourHostCan(pageModule.folderChanged.hostCan)}`);
   assert.deepEqual(item.action, { label: "Open Files", to: tabs(6)[0] });
   const named = customer([own(6, "atelier.example.com", { site_folder_changed: true })], { hostName: "HostLelo" }).attention[0];

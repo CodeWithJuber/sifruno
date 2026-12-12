@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { alwaysHttps, certificateOrigin, certificatesNotSetUp, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
 import type { SiteDomains as Domains, WebsiteRedirect } from "@/lib/site-domains-api";
 import { addressFrom, recordNames, renewalMissed, renewalNotice, startsOpen } from "@/lib/dns-help";
+import { siteTab } from "@/lib/site-page";
 import { aliasFact, certificateFact } from "@/lib/website-view";
 import { dayLabel } from "@/lib/websites-api";
 import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
@@ -61,19 +62,21 @@ function PointDomain({ site, admin, hostName, canCheck }: { site: Domains; admin
 // domain's card below, under Domains (it starts open in this state), and
 // moves focus to the check, or to the card's title when the card offers
 // none. Where it is the website's folder, "Go to" opens an admin's
-// Settings; a customer's step there is its host, so there is no button.
-// With certificates not set up on this server, nothing on the panel does
-// it, so there is no button. A command for the server is shown in a block
-// of its own (CommandLine). The tab shows it only while the website runs
-// (live, below); its state goes in all the same, so the notice never gives
-// a running website's cause to one that is suspended or needs a check.
+// Settings, and a customer's Files when its login may open it (canFiles:
+// the Files tab's needs, as Home links it); otherwise its step is its
+// host, with no button. With certificates not set up on this server,
+// nothing on the panel does it, so there is no button. A command for the
+// server is shown in a block of its own (CommandLine). The tab shows it
+// only while the website runs (live, below); its state goes in all the
+// same, so the notice never gives a running website's cause to one that
+// is suspended or needs a check.
 const goClass = "w-fit pointer-coarse:min-h-11";
-function RenewalMissed({ site, admin, hostName, canCheck }: { site: Domains; admin: boolean; hostName?: string; canCheck: boolean }) {
+function RenewalMissed({ site, admin, hostName, canCheck, canFiles }: { site: Domains; admin: boolean; hostName?: string; canCheck: boolean; canFiles: boolean }) {
   const missed = renewalMissed(site.https);
   if (!missed) return null;
   const check = offersCheck(site, canCheck);
   const words = renewalNotice({ domain: site.domain, day: dayLabel(missed.until), daysLeft: missed.daysLeft, copied: site.https.source === "copied", canCheck: check, address: addressFrom(site.point_to), admin, hostName,
-    certificatesOff: certificatesNotSetUp(site), folderChanged: site.site_folder_changed, state: site.state });
+    certificatesOff: certificatesNotSetUp(site), folderChanged: site.site_folder_changed, state: site.state, canFiles });
   const toCard = () => {
     const card = document.getElementById(pointDomainCard);
     if (!(card instanceof HTMLDetailsElement)) return;
@@ -92,6 +95,7 @@ function RenewalMissed({ site, admin, hostName, canCheck }: { site: Domains; adm
       <div className="font-medium" data-testid="certificate-not-renewed-next"><DnsWords words={words.next} /></div>
       {go?.to === "card" && <Button type="button" variant="outline" size="sm" className={goClass} onClick={toCard} data-testid="certificate-not-renewed-go">{go.label}</Button>}
       {go?.to === "settings" && <Link to="/websites/sites/$accountId/settings" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
+      {go?.to === "files" && <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
       {words.after && <div className="text-muted-foreground" data-testid="certificate-not-renewed-after">{words.after}</div>}
       {words.command && <CommandLine command={words.command} testId="certificate-not-renewed-command" />}
       {words.fill && <div className="text-muted-foreground" data-testid="certificate-not-renewed-fill">{words.fill}</div>}
@@ -269,6 +273,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   // A login that may not change the switch does not see it.
   const canHttps = viewer.can("POST /api/v1/websites/sites/{account_id}/always-https");
   const canCheckDns = viewer.can("GET /api/v1/websites/sites/{account_id}/dns-check");
+  const canFiles = siteTab("files").needs.every(viewer.can);
   const d = useSiteDomains(accountId);
   const [adding, setAdding] = useState<"domain" | "redirect">();
   const [removing, setRemoving] = useState<string>();
@@ -320,7 +325,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
         : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings tab says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
     </Alert>}
     {/* Home lists certificates of live websites only, as here. */}
-    {live && <RenewalMissed site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} />}
+    {live && <RenewalMissed site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} canFiles={canFiles} />}
 
     {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}
       status={d.busy === undefined ? d.said("always-https") : ""} failure={d.failed("always-https")} onChange={(on) => void d.setHttps(on)} />}

@@ -28,7 +28,7 @@ type BackupStorage struct {
 	LastDrill              *sitebackups.RestoreDrill `json:"last_drill"`
 	LastPrune              *sitebackups.BackupPrune  `json:"last_prune"`
 	Websites               []WebsiteLastBackup       `json:"websites" nullable:"false" doc:"Each website with its last backup: failed first, then never backed up, then succeeded, each by domain. Read from the panel's own record of its backup jobs, never from the backup storage. Empty when websites_error says why the websites could not be read."`
-	WebsitesError          string                    `json:"websites_error" doc:"Why the websites could not be read, in plain words, or empty."`
+	WebsitesError          string                    `json:"websites_error" doc:"Why the websites could not be read, or not within 5 seconds, in plain words, or empty."`
 	WebsitesErrorTechnical string                    `json:"websites_error_technical,omitempty" doc:"What websites_error leaves out, for Technical details."`
 }
 

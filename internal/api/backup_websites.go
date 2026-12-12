@@ -33,21 +33,34 @@ type WebsiteLastBackup struct {
 const (
 	backupWebsitesUnread   = "The list of websites could not be read, so the panel cannot say which websites' last backups failed."
 	backupWebsitesRecovery = "The hosting accounts wait for a check after an unfinished change, so the panel cannot say which websites' last backups failed."
+	backupWebsitesSlow     = "The list of websites did not come in time, likely because a change to a website is still running, so the panel cannot say which websites' last backups failed."
 )
+
+// backupWebsitesWait is how long the Backup storage page waits for the list
+// of websites. The account service answers a list only after the change it
+// is making (a web server change can take minutes), and the panel waits 30
+// seconds for the whole page: past this, the storage comes without the
+// websites, and websites_error says why.
+const backupWebsitesWait = 5 * time.Second
 
 // lastBackups lists each website with its last backup, failed first, then
 // those never backed up, then those that succeeded, each by domain. The
 // websites are the Websites page's (a hosting account a kept New website
 // job made), without a partly deleted one; the last backup is the panel's
 // record (Manager.Site), so no backup storage is read. When the websites
-// cannot be read it answers why, and the account service's words for
-// Technical details.
+// cannot be read, or not within backupWebsitesWait, it answers why, and the
+// account service's words for Technical details.
 func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reason, technical string) {
 	list = []WebsiteLastBackup{}
 	if o.Backups == nil || o.Accounts == nil || o.Wizard == nil {
 		return list, backupWebsitesUnread, websitesNotSetUpNote.Error()
 	}
-	accounts, err := o.Accounts.List(ctx)
+	listCtx, cancel := context.WithTimeout(ctx, backupWebsitesWait)
+	defer cancel()
+	accounts, err := o.Accounts.List(listCtx)
+	if err != nil && ctx.Err() == nil && errors.Is(listCtx.Err(), context.DeadlineExceeded) {
+		return list, backupWebsitesSlow, "account service: no list within " + backupWebsitesWait.String() + ": " + err.Error()
+	}
 	if errors.Is(err, hostaccounts.ErrRecovery) {
 		return list, backupWebsitesRecovery, "account service: " + err.Error() + "; it refuses to list until it is checked: check its log (journalctl -u sifruno-broker), put it right, then reload"
 	}
@@ -69,7 +82,7 @@ func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reas
 			continue
 		}
 		listed[id] = true
-		list = append(list, websiteLastBackup(id, domain, o.Backups.Site(id).LastBackup))
+		list = append(list, websiteLastBackup(id, domain, lastBackupRecord(o, id)))
 	}
 	rank := map[string]int{"failed": 0, "never": 1, "succeeded": 2}
 	slices.SortStableFunc(list, func(a, b WebsiteLastBackup) int {

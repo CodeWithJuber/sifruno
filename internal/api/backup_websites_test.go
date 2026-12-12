@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/sitebackups"
@@ -155,6 +157,45 @@ func TestBackupStorageSaysWhyItCannotListTheWebsites(t *testing.T) {
 		}
 		plainForBoth(t, "websites_error", got.WebsitesError)
 	}
+}
+
+// heldList is the account service while it holds its store for a change
+// (a web server change can hold it for minutes): a list waits until its
+// caller stops waiting. It gives up by itself after 15 seconds, so a read
+// with no deadline of its own fails this test instead of hanging it.
+type heldList struct{ *backupBroker }
+
+func (h heldList) List(ctx context.Context) ([]hostaccounts.Account, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(15 * time.Second):
+		return nil, errors.New("held for 15 seconds")
+	}
+}
+
+// A slow list of the websites does not hold up the Backup storage page,
+// which the panel waits for 30 seconds: the storage comes within 10, with
+// why the websites are missing and what to do.
+func TestBackupStorageAnswersWhileTheWebsitesListIsSlow(t *testing.T) {
+	f, b, m, runner, _ := backupWebsitesFixture(t)
+	f.handler = New(Options{Operator: f.manager, Accounts: heldList{b}, Wizard: runner, Backups: m, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	cookie, _ := websiteSignIn(t, f)
+	b.configured = true
+	start := time.Now()
+	w := websiteRequest(f.handler, "GET", "/api/v1/websites/backup-storage", nil, cookie, "")
+	took := time.Since(start)
+	var got BackupStorage
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || !got.Configured || got.Target == nil || got.NightlyAt != "02:30" {
+		t.Fatalf("storage %d after %s: %s", w.Code, took, w.Body)
+	}
+	if took >= 10*time.Second {
+		t.Fatalf("the page waited %s for the websites; it must answer within 10s", took.Round(time.Millisecond))
+	}
+	if got.Websites == nil || len(got.Websites) != 0 || got.WebsitesError != backupWebsitesSlow || !strings.Contains(got.WebsitesErrorTechnical, "no list within 5s") {
+		t.Fatalf("a slow list after %s: %s", took, w.Body)
+	}
+	plainForBoth(t, "websites_error", got.WebsitesError)
 }
 
 // Every step a backup records has a next step for the admin, in plain

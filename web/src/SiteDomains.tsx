@@ -36,7 +36,9 @@ const disclosure = "w-fit max-w-full cursor-pointer wrap-anywhere text-muted-for
 // How to point the website's Main domain (and its www, when that is one of
 // its domains) at this server. It starts open while the API says one of
 // those names does not reach this server, the website has no certificate
-// of its own yet, or its certificate has missed its renewal; otherwise it
+// of its own yet, or its certificate has missed its renewal while this
+// server can renew certificates (with certificates not set up, pointing
+// the domain does not renew it, so the card starts closed); otherwise it
 // is one click away. canCheck: the login may use "Check now", which the
 // card offers only with this server's address to compare with.
 const pointDomainCard = "point-domain-card";
@@ -44,7 +46,7 @@ const offersCheck = (site: Domains, canCheck: boolean) => canCheck && Boolean(si
 
 function PointDomain({ site, admin, hostName, canCheck }: { site: Domains; admin: boolean; hostName?: string; canCheck: boolean }) {
   const names = recordNames(site.domain, site.aliases.map((alias) => alias.name));
-  const [open, setOpen] = useState(() => startsOpen(site, names));
+  const [open, setOpen] = useState(() => startsOpen(site, names, new Date(), certificatesNotSetUp(site)));
   return <details id={pointDomainCard} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="text-sm" data-testid="point-domain">
     <summary className={disclosure} data-testid="show-point-domain"><DnsWords words={dnsTitle(site.domain)} /></summary>
     <DnsHelp id="dns-main-domain" domain={site.domain} names={names} address={addressFrom(site.point_to)} admin={admin} hostName={hostName} check={offersCheck(site, canCheck) ? { accountId: site.account_id } : undefined} />

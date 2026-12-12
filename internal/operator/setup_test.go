@@ -108,8 +108,11 @@ func TestFirstRunSetupCreatesAdminOnce(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("finish setup: %d %s", w.Code, w.Body.String())
 	}
+	if got := decodeBody[Session](t, w.Body.Bytes()); got.Role != "admin" {
+		t.Fatal("setup must return the admin role without waiting for a session refresh")
+	}
 	w = opRequest(h, "GET", "/api/v1/session", "", cookie, "")
-	if decodeBody[Session](t, w.Body.Bytes()).Username != "admin" {
+	if got := decodeBody[Session](t, w.Body.Bytes()); got.Username != "admin" || got.Role != "admin" {
 		t.Fatal("session should now belong to the admin")
 	}
 	w = opRequest(h, "GET", setupPath, "", nil, "")

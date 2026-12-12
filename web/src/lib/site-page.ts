@@ -213,7 +213,7 @@ function diskLine(usage: Reading<WebsiteUsage>, restricted: boolean): HealthLine
 
 // When the website was last backed up: the newer of the last successful backup
 // job and the newest backup in the list.
-export function lastBackupAt(backups: SiteBackups): number | undefined {
+export function lastBackupAt(backups: Pick<SiteBackups, "snapshots" | "last_backup">): number | undefined {
   const times = backups.snapshots.map((s) => Date.parse(s.time));
   if (backups.last_backup?.status === "succeeded") times.push(Date.parse(backups.last_backup.finished_at));
   const valid = times.filter((t) => Number.isFinite(t));

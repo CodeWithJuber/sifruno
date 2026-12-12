@@ -10,7 +10,7 @@ import type { ApiToken, TokenList } from "../lib/tokens-api";
 import { limitsSummary } from "../lib/websites-api";
 import type { Website, WebsiteUsage } from "../lib/websites-api";
 import type { WebsiteJob } from "../lib/wordpress-api";
-import type { BackupNote } from "../lib/website-view";
+import { backupNote } from "../lib/website-view";
 import { contactHost, hostLabel, hostLabelStart, onlyYourHostCan, serverWordsForCustomer } from "../lib/your-host";
 import type { Problem } from "../components/problem-alert";
 import type { StatusTone } from "../components/ui/status-light";
@@ -402,12 +402,12 @@ export function homeModel(input: HomeInput): HomeModel {
 //
 // What Home shows a customer's login, and an admin viewing as one: its own
 // websites with a link straight to each job, what needs attention on them
-// and who can act, their disk space and traffic, and who to ask. Most of it
-// comes from the website list (GET /api/v1/websites/sites); a backup that
-// failed comes from each website's backups (GET …/backups, the read behind
-// its page's "Last backup failed"), read once the list has answered. Nothing
-// here names the server, another customer, or a screen a customer cannot
-// open: where only the host can act, it says so.
+// and who can act, their disk space and traffic, and who to ask. All of it
+// comes from the one answer of the website list (GET /api/v1/websites/sites),
+// a failed backup included: each entry carries its last backup from the
+// panel's own record, so Home reads no website's backups. Nothing here names
+// the server, another customer, or a screen a customer cannot open: where
+// only the host can act, it says so.
 
 export type CustomerJob = "files" | "databases" | "backups" | "domains";
 const customerJobs: readonly CustomerJob[] = ["files", "databases", "backups", "domains"];
@@ -489,10 +489,6 @@ export interface CustomerHomeInput {
   // The host's name (Settings, Your business), checked by contactView; the
   // sentences say "your host" without it.
   hostName?: string;
-  // What each website's backups say (website-view's backupNote), by its id,
-  // as far as they have been read. Left out for a login that may not read
-  // them; a website not in it is still being read.
-  backups?: ReadonlyMap<string, Reading<BackupNote>>;
   now?: Date;
 }
 
@@ -511,8 +507,7 @@ export interface CustomerHomeModel {
   // The one filled button: the first thing the customer can do itself.
   primary?: { label: string; to: string; source: "attention" | "website" };
   help: string;
-  // "Nothing needs attention": nothing is listed, and every website's
-  // backups were read. Not while one is still being read or could not be.
+  // "Nothing needs attention": the list answered and nothing is listed.
   allClear: boolean;
 }
 
@@ -598,11 +593,6 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   // The websites by state, the ones with a problem first, then by name.
   const order = { danger: 0, warning: 1, neutral: 2, info: 2, success: 3 };
   const sorted = [...websites].sort((a, b) => order[customerSiteState(a.state).tone] - order[customerSiteState(b.state).tone] || a.domain.localeCompare(b.domain));
-  // What each website's backups say, once read.
-  const backupsOf = (site: Website): BackupNote | undefined => {
-    const reading = input.backups?.get(site.account_id);
-    return reading && "data" in reading ? reading.data : undefined;
-  };
 
   // What needs attention, each with what it means and what to do. The
   // website's state leads (it decides whether visitors reach it at all),
@@ -652,13 +642,12 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
     // The last backup failed, as its page's header says. The website itself
     // is not affected, but the newest backup to go back to is older. A
     // customer cannot back up itself: the nightly backup tries again, and
-    // its host can act.
-    const failed = backupsOf(site)?.failed;
+    // its host can act. The list says nothing of the backups kept, so
+    // neither does this: its Backups tab lists them.
+    const failed = site.last_backup ? backupNote({ last_backup: site.last_backup }, yourHost).failed : undefined;
     if (failed) {
       add(1, site, { id: `backup-${site.account_id}`, tone: "danger", title: `${name}: the last backup failed`,
-        detail: [`It failed ${failed.when}.`, serverWordsForCustomer(failed.why, host).trim(),
-          failed.newest ? `The newest backup is from ${failed.newest}.` : "There is no backup of the website yet."].filter(Boolean).join(" "),
-        next: failed.next, ...openTab(site, "backups") });
+        detail: serverWordsForCustomer(failed.detail, host), next: failed.next, ...openTab(site, "backups") });
     }
   }
 
@@ -698,8 +687,6 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
 
   // A newer read failed: the websites shown are the last answer that arrived.
   const kept = problem ? { ...problem, why: `${problem.why} Home shows your websites as the panel last read them.` } : undefined;
-  // Every website with a hosting account had its backups read, when they are read at all.
-  const backupsRead = !input.backups || measured.every((site) => backupsOf(site) !== undefined);
   return { view: websites.length === 0 ? "none" : websites.length === 1 ? "one" : "many", ...(kept ? { problem: kept } : {}), stale: Boolean(kept), sites, attention, usage, ...(primary ? { primary } : {}), help,
-    allClear: attention.length === 0 && backupsRead };
+    allClear: attention.length === 0 };
 }

@@ -173,7 +173,9 @@ export const canClosePassword = (confirmed: boolean) => confirmed;
 // A backup time is shown on the reader's clock; the schedule's zone decides
 // whether the reader's zone is named (lib/format's time rule).
 export { formatBytes };
-export const formatWhen = (iso: string, timezone: string): string => formatDateTime(iso, "datetime", timezone);
+// Without the schedule's zone (the Websites list carries none), the
+// reader's clock alone.
+export const formatWhen = (iso: string, timezone?: string): string => formatDateTime(iso, "datetime", timezone);
 
 export function scheduleLine(nightlyAt: string, timezone: string): string {
   return `Every night at ${nightlyAt || "02:30"}, ${timezone || "server time"}. Kept: ${retention}.`;

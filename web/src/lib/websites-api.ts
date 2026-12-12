@@ -62,6 +62,19 @@ export interface Website {
   // Why and since when the website is suspended, while it is and the panel
   // kept it. Left out otherwise, and by a server from before reasons.
   suspension?: WebsiteSuspension;
+  // The website's last backup as the panel recorded it, in the words its
+  // Backups tab gives. In the list only; left out when no backup of it has
+  // ended, for a partly deleted website, and by a server from before it.
+  // It says nothing of the backups kept in the backup storage.
+  last_backup?: WebsiteBackupResult;
+}
+// A finished backup (restore or drill) as the panel recorded it. A failed
+// one's message says what happened and why in plain words for both readers;
+// step and detail are for Technical details. The same shape as a website's
+// backups read gives (JobResult in site-backups-api.ts).
+export interface WebsiteBackupResult {
+  kind: "backup" | "restore" | "drill"; status: "succeeded" | "failed"; started_at: string; finished_at: string; actor: string;
+  snapshot?: string; what?: "files" | "database" | "both"; message: string; step?: string; detail?: string;
 }
 // The reason is the admin's own words for the customer (at most 200
 // letters, one line; empty when none was given). suspended_by is there for
@@ -166,6 +179,8 @@ export function parseWebsite(v: unknown): Website | undefined {
   if (v.always_https !== undefined && typeof v.always_https !== "boolean") return undefined;
   const suspension = v.suspension === undefined ? undefined : parseSuspension(v.suspension);
   if (v.suspension !== undefined && !suspension) return undefined;
+  const lastBackup = v.last_backup === undefined || v.last_backup === null ? undefined : parseBackupResult(v.last_backup);
+  if (v.last_backup !== undefined && v.last_backup !== null && !lastBackup) return undefined;
   return {
     account_id: v.account_id, username: v.username, domain: v.domain, kind: v.kind, state: v.state,
     https: { on: https.on, not_after: https.not_after as string, ...(https.source === "copied" ? { source: "copied" as const } : {}) },
@@ -176,6 +191,23 @@ export function parseWebsite(v: unknown): Website | undefined {
     ...(usage ? { usage } : {}),
     aliases, redirect_count: redirectCount as number,
     ...(suspension ? { suspension } : {}),
+    ...(lastBackup ? { last_backup: lastBackup } : {}),
+  };
+}
+
+// The checks a website's backups read makes of its last backup
+// (parseResult in site-backups-api.ts), with the same limits.
+const backupKinds: readonly string[] = ["backup", "restore", "drill"];
+const restoreWhats: readonly string[] = ["files", "database", "both"];
+const backupTime = (v: unknown): v is string => text(v) && v.length <= 64 && !Number.isNaN(Date.parse(v));
+const optionalText = (v: unknown, limit = 2000) => v === undefined || (text(v) && v.length <= limit);
+function parseBackupResult(v: unknown): WebsiteBackupResult | undefined {
+  if (!object(v) || !text(v.kind) || !backupKinds.includes(v.kind) || (v.status !== "succeeded" && v.status !== "failed") || !backupTime(v.started_at) || !backupTime(v.finished_at) || !text(v.actor) || !text(v.message)) return undefined;
+  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && restoreWhats.includes(v.what))) || !optionalText(v.step, 32) || !optionalText(v.detail)) return undefined;
+  return {
+    kind: v.kind as WebsiteBackupResult["kind"], status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, message: v.message,
+    ...(text(v.snapshot) ? { snapshot: v.snapshot } : {}), ...(text(v.what) ? { what: v.what as WebsiteBackupResult["what"] } : {}),
+    ...(text(v.step) ? { step: v.step } : {}), ...(text(v.detail) ? { detail: v.detail } : {}),
   };
 }
 

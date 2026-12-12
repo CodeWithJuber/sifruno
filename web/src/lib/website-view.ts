@@ -44,32 +44,51 @@ const isNew = (createdAt: string | undefined, now: Date) => {
   return Number.isFinite(made) && now.getTime() - made < recentBackupHours * 60 * 60 * 1000;
 };
 
+// What is known of a website's backups. Its page reads them all
+// (SiteBackups); a customer's Home has only the last backup the Websites
+// list carries, with no list of the backups kept and no time zone.
+export type BackupRecord = Pick<SiteBackups, "last_backup"> & Partial<Pick<SiteBackups, "configured" | "ready" | "snapshots" | "snapshots_error" | "timezone">>;
+
+// The backups kept, when they were listed: not from the Websites list, and
+// not when the backup storage could not list them (snapshots_error, with
+// snapshots empty).
+const listedBackups = (backups: BackupRecord): Pick<SiteBackups, "snapshots" | "last_backup"> | undefined =>
+  backups.snapshots && !backups.snapshots_error ? { snapshots: backups.snapshots, last_backup: backups.last_backup } : undefined;
+
 // The last backup when it failed and none was made after it: what the
 // header's light calls "Last backup failed", and a customer's Home lists
 // under Needs attention (shell/home-model.ts), so the two never disagree.
-// Backups that are not set up, or cannot run, have their own words first.
-export function failedBackup(backups: SiteBackups): JobResult | undefined {
-  if (!backups.configured || !backups.ready || backups.last_backup?.status !== "failed") return undefined;
-  const failedAt = Date.parse(backups.last_backup.finished_at);
-  const last = lastBackupAt(backups);
-  return Number.isFinite(failedAt) && (last === undefined || failedAt > last) ? backups.last_backup : undefined;
+// Backups known not to be set up, or not able to run, have their own words
+// first on the website's page. Home does not know that, so it lists the
+// failure, which says why in the server's words.
+export function failedBackup(backups: BackupRecord): JobResult | undefined {
+  const last = backups.last_backup;
+  if (backups.configured === false || backups.ready === false || last?.status !== "failed") return undefined;
+  const failedAt = Date.parse(last.finished_at);
+  const newest = lastBackupAt({ snapshots: backups.snapshots ?? [], last_backup: last });
+  return Number.isFinite(failedAt) && (newest === undefined || failedAt > newest) ? last : undefined;
 }
 
-// What a customer's Home needs from a website's backups: when the last
-// backup failed (failedBackup), when that was, why, what the customer can
-// do, and when the newest backup that worked was made, in the backups'
-// time zone. Empty when the last backup did not fail. host names the host
+// What a customer's Home says of a failed last backup (failedBackup): when
+// it failed, why, what the customer can do, and, only when the backups kept
+// were listed, the newest one or that there is none. detail is those in one
+// paragraph. Times are on the reader's clock (the backups' time zone named
+// when known). Empty when the last backup did not fail. host names the host
 // in the next step ("your host" without it).
-export interface FailedBackupWords { when: string; why: string; next: string; newest?: string }
+export interface FailedBackupWords { when: string; why: string; next: string; newest?: string; detail: string }
 export interface BackupNote { failed?: FailedBackupWords }
 
-export function backupNote(backups: SiteBackups, host = "your host"): BackupNote {
+export function backupNote(backups: BackupRecord, host = "your host"): BackupNote {
   const failed = failedBackup(backups);
   if (!failed) return {};
   const failure = jobFailure(failed, host);
-  const newest = lastBackupAt(backups);
-  return { failed: { when: formatWhen(failed.finished_at, backups.timezone), why: failure.why, next: failure.customerNext,
-    ...(newest === undefined ? {} : { newest: formatWhen(new Date(newest).toISOString(), backups.timezone) }) } };
+  const when = formatWhen(failed.finished_at, backups.timezone);
+  const listed = listedBackups(backups);
+  const newestAt = listed ? lastBackupAt(listed) : undefined;
+  const newest = newestAt === undefined ? undefined : formatWhen(new Date(newestAt).toISOString(), backups.timezone);
+  const kept = !listed ? "" : newest ? `The newest backup is from ${newest}.` : "There is no backup of the website yet.";
+  return { failed: { when, why: failure.why, next: failure.customerNext, ...(newest === undefined ? {} : { newest }),
+    detail: [`It failed ${when}.`, failure.why.trim(), kept].filter(Boolean).join(" ") } };
 }
 
 // The newest backup, or why there is none. failed: the backups could not

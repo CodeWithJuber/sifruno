@@ -91,8 +91,10 @@
 - A customer's Home lists the customer's own website whose last backup
   failed under "Needs attention", with "Open Backups", and each
   website's name on Home opens that website. Before, the name was a
-  picker and the failure showed only on the website's own page. Home
-  reads each website's backups once per visit, two at a time.
+  picker and the failure showed only on the website's own page. Each
+  website in the Websites list carries its last backup from the panel's
+  own record (`last_backup`), so Home makes no read of its own and lists
+  nothing in the backup storage.
 
 - The menu entry under the Server heading is Health, not Server again,
   and its pages are headed Server health, so the menu, the browser tab

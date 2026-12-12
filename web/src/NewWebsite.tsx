@@ -20,6 +20,8 @@ import type { JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressF
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
 import { customerFromAddress, newCustomerSearch } from "@/lib/new-customer";
+import { emailViewFor } from "@/lib/email-page";
+import { adminEmailHint } from "@/lib/website-email";
 import { useShell } from "@/shell/context";
 import { useNewSitePhp } from "@/websites/use-new-site-php";
 import { useHostName } from "@/websites/state";
@@ -260,6 +262,7 @@ export function NewWebsite() {
   const { errors, announcement, bind, markEdited } = useUserValidity(values);
   const wordpress = values.kind === "wordpress";
   const withDatabase = !wordpress && values.database === "create";
+  const emailHint = adminEmailHint(emailViewFor(viewer.restricted));
 
   useEffect(() => { retryDraft = undefined; }, []);
 
@@ -399,7 +402,10 @@ export function NewWebsite() {
             </Field>
             <Field data-invalid={errors.admin_email ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_email")}>{labels.admin_email}</FieldLabel>
-              <Hint name="admin_email">For password resets</Hint>
+              {/* Password resets may not arrive: the Email page's own words, in the viewer's view. */}
+              <Hint name="admin_email"><span data-testid="admin-email-hint">{emailHint.text}</span>{" "}
+                <Link to={emailHint.link.to} hash={emailHint.link.hash} className="font-medium text-primary pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="admin-email-hint-link">{emailHint.link.text}</Link>
+              </Hint>
               <Input {...bind("admin_email")} className="user-invalid:border-destructive" type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={100} required
                 value={values.admin_email} onChange={(e) => change("admin_email", e.target.value)} />
               <FieldProblem name="admin_email" message={errors.admin_email} />

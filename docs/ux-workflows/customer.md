@@ -131,7 +131,7 @@ Every signed-in viewer gets AdminHome, customers included. There is no customer 
 
 ### 1.5 One website: the page and its tabs
 
-**[E] Tabs.** `websiteSections()` always uses "advanced" mode (website-view.ts:73-75). The tabs are listed at site-page.ts:32-43. A customer sees Overview, Domains and SSL, Files, Databases, Backups, Cron jobs and Logs. Settings is not in the tab bar, but its address still opens.
+**[E] Tabs.** `websiteSections()` always uses "advanced" mode (website-view.ts:73-75). The tabs are listed at site-page.ts:32-43. A customer sees Overview, Domains and SSL, Files, Databases, Backups, Cron jobs and Logs. Settings is not in the tab bar, but its address still opens. (Since ux-batch-q: a customer's tab bar has Settings too, when its login may read the PHP settings. The tab shows them read-only, and says that only the host can change the PHP version, suspend or delete the website. A partly deleted website still has only Overview.)
 
 **[E] Header:** "Open site", "WordPress admin" (WebsiteLayout.tsx:141-142) and the badges "Status / Certificate / Backup" (:147).
 
@@ -303,7 +303,7 @@ Every signed-in viewer gets AdminHome, customers included. There is no customer 
 **[E] PHP settings.**
 - OpenLiteSpeed reads PHP settings only from the vhost `phpIniOverride`, "never from .htaccess, and Sifruno's LSPHP reads no .user.ini" (internal/olsweb/phpini.go:11-24).
 - PHP settings come only from a migration; after a website is created, only .htaccess access rules are re-checked (internal/hostaccounts/folders.go:30-50).
-- No panel route sets PHP settings, for an admin or a customer. (Since ux-php-settings: an admin sets six of them on a website's Settings tab, and a customer reads them there; see the CHANGELOG.)
+- No panel route sets PHP settings, for an admin or a customer. (Since ux-php-settings: an admin sets six of them on a website's Settings tab, and a customer reads them there, from its tab bar since ux-batch-q; see the CHANGELOG.)
 
 **[I] Effect.** A WordPress customer who hits "The uploaded file exceeds the upload_max_filesize directive" cannot fix it, and the usual fixes found online (.htaccess, .user.ini) do nothing on this server. Nothing in the panel says so.
 
@@ -481,7 +481,7 @@ GLOSSARY.md is the reference. Its preferred terms include Website (avoid "site")
 | Account (foot) | Sign-in methods, sessions, "Your host" contact card | 1 |
 | Help (foot) | The host's contact and "What to tell your host" | 1 (with P2) |
 
-The website page tabs for a customer: Overview, Domains and SSL, Files, Databases, Backups, Cron jobs, Logs and usage. Add a WordPress tab later. Settings stays hidden and does not open for a customer; its facts (PHP version, folder) move to Overview, read-only, with "To change this, contact your host".
+The website page tabs for a customer: Overview, Domains and SSL, Files, Databases, Backups, Cron jobs, Logs and usage. Add a WordPress tab later. Settings stays hidden and does not open for a customer; its facts (PHP version, folder) move to Overview, read-only, with "To change this, contact your host". (Built otherwise in ux-batch-q: the customer's tab bar has Settings, with the PHP settings read-only and the rest said to be the host's.)
 
 ### 4.3 Customer Home
 

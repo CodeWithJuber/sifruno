@@ -67,11 +67,15 @@ export function headerFacts(site: Pick<WebsiteDetail, "state" | "https" | "creat
   return [stateFact(site.state), certificateFact(site.https, now), backupFact(backups, backupsFailed, now, site.created_at)];
 }
 
-// Every section is a tab of its own: no Simple and Advanced view. A login
-// that may not change PHP, suspend or delete (a customer's) has no Settings
-// tab, unless it is the page being shown.
-export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId): SiteTab[] {
-  return tabsFor("advanced", state, current, siteActions);
+// Every section is a tab of its own: no Simple and Advanced view. Settings
+// is there for a login that may change PHP, suspend or delete (an admin's,
+// siteActions), and for one that may read the website's PHP settings
+// (readsPhpSettings: a customer's, which reads them there and is told who
+// can change them). A partly deleted website has no PHP settings left to
+// read, so a customer's login has no Settings tab on it, unless it is the
+// page being shown.
+export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId, readsPhpSettings = false): SiteTab[] {
+  return tabsFor("advanced", state, current, siteActions || (readsPhpSettings && state !== "partly_deleted"));
 }
 
 // An alias's certificate as a light. pending: the panel is asking for one,

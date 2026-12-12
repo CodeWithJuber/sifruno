@@ -77,12 +77,21 @@ test("the header shows state, certificate and backup, or only the state of a par
   assert.deepEqual(view.headerFacts({ state: "partly_deleted", https: { on: false } }, undefined, false, now).map((fact) => fact.id), ["state"]);
 });
 
-test("every section is a tab, and a customer's login has no Settings tab", () => {
+test("every section is a tab, and a customer's login has a Settings tab to read its PHP settings", () => {
   const ids = (tabs) => tabs.map((tab) => tab.id);
-  assert.deepEqual(ids(view.websiteSections("active", true)), ["overview", "domains", "files", "databases", "backups", "cron", "logs", "settings"]);
-  assert.deepEqual(ids(view.websiteSections("active", false)), ["overview", "domains", "files", "databases", "backups", "cron", "logs"]);
+  const all = ["overview", "domains", "files", "databases", "backups", "cron", "logs", "settings"];
+  assert.deepEqual(ids(view.websiteSections("active", true)), all);
+  // A customer's login: no Settings actions, and it may read the PHP settings.
+  assert.deepEqual(ids(view.websiteSections("active", false, undefined, true)), all);
+  assert.deepEqual(ids(view.websiteSections("suspended", false, "overview", true)), all, "a suspended website's PHP settings are read there too");
+  // A login that may do neither (a session without the PHP settings route) has no Settings tab,
+  // unless its address is the page being shown.
+  assert.deepEqual(ids(view.websiteSections("active", false)), all.slice(0, -1));
   assert.deepEqual(ids(view.websiteSections("active", false, "settings")).at(-1), "settings");
+  // A partly deleted website: only Overview, and Settings where it is deleted again (an admin's).
   assert.deepEqual(ids(view.websiteSections("partly_deleted", true)), ["overview", "settings"]);
+  assert.deepEqual(ids(view.websiteSections("partly_deleted", false, "overview", true)), ["overview"], "no PHP settings are left to read");
+  assert.deepEqual(ids(view.websiteSections("partly_deleted", true, "overview", true)), ["overview", "settings"]);
 });
 
 test("an alias's certificate light says on, on its way, waiting for DNS or http only", () => {

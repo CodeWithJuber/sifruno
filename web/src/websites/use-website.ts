@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AuthError } from "@/lib/auth-api";
 import { listCustomers } from "@/lib/customers-api";
 import type { CustomerList } from "@/lib/customers-api";
+import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { getSiteBackups } from "@/lib/site-backups-api";
 import type { SiteBackups } from "@/lib/site-backups-api";
 import type { SiteTabId } from "@/lib/site-page";
@@ -35,10 +36,14 @@ export interface WebsiteCustomer { username: string; off: boolean }
 export interface WebsiteCustomers { logins?: WebsiteCustomer[]; loading: boolean; failed: boolean; retry: () => void }
 
 // siteActions: whether the viewer may use the Settings tab's own actions.
+// A viewer without them that may read the website's PHP settings (a
+// customer's login) still has the Settings tab, to read them there.
 // customersAllowed: whether the viewer may read the customer logins (an
 // admin that is not viewing as a customer). When it is false the logins are
 // never asked for, and customers is undefined.
 export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boolean, customersAllowed = false) {
+  const { viewer } = useShell();
+  const readsPhpSettings = viewer.can(phpSettingsRoutes.read);
   const site = useRead<WebsiteDetail>(ownTabs.includes(tab) ? tabPages[tab] : undefined, (signal) => getWebsite(accountId, { signal }), "This website could not be loaded.");
   const live = Boolean(site.data) && site.data?.state !== "partly_deleted";
   const usage = useRead<WebsiteUsage>(undefined, (signal) => getUsage(accountId, { signal }), "The usage could not be loaded.", live);
@@ -68,7 +73,7 @@ export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boole
     usage: usage.data, usageFailed: Boolean(usage.problem) && !usage.data, retryUsage: usage.retry,
     backups: backups.data, backupsFailed: Boolean(backups.problem) && !backups.data, backupsReading: backups.loading && !backups.data,
     facts: data ? headerFacts(data, backups.data, Boolean(backups.problem) && !backups.data) : [],
-    sections: data ? websiteSections(data.state, siteActions, tab) : [],
+    sections: data ? websiteSections(data.state, siteActions, tab, readsPhpSettings) : [],
     customers,
     deleted, onDeleted, navigated, announcement, announcer,
   };

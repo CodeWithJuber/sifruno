@@ -2,6 +2,52 @@
 
 ## [Unreleased]
 
+### Added
+
+- Extract on a website's Files page, for an admin and the website's
+  customer. A `.zip`, `.tar`, `.tar.gz` or `.tgz` row offers
+  "Extract…". The dialog asks where to put the files:
+  - a new folder next to the archive, named after it (`shop.zip`
+    becomes `shop`, or `shop-2` when `shop` is taken);
+  - or the folder the archive is in, where "Replace files that are
+    already there" can be ticked.
+
+  While it works, the dialog says so and cannot be closed. Then one line
+  says what happened, for example "Extracted 214 files and 31 folders
+  into /public_html/shop. 2 links were not extracted." A refusal says
+  what happened, why and what to do, with the code under Technical
+  details.
+
+  The website's own user does the work, through the per-site file
+  helper (`internal/sitefiles`).
+  - **What it writes.** Only files (0644, or 0755 when marked
+    executable) and folders (0755). It never writes a link, device,
+    pipe, setuid, setgid or sticky bit; those entries are skipped and
+    counted.
+  - **What it refuses before writing anything.**
+    - An entry that would leave the folder, and a link in the way.
+    - Files or folders for the web server's working folder, which Files
+      already shows as locked.
+    - More than 100,000 entries, or names over 32 MiB in all.
+    - A file over 1 GiB, more than 4 GiB in all, or a packing ratio
+      over 200 past 16 MiB.
+    - A damaged or encrypted archive.
+    - Too little free space.
+    - A folder that gets new files but that the website's user cannot
+      write.
+  - **No half-written extract.** It unpacks into a hidden folder and
+    moves it into place, so a failure part-way leaves nothing.
+  - **New `.htaccess` files take effect.** On a live website an extract
+    asks for one restart of the web server, so a `.htaccess` inside an
+    extracted folder is applied at once. A refusal asks for none.
+  - **The route.** `POST /api/v1/websites/sites/{account_id}/files/extract`,
+    which an API token may not use, runs on the 15-minute transfer
+    limit. (Needs human review: the root broker, in
+    `internal/hostaccounts/store_files.go` and `htaccess_watch.go`, and
+    permissions, in the customer route table.)
+
+## [0.3.0] - 2026-12-12
+
 ### Changed
 
 - The DNS help says that this server serves websites over IPv4 only: a
@@ -136,48 +182,6 @@
   left out: it is not renewed on purpose.
 
 ### Added
-
-- Extract on a website's Files page, for an admin and the website's
-  customer. A `.zip`, `.tar`, `.tar.gz` or `.tgz` row offers
-  "Extract…". The dialog asks where to put the files:
-  - a new folder next to the archive, named after it (`shop.zip`
-    becomes `shop`, or `shop-2` when `shop` is taken);
-  - or the folder the archive is in, where "Replace files that are
-    already there" can be ticked.
-
-  While it works, the dialog says so and cannot be closed. Then one line
-  says what happened, for example "Extracted 214 files and 31 folders
-  into /public_html/shop. 2 links were not extracted." A refusal says
-  what happened, why and what to do, with the code under Technical
-  details.
-
-  The website's own user does the work, through the per-site file
-  helper (`internal/sitefiles`).
-  - **What it writes.** Only files (0644, or 0755 when marked
-    executable) and folders (0755). It never writes a link, device,
-    pipe, setuid, setgid or sticky bit; those entries are skipped and
-    counted.
-  - **What it refuses before writing anything.**
-    - An entry that would leave the folder, and a link in the way.
-    - Files or folders for the web server's working folder, which Files
-      already shows as locked.
-    - More than 100,000 entries, or names over 32 MiB in all.
-    - A file over 1 GiB, more than 4 GiB in all, or a packing ratio
-      over 200 past 16 MiB.
-    - A damaged or encrypted archive.
-    - Too little free space.
-    - A folder that gets new files but that the website's user cannot
-      write.
-  - **No half-written extract.** It unpacks into a hidden folder and
-    moves it into place, so a failure part-way leaves nothing.
-  - **New `.htaccess` files take effect.** On a live website an extract
-    asks for one restart of the web server, so a `.htaccess` inside an
-    extracted folder is applied at once. A refusal asks for none.
-  - **The route.** `POST /api/v1/websites/sites/{account_id}/files/extract`,
-    which an API token may not use, runs on the 15-minute transfer
-    limit. (Needs human review: the root broker, in
-    `internal/hostaccounts/store_files.go` and `htaccess_watch.go`, and
-    permissions, in the customer route table.)
 
 - Move a website here lists the moves in progress and the recent ones,
   newest first. It shows the moves among the server's 20 newest attempts

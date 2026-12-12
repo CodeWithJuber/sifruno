@@ -1,6 +1,6 @@
 import type { PasskeyStatus } from "./auth-api";
 import type { CustomerList } from "./customers-api";
-import { panelNameSetUp } from "./dns-help";
+import { certificatesOffNone, certificatesOffOn, panelNameSetUp } from "./dns-help";
 import type { InstallerStep } from "./dns-help";
 import type { BackupStorage } from "./site-backups-api";
 import type { Website } from "./websites-api";
@@ -214,19 +214,33 @@ export function customerLoginStep(reading: Reading<CustomerList>): Step {
   return { ...base, state: "todo", status: "Only you can sign in so far.", action: { ...page, label: "Give a customer a login" } };
 }
 
+// While certificates are not set up on this server (certificatesOffOn in
+// dns-help.ts, the rule of Home's own items and the Domains tab), a
+// website without a certificate gets none: the step is to do, says why in
+// Home's words, and opens the first such website's Domains and SSL tab,
+// which shows the installer's step. It never says one comes.
 export function alwaysHttpsStep(reading: Reading<Website[]>): Step {
   const base = { id: "always-https" as const, title: "Always use HTTPS", why: "Visitors always get the padlock, and browsers and search engines stop marking the sites as not secure." };
   const pending = unread(reading);
   if (pending) return { ...base, ...pending };
-  const sites = (reading as { data: Website[] }).data.filter((s) => s.state === "active");
+  const all = (reading as { data: Website[] }).data;
+  const sites = all.filter((s) => s.state === "active");
   if (sites.length === 0) return { ...base, state: "waiting", status: "This follows your first website.", action: { kind: "page", label: "Open Websites", to: "/websites" } };
   const secure = sites.filter((s) => s.https.on);
+  const without = sites.filter((s) => !s.https.on);
+  const off = certificatesOffOn(all) && without.length > 0;
+  const noneComes = off ? certificatesOffNone("this server", without.length) : "";
+  const domains = (site: Website): StepAction => ({ kind: "page", label: "Open Domains and SSL", to: sitePage(site, "domains") });
+  if (off && secure.length === 0) return { ...base, state: "todo", status: `No website has a certificate. ${noneComes}`, action: domains(without[0]) };
   if (secure.length === 0) {
     return { ...base, state: "waiting", status: `No website has a certificate yet. ${sites[0].domain} gets one by itself once its domain points at this server.`, action: { kind: "page", label: "Open Domains and SSL", to: sitePage(sites[0], "domains") } };
   }
   if (secure.some((s) => s.always_https === undefined)) return { ...base, state: "unknown", status: "This server does not report it. Check each website's Domains and SSL tab." };
   const plain = secure.find((s) => s.always_https === false);
   if (plain) return { ...base, state: "todo", status: `${plain.domain} still answers on plain http://.`, action: { kind: "page", label: "Turn it on", to: sitePage(plain, "domains") } };
+  if (off) {
+    return { ...base, state: "todo", status: `${plural(secure.length, "website sends", "websites send")} visitors to https://. ${plural(without.length, "website has", "websites have")} no certificate. ${noneComes}`, action: domains(without[0]) };
+  }
   const waiting = sites.length - secure.length;
   return { ...base, state: "done", status: `${plural(secure.length, "website sends", "websites send")} visitors to https://.${waiting ? ` ${plural(waiting, "website follows", "websites follow")} once its certificate comes.` : ""}` };
 }

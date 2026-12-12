@@ -839,6 +839,11 @@ test("the admin's website with no certificate while certificates are not set up 
   const many = home.homeModel({ ...ready, websites: ok([site(1, { ...noCertificate, certificates_set_up: false }), site(2, { ...noCertificate, certificates_set_up: false })]) }).attention.find((a) => a.id === "no-certificate");
   assert.deepEqual([many.title, many.detail, many.install, many.action], ["2 websites have no certificate", "Certificates are not set up on this server, so the panel cannot get any.", dns.certificatesSetUp, { label: "Open Websites", to: "/websites" }]);
   assert.equal(many.detail, dns.certificatesOffNone("this server", 2));
+  // Get started's Always use HTTPS agrees: it promises no certificate either.
+  const step = m.setup.steps.find((s) => s.id === "always-https");
+  assert.equal(step.state, "todo");
+  assert.match(step.status, /Certificates are not set up on this server, so the panel cannot get one\.$/);
+  assert.doesNotMatch(step.status, /once its certificate comes|by itself/);
   // Certificates set up, or an older server that cannot tell: it comes once the domain points here.
   for (const change of [{ certificates_set_up: true }, {}]) {
     const set = home.homeModel({ ...ready, websites: ok([site(2, { ...noCertificate, ...change })]) }).attention.find((a) => a.id === "no-certificate");

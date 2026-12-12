@@ -80,7 +80,8 @@ test("a move still reading the old server has no domain yet, so it is named by i
 test("a running move with its domain says which step of how many it is at", () => {
   const line = h.moveLine(move(10, "running"));
   assert.equal(line.title, "shop.example.com");
-  assert.equal(line.origin, "From old.example.com, hosting account alpha");
+  // The hosting account is the one the move makes here (it keeps the old account's name).
+  assert.equal(line.origin, "From old.example.com into hosting account alpha");
   assert.equal(line.detail, "Step 5 of 10: Copy the website's files");
   assert.equal(line.nameNote, "");
   assert.equal(line.problem, undefined);
@@ -162,28 +163,50 @@ test("the server makes one website at a time, and the page says so while it is b
 test("the list says it is the server's recent ones, not every move ever made", () => {
   assert.equal(h.listedJobs, 20);
   const lead = h.historyLead();
-  assert.match(lead, /20 most recent websites created or moved on this server/);
-  assert.match(lead, /older move is not listed/);
+  // The 20 are the server's newest attempts of every kind, failed ones and
+  // websites deleted since included (job.go maxListed), not 20 websites.
+  assert.equal(lead, "Moves under way and recent ones, among the server's 20 newest attempts to create or move a website (failed ones included). An older move is not listed.");
   assert.doesNotMatch(lead, internal);
   // Fewer than 20 answered: nothing older was left out.
   assert.deepEqual(h.emptyHistory(0), { title: "No recent moves", text: "Moves you start below are listed here while they run and after they end." });
   assert.deepEqual(h.emptyHistory(7), h.emptyHistory(0));
   // A full answer of other websites: an older move may exist.
-  assert.deepEqual(h.emptyHistory(20), { title: "No recent moves", text: "None of the 20 most recent websites created or moved on this server was a move; an older move is not listed. Moves you start below are listed here." });
+  assert.deepEqual(h.emptyHistory(20), { title: "No recent moves", text: "None of the server's 20 newest attempts to create or move a website was a move, so an older move is not listed. Moves you start below are listed here." });
 });
 
 test("a read that failed says what, why and what next, in the panel's words", () => {
   const p = h.historyReadProblem({ what: "Recent website setups could not be loaded.", why: "Website creation is not set up on this server", next: "Try again in a minute. The setup keeps running on the server.", technical: "GET /api/v1/websites/jobs returned HTTP 503 (Service Unavailable)", status: 503 });
   assert.equal(p.what, "The recent moves could not be read.");
   assert.equal(p.why, "Website creation is not set up on this server");
-  assert.equal(p.next, "Press Try again in a moment. A move that is running goes on on the server, and you can still start a move below.");
+  // The server sends 503 when website creation is not set up (internal/api
+  // wordpress.go): no move can start then, so the page does not offer one.
+  assert.equal(p.next, "Moves cannot start on this server until website creation is set up. The page tries again by itself; press Try again once it is.");
   assert.equal(p.technical, "GET /api/v1/websites/jobs returned HTTP 503 (Service Unavailable)");
   assert.equal(p.status, 503);
   const signedOut = h.historyReadProblem({ what: "x", why: "Your sign-in has ended.", next: "x", technical: "t", status: 401 });
   assert.equal(signedOut.next, "Sign in again. A move that is running goes on on the server.");
+  // A lost connection often means the panel restarted, and a move runs
+  // inside the panel (migrate.go), so a restart stops it (job.go interrupted).
+  const lost = h.historyReadProblem({ what: "x", why: "The panel could not reach its server.", next: "x", technical: "GET /api/v1/websites/jobs: network error", status: 0 });
+  assert.equal(lost.next, "If the panel restarted, a move that was running has stopped. Press Try again to see where each move is; the page also tries again by itself.");
+  const other = h.historyReadProblem({ what: "x", why: "The server answered with an error (HTTP 500).", next: "x", technical: "t", status: 500 });
+  assert.equal(other.next, "Press Try again; the page also tries again by itself. A move that is running goes on on the server.");
+  for (const q of [p, lost, other]) assert.doesNotMatch(q.next, /start a move below/);
   const websites = h.movesReadProblem({ what: "x", why: "The panel could not reach its server.", next: "x", technical: "GET /api/v1/websites/jobs: network error", status: 0 });
-  assert.deepEqual([websites.what, websites.why, websites.next], ["Moves in progress could not be read.", "The panel could not reach its server.", "Press Try again. Every website is still listed; only the mark on a website being moved here is missing."]);
-  for (const words of [p.what, p.next, signedOut.next, websites.what, websites.next]) assert.doesNotMatch(words, internal);
+  assert.deepEqual([websites.what, websites.why, websites.next], ["Moves in progress could not be read.", "The panel could not reach its server.", "If the panel restarted, a move that was running has stopped. Press Try again to see where it is; the page also tries again by itself. Every website is still listed."]);
+  assert.equal(h.movesReadProblem({ ...websites, status: 503 }).next, "Moves cannot start on this server until website creation is set up. Every website is still listed.");
+  // The marks are of recent moves only: never "every website being moved here".
+  assert.equal(h.movesReadProblem({ ...websites, status: 500 }).next, "Press Try again; the page also tries again by itself. Every website is still listed; only the marks of recent moves are missing.");
+  assert.equal(h.movesReadProblem({ ...websites, status: 401 }).next, "Sign in again.");
+  for (const words of [p.what, p.next, signedOut.next, lost.next, other.next, websites.what, websites.next]) assert.doesNotMatch(words, internal);
+});
+
+test("after a read that failed, the page reads again by itself, less often while it keeps failing, but not after a sign-in ended", () => {
+  // Never sooner than the 5 seconds it reads while a move runs; twice as long
+  // after each failure (move-queue.ts readDelay), at most a minute.
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 9].map((n) => h.rereadDelay(0, n)), [5000, 8000, 16000, 32000, 60000, 60000, 60000]);
+  assert.equal(h.rereadDelay(503, 1), 5000);
+  assert.equal(h.rereadDelay(401, 1), 0);
 });
 
 test("on the Websites list, a website being moved in is marked on its row, and a move with no row yet is said above the table", () => {
@@ -217,4 +240,103 @@ test("on the Websites list, a website being moved in is marked on its row, and a
   assert.equal(failedOnly.arriving.length, 0);
   // Website creations are not moves.
   assert.equal(h.movesIntoWebsites(sites, [create(35, "running")]).arriving.length, 0);
+});
+
+// fail() saves the failed step, the later steps skipped and the error with
+// the state still "running" (runner.go fail); it saves "failed" only after
+// undo() has removed the hosting account, which may take 3 minutes
+// (runner.go undoLimit).
+const filesError = { step: "files", what: "The website's files were not copied.", why: "The website's files were not copied. The old server stopped answering.", next: "Check that the old server is online, then start again.", technical: "step files: rsync exit 12" };
+const undoingSteps = () => steps(4, "failed", "skipped");
+
+test("a move that failed while the server removes what it made reads as failed, never Copying or Finishing", () => {
+  const line = h.moveLine(move(40, "running", { steps: undoingSteps(), error: filesError }));
+  assert.deepEqual([line.state, line.label, line.tone, line.open], ["failed", "Failed", "danger", "See what happened"]);
+  assert.equal(line.detail, "The server is removing what the move made here.");
+  assert.deepEqual(line.problem, { what: "The website's files were not copied.", why: "The old server stopped answering.", next: "Check that the old server is online, then start again.", technical: `step files: rsync exit 12\nJob: ${hex(40)}` });
+  // It still holds the server's one slot, so the page reads again until it ends.
+  assert.ok(h.underWay(line));
+  assert.ok(h.serverBusy([move(40, "running", { steps: undoingSteps(), error: filesError })]));
+  // The failed step alone is enough: the same save carries both.
+  assert.equal(h.moveLine(move(41, "running", { steps: undoingSteps(), error: null })).state, "failed");
+  // Without a domain yet, it stopped before the domain was read.
+  assert.equal(h.moveLine(move(42, "running", { domain: "", steps: steps(0, "failed", "skipped"), error: filesError })).nameNote, "It stopped before the website's domain was read.");
+  // On the Websites list it is not "being moved here", and makes no line above the table.
+  const into = h.movesIntoWebsites([{ account_id: "a".repeat(32) }], [move(40, "running", { steps: undoingSteps(), error: filesError })]);
+  assert.equal(into.arriving.length, 0);
+  assert.equal(into.rows.size, 0);
+});
+
+test("a moved website deleted since says so, and its last steps are not offered", () => {
+  // job.go RemovedAt: the website was deleted from its page; the server
+  // then refuses the move's last steps (migrate.go migrationJob, 409).
+  const line = h.moveLine({ ...move(43, "succeeded"), removed_at: at(90) });
+  assert.deepEqual([line.state, line.label, line.tone, line.open], ["removed", "Website deleted", "info", "Open the move"]);
+  assert.equal(line.detail, "The website was deleted from this server after the move, so its last steps no longer apply.");
+  assert.equal(h.moveLine({ ...move(44, "succeeded", { migration: record({ gate: "ready" }) }), removed_at: at(90) }).state, "removed");
+  assert.doesNotMatch(own(line), internal);
+  // Not a website being moved in either.
+  assert.equal(h.movesIntoWebsites([{ account_id: "a".repeat(32) }], [{ ...move(43, "succeeded"), removed_at: at(90) }]).rows.size, 0);
+});
+
+test("the list's answer keeps what the panel's job reader leaves out: when the website was deleted, and a server move's domain", () => {
+  const withSite = (job, site) => ({ ...job, migration: { ...job.migration, source_site: site } });
+  const raw = { jobs: [{ ...move(45, "succeeded"), removed_at: at(90) }, withSite(move(46, "running", { domain: "", steps: steps(0) }), "news.example.org"), move(47, "failed")] };
+  // What wordpress-api.ts parseJobList gives: neither field.
+  const parsed = raw.jobs.map(({ removed_at: _r, ...job }) => ({ ...job, migration: (({ source_site: _s, ...m }) => m)(job.migration) }));
+  const jobs = h.withExtras(raw, parsed);
+  assert.deepEqual(jobs.map((j) => [j.id, j.removed_at, j.source_site]), [[hex(45), at(90), ""], [hex(46), "", "news.example.org"], [hex(47), "", ""]]);
+  // Anything that is not a date or a domain is left out, as is a raw entry for another job.
+  assert.deepEqual(h.withExtras({ jobs: [{ ...raw.jobs[0], removed_at: "yesterday" }] }, [parsed[0]]).map((j) => j.removed_at), [""]);
+  assert.deepEqual(h.withExtras({ jobs: [withSite(raw.jobs[2], "<b>x</b>")] }, [parsed[2]]).map((j) => j.source_site), [""]);
+  assert.deepEqual(h.withExtras({ jobs: [raw.jobs[0]] }, [parsed[1]]).map((j) => [j.removed_at, j.source_site]), [["", ""]]);
+  assert.deepEqual(h.withExtras(undefined, [parsed[0]]).map((j) => j.removed_at), [""]);
+});
+
+test("a move from another Linux server is named by its domain from the start", () => {
+  // migrate.go keeps the website's domain as source_site when the move starts.
+  const line = h.moveLine({ ...move(48, "running", { domain: "", steps: steps(0), migration: record({ source_host: "web1.example.net" }) }), source_site: "news.example.org" });
+  assert.deepEqual([line.domain, line.title, line.nameNote, line.origin], ["news.example.org", "news.example.org", "", "From web1.example.net into hosting account alpha"]);
+  assert.equal(h.arrivingText(line), "Moving news.example.org here from web1.example.net: step 1 of 10. It is listed below once it is copied.");
+});
+
+test("a partly deleted website is not marked as being moved here", () => {
+  // websites.go lists a website whose delete removed its hosting account as
+  // "partly_deleted", from its job; it is not arriving.
+  const into = h.movesIntoWebsites([{ account_id: "a".repeat(32), state: "partly_deleted" }], [move(49, "succeeded")]);
+  assert.equal(into.rows.size, 0);
+  assert.equal(h.movesIntoWebsites([{ account_id: "a".repeat(32), state: "active" }], [move(49, "succeeded")]).rows.size, 1);
+});
+
+test("after a read that failed, a move that was under way keeps no spinner and says it is what the last read found", () => {
+  const running = h.staleLine(h.moveLine(move(10, "running")));
+  assert.deepEqual([running.state, running.stale, running.label, running.tone], ["running", true, "Not known now", "warning"]);
+  assert.equal(running.detail, "When last read: Step 5 of 10: Copy the website's files");
+  const finishing = h.staleLine(h.moveLine(move(14, "succeeded", { steps: steps(9) })));
+  assert.deepEqual([finishing.label, finishing.detail], ["Not known now", "When last read: Copied. Its last step removes the move's key from the old server."]);
+  // A failure stays a failure; only what the server was still doing is old.
+  const undoing = h.staleLine(h.moveLine(move(40, "running", { steps: undoingSteps(), error: filesError })));
+  assert.deepEqual([undoing.label, undoing.stale, undoing.detail], ["Failed", true, "When last read: The server is removing what the move made here."]);
+  // A move that had ended is as it was.
+  const copied = h.moveLine(move(11, "succeeded"));
+  assert.equal(h.staleLine(copied), copied);
+  // The list: stale only while a problem is shown.
+  const jobs = [move(10, "running"), move(11, "succeeded")];
+  assert.deepEqual(h.historyLines(jobs, undefined).map((l) => Boolean(l.stale)), [false, false]);
+  // Newest first: the copied move (11), then the running one (10).
+  assert.deepEqual(h.historyLines(jobs, { status: 0 }).map((l) => [l.id, Boolean(l.stale)]), [[hex(11), false], [hex(10), true]]);
+});
+
+test("the Websites list shows moves only for the admin's own session, and none while they could not be read again", () => {
+  const sites = [{ account_id: "a".repeat(32) }];
+  const jobs = [move(50, "running", { domain: "", steps: steps(0), username: "gamma", migration: record({ source_user: "gamma" }) }), move(29, "succeeded")];
+  const shown = h.websiteMoves(true, sites, jobs, undefined);
+  assert.deepEqual([shown.rows.size, shown.arriving.length], [1, 1]);
+  // Viewing as a customer: the list may stay open, with the admin's last answer in memory.
+  const viewAs = h.websiteMoves(false, sites, jobs, undefined);
+  assert.deepEqual([viewAs.rows.size, viewAs.arriving.length], [0, 0]);
+  // A read that failed: the problem says the marks are missing, so none is shown from an old answer.
+  const failed = h.websiteMoves(true, sites, jobs, { status: 0 });
+  assert.deepEqual([failed.rows.size, failed.arriving.length], [0, 0]);
+  assert.deepEqual(h.websiteMoves(true, undefined, undefined, undefined).arriving, []);
 });

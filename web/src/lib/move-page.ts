@@ -93,9 +93,18 @@ export function plainSteps(steps: JobStep[], v: VerifySummary | null, gate: Gate
   });
 }
 
+// A move that failed but still says "running": the server saves the failed
+// step, the later steps skipped and the error first, then removes what the
+// move made here (runner.go fail and undo, up to 3 minutes), and only then
+// saves "failed". While it runs no step fails, so either one tells.
+export function undoing(job: Pick<WebsiteJob, "state" | "steps"> & { error?: unknown }): boolean {
+  return job.state === "running" && (Boolean(job.error) || job.steps.some((s) => s.state === "failed"));
+}
+
 // The line under a move's title: where a running move is, what a stopped
 // one needs, or what a copied one waits for.
 export function moveStatus(job: Pick<WebsiteJob, "state" | "steps" | "error">, gate: Gate | undefined): string {
+  if (undoing(job)) return "The move failed. The server is removing what it made here; the old website still runs as before.";
   if (job.state === "running") {
     const at = job.steps.findIndex((s) => s.state === "running" || s.state === "pending");
     const step = job.steps[at];
@@ -113,14 +122,15 @@ export function moveStatus(job: Pick<WebsiteJob, "state" | "steps" | "error">, g
 export type RouteState = "done" | "current" | "next" | "failed" | "locked";
 export interface RoutePoint { key: "source" | "copy" | "compare" | "cutover"; label: string; detail: string; state: RouteState }
 
-export function moveRoute(job: Pick<WebsiteJob, "state" | "steps">, m: { source_host: string; gate: Gate; verify: VerifySummary | null }): RoutePoint[] {
+export function moveRoute(job: Pick<WebsiteJob, "state" | "steps"> & { error?: unknown }, m: { source_host: string; gate: Gate; verify: VerifySummary | null }): RoutePoint[] {
   const verifyStep = job.steps.find((s) => s.name === "verify");
   const v = m.verify;
   const comparing = Boolean(v?.running || verifyStep?.state === "running");
-  const failedAt = job.state === "failed" ? job.steps.find((s) => s.state === "failed") : undefined;
-  const copyFailed = job.state === "failed" && failedAt?.name !== "verify";
+  const failed = job.state === "failed" || undoing(job);
+  const failedAt = failed ? job.steps.find((s) => s.state === "failed") : undefined;
+  const copyFailed = failed && failedAt?.name !== "verify";
   const at = job.steps.findIndex((s) => s.state === "running" || s.state === "pending");
-  const copy: RoutePoint = job.state === "running" && !comparing
+  const copy: RoutePoint = job.state === "running" && !comparing && !failed
     ? { key: "copy", label: "Copy", detail: at >= 0 ? `Step ${at + 1} of ${job.steps.length}` : "Finishing", state: "current" }
     : copyFailed ? { key: "copy", label: "Copy", detail: "Stopped", state: "failed" }
     : { key: "copy", label: "Copy", detail: "Done", state: "done" };
@@ -203,13 +213,13 @@ export function failureTechnical(jobId: string, error: { step: string; technical
 // it reached, not the ones skipped after it stopped ("9 of 10 done" for a
 // move that stopped at the first step said the opposite of what happened).
 export interface StepsInView { focus: number; line: string }
-export function stepsInView(job: Pick<WebsiteJob, "state" | "steps">, ended: boolean): StepsInView {
+export function stepsInView(job: Pick<WebsiteJob, "state" | "steps"> & { error?: unknown }, ended: boolean): StepsInView {
   const total = job.steps.length;
   const failed = job.steps.findIndex((s) => s.state === "failed");
   const running = ended ? -1 : job.steps.findIndex((s) => s.state === "running");
   const next = job.state === "running" && running < 0 ? job.steps.findIndex((s) => s.state === "pending") : -1;
   const focus = failed >= 0 ? failed : running >= 0 ? running : next;
-  if (job.state === "failed" && failed >= 0) return { focus, line: `stopped at step ${failed + 1} of ${total}` };
+  if ((job.state === "failed" || undoing(job)) && failed >= 0) return { focus, line: `stopped at step ${failed + 1} of ${total}` };
   if (job.state === "running" && focus >= 0) return { focus, line: `step ${focus + 1} of ${total}` };
   const done = job.steps.filter((s) => s.state === "done" || s.state === "skipped").length;
   return { focus, line: `${done} of ${total} done` };

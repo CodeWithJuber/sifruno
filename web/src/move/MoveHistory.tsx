@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CircleCheck, CircleMinus, CircleX, Info, LoaderCircle } from "lucide-react";
+import { ArrowRight, CircleCheck, CircleDashed, CircleMinus, CircleSlash, CircleX, Info, LoaderCircle } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -8,10 +8,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { dateLabel } from "@/lib/api";
-import { emptyHistory, historyLead, historyReadProblem, recentMoves, serverBusy, slotMove, slotNote } from "@/lib/move-history";
-import type { MoveLine, MoveProblem, MoveState } from "@/lib/move-history";
-import { listWebsiteJobs, WordPressApiError } from "@/lib/wordpress-api";
-import type { WebsiteJob } from "@/lib/wordpress-api";
+import { emptyHistory, historyLead, historyLines, historyReadProblem, recentMovesPollMs, rereadDelay, serverBusy, slotMove, slotNote, withExtras } from "@/lib/move-history";
+import type { MoveLine, MoveProblem, MoveState, RecentJob } from "@/lib/move-history";
+import { parseJobList, readTimeoutMs, request, WordPressApiError } from "@/lib/wordpress-api";
 import { useShell } from "@/shell/context";
 
 // Move a website here's recent moves: the moves among the server's recent
@@ -28,10 +27,22 @@ import { useShell } from "@/shell/context";
 // Refresh and on Try again, and again every 5 seconds while the server
 // still works on a website (lib/move-history.ts serverBusy), so a running
 // move's step and its end show without a reload. A read that fails keeps
-// the last answer and stops reading until Try again.
+// the last answer, which the list then marks as what the last read found,
+// and reads again by itself, less often while it keeps failing (at most a
+// minute apart), except after a sign-in ended.
 // It lives here, not in move-state.ts, because the Websites list uses it:
 // move-state.ts brings the move screens' API clients and New website with it.
-export const recentMovesPollMs = 5000;
+
+// The list as wordpress-api.ts reads it, with the two fields its reader
+// leaves out (lib/move-history.ts withExtras): when a website was deleted
+// since, and a move's domain known from its start.
+const jobsURL = "/api/v1/websites/jobs";
+async function readRecentJobs(signal: AbortSignal): Promise<RecentJob[]> {
+  const raw = await request("list", jobsURL, { timeoutMs: readTimeoutMs, signal });
+  const jobs = parseJobList(raw);
+  if (!jobs) throw new WordPressApiError(0, "The recent moves could not be read.", "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `GET ${jobsURL}: response did not match the website job contract`);
+  return withExtras(raw, jobs);
+}
 
 const problemOf = (error: unknown): Problem => error instanceof WordPressApiError
   ? { what: error.message, why: error.detail, next: error.next, technical: error.technical, status: error.status }
@@ -39,23 +50,32 @@ const problemOf = (error: unknown): Problem => error instanceof WordPressApiErro
 
 export function useRecentMoves(enabled: boolean) {
   const { revision } = useShell();
-  const [jobs, setJobs] = useState<WebsiteJob[]>();
+  const [jobs, setJobs] = useState<RecentJob[]>();
   const [problem, setProblem] = useState<Problem>();
   const [loading, setLoading] = useState(enabled);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!enabled) return;
+    // Not read (a customer, or an admin viewing as one): nothing of an
+    // earlier read is kept, since the screen may stay open across the switch.
+    if (!enabled) { setJobs(undefined); setProblem(undefined); setLoading(false); return; }
     let live = true;
     let timer: number | undefined;
+    let failures = 0;
     const controller = new AbortController();
     const read = async () => {
       try {
-        const next = await listWebsiteJobs({ signal: controller.signal });
+        const next = await readRecentJobs(controller.signal);
         if (!live) return;
+        failures = 0;
         setJobs(next); setProblem(undefined);
         if (serverBusy(next)) timer = window.setTimeout(() => void read(), recentMovesPollMs);
       } catch (error) {
-        if (live) setProblem(problemOf(error));
+        if (!live) return;
+        const p = problemOf(error);
+        setProblem(p);
+        failures += 1;
+        const wait = rereadDelay(p.status, failures);
+        if (wait > 0) timer = window.setTimeout(() => void read(), wait);
       } finally {
         if (live) setLoading(false);
       }
@@ -72,15 +92,18 @@ type Recent = ReturnType<typeof useRecentMoves>;
 
 // ---- The list ------------------------------------------------------------------------
 
-const icons: Record<MoveState, typeof CircleCheck> = { running: LoaderCircle, finishing: LoaderCircle, comparing: LoaderCircle, copied: CircleCheck, ready: CircleCheck, failed: CircleX, stopped: CircleMinus };
+const icons: Record<MoveState, typeof CircleCheck> = { running: LoaderCircle, finishing: LoaderCircle, comparing: LoaderCircle, copied: CircleCheck, ready: CircleCheck, removed: CircleSlash, failed: CircleX, stopped: CircleMinus };
 const spinning = "text-primary motion-safe:animate-spin";
-const iconTone: Record<MoveState, string> = { running: spinning, finishing: spinning, comparing: spinning, copied: "text-success", ready: "text-success", failed: "text-destructive", stopped: "text-warning" };
+const iconTone: Record<MoveState, string> = { running: spinning, finishing: spinning, comparing: spinning, copied: "text-success", ready: "text-success", removed: "text-muted-foreground", failed: "text-destructive", stopped: "text-warning" };
+// A line from the last answer while the list could not be read again: no spinner.
+const staleIcon = (state: MoveState) => state === "failed" || state === "stopped" ? icons[state] : CircleDashed;
 const badges: Record<MoveLine["tone"], "secondary" | "success" | "warning" | "destructive"> = { info: "secondary", success: "success", warning: "warning", danger: "destructive" };
 
 // The server is making or moving a website now: a new move would be
 // refused until it ends. Said above the choice of where the website is,
-// where a person starts one, with a link to the move that holds it.
-export function MoveBusyNote({ jobs }: { jobs: WebsiteJob[] | undefined }) {
+// where a person starts one, with a link to the move that holds it. Not
+// said from an answer the list could not read again.
+export function MoveBusyNote({ jobs }: { jobs: RecentJob[] | undefined }) {
   const note = jobs ? slotNote(jobs) : "";
   if (!note) return null;
   const holder = slotMove(jobs ?? []);
@@ -111,9 +134,10 @@ function LineProblem({ problem, stopped }: { problem: MoveProblem; stopped: bool
 }
 
 function HistoryLine({ line }: { line: MoveLine }) {
-  const Icon = icons[line.state];
-  return <li className="flex min-w-0 items-start gap-3 p-3 text-sm" data-testid="move-history-line" data-job={line.id} data-state={line.state}>
-    <Icon className={`mt-0.5 size-4 shrink-0 ${iconTone[line.state]}`} aria-hidden="true" />
+  const Icon = line.stale ? staleIcon(line.state) : icons[line.state];
+  const tone = line.stale ? (line.state === "failed" || line.state === "stopped" ? iconTone[line.state] : "text-warning") : iconTone[line.state];
+  return <li className="flex min-w-0 items-start gap-3 p-3 text-sm" data-testid="move-history-line" data-job={line.id} data-state={line.state} data-stale={line.stale ? "true" : undefined}>
+    <Icon className={`mt-0.5 size-4 shrink-0 ${tone}`} aria-hidden="true" />
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="min-w-0 font-medium wrap-anywhere text-foreground" data-testid="move-history-name">
@@ -137,7 +161,7 @@ function HistoryLine({ line }: { line: MoveLine }) {
 
 export function MoveHistory({ recent }: { recent: Recent }) {
   const { jobs, problem, loading, retry } = recent;
-  const lines = jobs ? recentMoves(jobs) : [];
+  const lines = jobs ? historyLines(jobs, problem) : [];
   const empty = jobs ? emptyHistory(jobs.length) : undefined;
   return <section className="flex flex-col gap-3" aria-labelledby="move-history-heading" aria-busy={loading && !jobs ? true : undefined} data-testid="move-history">
     <div className="flex flex-col gap-1">

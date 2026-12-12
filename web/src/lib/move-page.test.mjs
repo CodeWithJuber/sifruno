@@ -69,6 +69,30 @@ test("a move's status line says where it is and what comes next", () => {
   assert.equal(page.moveStatus({ ...running, state: "succeeded" }, "closed"), "Next: check the differences with the old website.");
 });
 
+// runner.go fail() saves the failed step, the later steps skipped and the
+// error while the move still says "running"; it says "failed" only after
+// undo() has removed what the move made here, which may take 3 minutes
+// (runner.go undoLimit).
+test("a move that failed but still says running is told as failed, never as finishing", () => {
+  const error = { step: "files", what: "The website's files could not be copied.", why: "The old server stopped answering.", next: "Start again.", technical: "" };
+  const undoing = { state: "running", error, steps: [step("source", "done"), step("files", "failed"), step("verify", "skipped"), step("key", "skipped")] };
+  const said = "The move failed. The server is removing what it made here; the old website still runs as before.";
+  assert.equal(page.undoing(undoing), true);
+  assert.equal(page.moveStatus(undoing, "closed"), said);
+  // The failed step alone is enough: the same save carries both.
+  assert.equal(page.undoing({ ...undoing, error: null }), true);
+  assert.equal(page.moveStatus({ ...undoing, error: null }, "closed"), said);
+  // Its route shows the copy stopped, not a copy still under way.
+  assert.deepEqual(page.moveRoute(undoing, { source_host: "old.example.com", gate: "closed", verify: null }).map((p) => `${p.key}:${p.state}:${p.detail}`).slice(1),
+    ["copy:failed:Stopped", "compare:next:", "cutover:next:"]);
+  // Its folded Steps show the failed step, counted as where it stopped.
+  assert.deepEqual(page.stepsInView(undoing, false), { focus: 1, line: "stopped at step 2 of 4" });
+  // A move that runs is not undoing, nor a copied one whose comparison or key step failed.
+  assert.equal(page.undoing({ state: "running", error: null, steps: [step("source", "done"), step("files", "running")] }), false);
+  assert.equal(page.undoing({ state: "succeeded", error: null, steps: [step("verify", "failed"), step("key", "failed")] }), false);
+  assert.equal(page.undoing({ state: "failed", error, steps: [step("files", "failed")] }), false);
+});
+
 test("the gate's badge names Cutover and is calm until it is ready", () => {
   assert.deepEqual(Object.fromEntries(Object.entries(page.gateBadge).map(([k, v]) => [k, v.label])), { closed: "Cutover locked", open: "Cutover allowed", accepted: "Cutover allowed", ready: "Ready for Cutover" });
   assert.equal(page.gateBadge.ready.tone, "default");

@@ -36,7 +36,9 @@ import (
 // mod_php 8.3.6, and with PHP-FPM 8.3.6 behind proxy_fcgi, did so on a
 // running server. sitesource's HtaccessFolderPHP judges a site's lines by
 // its PHP and its lines' <IfModule> sections, and FolderPHPFileNotes names
-// those that do not carry, one note per file.
+// those that do not carry, one note per file. A move from another server
+// judges the root .htaccess's lines the same way (HtaccessRootPHP, on
+// SiteConversion.RootLines, which RootPHPSettings makes the site's own).
 //
 // For a request, ap_directory_walk (server/request.c of
 // github.com/apache/httpd, 2.4.58) merges, from the document root down to
@@ -74,7 +76,9 @@ import (
 // note each, not a refusal of the site.
 
 // FolderPHPLine is one PHP line mod_php applied to one folder below the
-// document root and the folders below it. Path is the folder as a
+// document root and the folders below it, or, with Path "/", one line of
+// the root .htaccess that carries for the whole site
+// (SiteConversion.RootLines). Path is the folder as a
 // protected folder's ("/blog/wp-admin/"); File and Line are where the line
 // stands; Directive is php_value, php_flag, php_admin_value or
 // php_admin_flag, in lower case, and Name and Value are its two words as
@@ -468,12 +472,12 @@ func more(n int) string {
 const maxFolderFileNotes = 16
 
 // FolderPHPFileNotes names the .htaccess PHP lines of a site's folders
-// (SiteConversion.FolderLines) that a move does not carry for one reason
-// that holds for every one of them: why says what they did on the old
-// server and what to do, without a full stop. It gives one note per file,
-// with its folder, its first line and how many more it holds, in the
-// order the lines come: at most maxFolderFileNotes, and one more that
-// counts the other files.
+// (SiteConversion.FolderLines), or of its root .htaccess (RootLines, Path
+// "/"), that a move does not carry for one reason that holds for every
+// one of them: why says what they did on the old server and what to do,
+// without a full stop. It gives one note per file, with its folder, its
+// first line and how many more it holds, in the order the lines come: at
+// most maxFolderFileNotes, and one more that counts the other files.
 func FolderPHPFileNotes(lines []FolderPHPLine, why string) []FolderPHPNote {
 	type file struct {
 		first FolderPHPLine
@@ -497,7 +501,11 @@ func FolderPHPFileNotes(lines []FolderPHPLine, why string) []FolderPHPNote {
 			break
 		}
 		l := f.first
-		out = append(out, FolderPHPNote{File: l.File, Line: l.Line, Text: "The PHP settings in the .htaccess of the folder " + clipName(l.Path) + " (" + clipName(l.File) + " line " + strconv.Itoa(l.Line) + more(f.lines-1) + ") are not carried: " + strings.TrimSuffix(why, ".") + "."})
+		file := "the .htaccess of the folder " + clipName(l.Path)
+		if l.Path == "/" {
+			file = "the website's .htaccess"
+		}
+		out = append(out, FolderPHPNote{File: l.File, Line: l.Line, Text: "The PHP settings in " + file + " (" + clipName(l.File) + " line " + strconv.Itoa(l.Line) + more(f.lines-1) + ") are not carried: " + strings.TrimSuffix(why, ".") + "."})
 	}
 	return out
 }

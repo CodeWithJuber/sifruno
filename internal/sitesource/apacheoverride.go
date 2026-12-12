@@ -491,16 +491,18 @@ func (r htaccessRead) lines() string {
 	return t
 }
 
-// neverRead says why Apache did not read a folder's .htaccess (r.by is
-// set: without an AllowOverride line Apache reads it).
-func (r htaccessRead) neverRead() string {
-	return r.by.line() + " holds for the folder, with no AllowOverrideList"
+// neverRead says why Apache did not read the .htaccess of place ("the
+// folder", "the website's document root"); r.by is set: without an
+// AllowOverride line Apache reads it.
+func (r htaccessRead) neverRead(place string) string {
+	return r.by.line() + " holds for " + place + ", with no AllowOverrideList"
 }
 
-// refused says why Apache answered with an error for a line of a folder's
-// .htaccess with directive (in lower case) that it read.
-func (r htaccessRead) refused(directive string) string {
-	t := "no AllowOverride line holds for the folder, and without one Apache 2.4 lets a .htaccess hold no directive"
+// refused says why Apache answered with an error for a line with
+// directive (in lower case) that it read in the .htaccess of place ("the
+// folder", "the website's document root").
+func (r htaccessRead) refused(directive, place string) string {
+	t := "no AllowOverride line holds for " + place + ", and without one Apache 2.4 lets a .htaccess hold no directive"
 	if r.by != nil {
 		t = r.by.line() + " holds there and does not allow " + directive + " (it needs Options)"
 	}
@@ -515,11 +517,11 @@ func (r htaccessRead) refused(directive string) string {
 // AllowOverride None held for its folder and no AllowOverrideList named a
 // directive for it (htaccessRead): its lines did nothing there, and the
 // copy carries those the move carries from any .htaccess, so a person
-// checks the folder before cutover. A file with no line but its folder's
-// PHP lines, which HtaccessFolderPHP leaves out and names, is not one;
-// nor is one of a site served by another web server, or whose Apache
-// Sifruno cannot judge. At most maxFolderBrokenFiles, and one more that
-// counts the rest.
+// checks the folder before cutover. A file with no line but PHP lines,
+// which HtaccessFolderPHP, or HtaccessRootPHP for the root .htaccess,
+// leaves out and names, is not one; nor is one of a site served by
+// another web server, or whose Apache Sifruno cannot judge. At most
+// maxFolderBrokenFiles, and one more that counts the rest.
 func UnreadHtaccess(site ServerSite, files []htaccess.FileResult) []htaccess.FileWarning {
 	if site.Server != "apache" {
 		return nil
@@ -536,7 +538,7 @@ func UnreadHtaccess(site ServerSite, files []htaccess.FileResult) []htaccess.Fil
 		case len(out) == maxFolderBrokenFiles:
 			left++
 		default:
-			out = append(out, htaccess.FileWarning{File: f.Path, Directive: "AllowOverride", Reason: "the old server's Apache never read this file, because " + r.neverRead() + ", so its rules did nothing there. The copy applies the rules Sifruno carries from it to the folder " + clip(f.URLPath) + " and those below it: check them before cutover, and if they are not wanted, delete the file on the old server before the move."})
+			out = append(out, htaccess.FileWarning{File: f.Path, Directive: "AllowOverride", Reason: "the old server's Apache never read this file, because " + r.neverRead("the folder") + ", so its rules did nothing there. The copy applies the rules Sifruno carries from it to the folder " + clip(f.URLPath) + " and those below it: check them before cutover, and if they are not wanted, delete the file on the old server before the move."})
 		}
 	}
 	if left > 0 {

@@ -150,7 +150,7 @@ The Admin's sidebar today:
 ### J14. DNS, SSL, mail: what exists
 
 - **[E] DNS:** no zone management. The Domains and SSL tab shows the record to add at the DNS provider (`web/src/lib/site-domains-api.ts:197`). `internal/dnshost` is being replaced by PowerDNS (AGENTS.md). `internal/whmapi` (frozen) has DNS and mail calls, but they are not Admin UX.
-- **[E] SSL:** automatic Let's Encrypt per domain. If ACME is not set up, the Admin is told: "On the server, as root, run the installer again with your email address: ./install.sh --acme-email …" (`site-domains-api.ts:191`). If no certificate comes, they are told to check `journalctl` (`:197`). There is no "Try again now" button.
+- **[E] SSL:** automatic Let's Encrypt per domain. If ACME is not set up, the Admin is told: "On the server, as root, run the installer again with your email address: ./install.sh --acme-email …" (`site-domains-api.ts:191`). If no certificate comes, they are told to check `journalctl` (`:197`). There is no "Try again now" button. (Built since: ux-site-warnings says at the top of Domains and SSL when a certificate has not renewed (14 days or fewer left), why where the panel can tell (certificates not set up, the website's folder changed) and otherwise the most common cause, with the next step and, for an admin, the log command for that domain. The server still does not say why a renewal failed, and there is still no "Try again now".)
 - **[E] Mail:** none in the panel. There is no "Email" menu, although AGENTS.md uses "Email" as its example menu name. `internal/mailhost` is being replaced by Stalwart.
 
 ### J15. Server health, updates, security

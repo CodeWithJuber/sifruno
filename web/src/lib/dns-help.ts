@@ -323,8 +323,30 @@ export interface InstallerStep { after: string; command: string; fill: string }
 
 const installer = "/usr/local/lib/sifruno/bin/get.sh";
 const rerun = (option: string) => `sudo bash ${installer} --version RELEASE -- OPTIONS ${option}`;
-const rerunFill = "RELEASE: the release this server runs, as Updates shows it, such as v1.3.0. OPTIONS: the options it was installed with, or nothing if there were none. sudo cat /etc/sifruno/install-options shows them, one key=value line each: panel_host=NAME is --panel-host NAME, acme_email=ADDRESS is --acme-email ADDRESS, public_ip=ADDRESS is --public-ip ADDRESS, firewall=no is --no-firewall. A server installed before that file has none: give the options you installed it with.";
+const optionExamples = [
+  "panel_host=NAME is --panel-host NAME,",
+  "acme_email=ADDRESS is --acme-email ADDRESS,",
+  "public_ip=ADDRESS is --public-ip ADDRESS,",
+  "firewall=no is --no-firewall.",
+];
+const optionNote = "A server installed before that file has none: give the options you installed it with.";
+const optionHelp = "the options it was installed with, or nothing if there were none.";
+const optionCommand = "sudo cat /etc/sifruno/install-options";
+const optionIntro = "shows them, one key=value line each:";
+const options = `${optionHelp} ${optionCommand} ${optionIntro} ${optionExamples.join(" ")} ${optionNote}`;
+const rerunFill = `RELEASE: the release this server runs, as Updates shows it, such as v1.3.0. OPTIONS: ${options}`;
 const yourAddress = "YOUR-ADDRESS: an email address you read, at a domain you own. Let's Encrypt refuses addresses at example.com.";
+
+// Keep fill as plain text for notices that don't render InstallerSteps.
+export function installerRows(fill: string) {
+  return fill.split(/ (?=[A-Z-]+: )/).map((line) => {
+    const label = line.match(/^([A-Z-]+): /)?.[1];
+    const description = label ? line.slice(label.length + 2) : line;
+    return label === "OPTIONS" && description === options
+      ? { label, description: optionHelp, command: optionCommand, intro: optionIntro, examples: optionExamples, note: optionNote }
+      : { label, description, command: "", intro: "", examples: [], note: "" };
+  });
+}
 
 // Website certificates: --acme-email turns them on (install.sh).
 export const certificatesSetUp: InstallerStep = {

@@ -8,8 +8,13 @@
 // sends; the server stays the authority. Pure pieces and the three
 // requests; no React.
 
-export type FindingKind = "disk" | "certificate" | "backup";
-export interface Finding { key: string; kind: FindingKind; title: string; detail: string; since: string; website?: string }
+// The kinds of finding the server makes (internal/alerts/alerts.go). A
+// finding of a kind this page does not know, from a newer server, is kept
+// with its own words (parseFinding), so its kind is any plain word.
+export const findingKinds = ["disk", "website-disk", "certificate", "backup", "recovery", "restore-test"] as const;
+export type FindingKind = typeof findingKinds[number];
+export const knownKind = (kind: string): kind is FindingKind => (findingKinds as readonly string[]).includes(kind);
+export interface Finding { key: string; kind: FindingKind | (string & {}); title: string; detail: string; since: string; website?: string }
 export interface Delivery { at: string; test: boolean; delivered: boolean; status: number; reason: string }
 export interface AlertsState {
   enabled: boolean; webhook_set: boolean; webhook_host: string;
@@ -25,14 +30,21 @@ export const testRoute = "POST /api/v1/alerts/test";
 // ---- What is checked ----------------------------------------------------------
 
 export const diskFullPercent = 85;
+// The server's WebsiteDiskNearPercent: the website page's own line
+// (usageWarningPercent in site-tools-api.ts, which this module cannot
+// import; alerts-api.test.mjs holds the three equal).
+export const websiteDiskPercent = 80;
 export const certificateDays = 14;
 export const checkMinutes = 5;
 
 // The fixed list, in the words Settings shows.
 export const whatIsChecked: readonly string[] = [
   `A disk volume is ${diskFullPercent}% full or more.`,
+  `A website has used ${websiteDiskPercent}% or more of its disk space.`,
   `A website's certificate ends within ${certificateDays} days, or has ended.`,
   "A website's last backup failed.",
+  "A hosting account needs a check, which holds up every change to every hosting account.",
+  "The last restore test failed.",
 ];
 
 // What a webhook is, and where one comes from, without naming brands.
@@ -43,24 +55,40 @@ export const webhookHelp = "A webhook is a web address that turns a message into
 // A website's id, as the server makes it: 32 lowercase hex characters.
 const websiteId = /^[a-f0-9]{32}$/;
 
+export type SitePage = "site-domains" | "site-backups" | "site-files" | "site-settings";
 export type FixLink =
-  | { page: "storage"; label: string }
-  | { page: "site-domains" | "site-backups"; accountId: string; label: string };
+  | { page: "storage" | "backups" | "accounts"; label: string }
+  | { page: SitePage; accountId: string; label: string };
 
 // The screen that fixes the finding, or undefined when the finding names
-// no website it could open.
-export function fixLink(f: Finding): FixLink | undefined {
+// no website it could open, or is of a kind this page does not know.
+// A website near or at its disk limit: its Files tab, as its Limits (on
+// its Settings tab) are processes, memory and CPU, not disk space. A
+// hosting account that needs a check: a website's Settings tab, where Use
+// current public_html is, or the Hosting accounts list for another
+// account. The restore test is the server's: Server, Backups.
+export function fixLink(f: Pick<Finding, "kind" | "website">): FixLink | undefined {
   switch (f.kind) {
     case "disk": return { page: "storage", label: "Open Server, Storage" };
+    case "website-disk": return f.website ? { page: "site-files", accountId: f.website, label: "Open its Files tab" } : undefined;
     case "certificate": return f.website ? { page: "site-domains", accountId: f.website, label: "Open its Domains and SSL tab" } : undefined;
     case "backup": return f.website ? { page: "site-backups", accountId: f.website, label: "Open its Backups tab" } : undefined;
+    case "recovery": return f.website ? { page: "site-settings", accountId: f.website, label: "Open its Settings tab" } : { page: "accounts", label: "Open Hosting accounts" };
+    case "restore-test": return { page: "backups", label: "Open Server, Backups" };
+    default: return undefined;
   }
 }
 
+const sitePageSegment: Record<SitePage, string> = { "site-domains": "domains", "site-backups": "backups", "site-files": "files", "site-settings": "settings" };
+
 // The address of the screen that fixes it, for a link that takes a string.
 export function fixHref(link: FixLink): string {
-  if (link.page === "storage") return "/server/storage";
-  return `/websites/sites/${link.accountId}/${link.page === "site-domains" ? "domains" : "backups"}`;
+  switch (link.page) {
+    case "storage": return "/server/storage";
+    case "backups": return "/server/backups";
+    case "accounts": return "/customers/accounts";
+    default: return `/websites/sites/${link.accountId}/${sitePageSegment[link.page]}`;
+  }
 }
 
 // ---- A finding on Home -------------------------------------------------------------
@@ -78,7 +106,7 @@ export const homeAlertWords = {
   offerLead: "These are shown in the panel only.",
   offerLink: "Get these as messages",
   // When the read failed: Home still shows its own checks.
-  unread: "The server checks (disk space, certificates, backups) could not be read, so this list may be missing something.",
+  unread: "The server checks (disk space, certificates, backups, hosting accounts) could not be read, so this list may be missing something.",
   tryAgain: "Try again",
   trying: "Trying…",
   // A finding that names no screen of its own.
@@ -109,16 +137,24 @@ export function shortDetail(f: Pick<Finding, "detail">, limit = shortDetailLette
 // What a finding puts at risk, which orders Home's list (home-model.ts
 // attentionOrder): an expired certificate stops visitors (a security
 // warning or plain http://); a failed backup loses data if the website is
-// lost; a full disk and a certificate that ends soon need a look soon. The
-// server words an expired certificate's title "… has expired"
-// (internal/alerts/checks.go); the finding has no end date of its own.
+// lost; a website out of disk space cannot save new files; a hosting
+// account that needs a check stops every change, its own backups among
+// them; a failed restore test leaves the backups unproven; a full disk, a
+// website near its disk limit and a certificate that ends soon need a look
+// soon, as does a kind this page does not know. The server words an
+// expired certificate's title "… has expired" and keys a full website
+// "website-disk:<id>:full" (internal/alerts/checks.go); neither finding
+// carries its date or its numbers apart from its words.
 export type FindingImpact = "visitors" | "data" | "soon";
-export function findingImpact(f: Pick<Finding, "kind" | "title">): FindingImpact {
-  if (f.kind === "backup") return "data";
-  if (f.kind === "certificate" && f.title.endsWith(" has expired")) return "visitors";
-  return "soon";
+export function findingImpact(f: Pick<Finding, "kind" | "title"> & { key?: string }): FindingImpact {
+  switch (f.kind) {
+    case "backup": case "recovery": case "restore-test": return "data";
+    case "website-disk": return f.key?.endsWith(":full") ? "data" : "soon";
+    case "certificate": return f.title.endsWith(" has expired") ? "visitors" : "soon";
+    default: return "soon";
+  }
 }
-export const findingTone = (f: Pick<Finding, "kind" | "title">): "danger" | "warning" => findingImpact(f) === "soon" ? "warning" : "danger";
+export const findingTone = (f: Pick<Finding, "kind" | "title"> & { key?: string }): "danger" | "warning" => findingImpact(f) === "soon" ? "warning" : "danger";
 
 // Whether Home offers "Get these as messages": something needs attention
 // and no webhook address is saved. Nothing when all is fine.
@@ -207,14 +243,18 @@ type ObjectValue = Record<string, unknown>;
 const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown, max = 4096): v is string => typeof v === "string" && v.length <= max;
 const keysWithin = (v: ObjectValue, allowed: readonly string[]) => Object.keys(v).every((key) => allowed.includes(key) || (key === "$schema" && text(v[key])));
-const kinds: readonly string[] = ["disk", "certificate", "backup"];
+// A kind is a plain word, as the server's are: a known one (findingKinds)
+// or a newer server's, which is kept with its own title and detail and no
+// link, rather than refusing the whole answer and with it every other
+// finding and the settings.
+const kindForm = /^[a-z][a-z0-9-]{0,39}$/;
 const count = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
 
 function parseFinding(v: unknown): Finding | undefined {
   if (!object(v) || !keysWithin(v, ["key", "kind", "title", "detail", "since", "website"])) return undefined;
-  if (!text(v.key, 200) || !text(v.kind) || !kinds.includes(v.kind) || !text(v.title, 500) || !text(v.detail) || !text(v.since, 64)) return undefined;
+  if (!text(v.key, 200) || !text(v.kind) || !kindForm.test(v.kind) || !text(v.title, 500) || !text(v.detail) || !text(v.since, 64)) return undefined;
   if (v.website !== undefined && (!text(v.website) || !websiteId.test(v.website))) return undefined;
-  return { key: v.key, kind: v.kind as FindingKind, title: v.title, detail: v.detail, since: v.since, ...(v.website !== undefined ? { website: v.website as string } : {}) };
+  return { key: v.key, kind: v.kind, title: v.title, detail: v.detail, since: v.since, ...(v.website !== undefined ? { website: v.website as string } : {}) };
 }
 
 function parseDelivery(v: unknown): Delivery | null | undefined {

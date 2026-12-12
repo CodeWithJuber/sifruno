@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { alwaysHttps, certificateOrigin, certificatesNotSetUp, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
+import { aliasHttps, alwaysHttps, certificateOrigin, certificatesNotSetUp, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
 import type { SiteDomains as Domains, WebsiteRedirect } from "@/lib/site-domains-api";
 import { addressFrom, recordNames, renewalMissed, renewalNotice, startsOpen } from "@/lib/dns-help";
 import { siteTab } from "@/lib/site-page";
@@ -327,7 +327,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
     {/* Home lists certificates of live websites only, as here. */}
     {live && <RenewalMissed site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} canFiles={canFiles} />}
 
-    {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}
+    {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} canFiles={canFiles} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}
       status={d.busy === undefined ? d.said("always-https") : ""} failure={d.failed("always-https")} onChange={(on) => void d.setHttps(on)} />}
 
     <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="domains-list-heading" data-testid="domains-section">
@@ -357,6 +357,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
               </Button>}
             </span>
           </div>
+          {alias.https === "off" && <p className="text-sm text-muted-foreground" data-testid="domain-https-note">{aliasHttps(alias.https, !viewer.restricted, hostName).detail}</p>}
           {/* The Main domain's card below covers its www. */}
           {alias.https === "waiting_for_dns" && !mainNames.includes(alias.name) && <details className="text-sm" data-testid="domain-https-note">
             <summary className={disclosure} data-testid="show-dns"><DnsWords words={dnsTitle(alias.name)} /></summary>
@@ -442,9 +443,9 @@ export function SiteDomains({ accountId }: { accountId: string }) {
 // The Main domain's certificate as a light, then the switch. The switch
 // changes only while the website is live with a valid certificate;
 // otherwise it cannot be pressed, and one line says why and what next.
-function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onChange }: { site: Domains; admin: boolean; locked: boolean; saving?: boolean; status: string; failure?: Problem; onChange: (on: boolean) => void }) {
+function AlwaysHttpsSection({ site, admin, canFiles, locked, saving, status, failure, onChange }: { site: Domains; admin: boolean; canFiles: boolean; locked: boolean; saving?: boolean; status: string; failure?: Problem; onChange: (on: boolean) => void }) {
   const hostName = useHostName();
-  const state = alwaysHttps(site, new Date(), admin, hostName);
+  const state = alwaysHttps(site, new Date(), admin, hostName, canFiles);
   const blocked = state.kind !== "ready";
   const checked = saving ?? site.always_https;
   const cert = certificateFact(site.https, new Date(), certificatesNotSetUp(site));

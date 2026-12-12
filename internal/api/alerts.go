@@ -86,7 +86,7 @@ func alertsAdmin(ctx context.Context) error {
 func registerAlerts(a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "get-alerts", Method: http.MethodGet, Path: alertsPath, SkipValidateParams: true,
 		Summary:     "What needs attention, and where alerts go",
-		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). The findings of the last evaluation, which runs every 5 minutes: a volume 85% full or more, a website's certificate ending within 14 days, a website whose last backup failed. The webhook address is never answered: only whether one is set and its host name."},
+		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). Every 5 minutes the server checks for volumes at least 85% full, websites using at least 80% of their disk limit, certificates ending within 14 days, failed website backups, hosting accounts that need a check and a failed last restore test. The webhook address is never answered: only whether one is set and its host name."},
 		func(ctx context.Context, _ *struct{}) (*alertsOutput, error) {
 			if o.Alerts == nil {
 				return nil, huma.Error503ServiceUnavailable(alertsUnavailable)

@@ -2,7 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- Home, Settings › Alerts and the alert webhook now report websites at
+  80% of their disk limit, hosting accounts that need a check and a failed
+  restore test. A website that fills its disk space triggers a new alert.
+
 ### Changed
+
+- When a changed `public_html` blocks certificate renewal, Home, Overview
+  and Domains and SSL explain how to restore the folder or contact the
+  host. HTTP-only aliases now explain when certificates are not set up.
 
 - When certificates are not set up on the server (it was installed
   without `--acme-email`), the panel says so wherever a website has no

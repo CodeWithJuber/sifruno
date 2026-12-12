@@ -2,11 +2,14 @@ package alerts
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"sifruno/internal/hostaccounts"
 )
 
 // secretHook is a synthetic address with a token-like path: it must never
@@ -34,6 +37,50 @@ func openStore(t *testing.T) *Store {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestStoreRoundTripsRecoveryAtWebsiteCapacity(t *testing.T) {
+	accounts := fakeAccounts{}
+	var jobs fakeJobs
+	for i := range 2000 {
+		id := fmt.Sprintf("%032x", i)
+		jobs = append(jobs, id)
+		accounts.list = append(accounts.list, hostaccounts.Account{
+			ID: id, Domain: fmt.Sprintf("shop-%d.example.com", i), State: "recovery_required",
+		})
+	}
+	findings, err := (RecoveryCheck{Accounts: accounts, Jobs: jobs}).Run(t.Context(), now)
+	if err != nil || len(findings) != len(jobs) {
+		t.Fatalf("recovery findings: %d, %v", len(findings), err)
+	}
+	store := openStore(t)
+	if _, err := store.update(func(r *Record) error {
+		r.Current, r.Reported = findings, findings
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Read()
+	if err != nil || len(got.Current) != len(jobs) || len(got.Reported) != len(jobs) {
+		t.Fatalf("current %d, reported %d: %v", len(got.Current), len(got.Reported), err)
+	}
+}
+
+func TestOversizedAlertUpdateKeepsPreviousRecord(t *testing.T) {
+	store := openStore(t)
+	if _, err := store.SaveSettings(false, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.update(func(r *Record) error {
+		r.Current = []Finding{{Detail: strings.Repeat("x", maxFileBytes)}}
+		return nil
+	}); err == nil {
+		t.Fatal("accepted an unreadable record")
+	}
+	got, err := store.Read()
+	if err != nil || got.Revision != 1 || len(got.Current) != 0 {
+		t.Fatalf("previous settings lost: revision %d, %v", got.Revision, err)
+	}
+}
 
 func TestStoreSavesSettingsWithModes(t *testing.T) {
 	s := openStore(t)

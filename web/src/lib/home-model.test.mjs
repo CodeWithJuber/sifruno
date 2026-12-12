@@ -730,6 +730,20 @@ test("a customer's certificate not renewed: the most common cause, where to chec
 // tries again. Files never changes public_html itself, and only an admin
 // can use the folder as it is now, so otherwise the customer contacts its
 // host and tells them what changed. The Domains tab's notice says the same.
+test("expired certificates point to the changed folder before suggesting DNS", () => {
+  const expired = { site_folder_changed: true, https: { on: true, not_after: "2026-11-20T00:00:00Z" } };
+  const admin = home.homeModel({ ...ready, websites: ok([site(1, expired)]) }).attention.find(a => a.id === `cert-${id(1)}`);
+  assert.match(admin.action.to, /\/settings$/);
+  assert.match(admin.detail, /folder/);
+  const website = own(1, "shop.example.com", expired);
+  const notice = customer([website]).attention.find(a => a.id === `cert-${id(1)}`);
+  assert.match(notice.action.to, /\/files$/);
+  assert.doesNotMatch(notice.next, /every few hours|Settings/);
+  const limited = customer([website], { can: route => can(route) && !route.endsWith("/files") }).attention.find(a => a.id === `cert-${id(1)}`);
+  assert.equal(limited.action, undefined);
+  assert.match(limited.next, /host/);
+});
+
 test("a customer's certificate not renewed while the website's folder is changed: the folder is the cause, with the folder's step", () => {
   const ending = { site_folder_changed: true, https: { on: true, not_after: "2026-12-10T00:00:00Z" } };
   const m = customer([own(6, "atelier.example.com", ending)]);
@@ -1191,6 +1205,26 @@ const token = (n, expires, change = {}) => ({ id: id(500 + n), name: `Billing ${
 const tokenList = (...items) => ok({ items, capacity: 32 });
 const login = (username, setup, expires, change = {}) => ({ username, websites: [id(1)], disabled: false, setup, setup_expires_at: setup === "done" ? null : expires, created_at: "2026-11-01T00:00:00Z", ...change });
 const logins = (...items) => ok({ items: [login("bakery", "done", null), ...items], capacity: 50 });
+
+test("Home counts live problems once and keeps alerts for websites it could not read", () => {
+  const alert = (kind, n, suffix = "") => ({ ...finding.backup(n), kind, key: `${kind}:${id(n)}${suffix}` });
+  const alerts = alertsAnswer([
+    alert("website-disk", 1, ":near"), alert("website-disk", 2, ":full"),
+    alert("recovery", 3), alert("restore-test", 1), alert("website-disk", 4, ":near"),
+  ]);
+  const model = home.homeModel({
+    ...ready, alerts, websites: ok([filled(1, 1), filled(2, 0.85), site(3, { state: "recovery_required" })]),
+    backups: ok(storage({ last_drill: { ...storage().last_drill, passed: false } })),
+  });
+  assert.deepEqual(ids(model).sort(), [`site-${id(3)}`, "website-disk", "drill-failed", `alert-website-disk:${id(4)}:near`].sort());
+  assert.equal(itemOf(model, "website-disk").tone, "danger");
+  const resolved = home.homeModel({
+    ...ready, alerts, websites: ok([filled(1, 0.5), site(2, { usage: undefined }), site(3)]),
+  });
+  assert.deepEqual(ids(resolved), [`alert-website-disk:${id(2)}:full`, `alert-website-disk:${id(4)}:near`]);
+  const unread = home.homeModel({ ...ready, alerts, websites: { error: "Unavailable" }, backups: { error: "Unavailable" } });
+  assert.equal(unread.attention.filter(item => item.source === "alerts").length, 5);
+});
 
 test("a website near its own disk limit: from the website page's line, not rounded, linking to its page", () => {
   assert.equal(tools.usageWarningPercent, 80);

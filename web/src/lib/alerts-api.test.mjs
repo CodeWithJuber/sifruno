@@ -15,6 +15,14 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), { stat
 const disk = { key: "disk:disk-1", kind: "disk", title: "Volume 1 is 91% full", detail: "9.0 GB of 100.0 GB is free.", since: "2026-12-11T12:00:00Z" };
 const siteId = "a".repeat(32);
 const cert = { key: `certificate:${siteId}`, kind: "certificate", title: "The certificate of shop.example.com expires in 9 days", detail: "It ends on 20 December 2026 (UTC).", since: "2026-12-11T12:00:00Z", website: siteId };
+// The three kinds the server added (internal/alerts/checks.go), in its words.
+const otherId = "b".repeat(32);
+const since = "2026-12-11T12:00:00Z";
+const usageNear = { key: `website-disk:${siteId}:near`, kind: "website-disk", title: "shop.example.com has used 84% of its disk space", detail: "It uses 870 MB of its 1.0 GB disk limit. When it is full, it cannot take uploads, and new files fail to save. Delete files it no longer needs in its Files tab; the panel has no setting for a website's disk limit.", since, website: siteId };
+const usageFull = { ...usageNear, key: `website-disk:${siteId}:full`, title: "shop.example.com has used all of its disk space", detail: "It uses 1.0 GB of its 1.0 GB disk limit, so it cannot take uploads, and new files fail to save. Delete files it no longer needs in its Files tab; the panel has no setting for a website's disk limit." };
+const recovery = { key: `recovery:${siteId}`, kind: "recovery", title: "The hosting account of shop.example.com needs a check", detail: "Until it is checked, the server refuses every change to every hosting account. New websites and moves … all wait.", since, website: siteId };
+const recoveryAccount = { key: `recovery:${otherId}`, kind: "recovery", title: "The hosting account of plain.example.com needs a check", detail: "Until it is checked, the server refuses every change to every hosting account.", since };
+const restore = { key: `restore-test:${siteId}`, kind: "restore-test", title: "The last restore test failed on shop.example.com", detail: "The test that ran at 03:12 on 10 December 2026 (UTC) failed: The drill could not restore the latest backup.", since, website: siteId };
 const state = (over = {}) => ({ enabled: true, webhook_set: true, webhook_host: "hooks.example.test", findings: [disk, cert], checked_at: "2026-12-11T12:05:00Z", last_delivery: null, revision: 3, ...over });
 
 async function withFetch(mock, operation) {
@@ -25,8 +33,11 @@ async function withFetch(mock, operation) {
 test("the checks are stated with their thresholds", () => {
   assert.deepEqual([...al.whatIsChecked], [
     "A disk volume is 85% full or more.",
+    "A website has used 80% or more of its disk space.",
     "A website's certificate ends within 14 days, or has ended.",
     "A website's last backup failed.",
+    "A hosting account needs a check, which holds up every change to every hosting account.",
+    "The last restore test failed.",
   ]);
   assert.match(al.webhookHelp, /incoming webhook/);
   assert.doesNotMatch(al.webhookHelp, /Slack|Discord|Teams|Zapier/);
@@ -37,6 +48,20 @@ test("each finding links to the screen that fixes it", () => {
   assert.deepEqual(al.fixLink(cert), { page: "site-domains", accountId: siteId, label: "Open its Domains and SSL tab" });
   assert.deepEqual(al.fixLink({ ...cert, kind: "backup", key: `backup:${siteId}` }), { page: "site-backups", accountId: siteId, label: "Open its Backups tab" });
   assert.equal(al.fixLink({ ...cert, website: undefined }), undefined);
+  // A website near or at its disk limit: its Files tab (Limits on its
+  // Settings tab are processes, memory and CPU, not disk space).
+  assert.deepEqual(al.fixLink(usageNear), { page: "site-files", accountId: siteId, label: "Open its Files tab" });
+  assert.deepEqual(al.fixLink(usageFull), { page: "site-files", accountId: siteId, label: "Open its Files tab" });
+  assert.equal(al.fixLink({ ...usageNear, website: undefined }), undefined);
+  // A hosting account that needs a check: a website's Settings tab, where
+  // Use current public_html is; another hosting account's list.
+  assert.deepEqual(al.fixLink(recovery), { page: "site-settings", accountId: siteId, label: "Open its Settings tab" });
+  assert.deepEqual(al.fixLink(recoveryAccount), { page: "accounts", label: "Open Hosting accounts" });
+  // The restore test is the server's: Server, Backups, whatever website it was.
+  assert.deepEqual(al.fixLink(restore), { page: "backups", label: "Open Server, Backups" });
+  assert.deepEqual(al.fixLink({ ...restore, website: undefined }), { page: "backups", label: "Open Server, Backups" });
+  // A kind this page does not know has no link of its own.
+  assert.equal(al.fixLink({ ...disk, kind: "cpu" }), undefined);
 });
 
 test("the status line and the sending line", () => {
@@ -92,9 +117,43 @@ test("the answer's shape", () => {
   assert.deepEqual(al.parseAlerts(state({ last_delivery: delivered })).last_delivery, delivered);
   for (const bad of [
     null, [], state({ webhook: hook }), state({ enabled: "yes" }), state({ revision: -1 }), state({ checked_at: 5 }),
-    state({ findings: [{ ...disk, kind: "cpu" }] }), state({ findings: [{ ...cert, website: "../x" }] }), state({ findings: [{ ...cert, website: "A".repeat(32) }] }), state({ findings: [{ ...disk, extra: 1 }] }),
+    state({ findings: [{ ...cert, website: "../x" }] }), state({ findings: [{ ...cert, website: "A".repeat(32) }] }), state({ findings: [{ ...disk, extra: 1 }] }),
     state({ last_delivery: { ...delivered, status: "200" } }), state({ last_delivery: undefined }),
+    // A kind is a plain word: anything else refuses the answer.
+    ...["", "CPU", "a b", "<img>", "x".repeat(41), 5, null].map((kind) => state({ findings: [{ ...disk, kind }] })),
   ]) assert.equal(al.parseAlerts(bad), undefined, JSON.stringify(bad));
+});
+
+test("the answer with the new kinds, and a kind this page does not know", () => {
+  const all = [usageNear, usageFull, recovery, recoveryAccount, restore];
+  assert.deepEqual(al.parseAlerts(state({ findings: all })).findings, all);
+  // A newer server's kind is kept with its own words, so one finding the
+  // page does not know neither hides the others nor the form; it has no
+  // link of its own (Home sends it to Settings, Alerts) and is not urgent.
+  const newer = { key: "cpu:1", kind: "cpu-load", title: "The processor has been busy for an hour", detail: "Something runs all the time.", since };
+  const read = al.parseAlerts(state({ findings: [disk, newer] }));
+  assert.deepEqual(read.findings, [disk, newer]);
+  assert.equal(al.fixLink(newer), undefined);
+  assert.equal(al.findingImpact(newer), "soon");
+  assert.equal(al.findingTone(newer), "warning");
+  assert.equal(al.knownKind(newer.kind), false);
+  for (const f of [disk, cert, ...all]) assert.equal(al.knownKind(f.kind), true, f.kind);
+});
+
+// The numbers and kinds the page states are the server's: the Go
+// constants (internal/alerts/alerts.go), and the website page's own disk
+// line (site-tools-api.ts usageWarningPercent).
+test("the thresholds and kinds are the server's", () => {
+  const go = readFileSync(new URL("../../../internal/alerts/alerts.go", import.meta.url), "utf8");
+  const tools = readFileSync(new URL("./site-tools-api.ts", import.meta.url), "utf8");
+  const number = (name) => Number(new RegExp(`\\b${name}\\s*=\\s*(\\d+)`).exec(go)[1]);
+  assert.equal(al.diskFullPercent, number("DiskFullPercent"));
+  assert.equal(al.certificateDays, number("CertificateDays"));
+  assert.equal(al.websiteDiskPercent, number("WebsiteDiskNearPercent"));
+  assert.equal(al.websiteDiskPercent, Number(/export const usageWarningPercent = (\d+);/.exec(tools)[1]));
+  const kinds = [...go.matchAll(/\bKind[A-Za-z]+\s*=\s*"([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([...al.findingKinds].sort(), [...kinds].sort());
+  assert.equal(kinds.length, 6);
 });
 
 test("read: the answer, and a failure in the house form", async () => {
@@ -183,16 +242,30 @@ test("what a finding puts at risk, which orders Home's list", () => {
   assert.equal(al.findingImpact(cert), "soon");
   assert.equal(al.findingImpact(disk), "soon");
   assert.deepEqual([disk, cert, { kind: "backup", title: "x" }, { kind: "certificate", title: "The certificate of a.example.com has expired" }].map(al.findingTone), ["warning", "warning", "danger", "danger"]);
+  // A full website loses what it cannot save; a near one needs a look soon.
+  assert.equal(al.findingImpact(usageNear), "soon");
+  assert.equal(al.findingImpact(usageFull), "data");
+  // A hosting account that needs a check stops every change, its own
+  // backups among them; a failed restore test leaves the backups unproven.
+  assert.equal(al.findingImpact(recovery), "data");
+  assert.equal(al.findingImpact(recoveryAccount), "data");
+  assert.equal(al.findingImpact(restore), "data");
+  assert.deepEqual([usageNear, usageFull, recovery, recoveryAccount, restore].map(al.findingTone), ["warning", "danger", "danger", "danger", "danger"]);
 });
 
 test("each fix link as an address, and Settings at Alerts", () => {
   assert.equal(al.fixHref(al.fixLink(disk)), "/server/storage");
   assert.equal(al.fixHref(al.fixLink(cert)), `/websites/sites/${siteId}/domains`);
   assert.equal(al.fixHref(al.fixLink({ ...cert, kind: "backup", key: `backup:${siteId}` })), `/websites/sites/${siteId}/backups`);
+  assert.equal(al.fixHref(al.fixLink(usageNear)), `/websites/sites/${siteId}/files`);
+  assert.equal(al.fixHref(al.fixLink(usageFull)), `/websites/sites/${siteId}/files`);
+  assert.equal(al.fixHref(al.fixLink(recovery)), `/websites/sites/${siteId}/settings`);
+  assert.equal(al.fixHref(al.fixLink(recoveryAccount)), "/customers/accounts");
+  assert.equal(al.fixHref(al.fixLink(restore)), "/server/backups");
   assert.deepEqual({ ...al.alertSettings }, { to: "/settings", hash: "alerts" });
   assert.equal(al.homeAlertWords.settingsLink, "Alert settings");
   assert.equal(al.homeAlertWords.offerLink, "Get these as messages");
-  assert.match(al.homeAlertWords.unread, /could not be read/);
+  assert.equal(al.homeAlertWords.unread, "The server checks (disk space, certificates, backups, hosting accounts) could not be read, so this list may be missing something.");
 });
 
 test("Get these as messages: findings and no webhook address saved", () => {

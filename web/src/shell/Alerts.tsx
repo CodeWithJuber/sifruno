@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, CircleAlert, CircleCheck, LoaderCircle, RefreshCw, Send } from "lucide-react";
+import { ChevronRight, CircleAlert, CircleCheck, LoaderCircle, RefreshCw, Send, TriangleAlert } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { AlertsError, checkMinutes, deliveryLine, fixLink, getAlerts, readRoute, saveAlerts, saveRoute, sendingLine, sendTestAlert, statusLine, testRoute, webhookHelp, webhookProblem, when, whatFailed, whatIsChecked } from "@/lib/alerts-api";
+import { AlertsError, checkMinutes, deliveryLine, findingTone, fixLink, getAlerts, readRoute, saveAlerts, saveRoute, sendingLine, sendTestAlert, statusLine, testRoute, webhookHelp, webhookProblem, when, whatFailed, whatIsChecked } from "@/lib/alerts-api";
 import type { AlertsState, Finding } from "@/lib/alerts-api";
 import { useShell } from "@/shell/context";
 import { useChange, useRead } from "@/websites/state";
@@ -24,9 +24,28 @@ function FixLink({ finding }: { finding: Finding }) {
   const link = fixLink(finding);
   if (!link) return null;
   const inner = <>{link.label}<ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden="true" /></>;
-  if (link.page === "storage") return <Link to="/server/storage" className={linkClass} data-testid="alerts-finding-link">{inner}</Link>;
-  if (link.page === "site-domains") return <Link to="/websites/sites/$accountId/domains" params={{ accountId: link.accountId }} className={linkClass} data-testid="alerts-finding-link">{inner}</Link>;
-  return <Link to="/websites/sites/$accountId/backups" params={{ accountId: link.accountId }} className={linkClass} data-testid="alerts-finding-link">{inner}</Link>;
+  // Under the title, past its icon (ms: the start side in either direction).
+  const props = { className: `${linkClass} ms-6`, "data-testid": "alerts-finding-link" };
+  switch (link.page) {
+    case "storage": return <Link to="/server/storage" {...props}>{inner}</Link>;
+    case "backups": return <Link to="/server/backups" {...props}>{inner}</Link>;
+    case "accounts": return <Link to="/customers/accounts" {...props}>{inner}</Link>;
+    case "site-domains": return <Link to="/websites/sites/$accountId/domains" params={{ accountId: link.accountId }} {...props}>{inner}</Link>;
+    case "site-backups": return <Link to="/websites/sites/$accountId/backups" params={{ accountId: link.accountId }} {...props}>{inner}</Link>;
+    case "site-files": return <Link to="/websites/sites/$accountId/files" params={{ accountId: link.accountId }} {...props}>{inner}</Link>;
+    case "site-settings": return <Link to="/websites/sites/$accountId/settings" params={{ accountId: link.accountId }} {...props}>{inner}</Link>;
+  }
+}
+
+// How urgent a finding is, as Home shows it (findingTone): a problem, or a
+// warning that needs a look soon. The icon repeats the words, which a
+// screen reader hears first.
+function FindingTitle({ finding }: { finding: Finding }) {
+  const danger = findingTone(finding) === "danger";
+  return <span className="flex min-w-0 items-start gap-2">
+    {danger ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" /> : <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />}
+    <span className="min-w-0 font-medium wrap-anywhere"><span className="sr-only">{danger ? "Problem: " : "Warning: "}</span>{finding.title}</span>
+  </span>;
 }
 
 function NeedsAttention({ state }: { state: AlertsState }) {
@@ -39,10 +58,10 @@ function NeedsAttention({ state }: { state: AlertsState }) {
       <span className="min-w-0">{statusLine(state, now)}</span>
     </p>
     {!fine && <ul role="list" className="flex flex-col rounded-lg border border-border" data-testid="alerts-findings">
-      {state.findings.map((f) => <li key={f.key} className="flex min-w-0 flex-col gap-1 border-t border-border p-3 first:border-t-0" data-testid="alerts-finding" data-kind={f.kind}>
-        <span className="min-w-0 font-medium wrap-anywhere">{f.title}</span>
-        <span className="min-w-0 text-sm text-muted-foreground wrap-anywhere">{f.detail}</span>
-        <span className="text-xs text-muted-foreground" data-testid="alerts-finding-since">Since {when(f.since)}</span>
+      {state.findings.map((f) => <li key={f.key} className="flex min-w-0 flex-col gap-1 border-t border-border p-3 first:border-t-0" data-testid="alerts-finding" data-kind={f.kind} data-tone={findingTone(f)}>
+        <FindingTitle finding={f} />
+        <span className="min-w-0 ps-6 text-sm text-muted-foreground wrap-anywhere">{f.detail}</span>
+        <span className="ps-6 text-xs text-muted-foreground" data-testid="alerts-finding-since">Since {when(f.since)}</span>
         <FixLink finding={f} />
       </li>)}
     </ul>}

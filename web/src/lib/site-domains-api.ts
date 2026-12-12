@@ -1,4 +1,4 @@
-import { certificatesOffFor, certificatesSetUp, customerServer, parsePointTo } from "./dns-help";
+import { certificatesOffFor, certificatesSetUp, customerServer, folderBack, parsePointTo } from "./dns-help";
 import type { InstallerStep, PointTo } from "./dns-help";
 import { validSession } from "./sites-api";
 import { dayLabel } from "./websites-api";
@@ -164,12 +164,14 @@ export function redirectBody(from: string, to: string, status: 301 | 302): { fro
 
 // ---- What the page shows ------------------------------------------------------
 
-export function aliasHttps(https: AliasHttps): { label: string; detail: string; tone: "on" | "waiting" | "off" } {
+export function aliasHttps(https: AliasHttps, admin = false, hostName?: string): { label: string; detail: string; tone: "on" | "waiting" | "off" } {
   switch (https) {
     case "on": return { label: "https", detail: "The website's certificate covers this domain.", tone: "on" };
     case "waiting_for_dns": return { label: "http only", detail: "Its DNS does not point at this server yet, so the certificate leaves it out. Add the DNS record below; the panel tries again every few hours.", tone: "waiting" };
     case "pending": return { label: "http for now", detail: "No certificate covers it yet. The panel is asking for one; reload the page in a few minutes.", tone: "waiting" };
-    default: return { label: "http", detail: "Certificates are not set up on this server, so the domain uses http.", tone: "off" };
+    default: return { label: "http", tone: "off", detail: admin
+      ? "Certificates are not set up on this server. Set up certificates to enable HTTPS for this domain."
+      : `Certificates are not set up for this domain. Contact ${hostLabel(hostName)} to enable HTTPS.` };
   }
 }
 
@@ -209,7 +211,7 @@ export type AlwaysHttps =
 // customer is never sent to the website's Settings actions, Hosting
 // accounts or the server. hostName names the host in a customer's words
 // (Settings, Your business); without it they say "your host".
-export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https" | "aliases" | "certificates_set_up">, now: Date = new Date(), admin = false, hostName?: string): AlwaysHttps {
+export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https" | "aliases" | "certificates_set_up" | "site_folder_changed">, now: Date = new Date(), admin = false, hostName?: string, canFiles = false): AlwaysHttps {
   if (site.state !== "active") {
     if (site.state === "suspended") {
       return admin
@@ -243,13 +245,19 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
         ? { kind: "expired", why: `${why} Certificates are not set up on this server, so the panel cannot renew it.`, next: "Set up certificates on this server; the panel then gets a new certificate by itself.", install: certificatesSetUp }
         : { kind: "expired", why: `${why} Certificates are not set up on ${customerServer}, so the panel cannot renew it.`, next: onlyYourHostCan(`set up certificates on ${customerServer}`, hostName) };
     }
+    if (site.site_folder_changed) {
+      return { kind: "expired", why: `${why} The website's folder, public_html, changed, so the panel cannot install a new certificate.`,
+        next: admin ? "Fix the folder on the website's Settings tab." : canFiles
+          ? `${folderBack} Otherwise, contact ${hostLabel(hostName)}.`
+          : `Contact ${hostLabel(hostName)} to check the website's folder.` };
+    }
     return { kind: "expired", why, next: `Check on this tab that ${site.domain} still points at this server as shown below. The panel asks for a new certificate every few hours.` };
   }
   return { kind: "ready" };
 }
 
 // What a change of the switch did, said once the server has saved it.
-export function alwaysHttpsOutcome(next: Pick<SiteDomains, "domain" | "state" | "https" | "aliases" | "certificates_set_up" | "always_https">, now: Date = new Date()): string {
+export function alwaysHttpsOutcome(next: Pick<SiteDomains, "domain" | "state" | "https" | "aliases" | "certificates_set_up" | "always_https" | "site_folder_changed">, now: Date = new Date()): string {
   if (!next.always_https) return "Always use HTTPS is off. Visitors can use both http:// and https://.";
   return alwaysHttps(next, now).kind === "ready"
     ? "Always use HTTPS is on. Visitors on http:// now go to https://."

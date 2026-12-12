@@ -538,6 +538,21 @@ test("the address rule is the API's: the panel shows only what the server sent",
 // last run are kept in /etc/sifruno/install-options; a run without them
 // turns them off; and Let's Encrypt refuses an address at example.com, on
 // which the installer stops, so the address is a placeholder.
+test("installer help keeps every placeholder and saved option in command order without changing desktop text", () => {
+  for (const step of [dns.certificatesSetUp, dns.publicIpSetUp, dns.panelNameSetUp]) {
+    const rows = dns.installerRows(step.fill);
+    assert.deepEqual(rows.map(row => row.label), step.command.match(/\b[A-Z][A-Z-]+\b/g));
+    assert.deepEqual(rows[1].examples, [
+      "panel_host=NAME is --panel-host NAME,",
+      "acme_email=ADDRESS is --acme-email ADDRESS,",
+      "public_ip=ADDRESS is --public-ip ADDRESS,",
+      "firewall=no is --no-firewall.",
+    ]);
+    assert.equal(rows[1].command, "sudo cat /etc/sifruno/install-options");
+    assert.equal(rows.flatMap(row => [row.label + ":", row.description, row.command, row.intro, ...row.examples, row.note]).filter(Boolean).join(" "), step.fill);
+  }
+});
+
 test("setting up certificates: the installer again, with the options it was installed with and --acme-email", () => {
   const install = readFileSync(new URL("../../../scripts/install/install.sh", import.meta.url), "utf8");
   const guide = readFileSync(new URL("../../../docs/installation.md", import.meta.url), "utf8");

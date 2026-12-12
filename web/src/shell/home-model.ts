@@ -350,13 +350,23 @@ export function homeModel(input: HomeInput): HomeModel {
       detail: job.error?.why || job.error?.what || day(job.updated_at), action: { label: "See what happened", to: move ? `/websites/move/${job.id}` : `/websites/jobs/${job.id}` } });
   }
   for (const site of sites.filter((s) => siteState(s.state).tone === "danger")) {
-    add({ id: `site-${site.account_id}`, tone: "danger", impact: "visitors", title: `${site.domain} ${siteState(site.state).word.toLowerCase()}`, detail: "Its page says what to do.", action: { label: "Open it", to: sitePage(site) } });
+    const recovery = site.state === "recovery_required";
+    add({ id: `site-${site.account_id}`, tone: "danger", impact: "visitors", title: `${site.domain} ${siteState(site.state).word.toLowerCase()}`,
+      detail: recovery ? "Changes to hosting accounts are on hold until this account is checked." : "Its page says what to do.",
+      action: recovery ? { label: "Open its Settings tab", to: sitePage(site, "settings") } : { label: "Open it", to: sitePage(site) } });
   }
   // Certificates not set up on this server (certificatesOffOn): an expired
   // certificate is not renewed and a missing one never comes, so Home says
   // why instead of promising one.
   const certificatesOff = certificatesOffOn(sites);
-  for (const c of expired) add({ id: `cert-${c.site.account_id}`, tone: "danger", impact: "visitors", title: `${c.site.domain}: certificate expired`, detail: certificatesOff ? `Ended ${day(c.until!.toISOString())}. ${certificatesOffCause()}` : `Ended ${day(c.until!.toISOString())}`, action: { label: "Open Domains and SSL", to: sitePage(c.site, "domains") } }, `certificate:${c.site.account_id}`);
+  for (const c of expired) {
+    const folder = !certificatesOff && c.site.state === "active" && c.site.site_folder_changed;
+    const ended = `Ended ${day(c.until!.toISOString())}`;
+    const detail = certificatesOff ? `${ended}. ${certificatesOffCause()}` : folder
+      ? `${ended}. The website's folder changed, so the panel cannot install a new certificate.` : ended;
+    add({ id: `cert-${c.site.account_id}`, tone: "danger", impact: "visitors", title: `${c.site.domain}: certificate expired`, detail,
+      action: folder ? { label: "Open Settings", to: sitePage(c.site, "settings") } : { label: "Open Domains and SSL", to: sitePage(c.site, "domains") } }, `certificate:${c.site.account_id}`);
+  }
   // A certificate not renewed: why, as its Domains and SSL tab says it.
   // Certificates not set up: the step, with Domains and SSL, which shows
   // the installer's command. A changed folder is fixed on the website's
@@ -441,14 +451,22 @@ export function homeModel(input: HomeInput): HomeModel {
       action: { label: "Open Customers", to: "/customers" } });
   }
 
-  // The server's checks, each finding one item, unless one of Home's own
-  // covers the same disk or the same website's certificate: Home's item is
-  // kept, as it comes from the readings Home took just now, while a finding
-  // can be up to five minutes old; both open the same screen. A failed
-  // backup is the checks' alone (Home's restore test is another thing).
+  // Home's readings are newer than the five-minute checks. One disk row
+  // can cover several websites, even if their severity has since changed.
   const alertsState = input.alerts && data(input.alerts);
   const covered = new Set(own.flatMap((a) => a.covers ? [a.covers] : []));
-  const found: Attention[] = (alertsState?.findings ?? []).filter((f) => !covered.has(f.key)).map((f) => {
+  for (const site of sites) {
+    if (["active", "suspended", "recovery_required", "partly_deleted"].includes(site.state)) {
+      covered.add(`recovery:${site.account_id}`);
+    }
+    if (!site.usage) continue;
+    covered.add(`website-disk:${site.account_id}:near`);
+    covered.add(`website-disk:${site.account_id}:full`);
+  }
+  // Only one restore test is current across the entire server.
+  const found: Attention[] = (alertsState?.findings ?? []).filter((f) =>
+    !covered.has(f.key) && !(f.kind === "restore-test" && drill)
+  ).map((f) => {
     const link = fixLink(f);
     return { id: `alert-${f.key}`, tone: findingTone(f), impact: findingImpact(f), title: f.title, detail: shortDetail(f), source: "alerts",
       action: link ? { label: link.label, to: fixHref(link) } : { label: homeAlertWords.openAlerts, to: alertSettings.to, hash: alertSettings.hash } };
@@ -719,9 +737,15 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
       const hostSetsUp = `${contactYourHost} ${onlyYourHostCan(`set up certificates on ${here}`, host)}`;
       if (certificate.state === "expired") {
         const ended = `It ended ${day(certificate.until!.toISOString())}, so browsers warn visitors who open the website over https://.`;
-        add(1, site, certificatesOff
-          ? { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired`, detail: `${ended} ${certificatesOffCause(here)}`, next: hostSetsUp }
-          : { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired`, detail: ended, next: check, ...openTab(site, "domains") });
+        const expired = { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired` } as const;
+        if (certificatesOff) {
+          add(1, site, { ...expired, detail: `${ended} ${certificatesOffCause(here)}`, next: hostSetsUp });
+        } else if (site.site_folder_changed) {
+          const next = link(site, "files") ? `${folderChanged.renameBack} ${onlyYourHostCan(folderChanged.hostCan, host)}` : contactYourHost;
+          add(1, site, { ...expired, detail: `${ended} The changed public_html folder prevents installation of a new certificate.`, next, ...openTab(site, "files") });
+        } else {
+          add(1, site, { ...expired, detail: ended, next: check, ...openTab(site, "domains") });
+        }
       } else if (certificate.state === "ending") {
         // Why, as its Domains and SSL tab says it; the most common cause is
         // said of "your website". Certificates not set up: its host acts,

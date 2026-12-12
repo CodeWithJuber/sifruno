@@ -24,11 +24,11 @@ import (
 // MaxWebhook is the longest webhook address, in bytes.
 const MaxWebhook = 2048
 
-// fileName is the record's file in the store's folder; maxFileBytes bounds
-// what a read takes from it (findings for a few thousand websites).
+// Allow both current and reported findings for 2,000 websites, each
+// with simultaneous disk, certificate and backup problems.
 const (
 	fileName     = "alerts.json"
-	maxFileBytes = 4 << 20
+	maxFileBytes = 16 << 20
 )
 
 // Delivery is the outcome of the last message sent, a test or not. Reason
@@ -169,7 +169,7 @@ func (s *Store) update(change func(*Record) error) (Record, error) {
 	if err := change(&r); err != nil {
 		return before, err
 	}
-	raw, err := json.MarshalIndent(file{Version: 1, Record: r}, "", "  ")
+	raw, err := json.Marshal(file{Version: 1, Record: r})
 	if err != nil {
 		return Record{}, err
 	}
@@ -221,6 +221,9 @@ func (s *Store) read() (Record, error) {
 // write replaces the file atomically: a new 0600 file in the same folder,
 // synced, then renamed over the old one, as internal/hostcontact does.
 func (s *Store) write(raw []byte) error {
+	if len(raw) > maxFileBytes {
+		return fmt.Errorf("alerts: record exceeds %d bytes; previous record kept", maxFileBytes)
+	}
 	path := s.Path()
 	if err := securestate.CheckPath(path); err != nil {
 		return err

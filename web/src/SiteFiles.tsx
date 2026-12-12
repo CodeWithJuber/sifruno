@@ -2,7 +2,7 @@ import { createContext, memo, useCallback, useContext, useDeferredValue, useEffe
 import type { FormEvent, KeyboardEvent, ReactNode, Ref } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft, ArrowUp, Check, CircleAlert, Copy, Download, File, FileText, Folder, FolderInput, FolderOpen, FolderPlus, KeyRound, Link2, LockKeyhole, PackageOpen, Pencil, Plus, RefreshCw, Save, Search, Trash2, Undo2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Check, CircleAlert, Copy, Download, File, FileArchive, FileText, Folder, FolderInput, FolderOpen, FolderPlus, KeyRound, Link2, LockKeyhole, PackageOpen, Pencil, Plus, RefreshCw, Save, Search, Trash2, Undo2, Upload, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
@@ -20,9 +20,11 @@ import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { actionsFor, checkMove, checkName, checkText, deleteEntry, downloadURL, extractArchive, FilesApiError, folderLabel, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, moveEffects, moveEntry, moveSummary, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typedFolder, typeLabel, uploadFile } from "@/lib/files-api";
+import { actionsFor, checkMove, checkName, checkText, compressFiles, deleteEntry, downloadURL, extractArchive, FilesApiError, folderLabel, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, moveEffects, moveEntry, moveSummary, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typedFolder, typeLabel, uploadFile } from "@/lib/files-api";
 import { canExtract, extractButton, extractReplaceLabel, extractRoute, extractRules, extractSummary, extractTo, newFolderName, newFolderTaken } from "@/lib/files-extract";
 import type { ExtractChoice } from "@/lib/files-extract";
+import { canCompress, compressButton, compressRoute, compressRules, compressSummary, compressWhat, tickedList, tickedProblem, zipName, zipNameProblem, zipStem, zipTo } from "@/lib/files-compress";
+import type { CompressWhat } from "@/lib/files-compress";
 import { filterEntries, findActive, findAnnouncement, findCountText, findHint } from "@/lib/files-find";
 import { allShownState, checkMoveMany, countWords, moveManyEffects, deleteQuestion, fileRights, filesSearch, findFromAddress, haltReason, moreText, moveManySummary, progressLine, pruneSelection, rightsNote, runSummary, selectable, selectAgain, selectAllLabel, selectedText, selectionAnnouncement, stopsTheRun, toggleAllShown } from "@/lib/files-select";
 import type { FileRights, RunKind } from "@/lib/files-select";
@@ -76,6 +78,9 @@ type Dialogs =
   | { kind: "delete"; entry: FileEntry }
   | { kind: "mode"; entry: FileEntry }
   | { kind: "extract"; entry: FileEntry }
+  // A folder from its menu, or the ticked entries, into a new .zip.
+  | { kind: "compress"; entry: FileEntry }
+  | { kind: "compress-many"; entries: FileEntry[] }
   // Several ticked entries: the destination once, the question once, then
   // the run with its progress and report.
   | { kind: "move-many"; entries: FileEntry[] }
@@ -159,6 +164,9 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const limits = rightsNote(rights, hostName);
   // An extract can take minutes; its dialog stays open until it answers.
   const [extracting, setExtracting] = useState(false);
+  // So can a compress.
+  const mayCompress = viewer.can(compressRoute);
+  const [compressing, setCompressing] = useState(false);
 
   const say = useCallback((message: string) => { setNotice(message); setSpoken(""); window.setTimeout(() => setSpoken(message), 150); }, []);
   const reload = useCallback(() => setRound((value) => value + 1), []);
@@ -470,9 +478,9 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
               </Empty>
               : <>
                 {selectableShown.length > 0 && <SelectionBar boxRef={selectAllRef} count={chosen.length} selectableShown={selectableShown.length} finding={finding}
-                  mayMove={rights.rename} mayDelete={rights.remove} onToggleAll={toggleAll} onClear={clearSelection}
-                  onMove={() => open({ kind: "move-many", entries: chosen })} onDelete={() => open({ kind: "delete-many", entries: chosen })} />}
-                <FileTable key={path} entries={shown} path={path} writable={writable} rights={rights} mayExtract={mayExtract} accountId={accountId} busy={loading}
+                  mayMove={rights.rename} mayDelete={rights.remove} mayCompress={writable && mayCompress} onToggleAll={toggleAll} onClear={clearSelection}
+                  onMove={() => open({ kind: "move-many", entries: chosen })} onDelete={() => open({ kind: "delete-many", entries: chosen })} onCompress={() => open({ kind: "compress-many", entries: chosen })} />}
+                <FileTable key={path} entries={shown} path={path} writable={writable} rights={rights} mayExtract={mayExtract} mayCompress={mayCompress} accountId={accountId} busy={loading}
                   selected={rowsSelected} selectable={selectableSet} onToggle={toggle} onEdit={onEdit} onDialog={onDialog} />
               </>}
           </>}
@@ -485,7 +493,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 
     <SftpAccess site={site} />
 
-    <Dialog open={dialogOpen} onOpenChange={(next) => { if (!next && !running && !extracting) { if (dialog?.kind === "run") focusAfterRun.current = true; setDialogOpen(false); } }}>
+    <Dialog open={dialogOpen} onOpenChange={(next) => { if (!next && !running && !extracting && !compressing) { if (dialog?.kind === "run") focusAfterRun.current = true; setDialogOpen(false); } }}>
       <DialogContent className="sm:max-w-md" data-testid="files-dialog"
         finalFocus={() => {
           // After a run the bar's buttons may be gone: its first box, else the search.
@@ -517,6 +525,10 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
           : dialog.kind === "extract"
             ? <ExtractForm key={`extract-${dialog.entry.name}`} accountId={accountId} entry={dialog.entry} folder={path} taken={names} onBusy={setExtracting}
               onCancel={() => setDialogOpen(false)} onDone={(message, partial) => { setLeftBehind(partial ? message : ""); finished(message); }} />
+          : dialog.kind === "compress" || dialog.kind === "compress-many"
+            ? <CompressForm key={dialog.kind === "compress" ? `compress-${dialog.entry.name}` : "compress-many"} accountId={accountId}
+              what={dialog.kind === "compress" ? { folder: path, entry: dialog.entry } : { folder: path, entries: dialog.entries }} taken={names} onBusy={setCompressing}
+              onCancel={() => setDialogOpen(false)} onDone={(message) => { if (dialog.kind === "compress-many") setSelected(new Set()); finished(message); }} />
           : dialog.kind === "rename"
             ? <NameForm key={`rename-${dialog.entry.name}`} title={`Rename ${dialog.entry.name}`} label="New name" description={dialog.entry.type === "link" ? "The link itself is renamed; what it points to is not." : "Links to it by its old name, in pages or code, stop working."}
               initial={dialog.entry.name} taken={names} submit="Rename" onCancel={() => setDialogOpen(false)}
@@ -564,7 +576,7 @@ function FindField({ inputRef, query, onChange, onClear, hint, count }: { inputR
 // page answers at once, and the rest come with Show all.
 const rowsAtOnce = 500;
 
-function FileTable({ entries: all, path, writable, rights, mayExtract, accountId, busy, selected, selectable: canTick, onToggle, onEdit, onDialog }: { entries: FileEntry[]; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; accountId: string; busy: boolean; selected: ReadonlySet<string>; selectable: ReadonlySet<string>; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
+function FileTable({ entries: all, path, writable, rights, mayExtract, mayCompress, accountId, busy, selected, selectable: canTick, onToggle, onEdit, onDialog }: { entries: FileEntry[]; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; mayCompress: boolean; accountId: string; busy: boolean; selected: ReadonlySet<string>; selectable: ReadonlySet<string>; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
   const caption = useId();
   const [showAll, setShowAll] = useState(false);
   const entries = showAll ? all : all.slice(0, rowsAtOnce);
@@ -588,7 +600,7 @@ function FileTable({ entries: all, path, writable, rights, mayExtract, accountId
       </TableHeader>
       <TableBody className="@max-xl:block">
         <TickedContext.Provider value={selected}>
-          {entries.map((entry) => <FileRow key={entry.name} entry={entry} path={path} writable={writable} rights={rights} mayExtract={mayExtract} accountId={accountId}
+          {entries.map((entry) => <FileRow key={entry.name} entry={entry} path={path} writable={writable} rights={rights} mayExtract={mayExtract} mayCompress={mayCompress} accountId={accountId}
             ticking={ticking} tickable={canTick.has(entry.name)} onToggle={onToggle} onEdit={onEdit} onDialog={onDialog} />)}
         </TickedContext.Provider>
       </TableBody>
@@ -612,7 +624,7 @@ function RowTick({ name, onToggle }: { name: string; onToggle: (name: string, on
 // One entry's row. Drawn again only when its own entry changes; its tick
 // box follows the selection by itself, so ticking one of thousands, or all
 // of them, stays quick. A ticked row is shaded from its box's state.
-const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtract, accountId, ticking, tickable, onToggle, onEdit, onDialog }: { entry: FileEntry; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; accountId: string; ticking: boolean; tickable: boolean; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
+const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtract, mayCompress, accountId, ticking, tickable, onToggle, onEdit, onDialog }: { entry: FileEntry; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; mayCompress: boolean; accountId: string; ticking: boolean; tickable: boolean; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
   const can = actionsFor(entry, joinPath(path, entry.name), writable);
   const rename = can.rename && rights.rename;
   const move = can.move && rights.rename;
@@ -621,6 +633,8 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtrac
   // An archive the server reads (.zip, .tar, .tar.gz, .tgz) offers Extract
   // where the folder can be changed.
   const extract = writable && mayExtract && canExtract(entry);
+  // A folder offers Compress where its .zip can be made beside it.
+  const compress = writable && mayCompress && canCompress(entry, joinPath(path, entry.name));
   // The lines under the name start where the name does.
   const indent = ticking ? "ps-12" : "ps-6";
   return <TableRow className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto] has-[[data-slot=checkbox][data-checked]]:bg-muted/60 @max-xl:flex @max-xl:flex-col" data-testid="file-row" data-name={entry.name} data-type={entry.type}>
@@ -658,8 +672,9 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtrac
       <div className="flex flex-wrap justify-end gap-1 @max-xl:justify-start">
         {can.edit && rights.read && <Button variant="ghost" size="icon-sm" onClick={() => onEdit(entry)} data-testid="edit-file"><Pencil aria-hidden="true" /><span className="sr-only">{writable && rights.save ? "Edit" : "Read"} {entry.name}</span></Button>}
         {can.download && rights.download && <a href={downloadURL(accountId, joinPath(path, entry.name))} download={entry.name} className={buttonVariants({ variant: "ghost", size: "icon-sm" })} data-testid="download-file"><Download aria-hidden="true" /><span className="sr-only">Download {entry.name}</span></a>}
-        {(extract || rename || permissions || remove) && <ActionMenu label={`More actions for ${entry.name}`} testId="entry-actions" actions={[
+        {(extract || compress || rename || permissions || remove) && <ActionMenu label={`More actions for ${entry.name}`} testId="entry-actions" actions={[
           ...(extract ? [{ label: "Extract…", onClick: () => onDialog({ kind: "extract", entry }), testId: "extract-entry" }] : []),
+          ...(compress ? [{ label: "Compress…", onClick: () => onDialog({ kind: "compress", entry }), testId: "compress-entry" }] : []),
           ...(rename ? [{ label: "Rename", onClick: () => onDialog({ kind: "rename", entry }), testId: "rename-entry" }] : []),
           ...(move ? [{ label: "Move…", onClick: () => onDialog({ kind: "move", entry }), testId: "move-entry" }] : []),
           ...(permissions ? [{ label: "Permissions", onClick: () => onDialog({ kind: "mode", entry }), testId: "mode-entry" }] : []),
@@ -673,9 +688,9 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtrac
 // ---- Several at once ----------------------------------------------------------------------
 
 // Above the table: one box that ticks every entry shown (only the matches
-// while a search is typed), and with a selection its count, Move, Delete
-// and Clear. It is in the page's Tab order before the rows.
-function SelectionBar({ boxRef, count, selectableShown, finding, mayMove, mayDelete, onToggleAll, onClear, onMove, onDelete }: { boxRef: Ref<HTMLElement>; count: number; selectableShown: number; finding: boolean; mayMove: boolean; mayDelete: boolean; onToggleAll: () => void; onClear: () => void; onMove: () => void; onDelete: () => void }) {
+// while a search is typed), and with a selection its count, Move,
+// Compress, Delete and Clear. It is in the page's Tab order before the rows.
+function SelectionBar({ boxRef, count, selectableShown, finding, mayMove, mayDelete, mayCompress, onToggleAll, onClear, onMove, onDelete, onCompress }: { boxRef: Ref<HTMLElement>; count: number; selectableShown: number; finding: boolean; mayMove: boolean; mayDelete: boolean; mayCompress: boolean; onToggleAll: () => void; onClear: () => void; onMove: () => void; onDelete: () => void; onCompress: () => void }) {
   const state = allShownState(selectableShown, count);
   const label = selectAllLabel(selectableShown, finding, formatNumber);
   return <div role="group" aria-label="Selected files and folders" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 px-3 py-1.5" data-testid="files-select-bar" data-count={count}>
@@ -685,6 +700,7 @@ function SelectionBar({ boxRef, count, selectableShown, finding, mayMove, mayDel
     </span>
     {count > 0 && <div className="flex flex-wrap items-center gap-2">
       {mayMove && <Button variant="outline" size="sm" onClick={onMove} data-testid="files-selected-move"><FolderInput aria-hidden="true" />Move…</Button>}
+      {mayCompress && <Button variant="outline" size="sm" onClick={onCompress} data-testid="files-selected-compress"><FileArchive aria-hidden="true" />Compress…</Button>}
       {mayDelete && <Button variant="outline" size="sm" className="text-destructive" onClick={onDelete} data-testid="files-selected-delete"><Trash2 aria-hidden="true" />Delete…</Button>}
       <Button variant="ghost" size="sm" onClick={onClear} data-testid="files-selected-clear"><X aria-hidden="true" />Clear<span className="sr-only"> the selection</span></Button>
     </div>}
@@ -966,6 +982,84 @@ function ExtractForm({ accountId, entry, folder, taken, onBusy, onDone, onCancel
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
       <BusyButton type="submit" busy={busy} busyLabel="Extracting…" data-testid="extract-submit"><PackageOpen aria-hidden="true" />{extractButton(choice)}</BusyButton>
+    </DialogFooter>
+  </form>;
+}
+
+// Packs a folder (from its menu) or the ticked entries into a new .zip in
+// the folder shown. The .zip's name is proposed free and checked against
+// the listing before anything is sent; the server checks everything again,
+// never replaces a name, and writes the .zip out of sight first, so a
+// refusal or failure leaves nothing behind. Too many ticked names are said
+// before sending, with what to do instead.
+function CompressForm({ accountId, what, taken, onBusy, onDone, onCancel }: { accountId: string; what: CompressWhat; taken: ReadonlySet<string>; onBusy: (busy: boolean) => void; onDone: (message: string) => void; onCancel: () => void }) {
+  const problemFrom = useProblemFrom();
+  const id = useId();
+  const ticked = what.entries?.map((entry) => entry.name);
+  const [name, setName] = useState(() => zipName(what.entry ? what.entry.name : zipStem(ticked ?? [], what.folder), taken));
+  const [error, setError] = useState<string>();
+  const [problem, setProblem] = useState<Problem>();
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const check = (value: string) => zipNameProblem(value, taken);
+  const tooMany = what.entries ? tickedProblem(what.entries, formatNumber) : undefined;
+  const list = what.entries && what.entries.length > 1 ? tickedList(what.entries, 5, formatNumber) : undefined;
+  const to = zipTo(what.folder, name);
+  const title = what.entry ? what.entry.name : what.entries.length === 1 ? what.entries[0].name : `${formatNumber(what.entries.length)} files and folders`;
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    if (tooMany) return;
+    const wrong = check(name);
+    setError(wrong);
+    if (wrong) { input.current?.focus(); return; }
+    setBusy(true);
+    onBusy(true);
+    setProblem(undefined);
+    try {
+      const result = what.entry
+        ? await compressFiles(accountId, joinPath(what.folder, what.entry.name), undefined, to)
+        : await compressFiles(accountId, what.folder, ticked, to);
+      onBusy(false);
+      onDone(compressSummary(result, formatNumber));
+    } catch (failure) {
+      onBusy(false);
+      setProblem(problemFrom(failure, "Nothing was compressed."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <form onSubmit={send} noValidate className="flex min-w-0 flex-col gap-4" aria-labelledby={`${id}-title`} data-testid="compress-form" data-state={busy ? "compressing" : "ready"}>
+    <DialogHeader>
+      <DialogTitle id={`${id}-title`} className="wrap-anywhere">Compress {what.entry || what.entries.length === 1 ? <span translate="no">{title}</span> : title}</DialogTitle>
+      <DialogDescription className="wrap-anywhere" data-testid="compress-what">{compressWhat(what, formatNumber)}</DialogDescription>
+    </DialogHeader>
+    {list && <div className="min-w-0 text-sm" data-testid="compress-names">
+      <ul className="list-disc ps-5 text-foreground">
+        {list.shown.map((shown) => <li key={shown} className="wrap-anywhere" translate="no">{shown}</li>)}
+      </ul>
+      {list.more && <p className="ps-5 text-muted-foreground">{list.more}</p>}
+    </div>}
+    {tooMany
+      ? <Alert data-testid="compress-too-many"><CircleAlert aria-hidden="true" /><AlertTitle>Too many are ticked</AlertTitle><AlertDescription>{tooMany}</AlertDescription></Alert>
+      : <Field data-invalid={error ? true : undefined}>
+        <FieldLabel htmlFor={`${id}-name`}>Name of the .zip</FieldLabel>
+        <Input ref={input} id={`${id}-name`} name="name" value={name} disabled={busy} autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} translate="no"
+          aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : `${id}-hint`}
+          onChange={(event) => { setName(event.target.value); if (error && !check(event.target.value)) setError(undefined); }}
+          onBlur={() => setError(check(name))} data-testid="compress-name" />
+        {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : <FieldDescription id={`${id}-hint`} className="wrap-anywhere">It is made at <span translate="no">{folderLabel(to)}</span>.</FieldDescription>}
+      </Field>}
+    <p className="text-sm text-muted-foreground" data-testid="compress-rules">{compressRules}</p>
+    {/* The server answers once, when it is done: there is no count to show
+        on the way, so the line says it is working and how long it can take. */}
+    {busy && <div className="flex items-start gap-2 rounded-lg bg-muted p-3 text-sm text-foreground" role="status" data-testid="compress-progress">
+      <progress className="wizard-spinner shrink-0 translate-y-0.5" aria-hidden="true" />
+      <span className="min-w-0 wrap-anywhere">Compressing into <span translate="no">{name}</span>. A large folder can take a few minutes; this window stays open until it is done.</span>
+    </div>}
+    {problem && <ProblemAlert problem={problem} testId="dialog-problem" />}
+    <DialogFooter>
+      <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
+      <BusyButton type="submit" busy={busy} busyLabel="Compressing…" disabled={Boolean(tooMany)} data-testid="compress-submit"><FileArchive aria-hidden="true" />{compressButton}</BusyButton>
     </DialogFooter>
   </form>;
 }

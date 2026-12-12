@@ -619,6 +619,9 @@ func TestWebsiteFilesPutARenamedSiteFolderBack(t *testing.T) {
 	// Using public_html as it is now is the admin's.
 	if w := websiteRequest(f.handler, "POST", sitePath(site, "folder"), map[string]any{"expected_revision": site.Revision}, customer, customerCSRF); w.Code != 403 {
 		t.Errorf("folder action by the customer: %d %s", w.Code, w.Body.String())
+	}
+}
+
 // archive is a zip of name: body pairs, in order; a name that ends in
 // "->" plus a target is a symbolic link.
 func archive(t *testing.T, entries ...string) []byte {

@@ -49,7 +49,7 @@ function Reach({ report }: { report: Report }) {
         <AlertTitle>The panel answers on this server only</AlertTitle>
         <AlertDescription className="flex min-w-0 flex-col gap-3">
           <div>It was started without an HTTPS listener, so it answers only at <bdi dir="ltr" translate="no" className="font-mono">{view.loopback}</bdi> on the server itself, and nobody can open it from another computer by name.</div>
-          <div>To open it from your computer now, forward the port over SSH, putting your server's address in place of SERVER, then open <bdi dir="ltr" translate="no" className="font-mono">{view.loopback}</bdi> in your browser:</div>
+          <div>To open it from your computer now, forward the port over SSH, putting the user you sign in to the server with in place of YOUR-USER and your server's address in place of SERVER, then open <bdi dir="ltr" translate="no" className="font-mono">{view.loopback}</bdi> in your browser:</div>
           <Command text={view.tunnel} label="Copy the SSH command" testId="panel-address-tunnel" />
           <div>To let people open it over HTTPS by its name, give it names as shown under "Change the names or the certificate" below.</div>
         </AlertDescription>

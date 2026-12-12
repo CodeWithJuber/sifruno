@@ -163,7 +163,9 @@ export function reachView(report: PanelAddress): ReachView {
   const colon = where.lastIndexOf(":");
   const hostPart = where.slice(0, colon);
   const port = where.slice(colon + 1);
-  return { kind: "loopback", loopback: report.loopback, tunnel: `ssh -L ${port}:${hostPart}:${port} root@SERVER` };
+  // Any account that may sign in to the server over SSH can forward a
+  // port; the installer's sshd policy may allow a wheel user and not root.
+  return { kind: "loopback", loopback: report.loopback, tunnel: `ssh -L ${port}:${hostPart}:${port} YOUR-USER@SERVER` };
 }
 
 export interface Words { why: string; next: string }
@@ -210,7 +212,7 @@ export const retryRule = "After a try that gets no certificate, the panel asks a
 // Why the panel asks Let's Encrypt for no certificate of its own.
 export function whyNotWords(code: WhyNot): Words {
   switch (code) {
-    case "no_public_name": return { why: "None of the panel's names is a public domain name, and Let's Encrypt does not issue certificates for IP addresses or for names such as panel.test.", next: "Point a domain name you own at this server, then run the installer again with that name in --panel-host, as shown below." };
+    case "no_public_name": return { why: "None of the panel's names is a public domain name. Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.", next: "Point a domain name you own at this server, then run the installer again with that name in --panel-host, as shown below." };
     case "no_contact_email": return { why: "The panel was installed without a contact address for Let's Encrypt (--acme-email), which it needs before it asks for a certificate.", next: "Run the installer again with --acme-email set to an address you read, as shown below." };
     case "no_website_certificates": return { why: "Let's Encrypt checks each name on port 80, which the account service answers, and the panel was started without the account service (--accounts-socket), so certificates are off for websites too.", next: "Run the installer again, as shown below: the panel it sets up runs with the account service and --acme-email." };
   }
@@ -318,8 +320,8 @@ export function certificateView(report: PanelAddress, now: Date, day: (iso: stri
     if (missing.length > 1) lines.push(`${and(missing)} are not on it yet: the panel adds them once the names point at this server.`);
     const others = h.names.filter((n) => !le.names.includes(n));
     if (others.length > 0) {
-      const which = others.every(isIP) ? "IP addresses" : "IP addresses or names outside public DNS";
-      lines.push(`At ${and(others)} the panel shows its self-signed certificate, which browsers warn about: Let's Encrypt does not issue certificates for ${which}.`);
+      const which = others.every(isIP) ? "host names, so an IP address keeps" : "host names in public DNS, so an IP address or a name such as panel.test keeps";
+      lines.push(`At ${and(others)} the panel shows its self-signed certificate, which browsers warn about: Sifruno asks Let's Encrypt only for ${which} the self-signed certificate.`);
     }
     // Where the self-signed one still answers, and so when it matters.
     const selfShown = [...missing, ...others];
@@ -428,22 +430,25 @@ export function changeView(report: PanelAddress): ChangeView {
   const intro = release
     ? `${set} To change them, run the installer of this release (${release}) again as root on the server, over SSH, with the names you want after --panel-host, separated by commas:`
     : `${set} To change them, run install.sh again as root on the server, over SSH, in the folder of the Sifruno build you installed, with the names you want after --panel-host, separated by commas:`;
+  // As docs/installation.md gives it: under sudo the installer's sign-in
+  // check needs SSH_CONNECTION, which RHEL's sudo does not keep.
+  const sudo = "sudo --preserve-env=SSH_CONNECTION";
   const commands = release
-    ? ["curl -fsSL -o get.sh https://get.hostlelo.com", `sudo bash get.sh --version ${release} -- ${options}`]
-    : [`sudo ./install.sh ${options}`];
+    ? ["curl -fsSL -o get.sh https://get.hostlelo.com", `${sudo} bash get.sh --version ${release} -- ${options}`]
+    : [`${sudo} ./install.sh ${options}`];
   const notes: string[] = [];
   if (!h) notes.push(`Put the panel's names in place of PANEL-NAME: a domain name that points at this server, such as panel.example.com, and its IP address too if you want to reach the panel by that. The panel then answers over HTTPS on port ${installerPort} as well.`);
   notes.push("Put an email address you read, at a domain you own, in place of YOUR-ADDRESS: Let's Encrypt refuses addresses at example.com and other names kept for examples. With it the panel asks Let's Encrypt for certificates, for itself and for websites.");
   notes.push("Give every other option you installed with again too: a run without one installs as if it had never been given. sudo cat /etc/sifruno/install-options shows the options the last run recorded.");
-  notes.push(release
-    ? "Add --dry-run after -- to see what the installer would do first. With sudo, keep the SSH connection's details for its check that you can still sign in: sudo --preserve-env=SSH_CONNECTION bash get.sh …"
-    : "Add --dry-run to see what the installer would do first. With sudo, keep the SSH connection's details for its check that you can still sign in: sudo --preserve-env=SSH_CONNECTION ./install.sh …");
+  notes.push(`The command keeps the SSH connection's details under sudo (--preserve-env=SSH_CONNECTION) for the installer's check that you can still sign in. ${release ? "Add --dry-run after -- to see what the installer would do first." : "Add --dry-run to see what the installer would do first."}`);
   notes.push("The panel restarts, so it may not answer for a minute or two; websites keep running.");
   if (h) {
     const port = h.listen.slice(h.listen.lastIndexOf(":") + 1);
     if (port !== installerPort) notes.push(`The installer's panel answers over HTTPS on port ${installerPort}; this one was started on ${h.listen}.`);
   }
-  if (h?.certificate.kind === "operator") notes.push(`The installer does not take a certificate file: after it runs, the panel starts without --tls-cert and --tls-key and shows Let's Encrypt's certificate or its self-signed one. To keep your own, give the panel those two options again the way you did before, then run ${restartPanel}.`);
+  // Where the admin put --tls-cert is not known: the installer's service
+  // file, which a run rewrites, or a drop-in of theirs, which it keeps.
+  if (h?.certificate.kind === "operator") notes.push(`The installer does not take a certificate file, and a run rewrites the panel's service file. If the panel was started with --tls-cert and --tls-key from that file, it starts without them after the run and shows Let's Encrypt's certificate or its self-signed one: to keep your own, add them again the way you did before, then run ${restartPanel}. If they come from a file of your own that sets the panel's command line, such as a systemd drop-in, that file still applies after the run: put the new names in its --panel-host too.`);
   return { intro, commands, notes };
 }
 

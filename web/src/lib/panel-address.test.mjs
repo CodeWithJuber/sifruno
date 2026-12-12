@@ -104,9 +104,9 @@ test("where the panel answers", () => {
   const only = pa.reachView(pa.parsePanelAddress(loopbackOnly()));
   assert.equal(only.kind, "loopback");
   assert.equal(only.loopback, "http://127.0.0.1:8080");
-  assert.equal(only.tunnel, "ssh -L 8080:127.0.0.1:8080 root@SERVER");
-  assert.equal(pa.reachView(pa.parsePanelAddress(loopbackOnly({ loopback: "http://127.0.0.1:9090" }))).tunnel, "ssh -L 9090:127.0.0.1:9090 root@SERVER");
-  assert.equal(pa.reachView(pa.parsePanelAddress(loopbackOnly({ loopback: "http://[::1]:8080" }))).tunnel, "ssh -L 8080:[::1]:8080 root@SERVER");
+  assert.equal(only.tunnel, "ssh -L 8080:127.0.0.1:8080 YOUR-USER@SERVER");
+  assert.equal(pa.reachView(pa.parsePanelAddress(loopbackOnly({ loopback: "http://127.0.0.1:9090" }))).tunnel, "ssh -L 9090:127.0.0.1:9090 YOUR-USER@SERVER");
+  assert.equal(pa.reachView(pa.parsePanelAddress(loopbackOnly({ loopback: "http://[::1]:8080" }))).tunnel, "ssh -L 8080:[::1]:8080 YOUR-USER@SERVER");
 });
 
 test("a Let's Encrypt certificate in place", () => {
@@ -119,10 +119,14 @@ test("a Let's Encrypt certificate in place", () => {
     "Browsers trust it. It covers panel.example.com.",
     "It ends on 2027-03-12. The panel renews it by itself from 2027-02-10, 30 days before it ends.",
     "www.panel.example.com is not on it yet: the panel adds it once the name points at this server.",
-    "At 203.0.113.9 the panel shows its self-signed certificate, which browsers warn about: Let's Encrypt does not issue certificates for IP addresses.",
+    "At 203.0.113.9 the panel shows its self-signed certificate, which browsers warn about: Sifruno asks Let's Encrypt only for host names, so an IP address keeps the self-signed certificate.",
     "The self-signed certificate ends on 2028-01-13; the panel makes a new one when it starts on or after 2027-12-14.",
   ]);
   assert.deepEqual(v.problems, []);
+  assert.doesNotMatch(allWords(v), /does not issue certificates for IP addresses/);
+  // A name outside public DNS among them.
+  const test = pa.certificateView(pa.parsePanelAddress(report({ names: ["panel.example.com", "panel.test"], addresses: ["https://panel.example.com:8443", "https://panel.test:8443"], serves: "lets_encrypt", lets_encrypt: inPlace({ names: ["panel.example.com"] }) })), now, day);
+  assert.equal(test.lines[2], "At panel.test the panel shows its self-signed certificate, which browsers warn about: Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.");
   // Every name covered, no IP address: just the first two lines.
   const all = pa.certificateView(pa.parsePanelAddress(report({ names: ["panel.example.com"], addresses: ["https://panel.example.com:8443"], serves: "lets_encrypt", lets_encrypt: inPlace({ names: ["panel.example.com"] }) })), now, day);
   assert.equal(all.lines.length, 2);
@@ -322,6 +326,8 @@ test("the self-signed certificate, and why the panel asks Let's Encrypt for none
     assert.deepEqual(v.whyNot, { title: "Why not Let's Encrypt", ...pa.whyNotWords(code) });
     assert.deepEqual(v.problems, []);
   }
+  assert.equal(pa.whyNotWords("no_public_name").why, "None of the panel's names is a public domain name. Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.");
+  assert.doesNotMatch(pa.whyNotWords("no_public_name").why, /does not issue certificates for IP addresses/);
   assert.equal(pa.certificateView(pa.parsePanelAddress(loopbackOnly()), now, day), undefined);
 });
 
@@ -329,20 +335,25 @@ test("how to change the names or the certificate", () => {
   const release = pa.changeView(pa.parsePanelAddress(report()));
   assert.deepEqual(release.commands, [
     "curl -fsSL -o get.sh https://get.hostlelo.com",
-    "sudo bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESS",
+    "sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESS",
   ]);
+  // The note explains the command as copied, and gives no other one.
+  const sshNote = release.notes.find((n) => n.includes("SSH_CONNECTION"));
+  assert.equal(sshNote, "The command keeps the SSH connection's details under sudo (--preserve-env=SSH_CONNECTION) for the installer's check that you can still sign in. Add --dry-run after -- to see what the installer would do first.");
   assert.match(release.intro, /^The panel's names and its certificate are set when Sifruno is installed, and this page cannot change them\./);
   assert.ok(release.notes.some((n) => n.includes("sudo cat /etc/sifruno/install-options")));
   assert.ok(release.notes.some((n) => n.includes("YOUR-ADDRESS")));
   assert.ok(!release.notes.some((n) => n.includes("--tls-cert")));
   const dev = pa.changeView(pa.parsePanelAddress(report({}, { release: "" })));
-  assert.deepEqual(dev.commands, ["sudo ./install.sh --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESS"]);
+  assert.deepEqual(dev.commands, ["sudo --preserve-env=SSH_CONNECTION ./install.sh --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESS"]);
+  assert.ok(dev.notes.some((n) => n === "The command keeps the SSH connection's details under sudo (--preserve-env=SSH_CONNECTION) for the installer's check that you can still sign in. Add --dry-run to see what the installer would do first."));
   assert.match(dev.intro, /in the folder of the Sifruno build you installed/);
   const none = pa.changeView(pa.parsePanelAddress(loopbackOnly()));
-  assert.equal(none.commands[1], "sudo bash get.sh --version v0.2.0 -- --panel-host PANEL-NAME --acme-email YOUR-ADDRESS");
+  assert.equal(none.commands[1], "sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host PANEL-NAME --acme-email YOUR-ADDRESS");
   assert.ok(none.notes.some((n) => n.includes("PANEL-NAME")));
   const own = pa.changeView(pa.parsePanelAddress(report({ serves: "operator", certificate: { kind: "operator", not_after: "2027-06-01T00:00:00Z", fingerprint_sha256: selfFP } })));
-  assert.ok(own.notes.some((n) => /does not take a certificate file/.test(n) && /sudo systemctl restart sifruno/.test(n)));
+  const file = own.notes.find((n) => /does not take a certificate file/.test(n));
+  assert.equal(file, "The installer does not take a certificate file, and a run rewrites the panel's service file. If the panel was started with --tls-cert and --tls-key from that file, it starts without them after the run and shows Let's Encrypt's certificate or its self-signed one: to keep your own, add them again the way you did before, then run sudo systemctl restart sifruno. If they come from a file of your own that sets the panel's command line, such as a systemd drop-in, that file still applies after the run: put the new names in its --panel-host too.");
 });
 
 test("the technical details name the certificates by fingerprint", () => {

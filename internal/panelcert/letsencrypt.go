@@ -114,6 +114,14 @@ type Status struct {
 	NotAfter    time.Time
 	RenewFrom   time.Time
 	Fingerprint string
+	// ForFirstName says the certificate names Names[0], by the check
+	// GetCertificate makes, so the panel serves it there while it is
+	// valid. Every certificate Install takes does. One OpenIssued loaded,
+	// saved before the installer renamed the panel, may not: then the first
+	// name gets the self-signed certificate, this one only a name it still
+	// covers, and Obtain and the renewal check ask for one for the names
+	// now. False when there is none.
+	ForFirstName bool
 	// When the request Obtain made at start got no certificate, and why
 	// (acme.ReasonOther when there is no finer reason). Zero once a
 	// certificate is installed. The renewal loop's later tries are in the
@@ -130,6 +138,7 @@ func (i *Issued) Status() Status {
 		s.NotAfter = c.notAfter
 		s.RenewFrom = c.notAfter.Add(-renewLead)
 		s.Fingerprint = c.fingerprint
+		s.ForFirstName = c.cert.Leaf.VerifyHostname(i.names[0]) == nil
 	}
 	if f := i.failed.Load(); f != nil {
 		s.FailedAt, s.Failure = f.at, f.reason

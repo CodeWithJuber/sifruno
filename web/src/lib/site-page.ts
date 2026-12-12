@@ -194,6 +194,24 @@ export function renewalOverdue(until: Date, now: Date): boolean {
   return left > 0 && left <= certificateWarningDays * day;
 }
 
+// A changed folder (site_folder_changed), for the website's customer:
+// what happened, what it can put back itself, and what only its host can
+// do. Files renames another folder to public_html, so a public_html that
+// was only renamed or moved goes back, the same folder, and the server
+// then finds it as it recorded it (VerifySiteFiles in
+// internal/hostaccounts). Files never renames, deletes or re-permissions
+// public_html itself or the home (lockedFile and checkFilePath in
+// internal/api/website_files.go; TestWebsiteFilesPutARenamedSiteFolderBack),
+// so a replaced or removed public_html, or changed permissions, are its
+// host's: the admin's folder action on Settings (adminOnly in
+// internal/api/customer_routes.go) uses public_html as it is now and puts
+// back the permissions. Home's folder item says the same.
+export const folderChanged = {
+  cause: "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load.",
+  renameBack: "If it was only renamed or moved, rename that folder back to public_html in Files.",
+  hostCan: "make the website use public_html as it is now",
+} as const;
+
 // restricted is the shell's viewer.restricted: a customer, or an admin
 // viewing as one. A customer's login cannot open a website's Settings
 // actions (PHP, the folder, suspend, delete), so its lines never send it
@@ -205,7 +223,7 @@ function servingLine(site: WebsiteDetail, restricted: boolean): HealthLine {
       // From the account's state: the panel does not fetch the website itself.
       if (!site.site_folder_changed) return line("ok", "The web server is set to serve this website.");
       return restricted
-        ? line("problem", "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. Put the old public_html back in Files.", { fix: "files" })
+        ? line("problem", `${folderChanged.cause} ${folderChanged.renameBack}`, { fix: "files", host: folderChanged.hostCan })
         : line("problem", "The website's folder was changed from inside the hosting account, so the website may not load.", { fix: "settings" });
     case "suspended": {
       const reason = site.suspension?.reason ? { reason: site.suspension.reason } : {};
@@ -220,14 +238,17 @@ function servingLine(site: WebsiteDetail, restricted: boolean): HealthLine {
 }
 
 // Whether certificates are not set up on this server, by the website's
-// read: the server marks an alias its certificate does not cover "off"
-// only when it has no certificate manager (websiteAliases in
-// internal/api/websites_domains.go). The Overview reads the same answer as
-// the Domains tab (GET /api/v1/websites/sites/{account_id}), so this is the
-// Domains tab's rule (certificatesNotSetUp in site-domains-api.ts, which
-// this module cannot import; site-page.test.mjs holds the two equal). A
-// website without such an alias cannot tell.
-export const certificatesOff = (site: Pick<WebsiteDetail, "aliases">): boolean => site.aliases.some((alias) => alias.https === "off");
+// read: the server says it (certificates_set_up, the same for every
+// website). A server before that field marks an alias its certificate does
+// not cover "off" only when it has no certificate manager (websiteAliases
+// in internal/api/websites_domains.go), and there a website without such
+// an alias cannot tell. The Overview reads the same answer as the Domains
+// tab (GET /api/v1/websites/sites/{account_id}), so this is the Domains
+// tab's rule (certificatesNotSetUp in site-domains-api.ts and
+// certificatesOffFor in dns-help.ts, which this module cannot import;
+// site-page.test.mjs holds the three equal).
+export const certificatesOff = (site: Pick<WebsiteDetail, "aliases" | "certificates_set_up">): boolean =>
+  site.certificates_set_up === undefined ? site.aliases.some((alias) => alias.https === "off") : !site.certificates_set_up;
 
 // Why a certificate missed its renewal, in the words of Domains and SSL's
 // notice (renewalNotice in dns-help.ts), which this module cannot import:
@@ -245,6 +266,13 @@ const renewal = {
   offCause: "Certificates are not set up on this server, so the panel cannot renew it.",
   offStep: "Set up certificates on this server before then. The panel then renews it by itself.",
   offHost: "set up certificates on this server",
+  // No certificate, or an expired one, while certificates are not set up:
+  // none comes, so the line says why (certificatesOffNone and
+  // certificatesOffCause in dns-help.ts) and who sets them up. The admin's
+  // Domains and SSL tab shows the installer's command (alwaysHttps).
+  offNone: "Certificates are not set up on this server, so the panel cannot get one.",
+  offNoneStep: "Set up certificates on this server; websites then get certificates by themselves.",
+  offExpiredStep: "Set up certificates on this server; the panel then gets a new one by itself.",
   // The renewal loop skips an account that is not active (Run in
   // internal/acme/acme.go): no try was made, and none is until it runs.
   suspended: {
@@ -272,8 +300,18 @@ const renewal = {
 function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthLine {
   const line = (state: HealthState, detail: string, act: Act = { fix: "domains" }): HealthLine => ({ id: "https", label: "HTTPS certificate", state, detail, ...(state === "ok" ? {} : act) });
   const https = httpsState(site.https, now);
-  if (https.kind === "off") return line("problem", "No certificate yet: visitors reach the website over http.");
-  if (https.kind === "expired") return line("problem", `The certificate expired on ${dayLabel(https.since)}. Visitors see a security warning.`);
+  if (https.kind === "off") {
+    if (!certificatesOff(site)) return line("problem", "No certificate yet: visitors reach the website over http.");
+    const none = `No certificate: visitors reach the website over http. ${renewal.offNone}`;
+    return restricted ? line("problem", none, { host: renewal.offHost }) : line("problem", `${none} ${renewal.offNoneStep}`);
+  }
+  if (https.kind === "expired") {
+    const ended = `The certificate expired on ${dayLabel(https.since)}. Visitors see a security warning.`;
+    if (!certificatesOff(site)) return line("problem", ended);
+    return restricted
+      ? line("problem", `${ended} ${renewal.offCause}`, { host: renewal.offHost })
+      : line("problem", `${ended} ${renewal.offCause} ${renewal.offExpiredStep}`);
+  }
   if (!https.until) return line("ok", "On.");
   // Rounded up, as Domains and SSL counts them: the last day is 1.
   const left = Math.ceil((https.until.getTime() - now.getTime()) / day);

@@ -295,7 +295,7 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 	if slices.Contains(more, "php_versions") {
 		more = append(more, "redirects", "php_installable")
 	}
-	want := slices.Sorted(slices.Values(append([]string{"account_id", "admin_url", "aliases", "always_https", "created_at", "domain", "https", "kind", "php_version", "redirect_count", "revision", "site_folder_changed", "state", "url", "username", "wordpress_version"}, more...)))
+	want := slices.Sorted(slices.Values(append([]string{"account_id", "admin_url", "aliases", "always_https", "certificates_set_up", "created_at", "domain", "https", "kind", "php_version", "redirect_count", "revision", "site_folder_changed", "state", "url", "username", "wordpress_version"}, more...)))
 	if !slices.Equal(keys, want) {
 		t.Fatalf("website keys %q", keys)
 	}

@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"slices"
@@ -654,6 +656,82 @@ func TestWebsiteReadNamesWhereItsDomainsPoint(t *testing.T) {
 			customer, _ := customerSession(t, f, cookie, csrf, "bakery", loopback(f), site.AccountID)
 			check("customer", websiteRequest(f.handler, "GET", path, nil, customer, ""))
 			check("domain change", websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": "www.example.com", "expected_revision": site.Revision}, cookie, csrf))
+		})
+	}
+}
+
+// certificatesFixture is domainsFixture with or without a certificate
+// manager: a server installed without --acme-email has none.
+func certificatesFixture(t *testing.T, setUp bool) (siteFixture, *sitesDatabases, Website) {
+	t.Helper()
+	f, runner, broker, databases, site := actionsFixture(t)
+	o := Options{Operator: f.manager, Accounts: &domainsBroker{sitesBroker: broker}, Wizard: runner, AllowedOrigins: []string{"http://127.0.0.1:8080"}}
+	if setUp {
+		o.Certificates = &certificatesFake{waiting: map[string][]string{}, done: make(chan struct{}, 10)}
+	}
+	f.handler = New(o)
+	broker.mu.Lock()
+	broker.changes = nil
+	broker.mu.Unlock()
+	return f, databases, site
+}
+
+// The list and the read say whether this server gets and renews websites'
+// certificates, the same for every website and for a customer as for an
+// admin, so a website with no other domain is told certificates are not set
+// up as well as one whose aliases say off.
+func TestWebsitesSayWhetherCertificatesAreSetUp(t *testing.T) {
+	for _, setUp := range []bool{true, false} {
+		t.Run(fmt.Sprintf("set up %t", setUp), func(t *testing.T) {
+			f, databases, site := certificatesFixture(t, setUp)
+			cookie, csrf := websiteSignIn(t, f)
+			customer, _ := customerSession(t, f, cookie, csrf, "bakery", loopback(f), site.AccountID)
+			want := fmt.Sprintf(`"certificates_set_up":%t`, setUp)
+			read := func(who string, session *http.Cookie) {
+				t.Helper()
+				w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+site.AccountID, nil, session, "")
+				if got := decodeDetail(t, w); got.CertificatesSetUp != setUp || !strings.Contains(w.Body.String(), want) {
+					t.Fatalf("%s read: %s", who, w.Body.String())
+				}
+				list := websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, session, "")
+				sites := decodeSites(t, list.Body.Bytes())
+				if len(sites) == 0 || strings.Count(list.Body.String(), want) != len(sites) {
+					t.Fatalf("%s list: %s", who, list.Body.String())
+				}
+			}
+			read("admin", cookie)
+			read("customer", customer)
+			// A website with no other domain says it too: aliases alone
+			// cannot.
+			if len(site.Aliases) != 0 {
+				t.Fatalf("aliases %+v", site.Aliases)
+			}
+
+			// A change's answer is the read.
+			changed := decodeDetail(t, websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": "www.example.com", "expected_revision": site.Revision}, cookie, csrf))
+			off := "off"
+			if setUp {
+				off = "pending"
+			}
+			if changed.CertificatesSetUp != setUp || len(changed.Aliases) != 1 || changed.Aliases[0].HTTPS != off {
+				t.Fatalf("domain change %+v", changed)
+			}
+
+			// A partly deleted website, which has no hosting account left,
+			// still says what this server does.
+			databases.dropErr = errors.New("ERROR 1010: database directory not empty")
+			if w := websiteRequest(f.handler, "POST", sitePath(site, "delete"), map[string]any{"confirm_domain": "example.com", "expected_revision": changed.Revision}, cookie, csrf); w.Code != 503 {
+				t.Fatalf("delete %d: %s", w.Code, w.Body.String())
+			}
+			databases.dropErr = nil
+			partly := decodeDetail(t, websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+site.AccountID, nil, cookie, ""))
+			if partly.State != "partly_deleted" || partly.CertificatesSetUp != setUp {
+				t.Fatalf("partly deleted %+v", partly)
+			}
+			list := websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, cookie, "")
+			if sites := decodeSites(t, list.Body.Bytes()); len(sites) != 1 || sites[0].State != "partly_deleted" || sites[0].CertificatesSetUp != setUp {
+				t.Fatalf("list with a partly deleted website: %s", list.Body.String())
+			}
 		})
 	}
 }

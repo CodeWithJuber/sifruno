@@ -180,10 +180,11 @@ export function renewalMissed(https: { on: boolean; not_after: string }, now: Da
 // (the certificate manager keeps its errors to the server's log), so the
 // notice names a cause only where the read shows one, in this order:
 // - certificatesOff: this server has no certificate manager (installed
-//   without --acme-email), so the panel never renews; the read says so
-//   only through an alias's https "off" (certificatesNotSetUp in
-//   site-domains-api.ts). The admin sets them up with the installer; a
-//   customer is told only its host can.
+//   without --acme-email), so the panel never renews; the read says so in
+//   certificates_set_up, and a server before that field through an
+//   alias's https "off" (certificatesOffFor, which certificatesNotSetUp
+//   in site-domains-api.ts uses). The admin sets them up with the
+//   installer (certificatesSetUp); a customer is told only its host can.
 // - state: the renewal loop skips an account that is not active (Run in
 //   internal/acme/acme.go), and the account service installs a
 //   certificate only on an active one, so a suspended website, or one
@@ -197,9 +198,11 @@ export function renewalMissed(https: { on: boolean; not_after: string }, now: Da
 //   and the panel tries again a week later (installRetryEvery in
 //   internal/acme/acme.go). The admin fixes the folder in Settings. Files
 //   does not rename, delete or change the permissions of public_html
-//   (lockedFile in internal/api/website_files.go), and only an admin can
-//   use the folder as it is now, so a customer is told to contact its
-//   host, and what to tell them.
+//   itself (lockedFile in internal/api/website_files.go); it can only
+//   rename a renamed one back, which the website's Overview and Home say
+//   (folderChanged in site-page.ts). Only an admin can use the folder as
+//   it is now, so a customer is told to contact its host, and what to
+//   tell them.
 // - otherwise the most common cause, said as that: the domain does not
 //   point here. The step is the check on the Main domain's card below;
 //   the panel tries again 6 hours after a failed try (retryEvery in
@@ -250,17 +253,43 @@ export const folderRetry = "Then the panel tries again by itself, within a week.
 
 // Certificates not set up: why, and a customer's step, as the notice says
 // them. here: "this server" on the tab; a customer's Home, which names no
-// server, says "your website's server".
+// server, says "your website's server". certificatesOffNone is why a
+// website with no certificate gets none: the website's Overview and Home
+// say it.
 export const certificatesOffCause = (here = "this server") => `Certificates are not set up on ${here}, so the panel cannot renew it.`;
+export const certificatesOffNone = (here = "this server") => `Certificates are not set up on ${here}, so the panel cannot get one.`;
 export const certificatesOffContact = (hostName?: string, here = "this server") => `contact ${hostLabel(hostName)} before then. ${onlyYourHostCan(`set up certificates on ${here}`, hostName)}`;
 
-// Whether certificates are not set up on this server, by the websites the
-// panel read: the setting is the server's, and an alias's https "off" is
-// the read's only sign of it (certificatesNotSetUp in site-domains-api.ts,
-// the same rule), so one website's alias tells it for all. Where no
-// website has such an alias, it cannot be told.
-export const certificatesOffOn = (sites: readonly { aliases: readonly { https: string }[] }[]): boolean =>
-  sites.some((site) => site.aliases.some((alias) => alias.https === "off"));
+// How an admin sets up certificates: the installer again, with
+// --acme-email, which turns on website certificates (install.sh). A run
+// without the options the server was installed with turns them off, the
+// panel's host name and port 8443 among them, and the last run's options
+// are kept in /etc/sifruno/install-options (docs/installation.md, Update
+// Sifruno). Let's Encrypt refuses an address at example.com and the
+// installer stops on one, so the address is a placeholder, as the guide's.
+// The tab's notice shows them as its after and command; Always use HTTPS
+// and Home in one line.
+export const certificatesSetUp = {
+  after: "On the server, as root, run the installer again with the options it was installed with (/etc/sifruno/install-options lists them) and an email address you read:",
+  command: "./install.sh --panel-host panel.example.com --acme-email YOUR-ADDRESS",
+} as const;
+
+// Whether certificates are not set up on this server, by a website's read
+// or its entry in the list: the server says it (certificates_set_up, the
+// same for every website). A server before that field marks an alias its
+// certificate does not cover "off" only then (websiteAliases in
+// internal/api/websites_domains.go), so its aliases tell it; one without
+// such an alias cannot tell. The one rule for the Domains tab
+// (certificatesNotSetUp in site-domains-api.ts), the website's Overview
+// (certificatesOff in site-page.ts, a copy held equal by its tests) and
+// Home.
+export const certificatesOffFor = (site: { certificates_set_up?: boolean; aliases: readonly { https: string }[] }): boolean =>
+  site.certificates_set_up === undefined ? site.aliases.some((alias) => alias.https === "off") : !site.certificates_set_up;
+
+// The same over the websites the panel read: the setting is the server's,
+// so one website tells it for all.
+export const certificatesOffOn = (sites: readonly { certificates_set_up?: boolean; aliases: readonly { https: string }[] }[]): boolean =>
+  sites.some(certificatesOffFor);
 
 // A website the panel does not renew, as it is not running: why, the
 // admin's step on Settings, what only the host can do for a customer, and
@@ -291,7 +320,7 @@ export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address
     const cause: Words = [certificatesOffCause()];
     return admin
       ? { why: "certificates-off", title, when: ends, cause, next: ["Next step: set up certificates on this server before then. The panel then renews it by itself."],
-        after: "On the server, as root, run the installer again with your email address:", command: "./install.sh --acme-email you@example.com" }
+        after: certificatesSetUp.after, command: certificatesSetUp.command }
       : { why: "certificates-off", title, when: ends, cause, next: [`Next step: ${certificatesOffContact(hostName)}`] };
   }
   const idle = state === "suspended" ? "suspended" : state === "recovery_required" ? "needs-check" : undefined;

@@ -13,6 +13,7 @@ const toolsURL = moduleURL(read("./site-tools-api.ts").replace('"./sites-api"', 
 const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
 const pageURL = moduleURL(read("./site-page.ts")
   .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)));
+const backupsApi = await import(backupsURL);
 const view = await import(moduleURL(read("./website-view.ts")
   .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)).replaceAll('"./site-page"', JSON.stringify(pageURL))));
 
@@ -77,12 +78,58 @@ test("the header shows state, certificate and backup, or only the state of a par
   assert.deepEqual(view.headerFacts({ state: "partly_deleted", https: { on: false } }, undefined, false, now).map((fact) => fact.id), ["state"]);
 });
 
-test("every section is a tab, and a customer's login has no Settings tab", () => {
+test("every section is a tab, and a customer's login has a Settings tab to read its PHP settings", () => {
   const ids = (tabs) => tabs.map((tab) => tab.id);
-  assert.deepEqual(ids(view.websiteSections("active", true)), ["overview", "domains", "files", "databases", "backups", "cron", "logs", "settings"]);
-  assert.deepEqual(ids(view.websiteSections("active", false)), ["overview", "domains", "files", "databases", "backups", "cron", "logs"]);
+  const all = ["overview", "domains", "files", "databases", "backups", "cron", "logs", "settings"];
+  assert.deepEqual(ids(view.websiteSections("active", true)), all);
+  // A customer's login: no Settings actions, and it may read the PHP settings.
+  assert.deepEqual(ids(view.websiteSections("active", false, undefined, true)), all);
+  assert.deepEqual(ids(view.websiteSections("suspended", false, "overview", true)), all, "a suspended website's PHP settings are read there too");
+  // A login that may do neither (a session without the PHP settings route) has no Settings tab,
+  // unless its address is the page being shown.
+  assert.deepEqual(ids(view.websiteSections("active", false)), all.slice(0, -1));
   assert.deepEqual(ids(view.websiteSections("active", false, "settings")).at(-1), "settings");
+  // A partly deleted website: only Overview, and Settings where it is deleted again (an admin's).
   assert.deepEqual(ids(view.websiteSections("partly_deleted", true)), ["overview", "settings"]);
+  assert.deepEqual(ids(view.websiteSections("partly_deleted", false, "overview", true)), ["overview"], "no PHP settings are left to read");
+  assert.deepEqual(ids(view.websiteSections("partly_deleted", true, "overview", true)), ["overview", "settings"]);
+});
+
+test("the last backup failed only when no backup was made after it, as the header's light says", () => {
+  const failedJob = (finished) => ({ kind: "backup", status: "failed", started_at: finished, finished_at: finished, actor: "scheduler", message: "The backup storage could not be reached." });
+  const late = failedJob("2026-11-24T02:31:00Z");
+  // Failed, with only older backups: failed.
+  assert.equal(view.failedBackup(backups({ snapshots: [snapshot("2026-11-23T02:30:00Z")], last_backup: late })), late);
+  assert.equal(view.failedBackup(backups({ last_backup: late })), late, "no backup at all");
+  // A backup made after the failure: not failed any more.
+  assert.equal(view.failedBackup(backups({ snapshots: [snapshot("2026-11-24T09:00:00Z")], last_backup: late })), undefined);
+  // A last backup that worked, none, or a failure the light words otherwise.
+  assert.equal(view.failedBackup(backups({ last_backup: { ...late, status: "succeeded" } })), undefined);
+  assert.equal(view.failedBackup(backups()), undefined);
+  assert.equal(view.failedBackup(backups({ configured: false, last_backup: late })), undefined, "Backups not set up says more");
+  assert.equal(view.failedBackup(backups({ ready: false, last_backup: late })), undefined, "Backups cannot run says more");
+  assert.equal(view.failedBackup(backups({ last_backup: failedJob("not a time") })), undefined);
+  // The light and the rule agree in every case above.
+  for (const change of [{ last_backup: late }, { snapshots: [snapshot("2026-11-24T09:00:00Z")], last_backup: late }, { configured: false, last_backup: late }, {}]) {
+    assert.equal(view.backupFact(backups(change), false, now).text === "Last backup failed", view.failedBackup(backups(change)) !== undefined, JSON.stringify(change));
+  }
+});
+
+test("a customer's Home words a failed backup: when, why, the step the customer can take, the newest backup that worked", () => {
+  const { formatWhen } = backupsApi;
+  const late = { kind: "backup", status: "failed", started_at: "2026-11-24T02:30:00Z", finished_at: "2026-11-24T02:31:00Z", actor: "scheduler", message: "The backup storage could not be reached." };
+  assert.deepEqual(view.backupNote(backups({ snapshots: [snapshot("2026-11-23T02:30:00Z")], last_backup: late })), { failed: {
+    when: formatWhen("2026-11-24T02:31:00Z", "UTC"), why: "The backup storage could not be reached.",
+    next: "The nightly backup tries again tonight. If it keeps failing, contact your host.", newest: formatWhen("2026-11-23T02:30:00Z", "UTC") } });
+  // In the backups' time zone, and with the host named when it has a name.
+  const named = view.backupNote(backups({ timezone: "Asia/Karachi", last_backup: late }), "HostLelo (your host)").failed;
+  assert.equal(named.when, formatWhen("2026-11-24T02:31:00Z", "Asia/Karachi"));
+  assert.equal(named.next, "The nightly backup tries again tonight. If it keeps failing, contact HostLelo (your host).");
+  assert.equal(named.newest, undefined, "no backup was ever made");
+  // Nothing to say when the last backup did not fail (failedBackup's rule).
+  assert.deepEqual(view.backupNote(backups({ snapshots: [snapshot("2026-11-24T09:00:00Z")], last_backup: late })), {});
+  assert.deepEqual(view.backupNote(backups({ configured: false, last_backup: late })), {});
+  assert.deepEqual(view.backupNote(backups()), {});
 });
 
 test("an alias's certificate light says on, on its way, waiting for DNS or http only", () => {

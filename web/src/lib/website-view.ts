@@ -1,7 +1,7 @@
 import { dayLabel, httpsState } from "./websites-api";
 import type { WebsiteDetail, WebsiteHttps } from "./websites-api";
-import { formatWhen } from "./site-backups-api";
-import type { SiteBackups } from "./site-backups-api";
+import { formatWhen, jobFailure } from "./site-backups-api";
+import type { JobResult, SiteBackups } from "./site-backups-api";
 import { certificateWarningDays, lastBackupAt, recentBackupHours, tabsFor } from "./site-page";
 import type { HealthLine, SiteTab, SiteTabId } from "./site-page";
 import type { AliasHttps } from "./site-domains-api";
@@ -44,6 +44,34 @@ const isNew = (createdAt: string | undefined, now: Date) => {
   return Number.isFinite(made) && now.getTime() - made < recentBackupHours * 60 * 60 * 1000;
 };
 
+// The last backup when it failed and none was made after it: what the
+// header's light calls "Last backup failed", and a customer's Home lists
+// under Needs attention (shell/home-model.ts), so the two never disagree.
+// Backups that are not set up, or cannot run, have their own words first.
+export function failedBackup(backups: SiteBackups): JobResult | undefined {
+  if (!backups.configured || !backups.ready || backups.last_backup?.status !== "failed") return undefined;
+  const failedAt = Date.parse(backups.last_backup.finished_at);
+  const last = lastBackupAt(backups);
+  return Number.isFinite(failedAt) && (last === undefined || failedAt > last) ? backups.last_backup : undefined;
+}
+
+// What a customer's Home needs from a website's backups: when the last
+// backup failed (failedBackup), when that was, why, what the customer can
+// do, and when the newest backup that worked was made, in the backups'
+// time zone. Empty when the last backup did not fail. host names the host
+// in the next step ("your host" without it).
+export interface FailedBackupWords { when: string; why: string; next: string; newest?: string }
+export interface BackupNote { failed?: FailedBackupWords }
+
+export function backupNote(backups: SiteBackups, host = "your host"): BackupNote {
+  const failed = failedBackup(backups);
+  if (!failed) return {};
+  const failure = jobFailure(failed, host);
+  const newest = lastBackupAt(backups);
+  return { failed: { when: formatWhen(failed.finished_at, backups.timezone), why: failure.why, next: failure.customerNext,
+    ...(newest === undefined ? {} : { newest: formatWhen(new Date(newest).toISOString(), backups.timezone) }) } };
+}
+
 // The newest backup, or why there is none. failed: the backups could not
 // be read; no data and not failed is still being read.
 export function backupFact(backups: SiteBackups | undefined, failed: boolean, now: Date = new Date(), createdAt?: string): Fact {
@@ -51,10 +79,8 @@ export function backupFact(backups: SiteBackups | undefined, failed: boolean, no
   if (!backups.configured) return { id: "backup", tone: "problem", text: "Backups not set up" };
   if (!backups.ready) return { id: "backup", tone: "problem", text: "Backups cannot run" };
   const last = lastBackupAt(backups);
-  const lastFailed = backups.last_backup?.status === "failed" ? Date.parse(backups.last_backup.finished_at) : NaN;
-  if (Number.isFinite(lastFailed) && (last === undefined || lastFailed > last)) {
-    return { id: "backup", tone: "problem", text: "Last backup failed", when: formatWhen(backups.last_backup!.finished_at, backups.timezone) };
-  }
+  const lastFailed = failedBackup(backups);
+  if (lastFailed) return { id: "backup", tone: "problem", text: "Last backup failed", when: formatWhen(lastFailed.finished_at, backups.timezone) };
   if (last === undefined) return isNew(createdAt, now) ? { id: "backup", tone: "neutral", text: `First backup tonight at ${backups.nightly_at || "02:30"}` } : { id: "backup", tone: "attention", text: "No backup yet" };
   const when = formatWhen(new Date(last).toISOString(), backups.timezone);
   return { id: "backup", tone: now.getTime() - last > recentBackupHours * 60 * 60 * 1000 ? "attention" : "ok", text: "Backed up", when };
@@ -67,11 +93,15 @@ export function headerFacts(site: Pick<WebsiteDetail, "state" | "https" | "creat
   return [stateFact(site.state), certificateFact(site.https, now), backupFact(backups, backupsFailed, now, site.created_at)];
 }
 
-// Every section is a tab of its own: no Simple and Advanced view. A login
-// that may not change PHP, suspend or delete (a customer's) has no Settings
-// tab, unless it is the page being shown.
-export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId): SiteTab[] {
-  return tabsFor("advanced", state, current, siteActions);
+// Every section is a tab of its own: no Simple and Advanced view. Settings
+// is there for a login that may change PHP, suspend or delete (an admin's,
+// siteActions), and for one that may read the website's PHP settings
+// (readsPhpSettings: a customer's, which reads them there and is told who
+// can change them). A partly deleted website has no PHP settings left to
+// read, so a customer's login has no Settings tab on it, unless it is the
+// page being shown.
+export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId, readsPhpSettings = false): SiteTab[] {
+  return tabsFor("advanced", state, current, siteActions || (readsPhpSettings && state !== "partly_deleted"));
 }
 
 // An alias's certificate as a light. pending: the panel is asking for one,

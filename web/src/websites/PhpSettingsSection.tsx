@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { CircleCheck, Info, LoaderCircle, Lock, RotateCcw } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
+import { useSectionLanding } from "@/hooks/use-section-landing";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,11 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
   // field then would show its message, move the button down and lose the
   // click; the button's own action checks every field anyway.
   const pressing = useRef(false);
+
+  // Arriving from a link to this section (search's "PHP settings"): bring
+  // it into view, and keep it there while the sections above it load.
+  const sectionRef = useRef<HTMLElement>(null);
+  useSectionLanding(phpSettingsAnchor, sectionRef, headingRef);
 
   // Another change to the website (its PHP version, its limits) moved its
   // revision on: read the settings again, so a save sends the new one.
@@ -164,7 +170,7 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
   const editableRows = rows.filter((row) => row.editable);
   const fixedRows = rows.filter((row) => !row.editable);
 
-  return <section id={phpSettingsAnchor} className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="php-settings"
+  return <section ref={sectionRef} id={phpSettingsAnchor} className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="php-settings"
     data-mode={canSave ? "admin" : "read"} data-open={String(open)} data-busy={busy ? "save" : ""} data-revision={view?.revision ?? ""}>
     <h2 id={`${ids}-heading`} ref={headingRef} tabIndex={-1} className="sr-only scroll-mt-24 outline-none">PHP settings</h2>
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">

@@ -7,15 +7,17 @@ import type { PasskeyStatus } from "@/lib/auth-api";
 import { listCustomers } from "@/lib/customers-api";
 import type { CustomerList } from "@/lib/customers-api";
 import type { Reading } from "@/lib/get-started";
-import { getBackupStorage } from "@/lib/site-backups-api";
-import type { BackupStorage } from "@/lib/site-backups-api";
+import { getBackupStorage, getSiteBackups } from "@/lib/site-backups-api";
+import type { BackupStorage, SiteBackups } from "@/lib/site-backups-api";
 import { listApiTokens } from "@/lib/tokens-api";
 import type { TokenList } from "@/lib/tokens-api";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { listWebsiteJobs } from "@/lib/wordpress-api";
 import type { WebsiteJob } from "@/lib/wordpress-api";
-import { hostNameOf } from "@/lib/your-host";
+import { backupNote } from "@/lib/website-view";
+import type { BackupNote } from "@/lib/website-view";
+import { hostLabel, hostNameOf } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { customerHome, homeModel } from "@/shell/home-model";
 import { pickWorkingSite, workingSiteKey } from "@/shell/tools";
@@ -106,23 +108,63 @@ export function useHome({ revision, server, origin, restricted = false, alerts: 
 }
 
 // A customer's Home: the website list, read again on Refresh and on "Try
-// again", folded into what Home shows (customerHome). It is the only read:
-// the list carries each website's state, certificate, disk space and
-// traffic. The read is reported to the shell as Home's, as every page that
-// reads for itself does.
+// again", folded into what Home shows (customerHome). The list carries each
+// website's state, certificate, disk space and traffic; each website's
+// backups (useWebsiteBackups) say whether its last backup failed. The
+// list's read is reported to the shell as Home's, as every page that reads
+// for itself does.
 export function useCustomerHome(): CustomerHomeModel & { retry: () => void; reading: boolean; username?: string } {
   const { viewer, hostContact } = useShell();
   const session = viewer.session;
   const list = useRead("home", readWebsites, "Your websites could not be loaded.");
+  const backups = useWebsiteBackups(list.data, viewer.can(siteBackupsRoute));
   // While an admin views as a customer, the login in question is that customer's.
   const username = session?.view_as ?? session?.username;
   // The host by its name in Home's sentences, when the admin set one.
   const hostName = hostNameOf(hostContact);
+  // What each website's backups say, with the host named as Home names it.
+  const notes = useMemo(() => backups && new Map([...backups].map(([id, reading]): [string, Reading<BackupNote>] =>
+    [id, "data" in reading ? { data: backupNote(reading.data, hostLabel(hostName)) } : reading])), [backups, hostName]);
   // viewer.can answers from the session's routes, so the session is what the model depends on.
-  const model = useMemo(() => customerHome({ websites: list.data, problem: list.problem, can: viewer.can, username, hostName }),
+  const model = useMemo(() => customerHome({ websites: list.data, problem: list.problem, can: viewer.can, username, hostName, ...(notes ? { backups: notes } : {}) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list.data, list.problem, session, username, hostName]);
+    [list.data, list.problem, session, username, hostName, notes]);
   return { ...model, retry: list.retry, reading: list.loading, ...(username ? { username } : {}) };
+}
+
+// Each website's backups, the read its page's header makes, for a customer's
+// Home to list a backup that failed. Read once each answer of the website
+// list has arrived (so again on Refresh and "Try again"), at most
+// backupReadsAtOnce at a time: each one lists the website's backups in the
+// backup storage. A partly deleted website has no hosting account and is not
+// read. allowed: the login may use the route; when it may not, nothing is
+// read and the answer is undefined. Until a website's answer arrives, the
+// one before it is kept, so an item does not blink on Refresh.
+const siteBackupsRoute = "GET /api/v1/websites/sites/{account_id}/backups";
+const backupReadsAtOnce = 2;
+type BackupReadings = ReadonlyMap<string, Reading<SiteBackups>>;
+function useWebsiteBackups(websites: readonly Website[] | undefined, allowed: boolean): BackupReadings | undefined {
+  const [readings, setReadings] = useState<BackupReadings>(() => new Map());
+  useEffect(() => {
+    if (!allowed || !websites) return;
+    const ids = websites.filter((site) => site.state !== "partly_deleted").map((site) => site.account_id);
+    // Only the websites the list still has.
+    setReadings((before) => new Map([...before].filter(([id]) => ids.includes(id))));
+    const controller = new AbortController();
+    const queue = [...ids];
+    const done = (id: string, reading: Reading<SiteBackups>) => {
+      if (!controller.signal.aborted) setReadings((before) => new Map(before).set(id, reading));
+    };
+    const worker = async () => {
+      for (let id = queue.shift(); id !== undefined && !controller.signal.aborted; id = queue.shift()) {
+        try { done(id, { data: await getSiteBackups(id, { signal: controller.signal }) }); }
+        catch (error) { done(id, failed(error)); }
+      }
+    };
+    for (let n = 0; n < Math.min(backupReadsAtOnce, queue.length); n++) void worker();
+    return () => controller.abort();
+  }, [websites, allowed]);
+  return allowed ? readings : undefined;
 }
 
 // The website a customer's Home tools open, among the login's websites (ids,

@@ -2,7 +2,7 @@
 
 There are two ways to run Sifruno:
 
-- **On a server:** the installer sets up a fresh AlmaLinux 9 server with one command, [`curl -fsSL https://get.hostlelo.com | sudo bash`](#install-with-one-command) once a release is published. Start here.
+- **On a server:** [install the latest published release](#install-with-one-command) on a fresh AlmaLinux 9 server. Start here.
 - **On your own machine:** [build from source and run a private loopback panel](#run-from-source-on-your-own-machine). This is for development; it installs no services and hosts nothing.
 
 ## Install on a fresh AlmaLinux 9 server
@@ -53,7 +53,7 @@ Do this before you run the installer. Sign in as root, not as a user whose home 
 
 ### Install with one command
 
-Once a release is published on GitHub, this is the main way to install. On the server, as root, after [Set up /home](#set-up-home):
+After you [set up /home](#set-up-home), run this on the server as root:
 
 ```bash
 curl -fsSL https://get.hostlelo.com | sudo bash
@@ -93,11 +93,11 @@ get.sh has three options of its own (`sudo bash get.sh --help` lists them all):
 | `--release-url URL` | Installs the tarball at this `https://` address instead; its checksum must be at `URL.sha256`. Or set `SIFRUNO_RELEASE_URL=URL`. |
 | `--sha256 HEX` | Also requires the tarball's SHA-256 to be `HEX`, as published somewhere you trust. Or set `SIFRUNO_SHA256=HEX`. |
 
-When it is done, carry on from step 5 of [Install](#install), then [First run](#first-run). Until the first release is published, the command installs nothing. Instead, build the release yourself and install it, as the next two sections describe.
+When it is done, carry on from step 5 of [Install](#install), then [First run](#first-run).
 
 ### Build the release
 
-Without a published release, or to install your own build, build the release from source on a Linux machine with Git, Go **1.27.1** and Node.js **24.19.0**:
+Changes merged into `main` reach the one-line installer when they are part of a [published release](https://github.com/CodeWithJuber/sifruno/releases/latest). To try them sooner, build from source on a Linux machine with Git, Go **1.27.1** and Node.js **24.19.0**:
 
 ```bash
 git clone https://github.com/CodeWithJuber/sifruno.git

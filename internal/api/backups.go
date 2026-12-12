@@ -28,7 +28,7 @@ type BackupStorage struct {
 	LastDrill              *sitebackups.RestoreDrill `json:"last_drill"`
 	LastPrune              *sitebackups.BackupPrune  `json:"last_prune"`
 	Websites               []WebsiteLastBackup       `json:"websites" nullable:"false" doc:"Each website with its last backup: failed first, then never backed up, then succeeded, each by domain. Read from the panel's own record of its backup jobs, never from the backup storage. Empty when websites_error says why the websites could not be read."`
-	WebsitesError          string                    `json:"websites_error" doc:"Why the websites could not be read, in plain words, or empty."`
+	WebsitesError          string                    `json:"websites_error" doc:"Why the websites could not be read, or not within 5 seconds, in plain words, or empty."`
 	WebsitesErrorTechnical string                    `json:"websites_error_technical,omitempty" doc:"What websites_error leaves out, for Technical details."`
 }
 
@@ -356,6 +356,18 @@ func registerSiteBackups(a huma.API, o Options) {
 		}
 		return &websiteBackupStartedOutput{Body: websiteBackupStartedBody{Running: started}}, nil
 	})
+}
+
+// lastBackupRecord is a website's last backup as the panel's record keeps
+// it (the admin's words, the step and the account service's words), or nil
+// when none has ended or the panel runs without backups. It is held in
+// memory, so it asks the account service and the backup storage nothing,
+// and a list can carry it for every website at once.
+func lastBackupRecord(o Options, id string) *sitebackups.BackupResult {
+	if o.Backups == nil {
+		return nil
+	}
+	return o.Backups.Site(id).LastBackup
 }
 
 // backupSite is the site in the address with its account: 404 for one that

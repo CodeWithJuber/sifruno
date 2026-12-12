@@ -1,7 +1,7 @@
 import { dayLabel, httpsState } from "./websites-api";
 import type { WebsiteAccessNote, WebsiteDetail, WebsiteUsage } from "./websites-api";
 import { diskUse } from "./site-tools-api";
-import { actorLabel, formatWhen } from "./site-backups-api";
+import { actorLabel, formatWhen, recentBackupHours } from "./site-backups-api";
 import type { SiteBackups } from "./site-backups-api";
 
 // One website's page: which tabs it shows in Simple and Advanced view, the
@@ -142,8 +142,9 @@ type Act = Pick<HealthLine, "fix" | "host" | "technical">;
 export interface Reading<T> { data?: T; failed: boolean }
 
 const day = 24 * 60 * 60 * 1000;
-// Backups run every night, so one older than two days means a night was missed.
-export const recentBackupHours = 48;
+// Backups run every night, so one older than two days means a night was
+// missed (site-backups-api.ts, which the Backups page shares).
+export { recentBackupHours };
 // The panel renews a certificate once less than 30 days are left; with 14
 // days or fewer left, renewal has been failing for over two weeks.
 export const certificateWarningDays = 14;
@@ -225,7 +226,7 @@ function diskLine(usage: Reading<WebsiteUsage>, restricted: boolean): HealthLine
 
 // When the website was last backed up: the newer of the last successful backup
 // job and the newest backup in the list.
-export function lastBackupAt(backups: SiteBackups): number | undefined {
+export function lastBackupAt(backups: Pick<SiteBackups, "snapshots" | "last_backup">): number | undefined {
   const times = backups.snapshots.map((s) => Date.parse(s.time));
   if (backups.last_backup?.status === "succeeded") times.push(Date.parse(backups.last_backup.finished_at));
   const valid = times.filter((t) => Number.isFinite(t));
@@ -248,6 +249,9 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
     return line("problem", `The last backup failed, ${formatWhen(data.last_backup!.finished_at, data.timezone)}.`, restricted ? { fix: "backups", host: "run a backup now" } : { fix: "backups" });
   }
   const nightly = `Backups run every night at ${data.nightly_at || "02:30"}.`;
+  // The backup storage could not list the backups, so whether there are
+  // any is not known: the reason, in words for both readers.
+  if (last === undefined && data.snapshots_error) return line("unknown", data.snapshots_error);
   // needsAttention (website-view.ts) leaves this line out for a new website
   // by its first words, so they stay as they are.
   if (last === undefined) return line("attention", `No backup yet. ${nightly}`);

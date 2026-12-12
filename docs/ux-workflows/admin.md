@@ -136,7 +136,7 @@ The Admin's sidebar today:
 | | |
 |---|---|
 | Today [E] | Backups (`/server/backups`): add the key on the storage server, set "Where the backups go" (`BackupStorage.tsx:212, 221`), then "Storage" and "Last restore test" sections (`:353, 379`). "How backups work": nightly copies of every website, SSH storage, a weekly restore of one website (`:398-404`). Retention is "7 daily and 4 weekly" (`web/src/lib/site-backups-api.ts:42`). Each website also has a Backups tab. |
-| Gaps [E/I] | [E] There is no per-website list of last backup results on the server page (headings at `:212-379` only). [E] Home flags only "No website is backed up" (backups off) and "Restore test failed" (`web/src/shell/home-model.ts:211-212`). [I] A single website whose nightly backup fails is not raised anywhere server-wide. Retention is fixed. |
+| Gaps [E/I] | [E] There is no per-website list of last backup results on the server page (headings at `:212-379` only). [E] Home flags only "No website is backed up" (backups off) and "Restore test failed" (`web/src/shell/home-model.ts:211-212`). [I] A single website whose nightly backup fails is not raised anywhere server-wide. Retention is fixed. (Built since: ux-alerts raises a website's failed backup on Home and in Alerts, a suspended website's too since ux-backup-status; ux-backup-status lists each website's last backup on the Backups page, failed first with why and the next step, and names a backup older than 2 days, from the panel's own record, with its own 5-second wait for the list of websites. Retention is still fixed.) |
 | WHM [E] | Backup Configuration has daily/weekly/monthly schedules, retention counts from 1 to 9999, "Select Users", "Back up Suspended Accounts", many destinations, and an email after failed destination retries (docs.cpanel.net/whm/backup/backup-configuration/). |
 
 ### J13. Moving websites in
@@ -155,7 +155,7 @@ The Admin's sidebar today:
 
 ### J15. Server health, updates, security
 
-- **[E] Server:** a read-only service list, titled "Web server", "Databases", "PHP", "Panel", "Panel helper" (the broker), "SSH", "Cron jobs", "Firewall", "Clock" (`web/src/shell/server-model.ts:34-44`), from `GET /api/v1/services` (adminOnly, `customer_routes.go:200`). There is no restart action (no "Restart" string found). (ux-batch-q: its menu entry under the Server heading is "Health", N26; the page keeps the title "Server".)
+- **[E] Server:** a read-only service list, titled "Web server", "Databases", "PHP", "Panel", "Panel helper" (the broker), "SSH", "Cron jobs", "Firewall", "Clock" (`web/src/shell/server-model.ts:34-44`), from `GET /api/v1/services` (adminOnly, `customer_routes.go:200`). There is no restart action (no "Restart" string found). (ux-batch-q: its menu entry under the Server heading is "Health", N26, and its pages are headed "Server health", so the menu, the browser tab and the page agree.)
 - **[E]** Storage (`/server/storage`) and Network (`/server/network`) pages exist (`router.tsx:107-108`).
 - **[E] Security:** "Sessions signed in to this panel." and API tokens (`pages.ts:72-73`). (ux-batch-q: API tokens is listed under Security in the menu, N27.)
 - **[E] Missing:** no OS or panel update screen, no firewall rules view and no brute-force list (no `dnf`, update or firewall UI strings found in `web/src`).
@@ -253,7 +253,7 @@ The rules come from GLOSSARY.md: Admin (avoid operator, root), Customer, Custome
 | N23 | "AI spending" as the only Settings section (ux-audit) | `views.tsx:131-132` | Settings looks empty and unrelated to hosting. | Move it below Panel address and Email and alerts (IA). |
 | N24 | "Files": "View and edit your website's files." | `pages.ts:49` | Admin-facing copy says "your website" (the subtitle is shared with customers). | For the Admin: "View and edit any website's files." |
 | N25 | "Create admin account" | `AuthGate.tsx:466` | Fine under the glossary's "Account"; noted only for consistency. | Keep. |
-| N26 | "Server" (menu entry) under the "Server" heading (ux-o audit) | `web/src/shell/pages.ts` server page | The entry repeats its heading and does not say what it shows. | "Health" (built in ux-batch-q). The page title stays "Server", because other screens say "the Server page". |
+| N26 | "Server" (menu entry) under the "Server" heading (ux-o audit) | `web/src/shell/pages.ts` server page | The entry repeats its heading and does not say what it shows. | "Health", with the pages headed "Server health" (built in ux-batch-q). Other screens' "the Server page" still finds it: it is the page under the Server heading. |
 | N27 | "Security" holds only sessions; API tokens is reached from Settings › Other settings or search (ux-o audit) | `web/src/shell/pages.ts` menuActions | The Admin looks for tokens under Security. | API tokens is listed under Security in the menu (built in ux-batch-q). |
 
 Glossary additions [I]: **Setup link**, **Suspend / Resume** (website and customer), **Block sign-in**, **Limits**, **Disk quota**, **Panel helper**, **Plan** (Phase 2), **Contact email**.

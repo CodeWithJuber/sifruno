@@ -33,11 +33,16 @@ type backupBroker struct {
 	// restic counts the calls that run restic on the storage: list, back
 	// up, restore, drill and prune.
 	restic int
+	// statuses and lists count BackupStatus and ListBackups: a read that
+	// must not ask the broker for the backups leaves them as they were.
+	statuses int
+	lists    int
 }
 
 func (b *backupBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus, error) {
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
+	b.statuses++
 	s := hostaccounts.BackupStatus{Ready: true, PublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl sifruno-backup", Configured: b.configured}
 	if b.configured {
 		s.Target = &hostaccounts.BackupTarget{Host: "backup.example.test", Port: 22, User: "sifbackup", Path: "/srv/restic", HostKeys: []string{"ssh-ed25519 AAAA"}}
@@ -99,6 +104,7 @@ func (b *backupBroker) ListBackups(context.Context, string) ([]hostaccounts.Snap
 	b.bmu.Lock()
 	defer b.bmu.Unlock()
 	b.restic++
+	b.lists++
 	if b.listErr != nil {
 		return nil, b.listErr
 	}

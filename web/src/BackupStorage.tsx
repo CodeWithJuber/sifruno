@@ -14,7 +14,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusLight } from "@/components/ui/status-light";
-import { backupStatus, failedHeading, neverLine } from "@/lib/backup-status";
+import { backupStatus, failedHeading, neverLine, oldLine } from "@/lib/backup-status";
 import type { BackupStatus, FailedBackup } from "@/lib/backup-status";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -175,11 +175,12 @@ function FailedBackups({ items }: { items: FailedBackup[] }) {
 }
 
 // The websites' last backups in one line of the storage's facts, and the
-// websites not backed up yet, named.
+// websites not backed up for over two days or not yet, named.
 function LastBackupsFact({ status }: { status: BackupStatus }) {
   return <><dt className="text-muted-foreground">Last backups</dt>
     <dd className="flex min-w-0 flex-col gap-1" data-testid="last-backups" data-tone={status.tone}>
       <StatusLight tone={status.tone} label={status.line} />
+      {status.old.length > 0 && <span className="text-foreground wrap-anywhere" data-testid="last-backups-old">{oldLine(status.old)}</span>}
       {status.never.length > 0 && <span className="text-muted-foreground wrap-anywhere" data-testid="last-backups-never">{neverLine(status.never)}</span>}
     </dd></>;
 }

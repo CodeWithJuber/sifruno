@@ -32,7 +32,7 @@ import "@/new-website.css";
 // phone) its account at a glance: the login, each website's state, disk
 // space and traffic, and who to ask. No server readings, no Get started and
 // no "New website": those are the admin's. Everything it shows comes from
-// useCustomerHome (the website list, then each website's backups),
+// useCustomerHome (the website list, each website with its last backup),
 // home-model's customerHome and tools.ts's customerToolGrid (the rules);
 // this file is layout.
 
@@ -289,7 +289,7 @@ export function CustomerHome() {
     {home.sites.length > 0
       ? <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="flex min-w-0 flex-col gap-5 md:gap-6">
-          {/* "Nothing needs attention" only once each website's backups were read too. */}
+          {/* "Nothing needs attention" when the list's answer lists nothing. */}
           <WebsiteCards sites={home.sites} picked={picked} onPick={pick} quiet={home.allClear} />
           {working && <Tools site={working} named={home.sites.length > 1} />}
         </div>

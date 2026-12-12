@@ -22,11 +22,14 @@ const toolsURL = moduleURL(read("./site-tools-api.ts").replace('"./sites-api"', 
 const backupsURL = moduleURL(read("./site-backups-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)).replaceAll('"./format"', JSON.stringify(formatURL)));
 const sitePageURL = moduleURL(read("./site-page.ts")
   .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)));
+// A customer's Home words a failed backup as website-view.ts does (backupNote).
+const viewURL = moduleURL(read("./website-view.ts")
+  .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)).replaceAll('"./site-page"', JSON.stringify(sitePageURL)));
 // The admin's Home folds in the server's checks (alerts-api.ts: a finding's words, order and fix).
 const alertsURL = moduleURL(read("./alerts-api.ts"));
 const home = await import(moduleURL(read("../shell/home-model.ts").replace('"../lib/get-started"', JSON.stringify(getStartedURL)).replace('"../lib/format"', JSON.stringify(formatURL))
   .replace('"../lib/site-page"', JSON.stringify(sitePageURL)).replace('"../lib/site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"../lib/websites-api"', JSON.stringify(websitesURL))
-  .replace('"../lib/your-host"', JSON.stringify(yourHostURL)).replace('"../lib/alerts-api"', JSON.stringify(alertsURL))));
+  .replace('"../lib/your-host"', JSON.stringify(yourHostURL)).replace('"../lib/alerts-api"', JSON.stringify(alertsURL)).replace('"../lib/website-view"', JSON.stringify(viewURL))));
 const yourHost = await import(yourHostURL);
 // The server's customer table: the routes a customer's session carries.
 const table = JSON.parse(read("./customer-routes.json"));
@@ -459,32 +462,28 @@ test("a link shows only when this login may open its tab, and never leads to an 
 
 // ---- A customer's own backups: a failed one is in Needs attention ----
 
-// use-home.ts reads each website's backups and passes what they say in
-// website-view.ts's words (backupNote), the rule behind the website page's
-// "Last backup failed".
-const viewURL = moduleURL(read("./website-view.ts")
-  .replaceAll('"./websites-api"', JSON.stringify(websitesURL)).replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)).replaceAll('"./site-page"', JSON.stringify(sitePageURL)));
-const websiteView = await import(viewURL);
+// The website list carries each website's last backup (last_backup, the
+// panel's own record), so Home reads nothing more: a failed one is worded
+// as website-view.ts's backupNote words it, the rule behind the website
+// page's "Last backup failed".
 const backupsApi = await import(backupsURL);
 const shellTools = await import(shellToolsURL);
-const siteBackups = (change = {}) => ({ configured: true, ready: true, domain: "", revision: 1, nightly_at: "02:30", timezone: "UTC",
-  running: null, last_backup: null, last_restore: null, last_drill: null, snapshots: [], snapshots_error: "", ...change });
-const snapshot = (time) => ({ id: "a".repeat(64), time, bytes: 1024, files: 3, databases: [] });
 const failedRun = (message = "The backup storage could not be reached.") => ({ kind: "backup", status: "failed", started_at: "2026-12-01T02:30:00Z", finished_at: "2026-12-01T02:31:00Z", actor: "scheduler", message });
-const healthy = siteBackups({ snapshots: [snapshot("2026-12-01T02:30:00Z")] });
-const brokenBackup = siteBackups({ snapshots: [snapshot("2026-11-29T02:30:00Z")], last_backup: failedRun() });
-// Each website's reading, by its number, passed in as use-home.ts passes it.
-const backupNotes = (readings, hostName) => new Map(Object.entries(readings).map(([n, reading]) =>
-  [id(Number(n)), "data" in reading ? { data: websiteView.backupNote(reading.data, yourHost.hostLabel(hostName)) } : reading]));
+const workedRun = (finished = "2026-12-01T02:31:00Z") => ({ kind: "backup", status: "succeeded", started_at: "2026-12-01T02:30:00Z", finished_at: finished, actor: "scheduler", message: "The site and its databases were backed up." });
+const worked = (n, domain, change = {}) => own(n, domain, { last_backup: workedRun(), ...change });
+const failing = (n, domain, change = {}) => own(n, domain, { last_backup: failedRun(), ...change });
 
-test("a customer's own failed backup is in Needs attention: when, why, the step the customer can take, and its Backups tab", () => {
-  const websites = [own(1, "bakery.example.com"), own(2, "shop.example.com")];
-  const m = customer(websites, { backups: backupNotes({ 1: ok(healthy), 2: ok(brokenBackup) }) });
+test("a customer's own failed backup is in Needs attention from the website list alone: when, why, the step the customer can take, and its Backups tab", () => {
+  const websites = [worked(1, "bakery.example.com"), failing(2, "shop.example.com")];
+  const m = customer(websites);
   assert.deepEqual(m.attention.map((a) => a.id), [`backup-${id(2)}`]);
   const [failed] = m.attention;
   assert.equal(failed.tone, "danger");
   assert.equal(failed.title, "shop.example.com: the last backup failed");
-  assert.equal(failed.detail, `It failed ${backupsApi.formatWhen("2026-12-01T02:31:00Z", "UTC")}. The backup storage could not be reached. The newest backup is from ${backupsApi.formatWhen("2026-11-29T02:30:00Z", "UTC")}.`);
+  // On the reader's clock. The list says nothing of the backups kept in the
+  // storage, so Home neither names the newest one nor says there is none.
+  assert.equal(failed.detail, `It failed ${backupsApi.formatWhen("2026-12-01T02:31:00Z")}. The backup storage could not be reached.`);
+  assert.doesNotMatch(failed.detail, /no backup|newest backup/i);
   // A customer cannot back up itself: the nightly backup tries again, and the host can act.
   assert.equal(failed.next, "The nightly backup tries again tonight. If it keeps failing, contact your host.");
   assert.deepEqual(failed.action, { label: "Open Backups", to: tabs(2)[2] });
@@ -494,25 +493,27 @@ test("a customer's own failed backup is in Needs attention: when, why, the step 
   assert.equal(m.allClear, false);
 
   // The host by its name; a reason in the server's words is said in the customer's.
-  const named = customer(websites, { hostName: "HostLelo", backups: backupNotes({ 1: ok(healthy), 2: ok(siteBackups({ last_backup: failedRun("The backup storage is full. Ask whoever runs this server to free space.") })) }, "HostLelo") }).attention[0];
+  const named = customer([worked(1, "bakery.example.com"), failing(2, "shop.example.com", { last_backup: failedRun("The backup storage is full. Ask whoever runs this server to free space.") })], { hostName: "HostLelo" }).attention[0];
   assert.equal(named.next, "The nightly backup tries again tonight. If it keeps failing, contact HostLelo (your host).");
-  assert.match(named.detail, /The backup storage is full\. Ask HostLelo \(your host\) to free space\. There is no backup of the website yet\.$/);
+  assert.match(named.detail, /The backup storage is full\. Ask HostLelo \(your host\) to free space\.$/);
   assert.doesNotMatch(named.detail, /whoever runs/);
+  // The backup tools could not run (restic missing or not the expected
+  // version): the night's backup failed, and the server says so in plain words.
+  const tools = customer([failing(2, "shop.example.com", { last_backup: failedRun("The server's backup tools could not run, so nothing was backed up.") })]);
+  assert.deepEqual([tools.attention.map((a) => a.id), tools.allClear], [[`backup-${id(2)}`], false]);
 
-  // Not listed: a backup made after the failure, a last backup that worked, backups not set up
-  // or not able to run (the website's page says those in its own words), and a read that failed.
-  for (const reading of [ok(siteBackups({ snapshots: [snapshot("2026-12-01T09:00:00Z")], last_backup: failedRun() })), ok(healthy),
-    ok(siteBackups({ configured: false, last_backup: failedRun() })), ok(siteBackups({ ready: false, last_backup: failedRun() })), { error: "The backups could not be loaded." }]) {
-    assert.deepEqual(customer(websites, { backups: backupNotes({ 1: ok(healthy), 2: reading }) }).attention, [], JSON.stringify(reading));
-  }
+  // Not listed: a last backup that worked, however old (the website's page
+  // weighs its age against the backups kept), none yet, and a partly deleted
+  // website (no hosting account, so its own item instead).
+  assert.deepEqual(customer([worked(1, "bakery.example.com"), worked(2, "shop.example.com", { last_backup: workedRun("2026-11-20T02:31:00Z") }), own(3, "cafe.example.com")]).attention, []);
+  assert.deepEqual(customer([failing(3, "garden.example.com", { state: "partly_deleted", usage: undefined, limits: undefined })]).attention.map((a) => a.id), [`deleted-${id(3)}`]);
   // Without the Backups tab's route the item stays, with no button: who to ask is in its next step.
-  const noTab = customer(websites, { can: (route) => can(route) && route !== "GET /api/v1/websites/sites/{account_id}/backups", backups: backupNotes({ 2: ok(brokenBackup) }) });
+  const noTab = customer(websites, { can: (route) => can(route) && route !== "GET /api/v1/websites/sites/{account_id}/backups" });
   assert.deepEqual([noTab.attention[0].id, noTab.attention[0].action], [`backup-${id(2)}`, undefined]);
 });
 
 test("a failed backup ranks with what is broken now: after a website's state, before what needs a look soon", () => {
-  const m = customer([own(1, "bakery.example.com", { state: "suspended" }), own(2, "shop.example.com"), own(3, "cafe.example.com", { usage: usage(4.2 * gib, 5 * gib) }), own(4, "deli.example.com", { usage: usage(4.8 * gib, 5 * gib) })],
-    { backups: backupNotes({ 1: ok(healthy), 2: ok(brokenBackup), 3: ok(brokenBackup), 4: ok(healthy) }) });
+  const m = customer([worked(1, "bakery.example.com", { state: "suspended" }), failing(2, "shop.example.com"), failing(3, "cafe.example.com", { usage: usage(4.2 * gib, 5 * gib) }), worked(4, "deli.example.com", { usage: usage(4.8 * gib, 5 * gib) })]);
   assert.deepEqual(m.attention.map((a) => a.id), [`suspended-${id(1)}`, `backup-${id(3)}`, `disk-${id(4)}`, `backup-${id(2)}`, `disk-${id(3)}`]);
 });
 
@@ -527,26 +528,21 @@ test("the website the attention list leads with comes first, so Home's tools ope
   assert.equal(shellTools.pickWorkingSite(order, id(1)), id(1), "the customer's own pick stays");
   // Usage follows the same order.
   assert.deepEqual(m.usage.map((u) => u.domain), ["shop.example.com", "bakery.example.com"]);
-  // A failed backup counts too; with nothing listed, the list's own order (state, then name) stays.
-  assert.equal(customer([own(1, "bakery.example.com"), own(2, "shop.example.com")], { backups: backupNotes({ 1: ok(healthy), 2: ok(brokenBackup) }) }).sites[0].domain, "shop.example.com");
+  // A failed backup counts too, from the same answer as the rest; with
+  // nothing listed, the list's own order (state, then name) stays.
+  assert.equal(customer([worked(1, "bakery.example.com"), failing(2, "shop.example.com")]).sites[0].domain, "shop.example.com");
   assert.deepEqual(customer([own(2, "shop.example.com"), own(1, "bakery.example.com")]).sites.map((s) => s.domain), ["bakery.example.com", "shop.example.com"]);
   // The worst item decides: a suspended website comes before one with a failed backup.
-  const both = customer([own(1, "bakery.example.com", { state: "suspended" }), own(2, "shop.example.com")], { backups: backupNotes({ 1: ok(healthy), 2: ok(brokenBackup) }) });
+  const both = customer([worked(1, "bakery.example.com", { state: "suspended" }), failing(2, "shop.example.com")]);
   assert.deepEqual(both.sites.map((s) => s.domain), ["bakery.example.com", "shop.example.com"]);
 });
 
-test("Nothing needs attention: only once every website's backups were read, or when the login may not read them", () => {
-  const websites = [own(1, "bakery.example.com"), own(2, "shop.example.com"), own(3, "garden.example.com", { state: "partly_deleted", usage: undefined, limits: undefined })];
-  const quiet = [own(1, "bakery.example.com"), own(2, "shop.example.com")];
-  // Not read at all for this login: what the list says is all there is.
-  assert.equal(customer(quiet).allClear, true);
-  // Still being read, one read, one that failed: nothing listed, and not all clear either.
-  assert.deepEqual([customer(quiet, { backups: new Map() }).attention, customer(quiet, { backups: new Map() }).allClear], [[], false]);
-  assert.equal(customer(quiet, { backups: backupNotes({ 1: ok(healthy) }) }).allClear, false);
-  assert.equal(customer(quiet, { backups: backupNotes({ 1: ok(healthy), 2: { error: "The backups could not be loaded." } }) }).allClear, false);
-  // Every website read and nothing failed. A partly deleted website has no backups to read, and its own item.
-  assert.equal(customer(quiet, { backups: backupNotes({ 1: ok(healthy), 2: ok(healthy) }) }).allClear, true);
-  const withGarden = customer(websites, { backups: backupNotes({ 1: ok(healthy), 2: ok(healthy) }) });
+test("Nothing needs attention: from the one answer of the website list, when it lists nothing", () => {
+  const quiet = [worked(1, "bakery.example.com"), own(2, "shop.example.com")];
+  assert.deepEqual([customer(quiet).attention, customer(quiet).allClear], [[], true]);
+  // A failed backup, or a partly deleted website, is listed: not all clear.
+  assert.equal(customer([...quiet, failing(3, "cafe.example.com")]).allClear, false);
+  const withGarden = customer([...quiet, own(3, "garden.example.com", { state: "partly_deleted", usage: undefined, limits: undefined })]);
   assert.deepEqual([withGarden.attention.map((a) => a.id), withGarden.allClear], [[`deleted-${id(3)}`], false]);
   // While the list loads there is nothing to say yet.
   assert.equal(home.customerHome({ can, now }).allClear, false);

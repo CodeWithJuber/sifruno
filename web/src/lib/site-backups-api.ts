@@ -56,6 +56,9 @@ export const readTimeoutMs = 150000; // the server waits up to 2 minutes for the
 export const saveTimeoutMs = 300000; // opening or making a repository may take 3 minutes
 export const pollIntervalMs = 5000;
 export const retention = "7 daily and 4 weekly";
+// Backups run every night, so one older than two days means a night was
+// missed: the website's page and the Backups page both say so.
+export const recentBackupHours = 48;
 
 // ---- Checks that mirror the server ----------------------------------------
 
@@ -185,7 +188,9 @@ export const canClosePassword = (confirmed: boolean) => confirmed;
 // A backup time is shown on the reader's clock; the schedule's zone decides
 // whether the reader's zone is named (lib/format's time rule).
 export { formatBytes };
-export const formatWhen = (iso: string, timezone: string): string => formatDateTime(iso, "datetime", timezone);
+// Without the schedule's zone (the Websites list carries none), the
+// reader's clock alone.
+export const formatWhen = (iso: string, timezone?: string): string => formatDateTime(iso, "datetime", timezone);
 
 export function scheduleLine(nightlyAt: string, timezone: string): string {
   return `Every night at ${nightlyAt || "02:30"}, ${timezone || "server time"}. Kept: ${retention}.`;

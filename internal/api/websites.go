@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/olsweb"
+	"sifruno/internal/sitebackups"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/wizard"
 )
@@ -51,6 +52,9 @@ type Website struct {
 	RedirectCount int             `json:"redirect_count" doc:"How many redirects the website has; its own page lists them."`
 	// Suspension comes from the panel's own record (internal/suspendnote).
 	Suspension *WebsiteSuspension `json:"suspension,omitempty" doc:"Why and since when the website is suspended, when it was suspended on its page or through the state action. Only while state is suspended; left out otherwise."`
+	// LastBackup comes from the panel's own record of its backup jobs
+	// (sitebackups.Manager), in the list only.
+	LastBackup *sitebackups.BackupResult `json:"last_backup,omitempty" doc:"The website's last backup as the panel recorded it, in the words of its Backups tab: a failed one says what happened and why in plain words for the website's customer as well as an admin, with the admin's step and the account service's words in detail. In the list only; read from the panel's record, never from the backup storage, so it says nothing of the backups kept there. Left out when no backup of the website has ended, for a partly deleted website, and when the panel runs without backups."`
 }
 
 // WebsiteSuspension is what the panel kept when the website was suspended.
@@ -570,6 +574,12 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 			if sites[i].State != partlyDeleted {
 				sites[i].Usage = usage[sites[i].AccountID]
 			}
+		}
+	}
+	// Each website's last backup, in the words its Backups tab gives.
+	for i := range sites {
+		if sites[i].State != partlyDeleted {
+			sites[i].LastBackup = sitebackups.WebsiteResult(lastBackupRecord(o, sites[i].AccountID))
 		}
 	}
 	return sites, nil

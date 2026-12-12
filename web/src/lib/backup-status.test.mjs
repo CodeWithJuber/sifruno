@@ -36,6 +36,9 @@ const storage = (extra = {}) => ({
   password_saved: true, nightly_at: "02:30", timezone: "Etc/UTC", last_drill: null, last_prune: null,
   websites: [failedBeta, failedShop, never, ok("d", "ok.example.com")], websites_error: "", ...extra,
 });
+// The answers' times are fixed, so the reader's clock is too: 8 hours after
+// the last night's backups.
+const now = new Date("2026-12-12T09:00:00Z");
 const parsed = (extra) => {
   const value = api.parseBackupStorage(storage(extra));
   assert.ok(value, "the answer parses");
@@ -43,7 +46,7 @@ const parsed = (extra) => {
 };
 
 test("each website whose last backup failed is named with when, why, the next step and its account", () => {
-  const status = model.backupStatus(parsed());
+  const status = model.backupStatus(parsed(), now);
   assert.equal(status.failed.length, 2);
   assert.deepEqual(status.failed.map((f) => [f.domain, f.accountId]), [["beta.example.com", id("b")], ["example.com", id("a")]]);
   const [beta, shop] = status.failed;
@@ -60,10 +63,10 @@ test("each website whose last backup failed is named with when, why, the next st
 });
 
 test("nothing extra when all is well: one line in the facts", () => {
-  const all = model.backupStatus(parsed({ websites: [ok("a", "a.example.com"), ok("b", "b.example.com"), ok("c", "c.example.com")] }));
-  assert.deepEqual(all, { failed: [], never: [], tone: "success", line: "All 3 websites' last backups succeeded" });
-  assert.equal(model.backupStatus(parsed({ websites: [ok("a", "a.example.com")] })).line, "The website's last backup succeeded");
-  const fresh = model.backupStatus(parsed({ websites: [ok("a", "a.example.com"), never] }));
+  const all = model.backupStatus(parsed({ websites: [ok("a", "a.example.com"), ok("b", "b.example.com"), ok("c", "c.example.com")] }), now);
+  assert.deepEqual(all, { failed: [], never: [], old: [], tone: "success", line: "All 3 websites' last backups succeeded" });
+  assert.equal(model.backupStatus(parsed({ websites: [ok("a", "a.example.com")] }), now).line, "The website's last backup succeeded");
+  const fresh = model.backupStatus(parsed({ websites: [ok("a", "a.example.com"), never] }), now);
   assert.equal(fresh.failed.length, 0);
   assert.equal(fresh.tone, "neutral");
   assert.equal(fresh.line, "1 not backed up yet, 1 succeeded");
@@ -72,21 +75,45 @@ test("nothing extra when all is well: one line in the facts", () => {
   assert.equal(model.neverLine([]), "");
 });
 
+// Backups run every night: a last backup that succeeded more than two days
+// ago means nights were missed, as the website's own page says.
+test("a last backup that succeeded more than two days ago is not called fine, and is named", () => {
+  const old = { ...ok("e", "old.example.com"), finished_at: "2026-12-09T00:40:47Z" }; // 3 days before now
+  const status = model.backupStatus(parsed({ websites: [ok("a", "a.example.com"), old] }), now);
+  assert.notEqual(status.tone, "success");
+  assert.equal(status.tone, "warning");
+  assert.equal(status.line, "1 not backed up for over 2 days, 1 succeeded");
+  assert.deepEqual(status.old, [{ accountId: id("e"), domain: "old.example.com", days: 3 }]);
+  assert.equal(model.oldLine(status.old), "Not backed up for over 2 days: old.example.com (3 days). Back it up from its Backups tab.");
+  // 47 hours is a missed night at most: still fine.
+  const recent = { ...ok("f", "recent.example.com"), finished_at: "2026-12-10T10:00:00Z" };
+  assert.equal(model.backupStatus(parsed({ websites: [recent] }), now).tone, "success");
+  // A failure still leads; the old one is still named.
+  const both = model.backupStatus(parsed({ websites: [failedBeta, old, never] }), now);
+  assert.equal(both.tone, "danger");
+  assert.equal(both.line, "1 failed, 1 not backed up for over 2 days, 1 not backed up yet");
+  assert.deepEqual(both.old.map((o) => o.domain), ["old.example.com"]);
+  // At most three named, then how many more; nothing when none is old.
+  const many = [4, 5, 6, 7].map((d, i) => ({ accountId: id(String(i)), domain: `${i}.example.com`, days: d }));
+  assert.equal(model.oldLine(many), "Not backed up for over 2 days: 0.example.com (4 days), 1.example.com (5 days), 2.example.com (6 days) and 1 more. Back each one up from its Backups tab.");
+  assert.equal(model.oldLine([]), "");
+});
+
 test("nothing is said without backup storage, without websites, or from an older server", () => {
-  assert.equal(model.backupStatus(parsed({ configured: false, target: null })), undefined);
-  assert.equal(model.backupStatus(parsed({ websites: [] })), undefined);
+  assert.equal(model.backupStatus(parsed({ configured: false, target: null }), now), undefined);
+  assert.equal(model.backupStatus(parsed({ websites: [] }), now), undefined);
   const older = storage();
   delete older.websites; delete older.websites_error;
   const value = api.parseBackupStorage(older);
   assert.ok(value && value.websites === undefined);
-  assert.equal(model.backupStatus(value), undefined);
+  assert.equal(model.backupStatus(value, now), undefined);
 });
 
 test("websites that could not be read: what, why, next and Technical details", () => {
   const status = model.backupStatus(parsed({
     websites: [], websites_error: "The hosting accounts wait for a check after an unfinished change, so the panel cannot say which websites' last backups failed.",
     websites_error_technical: "account service: native account recovery required; it refuses to list until it is checked",
-  }));
+  }), now);
   assert.equal(status.failed.length, 0);
   assert.equal(status.unread.what, "The websites' last backups could not be checked.");
   assert.match(status.unread.why, /^The hosting accounts wait for a check/);
@@ -115,7 +142,7 @@ test("the list is read only in the agreed form", () => {
 });
 
 test("the words a person reads use the glossary's words", () => {
-  const status = model.backupStatus(parsed());
-  const words = [status.line, model.failedHeading(2), model.neverLine(status.never), ...status.failed.flatMap((f) => [f.when, f.next])].join(" ");
+  const status = model.backupStatus(parsed(), now);
+  const words = [status.line, model.failedHeading(2), model.neverLine(status.never), model.oldLine([{ accountId: id("e"), domain: "old.example.com", days: 3 }]), ...status.failed.flatMap((f) => [f.when, f.next])].join(" ");
   assert.doesNotMatch(words, /\bsites?\b|restic|broker|account service|snapshot|repositor/i);
 });

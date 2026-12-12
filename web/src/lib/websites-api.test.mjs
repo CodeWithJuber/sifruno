@@ -460,3 +460,19 @@ test("a refused change of the reason says the reason was not changed", async () 
     await assert.rejects(api.setWebsiteState(detail(), "suspended", { reason: "x" }), (error) => error.message === "The website was not suspended.");
   });
 });
+
+test("a website in the list carries its last backup as the panel recorded it, checked as a website's backups read checks it", () => {
+  const failed = { kind: "backup", status: "failed", started_at: "2026-12-01T02:30:00Z", finished_at: "2026-12-01T02:31:00Z", actor: "scheduler",
+    message: "The server's backup tools could not run, so nothing was backed up.", detail: "account service: account service unavailable\nrun the installer again" };
+  assert.deepEqual(api.parseWebsite(site({ last_backup: failed })).last_backup, failed);
+  const worked = { kind: "backup", status: "succeeded", started_at: "2026-12-01T02:30:00Z", finished_at: "2026-12-01T02:41:00Z", actor: "scheduler", snapshot: "e".repeat(64), message: "The site and its databases were backed up." };
+  assert.deepEqual(api.parseWebsite(site({ last_backup: worked })).last_backup, worked);
+  // None yet, and a server from before it: no key at all.
+  assert.equal("last_backup" in api.parseWebsite(site()), false);
+  assert.equal("last_backup" in api.parseWebsite(site({ last_backup: null })), false);
+  for (const bad of [
+    { ...failed, status: "never" }, { ...failed, kind: "export" }, { ...failed, finished_at: "not a time" }, { ...failed, started_at: "x".repeat(65) },
+    { ...failed, message: 5 }, { ...failed, actor: null }, { ...failed, step: "s".repeat(33) }, { ...failed, detail: "d".repeat(2001) },
+    { ...worked, snapshot: "e".repeat(65) }, { ...worked, what: "everything" }, "failed", [],
+  ]) assert.equal(api.parseWebsite(site({ last_backup: bad })), undefined, JSON.stringify(bad).slice(0, 60));
+});

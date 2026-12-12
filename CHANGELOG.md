@@ -88,6 +88,24 @@
   this server." on Websites, and "Your password, authenticator app,
   passkeys and where you are signed in." on Account.
 
+- A customer's Home lists the customer's own website whose last backup
+  failed under "Needs attention", with "Open Backups", and each
+  website's name on Home opens that website. Before, the name was a
+  picker and the failure showed only on the website's own page. Each
+  website in the Websites list carries its last backup from the panel's
+  own record (`last_backup`), so Home makes no read of its own and lists
+  nothing in the backup storage.
+
+- The menu entry under the Server heading is Health, not Server again,
+  and its pages are headed Server health, so the menu, the browser tab
+  and the page agree. API tokens is listed under Security.
+
+- A suspended website whose last backup failed is in the admin's "Needs
+  attention" and in Alerts, as an active one is. The nightly backup backs
+  up suspended websites too, but the check left them out, so a failed
+  backup of one went unseen. A suspended website's certificate is still
+  left out: it is not renewed on purpose.
+
 ### Added
 
 - A website's Settings tab has PHP settings. An admin sets
@@ -146,6 +164,31 @@
   reads that the sessions are the customer's own, and the panel does not
   ask for them. (Needs human review: the session routes are open to a
   customer's login, each scoped to the caller's own sessions.)
+
+- A customer's website page has a Settings tab, with the website's PHP
+  settings to read. Before, a customer could not reach them at all. The
+  customer's search finds them by "php settings", "upload size",
+  "memory_limit" or "php.ini".
+
+- The admin's header search finds each website's tools: its tabs (File
+  manager, Databases, Domains and SSL, Backups, Cron jobs, Logs) and the
+  parts of its Settings tab (PHP version, PHP settings, Limits), by the
+  tool's words and the website's domain in any order, as "bakery ssl".
+  Before, "ssl", "dns" and "cron" found nothing or a server service.
+  "plan" or "package" says that each website has its own limits, where
+  they are and how to find them. Opening PHP settings or Limits keeps
+  that section in view while the sections above it load.
+
+- The admin's Backups page lists each website with its last backup:
+  failed first, with when it failed, why, the next step and a link to
+  that website's Backups tab; then websites never backed up; then those
+  that succeeded. A website whose last backup succeeded more than 2 days
+  ago is named as not backed up for over 2 days, not as fine. The list
+  comes from the panel's own record, so the page reads nothing from the
+  backup storage for it. When the list of websites does not come within
+  5 seconds (a change to a website is still running), the page still
+  shows the storage and its schedule, and says why the list is missing
+  and to reload in a minute.
 
 ### Fixed
 

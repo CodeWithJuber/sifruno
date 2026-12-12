@@ -725,7 +725,9 @@ export function SiteActions(props: SiteActionsProps) {
   // The button that was pressed is gone once the folder is used.
   useEffect(() => { if (s.last === "folder" && !s.folder) folderRef.current?.focus(); }, [s.last, s.folder]);
   const busy = Boolean(s.busy);
-  const outcome = (name: SiteAction) => <Outcome text={s.said(name)} testId="site-action-outcome" />;
+  // A PHP install belongs to the server, so it still applies after the account is gone.
+  const notice = (name: SiteAction) => s.partly && name !== "install" ? "" : s.said(name);
+  const outcome = (name: SiteAction) => <Outcome text={notice(name)} testId="site-action-outcome" />;
   const failed = (name: SiteAction) => {
     const problem = s.failed(name);
     return problem ? <ProblemAlert problem={problem} testId="site-action-problem" retryLabel="Reload this website" onRetry={() => { s.reset(); onReload(); }} /> : null;
@@ -734,7 +736,7 @@ export function SiteActions(props: SiteActionsProps) {
   const canChangeState = site.state === "active" || s.suspended;
 
   return <>
-    {can.folder && (s.folder || s.last === "folder") && <section className={`${sectionClass} gap-3`} data-busy={s.busy ?? ""}>
+    {can.folder && (s.folder || notice("folder")) && <section className={`${sectionClass} gap-3`} data-busy={s.busy ?? ""}>
       <div ref={folderRef} tabIndex={-1} className="flex flex-col gap-3 outline-none" data-testid="site-action-folder" data-kind={s.folder?.kind ?? "done"}>
         {s.folder && <Alert variant="warning" role="region" aria-labelledby={`${ids}-folder-title`} data-testid="site-folder-notice">
           <TriangleAlert aria-hidden="true" />

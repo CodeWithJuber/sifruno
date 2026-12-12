@@ -21,7 +21,18 @@
   80% of their disk limit, hosting accounts that need a check and a failed
   restore test. A website that fills its disk space triggers a new alert.
 
+- Admins can copy a website's account ID from Overview › Details ›
+  Technical details to reconnect a WHMCS service to its website.
+
 ### Changed
+
+- Home › Get started opens an eligible website's Backups tab for a restore
+  test. If no backup is listed, it explains how to make one first. A failed
+  test links to its result on Server › Backups, even for a deleted website.
+
+- A website's Backups tab offers **Download as a cPanel backup** even
+  before nightly backup storage is set up. If the panel loses track of
+  the file, **Try again** checks its status without starting a new export.
 
 - When a changed `public_html` blocks certificate renewal, Home, Overview
   and Domains and SSL explain how to restore the folder or contact the

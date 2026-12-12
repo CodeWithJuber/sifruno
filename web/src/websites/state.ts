@@ -75,14 +75,18 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
   restricted.current = viewer.restricted;
   const hostName = useRef<string | undefined>(undefined);
   hostName.current = useHostName();
-  const [data, setData] = useState<T>();
+  // Two answers can arrive before React renders either. A change deciding
+  // whether to replace the first needs the last accepted value immediately.
+  const [data, renderData] = useState<T>();
+  const latest = useRef<T>(undefined);
+  const setData = useCallback((value: T) => { latest.current = value; renderData(value); }, []);
   const [problem, setProblem] = useState<Problem>();
   const [loading, setLoading] = useState(enabled);
   const [loadedAt, setLoadedAt] = useState<Date>();
   const [attempt, setAttempt] = useState(0);
   const loader = useRef(load);
   loader.current = load;
-  // How many changes' answers (replace) this screen has taken. A read that
+  // How many changes' answers this screen has taken. A read that
   // was already on its way when one came may hold what the change replaced
   // (a website's state before its Suspend): its answer is dropped and the
   // read starts again, so the screen never goes back to it.
@@ -92,24 +96,35 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
     let live = true;
     const controller = new AbortController();
     const asOf = replaced.current;
+    const acceptRead = () => {
+      if (!live) return false;
+      if (replaced.current === asOf) return true;
+      // A superseded error is as stale as a superseded result.
+      setAttempt((n) => n + 1);
+      return false;
+    };
     setLoading(true);
     loader.current(controller.signal).then(
       (value) => {
-        if (!live) return;
-        if (replaced.current !== asOf) { setAttempt((n) => n + 1); return; }
+        if (!acceptRead()) return;
         setData(value); setProblem(undefined); setLoadedAt(new Date()); setLoading(false);
       },
-      (error: unknown) => { if (live) { setProblem(problemFrom(error, what, restricted.current, hostName.current)); setLoading(false); } },
+      (error: unknown) => {
+        if (!acceptRead()) return;
+        setProblem(problemFrom(error, what, restricted.current, hostName.current)); setLoading(false);
+      },
     );
     return () => { live = false; controller.abort(); };
-  }, [revision, attempt, what, enabled]);
+  }, [revision, attempt, what, enabled, setData]);
   useEffect(() => {
     if (pageId) setPageResource(pageId, { data, loading, error: problem?.what, loadedAt });
   }, [pageId, data, loading, problem, loadedAt, setPageResource]);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  // replace takes the server's answer to a change as the newest read.
-  const replace = useCallback((value: T) => { replaced.current += 1; setData(value); setProblem(undefined); setLoadedAt(new Date()); }, []);
-  return { data, problem, loading, retry, replace };
+  // A local update supersedes an in-flight read but cannot confirm a failed
+  // one. Only a full server answer replaces the read and clears its error.
+  const updateData = useCallback((value: T) => { replaced.current += 1; setData(value); }, [setData]);
+  const replace = useCallback((value: T) => { updateData(value); setProblem(undefined); setLoadedAt(new Date()); }, [updateData]);
+  return { data, problem, loading, retry, replace, updateData, latest: () => latest.current };
 }
 
 // One polite live region for a screen: a field's error a moment after the

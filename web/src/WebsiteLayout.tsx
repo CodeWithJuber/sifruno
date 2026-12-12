@@ -2,6 +2,7 @@ import { createContext, Suspense, useContext, useEffect, useId, useRef, useState
 import type { ReactNode, Ref } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, ChevronDown, CircleAlert, Eye, LoaderCircle, Mail } from "lucide-react";
+import { CopyButton } from "@/BackupParts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -28,7 +29,7 @@ import { LoadingState } from "@/shell/views";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { DiskSection } from "@/websites/LimitsSection";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
-import type { WebsiteCustomers } from "@/websites/use-website";
+import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
 import { switchedHere, takeSwitched, WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
@@ -48,13 +49,15 @@ import "./website-tabs.css";
 
 interface Website {
   site: WebsiteDetail;
+  siteStale: boolean;
   usage?: WebsiteUsage;
   usageFailed: boolean;
   backups?: SiteBackups;
   backupsFailed: boolean;
   backupsReading: boolean;
   navigated: boolean;
-  replace: (site: WebsiteDetail) => void;
+  replace: (site: WebsiteDetail) => boolean;
+  patch: PatchWebsite;
   reload: () => void;
   reloadUsage: () => void;
   announcer: Announcer;
@@ -146,7 +149,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 
   const site = w.site;
   const shown = w.sections.some((t) => t.id === tab);
-  const website: Website = { site, usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, reload: w.retry, reloadUsage: w.retryUsage, announcer: w.announcer, onDeleted: w.onDeleted };
+  const website: Website = { site, siteStale: w.loading || Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, patch: w.patch, reload: w.retry, reloadUsage: w.retryUsage, announcer: w.announcer, onDeleted: w.onDeleted };
 
   return <WebsiteContext.Provider value={website}>
     <div className="flex w-full max-w-5xl min-w-0 flex-col gap-4" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
@@ -411,8 +414,11 @@ export function WebsiteOverviewTab() {
 // folded away under Technical details. A WordPress website's facts end with
 // its own email, which may not arrive (WordPressEmail).
 function DetailsSection() {
-  const { site, usage } = useWebsiteContext();
+  const { site, siteStale, usage } = useWebsiteContext();
   const { viewer } = useShell();
+  // WHMCS links a service by account ID. A partly deleted website still has
+  // the old ID, as can the last successful read during or after a failed refresh.
+  const showAccountId = viewer.session?.role === "admin" && !viewer.restricted && !siteStale && site.state !== "partly_deleted";
   const ids = useId();
   const fact = "text-muted-foreground", value = "text-foreground";
   return <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-heading`}>
@@ -441,6 +447,13 @@ function DetailsSection() {
         </>}
         {viewer.restricted && <><dt className={fact}>Hosting account</dt><dd className={value}><code>{site.username}</code></dd></>}
         <dt className={fact}>Created</dt><dd className={value} data-testid="website-created">{dateLabel(site.created_at)}</dd>
+        {showAccountId && <>
+          <dt className={`${fact} max-sm:col-span-2 sm:self-center`}>Account ID</dt>
+          <dd className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 max-sm:col-span-2 ${value}`}>
+            <code dir="ltr" translate="no" className="select-all wrap-anywhere max-sm:text-xs" data-testid="website-account-id">{site.account_id}</code>
+            <CopyButton key={site.account_id} text={site.account_id} label="Copy account ID" testId="copy-account-id" />
+          </dd>
+        </>}
       </dl>
     </details>
   </section>;
@@ -466,7 +479,7 @@ function WordPressEmail({ restricted }: { restricted: boolean }) {
 // ---- Settings, Cron jobs and Logs ---------------------------------------------
 
 export function WebsiteSettingsTab() {
-  const { site, replace, reload, reloadUsage, announcer, onDeleted } = useWebsiteContext();
+  const { site, replace, patch, reload, reloadUsage, announcer, onDeleted } = useWebsiteContext();
   const [increased, setIncreased] = useState<WebsiteDetail>();
   const { viewer } = useShell();
   const hostName = useHostName();
@@ -476,21 +489,21 @@ export function WebsiteSettingsTab() {
     {increased === site && <p className="text-sm text-success">Disk limit increased to {site.quota_mib} MiB.</p>}
     {!viewer.restricted && viewer.can("POST /api/v1/websites/sites/{account_id}/disk") && canIncreaseDisk(site) &&
       <DiskSection key={`${site.account_id}-${site.revision}`} site={site} announcer={announcer}
-        onChanged={next => { setIncreased(next); replace(next); reloadUsage(); }} onReload={() => { reload(); reloadUsage(); }} />}
+        onChanged={next => { if (replace(next)) { setIncreased(next); reloadUsage(); } }} onReload={() => { reload(); reloadUsage(); }} />}
     {siteActionsFor(viewer.can)
-      ? <SiteActions site={site} onChanged={replace} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
+      ? <SiteActions site={site} onChanged={replace} onPatch={patch} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
       // A customer's login, or an admin viewing as one: the PHP settings to
       // read, and who can change what this tab changes.
       : <>
-        {viewer.can(phpSettingsRoutes.read) && site.state !== "partly_deleted" && <PhpSettingsSection site={site} onChanged={replace} onReload={reload} announcer={announcer} />}
+        {viewer.can(phpSettingsRoutes.read) && site.state !== "partly_deleted" && <PhpSettingsSection site={site} onChanged={({ revision }) => patch({ revision })} onReload={reload} announcer={announcer} />}
         <div className="text-sm text-foreground wrap-anywhere" data-testid="site-settings-none">{onlyYourHostCan("change the PHP version, suspend or delete this website", hostName)}</div>
       </>}
   </TabBody>;
 }
 
 export function WebsiteCronTab() {
-  const { site, replace } = useWebsiteContext();
-  return <TabBody testId="site-cron-tab"><SiteCronSection site={site} onRevision={(revision) => replace({ ...site, revision })} /></TabBody>;
+  const { site, patch } = useWebsiteContext();
+  return <TabBody testId="site-cron-tab"><SiteCronSection site={site} onRevision={(revision) => patch({ revision })} /></TabBody>;
 }
 
 export function WebsiteLogsTab() {

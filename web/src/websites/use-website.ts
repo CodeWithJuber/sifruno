@@ -35,6 +35,14 @@ export interface WebsiteCustomer { username: string; off: boolean }
 // of the page is not affected.
 export interface WebsiteCustomers { logins?: WebsiteCustomer[]; loading: boolean; failed: boolean; retry: () => void }
 
+export type PatchWebsite = (fields: Pick<WebsiteDetail, "php_versions" | "php_installable"> | Pick<WebsiteDetail, "revision" | "limits">) => void;
+
+// Partial deletion keeps the account's last revision, so even a matching
+// reply can describe an account that no longer exists.
+function superseded(site: WebsiteDetail, revision: number) {
+  return site.state === "partly_deleted" || revision < site.revision;
+}
+
 // siteActions: whether the viewer may use the Settings tab's own actions.
 // A viewer without them that may read the website's PHP settings (a
 // customer's login) still has the Settings tab, to read them there.
@@ -64,12 +72,26 @@ export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boole
   const movedOn = useRef(false);
   const navigated = movedOn.current || tab !== firstTab.current;
   useEffect(() => { if (tab !== firstTab.current) movedOn.current = true; }, [tab]);
+  // Settings and limits can queue a success announcement in the same batch.
+  useEffect(() => { if (site.data?.state === "partly_deleted") announcer.clear("status"); }, [site.data?.state, announcer]);
   // After a delete the dialog is gone: say what went.
   useEffect(() => { if (deleted) announcer.say("status", deletedSummary(deleted) || `${deleted.domain} was deleted.`, 100); }, [deleted, announcer]);
 
+  // A late action must not roll back a newer website or clear its read error.
+  const replace = (next: WebsiteDetail) => {
+    const current = site.latest();
+    if (current && superseded(current, next.revision)) return false;
+    site.replace(next);
+    return true;
+  };
+  const patch: PatchWebsite = (fields) => {
+    const current = site.latest();
+    if (!current || ("revision" in fields && superseded(current, fields.revision))) return;
+    site.updateData({ ...current, ...fields });
+  };
   const data = site.data;
   return {
-    site: data, problem: site.problem, loading: site.loading, retry: site.retry, replace: site.replace,
+    site: data, problem: site.problem, loading: site.loading, retry: site.retry, replace, patch,
     usage: usage.data, usageFailed: Boolean(usage.problem) && !usage.data, retryUsage: usage.retry,
     backups: backups.data, backupsFailed: Boolean(backups.problem) && !backups.data, backupsReading: backups.loading && !backups.data,
     facts: data ? headerFacts(data, backups.data, Boolean(backups.problem) && !backups.data) : [],

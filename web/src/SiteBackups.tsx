@@ -227,6 +227,14 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   const [askFor, setAskFor] = useState<Snapshot>();
   const login = viewer.session?.view_as ?? viewer.session?.username;
   const [exporting, setExporting] = useState(false);
+  const canStartExport = can.export && !exp.problem && exp.data && exp.data.state !== "running";
+  // Keep a submitted dialog until the start settles. If a status check also
+  // failed, show the start error beside the retry until status is known.
+  const canShowExportDialog = can.export && (canStartExport || exp.busy === "start");
+  useEffect(() => {
+    if (!canShowExportDialog) setExporting(false);
+    if (!exporting && !exp.problem && exp.failure) exp.reset();
+  }, [canShowExportDialog, exporting, exp.problem, exp.failure, exp.reset]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
   const data = b.data;
@@ -250,16 +258,25 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   // who is reading, and the admin's step and internal names under Technical
   // details.
   const listed = listFailure(data);
+  // The cPanel file comes from the live website, not off-server backup storage.
+  const exportButton = canStartExport && <Button variant="outline" className="self-start" onClick={() => { exp.reset(); setExporting(true); }} data-testid="export-open">
+    <FileArchive aria-hidden="true" />Download as a cPanel backup
+  </Button>;
+  const exportStatus = can.export && !exp.busy && <>
+    {exp.problem && exp.failure && <ProblemAlert problem={exp.failure.problem} testId="export-action-problem" />}
+    <ExportStatus exp={exp} accountId={accountId} timezone={data.timezone} restricted={viewer.restricted} hostName={hostName} />
+  </>;
 
   return <div className="flex w-full flex-col gap-4" data-testid="site-backups" data-account-id={accountId}>
     <h2 id="backups-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none">Backups</h2>
     {b.problem && <ProblemAlert problem={{ ...b.problem, next: `${b.problem.next} What is shown is from the last successful read.` }} onRetry={b.reload} testId="backups-problem" />}
+    {!data.configured && <>{exportButton}{exportStatus}</>}
     {!data.configured
       ? <Empty className={`${panel} border-dashed py-10`} data-testid="backups-not-configured">
         <EmptyHeader>
           <EmptyMedia variant="icon"><HardDrive aria-hidden="true" /></EmptyMedia>
           <EmptyTitle>Backup storage is not set up</EmptyTitle>
-          <EmptyDescription data-testid="backups-not-configured-next">{can.setUpStorage ? "Choose where to keep backups before running one." : `This website is not backed up until it is. ${onlyYourHostCan("set up backup storage", hostName)}`}</EmptyDescription>
+          <EmptyDescription data-testid="backups-not-configured-next">{can.setUpStorage ? "Choose where to keep nightly backups." : `Nightly backups are off. ${onlyYourHostCan("set up backup storage", hostName)}`}</EmptyDescription>
         </EmptyHeader>
         {can.setUpStorage && <Link to="/server/backups" className={linkButton("default")} data-testid="go-backup-storage">Set up backup storage</Link>}
       </Empty>
@@ -271,9 +288,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           {can.drill && <Button variant="outline" disabled={b.running || data.snapshots.length === 0} focusableWhenDisabled title={data.snapshots.length === 0 ? "Make a backup first" : undefined} onClick={() => void b.testRestore().then(focusStatus)} data-testid="drill-now">
             {b.busy === "drill" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}Test a restore
           </Button>}
-          {can.export && exp.data && exp.data.state !== "running" && <Button variant="outline" onClick={() => { exp.reset(); setExporting(true); }} data-testid="export-open">
-            <FileArchive aria-hidden="true" />Download as a cPanel backup
-          </Button>}
+          {exportButton}
         </div>}
         {!data.ready && <Alert variant="destructive">
           <TriangleAlert aria-hidden="true" />
@@ -296,7 +311,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           {drill
             ? <div data-testid="last-drill"><StatusLight fact={{ tone: drill.passed ? "ok" : "problem", text: drill.passed ? "Restore test passed" : "Restore test failed", when: formatWhen(drill.checked_at, data.timezone) }} /></div>
             : <div className="text-sm text-muted-foreground" data-testid="last-drill">No restore test of this website yet</div>}
-          {can.export && <ExportStatus exp={exp} accountId={accountId} timezone={data.timezone} restricted={viewer.restricted} hostName={hostName} />}
+          {exportStatus}
         </section>
 
         <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="backups-list-heading">
@@ -354,8 +369,8 @@ export function SiteBackups({ accountId }: { accountId: string }) {
     <RestoreDialog data={data} snapshot={restoreFrom} onClose={() => setRestoreFrom(undefined)} busy={b.busy === "restore"} problem={b.failed("restore")}
       onRestore={(snapshot, what, typed) => void b.restore(snapshot, what, typed).then((ok) => { if (ok) { setRestoreFrom(undefined); focusStatus(true); } })} />
     {ask && <AskRestoreDialog data={data} snapshot={askFor} login={login} onClose={() => setAskFor(undefined)} />}
-    {can.export && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
+    {canShowExportDialog && <ExportDialog exp={exp} open={exporting} onOpenChange={setExporting} />}
     <div aria-live="polite" className="sr-only" data-testid="backups-announcer">{b.announcement}</div>
-    <div aria-live="polite" className="sr-only" data-testid="export-announcer">{exp.announcement}</div>
+    <div aria-live="polite" className="sr-only" data-testid="export-announcer">{can.export && !exp.problem && exp.announcement}</div>
   </div>;
 }

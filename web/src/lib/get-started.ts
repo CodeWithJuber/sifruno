@@ -2,7 +2,7 @@ import type { PasskeyStatus } from "./auth-api";
 import type { CustomerList } from "./customers-api";
 import { certificatesOffNone, certificatesOffOn, panelNameSetUp } from "./dns-help";
 import type { InstallerStep } from "./dns-help";
-import type { BackupStorage } from "./site-backups-api";
+import type { BackupStorage, LastBackupStatus } from "./site-backups-api";
 import type { Website } from "./websites-api";
 import type { WebsiteJob } from "./wordpress-api";
 import { hostLabel } from "./your-host";
@@ -180,23 +180,40 @@ export function moveWebsiteStep(reading: Reading<WebsiteJob[]>): Step {
   return { ...base, state: "todo", status: `${name} is being moved. Open it to compare the copy and mark it ready.`, action: { kind: "page", label: "Open the move", to: `/websites/move/${latest.id}` } };
 }
 
+// Both lists report past jobs. Only the website's Backups tab checks which
+// backups are still in storage and enables Test a restore when it finds one.
+function restoreTestGuide(site: Website, last: LastBackupStatus | undefined, storage: BackupStorage): string {
+  if (last === "succeeded") return `A backup of ${site.domain} succeeded. If a backup is listed, choose Test a restore. If the list is empty, choose Back up now first.`;
+  const next = "If no backup is listed, choose Back up now. Once a backup is listed, choose Test a restore.";
+  if (last === "failed") return `The last backup of ${site.domain} failed. Check why on its Backups tab. ${next}`;
+  if (site.waits_first_nightly && storage.nightly_at) return `Backups for ${site.domain} are scheduled every night at ${storage.nightly_at} (${storage.timezone || "server time"}). To start sooner, choose Back up now. Once a backup is listed, choose Test a restore.`;
+  return `Check the Backups tab for ${site.domain}. ${next}`;
+}
+
 export function backupsStep(reading: Reading<BackupStorage>, websites: Reading<Website[]>, day: (iso: string) => string = defaultDay): Step {
   const base = { id: "backups" as const, title: "Set up backups and test a restore", why: "Nightly copies on another server save your customers' sites if this one fails. A backup counts once you have seen it restore." };
   const pending = unread(reading);
   if (pending) return { ...base, ...pending };
   const storage = (reading as { data: BackupStorage }).data;
   const storagePage = { kind: "page" as const, label: "Set up backup storage", to: "/server/backups" };
+  if (!storage.ready) return { ...base, state: "todo", status: "The backup program is missing or the wrong version. Open Backups to see how to fix it.", action: { ...storagePage, label: "Open Backups" } };
   if (!storage.configured) return { ...base, state: "todo", status: "No website is backed up: the panel does not know where to keep backups yet.", action: storagePage };
   if (!storage.password_saved) return { ...base, state: "todo", status: "Backups are set up, but the backup password is not marked as saved. Without it no backup can be restored on another server.", action: { ...storagePage, label: "Save the backup password" } };
-  const sites = "data" in websites ? websites.data : [];
   const drill = storage.last_drill;
-  if (drill && drill.passed) return { ...base, state: "done", status: `Every website is backed up each night, and a restore test passed on ${day(drill.checked_at)}.` };
-  if (drill) {
-    const site = sites.find((s) => s.account_id === drill.account_id);
-    return { ...base, state: "todo", status: `The last restore test, on ${drill.domain || "a website"}, failed. Open its backups to see why.`, action: site ? { kind: "page", label: "Open its backups", to: sitePage(site, "backups") } : { ...storagePage, label: "Open backup storage" } };
-  }
-  if (sites.length === 0) return { ...base, state: "waiting", status: "Backups are set up. They start with your first website.", action: { ...storagePage, label: "Open backup storage" } };
-  return { ...base, state: "todo", status: `Backups run every night at ${storage.nightly_at || "02:30"}. Test one restore now to be sure they work.`, action: { kind: "page", label: "Test a restore", to: sitePage(sites[0], "backups") } };
+  if (drill?.passed) return { ...base, state: "done", status: `A restore test passed on ${day(drill.checked_at)} for ${drill.domain || "a website"}.` };
+  if (drill) return { ...base, state: "todo", status: `The restore test for ${drill.domain || "a website"} failed. See Last restore test on the Backups page for the reason.`, action: { ...storagePage, label: "See why it failed" } };
+
+  const pendingSites = unread(websites);
+  if (pendingSites) return { ...base, ...pendingSites };
+  const sites = (websites as { data: Website[] }).data;
+  if (sites.length === 0) return { ...base, state: "waiting", status: "Backups are set up. Create your first website before testing a restore.", action: { kind: "page", label: "Create a website", to: "/websites/new" } };
+  // Manual jobs follow backupReadySite, even for a suspended account.
+  const eligible = sites.filter((site) => site.state === "active" || site.state === "suspended");
+  if (!eligible.length) return { ...base, state: "todo", status: "A restore test needs an active or suspended website. Open Websites to check each site's status.", action: { kind: "page", label: "Open Websites", to: "/websites" } };
+  const summaries = new Map(storage.websites?.map((item) => [item.account_id, item.status]));
+  const last = (site: Website) => site.last_backup?.kind === "backup" ? site.last_backup.status : summaries.get(site.account_id);
+  const site = eligible.find((site) => last(site) === "succeeded") ?? eligible[0];
+  return { ...base, state: "todo", status: restoreTestGuide(site, last(site), storage), action: { kind: "page", label: "Open site backups", to: sitePage(site, "backups") } };
 }
 
 export function customerLoginStep(reading: Reading<CustomerList>): Step {

@@ -264,7 +264,10 @@ func TestHtaccessFolderPHPUnderModPHP(t *testing.T) {
 			t.Errorf("notes lack %q:\n%s", line, got)
 		}
 	}
-	if len(notes) != 4 || notes[0].Part != "php" {
+	// folderSite reads no configuration outside the virtual host, so
+	// whether Apache read the file (AllowOverride) is not known: its lines
+	// carry, and one note more says so.
+	if len(notes) != 5 || notes[0].Part != "php" || notes[4].Text != "Whether the old server's Apache read the .htaccess of the folder /sub/ (sub/.htaccess) is not known: Sifruno did not read Apache's configuration outside the virtual host. Sifruno carries its PHP settings as written: check the folder's pages on the copy before cutover." || notes[4].Where != "sub/.htaccess line 1" {
 		t.Errorf("notes %+v", notes)
 	}
 	folders, _, _ := ModPHPFolders(append(site.FolderPHP, applied...), nil, nil)
@@ -289,7 +292,7 @@ func TestHtaccessFolderPHPUnderModPHP(t *testing.T) {
 	// known.
 	site = folderSite(t, blogVhost(modPHPHandler), "")
 	applied, notes, _ = HtaccessFolderPHP(site, lines)
-	if len(applied) != 1 || applied[0].Line != 1 || len(notes) != 5 || !strings.Contains(items(notes), "sub/.htaccess line 3: The PHP setting max_input_vars for the folder /sub/, in the folder's .htaccess (sub/.htaccess line 3), is not carried: it is inside <IfModule mod_php.c>, which Apache reads only when PHP 8's module is loaded, and the old server's Apache did not list the modules it loads (httpd -M), or listed no PHP module, so whether the line applied is not known.") {
+	if len(applied) != 1 || applied[0].Line != 1 || len(notes) != 6 || !strings.Contains(items(notes), "sub/.htaccess line 3: The PHP setting max_input_vars for the folder /sub/, in the folder's .htaccess (sub/.htaccess line 3), is not carried: it is inside <IfModule mod_php.c>, which Apache reads only when PHP 8's module is loaded, and the old server's Apache did not list the modules it loads (httpd -M), or listed no PHP module, so whether the line applied is not known.") {
 		t.Errorf("no list: applied %+v notes\n%s", applied, items(notes))
 	}
 	// Nor is whether another module's section held.

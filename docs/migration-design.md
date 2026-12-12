@@ -340,10 +340,41 @@ refusals (`htaccess.CarryPHP`, which the model's `sitemodel.PHP` uses too):
     refused: Apache answers the folder with 500 ("php_admin_value not
     allowed here").
 
-  The move takes every `.htaccess` as read, as the scan does: Apache's
-  `AllowOverride` is not read. Seen on Apache 2.4.58 with mod_php 8.3.6,
-  and with PHP-FPM 8.3.6 behind `proxy_fcgi` and no PHP module
-  (2026-12-11).
+  Before that, a move from another Linux server works out which folders'
+  `.htaccess` files Apache read, and which lines it let them hold, from
+  the `AllowOverride` and `AllowOverrideList` lines of the main server's
+  and the virtual host's `<Directory>` sections (`sitesource`
+  apacheoverride.go). Apache merges those sections by how deep their
+  folder is, the virtual host's after the main server's for the same
+  folder, and the last line for a folder sets anew. A `<DirectoryMatch>`
+  or `<Directory ~>` is merged after the `.htaccess` files are read, so
+  it decides nothing; a `<Directory>` path with `*` or `?` is matched
+  part by part. For each folder's file:
+  - `AllowOverride None` and no `AllowOverrideList`: Apache never read
+    the file. Its PHP lines did nothing, so none carries, and the plan
+    names the file and the line that kept Apache from reading it. Its
+    other rules still carry, and the plan warns of the file
+    (`sitesource.UnreadHtaccess`): the copy would apply rules the old
+    server ignored, so a person checks them before cutover;
+  - `Options` allowed (`All`, `Options` or `Options=...`), or the list
+    names the directive: the lines count as above;
+  - read, but neither allows the line (`FileInfo` alone, say, or no
+    `AllowOverride` line at all, which Apache 2.4 takes as allowing no
+    directive): Apache answered every request for the folder with 500
+    ("php_value not allowed here"). None of the file's PHP lines carries,
+    and the file is a warning, as for "Invalid command". With
+    `Nonfatal=Override` Apache skipped the line instead, and the plan
+    names it;
+  - not known: Apache's list of the files it reads was not had, a file it
+    read was not, a `<Directory>` path the move does not match (with `[`
+    or a variable it does not know), a condition it cannot decide (an
+    `<IfDefine>`), or the site's virtual hosts disagree. The lines count
+    as read, as the scan takes them, and the plan says once for each file
+    that whether Apache read it is not known.
+
+  Seen on Apache 2.4.58 with mod_php 8.3.6, and with PHP-FPM 8.3.6 behind
+  `proxy_fcgi` and no PHP module (2026-12-11); `AllowOverride` and
+  `AllowOverrideList` on Apache 2.4.58 with mod_php 8.3.6 (2026-12-12).
 
   Seen on:
   - Apache 2.4.58 with mod_php 8.3.6;
@@ -1164,10 +1195,15 @@ Linux server still leaves behind, each named in the plan:
 A move from cPanel carries no folder's `.htaccess` PHP lines: it does not
 read the site's PHP handler yet (whmapi1 `php_get_vhost_versions` gives
 `php_fpm` for each virtual host, and `php_get_handlers` the handler of
-each PHP version), and names each file in the plan. Every move takes a
-`.htaccess` as read: Apache's `AllowOverride`, which can keep Apache from
-reading a folder's file or its PHP lines (`php_value` needs `Options`),
-is not read yet.
+each PHP version), and names each file in the plan; it takes every
+`.htaccess` as read, since it does not read Apache's `AllowOverride`
+either. A move from another Linux server reads `AllowOverride` for a
+folder's `.htaccess` PHP lines only. It still carries the other rules of a
+file Apache never read, with a warning, and the PHP lines of a root
+`.htaccess` Apache never read, with the same warning, and it does not yet
+judge whether `AllowOverride` let a file hold its other rules: a
+`RewriteRule` under `AllowOverride AuthConfig` made Apache answer the
+folder with 500.
 
 ## Not in this design yet
 

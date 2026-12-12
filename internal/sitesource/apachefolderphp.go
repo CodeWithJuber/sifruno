@@ -103,15 +103,39 @@ const maxFolderLineNotes = 32
 // HtaccessFolderPHP judges the php_value and php_flag lines of the
 // .htaccess files below a site's document root (the scan's
 // SiteConversion.FolderLines) by what ran the site's PHP on the old
-// server. Only mod_php applied such a line to its folder: Apache gives
-// php_value and php_flag to a .htaccess only through PHP's module, which
-// declares them for it (OR_OPTIONS, php-src sapi/apache2handler), and
-// PHP-FPM, CGI and FastCGI PHP read no .htaccess file. Apache 2.4.58 with
-// mod_php 8.3 applied a folder's line to that folder and those below it,
-// skipped one inside an <IfModule> for another PHP version's module, and
-// with PHP 8.3's PHP-FPM behind proxy_fcgi and no PHP module answered
-// every request for the folder with 500 ("Invalid command 'php_value'")
-// for a line outside such a section, and skipped one inside it.
+// server, and by what Apache let each file hold. Only mod_php applied such
+// a line to its folder: Apache gives php_value and php_flag to a .htaccess
+// only through PHP's module, which declares them for it (OR_OPTIONS,
+// php-src sapi/apache2handler), and PHP-FPM, CGI and FastCGI PHP read no
+// .htaccess file. Apache 2.4.58 with mod_php 8.3 applied a folder's line
+// to that folder and those below it, skipped one inside an <IfModule> for
+// another PHP version's module, and with PHP 8.3's PHP-FPM behind
+// proxy_fcgi and no PHP module answered every request for the folder with
+// 500 ("Invalid command 'php_value'") for a line outside such a section,
+// and skipped one inside it.
+//
+// Apache reads a folder's .htaccess, and lets it hold a php_value or
+// php_flag line, as the AllowOverride and AllowOverrideList lines of the
+// old server's <Directory> sections say (htaccessRead,
+// apacheoverride.go):
+//
+//   - a file Apache never read (AllowOverride None for its folder, and no
+//     AllowOverrideList) did nothing, whatever ran the site's PHP: each is
+//     one note, and none of its lines carries;
+//   - a line Apache read (its <IfModule> sections held) that AllowOverride
+//     did not let the file hold (no Options, and no AllowOverrideList that
+//     names it) made Apache answer every request for the folder with 500
+//     ("php_value not allowed here"), as did a line no loaded module
+//     declares: each such file is a warning, for a person to check before
+//     cutover, since the copy serves that folder, and none of its lines
+//     carries. With Nonfatal=Override (=Unknown for a line no module
+//     declares) Apache skipped such a line instead, and it did nothing;
+//   - where Sifruno cannot tell what Apache let the file hold (it could
+//     not read the main server's configuration, or a section it cannot
+//     judge may name the folder), the file counts as read, as the scan
+//     takes it.
+//
+// Then:
 //
 //   - For an Apache site whose PHP was mod_php (PHPValue.ModPHP), applied
 //     are the lines whose <IfModule> sections all held (Modules), decided
@@ -120,19 +144,19 @@ const maxFolderLineNotes = 32
 //     the time Apache reads a .htaccess. ModPHPFolders carries them with
 //     the virtual host's <Directory> lines. A line whose section did not
 //     hold is a note that it did nothing; one whose section Sifruno cannot
-//     decide is a note that whether it applied is not known.
+//     decide is a note that whether it applied is not known. A file whose
+//     lines carry although Sifruno cannot tell whether Apache read it is
+//     one note more, which says so.
 //   - For any other site none applies, and each .htaccess file is one
 //     note that says why (htaccess.FolderPHPFileNotes): OpenLiteSpeed and
 //     nginx read no PHP settings from a .htaccess, PHP-FPM reads no
 //     .htaccess, and with another handler, or none Sifruno knows, whether
-//     the lines applied is not known. Where the list of loaded modules names no
-//     module that reads php_value (no PHP module, no CloudLinux
+//     the lines applied is not known. Where the list of loaded modules
+//     names no module that reads php_value (no PHP module, no CloudLinux
 //     lsapi_module), a line outside every <IfModule> made Apache answer
-//     its folder with an error: each such file is a warning instead, for a
-//     person to check before cutover, since the copy serves that folder.
-//
-// Sifruno takes every .htaccess as read, as the scan does: Apache's
-// AllowOverride is not read.
+//     its folder with an error, once it read the file, as did one
+//     AllowOverride did not allow where such a module is loaded: each such
+//     file is a warning instead.
 func HtaccessFolderPHP(site ServerSite, lines []htaccess.FolderPHPLine) (applied []htaccess.FolderPHPLine, notes []sitemodel.Item, warnings []htaccess.FileWarning) {
 	if len(lines) == 0 {
 		return nil, nil, nil
@@ -142,33 +166,37 @@ func HtaccessFolderPHP(site ServerSite, lines []htaccess.FolderPHPLine) (applied
 		return nil, folderFileItems(lines, "OpenLiteSpeed does not read PHP settings from .htaccess files, so they did nothing on the old server"), nil
 	case site.Server != "apache":
 		return nil, folderFileItems(lines, "the old server's web server, "+clip(site.Server)+", does not read .htaccess files, so they did nothing there"), nil
-	case site.PHPValue.ModPHP:
-		return modPHPHtaccess(site.mods, lines)
+	}
+	// reads is what Apache let each file hold; unread are the lines of the
+	// files it never read, rest the others.
+	reads := map[string]htaccessRead{}
+	var unread, rest []htaccess.FolderPHPLine
+	for _, l := range lines {
+		r, ok := reads[l.File]
+		if !ok {
+			r = site.htaccessRead(l.Path)
+			reads[l.File] = r
+		}
+		if r.known && !r.read() {
+			unread = append(unread, l)
+		} else {
+			rest = append(rest, l)
+		}
+	}
+	notes = unreadItems(unread, reads)
+	if site.PHPValue.ModPHP {
+		applied, more, warnings := modPHPHtaccess(site.mods, reads, rest)
+		return applied, append(notes, more...), warnings
 	}
 	mods := site.mods
 	// unreadable says Apache had no module to read a php_value line with.
 	unreadable := mods.Known && mods.PHP == 0 && !mods.listed("lsapi_module")
-	// broken are the first such line of each file, whose other lines
-	// the warning covers too; rest are the other files' lines.
-	var broken, rest []htaccess.FolderPHPLine
-	brokenFile := map[string]bool{}
-	for _, l := range lines {
-		if read, _ := mods.holdAll(l.Modules); unreadable && read && !brokenFile[l.File] {
-			brokenFile[l.File] = true
-			broken = append(broken, l)
+	warnings, broken := errorWarnings(mods, reads, rest, unreadable)
+	var others []htaccess.FolderPHPLine
+	for _, l := range rest {
+		if !broken[l.File] {
+			others = append(others, l)
 		}
-	}
-	for _, l := range lines {
-		if !brokenFile[l.File] {
-			rest = append(rest, l)
-		}
-	}
-	for i, l := range broken {
-		if i == maxFolderBrokenFiles {
-			warnings = append(warnings, htaccess.FileWarning{File: l.File, Directive: "php_value", Reason: strconv.Itoa(len(broken)-i) + " more folders' .htaccess files hold PHP lines the old server's Apache could not read either, so it answered those folders with an error and the copy serves them. Check those folders before cutover."})
-			break
-		}
-		warnings = append(warnings, htaccess.FileWarning{File: l.File, Line: l.Line, Directive: l.Directive + " " + clip(l.Name), Reason: "the old server's Apache loads no module that reads PHP settings (its list of loaded modules, httpd -M, names no PHP module), so it could not read this line and answered every request for the folder " + clip(l.Path) + " and the folders below it with an error (500, Invalid command). No PHP read the line, so it is not carried, and the copy serves that folder as the rest of the site. Check the folder before cutover."})
 	}
 	// An Apache site's PHPPass is the handler that hands its PHP to
 	// PHP-FPM (ApacheSite.PHPHandler); any other handler, such as a
@@ -178,12 +206,84 @@ func HtaccessFolderPHP(site ServerSite, lines []htaccess.FolderPHPLine) (applied
 	if strings.Contains(strings.ToLower(site.PHPPass), "proxy:") {
 		why = "the website's PHP ran in PHP-FPM on the old server (" + clip(site.PHPPass) + "), and PHP-FPM reads no .htaccess file, so they did nothing for the website's PHP there. On the copy the folder runs with the website's PHP settings, as it did there"
 	}
-	return nil, folderFileItems(rest, why), warnings
+	return nil, append(notes, folderFileItems(others, why)...), warnings
 }
 
 // maxFolderBrokenFiles bounds HtaccessFolderPHP's warnings on folders
-// Apache answered with an error; one more counts the rest.
+// Apache answered with an error, and its notes on whole files; one more
+// counts the rest.
 const maxFolderBrokenFiles = 16
+
+// errorWarnings are a warning for each file of lines whose first line
+// Apache read (its <IfModule> sections held) made it answer every request
+// for the folder with an error (errorReason), at most maxFolderBrokenFiles
+// and one more that counts the rest; broken are those files.
+func errorWarnings(mods ApacheModules, reads map[string]htaccessRead, lines []htaccess.FolderPHPLine, unreadable bool) (warnings []htaccess.FileWarning, broken map[string]bool) {
+	broken = map[string]bool{}
+	var first []htaccess.FolderPHPLine
+	var reasons []string
+	for _, l := range lines {
+		if broken[l.File] {
+			continue
+		}
+		if read, _ := mods.holdAll(l.Modules); !read {
+			continue
+		}
+		if why := errorReason(l, reads[l.File], unreadable); why != "" {
+			broken[l.File] = true
+			first, reasons = append(first, l), append(reasons, why)
+		}
+	}
+	for i, l := range first {
+		if i == maxFolderBrokenFiles {
+			warnings = append(warnings, htaccess.FileWarning{File: l.File, Directive: "php_value", Reason: strconv.Itoa(len(first)-i) + " more folders' .htaccess files hold PHP lines the old server's Apache could not read either, so it answered those folders with an error and the copy serves them. Check those folders before cutover."})
+			break
+		}
+		warnings = append(warnings, htaccess.FileWarning{File: l.File, Line: l.Line, Directive: l.Directive + " " + clip(l.Name), Reason: reasons[i]})
+	}
+	return warnings, broken
+}
+
+// errorReason says, for a warning, why Apache answered every request for
+// the folder of line l with an error once it read the line, "" when it did
+// not: no loaded module declares php_value and php_flag (unreadable), so
+// Apache did not know the line ("Invalid command"), or AllowOverride did
+// not let the folder's .htaccess hold it (r; "not allowed here"), unless
+// Nonfatal made Apache skip such a line. Where Sifruno cannot tell what
+// Apache let the file hold, it takes the file as read.
+func errorReason(l htaccess.FolderPHPLine, r htaccessRead, unreadable bool) string {
+	switch {
+	case unreadable && r.groups&nonfatalUnknown == 0:
+		return "the old server's Apache loads no module that reads PHP settings (its list of loaded modules, httpd -M, names no PHP module), so it could not read this line and answered every request for the folder " + clip(l.Path) + " and the folders below it with an error (500, Invalid command). No PHP read the line, so it is not carried, and the copy serves that folder as the rest of the site. Check the folder before cutover."
+	case !unreadable && r.known && !r.allows(l.Directive) && r.groups&nonfatalOverride == 0:
+		return "the old server's Apache answered the folder " + clip(l.Path) + " and those below it with 500 (" + l.Directive + " not allowed here): " + r.refused(l.Directive) + ". Its PHP settings are not carried: check the folder on the copy before cutover."
+	}
+	return ""
+}
+
+// unreadItems names the PHP lines of the .htaccess files Apache never
+// read, one note for each file, with the AllowOverride line that kept
+// Apache from reading it (reads): at most maxFolderBrokenFiles, and one
+// more that counts the rest.
+func unreadItems(lines []htaccess.FolderPHPLine, reads map[string]htaccessRead) []sitemodel.Item {
+	var files []string
+	byFile := map[string][]htaccess.FolderPHPLine{}
+	for _, l := range lines {
+		if byFile[l.File] == nil {
+			files = append(files, l.File)
+		}
+		byFile[l.File] = append(byFile[l.File], l)
+	}
+	var items []sitemodel.Item
+	for i, f := range files {
+		if i == maxFolderBrokenFiles {
+			items = append(items, sitemodel.Item{Part: "php", Text: strconv.Itoa(len(files)-i) + " more folders' .htaccess files set PHP settings the old server's Apache never read (AllowOverride None held for their folders), so they are not carried."})
+			break
+		}
+		items = append(items, folderFileItems(byFile[f], "the old server's Apache never read that file, because "+reads[f].neverRead()+", so they did nothing there")...)
+	}
+	return items
+}
 
 // folderFileItems are htaccess.FolderPHPFileNotes as the plan's notes.
 func folderFileItems(lines []htaccess.FolderPHPLine, why string) []sitemodel.Item {
@@ -198,14 +298,35 @@ func folderFileItems(lines []htaccess.FolderPHPLine, why string) []sitemodel.Ite
 	return items
 }
 
-// modPHPHtaccess is HtaccessFolderPHP for a site whose PHP was mod_php:
-// the lines whose <IfModule> sections held, and a note on each other line.
-func modPHPHtaccess(mods ApacheModules, lines []htaccess.FolderPHPLine) (applied []htaccess.FolderPHPLine, notes []sitemodel.Item, _ []htaccess.FileWarning) {
+// modPHPHtaccess is HtaccessFolderPHP for a site whose PHP was mod_php,
+// on the lines of the files Apache read or may have read (reads): the
+// lines whose <IfModule> sections held and AllowOverride allowed, a
+// warning on each file one of whose lines Apache refused, a note on each
+// other line, and a note on each file whose lines carry although whether
+// Apache read it is not known.
+func modPHPHtaccess(mods ApacheModules, reads map[string]htaccessRead, lines []htaccess.FolderPHPLine) (applied []htaccess.FolderPHPLine, notes []sitemodel.Item, warnings []htaccess.FileWarning) {
+	warnings, broken := errorWarnings(mods, reads, lines, false)
 	left := 0
+	// doubtful are the first carried line of each file whose reading is
+	// not known.
+	var doubtful []htaccess.FolderPHPLine
+	seen := map[string]bool{}
 	for _, l := range lines {
+		if broken[l.File] {
+			continue
+		}
+		r := reads[l.File]
 		read, why := mods.holdAll(l.Modules)
+		if read && r.known && !r.allows(l.Directive) {
+			// errorReason gave none: Nonfatal had Apache skip it.
+			read, why = false, r.refused(l.Directive)+", and its Nonfatal option made Apache skip such a line, so the line did nothing on the old server"
+		}
 		if read {
 			applied = append(applied, l)
+			if !r.known && !seen[l.File] {
+				seen[l.File] = true
+				doubtful = append(doubtful, l)
+			}
 			continue
 		}
 		if len(notes) == maxFolderLineNotes {
@@ -217,7 +338,14 @@ func modPHPHtaccess(mods ApacheModules, lines []htaccess.FolderPHPLine) (applied
 	if left > 0 {
 		notes = append(notes, sitemodel.Item{Part: "php", Text: strconv.Itoa(left) + " more PHP lines of the folders' .htaccess files are not carried, for reasons like the ones above. Check those folders' pages on the copy before cutover."})
 	}
-	return applied, notes, nil
+	for i, l := range doubtful {
+		if i == maxFolderBrokenFiles {
+			notes = append(notes, sitemodel.Item{Part: "php", Text: strconv.Itoa(len(doubtful)-i) + " more folders' .htaccess files carry PHP settings although whether the old server's Apache read them is not known. Check those folders' pages on the copy before cutover."})
+			break
+		}
+		notes = append(notes, sitemodel.Item{Part: "php", Text: "Whether the old server's Apache read the .htaccess of the folder " + clip(l.Path) + " (" + clip(l.File) + ") is not known: " + strings.TrimSuffix(reads[l.File].why, ".") + ". Sifruno carries its PHP settings as written: check the folder's pages on the copy before cutover.", Where: fmt.Sprintf("%s line %d", l.File, l.Line)})
+	}
+	return applied, notes, warnings
 }
 
 // listed reports a module Apache's list of loaded modules names, by the

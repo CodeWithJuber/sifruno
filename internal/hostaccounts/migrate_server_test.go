@@ -2,6 +2,7 @@ package hostaccounts
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -721,5 +722,77 @@ func TestMigrationMovedListsFolderPHP(t *testing.T) {
 	}
 	if got := migrationMoved(conv); !reflect.DeepEqual(got, want) {
 		t.Fatalf("moved = %+v", got)
+	}
+}
+
+// A move from a Debian server whose Apache read a folder's .htaccess as its
+// AllowOverride lines say, as Apache 2.4.58 with mod_php 8.3 did on a
+// running server: the virtual host's All under apache2.conf's None carries
+// the folder's PHP line; a folder whose AllowOverride is None carries none
+// and is a note, and its other rules, which Apache never read but the copy
+// applies, are a warning; a folder whose AllowOverride lacks Options
+// answered 500 ("php_value not allowed here"), which is a warning too.
+func TestServerPlanReadsAllowOverride(t *testing.T) {
+	s, f, m := serverMigrate(t)
+	vhost := "<VirtualHost *:443>\n" +
+		"    ServerName blog.example.test\n" +
+		"    DocumentRoot /var/www/blog\n" +
+		"    <Directory /var/www/blog>\n" +
+		"        AllowOverride All\n" +
+		"    </Directory>\n" +
+		"    <Directory /var/www/blog/off>\n" +
+		"        AllowOverride None\n" +
+		"    </Directory>\n" +
+		"    <Directory /var/www/blog/fi>\n" +
+		"        AllowOverride FileInfo\n" +
+		"    </Directory>\n" +
+		"</VirtualHost>\n"
+	apacheOnly(t, f, debianBlogConf, vhost)
+	list := "Included configuration files:\n  (*) " + debianApacheConf + "\n    (8) /etc/apache2/mods-enabled/php8.3.load\n    (9) /etc/apache2/mods-enabled/php8.3.conf\n    (10) " + debianBlogConf + "\n"
+	inc, err := sitesource.ParseApacheIncludes([]byte(list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, _ := inc.FilesCommand()
+	f.answers[sitesource.ApacheIncludesCommand] = list
+	enc := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	f.answers[command] = "== " + debianApacheConf + "\n" + enc("<Directory />\n\tAllowOverride None\n\tRequire all denied\n</Directory>\n<Directory /var/www/>\n\tAllowOverride None\n</Directory>\nIncludeOptional mods-enabled/*.load\nIncludeOptional mods-enabled/*.conf\nIncludeOptional sites-enabled/*.conf\n") + "\n" +
+		"== /etc/apache2/mods-enabled/php8.3.load\n" + enc("LoadModule php_module /usr/lib/apache2/modules/libphp8.3.so\n") + "\n" +
+		"== /etc/apache2/mods-enabled/php8.3.conf\n" + enc("<FilesMatch \".+\\.ph(?:ar|p|tml)$\">\n    SetHandler application/x-httpd-php\n</FilesMatch>\n") + "\n" +
+		"== " + debianBlogConf + "\n" + enc(vhost) + "\n"
+	f.answers[sitesource.ApacheModulesCommand] = "Loaded Modules:\n core_module (static)\n so_module (static)\n mpm_prefork_module (shared)\n php_module (shared)\n"
+	f.site = scannedSite(t, map[string]string{
+		"sub/.htaccess": "php_value memory_limit 64M\n",
+		"off/.htaccess": "php_value memory_limit 32M\nRequire all denied\n",
+		"fi/.htaccess":  "php_value memory_limit 16M\n",
+	})
+	plan, err := s.planMigration(context.Background(), m.ID, MigrationPlanInput{Username: "blog", Site: "blog.example.test", Reason: "Move a website here"}, "test operator")
+	if err != nil || plan.Tier != "native" || plan.Site == nil || plan.Site.Server != "apache" {
+		t.Fatalf("plan = %+v %v", plan, err)
+	}
+	var folders []MigrationFolder
+	for _, c := range plan.Converted {
+		if strings.Contains(c.Rule, " for the folder ") {
+			folders = append(folders, c)
+		}
+	}
+	if want := []MigrationFolder{{File: "sub/.htaccess", Path: "memory_limit", Rule: "PHP setting 64M for the folder /sub/ and the folders below it"}}; !reflect.DeepEqual(folders, want) {
+		t.Errorf("folder settings = %+v, want %+v", folders, want)
+	}
+	notes := notesText(plan.NotCarried)
+	if !strings.Contains(notes, "php off/.htaccess line 1: The PHP settings in the .htaccess of the folder /off/ (off/.htaccess line 1) are not carried: the old server's Apache never read that file, because AllowOverride None ("+debianBlogConf+" line 8) holds for the folder, with no AllowOverrideList, so they did nothing there.") || strings.Contains(notes, "is not known") {
+		t.Errorf("not carried:\n%s", notes)
+	}
+	warnings := strings.Join(plan.TierWarnings, "\n")
+	for _, line := range []string{
+		"fi/.htaccess line 1 (php_value memory_limit): the old server's Apache answered the folder /fi/ and those below it with 500 (php_value not allowed here): AllowOverride FileInfo (" + debianBlogConf + " line 11) holds there and does not allow php_value (it needs Options). Its PHP settings are not carried: check the folder on the copy before cutover.",
+		"off/.htaccess (AllowOverride): the old server's Apache never read this file, because AllowOverride None (" + debianBlogConf + " line 8) holds for the folder, with no AllowOverrideList, so its rules did nothing there. The copy applies the rules Sifruno carries from it to the folder /off/ and those below it: check them before cutover, and if they are not wanted, delete the file on the old server before the move.",
+	} {
+		if !strings.Contains(warnings, line) {
+			t.Errorf("warnings lack %q:\n%s", line, warnings)
+		}
+	}
+	if strings.Count(warnings, "\n") != 1 {
+		t.Errorf("warnings:\n%s", warnings)
 	}
 }

@@ -179,6 +179,17 @@
   they are and how to find them. Opening PHP settings or Limits keeps
   that section in view while the sections above it load.
 
+- The admin's Backups page lists each website with its last backup:
+  failed first, with when it failed, why, the next step and a link to
+  that website's Backups tab; then websites never backed up; then those
+  that succeeded. A website whose last backup succeeded more than 2 days
+  ago is named as not backed up for over 2 days, not as fine. The list
+  comes from the panel's own record, so the page reads nothing from the
+  backup storage for it. When the list of websites does not come within
+  5 seconds (a change to a website is still running), the page still
+  shows the storage and its schedule, and says why the list is missing
+  and to reload in a minute.
+
 ### Fixed
 
 - The SFTP guide on a website's Files tab no longer tells an admin to

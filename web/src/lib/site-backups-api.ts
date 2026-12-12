@@ -21,10 +21,15 @@ export interface PruneRecord { at: string; passed: boolean; removed: number; mes
 // One website's last backup, from the server's own records (no backup
 // storage is read). A failed one has the reason in plain words, the admin's
 // next step and what goes under Technical details; the others have them
-// empty. finished_at is null when the website was never backed up.
+// empty. finished_at is null when the website was never backed up. state
+// is the hosting account's (active, suspended or recovery_required; a
+// partly deleted website is not listed) and created_at when the website was
+// made, as the Websites list sends them. A server older than them sends
+// neither, and they are left out: backup-status.ts then takes the website
+// as active and as old enough to have had a night.
 export type LastBackupStatus = "failed" | "succeeded" | "never";
 export interface WebsiteLastBackup {
-  account_id: string; domain: string; status: LastBackupStatus; finished_at: string | null; actor: string;
+  account_id: string; domain: string; state?: string; created_at?: string; status: LastBackupStatus; finished_at: string | null; actor: string;
   reason: string; next: string; technical: string;
 }
 // websites, from a server that sends it, is each website's last backup,
@@ -249,11 +254,20 @@ function parsePrune(v: unknown): PruneRecord | null | undefined {
 
 const lastStatuses: readonly string[] = ["failed", "succeeded", "never"];
 
+// A state as the Websites list's reading takes it (websites-api.ts).
+const accountState = (v: unknown): v is string => text(v) && /^[a-z_]{1,40}$/.test(v);
+
 function parseLastBackup(v: unknown): WebsiteLastBackup | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !text(v.domain) || !v.domain || v.domain.length > 253 || !text(v.status) || !lastStatuses.includes(v.status)) return undefined;
   if (!(v.status === "never" ? v.finished_at === null : date(v.finished_at)) || !optionalText(v.actor, 200) || !optionalText(v.reason) || !optionalText(v.next) || !optionalText(v.technical)) return undefined;
   if (!text(v.actor) || !text(v.reason) || !text(v.next) || !text(v.technical) || (v.status === "failed" && !v.reason)) return undefined;
-  return { account_id: v.account_id, domain: v.domain, status: v.status as LastBackupStatus, finished_at: v.status === "never" ? null : v.finished_at as string, actor: v.actor, reason: v.reason, next: v.next, technical: v.technical };
+  // state and created_at, when sent, in the Websites list's form; a server
+  // older than them sends neither (see WebsiteLastBackup).
+  if ((v.state !== undefined && !accountState(v.state)) || (v.created_at !== undefined && !date(v.created_at))) return undefined;
+  return {
+    account_id: v.account_id, domain: v.domain, ...(v.state === undefined ? {} : { state: v.state as string }), ...(v.created_at === undefined ? {} : { created_at: v.created_at as string }),
+    status: v.status as LastBackupStatus, finished_at: v.status === "never" ? null : v.finished_at as string, actor: v.actor, reason: v.reason, next: v.next, technical: v.technical,
+  };
 }
 
 // The websites' last backups, when the server sends them: undefined for an

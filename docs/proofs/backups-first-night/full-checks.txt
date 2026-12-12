@@ -1,0 +1,12 @@
+Full checks on 0c83966 (scratchpad run of the CI list, umask 022, GOTOOLCHAIN=go1.27.1;
+go test skips TestRootOnly|TestNative, which fail as root in this container on main too):
+
+typecheck rc=0
+web rc=0 # pass 896 # fail 0
+scripts rc=0 # pass 99 # fail 0
+guard rc=0
+diffcheck rc=0
+vet rc=0
+gotest rc=0 ok=62 fail=0
+build rc=0
+python rc=0

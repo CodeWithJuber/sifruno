@@ -245,6 +245,24 @@
   An answer from an older server, without those fields, names the same
   websites as before.
 
+- Whether a website with no backup waits for its first nightly backup is
+  now the server's answer, so the Backups page, admin and customer Home,
+  and the website's Overview name the same websites. A website the nightly
+  backup takes waits until a backup of it ends, however it was made (a
+  moved-in website too), unless the nightly backups have stopped: when
+  neither of the last two nights finished, every website without a backup
+  is named "No backup yet". On a server without backup storage no website
+  waits. A website whose hosting account needs a check is no longer
+  promised a first nightly backup; its Overview says the nightly backup
+  skips it until it is checked. Until a night finishes after backup
+  storage is set up, the Backups page says "No nightly backup has finished
+  since backup storage was set up" and when the next one starts. The
+  Websites list, the Backups list and a website's backups answer carry
+  `waits_first_nightly`, and the Backups list `nightly`; the Backup storage
+  answer's `last_nightly_started_at` is when the last finished night first
+  listed the websites, recorded so it stays right on the nights the clocks
+  change. A panel talking to an older server keeps the 48-hour rule.
+
 - Home's "certificate not renewed" item and the HTTPS line on a
   website's Overview give the cause in the Domains and SSL notice's
   words. They no longer say the panel renews a month before the end or

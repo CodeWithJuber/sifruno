@@ -266,6 +266,15 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 		}
 		delete(item, "last_backup")
 	}
+	// waits_first_nightly is in the list where last_backup can be (the
+	// panel runs with backups, and the website is not partly deleted): a
+	// boolean.
+	if raw, ok := item["waits_first_nightly"]; ok {
+		if string(raw) != "true" && string(raw) != "false" {
+			t.Fatalf("waits_first_nightly %s", raw)
+		}
+		delete(item, "waits_first_nightly")
+	}
 	// suspension_warning is in the state action's answer only, when a
 	// reason could not be kept.
 	if raw, ok := item["suspension_warning"]; ok {

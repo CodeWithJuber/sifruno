@@ -14,7 +14,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusLight } from "@/components/ui/status-light";
-import { backupStatus, checkParts, failedHeading, neverParts, oldParts } from "@/lib/backup-status";
+import { backupStatus, checkParts, failedHeading, firstNightlyNote, neverParts, oldParts } from "@/lib/backup-status";
 import type { BackupStatus, FailedBackup, NamedLine } from "@/lib/backup-status";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -23,7 +23,6 @@ import { canClosePassword, confirmBackupPasswordSaved, formFromTarget, getBackup
 import type { BackupStorage as Storage, DrillRecord, TargetField, TargetForm } from "@/lib/site-backups-api";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
-import { isNew } from "@/lib/website-view";
 import { CopyButton, panel, problemFrom, PruneSummary, TechnicalDetails } from "@/BackupParts";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/BackupParts";
@@ -197,11 +196,13 @@ function NamedWebsites({ line, className, testId }: { line: NamedLine; className
 // The websites' last backups in one line of the storage's facts, and the
 // websites not backed up for over two days or not yet, named, each a link
 // to its Backups tab; then those waiting for a check, each a link to its
-// Settings tab.
-function LastBackupsFact({ status }: { status: BackupStatus }) {
+// Settings tab. Until a nightly backup has finished with backup storage
+// set up, when the next one starts (nightlyAt, as the Schedule says it).
+function LastBackupsFact({ status, nightlyAt }: { status: BackupStatus; nightlyAt: string }) {
   return <><dt className="text-muted-foreground">Last backups</dt>
     <dd className="flex min-w-0 flex-col gap-1" data-testid="last-backups" data-tone={status.tone}>
       <StatusLight tone={status.tone} label={status.line} />
+      {status.noNightlyYet && status.waiting > 0 && <span className="text-muted-foreground" data-testid="last-backups-first-nightly">{firstNightlyNote(nightlyAt)}</span>}
       {status.old.length > 0 && <NamedWebsites line={oldParts(status.old)} className="text-foreground" testId="last-backups-old" />}
       {status.never.length > 0 && <NamedWebsites line={neverParts(status.never)} className="text-foreground" testId="last-backups-never" />}
       {status.check.length > 0 && <NamedWebsites line={checkParts(status.check)} className="text-foreground" testId="last-backups-check" />}
@@ -394,9 +395,10 @@ export function BackupStorage() {
   </div>;
 
   const target = storage.target;
-  const last = backupStatus(storage, new Date(), isNew);
+  const last = backupStatus(storage, new Date());
   const nightly = nightlyInstant(storage.nightly_at, storage.timezone);
-  const nightlyText = nightly ? `Every night at ${formatDateTime(new Date(nightly), "time")}, your time` : `Every night at ${storage.nightly_at}, ${storage.timezone || "server time"}`;
+  const nightlyAt = nightly ? `${formatDateTime(new Date(nightly), "time")}, your time` : `${storage.nightly_at}, ${storage.timezone || "server time"}`;
+  const nightlyText = `Every night at ${nightlyAt}`;
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="backup-storage" data-configured={String(storage.configured)}>
     {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The settings below are from the last successful read.` }} onRetry={model.reload} testId="backup-storage-problem" />}
     {!storage.ready && <Alert variant="destructive" data-testid="restic-not-ready">
@@ -429,7 +431,7 @@ export function BackupStorage() {
             <dd className="text-foreground" data-testid="backup-schedule">{nightlyText}</dd>
             <dt className="text-muted-foreground">Kept</dt>
             <dd className="text-foreground">{retention}</dd></>}
-          {last && <LastBackupsFact status={last} />}
+          {last && <LastBackupsFact status={last} nightlyAt={nightlyAt} />}
           {storage.configured && <><dt className="text-muted-foreground">Password</dt>
             <dd className="text-foreground">{storage.password_saved ? <Badge variant="success"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Saved</Badge> : <Badge variant="warning">Not saved yet</Badge>}</dd></>}
         </dl>

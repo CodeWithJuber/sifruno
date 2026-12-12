@@ -19,19 +19,25 @@ import (
 // every website's at once. A failed one says what happened and why in plain
 // words (sitebackups.WebsiteResult), what the admin does next, and the rest
 // for Technical details. State and CreatedAt are the Websites list's (website
-// in websites.go), so the page can tell the websites the nightly backup takes
-// and those too new to have had a night.
+// in websites.go). Nightly is the nightly run's own rule
+// (sitebackups.TakesNightly), so the page does not work it out from the
+// state. WaitsFirstNightly (sitebackups.Manager.WaitsFirstNightly) tells a
+// website waiting for its first nightly backup from one never backed up
+// that a night should have taken; the Websites list and the website's own
+// backups answer carry the same.
 type WebsiteLastBackup struct {
-	AccountID  string     `json:"account_id" doc:"The website's hosting account. Its Backups tab is /websites/sites/{account_id}/backups."`
-	Domain     string     `json:"domain"`
-	State      string     `json:"state" doc:"The hosting account's state, as the Websites list sends it: active, suspended or recovery_required. The nightly backup takes an active or suspended website whose PHP version the account service reports; one that is recovery_required waits for a check, and Back up now refuses it until then. A partly deleted website is not listed: its hosting account is gone, so there is nothing to back up."`
-	CreatedAt  string     `json:"created_at" doc:"When the wizard job that made the website started, RFC 3339, as the Websites list sends it. A website never backed up may be too new to have had a nightly backup."`
-	Status     string     `json:"status" enum:"failed,succeeded,never" doc:"How the website's last backup ended. never: no backup of it has ended yet."`
-	FinishedAt *time.Time `json:"finished_at" doc:"When the last backup ended. Null when never."`
-	Actor      string     `json:"actor" doc:"Who started the last backup: scheduler for the nightly backup. Empty when never."`
-	Reason     string     `json:"reason" doc:"For a failed backup: what happened and why, in plain words. Empty otherwise."`
-	Next       string     `json:"next" doc:"For a failed backup: what the admin does next. Empty otherwise."`
-	Technical  string     `json:"technical" doc:"For a failed backup, for Technical details: the step, the admin's step in the internal names and the account service's own words. Empty otherwise."`
+	AccountID         string     `json:"account_id" doc:"The website's hosting account. Its Backups tab is /websites/sites/{account_id}/backups."`
+	Domain            string     `json:"domain"`
+	State             string     `json:"state" doc:"The hosting account's state, as the Websites list sends it: active, suspended or recovery_required. One that is recovery_required waits for a check: the nightly backup skips it, and Back up now refuses it until then. A partly deleted website is not listed: its hosting account is gone, so there is nothing to back up."`
+	Nightly           bool       `json:"nightly" doc:"Whether the nightly backup takes the website, by the rule the nightly run uses: its hosting account is active or suspended and the account service reports its PHP version. False for one that is recovery_required."`
+	WaitsFirstNightly bool       `json:"waits_first_nightly" doc:"True when the website is waiting for its first nightly backup: the nightly backup takes it (see nightly), no backup of it has ended yet, nightly or Back up now, and the nightly backups are on time, so the next one backs it up. False once a backup of it has ended, for a website the nightly backup does not take, after a night that found no backup storage set up (until it is set up), and while the nightly backups are late (neither the night due last nor the one before it has finished): then the website has no backup and none is sure to come."`
+	CreatedAt         string     `json:"created_at" doc:"When the wizard job that made the website started, RFC 3339, as the Websites list sends it."`
+	Status            string     `json:"status" enum:"failed,succeeded,never" doc:"How the website's last backup ended. never: no backup of it has ended yet."`
+	FinishedAt        *time.Time `json:"finished_at" doc:"When the last backup ended. Null when never."`
+	Actor             string     `json:"actor" doc:"Who started the last backup: scheduler for the nightly backup. Empty when never."`
+	Reason            string     `json:"reason" doc:"For a failed backup: what happened and why, in plain words. Empty otherwise."`
+	Next              string     `json:"next" doc:"For a failed backup: what the admin does next. Empty otherwise."`
+	Technical         string     `json:"technical" doc:"For a failed backup, for Technical details: the step, the admin's step in the internal names and the account service's own words. Empty otherwise."`
 }
 
 // Why the Backups page cannot list the websites' last backups.
@@ -81,6 +87,7 @@ func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reas
 		byID[a.ID] = a
 	}
 	listed := map[string]bool{}
+	now := time.Now()
 	// Newest job first, as listWebsites takes them: the first job of an
 	// account gives its created_at.
 	for _, j := range o.Wizard.Succeeded() {
@@ -93,7 +100,10 @@ func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reas
 			continue
 		}
 		listed[id] = true
-		list = append(list, websiteLastBackup(a, j, lastBackupRecord(o, id)))
+		// Whether it waits first: a backup that ends in between then shows
+		// as its last backup, not as one never taken.
+		waits := o.Backups.WaitsFirstNightly(a, now)
+		list = append(list, websiteLastBackup(a, j, lastBackupRecord(o, id), waits))
 	}
 	rank := map[string]int{"failed": 0, "never": 1, "succeeded": 2}
 	slices.SortStableFunc(list, func(a, b WebsiteLastBackup) int {
@@ -103,9 +113,10 @@ func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reas
 }
 
 // websiteLastBackup is one website's entry: its hosting account, the job
-// that made it, and its last backup's record.
-func websiteLastBackup(a hostaccounts.Account, j wizard.Job, last *sitebackups.BackupResult) WebsiteLastBackup {
-	out := WebsiteLastBackup{AccountID: a.ID, Domain: a.Domain, State: a.State, CreatedAt: j.CreatedAt, Status: "never"}
+// that made it, its last backup's record, and whether it waits for its
+// first nightly backup.
+func websiteLastBackup(a hostaccounts.Account, j wizard.Job, last *sitebackups.BackupResult, waits bool) WebsiteLastBackup {
+	out := WebsiteLastBackup{AccountID: a.ID, Domain: a.Domain, State: a.State, Nightly: sitebackups.TakesNightly(a), WaitsFirstNightly: waits, CreatedAt: j.CreatedAt, Status: "never"}
 	if last == nil {
 		return out
 	}

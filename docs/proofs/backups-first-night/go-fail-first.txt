@@ -1,0 +1,89 @@
+# sifruno/internal/sitebackups [sifruno/internal/sitebackups.test]
+internal/sitebackups/manager_test.go:407:23: m.Server().LastNightlyStartedAt undefined (type Server has no field or method LastNightlyStartedAt)
+internal/sitebackups/manager_test.go:415:73: m.Server().LastNightlyStartedAt undefined (type Server has no field or method LastNightlyStartedAt)
+internal/sitebackups/manager_test.go:416:114: m.Server().LastNightlyStartedAt undefined (type Server has no field or method LastNightlyStartedAt)
+internal/sitebackups/manager_test.go:423:23: m.Server().LastNightlyStartedAt undefined (type Server has no field or method LastNightlyStartedAt)
+internal/sitebackups/manager_test.go:438:23: m.Server().LastNightlyStartedAt undefined (type Server has no field or method LastNightlyStartedAt)
+internal/sitebackups/manager_test.go:448:27: again.Server().LastNightlyStartedAt undefined (type Server has no field or method LastNightlyStartedAt)
+internal/sitebackups/manager_test.go:456:30: reopened.Server().LastNightlyStartedAt undefined (type Server has no field or method LastNightlyStartedAt)
+internal/sitebackups/manager_test.go:483:21: m.Server().LastNightlyStartedAt undefined (type Server has no field or method LastNightlyStartedAt)
+internal/sitebackups/manager_test.go:510:13: undefined: TakesNightly
+FAIL	sifruno/internal/sitebackups [build failed]
+# sifruno/internal/api [sifruno/internal/api.test]
+internal/api/backup_websites_test.go:301:11: item.Nightly undefined (type WebsiteLastBackup has no field or method Nightly)
+internal/api/backup_websites_test.go:302:75: item.Nightly undefined (type WebsiteLastBackup has no field or method Nightly)
+internal/api/backup_websites_test.go:347:43: storage.LastNightlyStartedAt undefined (type BackupStorage has no field or method LastNightlyStartedAt)
+internal/api/backup_websites_test.go:347:79: site.LastNightlyStartedAt undefined (type SiteBackups has no field or method LastNightlyStartedAt)
+internal/api/backup_websites_test.go:354:43: storage.LastNightlyStartedAt undefined (type BackupStorage has no field or method LastNightlyStartedAt)
+internal/api/backup_websites_test.go:354:79: site.LastNightlyStartedAt undefined (type SiteBackups has no field or method LastNightlyStartedAt)
+internal/api/backup_websites_test.go:363:13: storage.LastNightlyStartedAt undefined (type BackupStorage has no field or method LastNightlyStartedAt)
+internal/api/backup_websites_test.go:363:95: site.LastNightlyStartedAt undefined (type SiteBackups has no field or method LastNightlyStartedAt)
+internal/api/backup_websites_test.go:380:38: item.Nightly undefined (type WebsiteLastBackup has no field or method Nightly)
+FAIL	sifruno/internal/api [build failed]
+FAIL
+# Go tests run against the current code (HEAD 0f09cca) before the fix
+# umask 022; GOTOOLCHAIN=go1.27.1
+
+## Stage 1: go test ./internal/sitebackups (start instant, DST, older state file; compiles against current code)
+--- FAIL: TestServerSaysWhenTheLastEndedNightlyBegan (0.00s)
+    manager_test.go:428: after the first night with storage: 2026-11-23 22:30:00 +0000 UTC, want 2026-11-24 02:00:00 +0000 UTC
+--- FAIL: TestTheNightBeganWhenItWasListedOnTheNightsTheClocksChange (0.00s)
+    manager_test.go:504: 25 Oct 2026, the clocks go back: last_nightly_started_at 2026-10-25 01:30:00 +0000 UTC, want 2026-10-25T00:30:00Z (02:30 CEST), when the websites were listed
+    manager_test.go:504: 29 Mar 2026, the clocks go forward: last_nightly_started_at 2026-03-29 01:30:00 +0000 UTC, want 2026-03-29T01:00:00Z (03:00 CEST), when the websites were listed
+--- FAIL: TestAnOlderStateFileKeepsItsLastNightlyWhenAWebsiteHadIt (0.00s)
+    manager_test.go:540: a night ran with storage and its start was kept: 2026-11-23 02:30:00 +0000 UTC, want 2026-11-23 02:41:07 +0000 UTC
+FAIL
+FAIL	sifruno/internal/sitebackups	0.085s
+FAIL
+
+## Stage 2: go test ./internal/sitebackups with TestWaitsFirstNightly and TestNightsAreLateOnTheServersClock added (the method does not exist yet)
+# sifruno/internal/sitebackups [sifruno/internal/sitebackups.test]
+internal/sitebackups/manager_test.go:603:15: m.WaitsFirstNightly undefined (type *Manager has no field or method WaitsFirstNightly)
+internal/sitebackups/manager_test.go:670:8: m.WaitsFirstNightly undefined (type *Manager has no field or method WaitsFirstNightly)
+internal/sitebackups/manager_test.go:674:7: m.WaitsFirstNightly undefined (type *Manager has no field or method WaitsFirstNightly)
+FAIL	sifruno/internal/sitebackups [build failed]
+FAIL
+
+## API: go test ./internal/api -run '...new and changed tests...'
+--- FAIL: TestBackupStorageSaysWhenTheLastNightlyBegan (0.08s)
+    backup_websites_test.go:351: a website's backups answer says when the server's last nightly backup began: {"$schema":"http://127.0.0.1:8080/SiteBackups.json","configured":false,"ready":true,"domain":"example.com","revision":2,"nightly_at":"02:30","timezone":"Etc/UTC","last_nightly_started_at":null,"running":null,"last_backup":null,"last_restore":null,"last_drill":null,"snapshots":[],"snapshots_error":""}
+    backup_websites_test.go:357: a website's backups answer says when the server's last nightly backup began: {"$schema":"http://127.0.0.1:8080/SiteBackups.json","configured":false,"ready":true,"domain":"example.com","revision":2,"nightly_at":"02:30","timezone":"Etc/UTC","last_nightly_started_at":null,"running":null,"last_backup":null,"last_restore":null,"last_drill":null,"snapshots":[],"snapshots_error":""}
+    backup_websites_test.go:366: a website's backups answer says when the server's last nightly backup began: {"$schema":"http://127.0.0.1:8080/SiteBackups.json","configured":true,"ready":true,"domain":"example.com","revision":2,"nightly_at":"02:30","timezone":"Etc/UTC","last_nightly_started_at":"2026-12-11T02:30:00Z","running":null,"last_backup":{"kind":"backup","status":"succeeded","started_at":"2026-12-12T04:57:23.00918276Z","finished_at":"2026-12-12T04:57:23.009188812Z","actor":"scheduler","snapshot":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","message":"The site and its databases were backed up."},"last_restore":null,"last_drill":{"account_id":"acc00000000000000000000000000001","domain":"example.com","passed":true,"checked_at":"2026-12-12T04:57:23.010691215Z","files":4,"message":"The latest backup restored completely and matched its file list, and the checked part of the stored data was sound."},"snapshots":null,"snapshots_error":""}
+    backup_websites_test.go:368: after a nightly backup that began 2026-12-11T03:00:00Z: {"$schema":"http://127.0.0.1:8080/BackupStorage.json","ready":true,"public_key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl sifruno-backup","configured":true,"target":{"host":"backup.example.test","port":22,"user":"sifbackup","path":"/srv/restic","host_keys":["ssh-ed25519 AAAA"]},"password_saved":false,"nightly_at":"02:30","timezone":"Etc/UTC","last_nightly_started_at":"2026-12-11T02:30:00Z","last_drill":{"account_id":"acc00000000000000000000000000001","domain":"example.com","passed":true,"checked_at":"2026-12-12T04:57:23.010691215Z","files":4,"message":"The latest backup restored completely and matched its file list, and the checked part of the stored data was sound."},"last_prune":{"at":"2026-12-12T04:57:23.010376166Z","passed":true,"removed":0,"message":"Old backups beyond 7 daily and 4 weekly were removed."},"websites":[{"account_id":"acc00000000000000000000000000001","domain":"example.com","state":"active","nightly":true,"created_at":"2026-12-12T04:57:22Z","status":"succeeded","finished_at":"2026-12-12T04:57:23.009188812Z","actor":"scheduler","reason":"","next":"","technical":""}],"websites_error":""}
+--- FAIL: TestBackupAnswersSayWhichWebsitesWaitForTheirFirstNightly (0.09s)
+    backup_websites_test.go:446: before any night: example.com waits_first_nightly (Backups list, its backups, Websites list) "missing missing missing", want "true true true"
+    backup_websites_test.go:447: before any night: repair.example.com waits_first_nightly (Backups list, its backups, Websites list) "missing missing missing", want "false false false"
+    backup_websites_test.go:450: backed up five nights ago: example.com waits_first_nightly (Backups list, its backups, Websites list) "missing missing missing", want "false false false"
+    backup_websites_test.go:452: made since, while the nights have stopped: late.example.com waits_first_nightly (Backups list, its backups, Websites list) "missing missing missing", want "false false false"
+    backup_websites_test.go:459: backed up last night: late.example.com waits_first_nightly (Backups list, its backups, Websites list) "missing missing missing", want "false false false"
+    backup_websites_test.go:461: made after last night: fresh.example.com waits_first_nightly (Backups list, its backups, Websites list) "missing missing missing", want "true true true"
+    backup_websites_test.go:462: needs a check: repair.example.com waits_first_nightly (Backups list, its backups, Websites list) "missing missing missing", want "false false false"
+--- FAIL: TestWebsitesListLeavesOutWaitsFirstNightlyWithoutBackups (0.13s)
+    backup_websites_test.go:495: the live website: waits_first_nightly <nil> (sent false)
+--- FAIL: TestBackupStorageSpecDescribesTheWebsites (0.09s)
+    backup_websites_test.go:649: WebsiteLastBackup is not exact: [account_id actor created_at domain finished_at next nightly reason state status technical] [account_id domain state nightly created_at status finished_at actor reason next technical]
+FAIL
+FAIL	sifruno/internal/api	0.796s
+FAIL
+
+# ---- Stage 3: the no-storage tests, run against the decided rule (TakesNightly, no LastBackup, not late) before the no-storage marker was added. Against 0f09cca they do not compile (WaitsFirstNightly is missing; see stage 2).
+--- FAIL: TestNoWebsiteWaitsWhileThereIsNoBackupStorage (0.00s)
+    manager_test.go:696: waits for a nightly backup with no backup storage to back it up to
+    manager_test.go:705: after a restart: waits with no backup storage
+    manager_test.go:721: another night without storage: waits
+FAIL
+FAIL	sifruno/internal/sitebackups	0.016s
+FAIL
+--- FAIL: TestNoWebsiteWaitsForANightlyBackupWithoutBackupStorage (0.09s)
+    backup_websites_test.go:479: after a night without backup storage: "true true true", want "false false false"
+FAIL
+FAIL	sifruno/internal/api	0.109s
+FAIL
+
+# ---- Stage 4:
+# Mutation check for TestAWebsiteThatAppearsAfterTheListingWaitsWhateverItsCreatedAt (finding 3): WaitsFirstNightly temporarily given the old created_at rule (a website made before the last night began does not wait). Against 0f09cca itself the test does not build: WaitsFirstNightly does not exist there (stage 2 above).
+--- FAIL: TestAWebsiteThatAppearsAfterTheListingWaitsWhateverItsCreatedAt (0.00s)
+    manager_test.go:683: a website the night did not list, made before it began, does not wait for the next night
+FAIL
+FAIL	sifruno/internal/sitebackups	0.017s
+FAIL

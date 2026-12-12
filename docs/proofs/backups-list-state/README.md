@@ -102,12 +102,16 @@ Python suites. The review fix's test failed first (1 of 11 in
   needed a check that night, or the run was still going), and "tonight" is
   the server's night. Counting a website as new only if it was made after
   the last nightly start would fix that on all three pages at once; the
-  Backup storage answer already has `nightly_at` and `timezone`.
+  Backup storage answer already has `nightly_at` and `timezone`. (Built
+  since: backups-first-night, in `docs/proofs/backups-first-night/`; the
+  server now answers per website.)
 - The page re-derives the nightly rule from `state`. A per-website boolean
-  from the server (`liveSites`) would keep it one rule.
+  from the server (`liveSites`) would keep it one rule. (Built since:
+  backups-first-night.)
 - Right after backup storage is first set up, every website reads as never
   backed up, in warning tone, before any night has run. The server does not
-  say when the nightly last ran with storage set up.
+  say when the nightly last ran with storage set up. (Built since:
+  backups-first-night.)
 - Not run: the AlmaLinux 9 dev VM (the OpenSandbox expired on
   2026-12-09), a real backup, a real panel server or broker, and a
   person's review.

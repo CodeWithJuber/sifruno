@@ -46,6 +46,12 @@ export const uploadTimeoutMs = 16.5 * 60 * 1000;
 // An extract may write a whole website: the server allows it 16 minutes
 // (fileRouteWait "transfer" in internal/api/website_files.go).
 export const extractTimeoutMs = 16.5 * 60 * 1000;
+// So may a compress; the server stops one after 13 minutes itself.
+export const compressTimeoutMs = 16.5 * 60 * 1000;
+// The most names one compress takes ticked (sitefiles.MaxCompressNames and
+// MaxCompressNameBytes): more is a folder's job.
+export const maxCompressNames = 1000;
+export const maxCompressNameBytes = 32 << 10;
 
 // ---- Names and paths ----------------------------------------------------------
 
@@ -321,10 +327,32 @@ export function parseExtractResult(v: unknown, to: string, overwrite: boolean): 
   return result;
 }
 
+// What a compress made (WebsiteFileCompressed in internal/api/
+// website_files.go). path is the new .zip; files, folders and bytes are what
+// went into it, size the .zip's own. links, special and unusable are
+// entries left out; locked is 1 when .lsns was ticked in the home and left
+// out.
+export interface CompressResult {
+  path: string; files: number; folders: number; bytes: number; size: number;
+  links: number; special: number; locked: number; unusable: number;
+}
+const compressCounts = ["files", "folders", "bytes", "size", "links", "special", "locked", "unusable"] as const;
+// The smallest .zip there is: an empty one (sitefiles.EmptyZipBytes).
+const emptyZipBytes = 22;
+
+export function parseCompressResult(v: unknown, to: string, lsnsTicked: boolean): CompressResult | undefined {
+  if (!object(v) || v.path !== to) return undefined;
+  if (!compressCounts.every((key) => count(v[key]))) return undefined;
+  const result = { path: to } as CompressResult;
+  for (const key of compressCounts) result[key] = v[key] as number;
+  if (result.size < emptyZipBytes || result.locked > (lsnsTicked ? 1 : 0)) return undefined;
+  return result;
+}
+
 // ---- Errors ---------------------------------------------------------------------------
 
-export type Operation = "list" | "read" | "save" | "upload" | "folder" | "rename" | "move" | "delete" | "mode" | "extract";
-const changes: readonly Operation[] = ["save", "upload", "folder", "rename", "move", "delete", "mode", "extract"];
+export type Operation = "list" | "read" | "save" | "upload" | "folder" | "rename" | "move" | "delete" | "mode" | "extract" | "compress";
+const changes: readonly Operation[] = ["save", "upload", "folder", "rename", "move", "delete", "mode", "extract", "compress"];
 
 export const whatFailed: Record<Operation, string> = {
   list: "The folder could not be opened.",
@@ -337,6 +365,7 @@ export const whatFailed: Record<Operation, string> = {
   delete: "Nothing was deleted.",
   mode: "The permissions were not changed.",
   extract: "Nothing was extracted.",
+  compress: "Nothing was compressed.",
 };
 const notConfirmed = "The panel could not confirm the change.";
 const seeItNow = "Reload the folder to see it as it is now, then try again.";
@@ -545,6 +574,39 @@ export async function extractArchive(accountId: string, path: string, to: string
   const value = await request("extract", url, { method: "POST", body: { path, to, overwrite }, csrf, timeoutMs: extractTimeoutMs, signal: options.signal });
   const result = parseExtractResult(value, to, overwrite);
   if (!result) throw unexpected("extract", `POST ${url}`);
+  return result;
+}
+
+// Packs a folder, or names ticked in one, into a new .zip beside them.
+// Without names, path is the folder to compress and to goes in the folder
+// it is in; with names, path is the folder that holds them ("" is the home)
+// and to goes in it. The server never replaces a name, leaves links,
+// devices, pipes and sockets out, and writes the .zip out of sight first,
+// so a refusal or failure leaves nothing behind.
+export async function compressFiles(accountId: string, path: string, names: readonly string[] | undefined, to: string, options: { signal?: AbortSignal } = {}): Promise<CompressResult> {
+  const fail = (why: string, technical: string) => refused("compress", why, technical);
+  checkRequest("compress", accountId, [path], names === undefined);
+  checkRequest("compress", accountId, [to]);
+  const zip = baseName(to);
+  if (archiveKind(zip) !== "zip") throw fail("The new file's name must end in .zip: a compress makes a .zip archive. Choose a name such as blog.zip.", "not a .zip name");
+  if (parentPath(to) !== (names ? path : parentPath(path))) throw fail("The .zip is made in the folder that holds what it compresses (beside a folder, or among the ticked names). Choose a name for it in that folder.", ".zip not beside what it compresses");
+  if (!names && to === path) throw fail("The .zip cannot have the name of the folder it compresses: that name is taken, and a compress never replaces one. Choose another name.", ".zip is the folder itself");
+  if (names) {
+    if (names.length === 0) throw fail("No file or folder is ticked. Tick at least one, or compress the folder itself from its menu.", "no names ticked");
+    if (names.length > maxCompressNames || names.reduce((sum, name) => sum + utf8Bytes(name), 0) > maxCompressNameBytes) throw fail(`More names are ticked than one compress takes (${maxCompressNames} names, or 32 KiB of names in all). Compress the folder that holds them instead, from its menu.`, "over the names bound");
+    const seen = new Set([zip]);
+    for (const name of names) {
+      if (checkName(name) !== undefined || seen.has(name)) throw fail("Each ticked name must be one file or folder in this folder, ticked once, and none may have the .zip's own name. Reload the folder, tick again, and give the .zip a name no ticked file has.", "ticked names outside the compress contract");
+      seen.add(name);
+    }
+  }
+  if (path === lsnsFolder || path.startsWith(`${lsnsFolder}/`)) throw fail(`${folderLabel(path)} is locked: the web server keeps its own files there, and the file manager does not read them. Your website's files are in ${siteFolder}.`, "path under .lsns");
+  const csrf = await csrfToken("compress", options.signal);
+  const url = `${base(accountId)}/compress`;
+  const body = names ? { path, names, to } : { path, to };
+  const value = await request("compress", url, { method: "POST", body, csrf, timeoutMs: compressTimeoutMs, signal: options.signal });
+  const result = parseCompressResult(value, to, path === "" && Boolean(names?.includes(lsnsFolder)));
+  if (!result) throw unexpected("compress", `POST ${url}`);
   return result;
 }
 

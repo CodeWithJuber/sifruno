@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "alerts-websites",
+  "change": "Alerts: three more read-only checks (a website near or at its disk quota, a hosting account in recovery_required, a website whose last restore test failed), wired in cmd/sifruno, with the panel's Alerts wording",
+  "base": "999fdf2d2a47baa6876e928802d8515258c3333d",
+  "createdAt": "2026-12-12T07:25:17.191Z",
+  "units": [
+    {
+      "id": "u01-cmd-sifruno",
+      "owns": [
+        "cmd/sifruno/main.go",
+        "internal/alerts/alerts.go",
+        "internal/alerts/alerts_test.go",
+        "internal/alerts/checks.go",
+        "internal/alerts/checks_test.go",
+        "internal/alerts/deliver.go",
+        "internal/alerts/deliver_test.go",
+        "web/src/lib/alerts-api.test.mjs",
+        "web/src/lib/alerts-api.ts",
+        "web/src/shell/Alerts.tsx"
+      ],
+      "reads": [],
+      "dependsOn": [],
+      "checks": [
+        "go test ./internal/alerts ./cmd/sifruno"
+      ]
+    }
+  ]
+}

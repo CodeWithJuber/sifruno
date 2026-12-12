@@ -1,0 +1,1609 @@
+From b31001d37abb9b4707ec625c5710b13473d3e4bf Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 04:51:07 +0000
+Subject: [PATCH] Websites: name the AAAA record beside the A record on a
+ dual-stack server
+
+A server with a public IPv4 and a public IPv6 address told people to set
+only the A record, and "Check now" called a name with both this server's
+addresses "partly here", as if half its visitors went elsewhere.
+
+Server: a new optional --dns-ipv6 (api.Options.ServerAddressIPv6) takes
+this server's public IPv6 address. It is used only beside a public IPv4
+--dns-ip, and only when it is global unicast (2000::/3) outside the
+documentation (2001:db8::/32, 3fff::/20), IETF protocol (2001::/23, such as
+Teredo) and 6to4 (2002::/16) ranges. Otherwise the panel says once at start
+why it does not use it. An IPv6 --dns-ip works as before.
+
+API: the website's read and the domain check answer carry point_to_ipv6,
+the AAAA record, beside point_to. It is a separate, optional field rather
+than a list so that point_to keeps its meaning and stays the one record an
+older panel reads and shows; a list would repeat point_to or change its
+type. It is left out on every server without a usable --dns-ipv6, so their
+answers are byte for byte as before.
+
+Check now compares each name with both addresses: points_here when every
+address it has is this server's (an A record alone is enough: the AAAA
+record is optional), partly_here when some are, points_elsewhere when none
+are. The 16-address limit, IPv4 first, the timeout and the admin-only
+resolver naming are unchanged.
+
+Panel: the DNS help on the Domains and SSL tab and at the end of New
+website lists, for each name, the A record then the AAAA record, each value
+with its own Copy button, and says in plain words that the AAAA record is
+optional. An older server's answer, with point_to alone, shows one record
+per name as before. The panel takes point_to_ipv6 only beside an A record.
+
+Installer: --public-ipv6 ADDR, like --public-ip; without it the address of
+the default IPv6 route when it passes the same rule. --dns-ipv6 is passed
+only then, and only beside a public IPv4 address. With no IPv6 route
+nothing changes: a failed route lookup does not end the run.
+--public-ipv6 is not written to install-options, because the
+sifruno-update of earlier releases stops at a key it does not know; an
+update finds the route's address again instead.
+
+Not in this change: the AAAA record at a moved website's cutover, WHM zone
+defaults (internal/whmapi is frozen) and the panel's own certificate.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01XX5u5R4sj5FyvZN2m4mMQD
+---
+ cmd/sifruno/main.go                   |   7 +-
+ internal/api/api.go                   |   6 +
+ internal/api/dns_check.go             |  44 +++---
+ internal/api/dns_check_test.go        | 136 +++++++++++++++++-
+ internal/api/websites.go              |  11 +-
+ internal/api/websites_domains.go      | 108 ++++++++++++++-
+ internal/api/websites_domains_test.go | 189 +++++++++++++++++++++++++-
+ scripts/install/install.sh            | 119 +++++++++++++++-
+ web/src/SiteDomains.tsx               |  10 +-
+ web/src/components/dns-help.tsx       |  64 ++++++---
+ web/src/lib/dns-check-api.test.mjs    |  30 ++++
+ web/src/lib/dns-check-api.ts          |  24 ++--
+ web/src/lib/dns-help.test.mjs         |  42 ++++++
+ web/src/lib/dns-help.ts               |  53 ++++++--
+ web/src/lib/site-domains-api.test.mjs |  38 +++++-
+ web/src/lib/site-domains-api.ts       |  15 +-
+ web/src/websites/use-site-domains.ts  |   8 +-
+ 17 files changed, 821 insertions(+), 83 deletions(-)
+
+diff --git a/cmd/sifruno/main.go b/cmd/sifruno/main.go
+index 181dea7..f9342b1 100644
+--- a/cmd/sifruno/main.go
++++ b/cmd/sifruno/main.go
+@@ -75,6 +75,7 @@ func run() error {
+ 	dnsNS1 := flag.String("dns-ns1", "ns1.hostlelo.com", "Default first nameserver for account zones")
+ 	dnsNS2 := flag.String("dns-ns2", "ns2.hostlelo.com", "Default second nameserver for account zones")
+ 	dnsIP := flag.String("dns-ip", "127.0.0.1", "Default A-record address for account zones, and the address a website's Domains and SSL tab tells people to point its domains at when it is public (set to the public web IP in production)")
++	dnsIPv6 := flag.String("dns-ipv6", "", "This server's public IPv6 address, on a server whose --dns-ip is a public IPv4 address: a website's Domains and SSL tab then names an AAAA record for it beside the A record, and its domain check counts either address as this server's. Empty: none")
+ 	tlsRoot := flag.String("tls-root", "", "TLS certificate store root (installssl/listcrts); empty disables the TLS surface")
+ 	acmeDirectory := flag.String("acme-directory", acme.LetsEncrypt, "ACME v2 directory URL for website certificates; the WHM AutoSSL surface uses it only when this flag is given")
+ 	acmeEmail := flag.String("acme-email", "", "Contact email for the ACME account; with --accounts-socket it turns on website certificates (HTTP-01) and accepts the certificate authority's terms of service")
+@@ -109,6 +110,10 @@ func run() error {
+ 		}
+ 		feed = *releaseFeed
+ 	}
++	// A --dns-ipv6 the panel does not use is said once, at start.
++	if note := api.ServerIPv6Unused(*dnsIP, *dnsIPv6); note != "" {
++		fmt.Fprintln(os.Stderr, note)
++	}
+ 	given := map[string]bool{}
+ 	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
+ 	host, port, err := net.SplitHostPort(*listen)
+@@ -512,7 +517,7 @@ func run() error {
+ 		serverName = "this server"
+ 	}
+ 	alertEvaluator := alerts.NewEvaluator(alertStore, []alerts.Check{alerts.DiskCheck{Monitor: monitor}, alerts.CertificateCheck{Websites: alertWebsites}, alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups}}, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
+-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), ServerAddress: *dnsIP, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity})
++	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), ServerAddress: *dnsIP, ServerAddressIPv6: *dnsIPv6, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity})
+ 	if remoteServer != nil {
+ 		// The same API, behind operator.Remote: only the panel's host names,
+ 		// only TLS, and only admin sessions.
+diff --git a/internal/api/api.go b/internal/api/api.go
+index 8ea70a3..0f8dadb 100644
+--- a/internal/api/api.go
++++ b/internal/api/api.go
+@@ -70,6 +70,12 @@ type Options struct {
+ 	// website's domains point at. A website's page shows it only when it
+ 	// is one visitors can reach (websitePointTo).
+ 	ServerAddress string
++	// ServerAddressIPv6 is this server's public IPv6 address (--dns-ipv6)
++	// on a server whose ServerAddress is a public IPv4 address. A
++	// website's page then names an AAAA record for it beside the A record,
++	// and its domain check counts either address as this server's
++	// (websitePointToIPv6). Otherwise it is not used.
++	ServerAddressIPv6 string
+ 	// PhpMyAdmin opens phpMyAdmin for a website, on phpMyAdmin's own origin
+ 	// (internal/phpmyadmin): never this one. Nil answers 503 on the open
+ 	// route.
+diff --git a/internal/api/dns_check.go b/internal/api/dns_check.go
+index 4bc786b..ede8d5c 100644
+--- a/internal/api/dns_check.go
++++ b/internal/api/dns_check.go
+@@ -18,7 +18,9 @@ import (
+ 
+ // "Check now" on a website's Domains and SSL tab: what DNS says right now
+ // for the names the Main domain's card lists, compared with this server's
+-// public address (--dns-ip, websitePointTo). It only reads. It looks up the
++// public address (--dns-ip, websitePointTo), and on a dual-stack server
++// with its public IPv6 address too (--dns-ipv6, websitePointToIPv6): either
++// is this server's. It only reads. It looks up the
+ // website's own names and never a name from the request: the domain, and
+ // www.<domain> when that is one of the website's own domains, as the card
+ // lists them (recordNames in web/src/lib/dns-help.ts). Each name is asked
+@@ -71,15 +73,16 @@ const (
+ // WebsiteDNSCheck is what DNS said just now about the names a website's
+ // Main domain card lists.
+ type WebsiteDNSCheck struct {
+-	CheckedAt string           `json:"checked_at" doc:"When this server finished looking the names up, RFC 3339 in UTC."`
+-	PointTo   WebsitePointTo   `json:"point_to" doc:"The address the names were compared with: this server's public address and its record type, as the website's read gives it."`
+-	Names     []WebsiteDNSName `json:"names" doc:"One entry per name the website's Main domain card lists: its domain, then www.<domain> when that is one of the website's own domains. No other name is ever looked up."`
++	CheckedAt   string           `json:"checked_at" doc:"When this server finished looking the names up, RFC 3339 in UTC."`
++	PointTo     WebsitePointTo   `json:"point_to" doc:"The address the names were compared with: this server's public address and its record type, as the website's read gives it."`
++	PointToIPv6 *WebsitePointTo  `json:"point_to_ipv6,omitempty" doc:"On a dual-stack server: this server's public IPv6 address and its AAAA record type, as the website's read gives it, which the names were compared with as well. Left out otherwise, as in the website's read."`
++	Names       []WebsiteDNSName `json:"names" doc:"One entry per name the website's Main domain card lists: its domain, then www.<domain> when that is one of the website's own domains. No other name is ever looked up."`
+ }
+ 
+ // WebsiteDNSName is one name's answer.
+ type WebsiteDNSName struct {
+ 	Name      string   `json:"name" doc:"The name looked up."`
+-	State     string   `json:"state" enum:"points_here,partly_here,points_elsewhere,no_record,not_checked" doc:"points_here: this server's address is the name's only address. partly_here: it has this server's address and others too, so some visitors reach another server. points_elsewhere: it has addresses, none of them this server's. no_record: it has no A or AAAA record (the name does not exist, or has no address record). not_checked: a lookup did not answer in time or failed, so the panel cannot tell; problem says which."`
++	State     string   `json:"state" enum:"points_here,partly_here,points_elsewhere,no_record,not_checked" doc:"This server's addresses are point_to's, and point_to_ipv6's when the answer has it. points_here: every address the name has is one of this server's (on a dual-stack server an A record alone points here: the AAAA record is optional). partly_here: it has one of this server's addresses and others too, so some visitors reach another server. points_elsewhere: it has addresses, none of them this server's. no_record: it has no A or AAAA record (the name does not exist, or has no address record). not_checked: a lookup did not answer in time or failed, so the panel cannot tell; problem says which."`
+ 	Addresses []string `json:"addresses" doc:"The name's A and AAAA addresses as this server's resolver gave them, IPv4 first, at most 16. Empty when it has none. With not_checked, those the lookups that answered gave."`
+ 	Problem   string   `json:"problem,omitempty" enum:"timeout,failed" doc:"With not_checked only. timeout: a lookup did not answer within the check's few seconds. failed: DNS answered with an error (such as SERVFAIL or REFUSED), or the resolver could not be asked."`
+ 	Technical string   `json:"technical,omitempty" doc:"With not_checked only: each failed lookup in the resolver's own words, for Technical details. The resolver's address is named to an admin's own session only."`
+@@ -164,7 +167,7 @@ func registerDNSCheck(a huma.API, o Options) {
+ 			if err != nil {
+ 				return nil, err
+ 			}
+-			pointTo := websitePointTo(o.ServerAddress)
++			pointTo, pointToIPv6 := websitePointTos(o)
+ 			switch {
+ 			case site.State == partlyDeleted:
+ 				return nil, huma.Error409Conflict(websitePartly)
+@@ -178,8 +181,12 @@ func registerDNSCheck(a huma.API, o Options) {
+ 			defer func() { limits.done(site.AccountID, dnsCheckNow()) }()
+ 			checkCtx, cancel := context.WithTimeout(ctx, dnsCheckLimit)
+ 			defer cancel()
+-			names := checkDNSNames(checkCtx, lookup, dnsCheckNames(site), *pointTo, mayNameOthers(ctx))
+-			return &websiteDNSCheckOutput{Body: WebsiteDNSCheck{CheckedAt: dnsCheckNow().UTC().Format(time.RFC3339), PointTo: *pointTo, Names: names}}, nil
++			ours := []netip.Addr{netip.MustParseAddr(pointTo.Address)}
++			if pointToIPv6 != nil {
++				ours = append(ours, netip.MustParseAddr(pointToIPv6.Address))
++			}
++			names := checkDNSNames(checkCtx, lookup, dnsCheckNames(site), ours, mayNameOthers(ctx))
++			return &websiteDNSCheckOutput{Body: WebsiteDNSCheck{CheckedAt: dnsCheckNow().UTC().Format(time.RFC3339), PointTo: *pointTo, PointToIPv6: pointToIPv6, Names: names}}, nil
+ 		})
+ }
+ 
+@@ -200,10 +207,11 @@ type dnsAnswer struct {
+ }
+ 
+ // checkDNSNames asks for each name's A and AAAA records at once, and says
+-// what each name's answers mean against this server's address. A name is
+-// asked as rooted (a final dot), so the resolver's search domains are
+-// never added to it. admin: the answer may name the resolver.
+-func checkDNSNames(ctx context.Context, lookup DNSLookup, names []string, pointTo WebsitePointTo, admin bool) []WebsiteDNSName {
++// what each name's answers mean against this server's addresses, ours: a
++// name points here when all its addresses are ours, partly here when some
++// are. A name is asked as rooted (a final dot), so the resolver's search
++// domains are never added to it. admin: the answer may name the resolver.
++func checkDNSNames(ctx context.Context, lookup DNSLookup, names []string, ours []netip.Addr, admin bool) []WebsiteDNSName {
+ 	networks, kinds := []string{"ip4", "ip6"}, []string{"A", "AAAA"}
+ 	answers := make([][]dnsAnswer, len(names))
+ 	var wg sync.WaitGroup
+@@ -217,7 +225,6 @@ func checkDNSNames(ctx context.Context, lookup DNSLookup, names []string, pointT
+ 		}
+ 	}
+ 	wg.Wait()
+-	ours, _ := netip.ParseAddr(pointTo.Address)
+ 	out := make([]WebsiteDNSName, 0, len(names))
+ 	for i, name := range names {
+ 		var found []netip.Addr
+@@ -242,15 +249,20 @@ func checkDNSNames(ctx context.Context, lookup DNSLookup, names []string, pointT
+ 		for _, addr := range found[:min(len(found), dnsCheckAddresses)] {
+ 			entry.Addresses = append(entry.Addresses, addr.String())
+ 		}
+-		here := slices.Contains(found, ours)
++		here := 0
++		for _, addr := range found {
++			if slices.Contains(ours, addr) {
++				here++
++			}
++		}
+ 		switch {
+ 		case problem != "":
+ 			entry.State, entry.Problem, entry.Technical = dnsNotChecked, problem, strings.Join(problems, "; ")
+ 		case len(found) == 0:
+ 			entry.State = dnsNoRecord
+-		case here && len(found) == 1:
++		case here == len(found):
+ 			entry.State = dnsPointsHere
+-		case here:
++		case here > 0:
+ 			entry.State = dnsPartlyHere
+ 		default:
+ 			entry.State = dnsPointsElsewhere
+diff --git a/internal/api/dns_check_test.go b/internal/api/dns_check_test.go
+index 7d2e1de..08a614b 100644
+--- a/internal/api/dns_check_test.go
++++ b/internal/api/dns_check_test.go
+@@ -115,6 +115,12 @@ func (c *testClock) add(d time.Duration) {
+ // and the databases fake for a partly deleted website: example.com (the
+ // first website) and other.example, with --dns-ip address.
+ func dnsCheckFixture(t *testing.T, address string) (siteFixture, *domainsBroker, *sitesDatabases, *fakeDNS, *testClock, Website, Website) {
++	t.Helper()
++	return dnsCheckFixtureDual(t, address, "")
++}
++
++// dnsCheckFixtureDual is dnsCheckFixture with --dns-ipv6 ipv6 too.
++func dnsCheckFixtureDual(t *testing.T, address, ipv6 string) (siteFixture, *domainsBroker, *sitesDatabases, *fakeDNS, *testClock, Website, Website) {
+ 	t.Helper()
+ 	dns := &fakeDNS{answers: map[string]fakeAnswer{}}
+ 	clock := &testClock{now: time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)}
+@@ -126,7 +132,7 @@ func dnsCheckFixture(t *testing.T, address string) (siteFixture, *domainsBroker,
+ 	f, runner, broker, databases, site := actionsFixture(t)
+ 	other := makeSite(t, runner, "other.example", "8.3")
+ 	d := &domainsBroker{sitesBroker: broker}
+-	f.handler = New(Options{Operator: f.manager, Accounts: d, Wizard: runner, ServerAddress: address, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
++	f.handler = New(Options{Operator: f.manager, Accounts: d, Wizard: runner, ServerAddress: address, ServerAddressIPv6: ipv6, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+ 	broker.mu.Lock()
+ 	broker.changes = nil
+ 	otherAccount := broker.accounts[1]
+@@ -137,16 +143,24 @@ func dnsCheckFixture(t *testing.T, address string) (siteFixture, *domainsBroker,
+ func dnsCheckPath(site Website) string { return sitePath(site, "dns-check") }
+ 
+ // decodeDNSCheck reads a check's answer and holds it to the contract:
+-// exactly its keys, and each name's.
++// exactly its keys, and each name's. point_to_ipv6 is there on a
++// dual-stack server only, with exactly point_to's two keys.
+ func decodeDNSCheck(t *testing.T, w *httptest.ResponseRecorder) WebsiteDNSCheck {
+ 	t.Helper()
+ 	var raw map[string]json.RawMessage
+ 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &raw) != nil {
+ 		t.Fatalf("dns check %d: %s", w.Code, w.Body.String())
+ 	}
+-	if keys := slices.Sorted(maps.Keys(withoutSchema(raw))); !slices.Equal(keys, []string{"checked_at", "names", "point_to"}) {
++	keys := slices.Sorted(maps.Keys(withoutSchema(raw)))
++	if !slices.Equal(keys, []string{"checked_at", "names", "point_to"}) && !slices.Equal(keys, []string{"checked_at", "names", "point_to", "point_to_ipv6"}) {
+ 		t.Fatalf("dns check keys %v", keys)
+ 	}
++	for _, key := range []string{"point_to", "point_to_ipv6"} {
++		var to map[string]string
++		if value, ok := raw[key]; ok && (json.Unmarshal(value, &to) != nil || len(to) != 2 || to["type"] == "" || to["address"] == "") {
++			t.Fatalf("%s %s", key, value)
++		}
++	}
+ 	var names []map[string]json.RawMessage
+ 	if err := json.Unmarshal(raw["names"], &names); err != nil {
+ 		t.Fatal(err)
+@@ -254,8 +268,8 @@ func TestDNSCheckSaysWhereEachNamePoints(t *testing.T) {
+ 			dns.set(c.answers)
+ 			clock.add(time.Minute)
+ 			got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""))
+-			if got.CheckedAt != clock.read().Format(time.RFC3339) || got.PointTo != v4 {
+-				t.Fatalf("checked_at %q point_to %+v", got.CheckedAt, got.PointTo)
++			if got.CheckedAt != clock.read().Format(time.RFC3339) || got.PointTo != v4 || got.PointToIPv6 != nil {
++				t.Fatalf("checked_at %q point_to %+v point_to_ipv6 %+v", got.CheckedAt, got.PointTo, got.PointToIPv6)
+ 			}
+ 			if !reflect.DeepEqual(got.Names, c.want) {
+ 				t.Fatalf("names\n got %+v\nwant %+v", got.Names, c.want)
+@@ -273,11 +287,113 @@ func TestDNSCheckSaysWhereEachNamePoints(t *testing.T) {
+ 	cookie6, _ := websiteSignIn(t, f6)
+ 	dns6.set(map[string]fakeAnswer{"ip6 example.com.": {addrs: []string{"2001:DB8:0::10"}}})
+ 	got := decodeDNSCheck(t, websiteRequest(f6.handler, "GET", dnsCheckPath(site6), nil, cookie6, ""))
+-	if want := []WebsiteDNSName{{Name: "example.com", State: "points_here", Addresses: []string{"2001:db8::10"}}}; !reflect.DeepEqual(got.Names, want) || got.PointTo != (WebsitePointTo{Type: "AAAA", Address: "2001:db8::10"}) {
++	if want := []WebsiteDNSName{{Name: "example.com", State: "points_here", Addresses: []string{"2001:db8::10"}}}; !reflect.DeepEqual(got.Names, want) || got.PointTo != (WebsitePointTo{Type: "AAAA", Address: "2001:db8::10"}) || got.PointToIPv6 != nil {
+ 		t.Fatalf("IPv6: %+v", got)
+ 	}
+ }
+ 
++// On a server with a public IPv4 and a public IPv6 address (--dns-ip and
++// --dns-ipv6), both are this server's: a name points here when every
++// address it has is one of them, an A record alone included (the AAAA
++// record is optional); partly here when some are and some are not; and
++// somewhere else when none are. The answer names both records.
++func TestDNSCheckOnADualStackServer(t *testing.T) {
++	f, broker, _, dns, clock, site, _ := dnsCheckFixtureDual(t, "203.0.113.10", testIPv6)
++	cookie, csrf := websiteSignIn(t, f)
++	addAlias(t, f, broker, site, "www.example.com", cookie, csrf)
++	v4, v6 := WebsitePointTo{Type: "A", Address: "203.0.113.10"}, WebsitePointTo{Type: "AAAA", Address: testIPv6}
++	twenty := []string{}
++	for i := 20; i > 0; i-- {
++		twenty = append(twenty, fmt.Sprintf("198.51.100.%d", i))
++	}
++	for _, c := range []struct {
++		name    string
++		answers map[string]fakeAnswer
++		want    []WebsiteDNSName
++	}{
++		{"A and AAAA both here", map[string]fakeAnswer{
++			"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip6 example.com.": {addrs: []string{"2A01:4F8:C0C:1234:0::1"}},
++			"ip4 www.example.com.": {addrs: []string{"203.0.113.10"}}, "ip6 www.example.com.": {addrs: []string{testIPv6}},
++		}, []WebsiteDNSName{
++			{Name: "example.com", State: "points_here", Addresses: []string{"203.0.113.10", testIPv6}},
++			{Name: "www.example.com", State: "points_here", Addresses: []string{"203.0.113.10", testIPv6}},
++		}},
++		{"only an A record, here", map[string]fakeAnswer{
++			"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip4 www.example.com.": {addrs: []string{"::ffff:203.0.113.10"}},
++		}, []WebsiteDNSName{
++			{Name: "example.com", State: "points_here", Addresses: []string{"203.0.113.10"}},
++			{Name: "www.example.com", State: "points_here", Addresses: []string{"203.0.113.10"}},
++		}},
++		{"only an AAAA record, here", map[string]fakeAnswer{
++			"ip6 example.com.": {addrs: []string{testIPv6}},
++		}, []WebsiteDNSName{
++			{Name: "example.com", State: "points_here", Addresses: []string{testIPv6}},
++			{Name: "www.example.com", State: "no_record", Addresses: []string{}},
++		}},
++		{"A here, AAAA elsewhere; A elsewhere, AAAA here", map[string]fakeAnswer{
++			"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip6 example.com.": {addrs: []string{"2001:db8::99"}},
++			"ip4 www.example.com.": {addrs: []string{"198.51.100.7"}}, "ip6 www.example.com.": {addrs: []string{testIPv6}},
++		}, []WebsiteDNSName{
++			{Name: "example.com", State: "partly_here", Addresses: []string{"203.0.113.10", "2001:db8::99"}},
++			{Name: "www.example.com", State: "partly_here", Addresses: []string{"198.51.100.7", testIPv6}},
++		}},
++		{"both here and one more", map[string]fakeAnswer{
++			"ip4 example.com.": {addrs: []string{"203.0.113.10", "198.51.100.7"}}, "ip6 example.com.": {addrs: []string{testIPv6}},
++			"ip4 www.example.com.": {addrs: []string{"203.0.113.10"}}, "ip6 www.example.com.": {addrs: []string{testIPv6, "2001:db8::99"}},
++		}, []WebsiteDNSName{
++			{Name: "example.com", State: "partly_here", Addresses: []string{"198.51.100.7", "203.0.113.10", testIPv6}},
++			{Name: "www.example.com", State: "partly_here", Addresses: []string{"203.0.113.10", "2001:db8::99", testIPv6}},
++		}},
++		{"neither here", map[string]fakeAnswer{
++			"ip4 example.com.": {addrs: []string{"198.51.100.7"}}, "ip6 example.com.": {addrs: []string{"2001:db8::99"}},
++			"ip6 www.example.com.": {addrs: []string{"2a01:4f8:c0c:1234::2"}},
++		}, []WebsiteDNSName{
++			{Name: "example.com", State: "points_elsewhere", Addresses: []string{"198.51.100.7", "2001:db8::99"}},
++			{Name: "www.example.com", State: "points_elsewhere", Addresses: []string{"2a01:4f8:c0c:1234::2"}},
++		}},
++		{"this server's IPv6 address past the first 16", map[string]fakeAnswer{
++			"ip4 example.com.": {addrs: twenty}, "ip6 example.com.": {addrs: []string{testIPv6}},
++		}, []WebsiteDNSName{
++			{Name: "example.com", State: "partly_here", Addresses: []string{"198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4", "198.51.100.5", "198.51.100.6", "198.51.100.7", "198.51.100.8", "198.51.100.9", "198.51.100.10", "198.51.100.11", "198.51.100.12", "198.51.100.13", "198.51.100.14", "198.51.100.15", "198.51.100.16"}},
++			{Name: "www.example.com", State: "no_record", Addresses: []string{}},
++		}},
++	} {
++		t.Run(c.name, func(t *testing.T) {
++			dns.set(c.answers)
++			clock.add(time.Minute)
++			got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""))
++			if got.PointTo != v4 || got.PointToIPv6 == nil || *got.PointToIPv6 != v6 {
++				t.Fatalf("point_to %+v point_to_ipv6 %+v", got.PointTo, got.PointToIPv6)
++			}
++			if !reflect.DeepEqual(got.Names, c.want) {
++				t.Fatalf("names\n got %+v\nwant %+v", got.Names, c.want)
++			}
++			if asked := dns.lookups(); !slices.Equal(asked, []string{"ip4 example.com.", "ip4 www.example.com.", "ip6 example.com.", "ip6 www.example.com."}) {
++				t.Fatalf("asked %q", asked)
++			}
++		})
++	}
++
++	// Where the panel does not use --dns-ipv6, only --dns-ip's address is
++	// this server's, as before: an AAAA record for the IPv6 address given
++	// is another server's.
++	for _, c := range []struct{ name, address, ipv6, state string }{
++		{"an IPv6 address the panel refuses", "203.0.113.10", "2001:db8::10", "partly_here"},
++		{"an IPv6 --dns-ip", "2600:1f18:aaaa:bbbb::10", testIPv6, "points_elsewhere"},
++	} {
++		t.Run(c.name, func(t *testing.T) {
++			f, _, _, dns, _, site, _ := dnsCheckFixtureDual(t, c.address, c.ipv6)
++			cookie, _ := websiteSignIn(t, f)
++			ipv6 := strings.TrimSpace(c.ipv6)
++			dns.set(map[string]fakeAnswer{"ip4 example.com.": {addrs: []string{"203.0.113.10"}}, "ip6 example.com.": {addrs: []string{ipv6}}})
++			got := decodeDNSCheck(t, websiteRequest(f.handler, "GET", dnsCheckPath(site), nil, cookie, ""))
++			if got.PointToIPv6 != nil || got.Names[0].State != c.state {
++				t.Fatalf("%+v", got)
++			}
++		})
++	}
++}
++
+ // The check looks up the website's own names only: www only while it is
+ // one of the website's domains, and nothing the request names.
+ func TestDNSCheckLooksUpOnlyTheWebsitesOwnNames(t *testing.T) {
+@@ -549,6 +665,14 @@ func TestOpenAPIDescribesTheDNSCheck(t *testing.T) {
+ 	if slices.Contains(name.Required, "problem") || slices.Contains(name.Required, "technical") || !slices.Contains(name.Required, "addresses") {
+ 		t.Fatalf("required %v", name.Required)
+ 	}
++	// The second record is optional in both answers, so an older panel
++	// reads them as before.
++	for _, schema := range []string{"WebsiteDNSCheck", "WebsiteDetail"} {
++		s := spec.Components.Schemas[schema]
++		if _, ok := s.Properties["point_to_ipv6"]; !ok || slices.Contains(s.Required, "point_to_ipv6") || fmt.Sprint(s.Properties["point_to_ipv6"]["$ref"]) != "#/components/schemas/WebsitePointTo" {
++			t.Fatalf("%s point_to_ipv6 %+v required %v", schema, s.Properties["point_to_ipv6"], s.Required)
++		}
++	}
+ }
+ 
+ // The check's refusals are read by customers too: plain words, the
+diff --git a/internal/api/websites.go b/internal/api/websites.go
+index 77fa510..f6a14d6 100644
+--- a/internal/api/websites.go
++++ b/internal/api/websites.go
+@@ -92,6 +92,10 @@ type WebsiteDetail struct {
+ 	AccessRules *WebsiteAccessRules `json:"access_rules,omitempty" doc:"The access rules the website applies from the .htaccess files its plugins ship, and the files whose access rules it does not apply. Left out until the account service has checked the site's current public_html, or when it did not answer."`
+ 	// PointTo comes from the panel's --dns-ip (websites_domains.go).
+ 	PointTo *WebsitePointTo `json:"point_to,omitempty" doc:"The DNS record the website's domains need to reach this server: its public address and the record type. Left out when the panel was not given a public address (its --dns-ip is loopback, private, unspecified or not set), so the page cannot name one."`
++	// PointToIPv6 comes from the panel's --dns-ipv6 (websites_domains.go).
++	// A field of its own, not a list, so point_to stays the one record an
++	// older panel reads and shows.
++	PointToIPv6 *WebsitePointTo `json:"point_to_ipv6,omitempty" doc:"On a server with a public IPv6 address as well as the public IPv4 address in point_to: the AAAA record for it, which the website's domains get beside the A record. It is optional for them: visitors reach the website with the A record alone. Left out when point_to is left out or is itself an AAAA record, or the panel was not given a public IPv6 address (its --dns-ipv6)."`
+ 	// SuspensionWarning is set by the state action only.
+ 	SuspensionWarning string `json:"suspension_warning,omitempty" doc:"In the state action's answer only: the website is suspended, but the reason given could not be kept. Says what the customer sees now and what to do."`
+ }
+@@ -245,7 +249,7 @@ func websiteAction(path string) string {
+ 
+ // websiteDetail is a site with the PHP versions installed here and those
+ // this server can install.
+-func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAccessRules, pointTo *WebsitePointTo) WebsiteDetail {
++func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAccessRules, pointTo, pointToIPv6 *WebsitePointTo) WebsiteDetail {
+ 	installed := installedPHP()
+ 	installable := []string{}
+ 	for _, v := range websitePHP {
+@@ -253,7 +257,7 @@ func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAcc
+ 			installable = append(installable, v)
+ 		}
+ 	}
+-	return WebsiteDetail{Website: site, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects, AccessRules: access, PointTo: pointTo}
++	return WebsiteDetail{Website: site, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects, AccessRules: access, PointTo: pointTo, PointToIPv6: pointToIPv6}
+ }
+ 
+ // websiteAccessRules reads what the site's .htaccess files give it from
+@@ -304,7 +308,8 @@ func registerWebsites(a huma.API, o Options) {
+ 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/" + action, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
+ 	}
+ 	detail := func(ctx context.Context, site Website) *websiteOutput {
+-		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
++		pointTo, pointToIPv6 := websitePointTos(o)
++		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), pointTo, pointToIPv6)}
+ 	}
+ 	huma.Register(a, op("list-websites", "/api/v1/websites/sites"), func(ctx context.Context, _ *struct{}) (*websiteListOutput, error) {
+ 		p, admitted := requestPrincipal(ctx)
+diff --git a/internal/api/websites_domains.go b/internal/api/websites_domains.go
+index 54e591f..4a259c7 100644
+--- a/internal/api/websites_domains.go
++++ b/internal/api/websites_domains.go
+@@ -41,9 +41,12 @@ type WebsiteDomain struct {
+ 	HTTPS string `json:"https" enum:"on,waiting_for_dns,pending,off" doc:"on: the site's certificate covers it. waiting_for_dns: the last certificate request left it out because it does not reach this server yet; it needs the same DNS record as the site's domain. pending: no certificate covers it yet; the panel asks for one after a change and when its renewal check runs. off: website certificates are not set up on this server."`
+ }
+ 
+-// WebsitePointTo is the DNS record a website's domains need to reach this
++// WebsitePointTo is a DNS record a website's domains need to reach this
+ // server: its public address, as the panel was given it (--dns-ip; the
+-// installer passes its --public-ip), and the record type for it.
++// installer passes its --public-ip), and the record type for it. On a
++// dual-stack server the AAAA record for its public IPv6 address
++// (--dns-ipv6; the installer passes the default IPv6 route's address, or
++// its --public-ipv6) goes beside it.
+ type WebsitePointTo struct {
+ 	Type    string `json:"type" enum:"A,AAAA" doc:"A for an IPv4 address, AAAA for an IPv6 one."`
+ 	Address string `json:"address" doc:"This server's public address, the value of the record."`
+@@ -75,6 +78,101 @@ func websitePointTo(address string) *WebsitePointTo {
+ 	return &WebsitePointTo{Type: "AAAA", Address: a.String()}
+ }
+ 
++// websitePointTos are the records a website's domains need: point_to, from
++// --dns-ip (websitePointTo), and on a dual-stack server point_to_ipv6, the
++// AAAA record beside its A record (websitePointToIPv6).
++func websitePointTos(o Options) (*WebsitePointTo, *WebsitePointTo) {
++	point := websitePointTo(o.ServerAddress)
++	return point, websitePointToIPv6(point, o.ServerAddressIPv6)
++}
++
++// websitePointToIPv6 is the AAAA record a website's domains need beside
++// point's A record on a server with a public IPv6 address too (--dns-ipv6),
++// or nil. It is nil when point is nil (the panel has no public address, so
++// it names no record at all) or is itself the AAAA record (--dns-ip is
++// IPv6), and when address is not a public IPv6 address (publicIPv6).
++func websitePointToIPv6(point *WebsitePointTo, address string) *WebsitePointTo {
++	if point == nil || point.Type != "A" {
++		return nil
++	}
++	a, why := publicIPv6(address)
++	if why != "" {
++		return nil
++	}
++	return &WebsitePointTo{Type: "AAAA", Address: a.String()}
++}
++
++// globalUnicast is IPv6's global unicast space, 2000::/3: every block the
++// regional registries hand out is in it. Loopback, unspecified, IPv4-mapped,
++// NAT64, discard, link-local (fe80::/10), unique local (fc00::/7) and
++// multicast (ff00::/8) addresses are outside it.
++var globalUnicast = netip.MustParsePrefix("2000::/3")
++
++// notThisServers are the ranges inside 2000::/3 that cannot be this
++// server's own address on the internet, with why, as the panel's log says
++// it: IANA's special-purpose registry (RFC 6890) marks them documentation
++// (RFC 3849, RFC 9637), IETF protocol assignments such as Teredo and
++// ORCHID (RFC 2928), or 6to4 relay addresses derived from an IPv4 one
++// (RFC 3056, deprecated by RFC 7526).
++var notThisServers = []struct {
++	prefix netip.Prefix
++	why    string
++}{
++	{netip.MustParsePrefix("2001:db8::/32"), "a documentation address (2001:db8::/32)"},
++	{netip.MustParsePrefix("3fff::/20"), "a documentation address (3fff::/20)"},
++	{netip.MustParsePrefix("2001::/23"), "an IETF protocol address, such as Teredo (2001::/23)"},
++	{netip.MustParsePrefix("2002::/16"), "a 6to4 address (2002::/16), made from an IPv4 one"},
++}
++
++// publicIPv6 reads address as this server's public IPv6 address, or says
++// why it is not one. The rule is stricter than websitePointTo's for an IPv6
++// --dns-ip, which stays as it was: global unicast, and in none of
++// notThisServers. The installer applies the same rule before it passes
++// --dns-ipv6 (public_ipv6_literal in scripts/install/install.sh).
++func publicIPv6(address string) (netip.Addr, string) {
++	address = strings.TrimSpace(address)
++	if address == "" {
++		return netip.Addr{}, "not set"
++	}
++	a, err := netip.ParseAddr(address)
++	switch {
++	case err != nil:
++		return netip.Addr{}, "not an IP address"
++	case a.Zone() != "":
++		return netip.Addr{}, "an address with a zone, which only one network link knows"
++	case a.Is4() || a.Is4In6():
++		return netip.Addr{}, "an IPv4 address, which --dns-ip takes"
++	case !globalUnicast.Contains(a):
++		return netip.Addr{}, "not a global unicast address (2000::/3), as loopback, link-local, unique local and multicast addresses are not"
++	}
++	for _, r := range notThisServers {
++		if r.prefix.Contains(a) {
++			return netip.Addr{}, r.why
++		}
++	}
++	return a, ""
++}
++
++// ServerIPv6Unused says why the panel does not use the --dns-ipv6 it was
++// given beside --dns-ip, for its log at start: what, why and what to do.
++// It is "" when the panel uses it, and when none was given.
++func ServerIPv6Unused(dnsIP, dnsIPv6 string) string {
++	if strings.TrimSpace(dnsIPv6) == "" {
++		return ""
++	}
++	what := "--dns-ipv6 " + strings.TrimSpace(dnsIPv6) + " is not used: "
++	if _, why := publicIPv6(dnsIPv6); why != "" {
++		return what + "it is " + why + ". Give this server's public IPv6 address, or leave --dns-ipv6 out."
++	}
++	switch point := websitePointTo(dnsIP); {
++	case point == nil:
++		return what + "--dns-ip is not a public address, and the AAAA record goes beside its A record. Set --dns-ip to this server's public IPv4 address too (install.sh --public-ip)."
++	case point.Type != "A":
++		return what + "--dns-ip is an IPv6 address, so its AAAA record is the one websites' pages name. Leave --dns-ipv6 out, or set --dns-ip to this server's public IPv4 address."
++	}
++	return ""
++}
++
+ // WebsiteRedirect is one redirect of a website.
+ type WebsiteRedirect struct {
+ 	From   string `json:"from" doc:"A path such as /old-page, redirected on every domain of the site; or one of the site's domains, redirected whole with its path and query kept."`
+@@ -325,7 +423,8 @@ func registerWebsiteDomains(a huma.API, o Options) {
+ 			return nil, websiteChangeError(err, "The web server's configuration test failed with this change, so nothing changed. Ask whoever runs this server to check the web server.")
+ 		}
+ 		site.Revision, site.AlwaysHTTPS = changed.Revision, !changed.PlainHTTP
+-		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}, nil
++		pointTo, pointToIPv6 := websitePointTos(o)
++		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), pointTo, pointToIPv6)}, nil
+ 	})
+ }
+ 
+@@ -447,7 +546,8 @@ func applyDomains(ctx context.Context, o Options, t domainsTargetSite, next host
+ 	for _, r := range res.Domains.Redirects {
+ 		redirects = append(redirects, apiRedirect(r))
+ 	}
+-	return &websiteOutput{Body: websiteDetail(updated, redirects, websiteAccessRules(ctx, o, updated), websitePointTo(o.ServerAddress))}, nil
++	pointTo, pointToIPv6 := websitePointTos(o)
++	return &websiteOutput{Body: websiteDetail(updated, redirects, websiteAccessRules(ctx, o, updated), pointTo, pointToIPv6)}, nil
+ }
+ 
+ // domainTakenError names the website that has the domain, when the list
+diff --git a/internal/api/websites_domains_test.go b/internal/api/websites_domains_test.go
+index 3eed00e..addacf2 100644
+--- a/internal/api/websites_domains_test.go
++++ b/internal/api/websites_domains_test.go
+@@ -2,6 +2,7 @@ package api
+ 
+ import (
+ 	"context"
++	"encoding/json"
+ 	"fmt"
+ 	"net/http/httptest"
+ 	"reflect"
+@@ -142,12 +143,19 @@ func domainsFixture(t *testing.T) (siteFixture, *domainsBroker, *certificatesFak
+ // domainsFixtureAt is domainsFixture with the panel's --dns-ip set to
+ // address.
+ func domainsFixtureAt(t *testing.T, address string) (siteFixture, *domainsBroker, *certificatesFake, Website, Website) {
++	t.Helper()
++	return domainsFixtureDual(t, address, "")
++}
++
++// domainsFixtureDual is domainsFixtureAt with the panel's --dns-ipv6 set
++// to ipv6 too.
++func domainsFixtureDual(t *testing.T, address, ipv6 string) (siteFixture, *domainsBroker, *certificatesFake, Website, Website) {
+ 	t.Helper()
+ 	f, runner, broker, _, site := actionsFixture(t)
+ 	other := makeSite(t, runner, "other.example", "8.3")
+ 	d := &domainsBroker{sitesBroker: broker}
+ 	certs := &certificatesFake{waiting: map[string][]string{}, done: make(chan struct{}, 10)}
+-	f.handler = New(Options{Operator: f.manager, Accounts: d, Wizard: runner, Certificates: certs, PanelHosts: []string{"panel.example.org"}, ServerAddress: address, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
++	f.handler = New(Options{Operator: f.manager, Accounts: d, Wizard: runner, Certificates: certs, PanelHosts: []string{"panel.example.org"}, ServerAddress: address, ServerAddressIPv6: ipv6, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+ 	broker.mu.Lock()
+ 	broker.changes = nil
+ 	otherAccount := broker.accounts[1]
+@@ -657,3 +665,182 @@ func TestWebsiteReadNamesWhereItsDomainsPoint(t *testing.T) {
+ 		})
+ 	}
+ }
++
++// testIPv6 stands in for this server's public IPv6 address in the tests
++// of a dual-stack server: global unicast (2000::/3), as a real server's
++// is. The documentation range 2001:db8::/32, which the tests give other
++// servers' addresses from, is one the panel refuses as this server's.
++const testIPv6 = "2a01:4f8:c0c:1234::1"
++
++// The IPv6 address the panel names beside its IPv4 one is offered only
++// when visitors can reach it as this server's own: global unicast, and not
++// a documentation, IETF protocol or 6to4 address. The installer's
++// public_ipv6_literal holds the same rule.
++func TestPublicIPv6(t *testing.T) {
++	for _, c := range []struct{ in, want string }{
++		{testIPv6, testIPv6},
++		{" 2A01:4F8:C0C:1234:0:0:0:1 ", testIPv6},
++		{"2600:1f18:aaaa:bbbb::10", "2600:1f18:aaaa:bbbb::10"},
++		{"2001:200::1", "2001:200::1"}, // just past 2001::/23
++		{"2c0f:f248::1", "2c0f:f248::1"},
++		{"3ffe:ffff::1", "3ffe:ffff::1"},
++		{"3fff:1000::1", "3fff:1000::1"}, // just past 3fff::/20
++	} {
++		got, why := publicIPv6(c.in)
++		if why != "" || got.String() != c.want {
++			t.Errorf("publicIPv6(%q) = %v %q, want %s", c.in, got, why, c.want)
++		}
++	}
++	for in, want := range map[string]string{
++		"":                    "not set",
++		"not-an-address":      "not an IP address",
++		"203.0.113.10":        "an IPv4 address",
++		"::ffff:203.0.113.10": "an IPv4 address",
++		"fe80::1%eth0":        "an address with a zone",
++		"::":                  "not a global unicast address",
++		"::1":                 "not a global unicast address",
++		"fe80::1":             "not a global unicast address",
++		"fd00::1":             "not a global unicast address",
++		"fc12::1":             "not a global unicast address",
++		"ff02::1":             "not a global unicast address",
++		"64:ff9b::cb00:710a":  "not a global unicast address",
++		"100::1":              "not a global unicast address",
++		"::cb00:710a":         "not a global unicast address",
++		"1fff:ffff::1":        "not a global unicast address",
++		"4000::1":             "not a global unicast address",
++		"2001:db8::1":         "a documentation address",
++		"2001:DB8:1::10":      "a documentation address",
++		"3fff::1":             "a documentation address",
++		"3fff:fff:ffff::1":    "a documentation address",
++		"2001::1":             "an IETF protocol address",
++		"2001:10::1":          "an IETF protocol address",
++		"2001:1ff:ffff::1":    "an IETF protocol address",
++		"2002:cb00:710a::1":   "a 6to4 address",
++	} {
++		if got, why := publicIPv6(in); why == "" || !strings.HasPrefix(why, want) {
++			t.Errorf("publicIPv6(%q) = %v %q, want %q", in, got, why, want)
++		}
++	}
++}
++
++// The AAAA record goes beside an A record only: with an IPv6 --dns-ip the
++// AAAA record is the one point_to names already, and without a public
++// --dns-ip the panel names no record at all.
++func TestWebsitePointToIPv6(t *testing.T) {
++	v4 := websitePointTo("203.0.113.10")
++	if got := websitePointToIPv6(v4, testIPv6); got == nil || *got != (WebsitePointTo{Type: "AAAA", Address: testIPv6}) {
++		t.Fatalf("beside an A record: %+v", got)
++	}
++	if got := websitePointToIPv6(v4, " 2A01:4F8:C0C:1234::1 "); got == nil || got.Address != testIPv6 {
++		t.Fatalf("written another way: %+v", got)
++	}
++	for name, c := range map[string]struct {
++		point *WebsitePointTo
++		ipv6  string
++	}{
++		"no --dns-ipv6":          {v4, ""},
++		"not public":             {v4, "fd00::1"},
++		"a documentation range":  {v4, "2001:db8::10"},
++		"an IPv4 address":        {v4, "198.51.100.7"},
++		"no public --dns-ip":     {websitePointTo("10.0.0.5"), testIPv6},
++		"the dev default":        {websitePointTo("127.0.0.1"), testIPv6},
++		"an IPv6 --dns-ip":       {websitePointTo("2600:1f18:aaaa:bbbb::10"), testIPv6},
++		"the same IPv6 address":  {websitePointTo(testIPv6), testIPv6},
++		"an IPv6 --dns-ip, none": {websitePointTo("2600:1f18:aaaa:bbbb::10"), ""},
++	} {
++		if got := websitePointToIPv6(c.point, c.ipv6); got != nil {
++			t.Errorf("%s: %+v, want none", name, got)
++		}
++	}
++}
++
++// The panel says at start, in its log, why it does not use a --dns-ipv6 it
++// was given: what, why and what to do. Nothing when it uses it, or when
++// none was given.
++func TestServerIPv6Unused(t *testing.T) {
++	for _, c := range []struct{ ipv4, ipv6, want string }{
++		{"203.0.113.10", testIPv6, ""},
++		{"203.0.113.10", "", ""},
++		{"127.0.0.1", "", ""},
++		{"2600:1f18:aaaa:bbbb::10", "", ""},
++		{"203.0.113.10", "2001:db8::10", "--dns-ipv6 2001:db8::10 is not used: it is a documentation address (2001:db8::/32). Give this server's public IPv6 address, or leave --dns-ipv6 out."},
++		{"203.0.113.10", "198.51.100.7", "--dns-ipv6 198.51.100.7 is not used: it is an IPv4 address, which --dns-ip takes. Give this server's public IPv6 address, or leave --dns-ipv6 out."},
++		{"203.0.113.10", "fe80::1", "--dns-ipv6 fe80::1 is not used: it is not a global unicast address (2000::/3), as loopback, link-local, unique local and multicast addresses are not. Give this server's public IPv6 address, or leave --dns-ipv6 out."},
++		{"127.0.0.1", testIPv6, "--dns-ipv6 " + testIPv6 + " is not used: --dns-ip is not a public address, and the AAAA record goes beside its A record. Set --dns-ip to this server's public IPv4 address too (install.sh --public-ip)."},
++		{"2600:1f18:aaaa:bbbb::10", testIPv6, "--dns-ipv6 " + testIPv6 + " is not used: --dns-ip is an IPv6 address, so its AAAA record is the one websites' pages name. Leave --dns-ipv6 out, or set --dns-ip to this server's public IPv4 address."},
++	} {
++		if got := ServerIPv6Unused(c.ipv4, c.ipv6); got != c.want {
++			t.Errorf("ServerIPv6Unused(%q, %q)\n got %q\nwant %q", c.ipv4, c.ipv6, got, c.want)
++		}
++	}
++}
++
++// decodeDualDetail reads a website's read on a dual-stack server: its
++// point_to_ipv6 has exactly the two keys of point_to, and the rest is the
++// read's contract (decodeDetail).
++func decodeDualDetail(t *testing.T, w *httptest.ResponseRecorder) WebsiteDetail {
++	t.Helper()
++	var raw map[string]json.RawMessage
++	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &raw) != nil {
++		t.Fatalf("site answer %d: %s", w.Code, w.Body.String())
++	}
++	var ipv6 *WebsitePointTo
++	if value, ok := raw["point_to_ipv6"]; ok {
++		var to map[string]string
++		if json.Unmarshal(value, &to) != nil || len(to) != 2 || to["type"] != "AAAA" || to["address"] == "" {
++			t.Fatalf("point_to_ipv6 %s", value)
++		}
++		ipv6 = &WebsitePointTo{Type: to["type"], Address: to["address"]}
++		delete(raw, "point_to_ipv6")
++	}
++	body, err := json.Marshal(raw)
++	if err != nil {
++		t.Fatal(err)
++	}
++	rest := httptest.NewRecorder()
++	rest.Code = w.Code
++	rest.Body.Write(body)
++	got := decodeDetail(t, rest)
++	got.PointToIPv6 = ipv6
++	return got
++}
++
++// On a server with a public IPv4 and a public IPv6 address, a website's
++// read names both records, for an admin and for the website's own
++// customer, and a change's answer keeps them; point_to stays the A record
++// an older panel shows. Where the panel cannot use the IPv6 address, the
++// read is as it was.
++func TestWebsiteReadNamesBothRecordsOnADualStackServer(t *testing.T) {
++	a := &WebsitePointTo{Type: "A", Address: "203.0.113.10"}
++	aaaa := &WebsitePointTo{Type: "AAAA", Address: testIPv6}
++	for _, c := range []struct {
++		name, address, ipv6 string
++		point, pointIPv6    *WebsitePointTo
++	}{
++		{"dual-stack", "203.0.113.10", testIPv6, a, aaaa},
++		{"IPv4 only", "203.0.113.10", "", a, nil},
++		{"an IPv6 address the panel refuses", "203.0.113.10", "2001:db8::10", a, nil},
++		{"no public IPv4 address", "10.0.0.5", testIPv6, nil, nil},
++		{"an IPv6 --dns-ip", "2600:1f18:aaaa:bbbb::10", testIPv6, &WebsitePointTo{Type: "AAAA", Address: "2600:1f18:aaaa:bbbb::10"}, nil},
++	} {
++		t.Run(c.name, func(t *testing.T) {
++			f, _, _, site, _ := domainsFixtureDual(t, c.address, c.ipv6)
++			cookie, csrf := websiteSignIn(t, f)
++			check := func(who string, w *httptest.ResponseRecorder) {
++				t.Helper()
++				got := decodeDualDetail(t, w)
++				if !reflect.DeepEqual(got.PointTo, c.point) || !reflect.DeepEqual(got.PointToIPv6, c.pointIPv6) {
++					t.Fatalf("%s: point_to %+v point_to_ipv6 %+v, want %+v %+v", who, got.PointTo, got.PointToIPv6, c.point, c.pointIPv6)
++				}
++				if c.pointIPv6 == nil && strings.Contains(w.Body.String(), `"point_to_ipv6"`) {
++					t.Fatalf("%s: point_to_ipv6 is in the answer: %s", who, w.Body.String())
++				}
++			}
++			path := "/api/v1/websites/sites/" + site.AccountID
++			check("admin", websiteRequest(f.handler, "GET", path, nil, cookie, ""))
++			customer, _ := customerSession(t, f, cookie, csrf, "bakery", loopback(f), site.AccountID)
++			check("customer", websiteRequest(f.handler, "GET", path, nil, customer, ""))
++			check("domain change", websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": "www.example.com", "expected_revision": site.Revision}, cookie, csrf))
++		})
++	}
++}
+diff --git a/scripts/install/install.sh b/scripts/install/install.sh
+index f0406fb..e07d449 100755
+--- a/scripts/install/install.sh
++++ b/scripts/install/install.sh
+@@ -2,7 +2,7 @@
+ # Sifruno's installer for a fresh AlmaLinux 9 server (x86_64). Run it as root
+ # from the extracted release, where it sits next to bin/, ui/ and SHA256SUMS:
+ #
+-#   ./install.sh [--panel-host NAME] [--acme-email ADDR] [--no-start] [--no-firewall] [--dry-run]
++#   ./install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--public-ipv6 ADDR] [--no-start] [--no-firewall] [--dry-run]
+ #
+ # It checks the server first and changes nothing when a check fails. Running
+ # it again is safe: a second run changes nothing. It never changes the
+@@ -122,6 +122,8 @@ PANEL_HOST=""
+ ACME_EMAIL=""
+ PUBLIC_IP=""
+ PUBLIC_IP_FROM=""
++PUBLIC_IPV6=""
++PUBLIC_IPV6_FROM=""
+ START=yes
+ DRY_RUN=no
+ REFUSALS=0
+@@ -146,7 +148,7 @@ FIREWALL_CHANGE=unchanged
+ 
+ usage() {
+   cat <<'USAGE'
+-usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--no-start] [--no-firewall] [--dry-run]
++usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--public-ipv6 ADDR] [--no-start] [--no-firewall] [--dry-run]
+   --panel-host NAME   also serve the panel over HTTPS on 0.0.0.0:8443 for this
+                       host name or IP (several: comma-separated), and
+                       phpMyAdmin on 0.0.0.0:8444. Without it the panel
+@@ -160,6 +162,12 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
+                       it the installer uses the address of the default route
+                       when that address is public, and leaves it unset behind
+                       NAT.
++  --public-ipv6 ADDR  this server's public IPv6 address, when its public
++                      address is IPv4 (a dual-stack server). Websites' DNS
++                      help then names an AAAA record for it beside the A
++                      record. Without it the installer uses the address of
++                      the default IPv6 route when that address is public,
++                      and none when there is no IPv6 route.
+   --no-start          install everything, but do not enable or start the two
+                       Sifruno units.
+   --no-firewall       leave firewalld as it is. Without it, when firewalld
+@@ -218,6 +226,12 @@ parse_args() {
+         PUBLIC_IP_FROM=option
+         shift 2
+         ;;
++      --public-ipv6)
++        [ $# -ge 2 ] || { usage >&2; exit 2; }
++        PUBLIC_IPV6="$2"
++        PUBLIC_IPV6_FROM=option
++        shift 2
++        ;;
+       --no-start) START=no; shift ;;
+       --no-firewall) FIREWALL=no; shift ;;
+       --dry-run) DRY_RUN=yes; shift ;;
+@@ -242,6 +256,16 @@ parse_args() {
+       "It becomes the panel's --dns-ip option: the address DNS records point at when a moved website is ready for cutover, so a loopback, private or unspecified address would send visitors nowhere." \
+       "Give this server's public IPv4 address, such as 203.0.113.10, or its public IPv6 address."
+   fi
++  if [ -n "$PUBLIC_IPV6" ] && ! public_ipv6_literal "$PUBLIC_IPV6"; then
++    die "--public-ipv6 is not a public IPv6 address: $PUBLIC_IPV6" \
++      "It becomes the panel's --dns-ipv6 option: the address of the AAAA record websites' domains get, so an IPv4, loopback, link-local, unique local, documentation or 6to4 address would send IPv6 visitors nowhere." \
++      "Give this server's public IPv6 address (ip -6 addr show scope global lists the server's own), or leave --public-ipv6 out."
++  fi
++  if [ -n "$PUBLIC_IPV6" ] && [[ "$PUBLIC_IP" == *:* ]]; then
++    die "--public-ipv6 goes with an IPv4 --public-ip, and --public-ip is IPv6: $PUBLIC_IP" \
++      "With an IPv6 --public-ip the panel names that address's AAAA record already; --public-ipv6 adds an AAAA record beside an A record." \
++      "Give --public-ip this server's public IPv4 address and --public-ipv6 its IPv6 address, or leave --public-ipv6 out."
++  fi
+   local refused
+   refused="$(acme_email_refused)"
+   if [ -n "$refused" ]; then
+@@ -2000,6 +2024,12 @@ panel_unit() { # panel_unit PHPMYADMIN_UID
+   if [ -n "$PUBLIC_IP" ]; then
+     remote="$remote --dns-ip $PUBLIC_IP"
+   fi
++  # On a dual-stack server, its public IPv6 address: websites' DNS help
++  # names its AAAA record beside the A record. find_public_ipv6 keeps it
++  # only beside a public IPv4 address.
++  if [ -n "$PUBLIC_IPV6" ]; then
++    remote="$remote --dns-ipv6 $PUBLIC_IPV6"
++  fi
+   cat <<UNIT
+ # Written by the Sifruno installer (install.sh); a new run rewrites it.
+ [Unit]
+@@ -2064,7 +2094,9 @@ write_unit() { # write_unit NAME CONTENT
+ # (sifruno-update) runs the next release's install.sh with the same ones, so
+ # the panel keeps its host name, Let's Encrypt address and public address.
+ # --public-ip is recorded only when it was given; without it each run finds
+-# the address again.
++# the address again. --public-ipv6 is not recorded: the sifruno-update of
++# releases before it stops at a key it does not know, so each run, an
++# update's included, finds the default IPv6 route's address again.
+ write_install_options() {
+   local path="$INSTALL_OPTIONS"
+   {
+@@ -2260,6 +2292,10 @@ print_public_ip() {
+     route) printf '\nPublic address: %s (the default route'"'"'s address). DNS records and a moved website'"'"'s cutover use it.\n  If visitors reach this server at another address, run install.sh again with --public-ip ADDR.\n' "$PUBLIC_IP" ;;
+     *) printf '\nPublic address: not set. This server'"'"'s own address is private (behind NAT?), so the panel cannot name DNS records,\n  and a moved website cannot be marked ready for cutover. Run install.sh again with --public-ip and the address visitors reach.\n' ;;
+   esac
++  case "$PUBLIC_IPV6_FROM" in
++    option) printf 'Public IPv6 address: %s (from --public-ipv6). Websites'"'"' DNS help names an AAAA record for it beside the A record.\n  An update from the panel does not keep --public-ipv6: it uses the default IPv6 route'"'"'s address, when that is public.\n' "$PUBLIC_IPV6" ;;
++    route) printf 'Public IPv6 address: %s (the default IPv6 route'"'"'s address). Websites'"'"' DNS help names an AAAA record for it beside the A record.\n  If visitors reach this server at another IPv6 address, run install.sh again with --public-ipv6 ADDR.\n' "$PUBLIC_IPV6" ;;
++  esac
+ }
+ 
+ print_first_run() {
+@@ -2447,6 +2483,53 @@ public_ip_literal() {
+   return 0
+ }
+ 
++# public_ipv6_literal ADDR succeeds for an IPv6 literal that can be this
++# server's own address on the internet, by the panel's rule for --dns-ipv6
++# (publicIPv6 in internal/api/websites_domains.go): global unicast
++# (2000::/3), and not documentation (2001:db8::/32, 3fff::/20), an IETF
++# protocol assignment such as Teredo (2001::/23) or 6to4 (2002::/16).
++# Unspecified, loopback, IPv4-mapped, NAT64, link-local (fe80::/10), unique
++# local (fc00::/7) and multicast (ff00::/8) addresses are outside 2000::/3.
++# It reads the address in full first, so a short form cannot pass a prefix
++# test it would fail written out, and it takes no IPv4 part, zone or
++# leading zero beyond four hex digits, as Go's netip.ParseAddr reads them.
++public_ipv6_literal() {
++  local a="${1,,}" head tail n i g0 g1
++  local -a h=() t=() groups=()
++  [[ "$a" =~ ^[0-9a-f:]{2,39}$ ]] && [[ "$a" == *:* ]] || return 1
++  # At most one "::", and no single ":" at either end.
++  [[ "$a" != *::*::* && "$a" != *:::* ]] || return 1
++  [[ "$a" != :* || "$a" == ::* ]] && [[ "$a" != *: || "$a" == *:: ]] || return 1
++  if [[ "$a" == *::* ]]; then
++    head="${a%%::*}" tail="${a#*::}"
++  else
++    head="$a" tail=""
++  fi
++  [ -z "$head" ] || IFS=: read -r -a h <<<"$head"
++  [ -z "$tail" ] || IFS=: read -r -a t <<<"$tail"
++  if [[ "$a" == *::* ]]; then
++    n=$((8 - ${#h[@]} - ${#t[@]}))
++    [ "$n" -ge 1 ] || return 1
++  else
++    [ "${#h[@]}" -eq 8 ] || return 1
++    n=0
++  fi
++  groups=("${h[@]}")
++  for ((i = 0; i < n; i++)); do groups+=(0); done
++  groups+=("${t[@]}")
++  for g0 in "${groups[@]}"; do
++    [[ "$g0" =~ ^[0-9a-f]{1,4}$ ]] || return 1
++  done
++  g0=$((16#${groups[0]})) g1=$((16#${groups[1]}))
++  [ $((g0 & 0xe000)) -eq $((0x2000)) ] || return 1
++  case "$g0" in
++    $((0x2001))) [ "$g1" -ne $((0x0db8)) ] && [ "$g1" -ge $((0x0200)) ] || return 1 ;;
++    $((0x2002))) return 1 ;;
++    $((0x3fff))) [ "$g1" -ge $((0x1000)) ] || return 1 ;;
++  esac
++  return 0
++}
++
+ # find_public_ip sets PUBLIC_IP from the default route's source address
+ # when --public-ip was not given and that address is public. Behind NAT the
+ # address on the server is private, so PUBLIC_IP stays empty and the end of
+@@ -2461,9 +2544,39 @@ find_public_ip() {
+   fi
+ }
+ 
++# find_public_ipv6 sets PUBLIC_IPV6 from the default IPv6 route's source
++# address when --public-ipv6 was not given, this server's public address is
++# IPv4 (a dual-stack server; an IPv6 --public-ip names the AAAA record
++# already), and that source address is public. Without an IPv6 route it
++# stays empty, and nothing changes. A --public-ipv6 with no public IPv4
++# address to stand beside is dropped, with a warning: the panel would not
++# use it.
++find_public_ipv6() {
++  if [ -z "$PUBLIC_IP" ] || [[ "$PUBLIC_IP" == *:* ]]; then
++    if [ "$PUBLIC_IPV6_FROM" = option ]; then
++      warn "--public-ipv6 $PUBLIC_IPV6 is not used: this server's public IPv4 address is not set" \
++        "Websites' DNS help names the IPv6 address in an AAAA record beside the A record of the public IPv4 address, and the installer found no public IPv4 address (behind NAT?)." \
++        "Run install.sh again with --public-ip and the IPv4 address visitors reach, as well as --public-ipv6."
++    fi
++    PUBLIC_IPV6="" PUBLIC_IPV6_FROM=""
++    return 0
++  fi
++  [ -z "$PUBLIC_IPV6" ] || return 0
++  local src
++  # Most servers have no IPv6 route, and then ip fails ("Network is
++  # unreachable"): under set -e and pipefail that would end the run, so a
++  # failed lookup reads as no address.
++  src="$(ip -6 -o route get 2606:4700:4700::1111 2>/dev/null | sed -n 's/.* src \([0-9A-Fa-f:]*\).*/\1/p')" || src=""
++  if [ -n "$src" ] && public_ipv6_literal "$src"; then
++    PUBLIC_IPV6="$src"
++    PUBLIC_IPV6_FROM=route
++  fi
++}
++
+ main() {
+   parse_args "$@"
+   find_public_ip
++  find_public_ipv6
+   preflight
+   if [ "$REFUSALS" -gt 0 ] && [ "$DRY_RUN" = no ]; then
+     printf '\ninstall.sh: %d check(s) refused this server. Nothing was changed.\n' "$REFUSALS" >&2
+diff --git a/web/src/SiteDomains.tsx b/web/src/SiteDomains.tsx
+index c6e4450..3703760 100644
+--- a/web/src/SiteDomains.tsx
++++ b/web/src/SiteDomains.tsx
+@@ -13,9 +13,9 @@ import { Label } from "@/components/ui/label";
+ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+ import { Skeleton } from "@/components/ui/skeleton";
+ import { Switch } from "@/components/ui/switch";
+-import { alwaysHttps, certificateOrigin, certificatesNotSetUp, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
++import { alwaysHttps, certificateOrigin, certificatesNotSetUp, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind, siteAddress } from "@/lib/site-domains-api";
+ import type { SiteDomains as Domains, WebsiteRedirect } from "@/lib/site-domains-api";
+-import { addressFrom, recordNames, renewalMissed, renewalNotice, startsOpen } from "@/lib/dns-help";
++import { recordNames, renewalMissed, renewalNotice, startsOpen } from "@/lib/dns-help";
+ import { aliasFact, certificateFact } from "@/lib/website-view";
+ import { dayLabel } from "@/lib/websites-api";
+ import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
+@@ -49,7 +49,7 @@ function PointDomain({ site, admin, hostName, canCheck }: { site: Domains; admin
+   const [open, setOpen] = useState(() => startsOpen(site, names, new Date(), certificatesNotSetUp(site)));
+   return <details id={pointDomainCard} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="text-sm" data-testid="point-domain">
+     <summary className={disclosure} data-testid="show-point-domain"><DnsWords words={dnsTitle(site.domain)} /></summary>
+-    <DnsHelp id="dns-main-domain" domain={site.domain} names={names} address={addressFrom(site.point_to)} admin={admin} hostName={hostName} check={offersCheck(site, canCheck) ? { accountId: site.account_id } : undefined} />
++    <DnsHelp id="dns-main-domain" domain={site.domain} names={names} address={siteAddress(site)} admin={admin} hostName={hostName} check={offersCheck(site, canCheck) ? { accountId: site.account_id } : undefined} />
+   </details>;
+ }
+ 
+@@ -70,7 +70,7 @@ function RenewalMissed({ site, admin, hostName, canCheck }: { site: Domains; adm
+   const missed = renewalMissed(site.https);
+   if (!missed) return null;
+   const check = offersCheck(site, canCheck);
+-  const words = renewalNotice({ domain: site.domain, day: dayLabel(missed.until), daysLeft: missed.daysLeft, copied: site.https.source === "copied", canCheck: check, address: addressFrom(site.point_to), admin, hostName,
++  const words = renewalNotice({ domain: site.domain, day: dayLabel(missed.until), daysLeft: missed.daysLeft, copied: site.https.source === "copied", canCheck: check, address: siteAddress(site), admin, hostName,
+     certificatesOff: certificatesNotSetUp(site), folderChanged: site.site_folder_changed, state: site.state });
+   const toCard = () => {
+     const card = document.getElementById(pointDomainCard);
+@@ -351,7 +351,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
+           {/* The Main domain's card below covers its www. */}
+           {alias.https === "waiting_for_dns" && !mainNames.includes(alias.name) && <details className="text-sm" data-testid="domain-https-note">
+             <summary className={disclosure} data-testid="show-dns"><DnsWords words={dnsTitle(alias.name)} /></summary>
+-            <DnsHelp id={`dns-${alias.name.replace(/[^a-z0-9-]/g, "-")}`} domain={alias.name} address={addressFrom(site.point_to)} admin={!viewer.restricted} hostName={hostName} />
++            <DnsHelp id={`dns-${alias.name.replace(/[^a-z0-9-]/g, "-")}`} domain={alias.name} address={siteAddress(site)} admin={!viewer.restricted} hostName={hostName} />
+           </details>}
+         </li>)}
+       </ul>
+diff --git a/web/src/components/dns-help.tsx b/web/src/components/dns-help.tsx
+index f47d2fe..f226f0d 100644
+--- a/web/src/components/dns-help.tsx
++++ b/web/src/components/dns-help.tsx
+@@ -8,7 +8,7 @@ import { StatusLight } from "@/components/ui/status-light";
+ import { checkDns, whatFailed } from "@/lib/dns-check-api";
+ import type { DnsCheck } from "@/lib/dns-check-api";
+ import { checkedWhen, checkIntro, checkLabel, checkingLabel, checkNamesChanged, checkResult, checkSummary, checkTiming, dnsHelp, unknownValue } from "@/lib/dns-help";
+-import type { Address, CheckedName, Words } from "@/lib/dns-help";
++import type { Address, CheckedName, DnsRecord, Words } from "@/lib/dns-help";
+ import { formatDateTime } from "@/lib/format";
+ import { BusyButton } from "@/websites/busy-button";
+ import { problemFrom } from "@/websites/state";
+@@ -18,7 +18,9 @@ import { problemFrom } from "@/websites/state";
+ // elsewhere, then the short email check with the Email page for the steps.
+ // The words are lib/dns-help.ts. Shown folded under the domain that needs
+ // it: a website's Domains and SSL tab, and the end of New website. The
+-// caller's summary carries the card's title (dnsTitle).
++// caller's summary carries the card's title (dnsTitle). On a dual-stack
++// server each name has two records, A and AAAA, in one box with the name's
++// check line under both.
+ //
+ // With check, the card also offers "Check now" (the Main domain's card,
+ // when the panel knows this server's address and the login may use the
+@@ -113,6 +115,34 @@ function CheckedLine({ name, admin, hostName, testId }: { name: CheckedName; adm
+   </div>;
+ }
+ 
++// One record's type, name and value, with a Copy button on each value a
++// person types elsewhere. index numbers the card's records, for the test
++// ids.
++function RecordFields({ id, record, index }: { id: string; record: DnsRecord; index: number }) {
++  return <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-4 gap-y-2">
++    <dt className="text-muted-foreground">Type</dt>
++    <dd className="text-foreground" data-testid="dns-record-type"><span className="font-medium" translate="no">{record.type}</span>{record.typeNote && <span className="text-muted-foreground"> ({record.typeNote})</span>}</dd>
++    <dt className="text-muted-foreground">Name</dt>
++    <dd className="min-w-0"><CopyValue value={record.name} label="name" testId={`${id}-name-${index}`} /></dd>
++    <dt className="text-muted-foreground">Value</dt>
++    <dd className="min-w-0">{record.value
++      ? <CopyValue value={record.value} label="address" testId={`${id}-value-${index}`} />
++      : <span className="text-foreground" data-testid={`${id}-value-${index}`}>{unknownValue}</span>}</dd>
++  </dl>;
++}
++
++// The card's records by name, in order: one record each, or two (A, then
++// AAAA) on a dual-stack server. index counts every record of the card.
++function byName(records: readonly DnsRecord[]): { name: string; records: { record: DnsRecord; index: number }[] }[] {
++  const groups: { name: string; records: { record: DnsRecord; index: number }[] }[] = [];
++  records.forEach((record, index) => {
++    const last = groups[groups.length - 1];
++    if (last?.name === record.name) last.records.push({ record, index });
++    else groups.push({ name: record.name, records: [{ record, index }] });
++  });
++  return groups;
++}
++
+ export function DnsHelp({ id, domain, names, address, admin, hostName, check }: { id: string; domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string; check?: { accountId: string } }) {
+   const view = dnsHelp({ domain, names, address, admin, hostName });
+   // Offered only with an address to compare with.
+@@ -123,21 +153,23 @@ export function DnsHelp({ id, domain, names, address, admin, hostName, check }:
+   const changed = dns.check !== undefined && view.records.some((record) => !answerFor(record.name));
+   return <div id={id} className="mt-2 flex flex-col gap-3 rounded-lg border border-border bg-muted p-4 text-sm" data-testid="dns-help" data-address={address.state} data-records={view.records.length}>
+     <p className="text-foreground" data-testid="dns-help-where">{view.where}</p>
++    {view.twoAddresses && <p className="text-foreground" data-testid="dns-help-two-addresses">{view.twoAddresses}</p>}
+     <ul role="list" className="flex flex-col gap-2" aria-label="DNS records">
+-      {view.records.map((record, index) => {
+-        const answer = answerFor(record.name);
+-        return <li key={record.name} className="rounded-lg border border-border bg-card p-3" data-testid="dns-record" data-name={record.name} data-type={record.type}>
+-          <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-4 gap-y-2">
+-            <dt className="text-muted-foreground">Type</dt>
+-            <dd className="text-foreground" data-testid="dns-record-type"><span className="font-medium" translate="no">{record.type}</span>{record.typeNote && <span className="text-muted-foreground"> ({record.typeNote})</span>}</dd>
+-            <dt className="text-muted-foreground">Name</dt>
+-            <dd className="min-w-0"><CopyValue value={record.name} label="name" testId={`${id}-name-${index}`} /></dd>
+-            <dt className="text-muted-foreground">Value</dt>
+-            <dd className="min-w-0">{record.value
+-              ? <CopyValue value={record.value} label="address" testId={`${id}-value-${index}`} />
+-              : <span className="text-foreground" data-testid={`${id}-value-${index}`}>{unknownValue}</span>}</dd>
+-          </dl>
+-          {answer && <CheckedLine name={answer} admin={admin} hostName={hostName} testId={`${id}-check-${index}`} />}
++      {byName(view.records).map((group, position) => {
++        const answer = answerFor(group.name);
++        const checked = answer && <CheckedLine name={answer} admin={admin} hostName={hostName} testId={`${id}-check-${position}`} />;
++        if (group.records.length === 1) {
++          const { record, index } = group.records[0];
++          return <li key={group.name} className="rounded-lg border border-border bg-card p-3" data-testid="dns-record" data-name={record.name} data-type={record.type}>
++            <RecordFields id={id} record={record} index={index} />
++            {checked}
++          </li>;
++        }
++        return <li key={group.name} className="rounded-lg border border-border bg-card p-3" data-testid="dns-name" data-name={group.name}>
++          {group.records.map(({ record, index }, k) => <div key={record.type} className={k > 0 ? "mt-3 border-t border-border pt-3" : undefined} data-testid="dns-record" data-name={record.name} data-type={record.type}>
++            <RecordFields id={id} record={record} index={index} />
++          </div>)}
++          {checked}
+         </li>;
+       })}
+     </ul>
+diff --git a/web/src/lib/dns-check-api.test.mjs b/web/src/lib/dns-check-api.test.mjs
+index 417f87f..a36188f 100644
+--- a/web/src/lib/dns-check-api.test.mjs
++++ b/web/src/lib/dns-check-api.test.mjs
+@@ -16,6 +16,7 @@ const api = await import(moduleURL(read("./dns-check-api.ts").replace('"./dns-he
+ 
+ const id = "acc00000000000000000000000000001";
+ const pointTo = { type: "A", address: "203.0.113.10" };
++const ipv6 = { type: "AAAA", address: "2a01:4f8:c0c:1234::1" };
+ const schema = { $schema: "http://127.0.0.1:8080/WebsiteDNSCheck.json" };
+ 
+ // The handler's answers.
+@@ -29,6 +30,13 @@ const go = {
+     { name: "www.example.com", state: "not_checked", addresses: [], problem: "failed", technical: "A record: lookup www.example.com. on 192.0.2.53:53: server misbehaving" },
+   ] },
+   ipv6: { ...schema, checked_at: "2026-12-11T10:06:00Z", point_to: { type: "AAAA", address: "2001:db8::10" }, names: [{ name: "example.com", state: "points_here", addresses: ["2001:db8::10"] }] },
++  // A dual-stack server (TestDNSCheckOnADualStackServer): both addresses
++  // are this server's. 2a01:4f8:c0c:1234::1 stands in for its public IPv6
++  // address.
++  dualBothHere: { ...schema, checked_at: "2026-12-11T10:07:00Z", point_to: pointTo, point_to_ipv6: ipv6, names: [{ name: "example.com", state: "points_here", addresses: ["203.0.113.10", "2a01:4f8:c0c:1234::1"] }, { name: "www.example.com", state: "points_here", addresses: ["203.0.113.10"] }] },
++  dualOnlyAAAA: { ...schema, checked_at: "2026-12-11T10:08:00Z", point_to: pointTo, point_to_ipv6: ipv6, names: [{ name: "example.com", state: "points_here", addresses: ["2a01:4f8:c0c:1234::1"] }, { name: "www.example.com", state: "no_record", addresses: [] }] },
++  dualPartly: { ...schema, checked_at: "2026-12-11T10:09:00Z", point_to: pointTo, point_to_ipv6: ipv6, names: [{ name: "example.com", state: "partly_here", addresses: ["203.0.113.10", "2001:db8::99"] }, { name: "www.example.com", state: "partly_here", addresses: ["198.51.100.7", "2a01:4f8:c0c:1234::1"] }] },
++  dualElsewhere: { ...schema, checked_at: "2026-12-11T10:10:00Z", point_to: pointTo, point_to_ipv6: ipv6, names: [{ name: "example.com", state: "points_elsewhere", addresses: ["198.51.100.7", "2001:db8::99"] }, { name: "www.example.com", state: "points_elsewhere", addresses: ["2a01:4f8:c0c:1234::2"] }] },
+   tooSoon: { $schema: "http://127.0.0.1:8080/ErrorModel.json", title: "Too Many Requests", status: 429, detail: "This website's domain was checked a moment ago. Wait a few seconds, then check again." },
+   noAddress: { $schema: "http://127.0.0.1:8080/ErrorModel.json", title: "Conflict", status: 409, detail: "This server's public address is not set, so there is nothing to compare the domain's records with. Whoever runs this server can set it.", errors: [{ message: "the panel's --dns-ip is not an address visitors can reach (loopback, private, unspecified or not set); on the server, as root, run install.sh again with --public-ip and the server's public address" }] },
+   notFound: { type: "about:blank", title: "Not Found", status: 404, detail: "That website was not found. It may have been removed, or it was not made with New website.", error: "website_not_found", authenticated: false },
+@@ -75,6 +83,27 @@ test("an answer whose parts do not agree is not read", () => {
+     "not_checked without technical": name({ name: "example.com", state: "not_checked", addresses: [], problem: "failed" }),
+   };
+   for (const [why, answer] of Object.entries(bad)) assert.equal(api.parseDnsCheck(answer), undefined, why);
++  // A dual-stack server's answer is held to both of its addresses.
++  const dual = (entry, change = {}) => ({ ...strip(go.dualBothHere), names: [entry], ...change });
++  const badDual = {
++    "point_to_ipv6 beside an AAAA point_to": { ...strip(go.ipv6), point_to_ipv6: ipv6 },
++    "point_to_ipv6 that is an A record": dual(go.dualBothHere.names[0], { point_to_ipv6: pointTo }),
++    "point_to_ipv6 with an IPv4 address": dual(go.dualBothHere.names[0], { point_to_ipv6: { type: "AAAA", address: "198.51.100.7" } }),
++    "point_to_ipv6 with a zone": dual(go.dualBothHere.names[0], { point_to_ipv6: { type: "AAAA", address: "fe80::1%eth0" } }),
++    "point_to_ipv6 with a key more": dual(go.dualBothHere.names[0], { point_to_ipv6: { ...ipv6, extra: true } }),
++    "point_to_ipv6 not an object": dual(go.dualBothHere.names[0], { point_to_ipv6: "2a01:4f8:c0c:1234::1" }),
++    "point_to_ipv6 null": dual(go.dualBothHere.names[0], { point_to_ipv6: null }),
++    "points_here with ours and another": dual({ name: "example.com", state: "points_here", addresses: ["203.0.113.10", "2001:db8::99"] }),
++    "partly_here with only ours": dual({ name: "example.com", state: "partly_here", addresses: ["203.0.113.10", "2a01:4f8:c0c:1234::1"] }),
++    "partly_here without ours in a full list": dual({ name: "example.com", state: "partly_here", addresses: ["198.51.100.7", "2001:db8::99"] }),
++    "points_elsewhere with our IPv6 address": dual({ name: "example.com", state: "points_elsewhere", addresses: ["198.51.100.7", "2a01:4f8:c0c:1234::1"] }),
++    // Without point_to_ipv6, the IPv6 address is another server's.
++    "points_here with an IPv6 address on a single-stack server": name({ name: "example.com", state: "points_here", addresses: ["203.0.113.10", "2a01:4f8:c0c:1234::1"] }),
++  };
++  for (const [why, answer] of Object.entries(badDual)) assert.equal(api.parseDnsCheck(answer), undefined, why);
++  // The IPv6 address can be past the end of a full list too.
++  const fullDual = dual({ name: "example.com", state: "partly_here", addresses: sixteen });
++  assert.deepEqual(api.parseDnsCheck(fullDual)?.names[0].addresses, sixteen);
+   // The server decides on all of a name's addresses and lists the first 16,
+   // so this server's address can be past the end of a full list.
+   const full = name({ name: "example.com", state: "partly_here", addresses: sixteen });
+@@ -174,6 +203,7 @@ test("the panel and the Go handler agree on the answer", () => {
+   const source = readFileSync(new URL("../../../internal/api/dns_check.go", import.meta.url), "utf8");
+   assert.match(source, /`json:"checked_at"/);
+   assert.match(source, /`json:"point_to"/);
++  assert.match(source, /`json:"point_to_ipv6,omitempty"/);
+   assert.match(source, /`json:"names"/);
+   assert.match(source, /`json:"state" enum:"points_here,partly_here,points_elsewhere,no_record,not_checked"/);
+   assert.match(source, /`json:"addresses"/);
+diff --git a/web/src/lib/dns-check-api.ts b/web/src/lib/dns-check-api.ts
+index e87e89e..136e761 100644
+--- a/web/src/lib/dns-check-api.ts
++++ b/web/src/lib/dns-check-api.ts
+@@ -14,6 +14,9 @@ export interface DnsCheck {
+   checked_at: string;
+   // The address the answers were compared with: this server's public one.
+   point_to: PointTo;
++  // On a dual-stack server, its public IPv6 address too (an AAAA record
++  // beside point_to's A record), which counts as this server's as well.
++  point_to_ipv6?: PointTo;
+   names: CheckedName[];
+ }
+ 
+@@ -48,25 +51,26 @@ function serverText(v: unknown, limit = 600): string {
+ }
+ 
+ // One name's answer, or undefined when its parts do not agree with its
+-// state. ours is the address the server compared with.
+-export function parseCheckedName(v: unknown, ours: string): CheckedName | undefined {
++// state. ours are the addresses the server compared with: point_to's, and
++// point_to_ipv6's on a dual-stack server.
++export function parseCheckedName(v: unknown, ours: readonly string[]): CheckedName | undefined {
+   if (!object(v) || !text(v.name) || !validName(v.name) || !states.includes(v.state as CheckState)) return undefined;
+   const state = v.state as CheckState;
+   const list = v.addresses;
+   if (!Array.isArray(list) || list.length > maxAddresses || !list.every((a) => text(a) && validAddress(a)) || new Set(list).size !== list.length) return undefined;
+   const addresses = list as string[];
+-  const here = addresses.includes(ours);
++  const here = addresses.filter((address) => ours.includes(address)).length;
+   if (state === "not_checked") {
+     if (!problems.includes(v.problem as CheckProblem) || !text(v.technical)) return undefined;
+     return { name: v.name, state, addresses, problem: v.problem as CheckProblem, technical: serverText(v.technical) };
+   }
+   if (v.problem !== undefined || v.technical !== undefined) return undefined;
+   switch (state) {
+-    case "points_here": if (addresses.length !== 1 || !here) return undefined; break;
++    case "points_here": if (addresses.length === 0 || here !== addresses.length) return undefined; break;
+     // Only ours, or ours missing from a list the server did not cut short,
+     // cannot be "here and elsewhere".
+-    case "partly_here": if (addresses.length < 2 || (!here && addresses.length < maxAddresses)) return undefined; break;
+-    case "points_elsewhere": if (addresses.length === 0 || here) return undefined; break;
++    case "partly_here": if (addresses.length < 2 || here === addresses.length || (here === 0 && addresses.length < maxAddresses)) return undefined; break;
++    case "points_elsewhere": if (addresses.length === 0 || here > 0) return undefined; break;
+     case "no_record": if (addresses.length !== 0) return undefined; break;
+   }
+   return { name: v.name, state, addresses };
+@@ -76,13 +80,17 @@ export function parseDnsCheck(v: unknown): DnsCheck | undefined {
+   if (!object(v) || !text(v.checked_at) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(v.checked_at) || Number.isNaN(new Date(v.checked_at).getTime())) return undefined;
+   const pointTo = parsePointTo(v.point_to);
+   if (!pointTo || !Array.isArray(v.names) || v.names.length < 1 || v.names.length > 2) return undefined;
++  // The server sends point_to_ipv6 only beside an A record, and only AAAA.
++  const pointToIPv6 = v.point_to_ipv6 === undefined ? undefined : parsePointTo(v.point_to_ipv6);
++  if (v.point_to_ipv6 !== undefined && (pointTo.type !== "A" || pointToIPv6?.type !== "AAAA")) return undefined;
++  const ours = pointToIPv6 ? [pointTo.address, pointToIPv6.address] : [pointTo.address];
+   const names: CheckedName[] = [];
+   for (const item of v.names) {
+-    const name = parseCheckedName(item, pointTo.address);
++    const name = parseCheckedName(item, ours);
+     if (!name || names.some((n) => n.name === name.name)) return undefined;
+     names.push(name);
+   }
+-  return { checked_at: v.checked_at, point_to: pointTo, names };
++  return { checked_at: v.checked_at, point_to: pointTo, ...(pointToIPv6 ? { point_to_ipv6: pointToIPv6 } : {}), names };
+ }
+ 
+ // ---- Errors -------------------------------------------------------------------
+diff --git a/web/src/lib/dns-help.test.mjs b/web/src/lib/dns-help.test.mjs
+index 5834d60..6f328ff 100644
+--- a/web/src/lib/dns-help.test.mjs
++++ b/web/src/lib/dns-help.test.mjs
+@@ -15,6 +15,12 @@ const dns = await import(moduleURL(read("./dns-help.ts").replace('"./your-host"'
+ 
+ const v4 = { state: "known", pointTo: { type: "A", address: "203.0.113.10" } };
+ const v6 = { state: "known", pointTo: { type: "AAAA", address: "2001:db8::10" } };
++// A dual-stack server: its public IPv4 address and its public IPv6 one.
++// 2a01:4f8:c0c:1234::1 stands in for a real server's IPv6 address (global
++// unicast); the server refuses the documentation range 2001:db8::/32 as
++// this server's own.
++const ipv6 = { type: "AAAA", address: "2a01:4f8:c0c:1234::1" };
++const dual = { state: "known", pointTo: { type: "A", address: "203.0.113.10" }, ipv6 };
+ const unknown = { state: "unknown" };
+ const unread = { state: "unread" };
+ const loading = { state: "loading" };
+@@ -59,6 +65,37 @@ test("the address known, IPv6: AAAA records, and the A record is the other type"
+   assert.equal(view.address, undefined);
+ });
+ 
++test("a server with an IPv4 and an IPv6 address: an A and an AAAA record for each name, the AAAA one optional", () => {
++  for (const admin of [false, true]) {
++    const one = dns.dnsHelp({ domain: "example.com", names: [], address: dual, admin, hostName: "HostLelo" });
++    assert.deepEqual(one.records, [{ type: "A", name: "example.com", value: "203.0.113.10" }, { type: "AAAA", name: "example.com", value: "2a01:4f8:c0c:1234::1" }]);
++    assert.equal(one.where, whereTwo);
++    assert.equal(one.twoAddresses, "This server has two addresses, IPv4 and IPv6, so each name gets an A record and an AAAA record. The AAAA record is optional: with the A record alone, visitors still reach the website.");
++    assert.equal(one.otherType, "If there is another A or AAAA record with the same name that points at another server, remove it. Otherwise some visitors still reach the other server.");
++    assert.equal(one.address, undefined);
++    const two = dns.dnsHelp({ domain: "example.com", names: ["www.example.com"], address: dual, admin });
++    assert.deepEqual(two.records.map((r) => `${r.type} ${r.name} ${r.value}`), ["A example.com 203.0.113.10", "AAAA example.com 2a01:4f8:c0c:1234::1", "A www.example.com 203.0.113.10", "AAAA www.example.com 2a01:4f8:c0c:1234::1"]);
++    // A customer reads the same words: nothing of the server's options.
++    assert.doesNotMatch(JSON.stringify(two), /install\.sh|--public-ip|--dns-ip|--dns-ipv6|as root|whoever runs/);
++  }
++  // One address: no word about two.
++  for (const address of [v4, v6, unknown, unread, loading]) assert.equal(dns.dnsHelp({ domain: "example.com", address, admin: true }).twoAddresses, undefined);
++});
++
++test("the second record is known only beside an A record, as the server sends it", () => {
++  const a = { type: "A", address: "203.0.113.10" };
++  assert.deepEqual(dns.addressFrom(a, ipv6), dual);
++  assert.deepEqual(dns.addressFrom(a, undefined), v4);
++  // The server sends point_to_ipv6 only beside an A record; anything else
++  // shows the one record it can.
++  assert.deepEqual(dns.addressFrom(v6.pointTo, ipv6), v6);
++  assert.deepEqual(dns.addressFrom(a, a), v4);
++  assert.deepEqual(dns.addressFrom(undefined, ipv6), unknown);
++  assert.deepEqual(dns.ourAddresses(dual), ["203.0.113.10", "2a01:4f8:c0c:1234::1"]);
++  assert.deepEqual(dns.ourAddresses(v4), ["203.0.113.10"]);
++  assert.deepEqual(dns.ourAddresses(unknown), []);
++});
++
+ test("the address not known: no value, the type says what IPv6 takes, and who can fix it", () => {
+   const customer = dns.dnsHelp({ domain: "example.com", names: [], address: unknown, admin: false });
+   assert.deepEqual(customer.records, [{ type: "A", typeNote: "AAAA for an IPv6 address", name: "example.com" }]);
+@@ -411,6 +448,11 @@ test("the address rule is the API's: the panel shows only what the server sent",
+   const install = readFileSync(new URL("../../../scripts/install/install.sh", import.meta.url), "utf8");
+   assert.match(install, /remote="\$remote --dns-ip \$PUBLIC_IP"/);
+   assert.match(install, /run install\.sh again with --public-ip ADDR/);
++  // A dual-stack server: the second record, beside the A record only.
++  const detail = readFileSync(new URL("../../../internal/api/websites.go", import.meta.url), "utf8");
++  assert.match(detail, /PointToIPv6 \*WebsitePointTo +`json:"point_to_ipv6,omitempty"/);
++  assert.match(go, /if point == nil \|\| point\.Type != "A" \{\n\t\treturn nil/);
++  assert.match(install, /remote="\$remote --dns-ipv6 \$PUBLIC_IPV6"/);
+ });
+ 
+ // ---- Check now ----------------------------------------------------------------
+diff --git a/web/src/lib/dns-help.ts b/web/src/lib/dns-help.ts
+index 099559b..7540f07 100644
+--- a/web/src/lib/dns-help.ts
++++ b/web/src/lib/dns-help.ts
+@@ -10,6 +10,11 @@
+ //   --dns-ip is an address visitors can reach (websitePointTo in
+ //   internal/api/websites_domains.go); A for IPv4, AAAA for IPv6, as a
+ //   move's Cutover names them (dnsType in internal/wizard/migrate.go);
++// - a second address: on a dual-stack server the read carries
++//   point_to_ipv6 too, the AAAA record beside point_to's A record
++//   (websitePointToIPv6, from the panel's --dns-ipv6). Each name then gets
++//   both records; the AAAA one is optional, as the check counts a name
++//   with only the A record as pointing here;
+ // - www: a record for www.<domain> only when that name is one of the
+ //   website's own domains (an alias), as Cutover names www only when the
+ //   old site answered for it;
+@@ -30,16 +35,26 @@ export type RecordType = "A" | "AAAA";
+ export interface PointTo { type: RecordType; address: string }
+ 
+ // What the panel knows of this server's address. known: from the
+-// website's read. unknown: the read came without one, so the panel was not
+-// given a public address. unread: the read failed. loading: it is on its
+-// way.
++// website's read, with ipv6 on a dual-stack server (the AAAA record beside
++// pointTo's A record). unknown: the read came without one, so the panel
++// was not given a public address. unread: the read failed. loading: it is
++// on its way.
+ export type Address =
+-  | { state: "known"; pointTo: PointTo }
++  | { state: "known"; pointTo: PointTo; ipv6?: PointTo }
+   | { state: "unknown" }
+   | { state: "unread" }
+   | { state: "loading" };
+ 
+-export const addressFrom = (pointTo?: PointTo): Address => pointTo ? { state: "known", pointTo } : { state: "unknown" };
++// The address from a read's point_to and point_to_ipv6. The server sends
++// the second only beside an A record; anything else keeps the one record.
++export const addressFrom = (pointTo?: PointTo, ipv6?: PointTo): Address => !pointTo
++  ? { state: "unknown" }
++  : pointTo.type === "A" && ipv6?.type === "AAAA" ? { state: "known", pointTo, ipv6 } : { state: "known", pointTo };
++
++// This server's addresses: the ones "Check now" compares a name's with.
++export const ourAddresses = (address: Address): string[] => address.state !== "known"
++  ? []
++  : address.ipv6 ? [address.pointTo.address, address.ipv6.address] : [address.pointTo.address];
+ 
+ // Text with names in it. A name the panel did not write (a domain) is kept
+ // apart, so the screen can put it in <bdi>.
+@@ -56,7 +71,12 @@ export interface AddressProblem { why: string; next: string }
+ export interface DnsHelpView {
+   title: Words;
+   where: string;
++  // In the names' order, and for each name its A record, then its AAAA
++  // record on a dual-stack server.
+   records: DnsRecord[];
++  // On a dual-stack server: why each name has two records, and that the
++  // AAAA one is optional.
++  twoAddresses?: string;
+   // The record of the other type with the same name.
+   otherType: string;
+   timing: string;
+@@ -77,13 +97,16 @@ export const unknownTypeNote = "AAAA for an IPv6 address";
+ 
+ export const timing = "A change can take a few hours to reach everyone.";
+ 
++export const twoAddresses = "This server has two addresses, IPv4 and IPv6, so each name gets an A record and an AAAA record. The AAAA record is optional: with the A record alone, visitors still reach the website.";
++
+ function where(count: number): string {
+   return count > 1
+     ? "Set these records where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another."
+     : "Set this record where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another.";
+ }
+ 
+-function otherType(type: RecordType): string {
++function otherType(type: RecordType, both: boolean): string {
++  if (both) return "If there is another A or AAAA record with the same name that points at another server, remove it. Otherwise some visitors still reach the other server.";
+   const other = type === "AAAA" ? "an A record (IPv4)" : "an AAAA record (IPv6)";
+   return `If there is also ${other} with the same name that points at another server, remove it or point it here too. Otherwise some visitors still reach the other server.`;
+ }
+@@ -112,15 +135,17 @@ export function emailCheck(admin: boolean): DnsHelpView["email"] {
+ 
+ export function dnsHelp({ domain, names, address, admin, hostName }: { domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string }): DnsHelpView {
+   const known = address.state === "known" ? address.pointTo : undefined;
++  const ipv6 = address.state === "known" ? address.ipv6 : undefined;
+   const type: RecordType = known?.type ?? "A";
+-  const records = recordNames(domain, names).map((name): DnsRecord => known
+-    ? { type, name, value: known.address }
+-    : { type, typeNote: unknownTypeNote, name });
++  const records = recordNames(domain, names).flatMap((name): DnsRecord[] => !known
++    ? [{ type, typeNote: unknownTypeNote, name }]
++    : ipv6 ? [{ type, name, value: known.address }, { type: ipv6.type, name, value: ipv6.address }] : [{ type, name, value: known.address }]);
+   return {
+     title: ["Point ", { name: domain }, " at this server"],
+     where: where(records.length),
+     records,
+-    otherType: otherType(type),
++    ...(ipv6 ? { twoAddresses } : {}),
++    otherType: otherType(type, Boolean(ipv6)),
+     timing,
+     address: addressProblem(address, admin, hostName),
+     email: emailCheck(admin),
+@@ -331,9 +356,11 @@ export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address
+ // ---- Check now ----------------------------------------------------------------
+ 
+ // What the server's check found for one name (WebsiteDNSName in
+-// internal/api/dns_check.go): its addresses, compared with this server's.
+-// points_here: this server's address only. partly_here: this server's and
+-// others. points_elsewhere: others only. no_record: no address at all.
++// internal/api/dns_check.go): its addresses, compared with this server's
++// (point_to's, and point_to_ipv6's on a dual-stack server).
++// points_here: this server's addresses only (on a dual-stack server, an A
++// record alone too). partly_here: this server's and others.
++// points_elsewhere: others only. no_record: no address at all.
+ // not_checked: a lookup did not answer (timeout) or failed; addresses are
+ // those the other lookup found, and technical is the lookup's own words.
+ export type CheckState = "points_here" | "partly_here" | "points_elsewhere" | "no_record" | "not_checked";
+diff --git a/web/src/lib/site-domains-api.test.mjs b/web/src/lib/site-domains-api.test.mjs
+index 76ecc3f..daeebaa 100644
+--- a/web/src/lib/site-domains-api.test.mjs
++++ b/web/src/lib/site-domains-api.test.mjs
+@@ -101,7 +101,7 @@ test("the Domains tab's not-renewed notice is told when certificates are off and
+   assert.ok(notice, "SiteDomains.tsx has RenewalMissed");
+   assert.match(notice, /renewalNotice\(\{[^}]*certificatesOff: certificatesNotSetUp\(site\)/);
+   assert.match(notice, /renewalNotice\(\{[^}]*folderChanged: site\.site_folder_changed/);
+-  assert.match(notice, /renewalNotice\(\{[^}]*address: addressFrom\(site\.point_to\)/);
++  assert.match(notice, /renewalNotice\(\{[^}]*address: siteAddress\(site\)/);
+   // A suspended website, or one that needs a check, is not renewed at all
+   // (Run in internal/acme/acme.go skips an account that is not active), so
+   // the notice is told the website's state.
+@@ -129,6 +129,42 @@ test("point_to is kept when the server names this server's address, and is optio
+   ]) assert.equal(api.parseSiteDomains(detail({ point_to: bad })), undefined, JSON.stringify(bad));
+ });
+ 
++// A dual-stack server: point_to_ipv6 is the AAAA record beside point_to's
++// A record (WebsiteDetail in internal/api/websites.go), optional, so an
++// older server's read without it is read as before. 2a01:4f8:c0c:1234::1
++// stands in for the server's public IPv6 address.
++test("point_to_ipv6 is kept beside an A record, and is optional", async () => {
++  const dns = await import(dnsURL);
++  const a = { type: "A", address: "203.0.113.10" };
++  const aaaa = { type: "AAAA", address: "2a01:4f8:c0c:1234::1" };
++  const both = api.parseSiteDomains(detail({ point_to: a, point_to_ipv6: aaaa }));
++  assert.deepEqual(both.point_to, a);
++  assert.deepEqual(both.point_to_ipv6, aaaa);
++  assert.deepEqual(api.siteAddress(both), { state: "known", pointTo: a, ipv6: aaaa });
++  const older = api.parseSiteDomains(detail({ point_to: a }));
++  assert.equal("point_to_ipv6" in older, false);
++  assert.deepEqual(api.siteAddress(older), dns.addressFrom(a));
++  assert.deepEqual(api.siteAddress(api.parseSiteDomains(detail())), { state: "unknown" });
++  for (const bad of [
++    { point_to_ipv6: aaaa },
++    { point_to: { type: "AAAA", address: "2001:db8::10" }, point_to_ipv6: aaaa },
++    { point_to: a, point_to_ipv6: a },
++    { point_to: a, point_to_ipv6: { type: "AAAA", address: "203.0.113.10" } },
++    { point_to: a, point_to_ipv6: { ...aaaa, extra: true } },
++    { point_to: a, point_to_ipv6: { type: "AAAA", address: "2A01:4F8:C0C:1234::1" } },
++    { point_to: a, point_to_ipv6: null },
++    { point_to: a, point_to_ipv6: "2a01:4f8:c0c:1234::1" },
++  ]) assert.equal(api.parseSiteDomains(detail(bad)), undefined, JSON.stringify(bad));
++});
++
++test("every DNS card on the Domains tab and at the end of New website reads both records", () => {
++  const screen = readFileSync(new URL("../SiteDomains.tsx", import.meta.url), "utf8");
++  assert.doesNotMatch(screen, /addressFrom\(site\.point_to\)/);
++  assert.equal(screen.match(/address=\{siteAddress\(site\)\}/g)?.length, 2);
++  const hook = readFileSync(new URL("../websites/use-site-domains.ts", import.meta.url), "utf8");
++  assert.match(hook, /address: siteAddress\(site\)/);
++});
++
+ test("a domain is checked as the server checks it", () => {
+   const site = api.parseSiteDomains(detail());
+   assert.equal(api.checkDomain(" Shop.Example.com ", site), undefined);
+diff --git a/web/src/lib/site-domains-api.ts b/web/src/lib/site-domains-api.ts
+index 4671b5d..9e8ffa8 100644
+--- a/web/src/lib/site-domains-api.ts
++++ b/web/src/lib/site-domains-api.ts
+@@ -1,5 +1,5 @@
+-import { parsePointTo } from "./dns-help";
+-import type { PointTo } from "./dns-help";
++import { addressFrom, parsePointTo } from "./dns-help";
++import type { Address, PointTo } from "./dns-help";
+ import { validSession } from "./sites-api";
+ import { dayLabel } from "./websites-api";
+ import { hostLabel, onlyYourHostCan } from "./your-host";
+@@ -46,8 +46,15 @@ export interface SiteDomains {
+   // and its type. Left out when the panel was not given a public address
+   // (lib/dns-help.ts says so and what to do).
+   point_to?: PointTo;
++  // On a dual-stack server: the AAAA record for its public IPv6 address,
++  // beside point_to's A record. An older server never sends it.
++  point_to_ipv6?: PointTo;
+ }
+ 
++// This server's address as a website's DNS card shows it: both records on
++// a dual-stack server.
++export const siteAddress = (site: Pick<SiteDomains, "point_to" | "point_to_ipv6">): Address => addressFrom(site.point_to, site.point_to_ipv6);
++
+ export const maxAliases = 15;
+ export const maxRedirects = 100;
+ export const maxPathLength = 128;
+@@ -278,10 +285,14 @@ export function parseSiteDomains(v: unknown): SiteDomains | undefined {
+   if (typeof v.always_https !== "boolean") return undefined;
+   const pointTo = v.point_to === undefined ? undefined : parsePointTo(v.point_to);
+   if (v.point_to !== undefined && !pointTo) return undefined;
++  // Beside an A record only, and only AAAA (WebsiteDetail's point_to_ipv6).
++  const pointToIPv6 = v.point_to_ipv6 === undefined ? undefined : parsePointTo(v.point_to_ipv6);
++  if (v.point_to_ipv6 !== undefined && (pointTo?.type !== "A" || pointToIPv6?.type !== "AAAA")) return undefined;
+   return {
+     account_id: v.account_id, domain: v.domain, username: v.username, state: v.state, revision: v.revision as number, site_folder_changed: v.site_folder_changed,
+     https: { on: https.on, not_after: https.not_after, ...(https.source === "copied" ? { source: "copied" as const } : {}) }, always_https: v.always_https, aliases, redirect_count: count as number, redirects,
+     ...(pointTo ? { point_to: pointTo } : {}),
++    ...(pointToIPv6 ? { point_to_ipv6: pointToIPv6 } : {}),
+   };
+ }
+ 
+diff --git a/web/src/websites/use-site-domains.ts b/web/src/websites/use-site-domains.ts
+index e99e32b..f736845 100644
+--- a/web/src/websites/use-site-domains.ts
++++ b/web/src/websites/use-site-domains.ts
+@@ -1,7 +1,6 @@
+ import { useEffect, useRef, useState } from "react";
+-import { addDomain, addRedirect, alwaysHttpsOutcome, getSiteDomains, removeDomain, removeRedirect, setAlwaysHttps } from "@/lib/site-domains-api";
++import { addDomain, addRedirect, alwaysHttpsOutcome, getSiteDomains, removeDomain, removeRedirect, setAlwaysHttps, siteAddress } from "@/lib/site-domains-api";
+ import type { SiteDomains, WebsiteRedirect } from "@/lib/site-domains-api";
+-import { addressFrom } from "@/lib/dns-help";
+ import type { Address } from "@/lib/dns-help";
+ import { useAnnouncer, useChange, useRead } from "./state";
+ 
+@@ -60,7 +59,8 @@ export function useSiteDomains(accountId: string) {
+ 
+ // Where a just-made website's domains point, for the end of New website:
+ // one read of the website (GET /api/v1/websites/sites/{account_id}), for
+-// this server's address and the website's own names. Without an account
++// this server's address (both of them on a dual-stack server) and the
++// website's own names. Without an account
+ // id there is nothing to read, and the card says it could not read it.
+ export function usePointTo(accountId: string | undefined): { address: Address; names: string[] } {
+   const [state, setState] = useState<{ address: Address; names: string[] }>({ address: { state: accountId ? "loading" : "unread" }, names: [] });
+@@ -69,7 +69,7 @@ export function usePointTo(accountId: string | undefined): { address: Address; n
+     const controller = new AbortController();
+     setState({ address: { state: "loading" }, names: [] });
+     getSiteDomains(accountId, { signal: controller.signal }).then(
+-      (site) => setState({ address: addressFrom(site.point_to), names: site.aliases.map((alias) => alias.name) }),
++      (site) => setState({ address: siteAddress(site), names: site.aliases.map((alias) => alias.name) }),
+       () => { if (!controller.signal.aborted) setState({ address: { state: "unread" }, names: [] }); },
+     );
+     return () => controller.abort();
+-- 
+2.43.0
+

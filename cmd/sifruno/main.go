@@ -371,6 +371,9 @@ func run() error {
 	// The panel's own Let's Encrypt certificate, when it asks for one.
 	var panelIssued *panelcert.Issued
 	var panelCertificates *acme.Manager
+	// What Settings › Panel address shows: the loopback address only, unless
+	// the HTTPS listener below starts.
+	panelAddress := panelAddressOf(*listen, "", nil, panelcert.Result{}, nil, "")
 	if *httpsListen != "" {
 		hosts := splitHosts(*panelHosts)
 		if len(hosts) == 0 {
@@ -381,7 +384,7 @@ func run() error {
 			return cerr
 		}
 		remoteTLS = &tls.Config{Certificates: []tls.Certificate{cert.Certificate}, MinVersion: tls.VersionTLS12}
-		names, whyNot := panelLetsEncrypt(hosts, cert.SelfSigned, *acmeEmail, certificates != nil)
+		names, why := panelLetsEncryptWhy(hosts, cert.SelfSigned, *acmeEmail, certificates != nil)
 		if len(names) > 0 {
 			// The self-signed certificate stays the listener's own: it
 			// answers an IP address, and every name until Let's Encrypt's is
@@ -394,6 +397,7 @@ func run() error {
 			}
 			remoteTLS.GetCertificate = panelIssued.GetCertificate
 		}
+		panelAddress = panelAddressOf(*listen, *httpsListen, hosts, cert, panelIssued, why)
 		listener, lerr := tls.Listen("tcp", *httpsListen, remoteTLS)
 		if lerr != nil {
 			return lerr
@@ -411,7 +415,7 @@ func run() error {
 		case panelIssued != nil:
 			kind = "self-signed, for an IP address, and for " + strings.Join(names, ", ") + " until Let's Encrypt's is in place: see the line that starts \"Panel certificate:\""
 		case cert.SelfSigned:
-			kind = "self-signed: " + whyNot
+			kind = "self-signed: " + panelWhyNotLine[why]
 		}
 		httpsNote = fmt.Sprintf("Panel over HTTPS on %s for %s — password or passkey sign-in (admins and customers)\nTLS certificate (%s), valid until %s, SHA-256 %s\n",
 			*httpsListen, strings.Join(hosts, ", "), kind, cert.NotAfter.UTC().Format("2006-01-02"), cert.Fingerprint)
@@ -512,7 +516,7 @@ func run() error {
 		serverName = "this server"
 	}
 	alertEvaluator := alerts.NewEvaluator(alertStore, []alerts.Check{alerts.DiskCheck{Monitor: monitor}, alerts.CertificateCheck{Websites: alertWebsites}, alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups}}, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), ServerAddress: *dnsIP, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity})
+	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), ServerAddress: *dnsIP, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -732,17 +736,56 @@ func splitHosts(value string) []string {
 // runs: the panel's shares its account, and the broker it talks to serves
 // the panel's names on port 80 for the challenge.
 func panelLetsEncrypt(hosts []string, selfSigned bool, acmeEmail string, websites bool) ([]string, string) {
+	names, why := panelLetsEncryptWhy(hosts, selfSigned, acmeEmail, websites)
+	return names, panelWhyNotLine[why]
+}
+
+// panelLetsEncryptWhy is panelLetsEncrypt with the reason as one of the
+// api.PanelNo... codes the Panel address page puts into words.
+func panelLetsEncryptWhy(hosts []string, selfSigned bool, acmeEmail string, websites bool) ([]string, string) {
 	if !selfSigned {
 		return nil, ""
 	}
 	names := panelcert.PublicNames(hosts)
 	switch {
 	case len(names) == 0:
-		return nil, "no --panel-host name is a public domain name, and Let's Encrypt issues this panel none for an IP address or a name like panel.test; browsers warn until you add --tls-cert"
+		return nil, api.PanelNoPublicName
 	case acmeEmail == "":
-		return nil, "Let's Encrypt needs a contact address: install again with --acme-email, or give --tls-cert"
+		return nil, api.PanelNoContactEmail
 	case !websites:
-		return nil, "Let's Encrypt checks the name on port 80, which the account broker serves, and --accounts-socket is not set; give --tls-cert"
+		return nil, api.PanelNoWebsiteCertificates
 	}
 	return names, ""
+}
+
+// panelWhyNotLine is each reason in the startup line's words.
+var panelWhyNotLine = map[string]string{
+	api.PanelNoPublicName:          "no --panel-host name is a public domain name, and Let's Encrypt issues this panel none for an IP address or a name like panel.test; browsers warn until you add --tls-cert",
+	api.PanelNoContactEmail:        "Let's Encrypt needs a contact address: install again with --acme-email, or give --tls-cert",
+	api.PanelNoWebsiteCertificates: "Let's Encrypt checks the name on port 80, which the account broker serves, and --accounts-socket is not set; give --tls-cert",
+}
+
+// panelAddressOf is what the Settings page Panel address shows: the
+// loopback address, and with an HTTPS listener its names, the address at
+// each, the listener's certificate (never its key or its files' paths),
+// and the panel's Let's Encrypt certificate, which the page reads live, or
+// why the panel asks for none.
+func panelAddressOf(listen, httpsListen string, hosts []string, cert panelcert.Result, issued *panelcert.Issued, why string) api.PanelAddress {
+	out := api.PanelAddress{Loopback: "http://" + listen}
+	if httpsListen == "" {
+		return out
+	}
+	out.HTTPSListen = httpsListen
+	out.Names = slices.Clone(hosts)
+	for _, host := range hosts {
+		out.Addresses = append(out.Addresses, publicAddress(host, httpsListen))
+	}
+	out.Certificate = api.PanelListenerCertificate{Operator: !cert.SelfSigned, NotAfter: cert.NotAfter, Fingerprint: cert.Fingerprint}
+	if issued != nil {
+		// Only a non-nil one: a nil *Issued in the interface would not be nil.
+		out.LetsEncrypt = issued
+	} else {
+		out.WhyNotLetsEncrypt = why
+	}
+	return out
 }

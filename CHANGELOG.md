@@ -22,7 +22,8 @@
   test links to its result on Server › Backups, even for a deleted website.
 
 - A website's Backups tab offers **Download as a cPanel backup** even
-  before nightly backup storage is set up.
+  before nightly backup storage is set up. If the panel loses track of
+  the file, **Try again** checks its status without starting a new export.
 
 - When a changed `public_html` blocks certificate renewal, Home, Overview
   and Domains and SSL explain how to restore the folder or contact the

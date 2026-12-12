@@ -141,6 +141,7 @@
   "POST /api/v1/websites/sites/{account_id}/databases/users/{user}/password": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/databases/{name}/delete": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/delete": "adminOnly",
+  "POST /api/v1/websites/sites/{account_id}/disk": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/domain-add": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/domain-remove": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/files/compress": "ownWebsite",

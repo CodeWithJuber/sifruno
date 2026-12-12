@@ -105,6 +105,7 @@ type WebsiteHTTPS struct {
 // WebsiteDetail is one site as its own page needs it.
 type WebsiteDetail struct {
 	Website
+	QuotaMiB       int               `json:"quota_mib" doc:"The hosting account's disk quota in MiB, or zero when none is reported."`
 	PHPVersions    []string          `json:"php_versions" doc:"The PHP versions installed on this server, which the site can change to."`
 	PHPInstallable []string          `json:"php_installable" doc:"The PHP versions this server can install (POST /api/v1/websites/php-versions) and does not have yet."`
 	Redirects      []WebsiteRedirect `json:"redirects" doc:"The website's redirects: whole domains first, then paths. Empty when the account service did not answer for them; redirect_count still says how many there are."`
@@ -147,6 +148,10 @@ type WebsitePHPBody struct {
 	PHPVersion       string `json:"php_version" enum:"7.4,8.0,8.1,8.2,8.3,8.4" doc:"The PHP version to run the site with; it must be installed on this server. The disk quota is kept."`
 	ExpectedRevision uint64 `json:"expected_revision" minimum:"1" doc:"The revision the site entry had."`
 }
+type WebsiteDiskBody struct {
+	QuotaMiB         int    `json:"quota_mib" minimum:"64" maximum:"1048576" doc:"New disk quota in MiB, greater than the website's current quota."`
+	ExpectedRevision uint64 `json:"expected_revision" minimum:"1" doc:"The revision the site entry had."`
+}
 type WebsiteStateBody struct {
 	State            string `json:"state" enum:"active,suspended" doc:"suspended stops the site from serving; active serves it again."`
 	ExpectedRevision uint64 `json:"expected_revision" minimum:"1" doc:"The revision the site entry had."`
@@ -186,6 +191,10 @@ type websiteOutput struct{ Body WebsiteDetail }
 type websitePHPInput struct {
 	AccountID string `path:"account_id"`
 	Body      WebsitePHPBody
+}
+type websiteDiskInput struct {
+	AccountID string `path:"account_id"`
+	Body      WebsiteDiskBody
 }
 type websiteStateInput struct {
 	AccountID string `path:"account_id"`
@@ -247,15 +256,14 @@ const (
 
 var (
 	websiteAccountID  = regexp.MustCompile(websiteAccountForm)
-	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https)$`)
+	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https)$`)
 	websitePHP        = olsweb.PHPVersions
 	// phpRoot holds the lsphpNN packages; tests point it at a directory of
 	// their own.
 	phpRoot = olsweb.ServerRoot
 )
 
-// websiteAction names the site action a path is for: "php", "state",
-// "folder", "delete", or "" for any other path.
+// websiteAction names the site action a path is for, or "" for any other path.
 func websiteAction(path string) string {
 	if m := websiteActionPath.FindStringSubmatch(path); m != nil {
 		return m[1]
@@ -265,7 +273,7 @@ func websiteAction(path string) string {
 
 // websiteDetail is a site with the PHP versions installed here and those
 // this server can install.
-func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAccessRules, pointTo *WebsitePointTo) WebsiteDetail {
+func websiteDetail(site Website, quotaMiB int, redirects []WebsiteRedirect, access *WebsiteAccessRules, pointTo *WebsitePointTo) WebsiteDetail {
 	installed := installedPHP()
 	installable := []string{}
 	for _, v := range websitePHP {
@@ -273,7 +281,7 @@ func websiteDetail(site Website, redirects []WebsiteRedirect, access *WebsiteAcc
 			installable = append(installable, v)
 		}
 	}
-	return WebsiteDetail{Website: site, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects, AccessRules: access, PointTo: pointTo}
+	return WebsiteDetail{Website: site, QuotaMiB: quotaMiB, PHPVersions: installed, PHPInstallable: installable, Redirects: redirects, AccessRules: access, PointTo: pointTo}
 }
 
 // websiteAccessRules reads what the site's .htaccess files give it from
@@ -313,7 +321,7 @@ func installedPHP() []string {
 	return out
 }
 
-// registerWebsites adds the Websites list's reads and the site page's four
+// registerWebsites adds the Websites list's reads and the site page's
 // changes. They sit under /api/v1/websites/, so the wizard's admission
 // applies: an admin session, and for a change also Origin and CSRF.
 func registerWebsites(a huma.API, o Options) {
@@ -323,8 +331,8 @@ func registerWebsites(a huma.API, o Options) {
 	change := func(id, action string) huma.Operation {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/" + action, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
-	detail := func(ctx context.Context, site Website) *websiteOutput {
-		return &websiteOutput{Body: websiteDetail(site, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
+	detail := func(ctx context.Context, site Website, quotaMiB int) *websiteOutput {
+		return &websiteOutput{Body: websiteDetail(site, quotaMiB, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
 	}
 	huma.Register(a, op("list-websites", "/api/v1/websites/sites"), func(ctx context.Context, _ *struct{}) (*websiteListOutput, error) {
 		p, admitted := requestPrincipal(ctx)
@@ -341,11 +349,11 @@ func registerWebsites(a huma.API, o Options) {
 		return &websiteListOutput{Body: websiteListBody{Sites: sites}}, nil
 	})
 	huma.Register(a, op("get-website", "/api/v1/websites/sites/{account_id}"), func(ctx context.Context, in *websiteInput) (*websiteOutput, error) {
-		site, _, err := findWebsite(ctx, o, in.AccountID)
+		site, account, err := findWebsite(ctx, o, in.AccountID)
 		if err != nil {
 			return nil, err
 		}
-		return detail(ctx, site), nil
+		return detail(ctx, site, account.Web.QuotaMiB), nil
 	})
 	huma.Register(a, change("set-website-php", "php"), func(ctx context.Context, in *websitePHPInput) (*websiteOutput, error) {
 		site, account, err := findWebsite(ctx, o, in.AccountID)
@@ -383,7 +391,24 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, websiteChangeError(err, "The web server's configuration test failed with PHP "+version+", so the site kept PHP "+account.Web.PHPVersion+". PHP "+version+" may not be installed on this server.")
 		}
 		site.PHPVersion, site.Revision = res.Web.PHPVersion, res.Account.Revision
-		return detail(ctx, site), nil
+		return detail(ctx, site, res.Web.QuotaMiB), nil
+	})
+	huma.Register(a, change("set-website-disk", "disk"), func(ctx context.Context, in *websiteDiskInput) (*websiteOutput, error) {
+		site, account, err := findWebsite(ctx, o, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if site.State == partlyDeleted {
+			return nil, huma.Error409Conflict(websitePartly)
+		}
+		ctx, cancel := context.WithTimeout(ctx, websiteChangeLimit)
+		defer cancel()
+		res, err := increaseWebsiteDisk(ctx, o, account, in.Body)
+		if err != nil {
+			return nil, err
+		}
+		site.Revision = res.Account.Revision
+		return detail(ctx, site, res.Web.QuotaMiB), nil
 	})
 	huma.Register(a, change("set-website-state", "state"), func(ctx context.Context, in *websiteStateInput) (*websiteOutput, error) {
 		// The record of changes says which of the two this was.
@@ -441,7 +466,7 @@ func registerWebsites(a huma.API, o Options) {
 		// to the note.
 		warning := keepSuspension(ctx, o, site, account.State == "suspended", given)
 		site.Suspension = websiteSuspension(ctx, o, site)
-		out := detail(ctx, site)
+		out := detail(ctx, site, account.Web.QuotaMiB)
 		out.Body.SuspensionWarning = warning
 		return out, nil
 	})
@@ -476,7 +501,7 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, websiteChangeError(err, "")
 		}
 		site.State, site.Revision, site.SiteFolderChanged = changed.State, changed.Revision, changed.SiteFolderChanged
-		return detail(ctx, site), nil
+		return detail(ctx, site, account.Web.QuotaMiB), nil
 	})
 	huma.Register(a, change("delete-website", "delete"), func(ctx context.Context, in *websiteDeleteInput) (*websiteDeletedOutput, error) {
 		switch {
@@ -503,7 +528,51 @@ func registerWebsites(a huma.API, o Options) {
 	})
 }
 
-// websiteChangeError explains the broker's answer to a PHP or state change.
+func increaseWebsiteDisk(ctx context.Context, o Options, account hostaccounts.Account, body WebsiteDiskBody) (hostaccounts.WebResult, error) {
+	web, ok := o.Accounts.(hostaccounts.WebService)
+	if !ok {
+		return hostaccounts.WebResult{}, huma.Error503ServiceUnavailable(websitesNotSetUp, websitesNotSetUpNote)
+	}
+	if err := validateDiskIncrease(account, body); err != nil {
+		return hostaccounts.WebResult{}, err
+	}
+	res, err := web.SetWeb(ctx, account.ID, hostaccounts.WebInput{
+		PHPVersion: account.Web.PHPVersion, QuotaMiB: body.QuotaMiB,
+		ExpectedRevision: body.ExpectedRevision, Reason: "Disk quota increased on the website's page",
+	}, siteActor(ctx))
+	if errors.Is(err, hostaccounts.ErrPHPMissing) {
+		return res, huma.Error409Conflict("The website's PHP version is not installed, so the disk quota did not change. Install PHP " + account.Web.PHPVersion + " and try again.")
+	}
+	if err != nil {
+		return res, websiteChangeError(err, "The server rejected the change. Check the web server configuration and disk quota support, then try again.")
+	}
+	return res, nil
+}
+
+func validateDiskIncrease(account hostaccounts.Account, body WebsiteDiskBody) error {
+	const minQuota, maxQuota = 64, 1 << 20
+	switch {
+	case body.QuotaMiB < minQuota || body.QuotaMiB > maxQuota:
+		return huma.Error422UnprocessableEntity("Enter a disk quota between 64 and 1048576 MiB.")
+	case body.ExpectedRevision == 0:
+		return huma.Error422UnprocessableEntity(websiteNoRevision)
+	case body.ExpectedRevision != account.Revision:
+		return huma.Error409Conflict(websiteStale)
+	case account.State == "recovery_required":
+		return huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
+	case account.State != "active":
+		return huma.Error409Conflict("Only active websites can receive more disk space. Resume the website first.")
+	case account.SiteFolderChanged:
+		return huma.Error409Conflict("The website folder changed. Restore or confirm the folder before increasing disk space.")
+	case !slices.Contains(websitePHP, account.Web.PHPVersion) || account.Web.QuotaMiB < minQuota || account.Web.QuotaMiB > maxQuota:
+		return huma.Error503ServiceUnavailable("The server did not report a valid PHP version and disk quota. Check the website's settings before trying again.")
+	case body.QuotaMiB <= account.Web.QuotaMiB:
+		return huma.Error422UnprocessableEntity("Enter a disk quota greater than the current quota.")
+	}
+	return nil
+}
+
+// websiteChangeError explains the broker's answer to a website change.
 // The detail says why in plain words; the broker's own word for it rides
 // along for "Technical details".
 func websiteChangeError(err error, rejected string) error {

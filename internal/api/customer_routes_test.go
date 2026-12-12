@@ -128,6 +128,29 @@ func TestCustomerRoutesFileMatchesTable(t *testing.T) {
 	}
 }
 
+func TestWebsiteDiskRequiresAdminSession(t *testing.T) {
+	f, _, broker, _, site := actionsFixture(t)
+	admin, csrf := websiteSignIn(t, f)
+	customer, customerCSRF := customerSession(t, f, admin, csrf, "alice", loopback(f), site.AccountID)
+	path := sitePath(site, "disk")
+	body := map[string]any{"quota_mib": 2048, "expected_revision": site.Revision}
+	if w := websiteRequest(f.handler, "POST", path, body, nil, ""); w.Code != 401 {
+		t.Fatalf("signed out: %d", w.Code)
+	}
+	if w := websiteRequest(f.handler, "POST", path, body, admin, ""); w.Code != 403 {
+		t.Fatalf("without CSRF: %d", w.Code)
+	}
+	if w := websiteRequest(f.handler, "POST", path, body, customer, customerCSRF); w.Code != 403 {
+		t.Fatalf("customer: %d", w.Code)
+	}
+	if w := websiteRequest(f.handler, "POST", "/api/v1/session/view-as", map[string]string{"username": "alice"}, admin, csrf); w.Code != 200 {
+		t.Fatalf("view as: %d", w.Code)
+	}
+	if w := websiteRequest(f.handler, "POST", path, body, admin, csrf); w.Code != 403 || len(broker.changes) != 0 {
+		t.Fatalf("view as customer: %d, changes %q", w.Code, broker.changes)
+	}
+}
+
 // A restricted session's answers name the routes it may use, which are the
 // table's: a customer's sign-in and its session, and an admin's while it
 // views as the customer. An admin's own session names none: it may use all.

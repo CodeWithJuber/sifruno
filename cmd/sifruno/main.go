@@ -532,7 +532,8 @@ func run() error {
 	}
 	alertEvaluator := alerts.NewEvaluator(alertStore, []alerts.Check{
 		alerts.DiskCheck{Monitor: monitor}, alerts.WebsiteDiskCheck{Websites: alertWebsites, Usage: alertUsage},
-		alerts.CertificateCheck{Websites: alertWebsites}, alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups},
+		alerts.CertificateCheck{Websites: alertWebsites, CertificatesOff: certificates == nil},
+		alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups},
 		alerts.RecoveryCheck{Accounts: alertAccounts, Jobs: alertJobs}, alerts.RestoreTestCheck{Tests: alertRestoreTests},
 	}, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
 	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), ServerAddress: *dnsIP, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})

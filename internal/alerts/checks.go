@@ -145,9 +145,11 @@ func (s AccountWebsites) Websites(ctx context.Context) ([]Website, error) {
 // ---- Certificate ------------------------------------------------------------
 
 // CertificateCheck finds each website whose certificate ends within
-// CertificateDays, or has ended. The panel renews 30 days before the end,
-// so one this close is one that is not renewing.
-type CertificateCheck struct{ Websites Websites }
+// CertificateDays, or has ended, even when renewal is disabled.
+type CertificateCheck struct {
+	Websites        Websites
+	CertificatesOff bool
+}
 
 func (CertificateCheck) Kind() string { return KindCertificate }
 
@@ -172,9 +174,16 @@ func (c CertificateCheck) Run(ctx context.Context, now time.Time) ([]Finding, er
 		} else {
 			left := int(math.Ceil(w.CertificateEnds.Sub(now).Hours() / 24))
 			f.Title = fmt.Sprintf("The certificate of %s expires in %d %s", w.Domain, left, plural(left, "day", "days"))
-			f.Detail = fmt.Sprintf("It ends on %s (UTC). The panel renews certificates 30 days before they end, so this one is not renewing.", day)
+			f.Detail = fmt.Sprintf("It ends on %s (UTC).", day)
+			if !c.CertificatesOff {
+				f.Detail += " The panel renews certificates 30 days before they end, so this one is not renewing."
+			}
 		}
-		f.Detail += " Open the website's Domains and SSL tab and check that its domains still point at this server."
+		if c.CertificatesOff {
+			f.Detail += " Certificates are not set up on this server, so the panel cannot renew this certificate. Open the website's Domains and SSL tab for setup instructions."
+		} else {
+			f.Detail += " Open the website's Domains and SSL tab and check that its domains still point at this server."
+		}
 		out = append(out, f)
 	}
 	return out, nil

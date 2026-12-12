@@ -17,12 +17,13 @@ import type { StatusTone } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { dateLabel } from "@/lib/api";
 import { listCustomers } from "@/lib/customers-api";
-import { arrivingText, movesReadProblem, rowMoveText, websiteMoves } from "@/lib/move-history";
-import type { MoveLine } from "@/lib/move-history";
+import { arrivingText, busyRowMoves, moveStillChanging, movesReadProblem, recentMovesPollMs, rereadDelay, rowMoveText, websiteMoves } from "@/lib/move-history";
+import type { MoveLine, RowMark } from "@/lib/move-history";
 import { adminSuspendedState, changeReasonHint, noReasonGiven, reasonBody, reasonCount, reasonHint, reasonLabel, reasonProblem, suspendedBy } from "@/lib/suspend-reason";
 import { SuspensionReason } from "@/websites/SuspensionReason";
 import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
+import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import type { Website, WebsiteDeleted, WebsiteDetail, WebsiteSuspension } from "@/lib/websites-api";
 import {
@@ -241,16 +242,54 @@ export function WebsitesList() {
   const whose = useMemo(() => customers.data ? loginsByWebsite(customers.data.items) : undefined, [customers.data]);
   const column: CustomerColumn | undefined = !showCustomers ? undefined : whose ? { state: "ready", whose } : customers.problem ? { state: "failed" } : { state: "reading" };
   const rows = useRowActions(sites, replace, retry, showCustomers ? whose : undefined);
-  // The admin's recent moves (lib/move-history.ts): a website being moved
-  // in is marked on its row, and a running move, which has no row until it
-  // is copied, is one line above the table. Only the server's newest 20
-  // jobs are read, so a website whose move is older has no mark. The
-  // server's list of jobs is the admin's only; a customer, and an admin
+  // The admin's moves (lib/move-history.ts): a website being moved in is
+  // marked on its row from the move it carries in the list (read from the
+  // move's own record, however old), and a running move, which has no row
+  // until it is copied, is one line above the table, from the server's
+  // newest 20 jobs. Moves are the admin's only; a customer, and an admin
   // viewing as one (this list may stay open across the switch), sees none
-  // of it, nor while the moves could not be read again.
+  // of them. While the jobs could not be read, only that line is missing.
   const readsMoves = !viewer.restricted && viewer.can("GET /api/v1/websites/jobs");
   const moves = useRecentMoves(readsMoves);
   const into = useMemo(() => websiteMoves(readsMoves, sites, moves.jobs, moves.problem), [readsMoves, sites, moves.jobs, moves.problem]);
+  // A row whose move still compares or ends its last step changes soon.
+  // Each such move is read again on its own after each answer, as the Move
+  // page reads its moves (a cheap read; the whole list costs the server a
+  // disk-use reading per website), and the websites once a move would give
+  // its row a new mark. A read that failed is tried again later, less often
+  // each time (rereadDelay); a move that is gone, or a sign-in that ended,
+  // reads the websites again, whose answer or problem says what is true.
+  // A login that cannot read a move on its own reads the websites instead.
+  const readsMove = readsMoves && viewer.can("GET /api/v1/websites/jobs/{id}");
+  const busyMoves = busyRowMoves(into.rows).join(",");
+  useEffect(() => {
+    if (!busyMoves) return;
+    if (!readsMove) {
+      const timer = window.setTimeout(retry, recentMovesPollMs);
+      return () => window.clearTimeout(timer);
+    }
+    const ids = busyMoves.split(",");
+    const controller = new AbortController();
+    let timer: number | undefined;
+    let failures = 0;
+    const read = async () => {
+      try {
+        const jobs = await Promise.all(ids.map((id) => getWebsiteJob(id, { signal: controller.signal })));
+        if (controller.signal.aborted) return;
+        failures = 0;
+        if (jobs.every(moveStillChanging)) { timer = window.setTimeout(() => void read(), recentMovesPollMs); return; }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const status = error instanceof WordPressApiError ? error.status : 0;
+        failures += 1;
+        const wait = status === 404 ? 0 : rereadDelay(status, failures);
+        if (wait > 0) { timer = window.setTimeout(() => void read(), wait); return; }
+      }
+      retry();
+    };
+    timer = window.setTimeout(() => void read(), recentMovesPollMs);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [busyMoves, readsMove, sites, retry]);
   // A running move that has ended while the list is open: the websites are
   // read again, so its row shows. Only a fresh answer counts: a move that
   // is hidden because the moves could not be read has not ended.
@@ -404,7 +443,7 @@ function ArrivingMove({ line }: { line: MoveLine }) {
 }
 
 // Under a row's status: the website is being moved in, and the link to its move.
-function RowMove({ line, domain }: { line: MoveLine; domain: string }) {
+function RowMove({ line, domain }: { line: RowMark; domain: string }) {
   return <span className="flex min-w-0 flex-col gap-0.5 text-xs @min-[62rem]:max-w-56" data-testid="website-move" data-state={line.state}>
     <span className="flex min-w-0 items-start gap-1.5">
       <ArrowRightLeft className="mt-0.5 size-3 shrink-0 text-primary" aria-hidden="true" />
@@ -497,7 +536,7 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
 const stacked = "@max-[62rem]:block";
 const stackedCell = `${stacked} @max-[62rem]:grid @max-[62rem]:grid-cols-[6rem_minmax(0,1fr)] @max-[62rem]:items-center @max-[62rem]:gap-x-3 @max-[62rem]:px-0 @max-[62rem]:py-1 @max-[62rem]:before:content-[attr(data-label)] @max-[62rem]:before:text-muted-foreground`;
 
-function SiteTable({ sites, column, actionsOf, busyId, moves }: { sites: Website[]; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string; moves: ReadonlyMap<string, MoveLine> }) {
+function SiteTable({ sites, column, actionsOf, busyId, moves }: { sites: Website[]; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string; moves: ReadonlyMap<string, RowMark> }) {
   return <div className={`${panel} @container`}>
     {/* Focusable so a keyboard can scroll it if the table is ever wider than the panel. */}
     <div className="overflow-x-auto p-2 @max-[62rem]:p-3" role="region" aria-label="Your websites" tabIndex={0}>

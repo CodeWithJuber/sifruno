@@ -13,6 +13,8 @@ const queueURL = moduleURL(read("./move-queue.ts"));
 const pageURL = moduleURL(read("./move-page.ts"));
 const h = await import(moduleURL(read("./move-history.ts").replace('"./move-queue"', JSON.stringify(queueURL)).replace('"./move-page"', JSON.stringify(pageURL))));
 const { restartWhat } = await import(queueURL);
+const sitesURL = moduleURL(read("./sites-api.ts"));
+const api = await import(moduleURL(read("./websites-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL))));
 
 const hex = (n) => n.toString(16).padStart(32, "0");
 const titles = [
@@ -193,10 +195,13 @@ test("a read that failed says what, why and what next, in the panel's words", ()
   assert.equal(other.next, "Press Try again; the page also tries again by itself. A move that is running goes on on the server.");
   for (const q of [p, lost, other]) assert.doesNotMatch(q.next, /start a move below/);
   const websites = h.movesReadProblem({ what: "x", why: "The panel could not reach its server.", next: "x", technical: "GET /api/v1/websites/jobs: network error", status: 0 });
-  assert.deepEqual([websites.what, websites.why, websites.next], ["Moves in progress could not be read.", "The panel could not reach its server.", "If the panel restarted, a move that was running has stopped. Press Try again to see where it is; the page also tries again by itself. Every website is still listed."]);
+  // The rows keep the marks their websites came with: only a move still
+  // being copied, which has no row yet, is missing.
+  assert.deepEqual([websites.what, websites.why, websites.next], ["Moves still being copied could not be read.", "The panel could not reach its server.", "If the panel restarted, a move that was running has stopped. Press Try again to see where it is; the page also tries again by itself. Every website is still listed."]);
   assert.equal(h.movesReadProblem({ ...websites, status: 503 }).next, "Moves cannot start on this server until website creation is set up. Every website is still listed.");
-  // The marks are of recent moves only: never "every website being moved here".
-  assert.equal(h.movesReadProblem({ ...websites, status: 500 }).next, "Press Try again; the page also tries again by itself. Every website is still listed; only the marks of recent moves are missing.");
+  // Each website's mark comes with the website itself; what the failed read
+  // leaves out is a move still copying, which has no row yet.
+  assert.equal(h.movesReadProblem({ ...websites, status: 500 }).next, "Press Try again; the page also tries again by itself. Every website is still listed; only a move that is still copying is not shown.");
   assert.equal(h.movesReadProblem({ ...websites, status: 401 }).next, "Sign in again.");
   for (const words of [p.what, p.next, signedOut.next, lost.next, other.next, websites.what, websites.next]) assert.doesNotMatch(words, internal);
 });
@@ -209,12 +214,18 @@ test("after a read that failed, the page reads again by itself, less often while
   assert.equal(h.rereadDelay(401, 1), 0);
 });
 
-test("on the Websites list, a website being moved in is marked on its row, and a move with no row yet is said above the table", () => {
-  const sites = [{ account_id: "a".repeat(32), domain: "shop.example.com" }, { account_id: "b".repeat(32), domain: "blog.example.com" }];
+// A website's own move, as the Websites list sends it (websites.go WebsiteMove).
+const siteMove = (id, state, gate = "closed") => ({ job_id: id, state, gate });
+
+test("on the Websites list, a website being moved in is marked on its row from its own move, and a move with no row yet is said above the table", () => {
+  const sites = [
+    { account_id: "a".repeat(32), domain: "shop.example.com", move: siteMove(hex(29), "copied") },
+    { account_id: "b".repeat(32), domain: "blog.example.com", move: siteMove(hex(27), "ready", "ready") },
+    { account_id: hex(1026), domain: "new26.example.com" },
+  ];
   const jobs = [
     move(30, "running", { domain: "", steps: steps(0), username: "gamma", migration: record({ source_user: "gamma" }) }),
     move(29, "succeeded"),
-    // An older move of the same website: the newest one speaks for it.
     move(28, "failed", { result: null }),
     move(27, "succeeded", { domain: "blog.example.com", result: { url: "https://blog.example.com/", admin_url: "", wordpress_version: "", account_id: "b".repeat(32), database: "" }, migration: record({ gate: "ready" }) }),
     create(26),
@@ -224,22 +235,111 @@ test("on the Websites list, a website being moved in is marked on its row, and a
   assert.deepEqual([...into.rows.keys()], ["a".repeat(32)]);
   const row = into.rows.get("a".repeat(32));
   assert.equal(row.id, hex(29));
+  assert.equal(row.to, `/websites/move/${hex(29)}`);
   assert.equal(h.rowMoveText(row), "Being moved here. Next: check the differences with the old website.");
   // Marked ready: the panel's part is done, so the row is not marked.
   assert.equal(into.rows.has("b".repeat(32)), false);
+  // A website made with New website carries no move.
+  assert.equal(into.rows.has(hex(1026)), false);
   // The running move has no row yet: one line above the table, not a made-up row.
   assert.deepEqual(into.arriving.map((l) => l.id), [hex(30)]);
   assert.equal(h.arrivingText(into.arriving[0]), "Moving hosting account gamma here from old.example.com: step 1 of 10. It is listed below once it is copied.");
   assert.equal(h.arrivingText(h.moveLine(move(31, "running"))), "Moving shop.example.com here from old.example.com: step 5 of 10. It is listed below once it is copied.");
-  // Finishing and comparing moves mark their row in their own words.
-  assert.equal(h.rowMoveText(h.moveLine(move(32, "succeeded", { steps: steps(9) }))), "Being moved here. Copied; its last step is running.");
-  assert.equal(h.rowMoveText(h.moveLine(move(33, "succeeded", { steps: steps(8) }))), "Being moved here. Comparing the copy with the old website.");
   // A failed move is not a website being moved in, and makes no line above the table.
-  const failedOnly = h.movesIntoWebsites(sites, [move(34, "failed")]);
+  const failedOnly = h.movesIntoWebsites([{ account_id: "a".repeat(32) }], [move(34, "failed")]);
   assert.equal(failedOnly.rows.size, 0);
   assert.equal(failedOnly.arriving.length, 0);
   // Website creations are not moves.
   assert.equal(h.movesIntoWebsites(sites, [create(35, "running")]).arriving.length, 0);
+});
+
+test("a website whose move is older than the server's 20 newest jobs is still marked, from its own move", () => {
+  // Twenty websites made since: the jobs list (job.go maxListed) no longer
+  // names the move, and the website carries it all the same.
+  const jobs = Array.from({ length: h.listedJobs }, (_, i) => create(100 + i));
+  assert.equal(jobs.some((job) => job.id === hex(5)), false);
+  const sites = [{ account_id: "a".repeat(32), domain: "shop.example.com", move: siteMove(hex(5), "copied") }, ...jobs.map((job) => ({ account_id: job.result.account_id, domain: job.domain }))];
+  const shown = h.websiteMoves(true, sites, jobs, undefined);
+  assert.deepEqual([...shown.rows.keys()], ["a".repeat(32)]);
+  assert.deepEqual([shown.rows.get("a".repeat(32)).id, shown.rows.get("a".repeat(32)).to], [hex(5), `/websites/move/${hex(5)}`]);
+  assert.equal(shown.arriving.length, 0);
+});
+
+test("each place a move can be in marks its row in the words of the move's own line", () => {
+  const mark = (m, state = "active") => h.siteMoveLine({ account_id: "a".repeat(32), state, move: m });
+  const comparing = mark(siteMove(hex(1), "comparing"));
+  assert.deepEqual([comparing.state, comparing.busy, h.rowMoveText(comparing)], ["comparing", true, "Being moved here. Comparing the copy with the old website."]);
+  // The same words the Move page's list gives the same move.
+  assert.equal(comparing.detail, h.moveLine(move(16, "succeeded", { steps: steps(8) })).detail);
+  const finishing = mark(siteMove(hex(2), "finishing", "open"));
+  assert.deepEqual([finishing.state, finishing.busy, h.rowMoveText(finishing)], ["finishing", true, "Being moved here. Copied; its last step is running."]);
+  const closed = mark(siteMove(hex(3), "copied"));
+  assert.deepEqual([closed.state, closed.busy, h.rowMoveText(closed)], ["copied", false, "Being moved here. Next: check the differences with the old website."]);
+  assert.equal(closed.detail, h.moveLine(move(11, "succeeded")).detail);
+  for (const gate of ["open", "accepted"]) assert.equal(h.rowMoveText(mark(siteMove(hex(4), "copied", gate))), "Being moved here. Next: mark it ready for Cutover.");
+  assert.equal(h.rowMoveText(mark(siteMove(hex(4), "copied", "open"))), `Being moved here. ${h.moveLine(move(12, "succeeded", { migration: record({ gate: "open" }) })).detail}`);
+  // Marked ready for Cutover: only the DNS change is left, so no mark.
+  assert.equal(mark(siteMove(hex(5), "ready", "ready")), undefined);
+  // A partly deleted website is not being moved in; a website made here has no move.
+  assert.equal(mark(siteMove(hex(6), "copied"), "partly_deleted"), undefined);
+  assert.equal(mark(undefined), undefined);
+  for (const line of [comparing, finishing, closed]) assert.doesNotMatch(h.rowMoveText(line), internal);
+});
+
+test("a move the websites answer already lists is not said above the table as well", () => {
+  // The websites were read after the jobs: the move is copied and has its row.
+  const into = h.movesIntoWebsites([{ account_id: "a".repeat(32), move: siteMove(hex(60), "comparing") }], [move(60, "running")]);
+  assert.deepEqual([...into.rows.keys()], ["a".repeat(32)]);
+  assert.equal(into.arriving.length, 0);
+});
+
+test("while a row's move still compares or ends its last step, that move is read again", () => {
+  const rows = (...states) => h.websiteMoves(true, states.map((state, i) => ({ account_id: hex(500 + i), move: siteMove(hex(70 - i), state, "open") })), [], undefined).rows;
+  assert.deepEqual(h.busyRowMoves(rows("comparing")), [hex(70)]);
+  assert.deepEqual(h.busyRowMoves(rows("finishing")), [hex(70)]);
+  assert.deepEqual(h.busyRowMoves(rows("copied")), []);
+  assert.deepEqual(h.busyRowMoves(rows("ready")), []);
+  assert.deepEqual(h.busyRowMoves(new Map()), []);
+  // Only the busy rows' moves, each once, in one order however the rows came.
+  assert.deepEqual(h.busyRowMoves(rows("copied", "comparing", "finishing")), [hex(68), hex(69)]);
+});
+
+test("a row's move read on its own says whether its mark still changes, by the server's rule", () => {
+  // websites.go websiteMove: comparing while the comparison runs, finishing
+  // while any step runs or the key step has not ended.
+  const copied = move(80, "succeeded");
+  assert.equal(h.moveStillChanging(copied), false);
+  assert.equal(h.moveStillChanging({ ...copied, migration: record({ gate: "ready" }) }), false);
+  assert.equal(h.moveStillChanging({ ...copied, migration: record({ verify: { running: true } }) }), true);
+  assert.equal(h.moveStillChanging({ ...copied, migration: record({ verify: { running: false } }) }), false);
+  assert.equal(h.moveStillChanging({ ...copied, steps: steps(8) }), true);
+  assert.equal(h.moveStillChanging({ ...copied, steps: steps(9) }), true);
+  for (const state of ["pending", "skipped", "running"]) assert.equal(h.moveStillChanging({ ...copied, steps: steps(9, state) }), true, state);
+  // A key step that failed has ended: the server removed what it could.
+  assert.equal(h.moveStillChanging({ ...copied, steps: steps(9, "failed") }), false);
+  assert.equal(h.moveStillChanging({ ...copied, steps: steps(6, "running", "done") }), true);
+  // Not a move, or a move without its record: no mark to change.
+  assert.equal(h.moveStillChanging(create(81)), false);
+  assert.equal(h.moveStillChanging({ ...copied, migration: null }), false);
+  assert.equal(h.moveStillChanging({ ...copied, kind: "php", steps: steps(8) }), false);
+});
+
+test("the list's answer carries each website's move; one the page cannot read leaves the website listed, unmarked", () => {
+  const entry = (id, extra = {}) => ({
+    account_id: id, username: "shopone", domain: `${id.slice(0, 4)}.example.com`, kind: "php", state: "active", https: { on: false, not_after: "" }, always_https: true,
+    php_version: "8.3", wordpress_version: "", url: "https://shop.example.com/", admin_url: "", created_at: at(1), revision: 2, site_folder_changed: false, aliases: [], redirect_count: 0, ...extra,
+  });
+  const list = api.parseWebsiteList({ sites: [
+    entry("a".repeat(32), { move: siteMove(hex(5), "copied", "open") }),
+    entry("b".repeat(32)),
+    // A word this page does not know, from a newer server.
+    entry("c".repeat(32), { move: { job_id: hex(6), state: "cut_over", gate: "ready" } }),
+    entry("d".repeat(32), { move: { job_id: "not-an-id", state: "copied", gate: "open" } }),
+    entry("e".repeat(32), { move: { job_id: hex(7), state: "copied", gate: "half" } }),
+  ] });
+  assert.equal(list.length, 5);
+  assert.deepEqual(list.map((site) => site.move), [siteMove(hex(5), "copied", "open"), undefined, undefined, undefined, undefined]);
+  assert.deepEqual([...h.websiteMoves(true, list, [], undefined).rows.keys()], ["a".repeat(32)]);
 });
 
 // fail() saves the failed step, the later steps skipped and the error with
@@ -303,9 +403,10 @@ test("a move from another Linux server is named by its domain from the start", (
 test("a partly deleted website is not marked as being moved here", () => {
   // websites.go lists a website whose delete removed its hosting account as
   // "partly_deleted", from its job; it is not arriving.
-  const into = h.movesIntoWebsites([{ account_id: "a".repeat(32), state: "partly_deleted" }], [move(49, "succeeded")]);
+  // websites.go leaves its move out; were one sent, it is not shown.
+  const into = h.movesIntoWebsites([{ account_id: "a".repeat(32), state: "partly_deleted", move: siteMove(hex(49), "copied") }], [move(49, "succeeded")]);
   assert.equal(into.rows.size, 0);
-  assert.equal(h.movesIntoWebsites([{ account_id: "a".repeat(32), state: "active" }], [move(49, "succeeded")]).rows.size, 1);
+  assert.equal(h.movesIntoWebsites([{ account_id: "a".repeat(32), state: "active", move: siteMove(hex(49), "copied") }], [move(49, "succeeded")]).rows.size, 1);
 });
 
 test("after a read that failed, a move that was under way keeps no spinner and says it is what the last read found", () => {
@@ -327,16 +428,21 @@ test("after a read that failed, a move that was under way keeps no spinner and s
   assert.deepEqual(h.historyLines(jobs, { status: 0 }).map((l) => [l.id, Boolean(l.stale)]), [[hex(11), false], [hex(10), true]]);
 });
 
-test("the Websites list shows moves only for the admin's own session, and none while they could not be read again", () => {
-  const sites = [{ account_id: "a".repeat(32) }];
+test("the Websites list shows moves only for the admin's own session; while the moves could not be read, rows keep their own mark", () => {
+  const sites = [{ account_id: "a".repeat(32), move: siteMove(hex(29), "copied") }];
   const jobs = [move(50, "running", { domain: "", steps: steps(0), username: "gamma", migration: record({ source_user: "gamma" }) }), move(29, "succeeded")];
   const shown = h.websiteMoves(true, sites, jobs, undefined);
   assert.deepEqual([shown.rows.size, shown.arriving.length], [1, 1]);
   // Viewing as a customer: the list may stay open, with the admin's last answer in memory.
   const viewAs = h.websiteMoves(false, sites, jobs, undefined);
   assert.deepEqual([viewAs.rows.size, viewAs.arriving.length], [0, 0]);
-  // A read that failed: the problem says the marks are missing, so none is shown from an old answer.
+  // A read of the moves that failed: each row's mark came with the websites,
+  // which were read; only the line of a move with no row yet is missing.
   const failed = h.websiteMoves(true, sites, jobs, { status: 0 });
-  assert.deepEqual([failed.rows.size, failed.arriving.length], [0, 0]);
+  assert.deepEqual([failed.rows.size, failed.arriving.length], [1, 0]);
+  const neverRead = h.websiteMoves(true, sites, undefined, { status: 503 });
+  assert.deepEqual([neverRead.rows.size, neverRead.arriving.length], [1, 0]);
+  assert.equal(neverRead.rows.get("a".repeat(32)).id, hex(29));
   assert.deepEqual(h.websiteMoves(true, undefined, undefined, undefined).arriving, []);
+  assert.equal(h.websiteMoves(true, undefined, undefined, undefined).rows.size, 0);
 });

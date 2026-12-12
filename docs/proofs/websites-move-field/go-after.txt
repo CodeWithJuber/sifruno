@@ -1,0 +1,7 @@
+--- PASS: TestMoveAWebsiteHereRoutes (0.08s)
+--- PASS: TestWebsitesListJoinsBrokerAndJobs (0.08s)
+--- PASS: TestWebsitesListCarriesTheMoveThatMadeIt (0.21s)
+--- PASS: TestWebsitesListMoveFromTheStoredRecord (0.05s)
+--- PASS: TestWebsiteMoveFollowsTheMovePage (0.00s)
+ok  	sifruno/internal/api	0.450s
+exit=0

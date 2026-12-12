@@ -1,0 +1,14 @@
+=== RUN   TestMoveAWebsiteHereRoutes
+--- PASS: TestMoveAWebsiteHereRoutes (0.08s)
+=== RUN   TestWebsitesListJoinsBrokerAndJobs
+--- PASS: TestWebsitesListJoinsBrokerAndJobs (0.08s)
+=== RUN   TestWebsitesListCarriesTheMoveThatMadeIt
+    websites_test.go:813: comparing: move map[], want comparing with gate closed
+--- FAIL: TestWebsitesListCarriesTheMoveThatMadeIt (0.07s)
+=== RUN   TestWebsitesListMoveFromTheStoredRecord
+    websites_test.go:969: moves map[00000000000000000000000000000001:map[] 00000000000000000000000000000002:map[] 00000000000000000000000000000003:map[] 00000000000000000000000000000004:map[] 00000000000000000000000000000005:map[] 00000000000000000000000000000006:map[] 00000000000000000000000000000008:map[]]
+        want map[00000000000000000000000000000001:map[] 00000000000000000000000000000002:map[gate:closed job_id:00000000000000000000000000000a02 state:copied] 00000000000000000000000000000003:map[gate:accepted job_id:00000000000000000000000000000a03 state:copied] 00000000000000000000000000000004:map[gate:ready job_id:00000000000000000000000000000a04 state:ready] 00000000000000000000000000000005:map[gate:closed job_id:00000000000000000000000000000a05 state:copied] 00000000000000000000000000000006:map[] 00000000000000000000000000000008:map[]]
+--- FAIL: TestWebsitesListMoveFromTheStoredRecord (0.05s)
+FAIL
+FAIL	sifruno/internal/api	0.311s
+FAIL

@@ -149,6 +149,17 @@
   follow as "Not known now". Both pages read again by themselves, every
   5 seconds at first and then less often.
 
+- A moved website keeps its mark on the Websites list however old its
+  move is. Each website in the list's answer carries the move that made
+  it, with where that move is (comparing, finishing, copied or ready for
+  Cutover), read from the move's own record, so a website is still
+  marked once its move is older than the server's 20 newest jobs. A
+  website marked ready for Cutover gets no mark. While a row's move
+  compares the copy or ends its last step, the page reads that move again
+  every 5 seconds, and the list once the move has ended, instead of
+  reading the whole list each time. Customers, and admins viewing as a
+  customer, are not sent the move.
+
 - A website's Settings tab has PHP settings. An admin sets
   `memory_limit` (up to the website's memory), `upload_max_filesize` and
   `post_max_size` (1 MB to 2 GB), `max_execution_time` and
@@ -419,6 +430,11 @@
   certificate is due. The log says which alias is left out, why and until
   when. The list is kept in its own file, `certificates-left-out.json`,
   so older panels still read `certificates.json` after a downgrade.
+
+- A list that was being read when a change answered no longer puts back
+  what the change replaced: suspending or resuming a website on the
+  Websites list, saving PHP settings, alerts or the host's contact
+  details. The read starts again instead.
 
 ## [0.2.0] - 2026-12-12
 

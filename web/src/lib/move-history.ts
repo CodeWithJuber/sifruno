@@ -15,7 +15,8 @@
 //   recent moves, never every move ever made;
 // - the Websites list names only websites whose job succeeded
 //   (internal/api/websites.go listWebsites), so a running move has no row
-//   until it is copied;
+//   until it is copied; once it has one, the row carries its move, read
+//   from the move's own record (websites.go WebsiteMove), however old;
 // - a move runs inside the panel (migrate.go starts it in the panel's own
 //   process), so a panel restart stops it: the server then saves it as
 //   failed with its restart words (job.go interrupted);
@@ -23,6 +24,7 @@
 //   skipped and its error while it still says "running"; it says "failed"
 //   only once the server has removed what it made here (runner.go fail,
 //   undo, up to 3 minutes).
+import type { WebsiteMove } from "./websites-api";
 import type { WebsiteJob } from "./wordpress-api";
 import { holdsSlot, readDelay, restartWhat } from "./move-queue";
 import { failureTechnical, moveStatus, problemBody, undoing } from "./move-page";
@@ -116,6 +118,7 @@ const restartWords = {
   next: "Check Websites and Accounts, remove what was left, then start the move again.",
 };
 const comparingNow = (job: WebsiteJob) => Boolean(job.migration?.verify?.running) || job.steps.some((s) => s.name === "verify" && s.state === "running");
+const comparingText = "Comparing the copy with the old website.";
 
 function failure(job: WebsiteJob): MoveProblem {
   if (job.error?.what === restartWhat) return { ...restartWords, technical: failureTechnical(job.id, job.error) };
@@ -156,7 +159,7 @@ export function moveLine(job: ListedJob): MoveLine | undefined {
   // move's last steps now (migrate.go migrationJob answers 409).
   if (job.removed_at) return { ...base, state: "removed", label: "Website deleted", tone: "info", open: "Open the move",
     detail: "The website was deleted from this server after the move, so its last steps no longer apply." };
-  if (comparingNow(job)) return { ...base, state: "comparing", label: "Comparing", tone: "info", open: "Open the move", detail: "Comparing the copy with the old website." };
+  if (comparingNow(job)) return { ...base, state: "comparing", label: "Comparing", tone: "info", open: "Open the move", detail: comparingText };
   if (holdsSlot(job)) return { ...base, state: "finishing", label: "Finishing", tone: "info", open: "Open the move",
     detail: from === archive ? "Copied. Its last step deletes the uploaded backup file." : "Copied. Its last step removes the move's key from the old server." };
   if (m.gate === "ready") return { ...base, state: "ready", label: "Ready for Cutover", tone: "success", open: "Open the move", detail: moveStatus(job, m.gate) };
@@ -256,43 +259,79 @@ export function movesReadProblem(p: ReadProblem): ReadProblem {
   const next = p.status === 401 ? "Sign in again."
     : p.status === 0 ? `${lostConnection} Press Try again to see where it is; ${byItself}. Every website is still listed.`
     : p.status === 503 ? `${notSetUp} Every website is still listed.`
-    : `Press Try again; ${byItself}. Every website is still listed; only the marks of recent moves are missing.`;
-  return { what: "Moves in progress could not be read.", why: p.why, technical: p.technical, status: p.status, next };
+    : `Press Try again; ${byItself}. Every website is still listed; only a move that is still copying is not shown.`;
+  // Each row keeps the mark its website came with: only a move still being
+  // copied, which has no row yet, is missing.
+  return { what: "Moves still being copied could not be read.", why: p.why, technical: p.technical, status: p.status, next };
 }
 
 // ---- The Websites list ------------------------------------------------------------
 
 // A website is being moved in from the start of its move until it is
-// marked ready for Cutover (as Get started counts it): its row says so once
-// it is copied. A running move has no row yet (the list names only copied
-// websites), so it is said above the table instead of a made-up row. The
-// newest move of a website speaks for it. Only the moves among the server's
-// newest 20 jobs are known here: a website whose move is older than that
-// has no mark, even if it is not marked ready yet. A partly deleted website
-// (its hosting account is gone, websites.go partlyDeletedWebsite) is not
-// being moved in.
+// marked ready for Cutover (as Get started counts it). Once it is copied
+// its row says so, from the move the website carries itself (websites.go
+// WebsiteMove, read from the move's own record), so a website whose move
+// is older than the server's newest 20 jobs is marked too. A running move
+// has no row yet (the list names only copied websites), so it is said
+// above the table instead of a made-up row: that line alone comes from the
+// server's jobs. A partly deleted website (its hosting account is gone,
+// websites.go partlyDeletedWebsite) is not being moved in.
 const movingIn: readonly MoveState[] = ["finishing", "comparing", "copied"];
-type ListedWebsite = { account_id: string; state?: string };
-export function movesIntoWebsites(sites: readonly ListedWebsite[], jobs: readonly ListedJob[]): { rows: Map<string, MoveLine>; arriving: MoveLine[] } {
-  const listed = new Set(sites.filter((s) => s.state !== "partly_deleted").map((s) => s.account_id));
-  const seen = new Set<string>();
-  const rows = new Map<string, MoveLine>();
-  const lines = recentMoves(jobs);
-  for (const line of lines) {
-    if (!line.accountId || !listed.has(line.accountId) || seen.has(line.accountId)) continue;
-    seen.add(line.accountId);
-    if (movingIn.includes(line.state)) rows.set(line.accountId, line);
+type ListedWebsite = { account_id: string; state?: string; move?: WebsiteMove };
+// What a row shows of its move: the link, where it is and the words.
+export type RowMark = Pick<MoveLine, "id" | "to" | "state" | "detail" | "busy">;
+
+// A website's mark, in the words of its move's own line (moveLine), or
+// undefined when it is not being moved in.
+export function siteMoveLine(site: ListedWebsite): RowMark | undefined {
+  const m = site.move;
+  if (!m || site.state === "partly_deleted" || !movingIn.includes(m.state)) return undefined;
+  const base = { id: m.job_id, to: `/websites/move/${m.job_id}`, state: m.state, busy: m.state !== "copied" };
+  if (m.state === "comparing") return { ...base, detail: comparingText };
+  // A finishing row says its last step runs (rowMoveText); which step it
+  // is, the move's own page says.
+  if (m.state === "finishing") return { ...base, detail: "" };
+  return { ...base, detail: moveStatus({ state: "succeeded", steps: [], error: null }, m.gate) };
+}
+
+export function movesIntoWebsites(sites: readonly ListedWebsite[], jobs: readonly ListedJob[]): { rows: Map<string, RowMark>; arriving: MoveLine[] } {
+  const rows = new Map<string, RowMark>();
+  for (const site of sites) {
+    const mark = siteMoveLine(site);
+    if (mark && !rows.has(site.account_id)) rows.set(site.account_id, mark);
   }
-  return { rows, arriving: lines.filter((l) => l.state === "running") };
+  // A move the websites were read after is listed already: not said twice.
+  const listed = new Set(sites.flatMap((site) => site.move ? [site.move.job_id] : []));
+  return { rows, arriving: recentMoves(jobs).filter((l) => l.state === "running" && !listed.has(l.id)) };
 }
 
 // What the Websites list shows of the moves: nothing for a customer or an
 // admin viewing as one (the list may stay open with the admin's last answer
-// in memory), and nothing while a read failed (its problem says the marks
-// are missing; an old answer would show a move that may have ended).
-export function websiteMoves(readsMoves: boolean, sites: readonly ListedWebsite[] | undefined, jobs: readonly ListedJob[] | undefined, problem: unknown): { rows: Map<string, MoveLine>; arriving: MoveLine[] } {
-  if (!readsMoves || problem || !sites || !jobs) return { rows: new Map(), arriving: [] };
-  return movesIntoWebsites(sites, jobs);
+// in memory). While the jobs could not be read, each row still has the mark
+// that came with the websites; only the line of a running move is missing
+// (its problem says so), since an old answer would show a move that may
+// have ended.
+export function websiteMoves(readsMoves: boolean, sites: readonly ListedWebsite[] | undefined, jobs: readonly ListedJob[] | undefined, problem: unknown): { rows: Map<string, RowMark>; arriving: MoveLine[] } {
+  if (!readsMoves || !sites) return { rows: new Map(), arriving: [] };
+  return movesIntoWebsites(sites, problem || !jobs ? [] : jobs);
+}
+
+// The moves of the rows that still compare the copy or end their last
+// step: their marks change soon, so each of these moves is read again on
+// its own (moveStillChanging), not the whole list, which costs the server
+// far more to answer. Each move once, in one order.
+export function busyRowMoves(rows: ReadonlyMap<string, RowMark>): string[] {
+  return [...new Set([...rows.values()].filter(underWay).map((mark) => mark.id))].sort();
+}
+
+// Whether a move read on its own would still give its website's row a
+// comparing or finishing mark, by the server's rule (websites.go
+// websiteMove): its comparison runs, a step runs, or its key step has not
+// ended. Once it would not, the list is read again for the row's new mark.
+export function moveStillChanging(job: Pick<WebsiteJob, "kind" | "steps" | "migration">): boolean {
+  if (job.kind !== "migration" || !job.migration) return false;
+  if (job.migration.verify?.running) return true;
+  return job.steps.some((s) => s.state === "running" || (s.name === "key" && s.state !== "done" && s.state !== "failed"));
 }
 
 // The one line above the table for a move with no row yet.
@@ -303,7 +342,7 @@ export function arrivingText(line: MoveLine): string {
 }
 
 // What a website's row says while it is being moved in.
-export function rowMoveText(line: MoveLine): string {
+export function rowMoveText(line: Pick<MoveLine, "state" | "detail">): string {
   if (line.state === "finishing") return "Being moved here. Copied; its last step is running.";
   return `Being moved here. ${line.detail}`;
 }

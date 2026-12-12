@@ -48,6 +48,38 @@ test("the certificate light says until when, and warns when renewal is late", ()
   assert.equal(view.certificateFact({ on: true }, now).text, "HTTPS");
 });
 
+// Certificates not set up on this server (certificates_set_up false, or on
+// an older server an alias that says off): no certificate comes, so the
+// light does not say "yet" where the Overview's line says the panel cannot
+// get one. The website's header, the Websites list and Domains and SSL
+// (its Main domain card and "Certificate for …") show this light.
+test("the certificate light: no certificate, and none coming while certificates are not set up", () => {
+  const overviewSite = { account_id: "a".repeat(32), username: "example", domain: "example.com", kind: "wordpress", state: "active", https: { on: false, not_after: "" }, php_version: "8.3", php_versions: ["8.3"],
+    wordpress_version: "7.1.5", url: "", admin_url: "", created_at: "2026-11-20T10:00:00Z", revision: 4, site_folder_changed: false, aliases: [], redirect_count: 0 };
+  assert.deepEqual(view.certificateFact({ on: false }, now, true), { id: "https", tone: "attention", text: "No certificate" });
+  assert.deepEqual(view.certificateFact({ on: false }, now, false), { id: "https", tone: "attention", text: "No certificate yet" });
+  // A certificate in force, or one that ended, reads the same either way.
+  for (const https of [{ on: true, not_after: "2027-02-21T12:30:00Z" }, { on: true, not_after: "2026-12-01T00:00:00Z" }, { on: true, not_after: "2026-11-01T00:00:00Z" }, { on: true }]) {
+    assert.deepEqual(view.certificateFact(https, now, true), view.certificateFact(https, now), JSON.stringify(https));
+  }
+  const header = (change) => view.headerFacts({ state: "active", https: { on: false, not_after: "" }, created_at: "2026-11-01T00:00:00Z", aliases: [], ...change }, backups(), false, now).find((f) => f.id === "https").text;
+  assert.equal(header({ certificates_set_up: false }), "No certificate");
+  assert.equal(header({ certificates_set_up: true }), "No certificate yet");
+  assert.equal(header({}), "No certificate yet", "an older server without an alias that says off cannot tell");
+  assert.equal(header({ aliases: [{ name: "www.example.com", https: "off" }] }), "No certificate", "an older server: its alias");
+  assert.equal(header({ certificates_set_up: true, aliases: [{ name: "www.example.com", https: "off" }] }), "No certificate yet", "the server's word wins");
+  // The Overview's line says why, by the same rule.
+  assert.match(page.healthChecklist({ ...overviewSite, certificates_set_up: false }, { failed: false }, { failed: false }, now).find((l) => l.id === "https").detail, /^No certificate: /);
+  // Each screen that shows the light gives it the rule.
+  const list = read("../WebsitesPage.tsx");
+  assert.match(list, /const certificatesOff = certificatesOffOn\(sites\);/);
+  assert.match(list, /<StatusLight fact=\{certificateFact\(site\.https, now, certificatesOff\)\} \/>/);
+  const domains = read("../SiteDomains.tsx");
+  assert.equal(domains.match(/certificateFact\(site\.https, new Date\(\), certificatesNotSetUp\(site\)\)/g)?.length, 2, "the Main domain card and Certificate for …");
+  assert.doesNotMatch(domains, /No certificate yet/);
+  assert.match(read("./website-view.ts"), /certificateFact\(site\.https, now, certificatesOff\(\{ aliases: site\.aliases \?\? \[\], certificates_set_up: site\.certificates_set_up \}\)\)/);
+});
+
 // A website waiting for its first nightly backup is told by site-page.ts's
 // awaitsFirstNightly, which the Backups page and Home call too (its cases
 // are in site-page.test.mjs); the 48-hour rule is not copied here. The

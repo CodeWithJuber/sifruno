@@ -1,0 +1,1178 @@
+== admin 1440 Home (certificates not set up)
+  none: "bare.example has no certificate" | "Warning: bare.example has no certificate Certificates are not set up on this server, so the panel cannot get one. On the server, run the installer again with the options it was installed with, adding an email address for certificates: sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS Copy command RELEASE: the release this server runs, as Updates shows it, such as v1.3.0. OPTIONS: the options it was installed with, or nothing if there were none. sudo cat /etc/sifruno/install-options shows them, one key=value line each: panel_host=NAME is --panel-host NAME, acme_email=ADDRESS is --acme-email ADDRESS, public_ip=ADDRESS is --public-ip ADDRESS, firewall=no is --no-firewall. A server installed before that file has none: give the options you installed it with. YOUR-ADDRESS: an email address you read, at a domain you own. Let's Encrypt refuses addresses at example.com. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000003/domains]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed Ends Dec 22, 2026. Certificates are not set up on this server, so the panel cannot renew it. Next step: set up certificates on this server before then. The panel then renews it by itself. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000002/domains]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired Ended Dec 9, 2026. Certificates are not set up on this server, so the panel cannot renew it. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000004/domains]
+PASS admin 1440 Home (certificates not set up): bare.example has no certificate, with Domains and SSL
+  Get started always-https: todo: "5 websites send visitors to https://. 1 website has no certificate. Certificates are not set up on this server, so the panel cannot get one." [-> /websites/sites/acc00000000000000000000000000003/domains]
+PASS admin 1440 Home (certificates not set up): F1 no certificate: why ("Certificates are not set up on this server, so the panel cannot get one."), no promise
+PASS admin 1440 Home (certificates not set up): F1/F5 the installer's step: run it again with the options it was installed with
+  command attention-no-certificate-install-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS" (1 line(s), dir ltr)
+PASS admin 1440 Home (certificates not set up): F1/F4/F12 Home: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS"
+PASS admin 1440 Home (certificates not set up): F1/F4/F12 Home: a code block, left to right, not translated
+PASS admin 1440 Home (certificates not set up): F1/F4/F12 Home: no word of the command is split across lines, and it stays in its block
+PASS admin 1440 Home (certificates not set up): F1/F4/F12 Home: a Copy command button beside it
+PASS admin 1440 Home (certificates not set up): F5 what each capitalised word is, what install-options holds, an address at a domain you own
+PASS admin 1440 Home (certificates not set up): covered.example (every alias covered): not renewed because certificates are not set up
+PASS admin 1440 Home (certificates not set up): ended.example: expired, and why
+PASS admin 1440 Home (certificates not set up): F2 Get started's Always use HTTPS is to do, says no certificate comes, and opens bare.example's Domains and SSL
+PASS admin 1440 Home (certificates not set up): F2 Get started promises no certificate
+PASS admin 1440 Home (certificates not set up): F1/F4/F8 no ./install.sh, "as root", you@example.com or --panel-host panel.example.com anywhere
+PASS admin 1440 Home (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Home (certificates not set up): no page errors
+PASS admin 1440 Home (certificates not set up): every request answered, none refused
+PASS admin 1440 Home (certificates not set up): the websites came from the Go handlers' answers (1 reads)
+== customer 1440 Home (certificates not set up)
+  bare: "bare.example has no certificate" | "Warning: bare.example has no certificate Visitors cannot open the website over https:// without a security warning. Certificates are not set up on your website's server, so the panel cannot get one. Contact Example Hosting (your host). Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed It ends Dec 22, 2026. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired It ended Dec 9, 2026, so browsers warn visitors who open the website over https://. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host). Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+  folder: "folder.example: the website's folder was changed" | "Problem: folder.example: the website's folder was changed public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Only Example Hosting (your host) can make the website use public_html as it is now. Open Files" | [Open Files -> /websites/sites/acc00000000000000000000000000005/files]
+  folderend: "folderend.example: certificate not renewed" | "Warning: folderend.example: certificate not renewed It ends Dec 22, 2026. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+PASS customer 1440 Home (certificates not set up): bare.example: not set up on its server; only its host can; no link, no promise
+PASS customer 1440 Home (certificates not set up): covered.example (every alias covered): not renewed because certificates are not set up
+PASS customer 1440 Home (certificates not set up): ended.example: expired, why, and only its host can
+PASS customer 1440 Home (certificates not set up): folderend.example: certificates not set up is the cause first
+PASS customer 1440 Home (certificates not set up): F7 folder.example: put it back in Files (move, then rename); only the host can use the folder as it is now; Open Files
+PASS customer 1440 Home (certificates not set up): F11 no admin's words (installer, Settings, "this server")
+PASS customer 1440 Home (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Home (certificates not set up): no page errors
+PASS customer 1440 Home (certificates not set up): every request answered, none refused
+PASS customer 1440 Home (certificates not set up): the websites came from the Go handlers' answers (1 reads)
+== admin 1440 Home (certificates set up)
+  none: "bare.example has no certificate" | "Warning: bare.example has no certificate It comes once the domain points here. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000003/domains]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed Ends Dec 22, 2026. The panel does not show why. The most common cause is that covered.example no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000002/domains]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired Ended Dec 9, 2026 Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000004/domains]
+PASS admin 1440 Home (certificates set up): bare.example has no certificate, with Domains and SSL
+  Get started always-https: done: "5 websites send visitors to https://. 1 website follows once its certificate comes." [-> null]
+PASS admin 1440 Home (certificates set up): no certificate: it comes once the domain points here; no installer
+PASS admin 1440 Home (certificates set up): covered.example: the DNS cause
+PASS admin 1440 Home (certificates set up): ended.example: expired, nothing about set up
+PASS admin 1440 Home (certificates set up): F2 with certificates set up, Get started is as before
+PASS admin 1440 Home (certificates set up): F1/F4/F8 no ./install.sh, "as root", you@example.com or --panel-host panel.example.com anywhere
+PASS admin 1440 Home (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Home (certificates set up): no page errors
+PASS admin 1440 Home (certificates set up): every request answered, none refused
+PASS admin 1440 Home (certificates set up): the websites came from the Go handlers' answers (1 reads)
+== customer 1440 Home (certificates set up)
+  bare: "bare.example has no certificate" | "Warning: bare.example has no certificate Visitors cannot open the website over https:// without a security warning. Point bare.example at your website with the DNS record shown in Domains and SSL. A certificate then comes by itself; if none comes within a day, contact Example Hosting (your host). Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000003/domains]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed It ends Dec 22, 2026. The panel does not show why. The most common cause is that covered.example no longer points at your website. Check in Domains and SSL that covered.example still points at your website. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact Example Hosting (your host) now: only they can see why. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000002/domains]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired It ended Dec 9, 2026, so browsers warn visitors who open the website over https://. Check in Domains and SSL that ended.example still points at your website. The panel asks for a new certificate every few hours. If none comes within a day, contact Example Hosting (your host). Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000004/domains]
+  folder: "folder.example: the website's folder was changed" | "Problem: folder.example: the website's folder was changed public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Only Example Hosting (your host) can make the website use public_html as it is now. Open Files" | [Open Files -> /websites/sites/acc00000000000000000000000000005/files]
+  folderend: "folderend.example: certificate not renewed" | "Warning: folderend.example: certificate not renewed It ends Dec 22, 2026. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. Next step: if it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Otherwise, contact Example Hosting (your host) before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week. Open Files" | [Open Files -> /websites/sites/acc00000000000000000000000000006/files]
+PASS customer 1440 Home (certificates set up): bare.example: point the domain, with Domains and SSL
+PASS customer 1440 Home (certificates set up): covered.example: the DNS cause
+PASS customer 1440 Home (certificates set up): ended.example: expired, a new one is asked for
+PASS customer 1440 Home (certificates set up): F6/F7 folderend.example's certificate: the folder's own step, with Files, then the host for the rest
+PASS customer 1440 Home (certificates set up): F7 folder.example: put it back in Files (move, then rename); only the host can use the folder as it is now; Open Files
+PASS customer 1440 Home (certificates set up): F11 no admin's words (installer, Settings, "this server")
+PASS customer 1440 Home (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Home (certificates set up): no page errors
+PASS customer 1440 Home (certificates set up): every request answered, none refused
+PASS customer 1440 Home (certificates set up): the websites came from the Go handlers' answers (1 reads)
+== admin 390 Home (certificates not set up)
+  none: "bare.example has no certificate" | "Warning: bare.example has no certificate Certificates are not set up on this server, so the panel cannot get one. On the server, run the installer again with the options it was installed with, adding an email address for certificates: sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS Copy command RELEASE: the release this server runs, as Updates shows it, such as v1.3.0. OPTIONS: the options it was installed with, or nothing if there were none. sudo cat /etc/sifruno/install-options shows them, one key=value line each: panel_host=NAME is --panel-host NAME, acme_email=ADDRESS is --acme-email ADDRESS, public_ip=ADDRESS is --public-ip ADDRESS, firewall=no is --no-firewall. A server installed before that file has none: give the options you installed it with. YOUR-ADDRESS: an email address you read, at a domain you own. Let's Encrypt refuses addresses at example.com. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000003/domains]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed Ends Dec 22, 2026. Certificates are not set up on this server, so the panel cannot renew it. Next step: set up certificates on this server before then. The panel then renews it by itself. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000002/domains]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired Ended Dec 9, 2026. Certificates are not set up on this server, so the panel cannot renew it. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000004/domains]
+PASS admin 390 Home (certificates not set up): bare.example has no certificate, with Domains and SSL
+  Get started always-https: todo: "5 websites send visitors to https://. 1 website has no certificate. Certificates are not set up on this server, so the panel cannot get one." [-> /websites/sites/acc00000000000000000000000000003/domains]
+PASS admin 390 Home (certificates not set up): F1 no certificate: why ("Certificates are not set up on this server, so the panel cannot get one."), no promise
+PASS admin 390 Home (certificates not set up): F1/F5 the installer's step: run it again with the options it was installed with
+  command attention-no-certificate-install-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS" (4 line(s), dir ltr)
+PASS admin 390 Home (certificates not set up): F1/F4/F12 Home: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS"
+PASS admin 390 Home (certificates not set up): F1/F4/F12 Home: a code block, left to right, not translated
+PASS admin 390 Home (certificates not set up): F1/F4/F12 Home: no word of the command is split across lines, and it stays in its block
+PASS admin 390 Home (certificates not set up): F1/F4/F12 Home: a Copy command button beside it
+PASS admin 390 Home (certificates not set up): F5 what each capitalised word is, what install-options holds, an address at a domain you own
+PASS admin 390 Home (certificates not set up): covered.example (every alias covered): not renewed because certificates are not set up
+PASS admin 390 Home (certificates not set up): ended.example: expired, and why
+PASS admin 390 Home (certificates not set up): F2 Get started's Always use HTTPS is to do, says no certificate comes, and opens bare.example's Domains and SSL
+PASS admin 390 Home (certificates not set up): F2 Get started promises no certificate
+PASS admin 390 Home (certificates not set up): F1/F4/F8 no ./install.sh, "as root", you@example.com or --panel-host panel.example.com anywhere
+PASS admin 390 Home (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Home (certificates not set up): no page errors
+PASS admin 390 Home (certificates not set up): every request answered, none refused
+PASS admin 390 Home (certificates not set up): the websites came from the Go handlers' answers (1 reads)
+== customer 390 Home (certificates not set up)
+  bare: "bare.example has no certificate" | "Warning: bare.example has no certificate Visitors cannot open the website over https:// without a security warning. Certificates are not set up on your website's server, so the panel cannot get one. Contact Example Hosting (your host). Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed It ends Dec 22, 2026. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired It ended Dec 9, 2026, so browsers warn visitors who open the website over https://. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host). Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+  folder: "folder.example: the website's folder was changed" | "Problem: folder.example: the website's folder was changed public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Only Example Hosting (your host) can make the website use public_html as it is now. Open Files" | [Open Files -> /websites/sites/acc00000000000000000000000000005/files]
+  folderend: "folderend.example: certificate not renewed" | "Warning: folderend.example: certificate not renewed It ends Dec 22, 2026. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+PASS customer 390 Home (certificates not set up): bare.example: not set up on its server; only its host can; no link, no promise
+PASS customer 390 Home (certificates not set up): covered.example (every alias covered): not renewed because certificates are not set up
+PASS customer 390 Home (certificates not set up): ended.example: expired, why, and only its host can
+PASS customer 390 Home (certificates not set up): folderend.example: certificates not set up is the cause first
+PASS customer 390 Home (certificates not set up): F7 folder.example: put it back in Files (move, then rename); only the host can use the folder as it is now; Open Files
+PASS customer 390 Home (certificates not set up): F11 no admin's words (installer, Settings, "this server")
+PASS customer 390 Home (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Home (certificates not set up): no page errors
+PASS customer 390 Home (certificates not set up): every request answered, none refused
+PASS customer 390 Home (certificates not set up): the websites came from the Go handlers' answers (1 reads)
+== admin 390 Home (certificates set up)
+  none: "bare.example has no certificate" | "Warning: bare.example has no certificate It comes once the domain points here. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000003/domains]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed Ends Dec 22, 2026. The panel does not show why. The most common cause is that covered.example no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000002/domains]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired Ended Dec 9, 2026 Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000004/domains]
+PASS admin 390 Home (certificates set up): bare.example has no certificate, with Domains and SSL
+  Get started always-https: done: "5 websites send visitors to https://. 1 website follows once its certificate comes." [-> null]
+PASS admin 390 Home (certificates set up): no certificate: it comes once the domain points here; no installer
+PASS admin 390 Home (certificates set up): covered.example: the DNS cause
+PASS admin 390 Home (certificates set up): ended.example: expired, nothing about set up
+PASS admin 390 Home (certificates set up): F2 with certificates set up, Get started is as before
+PASS admin 390 Home (certificates set up): F1/F4/F8 no ./install.sh, "as root", you@example.com or --panel-host panel.example.com anywhere
+PASS admin 390 Home (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Home (certificates set up): no page errors
+PASS admin 390 Home (certificates set up): every request answered, none refused
+PASS admin 390 Home (certificates set up): the websites came from the Go handlers' answers (1 reads)
+== customer 390 Home (certificates set up)
+  bare: "bare.example has no certificate" | "Warning: bare.example has no certificate Visitors cannot open the website over https:// without a security warning. Point bare.example at your website with the DNS record shown in Domains and SSL. A certificate then comes by itself; if none comes within a day, contact Example Hosting (your host). Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000003/domains]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed It ends Dec 22, 2026. The panel does not show why. The most common cause is that covered.example no longer points at your website. Check in Domains and SSL that covered.example still points at your website. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact Example Hosting (your host) now: only they can see why. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000002/domains]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired It ended Dec 9, 2026, so browsers warn visitors who open the website over https://. Check in Domains and SSL that ended.example still points at your website. The panel asks for a new certificate every few hours. If none comes within a day, contact Example Hosting (your host). Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000004/domains]
+  folder: "folder.example: the website's folder was changed" | "Problem: folder.example: the website's folder was changed public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Only Example Hosting (your host) can make the website use public_html as it is now. Open Files" | [Open Files -> /websites/sites/acc00000000000000000000000000005/files]
+  folderend: "folderend.example: certificate not renewed" | "Warning: folderend.example: certificate not renewed It ends Dec 22, 2026. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. Next step: if it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Otherwise, contact Example Hosting (your host) before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week. Open Files" | [Open Files -> /websites/sites/acc00000000000000000000000000006/files]
+PASS customer 390 Home (certificates set up): bare.example: point the domain, with Domains and SSL
+PASS customer 390 Home (certificates set up): covered.example: the DNS cause
+PASS customer 390 Home (certificates set up): ended.example: expired, a new one is asked for
+PASS customer 390 Home (certificates set up): F6/F7 folderend.example's certificate: the folder's own step, with Files, then the host for the rest
+PASS customer 390 Home (certificates set up): F7 folder.example: put it back in Files (move, then rename); only the host can use the folder as it is now; Open Files
+PASS customer 390 Home (certificates set up): F11 no admin's words (installer, Settings, "this server")
+PASS customer 390 Home (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Home (certificates set up): no page errors
+PASS customer 390 Home (certificates set up): every request answered, none refused
+PASS customer 390 Home (certificates set up): the websites came from the Go handlers' answers (1 reads)
+== admin 1440 rtl Home (certificates not set up)
+  none: "bare.example has no certificate" | "Warning: bare.example has no certificate Certificates are not set up on this server, so the panel cannot get one. On the server, run the installer again with the options it was installed with, adding an email address for certificates: sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS Copy command RELEASE: the release this server runs, as Updates shows it, such as v1.3.0. OPTIONS: the options it was installed with, or nothing if there were none. sudo cat /etc/sifruno/install-options shows them, one key=value line each: panel_host=NAME is --panel-host NAME, acme_email=ADDRESS is --acme-email ADDRESS, public_ip=ADDRESS is --public-ip ADDRESS, firewall=no is --no-firewall. A server installed before that file has none: give the options you installed it with. YOUR-ADDRESS: an email address you read, at a domain you own. Let's Encrypt refuses addresses at example.com. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000003/domains]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed Ends Dec 22, 2026. Certificates are not set up on this server, so the panel cannot renew it. Next step: set up certificates on this server before then. The panel then renews it by itself. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000002/domains]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired Ended Dec 9, 2026. Certificates are not set up on this server, so the panel cannot renew it. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000004/domains]
+PASS admin 1440 rtl Home (certificates not set up): bare.example has no certificate, with Domains and SSL
+  Get started always-https: todo: "5 websites send visitors to https://. 1 website has no certificate. Certificates are not set up on this server, so the panel cannot get one." [-> /websites/sites/acc00000000000000000000000000003/domains]
+PASS admin 1440 rtl Home (certificates not set up): F1 no certificate: why ("Certificates are not set up on this server, so the panel cannot get one."), no promise
+PASS admin 1440 rtl Home (certificates not set up): F1/F5 the installer's step: run it again with the options it was installed with
+  command attention-no-certificate-install-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS" (1 line(s), dir ltr)
+PASS admin 1440 rtl Home (certificates not set up): F1/F4/F12 Home: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS"
+PASS admin 1440 rtl Home (certificates not set up): F1/F4/F12 Home: a code block, left to right, not translated
+PASS admin 1440 rtl Home (certificates not set up): F1/F4/F12 Home: no word of the command is split across lines, and it stays in its block
+PASS admin 1440 rtl Home (certificates not set up): F1/F4/F12 Home: a Copy command button beside it
+PASS admin 1440 rtl Home (certificates not set up): F5 what each capitalised word is, what install-options holds, an address at a domain you own
+PASS admin 1440 rtl Home (certificates not set up): covered.example (every alias covered): not renewed because certificates are not set up
+PASS admin 1440 rtl Home (certificates not set up): ended.example: expired, and why
+PASS admin 1440 rtl Home (certificates not set up): F2 Get started's Always use HTTPS is to do, says no certificate comes, and opens bare.example's Domains and SSL
+PASS admin 1440 rtl Home (certificates not set up): F2 Get started promises no certificate
+PASS admin 1440 rtl Home (certificates not set up): F1/F4/F8 no ./install.sh, "as root", you@example.com or --panel-host panel.example.com anywhere
+PASS admin 1440 rtl Home (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 rtl Home (certificates not set up): no page errors
+PASS admin 1440 rtl Home (certificates not set up): every request answered, none refused
+PASS admin 1440 rtl Home (certificates not set up): the websites came from the Go handlers' answers (1 reads)
+== customer 1440 rtl Home (certificates not set up)
+  bare: "bare.example has no certificate" | "Warning: bare.example has no certificate Visitors cannot open the website over https:// without a security warning. Certificates are not set up on your website's server, so the panel cannot get one. Contact Example Hosting (your host). Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed It ends Dec 22, 2026. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired It ended Dec 9, 2026, so browsers warn visitors who open the website over https://. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host). Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+  folder: "folder.example: the website's folder was changed" | "Problem: folder.example: the website's folder was changed public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Only Example Hosting (your host) can make the website use public_html as it is now. Open Files" | [Open Files -> /websites/sites/acc00000000000000000000000000005/files]
+  folderend: "folderend.example: certificate not renewed" | "Warning: folderend.example: certificate not renewed It ends Dec 22, 2026. Certificates are not set up on your website's server, so the panel cannot renew it. Contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server." | [undefined -> undefined]
+PASS customer 1440 rtl Home (certificates not set up): bare.example: not set up on its server; only its host can; no link, no promise
+PASS customer 1440 rtl Home (certificates not set up): covered.example (every alias covered): not renewed because certificates are not set up
+PASS customer 1440 rtl Home (certificates not set up): ended.example: expired, why, and only its host can
+PASS customer 1440 rtl Home (certificates not set up): folderend.example: certificates not set up is the cause first
+PASS customer 1440 rtl Home (certificates not set up): F7 folder.example: put it back in Files (move, then rename); only the host can use the folder as it is now; Open Files
+PASS customer 1440 rtl Home (certificates not set up): F11 no admin's words (installer, Settings, "this server")
+PASS customer 1440 rtl Home (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 rtl Home (certificates not set up): no page errors
+PASS customer 1440 rtl Home (certificates not set up): every request answered, none refused
+PASS customer 1440 rtl Home (certificates not set up): the websites came from the Go handlers' answers (1 reads)
+== admin 1440 rtl Home (certificates set up)
+  none: "bare.example has no certificate" | "Warning: bare.example has no certificate It comes once the domain points here. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000003/domains]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed Ends Dec 22, 2026. The panel does not show why. The most common cause is that covered.example no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000002/domains]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired Ended Dec 9, 2026 Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000004/domains]
+PASS admin 1440 rtl Home (certificates set up): bare.example has no certificate, with Domains and SSL
+  Get started always-https: done: "5 websites send visitors to https://. 1 website follows once its certificate comes." [-> null]
+PASS admin 1440 rtl Home (certificates set up): no certificate: it comes once the domain points here; no installer
+PASS admin 1440 rtl Home (certificates set up): covered.example: the DNS cause
+PASS admin 1440 rtl Home (certificates set up): ended.example: expired, nothing about set up
+PASS admin 1440 rtl Home (certificates set up): F2 with certificates set up, Get started is as before
+PASS admin 1440 rtl Home (certificates set up): F1/F4/F8 no ./install.sh, "as root", you@example.com or --panel-host panel.example.com anywhere
+PASS admin 1440 rtl Home (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 rtl Home (certificates set up): no page errors
+PASS admin 1440 rtl Home (certificates set up): every request answered, none refused
+PASS admin 1440 rtl Home (certificates set up): the websites came from the Go handlers' answers (1 reads)
+== customer 1440 rtl Home (certificates set up)
+  bare: "bare.example has no certificate" | "Warning: bare.example has no certificate Visitors cannot open the website over https:// without a security warning. Point bare.example at your website with the DNS record shown in Domains and SSL. A certificate then comes by itself; if none comes within a day, contact Example Hosting (your host). Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000003/domains]
+  covered: "covered.example: certificate not renewed" | "Warning: covered.example: certificate not renewed It ends Dec 22, 2026. The panel does not show why. The most common cause is that covered.example no longer points at your website. Check in Domains and SSL that covered.example still points at your website. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact Example Hosting (your host) now: only they can see why. Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000002/domains]
+  ended: "ended.example: certificate expired" | "Problem: ended.example: certificate expired It ended Dec 9, 2026, so browsers warn visitors who open the website over https://. Check in Domains and SSL that ended.example still points at your website. The panel asks for a new certificate every few hours. If none comes within a day, contact Example Hosting (your host). Open Domains and SSL" | [Open Domains and SSL -> /websites/sites/acc00000000000000000000000000004/domains]
+  folder: "folder.example: the website's folder was changed" | "Problem: folder.example: the website's folder was changed public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Only Example Hosting (your host) can make the website use public_html as it is now. Open Files" | [Open Files -> /websites/sites/acc00000000000000000000000000005/files]
+  folderend: "folderend.example: certificate not renewed" | "Warning: folderend.example: certificate not renewed It ends Dec 22, 2026. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. Next step: if it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Otherwise, contact Example Hosting (your host) before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week. Open Files" | [Open Files -> /websites/sites/acc00000000000000000000000000006/files]
+PASS customer 1440 rtl Home (certificates set up): bare.example: point the domain, with Domains and SSL
+PASS customer 1440 rtl Home (certificates set up): covered.example: the DNS cause
+PASS customer 1440 rtl Home (certificates set up): ended.example: expired, a new one is asked for
+PASS customer 1440 rtl Home (certificates set up): F6/F7 folderend.example's certificate: the folder's own step, with Files, then the host for the rest
+PASS customer 1440 rtl Home (certificates set up): F7 folder.example: put it back in Files (move, then rename); only the host can use the folder as it is now; Open Files
+PASS customer 1440 rtl Home (certificates set up): F11 no admin's words (installer, Settings, "this server")
+PASS customer 1440 rtl Home (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 rtl Home (certificates set up): no page errors
+PASS customer 1440 rtl Home (certificates set up): every request answered, none refused
+PASS customer 1440 rtl Home (certificates set up): the websites came from the Go handlers' answers (1 reads)
+== admin 1440 Get started, panel without a name
+  how: "Choose a name for the panel, such as panel.example.com, and point it at this server's IP address at your DNS provider. On the server, run the installer again with the options it was installed with, adding the panel's name and an email address for its certificate: sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS Copy command RELEASE: the release this server runs, as Updates shows it, such as v1.3.0. OPTIONS: the options it was installed with, or nothing if there were none. sudo cat /etc/sifruno/install-options shows them, one key=value line each: panel_host=NAME is --panel-host NAME, acme_email=ADDRESS is --acme-email ADDRESS, public_ip=ADDRESS is --public-ip ADDRESS, firewall=no is --no-firewall. A server installed before that file has none: give the options you installed it with. PANEL-NAME: the name you chose. YOUR-ADDRESS: an email address you read, at a domain you own. Let's Encrypt refuses addresses at example.com. Open ports 80 and 8443 in the server's firewall. The panel then gets a free Let's Encrypt certificate for the name by itself."
+PASS admin 1440 Get started, panel without a name: F8 the installer again, with the options it was installed with
+  command get-started-panel-address-how-1-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS" (5 line(s), dir ltr)
+PASS admin 1440 Get started, panel without a name: F8 Get started: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS"
+PASS admin 1440 Get started, panel without a name: F8 Get started: a code block, left to right, not translated
+PASS admin 1440 Get started, panel without a name: F8 Get started: no word of the command is split across lines, and it stays in its block
+PASS admin 1440 Get started, panel without a name: F8 Get started: a Copy command button beside it
+PASS admin 1440 Get started, panel without a name: F8 what to put in place of RELEASE, OPTIONS, PANEL-NAME and YOUR-ADDRESS
+PASS admin 1440 Get started, panel without a name: F8 no ./install.sh, no you@example.com
+PASS admin 1440 Get started, panel without a name: Copy command puts the whole command on the clipboard ("sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS"), and says "Copied"
+PASS admin 1440 Get started, panel without a name: no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Get started, panel without a name: no page errors
+PASS admin 1440 Get started, panel without a name: every request answered, none refused
+PASS admin 1440 Get started, panel without a name: the websites came from the Go handlers' answers (1 reads)
+== admin 390 Get started, panel without a name
+  how: "Choose a name for the panel, such as panel.example.com, and point it at this server's IP address at your DNS provider. On the server, run the installer again with the options it was installed with, adding the panel's name and an email address for its certificate: sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS Copy command RELEASE: the release this server runs, as Updates shows it, such as v1.3.0. OPTIONS: the options it was installed with, or nothing if there were none. sudo cat /etc/sifruno/install-options shows them, one key=value line each: panel_host=NAME is --panel-host NAME, acme_email=ADDRESS is --acme-email ADDRESS, public_ip=ADDRESS is --public-ip ADDRESS, firewall=no is --no-firewall. A server installed before that file has none: give the options you installed it with. PANEL-NAME: the name you chose. YOUR-ADDRESS: an email address you read, at a domain you own. Let's Encrypt refuses addresses at example.com. Open ports 80 and 8443 in the server's firewall. The panel then gets a free Let's Encrypt certificate for the name by itself."
+PASS admin 390 Get started, panel without a name: F8 the installer again, with the options it was installed with
+  command get-started-panel-address-how-1-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS" (5 line(s), dir ltr)
+PASS admin 390 Get started, panel without a name: F8 Get started: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS"
+PASS admin 390 Get started, panel without a name: F8 Get started: a code block, left to right, not translated
+PASS admin 390 Get started, panel without a name: F8 Get started: no word of the command is split across lines, and it stays in its block
+PASS admin 390 Get started, panel without a name: F8 Get started: a Copy command button beside it
+PASS admin 390 Get started, panel without a name: F8 what to put in place of RELEASE, OPTIONS, PANEL-NAME and YOUR-ADDRESS
+PASS admin 390 Get started, panel without a name: F8 no ./install.sh, no you@example.com
+PASS admin 390 Get started, panel without a name: no horizontal overflow (390/390 <= 390)
+PASS admin 390 Get started, panel without a name: no page errors
+PASS admin 390 Get started, panel without a name: every request answered, none refused
+PASS admin 390 Get started, panel without a name: the websites came from the Go handlers' answers (1 reads)
+== admin 390 rtl Get started, panel without a name
+  how: "Choose a name for the panel, such as panel.example.com, and point it at this server's IP address at your DNS provider. On the server, run the installer again with the options it was installed with, adding the panel's name and an email address for its certificate: sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS Copy command RELEASE: the release this server runs, as Updates shows it, such as v1.3.0. OPTIONS: the options it was installed with, or nothing if there were none. sudo cat /etc/sifruno/install-options shows them, one key=value line each: panel_host=NAME is --panel-host NAME, acme_email=ADDRESS is --acme-email ADDRESS, public_ip=ADDRESS is --public-ip ADDRESS, firewall=no is --no-firewall. A server installed before that file has none: give the options you installed it with. PANEL-NAME: the name you chose. YOUR-ADDRESS: an email address you read, at a domain you own. Let's Encrypt refuses addresses at example.com. Open ports 80 and 8443 in the server's firewall. The panel then gets a free Let's Encrypt certificate for the name by itself."
+PASS admin 390 rtl Get started, panel without a name: F8 the installer again, with the options it was installed with
+  command get-started-panel-address-how-1-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS" (5 line(s), dir ltr)
+PASS admin 390 rtl Get started, panel without a name: F8 Get started: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS"
+PASS admin 390 rtl Get started, panel without a name: F8 Get started: a code block, left to right, not translated
+PASS admin 390 rtl Get started, panel without a name: F8 Get started: no word of the command is split across lines, and it stays in its block
+PASS admin 390 rtl Get started, panel without a name: F8 Get started: a Copy command button beside it
+PASS admin 390 rtl Get started, panel without a name: F8 what to put in place of RELEASE, OPTIONS, PANEL-NAME and YOUR-ADDRESS
+PASS admin 390 rtl Get started, panel without a name: F8 no ./install.sh, no you@example.com
+PASS admin 390 rtl Get started, panel without a name: no horizontal overflow (390/390 <= 390)
+PASS admin 390 rtl Get started, panel without a name: no page errors
+PASS admin 390 rtl Get started, panel without a name: every request answered, none refused
+PASS admin 390 rtl Get started, panel without a name: the websites came from the Go handlers' answers (1 reads)
+== admin 1440 Overview bare.example (certificates not set up)
+  header certificate: "No certificate"
+  https: problem "No certificate: visitors reach the website over http. Certificates are not set up on this server, so the panel cannot get one. Set up certificates on this server; websites then get certificates by themselves." [host: ] [fix -> /websites/sites/acc00000000000000000000000000003/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 1440 Overview bare.example (certificates not set up): F3 the header's light says "No certificate" (got "No certificate")
+PASS admin 1440 Overview bare.example (certificates not set up): no certificate: not set up on this server, set them up; Domains and SSL
+PASS admin 1440 Overview bare.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview bare.example (certificates not set up): no page errors
+PASS admin 1440 Overview bare.example (certificates not set up): every request answered, none refused
+PASS admin 1440 Overview bare.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 1440 Overview covered.example (certificates not set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on this server, so the panel cannot renew it. Set up certificates on this server before then. The panel then renews it by itself." [host: ] [fix -> /websites/sites/acc00000000000000000000000000002/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 1440 Overview covered.example (certificates not set up): every alias covered, still: not renewed because certificates are not set up
+PASS admin 1440 Overview covered.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview covered.example (certificates not set up): no page errors
+PASS admin 1440 Overview covered.example (certificates not set up): every request answered, none refused
+PASS admin 1440 Overview covered.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 1440 Overview ended.example (certificates not set up)
+  header certificate: "Certificate expired Dec 9, 2026"
+  https: problem "The certificate expired on Dec 9, 2026. Visitors see a security warning. Certificates are not set up on this server, so the panel cannot renew it. Set up certificates on this server; the panel then gets a new one by itself." [host: ] [fix -> /websites/sites/acc00000000000000000000000000004/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 1440 Overview ended.example (certificates not set up): expired, and why, with the step
+PASS admin 1440 Overview ended.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview ended.example (certificates not set up): no page errors
+PASS admin 1440 Overview ended.example (certificates not set up): every request answered, none refused
+PASS admin 1440 Overview ended.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 1440 Overview folder.example (certificates not set up)
+  header certificate: "HTTPS until Feb 20, 2027"
+  https: absent "" [host: ] [fix -> undefined]
+  serving: problem "The website's folder was changed from inside the hosting account, so the website may not load." [host: ] [fix -> /websites/sites/acc00000000000000000000000000005/settings]
+PASS admin 1440 Overview folder.example (certificates not set up): Serving visitors: the folder changed, with Settings (the folder action)
+PASS admin 1440 Overview folder.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview folder.example (certificates not set up): no page errors
+PASS admin 1440 Overview folder.example (certificates not set up): every request answered, none refused
+PASS admin 1440 Overview folder.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 1440 Overview folderend.example (certificates not set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on this server, so the panel cannot renew it. Set up certificates on this server before then. The panel then renews it by itself." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/domains]
+  serving: problem "The website's folder was changed from inside the hosting account, so the website may not load." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/settings]
+PASS admin 1440 Overview folderend.example (certificates not set up): Serving visitors: the folder changed, with Settings (the folder action)
+PASS admin 1440 Overview folderend.example (certificates not set up): certificates not set up is the cause first
+PASS admin 1440 Overview folderend.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview folderend.example (certificates not set up): no page errors
+PASS admin 1440 Overview folderend.example (certificates not set up): every request answered, none refused
+PASS admin 1440 Overview folderend.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 1440 Overview bare.example (certificates set up)
+  header certificate: "No certificate yet"
+  https: problem "No certificate yet: visitors reach the website over http." [host: ] [fix -> /websites/sites/acc00000000000000000000000000003/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 1440 Overview bare.example (certificates set up): F3 the header's light says "No certificate yet" (got "No certificate yet")
+PASS admin 1440 Overview bare.example (certificates set up): no certificate yet, with Domains and SSL
+PASS admin 1440 Overview bare.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview bare.example (certificates set up): no page errors
+PASS admin 1440 Overview bare.example (certificates set up): every request answered, none refused
+PASS admin 1440 Overview bare.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 1440 Overview covered.example (certificates set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate." [host: ] [fix -> /websites/sites/acc00000000000000000000000000002/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 1440 Overview covered.example (certificates set up): the DNS cause
+PASS admin 1440 Overview covered.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview covered.example (certificates set up): no page errors
+PASS admin 1440 Overview covered.example (certificates set up): every request answered, none refused
+PASS admin 1440 Overview covered.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 1440 Overview ended.example (certificates set up)
+  header certificate: "Certificate expired Dec 9, 2026"
+  https: problem "The certificate expired on Dec 9, 2026. Visitors see a security warning." [host: ] [fix -> /websites/sites/acc00000000000000000000000000004/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 1440 Overview ended.example (certificates set up): expired, as before
+PASS admin 1440 Overview ended.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview ended.example (certificates set up): no page errors
+PASS admin 1440 Overview ended.example (certificates set up): every request answered, none refused
+PASS admin 1440 Overview ended.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 1440 Overview folder.example (certificates set up)
+  header certificate: "HTTPS until Feb 20, 2027"
+  https: absent "" [host: ] [fix -> undefined]
+  serving: problem "The website's folder was changed from inside the hosting account, so the website may not load." [host: ] [fix -> /websites/sites/acc00000000000000000000000000005/settings]
+PASS admin 1440 Overview folder.example (certificates set up): Serving visitors: the folder changed, with Settings (the folder action)
+PASS admin 1440 Overview folder.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview folder.example (certificates set up): no page errors
+PASS admin 1440 Overview folder.example (certificates set up): every request answered, none refused
+PASS admin 1440 Overview folder.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 1440 Overview folderend.example (certificates set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab. Then the panel tries again by itself, within a week." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/settings]
+  serving: problem "The website's folder was changed from inside the hosting account, so the website may not load." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/settings]
+PASS admin 1440 Overview folderend.example (certificates set up): Serving visitors: the folder changed, with Settings (the folder action)
+PASS admin 1440 Overview folderend.example (certificates set up): the certificate: the folder, with Settings
+PASS admin 1440 Overview folderend.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Overview folderend.example (certificates set up): no page errors
+PASS admin 1440 Overview folderend.example (certificates set up): every request answered, none refused
+PASS admin 1440 Overview folderend.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 1440 Overview bare.example (certificates not set up)
+  header certificate: "No certificate"
+  https: problem "No certificate: visitors reach the website over http. Certificates are not set up on your website's server, so the panel cannot get one." [host: Only Example Hosting (your host) can set up certificates on your website's server.] [fix -> undefined]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 1440 Overview bare.example (certificates not set up): F3 the header's light says "No certificate" (got "No certificate")
+PASS customer 1440 Overview bare.example (certificates not set up): F11 no certificate: not set up on your website's server; only the host can set them up
+PASS customer 1440 Overview bare.example (certificates not set up): F11 no admin's words
+PASS customer 1440 Overview bare.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview bare.example (certificates not set up): no page errors
+PASS customer 1440 Overview bare.example (certificates not set up): every request answered, none refused
+PASS customer 1440 Overview bare.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 1440 Overview covered.example (certificates not set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on your website's server, so the panel cannot renew it." [host: Only Example Hosting (your host) can set up certificates on your website's server.] [fix -> undefined]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 1440 Overview covered.example (certificates not set up): F11 every alias covered, still: not set up on your website's server; only the host can
+PASS customer 1440 Overview covered.example (certificates not set up): F11 no admin's words
+PASS customer 1440 Overview covered.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview covered.example (certificates not set up): no page errors
+PASS customer 1440 Overview covered.example (certificates not set up): every request answered, none refused
+PASS customer 1440 Overview covered.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 1440 Overview ended.example (certificates not set up)
+  header certificate: "Certificate expired Dec 9, 2026"
+  https: problem "The certificate expired on Dec 9, 2026. Visitors see a security warning. Certificates are not set up on your website's server, so the panel cannot renew it." [host: Only Example Hosting (your host) can set up certificates on your website's server.] [fix -> undefined]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 1440 Overview ended.example (certificates not set up): F11 expired, and why; only the host can
+PASS customer 1440 Overview ended.example (certificates not set up): F11 no admin's words
+PASS customer 1440 Overview ended.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview ended.example (certificates not set up): no page errors
+PASS customer 1440 Overview ended.example (certificates not set up): every request answered, none refused
+PASS customer 1440 Overview ended.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 1440 Overview folder.example (certificates not set up)
+  header certificate: "HTTPS until Feb 20, 2027"
+  https: absent "" [host: ] [fix -> undefined]
+  serving: problem "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000005/files]
+PASS customer 1440 Overview folder.example (certificates not set up): F7 Serving visitors: put it back in Files (move, then rename); only the host can use the folder as it is now
+PASS customer 1440 Overview folder.example (certificates not set up): F11 no admin's words
+PASS customer 1440 Overview folder.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview folder.example (certificates not set up): no page errors
+PASS customer 1440 Overview folder.example (certificates not set up): every request answered, none refused
+PASS customer 1440 Overview folder.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 1440 Overview folderend.example (certificates not set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on your website's server, so the panel cannot renew it." [host: Only Example Hosting (your host) can set up certificates on your website's server.] [fix -> undefined]
+  serving: problem "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000006/files]
+PASS customer 1440 Overview folderend.example (certificates not set up): F7 Serving visitors: put it back in Files (move, then rename); only the host can use the folder as it is now
+PASS customer 1440 Overview folderend.example (certificates not set up): certificates not set up is the cause first
+PASS customer 1440 Overview folderend.example (certificates not set up): F11 no admin's words
+PASS customer 1440 Overview folderend.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview folderend.example (certificates not set up): no page errors
+PASS customer 1440 Overview folderend.example (certificates not set up): every request answered, none refused
+PASS customer 1440 Overview folderend.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 1440 Overview bare.example (certificates set up)
+  header certificate: "No certificate yet"
+  https: problem "No certificate yet: visitors reach the website over http." [host: ] [fix -> /websites/sites/acc00000000000000000000000000003/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 1440 Overview bare.example (certificates set up): F3 the header's light says "No certificate yet" (got "No certificate yet")
+PASS customer 1440 Overview bare.example (certificates set up): no certificate yet, with Domains and SSL
+PASS customer 1440 Overview bare.example (certificates set up): F11 no admin's words
+PASS customer 1440 Overview bare.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview bare.example (certificates set up): no page errors
+PASS customer 1440 Overview bare.example (certificates set up): every request answered, none refused
+PASS customer 1440 Overview bare.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 1440 Overview covered.example (certificates set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate." [host: ] [fix -> /websites/sites/acc00000000000000000000000000002/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 1440 Overview covered.example (certificates set up): the DNS cause
+PASS customer 1440 Overview covered.example (certificates set up): F11 no admin's words
+PASS customer 1440 Overview covered.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview covered.example (certificates set up): no page errors
+PASS customer 1440 Overview covered.example (certificates set up): every request answered, none refused
+PASS customer 1440 Overview covered.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 1440 Overview ended.example (certificates set up)
+  header certificate: "Certificate expired Dec 9, 2026"
+  https: problem "The certificate expired on Dec 9, 2026. Visitors see a security warning." [host: ] [fix -> /websites/sites/acc00000000000000000000000000004/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 1440 Overview ended.example (certificates set up): expired, as before
+PASS customer 1440 Overview ended.example (certificates set up): F11 no admin's words
+PASS customer 1440 Overview ended.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview ended.example (certificates set up): no page errors
+PASS customer 1440 Overview ended.example (certificates set up): every request answered, none refused
+PASS customer 1440 Overview ended.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 1440 Overview folder.example (certificates set up)
+  header certificate: "HTTPS until Feb 20, 2027"
+  https: absent "" [host: ] [fix -> undefined]
+  serving: problem "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000005/files]
+PASS customer 1440 Overview folder.example (certificates set up): F7 Serving visitors: put it back in Files (move, then rename); only the host can use the folder as it is now
+PASS customer 1440 Overview folder.example (certificates set up): F11 no admin's words
+PASS customer 1440 Overview folder.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview folder.example (certificates set up): no page errors
+PASS customer 1440 Overview folder.example (certificates set up): every request answered, none refused
+PASS customer 1440 Overview folder.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 1440 Overview folderend.example (certificates set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Then the panel tries again by itself, within a week." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000006/files]
+  serving: problem "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000006/files]
+PASS customer 1440 Overview folderend.example (certificates set up): F7 Serving visitors: put it back in Files (move, then rename); only the host can use the folder as it is now
+PASS customer 1440 Overview folderend.example (certificates set up): F6 the certificate line gives the folder's own step, with Files, as Serving visitors does
+PASS customer 1440 Overview folderend.example (certificates set up): F11 no admin's words
+PASS customer 1440 Overview folderend.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Overview folderend.example (certificates set up): no page errors
+PASS customer 1440 Overview folderend.example (certificates set up): every request answered, none refused
+PASS customer 1440 Overview folderend.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 Overview bare.example (certificates not set up)
+  header certificate: "No certificate"
+  https: problem "No certificate: visitors reach the website over http. Certificates are not set up on this server, so the panel cannot get one. Set up certificates on this server; websites then get certificates by themselves." [host: ] [fix -> /websites/sites/acc00000000000000000000000000003/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 390 Overview bare.example (certificates not set up): F3 the header's light says "No certificate" (got "No certificate")
+PASS admin 390 Overview bare.example (certificates not set up): no certificate: not set up on this server, set them up; Domains and SSL
+PASS admin 390 Overview bare.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview bare.example (certificates not set up): no page errors
+PASS admin 390 Overview bare.example (certificates not set up): every request answered, none refused
+PASS admin 390 Overview bare.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 Overview covered.example (certificates not set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on this server, so the panel cannot renew it. Set up certificates on this server before then. The panel then renews it by itself." [host: ] [fix -> /websites/sites/acc00000000000000000000000000002/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 390 Overview covered.example (certificates not set up): every alias covered, still: not renewed because certificates are not set up
+PASS admin 390 Overview covered.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview covered.example (certificates not set up): no page errors
+PASS admin 390 Overview covered.example (certificates not set up): every request answered, none refused
+PASS admin 390 Overview covered.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 Overview ended.example (certificates not set up)
+  header certificate: "Certificate expired Dec 9, 2026"
+  https: problem "The certificate expired on Dec 9, 2026. Visitors see a security warning. Certificates are not set up on this server, so the panel cannot renew it. Set up certificates on this server; the panel then gets a new one by itself." [host: ] [fix -> /websites/sites/acc00000000000000000000000000004/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 390 Overview ended.example (certificates not set up): expired, and why, with the step
+PASS admin 390 Overview ended.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview ended.example (certificates not set up): no page errors
+PASS admin 390 Overview ended.example (certificates not set up): every request answered, none refused
+PASS admin 390 Overview ended.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 Overview folder.example (certificates not set up)
+  header certificate: "HTTPS until Feb 20, 2027"
+  https: absent "" [host: ] [fix -> undefined]
+  serving: problem "The website's folder was changed from inside the hosting account, so the website may not load." [host: ] [fix -> /websites/sites/acc00000000000000000000000000005/settings]
+PASS admin 390 Overview folder.example (certificates not set up): Serving visitors: the folder changed, with Settings (the folder action)
+PASS admin 390 Overview folder.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview folder.example (certificates not set up): no page errors
+PASS admin 390 Overview folder.example (certificates not set up): every request answered, none refused
+PASS admin 390 Overview folder.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 Overview folderend.example (certificates not set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on this server, so the panel cannot renew it. Set up certificates on this server before then. The panel then renews it by itself." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/domains]
+  serving: problem "The website's folder was changed from inside the hosting account, so the website may not load." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/settings]
+PASS admin 390 Overview folderend.example (certificates not set up): Serving visitors: the folder changed, with Settings (the folder action)
+PASS admin 390 Overview folderend.example (certificates not set up): certificates not set up is the cause first
+PASS admin 390 Overview folderend.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview folderend.example (certificates not set up): no page errors
+PASS admin 390 Overview folderend.example (certificates not set up): every request answered, none refused
+PASS admin 390 Overview folderend.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 Overview bare.example (certificates set up)
+  header certificate: "No certificate yet"
+  https: problem "No certificate yet: visitors reach the website over http." [host: ] [fix -> /websites/sites/acc00000000000000000000000000003/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 390 Overview bare.example (certificates set up): F3 the header's light says "No certificate yet" (got "No certificate yet")
+PASS admin 390 Overview bare.example (certificates set up): no certificate yet, with Domains and SSL
+PASS admin 390 Overview bare.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview bare.example (certificates set up): no page errors
+PASS admin 390 Overview bare.example (certificates set up): every request answered, none refused
+PASS admin 390 Overview bare.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 Overview covered.example (certificates set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate." [host: ] [fix -> /websites/sites/acc00000000000000000000000000002/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 390 Overview covered.example (certificates set up): the DNS cause
+PASS admin 390 Overview covered.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview covered.example (certificates set up): no page errors
+PASS admin 390 Overview covered.example (certificates set up): every request answered, none refused
+PASS admin 390 Overview covered.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 Overview ended.example (certificates set up)
+  header certificate: "Certificate expired Dec 9, 2026"
+  https: problem "The certificate expired on Dec 9, 2026. Visitors see a security warning." [host: ] [fix -> /websites/sites/acc00000000000000000000000000004/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 390 Overview ended.example (certificates set up): expired, as before
+PASS admin 390 Overview ended.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview ended.example (certificates set up): no page errors
+PASS admin 390 Overview ended.example (certificates set up): every request answered, none refused
+PASS admin 390 Overview ended.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 Overview folder.example (certificates set up)
+  header certificate: "HTTPS until Feb 20, 2027"
+  https: absent "" [host: ] [fix -> undefined]
+  serving: problem "The website's folder was changed from inside the hosting account, so the website may not load." [host: ] [fix -> /websites/sites/acc00000000000000000000000000005/settings]
+PASS admin 390 Overview folder.example (certificates set up): Serving visitors: the folder changed, with Settings (the folder action)
+PASS admin 390 Overview folder.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview folder.example (certificates set up): no page errors
+PASS admin 390 Overview folder.example (certificates set up): every request answered, none refused
+PASS admin 390 Overview folder.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 Overview folderend.example (certificates set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab. Then the panel tries again by itself, within a week." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/settings]
+  serving: problem "The website's folder was changed from inside the hosting account, so the website may not load." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/settings]
+PASS admin 390 Overview folderend.example (certificates set up): Serving visitors: the folder changed, with Settings (the folder action)
+PASS admin 390 Overview folderend.example (certificates set up): the certificate: the folder, with Settings
+PASS admin 390 Overview folderend.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Overview folderend.example (certificates set up): no page errors
+PASS admin 390 Overview folderend.example (certificates set up): every request answered, none refused
+PASS admin 390 Overview folderend.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 Overview bare.example (certificates not set up)
+  header certificate: "No certificate"
+  https: problem "No certificate: visitors reach the website over http. Certificates are not set up on your website's server, so the panel cannot get one." [host: Only Example Hosting (your host) can set up certificates on your website's server.] [fix -> undefined]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 390 Overview bare.example (certificates not set up): F3 the header's light says "No certificate" (got "No certificate")
+PASS customer 390 Overview bare.example (certificates not set up): F11 no certificate: not set up on your website's server; only the host can set them up
+PASS customer 390 Overview bare.example (certificates not set up): F11 no admin's words
+PASS customer 390 Overview bare.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview bare.example (certificates not set up): no page errors
+PASS customer 390 Overview bare.example (certificates not set up): every request answered, none refused
+PASS customer 390 Overview bare.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 Overview covered.example (certificates not set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on your website's server, so the panel cannot renew it." [host: Only Example Hosting (your host) can set up certificates on your website's server.] [fix -> undefined]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 390 Overview covered.example (certificates not set up): F11 every alias covered, still: not set up on your website's server; only the host can
+PASS customer 390 Overview covered.example (certificates not set up): F11 no admin's words
+PASS customer 390 Overview covered.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview covered.example (certificates not set up): no page errors
+PASS customer 390 Overview covered.example (certificates not set up): every request answered, none refused
+PASS customer 390 Overview covered.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 Overview ended.example (certificates not set up)
+  header certificate: "Certificate expired Dec 9, 2026"
+  https: problem "The certificate expired on Dec 9, 2026. Visitors see a security warning. Certificates are not set up on your website's server, so the panel cannot renew it." [host: Only Example Hosting (your host) can set up certificates on your website's server.] [fix -> undefined]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 390 Overview ended.example (certificates not set up): F11 expired, and why; only the host can
+PASS customer 390 Overview ended.example (certificates not set up): F11 no admin's words
+PASS customer 390 Overview ended.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview ended.example (certificates not set up): no page errors
+PASS customer 390 Overview ended.example (certificates not set up): every request answered, none refused
+PASS customer 390 Overview ended.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 Overview folder.example (certificates not set up)
+  header certificate: "HTTPS until Feb 20, 2027"
+  https: absent "" [host: ] [fix -> undefined]
+  serving: problem "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000005/files]
+PASS customer 390 Overview folder.example (certificates not set up): F7 Serving visitors: put it back in Files (move, then rename); only the host can use the folder as it is now
+PASS customer 390 Overview folder.example (certificates not set up): F11 no admin's words
+PASS customer 390 Overview folder.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview folder.example (certificates not set up): no page errors
+PASS customer 390 Overview folder.example (certificates not set up): every request answered, none refused
+PASS customer 390 Overview folder.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 Overview folderend.example (certificates not set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on your website's server, so the panel cannot renew it." [host: Only Example Hosting (your host) can set up certificates on your website's server.] [fix -> undefined]
+  serving: problem "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000006/files]
+PASS customer 390 Overview folderend.example (certificates not set up): F7 Serving visitors: put it back in Files (move, then rename); only the host can use the folder as it is now
+PASS customer 390 Overview folderend.example (certificates not set up): certificates not set up is the cause first
+PASS customer 390 Overview folderend.example (certificates not set up): F11 no admin's words
+PASS customer 390 Overview folderend.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview folderend.example (certificates not set up): no page errors
+PASS customer 390 Overview folderend.example (certificates not set up): every request answered, none refused
+PASS customer 390 Overview folderend.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 Overview bare.example (certificates set up)
+  header certificate: "No certificate yet"
+  https: problem "No certificate yet: visitors reach the website over http." [host: ] [fix -> /websites/sites/acc00000000000000000000000000003/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 390 Overview bare.example (certificates set up): F3 the header's light says "No certificate yet" (got "No certificate yet")
+PASS customer 390 Overview bare.example (certificates set up): no certificate yet, with Domains and SSL
+PASS customer 390 Overview bare.example (certificates set up): F11 no admin's words
+PASS customer 390 Overview bare.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview bare.example (certificates set up): no page errors
+PASS customer 390 Overview bare.example (certificates set up): every request answered, none refused
+PASS customer 390 Overview bare.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 Overview covered.example (certificates set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that covered.example no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate." [host: ] [fix -> /websites/sites/acc00000000000000000000000000002/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 390 Overview covered.example (certificates set up): the DNS cause
+PASS customer 390 Overview covered.example (certificates set up): F11 no admin's words
+PASS customer 390 Overview covered.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview covered.example (certificates set up): no page errors
+PASS customer 390 Overview covered.example (certificates set up): every request answered, none refused
+PASS customer 390 Overview covered.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 Overview ended.example (certificates set up)
+  header certificate: "Certificate expired Dec 9, 2026"
+  https: problem "The certificate expired on Dec 9, 2026. Visitors see a security warning." [host: ] [fix -> /websites/sites/acc00000000000000000000000000004/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 390 Overview ended.example (certificates set up): expired, as before
+PASS customer 390 Overview ended.example (certificates set up): F11 no admin's words
+PASS customer 390 Overview ended.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview ended.example (certificates set up): no page errors
+PASS customer 390 Overview ended.example (certificates set up): every request answered, none refused
+PASS customer 390 Overview ended.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 Overview folder.example (certificates set up)
+  header certificate: "HTTPS until Feb 20, 2027"
+  https: absent "" [host: ] [fix -> undefined]
+  serving: problem "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000005/files]
+PASS customer 390 Overview folder.example (certificates set up): F7 Serving visitors: put it back in Files (move, then rename); only the host can use the folder as it is now
+PASS customer 390 Overview folder.example (certificates set up): F11 no admin's words
+PASS customer 390 Overview folder.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview folder.example (certificates set up): no page errors
+PASS customer 390 Overview folder.example (certificates set up): every request answered, none refused
+PASS customer 390 Overview folder.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 Overview folderend.example (certificates set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Then the panel tries again by itself, within a week." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000006/files]
+  serving: problem "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000006/files]
+PASS customer 390 Overview folderend.example (certificates set up): F7 Serving visitors: put it back in Files (move, then rename); only the host can use the folder as it is now
+PASS customer 390 Overview folderend.example (certificates set up): F6 the certificate line gives the folder's own step, with Files, as Serving visitors does
+PASS customer 390 Overview folderend.example (certificates set up): F11 no admin's words
+PASS customer 390 Overview folderend.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Overview folderend.example (certificates set up): no page errors
+PASS customer 390 Overview folderend.example (certificates set up): every request answered, none refused
+PASS customer 390 Overview folderend.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 rtl Overview bare.example (certificates not set up)
+  header certificate: "No certificate"
+  https: problem "No certificate: visitors reach the website over http. Certificates are not set up on this server, so the panel cannot get one. Set up certificates on this server; websites then get certificates by themselves." [host: ] [fix -> /websites/sites/acc00000000000000000000000000003/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 390 rtl Overview bare.example (certificates not set up): F3 the header's light says "No certificate" (got "No certificate")
+PASS admin 390 rtl Overview bare.example (certificates not set up): no certificate: not set up on this server, set them up; Domains and SSL
+PASS admin 390 rtl Overview bare.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 rtl Overview bare.example (certificates not set up): no page errors
+PASS admin 390 rtl Overview bare.example (certificates not set up): every request answered, none refused
+PASS admin 390 rtl Overview bare.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 rtl Overview folderend.example (certificates not set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on this server, so the panel cannot renew it. Set up certificates on this server before then. The panel then renews it by itself." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/domains]
+  serving: problem "The website's folder was changed from inside the hosting account, so the website may not load." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/settings]
+PASS admin 390 rtl Overview folderend.example (certificates not set up): Serving visitors: the folder changed, with Settings (the folder action)
+PASS admin 390 rtl Overview folderend.example (certificates not set up): certificates not set up is the cause first
+PASS admin 390 rtl Overview folderend.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 rtl Overview folderend.example (certificates not set up): no page errors
+PASS admin 390 rtl Overview folderend.example (certificates not set up): every request answered, none refused
+PASS admin 390 rtl Overview folderend.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 rtl Overview bare.example (certificates set up)
+  header certificate: "No certificate yet"
+  https: problem "No certificate yet: visitors reach the website over http." [host: ] [fix -> /websites/sites/acc00000000000000000000000000003/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS admin 390 rtl Overview bare.example (certificates set up): F3 the header's light says "No certificate yet" (got "No certificate yet")
+PASS admin 390 rtl Overview bare.example (certificates set up): no certificate yet, with Domains and SSL
+PASS admin 390 rtl Overview bare.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 rtl Overview bare.example (certificates set up): no page errors
+PASS admin 390 rtl Overview bare.example (certificates set up): every request answered, none refused
+PASS admin 390 rtl Overview bare.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 390 rtl Overview folderend.example (certificates set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab. Then the panel tries again by itself, within a week." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/settings]
+  serving: problem "The website's folder was changed from inside the hosting account, so the website may not load." [host: ] [fix -> /websites/sites/acc00000000000000000000000000006/settings]
+PASS admin 390 rtl Overview folderend.example (certificates set up): Serving visitors: the folder changed, with Settings (the folder action)
+PASS admin 390 rtl Overview folderend.example (certificates set up): the certificate: the folder, with Settings
+PASS admin 390 rtl Overview folderend.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 rtl Overview folderend.example (certificates set up): no page errors
+PASS admin 390 rtl Overview folderend.example (certificates set up): every request answered, none refused
+PASS admin 390 rtl Overview folderend.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 rtl Overview bare.example (certificates not set up)
+  header certificate: "No certificate"
+  https: problem "No certificate: visitors reach the website over http. Certificates are not set up on your website's server, so the panel cannot get one." [host: Only Example Hosting (your host) can set up certificates on your website's server.] [fix -> undefined]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 390 rtl Overview bare.example (certificates not set up): F3 the header's light says "No certificate" (got "No certificate")
+PASS customer 390 rtl Overview bare.example (certificates not set up): F11 no certificate: not set up on your website's server; only the host can set them up
+PASS customer 390 rtl Overview bare.example (certificates not set up): F11 no admin's words
+PASS customer 390 rtl Overview bare.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 rtl Overview bare.example (certificates not set up): no page errors
+PASS customer 390 rtl Overview bare.example (certificates not set up): every request answered, none refused
+PASS customer 390 rtl Overview bare.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 rtl Overview folderend.example (certificates not set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. Certificates are not set up on your website's server, so the panel cannot renew it." [host: Only Example Hosting (your host) can set up certificates on your website's server.] [fix -> undefined]
+  serving: problem "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000006/files]
+PASS customer 390 rtl Overview folderend.example (certificates not set up): F7 Serving visitors: put it back in Files (move, then rename); only the host can use the folder as it is now
+PASS customer 390 rtl Overview folderend.example (certificates not set up): certificates not set up is the cause first
+PASS customer 390 rtl Overview folderend.example (certificates not set up): F11 no admin's words
+PASS customer 390 rtl Overview folderend.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 rtl Overview folderend.example (certificates not set up): no page errors
+PASS customer 390 rtl Overview folderend.example (certificates not set up): every request answered, none refused
+PASS customer 390 rtl Overview folderend.example (certificates not set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 rtl Overview bare.example (certificates set up)
+  header certificate: "No certificate yet"
+  https: problem "No certificate yet: visitors reach the website over http." [host: ] [fix -> /websites/sites/acc00000000000000000000000000003/domains]
+  serving: absent "" [host: ] [fix -> undefined]
+PASS customer 390 rtl Overview bare.example (certificates set up): F3 the header's light says "No certificate yet" (got "No certificate yet")
+PASS customer 390 rtl Overview bare.example (certificates set up): no certificate yet, with Domains and SSL
+PASS customer 390 rtl Overview bare.example (certificates set up): F11 no admin's words
+PASS customer 390 rtl Overview bare.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 rtl Overview bare.example (certificates set up): no page errors
+PASS customer 390 rtl Overview bare.example (certificates set up): every request answered, none refused
+PASS customer 390 rtl Overview bare.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== customer 390 rtl Overview folderend.example (certificates set up)
+  header certificate: "HTTPS until Dec 22, 2026"
+  https: attention "Valid until Dec 22, 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Then the panel tries again by itself, within a week." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000006/files]
+  serving: problem "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html." [host: Only Example Hosting (your host) can make the website use public_html as it is now.] [fix -> /websites/sites/acc00000000000000000000000000006/files]
+PASS customer 390 rtl Overview folderend.example (certificates set up): F7 Serving visitors: put it back in Files (move, then rename); only the host can use the folder as it is now
+PASS customer 390 rtl Overview folderend.example (certificates set up): F6 the certificate line gives the folder's own step, with Files, as Serving visitors does
+PASS customer 390 rtl Overview folderend.example (certificates set up): F11 no admin's words
+PASS customer 390 rtl Overview folderend.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 rtl Overview folderend.example (certificates set up): no page errors
+PASS customer 390 rtl Overview folderend.example (certificates set up): every request answered, none refused
+PASS customer 390 rtl Overview folderend.example (certificates set up): the websites came from the Go handlers' answers (2 reads)
+== admin 1440 Websites list (certificates not set up)
+  bare.example: "No certificate"; covered.example: "HTTPS until Dec 22, 2026"
+PASS admin 1440 Websites list (certificates not set up): F3 bare.example's Certificate says "No certificate"
+PASS admin 1440 Websites list (certificates not set up): a website with a certificate reads as before
+PASS admin 1440 Websites list (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Websites list (certificates not set up): no page errors
+PASS admin 1440 Websites list (certificates not set up): every request answered, none refused
+PASS admin 1440 Websites list (certificates not set up): the websites came from the Go handlers' answers (1 reads)
+== admin 1440 Websites list (certificates set up)
+  bare.example: "No certificate yet"; covered.example: "HTTPS until Dec 22, 2026"
+PASS admin 1440 Websites list (certificates set up): F3 bare.example's Certificate says "No certificate yet"
+PASS admin 1440 Websites list (certificates set up): a website with a certificate reads as before
+PASS admin 1440 Websites list (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Websites list (certificates set up): no page errors
+PASS admin 1440 Websites list (certificates set up): every request answered, none refused
+PASS admin 1440 Websites list (certificates set up): the websites came from the Go handlers' answers (1 reads)
+== customer 1440 Websites list (certificates not set up)
+  bare.example: "No certificate"; covered.example: "HTTPS until Dec 22, 2026"
+PASS customer 1440 Websites list (certificates not set up): F3 bare.example's Certificate says "No certificate"
+PASS customer 1440 Websites list (certificates not set up): a website with a certificate reads as before
+PASS customer 1440 Websites list (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Websites list (certificates not set up): no page errors
+PASS customer 1440 Websites list (certificates not set up): every request answered, none refused
+PASS customer 1440 Websites list (certificates not set up): the websites came from the Go handlers' answers (1 reads)
+== customer 1440 Websites list (certificates set up)
+  bare.example: "No certificate yet"; covered.example: "HTTPS until Dec 22, 2026"
+PASS customer 1440 Websites list (certificates set up): F3 bare.example's Certificate says "No certificate yet"
+PASS customer 1440 Websites list (certificates set up): a website with a certificate reads as before
+PASS customer 1440 Websites list (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Websites list (certificates set up): no page errors
+PASS customer 1440 Websites list (certificates set up): every request answered, none refused
+PASS customer 1440 Websites list (certificates set up): the websites came from the Go handlers' answers (1 reads)
+== admin 390 Websites list (certificates not set up)
+  bare.example: "No certificate"; covered.example: "HTTPS until Dec 22, 2026"
+PASS admin 390 Websites list (certificates not set up): F3 bare.example's Certificate says "No certificate"
+PASS admin 390 Websites list (certificates not set up): a website with a certificate reads as before
+PASS admin 390 Websites list (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Websites list (certificates not set up): no page errors
+PASS admin 390 Websites list (certificates not set up): every request answered, none refused
+PASS admin 390 Websites list (certificates not set up): the websites came from the Go handlers' answers (1 reads)
+== admin 390 Websites list (certificates set up)
+  bare.example: "No certificate yet"; covered.example: "HTTPS until Dec 22, 2026"
+PASS admin 390 Websites list (certificates set up): F3 bare.example's Certificate says "No certificate yet"
+PASS admin 390 Websites list (certificates set up): a website with a certificate reads as before
+PASS admin 390 Websites list (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Websites list (certificates set up): no page errors
+PASS admin 390 Websites list (certificates set up): every request answered, none refused
+PASS admin 390 Websites list (certificates set up): the websites came from the Go handlers' answers (1 reads)
+== customer 390 Websites list (certificates not set up)
+  bare.example: "No certificate"; covered.example: "HTTPS until Dec 22, 2026"
+PASS customer 390 Websites list (certificates not set up): F3 bare.example's Certificate says "No certificate"
+PASS customer 390 Websites list (certificates not set up): a website with a certificate reads as before
+PASS customer 390 Websites list (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Websites list (certificates not set up): no page errors
+PASS customer 390 Websites list (certificates not set up): every request answered, none refused
+PASS customer 390 Websites list (certificates not set up): the websites came from the Go handlers' answers (1 reads)
+== customer 390 Websites list (certificates set up)
+  bare.example: "No certificate yet"; covered.example: "HTTPS until Dec 22, 2026"
+PASS customer 390 Websites list (certificates set up): F3 bare.example's Certificate says "No certificate yet"
+PASS customer 390 Websites list (certificates set up): a website with a certificate reads as before
+PASS customer 390 Websites list (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Websites list (certificates set up): no page errors
+PASS customer 390 Websites list (certificates set up): every request answered, none refused
+PASS customer 390 Websites list (certificates set up): the websites came from the Go handlers' answers (1 reads)
+== admin 1440 Domains and SSL bare.example (certificates not set up)
+  lights: main domain "No certificate"; "Certificate for bare.example No certificate"
+  always-https: "Certificates are not set up on this server, so the website has none and stays on http://. Set up certificates on this server; websites then get certificates by themselves."; notice: null; next ""; after ""; go none
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F3 the Main domain card and "Certificate for" say "No certificate"
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F12 Always use HTTPS: why and the step, in what the switch's description reads (no command in it)
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F1/F5 the installer again, with the options it was installed with
+  command always-https-install-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS" (1 line(s), dir ltr)
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS"
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: a code block, left to right, not translated
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: no word of the command is split across lines, and it stays in its block
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: a Copy command button beside it
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F5 what to put in place of the capitalised words
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): Copy command puts the whole command on the clipboard ("sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS"), and says "Copied"
+  command dns-main-domain-address-install-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --public-ip PUBLIC-IP" (1 line(s), dir ltr)
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --public-ip PUBLIC-IP"
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: a code block, left to right, not translated
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: no word of the command is split across lines, and it stays in its block
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: a Copy command button beside it
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): no page errors
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): every request answered, none refused
+PASS admin 1440 Domains and SSL bare.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== admin 1440 Domains and SSL covered.example (certificates not set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: certificates-off; next "Next step: set up certificates on this server before then. The panel then renews it by itself."; after "On the server, run the installer again with the options it was installed with, adding an email address for certificates:"; go none
+PASS admin 1440 Domains and SSL covered.example (certificates not set up): the not-renewed notice says certificates are off (every alias covered)
+PASS admin 1440 Domains and SSL covered.example (certificates not set up): F1/F5 the notice's step: the installer with the options it was installed with
+  command certificate-not-renewed-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS" (1 line(s), dir ltr)
+PASS admin 1440 Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS"
+PASS admin 1440 Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: a code block, left to right, not translated
+PASS admin 1440 Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: no word of the command is split across lines, and it stays in its block
+PASS admin 1440 Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: a Copy command button beside it
+PASS admin 1440 Domains and SSL covered.example (certificates not set up): F5 the notice says what each capitalised word is
+PASS admin 1440 Domains and SSL covered.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Domains and SSL covered.example (certificates not set up): no page errors
+PASS admin 1440 Domains and SSL covered.example (certificates not set up): every request answered, none refused
+PASS admin 1440 Domains and SSL covered.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== admin 1440 Domains and SSL folderend.example (certificates not set up)
+  lights: main domain "HTTPS"; "Certificate for folderend.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: certificates-off; next "Next step: set up certificates on this server before then. The panel then renews it by itself."; after "On the server, run the installer again with the options it was installed with, adding an email address for certificates:"; go none
+PASS admin 1440 Domains and SSL folderend.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Domains and SSL folderend.example (certificates not set up): no page errors
+PASS admin 1440 Domains and SSL folderend.example (certificates not set up): every request answered, none refused
+PASS admin 1440 Domains and SSL folderend.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== admin 1440 Domains and SSL bare.example (certificates set up)
+  lights: main domain "No certificate yet"; "Certificate for bare.example No certificate yet"
+  always-https: "This website has no certificate yet, so visitors cannot be sent to https:// without a security warning. Point bare.example at this server as shown below, and keep port 80 open to the internet: the certificate authority checks the domain there. The panel asks every few hours by itself. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme"; notice: null; next ""; after ""; go none
+PASS admin 1440 Domains and SSL bare.example (certificates set up): F3 the Main domain card and "Certificate for" say "No certificate yet"
+PASS admin 1440 Domains and SSL bare.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Domains and SSL bare.example (certificates set up): no page errors
+PASS admin 1440 Domains and SSL bare.example (certificates set up): every request answered, none refused
+PASS admin 1440 Domains and SSL bare.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== admin 1440 Domains and SSL covered.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: dns; next "Next step: check that covered.example points at this server. The panel was not given this server's public IPv4 address, so it cannot show the value to enter. Give the panel the address with the installer, on the server."; after "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, something else stops the renewal; the panel's log on the server says what:"; go Go to the record -> null
+PASS admin 1440 Domains and SSL covered.example (certificates set up): the notice names the most common cause
+  command certificate-not-renewed-command: "journalctl -u sifruno --since -2d | grep 'acme: covered.example'" (1 line(s), dir ltr)
+PASS admin 1440 Domains and SSL covered.example (certificates set up): F12 the log command in a block: the command is "journalctl -u sifruno --since -2d | grep 'acme: covered.example'"
+PASS admin 1440 Domains and SSL covered.example (certificates set up): F12 the log command in a block: a code block, left to right, not translated
+PASS admin 1440 Domains and SSL covered.example (certificates set up): F12 the log command in a block: no word of the command is split across lines, and it stays in its block
+PASS admin 1440 Domains and SSL covered.example (certificates set up): F12 the log command in a block: a Copy command button beside it
+PASS admin 1440 Domains and SSL covered.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Domains and SSL covered.example (certificates set up): no page errors
+PASS admin 1440 Domains and SSL covered.example (certificates set up): every request answered, none refused
+PASS admin 1440 Domains and SSL covered.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== admin 1440 Domains and SSL folderend.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for folderend.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: folder-changed; next "Next step: fix the folder on the website's Settings tab."; after "Then the panel tries again by itself, within a week."; go Go to Settings -> /websites/sites/acc00000000000000000000000000006/settings
+PASS admin 1440 Domains and SSL folderend.example (certificates set up): the notice names the folder
+PASS admin 1440 Domains and SSL folderend.example (certificates set up): the admin fixes the folder on Settings
+PASS admin 1440 Domains and SSL folderend.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS admin 1440 Domains and SSL folderend.example (certificates set up): no page errors
+PASS admin 1440 Domains and SSL folderend.example (certificates set up): every request answered, none refused
+PASS admin 1440 Domains and SSL folderend.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== customer 1440 Domains and SSL bare.example (certificates not set up)
+  lights: main domain "No certificate"; "Certificate for bare.example No certificate"
+  always-https: "Certificates are not set up on your website's server, so the website has none and stays on http://. Only Example Hosting (your host) can set up certificates on your website's server."; notice: null; next ""; after ""; go none
+PASS customer 1440 Domains and SSL bare.example (certificates not set up): F3 the Main domain card and "Certificate for" say "No certificate"
+PASS customer 1440 Domains and SSL bare.example (certificates not set up): F11 a customer: your website's server, only the host can (switch shown)
+PASS customer 1440 Domains and SSL bare.example (certificates not set up): a customer is given no installer step
+PASS customer 1440 Domains and SSL bare.example (certificates not set up): F11 no admin's words
+PASS customer 1440 Domains and SSL bare.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Domains and SSL bare.example (certificates not set up): no page errors
+PASS customer 1440 Domains and SSL bare.example (certificates not set up): every request answered, none refused
+PASS customer 1440 Domains and SSL bare.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== customer 1440 Domains and SSL covered.example (certificates not set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: certificates-off; next "Next step: contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server."; after ""; go none
+PASS customer 1440 Domains and SSL covered.example (certificates not set up): the not-renewed notice says certificates are off (every alias covered)
+PASS customer 1440 Domains and SSL covered.example (certificates not set up): F11 contact the host; only they can set them up on your website's server
+PASS customer 1440 Domains and SSL covered.example (certificates not set up): F11 no admin's words
+PASS customer 1440 Domains and SSL covered.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Domains and SSL covered.example (certificates not set up): no page errors
+PASS customer 1440 Domains and SSL covered.example (certificates not set up): every request answered, none refused
+PASS customer 1440 Domains and SSL covered.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== customer 1440 Domains and SSL folderend.example (certificates not set up)
+  lights: main domain "HTTPS"; "Certificate for folderend.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: certificates-off; next "Next step: contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server."; after ""; go none
+PASS customer 1440 Domains and SSL folderend.example (certificates not set up): F11 no admin's words
+PASS customer 1440 Domains and SSL folderend.example (certificates not set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Domains and SSL folderend.example (certificates not set up): no page errors
+PASS customer 1440 Domains and SSL folderend.example (certificates not set up): every request answered, none refused
+PASS customer 1440 Domains and SSL folderend.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== customer 1440 Domains and SSL bare.example (certificates set up)
+  lights: main domain "No certificate yet"; "Certificate for bare.example No certificate yet"
+  always-https: "This website has no certificate yet, so visitors cannot be sent to https:// without a security warning. Get a certificate on this tab first: point bare.example at this server as shown below. The panel tries every few hours; if no certificate comes within a day, contact Example Hosting (your host)."; notice: null; next ""; after ""; go none
+PASS customer 1440 Domains and SSL bare.example (certificates set up): F3 the Main domain card and "Certificate for" say "No certificate yet"
+PASS customer 1440 Domains and SSL bare.example (certificates set up): F11 no admin's words
+PASS customer 1440 Domains and SSL bare.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Domains and SSL bare.example (certificates set up): no page errors
+PASS customer 1440 Domains and SSL bare.example (certificates set up): every request answered, none refused
+PASS customer 1440 Domains and SSL bare.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== customer 1440 Domains and SSL covered.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: dns; next "Next step: check that covered.example points at this server. The panel does not know this server's public IPv4 address, so it cannot show the value to enter. Ask Example Hosting (your host) for the address to use."; after "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact Example Hosting (your host) now: only they can see why."; go Go to the record -> null
+PASS customer 1440 Domains and SSL covered.example (certificates set up): the notice names the most common cause
+PASS customer 1440 Domains and SSL covered.example (certificates set up): a customer gets no command
+PASS customer 1440 Domains and SSL covered.example (certificates set up): F11 no admin's words
+PASS customer 1440 Domains and SSL covered.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Domains and SSL covered.example (certificates set up): no page errors
+PASS customer 1440 Domains and SSL covered.example (certificates set up): every request answered, none refused
+PASS customer 1440 Domains and SSL covered.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== customer 1440 Domains and SSL folderend.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for folderend.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: folder-changed; next "Next step: if it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Otherwise, contact Example Hosting (your host) before then, and tell them the website's folder, public_html, was changed."; after "Then the panel tries again by itself, within a week."; go Go to Files -> /websites/sites/acc00000000000000000000000000006/files
+PASS customer 1440 Domains and SSL folderend.example (certificates set up): the notice names the folder
+PASS customer 1440 Domains and SSL folderend.example (certificates set up): F6/F7 the folder's own step, with Go to Files; the host for the rest
+PASS customer 1440 Domains and SSL folderend.example (certificates set up): F11 no admin's words
+PASS customer 1440 Domains and SSL folderend.example (certificates set up): no horizontal overflow (1440/1440 <= 1440)
+PASS customer 1440 Domains and SSL folderend.example (certificates set up): no page errors
+PASS customer 1440 Domains and SSL folderend.example (certificates set up): every request answered, none refused
+PASS customer 1440 Domains and SSL folderend.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== admin 390 Domains and SSL bare.example (certificates not set up)
+  lights: main domain "No certificate"; "Certificate for bare.example No certificate"
+  always-https: "Certificates are not set up on this server, so the website has none and stays on http://. Set up certificates on this server; websites then get certificates by themselves."; notice: null; next ""; after ""; go none
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F3 the Main domain card and "Certificate for" say "No certificate"
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F12 Always use HTTPS: why and the step, in what the switch's description reads (no command in it)
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F1/F5 the installer again, with the options it was installed with
+  command always-https-install-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS" (4 line(s), dir ltr)
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS"
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: a code block, left to right, not translated
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: no word of the command is split across lines, and it stays in its block
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: a Copy command button beside it
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F5 what to put in place of the capitalised words
+  command dns-main-domain-address-install-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --public-ip PUBLIC-IP" (4 line(s), dir ltr)
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --public-ip PUBLIC-IP"
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: a code block, left to right, not translated
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: no word of the command is split across lines, and it stays in its block
+PASS admin 390 Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: a Copy command button beside it
+PASS admin 390 Domains and SSL bare.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Domains and SSL bare.example (certificates not set up): no page errors
+PASS admin 390 Domains and SSL bare.example (certificates not set up): every request answered, none refused
+PASS admin 390 Domains and SSL bare.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== admin 390 Domains and SSL covered.example (certificates not set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: certificates-off; next "Next step: set up certificates on this server before then. The panel then renews it by itself."; after "On the server, run the installer again with the options it was installed with, adding an email address for certificates:"; go none
+PASS admin 390 Domains and SSL covered.example (certificates not set up): the not-renewed notice says certificates are off (every alias covered)
+PASS admin 390 Domains and SSL covered.example (certificates not set up): F1/F5 the notice's step: the installer with the options it was installed with
+  command certificate-not-renewed-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS" (4 line(s), dir ltr)
+PASS admin 390 Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS"
+PASS admin 390 Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: a code block, left to right, not translated
+PASS admin 390 Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: no word of the command is split across lines, and it stays in its block
+PASS admin 390 Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: a Copy command button beside it
+PASS admin 390 Domains and SSL covered.example (certificates not set up): F5 the notice says what each capitalised word is
+PASS admin 390 Domains and SSL covered.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Domains and SSL covered.example (certificates not set up): no page errors
+PASS admin 390 Domains and SSL covered.example (certificates not set up): every request answered, none refused
+PASS admin 390 Domains and SSL covered.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== admin 390 Domains and SSL folderend.example (certificates not set up)
+  lights: main domain "HTTPS"; "Certificate for folderend.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: certificates-off; next "Next step: set up certificates on this server before then. The panel then renews it by itself."; after "On the server, run the installer again with the options it was installed with, adding an email address for certificates:"; go none
+PASS admin 390 Domains and SSL folderend.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Domains and SSL folderend.example (certificates not set up): no page errors
+PASS admin 390 Domains and SSL folderend.example (certificates not set up): every request answered, none refused
+PASS admin 390 Domains and SSL folderend.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== admin 390 Domains and SSL bare.example (certificates set up)
+  lights: main domain "No certificate yet"; "Certificate for bare.example No certificate yet"
+  always-https: "This website has no certificate yet, so visitors cannot be sent to https:// without a security warning. Point bare.example at this server as shown below, and keep port 80 open to the internet: the certificate authority checks the domain there. The panel asks every few hours by itself. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme"; notice: null; next ""; after ""; go none
+PASS admin 390 Domains and SSL bare.example (certificates set up): F3 the Main domain card and "Certificate for" say "No certificate yet"
+PASS admin 390 Domains and SSL bare.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Domains and SSL bare.example (certificates set up): no page errors
+PASS admin 390 Domains and SSL bare.example (certificates set up): every request answered, none refused
+PASS admin 390 Domains and SSL bare.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== admin 390 Domains and SSL covered.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: dns; next "Next step: check that covered.example points at this server. The panel was not given this server's public IPv4 address, so it cannot show the value to enter. Give the panel the address with the installer, on the server."; after "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, something else stops the renewal; the panel's log on the server says what:"; go Go to the record -> null
+PASS admin 390 Domains and SSL covered.example (certificates set up): the notice names the most common cause
+  command certificate-not-renewed-command: "journalctl -u sifruno --since -2d | grep 'acme: covered.example'" (2 line(s), dir ltr)
+PASS admin 390 Domains and SSL covered.example (certificates set up): F12 the log command in a block: the command is "journalctl -u sifruno --since -2d | grep 'acme: covered.example'"
+PASS admin 390 Domains and SSL covered.example (certificates set up): F12 the log command in a block: a code block, left to right, not translated
+PASS admin 390 Domains and SSL covered.example (certificates set up): F12 the log command in a block: no word of the command is split across lines, and it stays in its block
+PASS admin 390 Domains and SSL covered.example (certificates set up): F12 the log command in a block: a Copy command button beside it
+PASS admin 390 Domains and SSL covered.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Domains and SSL covered.example (certificates set up): no page errors
+PASS admin 390 Domains and SSL covered.example (certificates set up): every request answered, none refused
+PASS admin 390 Domains and SSL covered.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== admin 390 Domains and SSL folderend.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for folderend.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: folder-changed; next "Next step: fix the folder on the website's Settings tab."; after "Then the panel tries again by itself, within a week."; go Go to Settings -> /websites/sites/acc00000000000000000000000000006/settings
+PASS admin 390 Domains and SSL folderend.example (certificates set up): the notice names the folder
+PASS admin 390 Domains and SSL folderend.example (certificates set up): the admin fixes the folder on Settings
+PASS admin 390 Domains and SSL folderend.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 Domains and SSL folderend.example (certificates set up): no page errors
+PASS admin 390 Domains and SSL folderend.example (certificates set up): every request answered, none refused
+PASS admin 390 Domains and SSL folderend.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== customer 390 Domains and SSL bare.example (certificates not set up)
+  lights: main domain "No certificate"; "Certificate for bare.example No certificate"
+  always-https: "Certificates are not set up on your website's server, so the website has none and stays on http://. Only Example Hosting (your host) can set up certificates on your website's server."; notice: null; next ""; after ""; go none
+PASS customer 390 Domains and SSL bare.example (certificates not set up): F3 the Main domain card and "Certificate for" say "No certificate"
+PASS customer 390 Domains and SSL bare.example (certificates not set up): F11 a customer: your website's server, only the host can (switch shown)
+PASS customer 390 Domains and SSL bare.example (certificates not set up): a customer is given no installer step
+PASS customer 390 Domains and SSL bare.example (certificates not set up): F11 no admin's words
+PASS customer 390 Domains and SSL bare.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Domains and SSL bare.example (certificates not set up): no page errors
+PASS customer 390 Domains and SSL bare.example (certificates not set up): every request answered, none refused
+PASS customer 390 Domains and SSL bare.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== customer 390 Domains and SSL covered.example (certificates not set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: certificates-off; next "Next step: contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server."; after ""; go none
+PASS customer 390 Domains and SSL covered.example (certificates not set up): the not-renewed notice says certificates are off (every alias covered)
+PASS customer 390 Domains and SSL covered.example (certificates not set up): F11 contact the host; only they can set them up on your website's server
+PASS customer 390 Domains and SSL covered.example (certificates not set up): F11 no admin's words
+PASS customer 390 Domains and SSL covered.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Domains and SSL covered.example (certificates not set up): no page errors
+PASS customer 390 Domains and SSL covered.example (certificates not set up): every request answered, none refused
+PASS customer 390 Domains and SSL covered.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== customer 390 Domains and SSL folderend.example (certificates not set up)
+  lights: main domain "HTTPS"; "Certificate for folderend.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: certificates-off; next "Next step: contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server."; after ""; go none
+PASS customer 390 Domains and SSL folderend.example (certificates not set up): F11 no admin's words
+PASS customer 390 Domains and SSL folderend.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Domains and SSL folderend.example (certificates not set up): no page errors
+PASS customer 390 Domains and SSL folderend.example (certificates not set up): every request answered, none refused
+PASS customer 390 Domains and SSL folderend.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== customer 390 Domains and SSL bare.example (certificates set up)
+  lights: main domain "No certificate yet"; "Certificate for bare.example No certificate yet"
+  always-https: "This website has no certificate yet, so visitors cannot be sent to https:// without a security warning. Get a certificate on this tab first: point bare.example at this server as shown below. The panel tries every few hours; if no certificate comes within a day, contact Example Hosting (your host)."; notice: null; next ""; after ""; go none
+PASS customer 390 Domains and SSL bare.example (certificates set up): F3 the Main domain card and "Certificate for" say "No certificate yet"
+PASS customer 390 Domains and SSL bare.example (certificates set up): F11 no admin's words
+PASS customer 390 Domains and SSL bare.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Domains and SSL bare.example (certificates set up): no page errors
+PASS customer 390 Domains and SSL bare.example (certificates set up): every request answered, none refused
+PASS customer 390 Domains and SSL bare.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== customer 390 Domains and SSL covered.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: dns; next "Next step: check that covered.example points at this server. The panel does not know this server's public IPv4 address, so it cannot show the value to enter. Ask Example Hosting (your host) for the address to use."; after "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact Example Hosting (your host) now: only they can see why."; go Go to the record -> null
+PASS customer 390 Domains and SSL covered.example (certificates set up): the notice names the most common cause
+PASS customer 390 Domains and SSL covered.example (certificates set up): a customer gets no command
+PASS customer 390 Domains and SSL covered.example (certificates set up): F11 no admin's words
+PASS customer 390 Domains and SSL covered.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Domains and SSL covered.example (certificates set up): no page errors
+PASS customer 390 Domains and SSL covered.example (certificates set up): every request answered, none refused
+PASS customer 390 Domains and SSL covered.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== customer 390 Domains and SSL folderend.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for folderend.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: folder-changed; next "Next step: if it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Otherwise, contact Example Hosting (your host) before then, and tell them the website's folder, public_html, was changed."; after "Then the panel tries again by itself, within a week."; go Go to Files -> /websites/sites/acc00000000000000000000000000006/files
+PASS customer 390 Domains and SSL folderend.example (certificates set up): the notice names the folder
+PASS customer 390 Domains and SSL folderend.example (certificates set up): F6/F7 the folder's own step, with Go to Files; the host for the rest
+PASS customer 390 Domains and SSL folderend.example (certificates set up): F11 no admin's words
+PASS customer 390 Domains and SSL folderend.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 Domains and SSL folderend.example (certificates set up): no page errors
+PASS customer 390 Domains and SSL folderend.example (certificates set up): every request answered, none refused
+PASS customer 390 Domains and SSL folderend.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== admin 390 rtl Domains and SSL bare.example (certificates not set up)
+  lights: main domain "No certificate"; "Certificate for bare.example No certificate"
+  always-https: "Certificates are not set up on this server, so the website has none and stays on http://. Set up certificates on this server; websites then get certificates by themselves."; notice: null; next ""; after ""; go none
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F3 the Main domain card and "Certificate for" say "No certificate"
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F12 Always use HTTPS: why and the step, in what the switch's description reads (no command in it)
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F1/F5 the installer again, with the options it was installed with
+  command always-https-install-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS" (4 line(s), dir ltr)
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS"
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: a code block, left to right, not translated
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: no word of the command is split across lines, and it stays in its block
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F1/F4/F12 Always use HTTPS: a Copy command button beside it
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F5 what to put in place of the capitalised words
+  command dns-main-domain-address-install-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --public-ip PUBLIC-IP" (4 line(s), dir ltr)
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --public-ip PUBLIC-IP"
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: a code block, left to right, not translated
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: no word of the command is split across lines, and it stays in its block
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): F8 the DNS card's address note: a Copy command button beside it
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): no page errors
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): every request answered, none refused
+PASS admin 390 rtl Domains and SSL bare.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== admin 390 rtl Domains and SSL covered.example (certificates not set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: certificates-off; next "Next step: set up certificates on this server before then. The panel then renews it by itself."; after "On the server, run the installer again with the options it was installed with, adding an email address for certificates:"; go none
+PASS admin 390 rtl Domains and SSL covered.example (certificates not set up): the not-renewed notice says certificates are off (every alias covered)
+PASS admin 390 rtl Domains and SSL covered.example (certificates not set up): F1/F5 the notice's step: the installer with the options it was installed with
+  command certificate-not-renewed-command: "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS" (4 line(s), dir ltr)
+PASS admin 390 rtl Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: the command is "sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE -- OPTIONS --acme-email YOUR-ADDRESS"
+PASS admin 390 rtl Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: a code block, left to right, not translated
+PASS admin 390 rtl Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: no word of the command is split across lines, and it stays in its block
+PASS admin 390 rtl Domains and SSL covered.example (certificates not set up): F1/F4/F12 the notice: a Copy command button beside it
+PASS admin 390 rtl Domains and SSL covered.example (certificates not set up): F5 the notice says what each capitalised word is
+PASS admin 390 rtl Domains and SSL covered.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 rtl Domains and SSL covered.example (certificates not set up): no page errors
+PASS admin 390 rtl Domains and SSL covered.example (certificates not set up): every request answered, none refused
+PASS admin 390 rtl Domains and SSL covered.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== admin 390 rtl Domains and SSL bare.example (certificates set up)
+  lights: main domain "No certificate yet"; "Certificate for bare.example No certificate yet"
+  always-https: "This website has no certificate yet, so visitors cannot be sent to https:// without a security warning. Point bare.example at this server as shown below, and keep port 80 open to the internet: the certificate authority checks the domain there. The panel asks every few hours by itself. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme"; notice: null; next ""; after ""; go none
+PASS admin 390 rtl Domains and SSL bare.example (certificates set up): F3 the Main domain card and "Certificate for" say "No certificate yet"
+PASS admin 390 rtl Domains and SSL bare.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 rtl Domains and SSL bare.example (certificates set up): no page errors
+PASS admin 390 rtl Domains and SSL bare.example (certificates set up): every request answered, none refused
+PASS admin 390 rtl Domains and SSL bare.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== admin 390 rtl Domains and SSL covered.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: dns; next "Next step: check that covered.example points at this server. The panel was not given this server's public IPv4 address, so it cannot show the value to enter. Give the panel the address with the installer, on the server."; after "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, something else stops the renewal; the panel's log on the server says what:"; go Go to the record -> null
+PASS admin 390 rtl Domains and SSL covered.example (certificates set up): the notice names the most common cause
+  command certificate-not-renewed-command: "journalctl -u sifruno --since -2d | grep 'acme: covered.example'" (2 line(s), dir ltr)
+PASS admin 390 rtl Domains and SSL covered.example (certificates set up): F12 the log command in a block: the command is "journalctl -u sifruno --since -2d | grep 'acme: covered.example'"
+PASS admin 390 rtl Domains and SSL covered.example (certificates set up): F12 the log command in a block: a code block, left to right, not translated
+PASS admin 390 rtl Domains and SSL covered.example (certificates set up): F12 the log command in a block: no word of the command is split across lines, and it stays in its block
+PASS admin 390 rtl Domains and SSL covered.example (certificates set up): F12 the log command in a block: a Copy command button beside it
+PASS admin 390 rtl Domains and SSL covered.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 rtl Domains and SSL covered.example (certificates set up): no page errors
+PASS admin 390 rtl Domains and SSL covered.example (certificates set up): every request answered, none refused
+PASS admin 390 rtl Domains and SSL covered.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== admin 390 rtl Domains and SSL folderend.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for folderend.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: folder-changed; next "Next step: fix the folder on the website's Settings tab."; after "Then the panel tries again by itself, within a week."; go Go to Settings -> /websites/sites/acc00000000000000000000000000006/settings
+PASS admin 390 rtl Domains and SSL folderend.example (certificates set up): the notice names the folder
+PASS admin 390 rtl Domains and SSL folderend.example (certificates set up): the admin fixes the folder on Settings
+PASS admin 390 rtl Domains and SSL folderend.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS admin 390 rtl Domains and SSL folderend.example (certificates set up): no page errors
+PASS admin 390 rtl Domains and SSL folderend.example (certificates set up): every request answered, none refused
+PASS admin 390 rtl Domains and SSL folderend.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== customer 390 rtl Domains and SSL bare.example (certificates not set up)
+  lights: main domain "No certificate"; "Certificate for bare.example No certificate"
+  always-https: "Certificates are not set up on your website's server, so the website has none and stays on http://. Only Example Hosting (your host) can set up certificates on your website's server."; notice: null; next ""; after ""; go none
+PASS customer 390 rtl Domains and SSL bare.example (certificates not set up): F3 the Main domain card and "Certificate for" say "No certificate"
+PASS customer 390 rtl Domains and SSL bare.example (certificates not set up): F11 a customer: your website's server, only the host can (switch shown)
+PASS customer 390 rtl Domains and SSL bare.example (certificates not set up): a customer is given no installer step
+PASS customer 390 rtl Domains and SSL bare.example (certificates not set up): F11 no admin's words
+PASS customer 390 rtl Domains and SSL bare.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 rtl Domains and SSL bare.example (certificates not set up): no page errors
+PASS customer 390 rtl Domains and SSL bare.example (certificates not set up): every request answered, none refused
+PASS customer 390 rtl Domains and SSL bare.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== customer 390 rtl Domains and SSL covered.example (certificates not set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: certificates-off; next "Next step: contact Example Hosting (your host) before then. Only Example Hosting (your host) can set up certificates on your website's server."; after ""; go none
+PASS customer 390 rtl Domains and SSL covered.example (certificates not set up): the not-renewed notice says certificates are off (every alias covered)
+PASS customer 390 rtl Domains and SSL covered.example (certificates not set up): F11 contact the host; only they can set them up on your website's server
+PASS customer 390 rtl Domains and SSL covered.example (certificates not set up): F11 no admin's words
+PASS customer 390 rtl Domains and SSL covered.example (certificates not set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 rtl Domains and SSL covered.example (certificates not set up): no page errors
+PASS customer 390 rtl Domains and SSL covered.example (certificates not set up): every request answered, none refused
+PASS customer 390 rtl Domains and SSL covered.example (certificates not set up): the websites came from the Go handlers' answers (3 reads)
+== customer 390 rtl Domains and SSL bare.example (certificates set up)
+  lights: main domain "No certificate yet"; "Certificate for bare.example No certificate yet"
+  always-https: "This website has no certificate yet, so visitors cannot be sent to https:// without a security warning. Get a certificate on this tab first: point bare.example at this server as shown below. The panel tries every few hours; if no certificate comes within a day, contact Example Hosting (your host)."; notice: null; next ""; after ""; go none
+PASS customer 390 rtl Domains and SSL bare.example (certificates set up): F3 the Main domain card and "Certificate for" say "No certificate yet"
+PASS customer 390 rtl Domains and SSL bare.example (certificates set up): F11 no admin's words
+PASS customer 390 rtl Domains and SSL bare.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 rtl Domains and SSL bare.example (certificates set up): no page errors
+PASS customer 390 rtl Domains and SSL bare.example (certificates set up): every request answered, none refused
+PASS customer 390 rtl Domains and SSL bare.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== customer 390 rtl Domains and SSL covered.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for covered.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: dns; next "Next step: check that covered.example points at this server. The panel does not know this server's public IPv4 address, so it cannot show the value to enter. Ask Example Hosting (your host) for the address to use."; after "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact Example Hosting (your host) now: only they can see why."; go Go to the record -> null
+PASS customer 390 rtl Domains and SSL covered.example (certificates set up): the notice names the most common cause
+PASS customer 390 rtl Domains and SSL covered.example (certificates set up): a customer gets no command
+PASS customer 390 rtl Domains and SSL covered.example (certificates set up): F11 no admin's words
+PASS customer 390 rtl Domains and SSL covered.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 rtl Domains and SSL covered.example (certificates set up): no page errors
+PASS customer 390 rtl Domains and SSL covered.example (certificates set up): every request answered, none refused
+PASS customer 390 rtl Domains and SSL covered.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+== customer 390 rtl Domains and SSL folderend.example (certificates set up)
+  lights: main domain "HTTPS"; "Certificate for folderend.example HTTPS until Dec 22, 2026"
+  always-https: ""; notice: folder-changed; next "Next step: if it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Otherwise, contact Example Hosting (your host) before then, and tell them the website's folder, public_html, was changed."; after "Then the panel tries again by itself, within a week."; go Go to Files -> /websites/sites/acc00000000000000000000000000006/files
+PASS customer 390 rtl Domains and SSL folderend.example (certificates set up): the notice names the folder
+PASS customer 390 rtl Domains and SSL folderend.example (certificates set up): F6/F7 the folder's own step, with Go to Files; the host for the rest
+PASS customer 390 rtl Domains and SSL folderend.example (certificates set up): F11 no admin's words
+PASS customer 390 rtl Domains and SSL folderend.example (certificates set up): no horizontal overflow (390/390 <= 390)
+PASS customer 390 rtl Domains and SSL folderend.example (certificates set up): no page errors
+PASS customer 390 rtl Domains and SSL folderend.example (certificates set up): every request answered, none refused
+PASS customer 390 rtl Domains and SSL folderend.example (certificates set up): the websites came from the Go handlers' answers (3 reads)
+
+776 PASS, 0 FAIL

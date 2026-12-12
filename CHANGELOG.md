@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+### Changed
+
+- When certificates are not set up on the server (it was installed
+  without `--acme-email`), the panel says so wherever a website has no
+  certificate or misses a renewal, instead of promising one "once the
+  domain points here". The Websites list and a website's read carry
+  `certificates_set_up` from the server, so a website with no other
+  domain can tell too; until now only an alias marked "off" told it.
+  Home, Get started's Always use HTTPS, the website's Overview, Domains
+  and SSL, and the Websites list's Certificate column ("No certificate",
+  not "No certificate yet") follow one rule. An admin is given the
+  command that sets certificates up, with the installer the server
+  keeps: `sudo bash /usr/local/lib/sifruno/bin/get.sh --version RELEASE
+  -- OPTIONS --acme-email YOUR-ADDRESS`, in a left-to-right block with a
+  Copy command button, followed by what each capitalised word stands for
+  and how `/etc/sifruno/install-options` shows the options the server
+  was installed with. Commands of the same form give the panel this
+  server's public IPv4 address (the DNS help) and the panel's own name
+  (Get started). A customer is told that only their host can set
+  certificates up on "your website's server".
+  Why: a run of the installer without the options it was installed with
+  turns them off, the panel's host name and port 8443 among them, and
+  the old step named `./install.sh`, which is not on the server, and
+  `you@example.com`, which Let's Encrypt refuses.
+
+- A customer whose website's folder changed is given one step: if
+  `public_html` was only renamed or moved, move it back to the home
+  folder and rename it to `public_html` in Files, with an Open Files
+  button when they can open Files; otherwise contact their host, the
+  only one who can make the website use the folder as it is now. "Put
+  the old public_html back in Files" promised what Files cannot do for a
+  replaced folder or changed permissions.
 ### Added
 
 - Settings › Panel address, for admins: where people open the panel and

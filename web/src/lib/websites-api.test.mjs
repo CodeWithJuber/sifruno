@@ -487,3 +487,16 @@ test("a website in the list carries whether it waits for its first nightly backu
   assert.equal("waits_first_nightly" in api.parseWebsite(site()), false);
   for (const bad of ["yes", "true", 1, 0, null, {}]) assert.equal(api.parseWebsite(site({ waits_first_nightly: bad })), undefined, JSON.stringify(bad));
 });
+
+// Whether this server gets and renews websites' certificates, as the server
+// says it in the list and the read (certificates_set_up,
+// internal/api/websites.go): a boolean, the same for every website, or left
+// out by a server from before it, and then nothing is made up.
+test("a website carries whether certificates are set up on this server, or nothing", () => {
+  assert.equal(api.parseWebsite(site({ certificates_set_up: true })).certificates_set_up, true);
+  assert.equal(api.parseWebsite(site({ certificates_set_up: false })).certificates_set_up, false);
+  assert.equal("certificates_set_up" in api.parseWebsite(site()), false);
+  for (const bad of ["yes", "false", 1, 0, null, {}]) assert.equal(api.parseWebsite(site({ certificates_set_up: bad })), undefined, JSON.stringify(bad));
+  // The one-site read keeps it too.
+  assert.equal(api.parseWebsiteDetail(site({ certificates_set_up: false, php_versions: ["8.3"] })).certificates_set_up, false);
+});

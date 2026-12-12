@@ -5,9 +5,10 @@ import type { CustomerLogin } from "../lib/customers-api";
 import { getStartedProgress, getStartedSteps, nextStep } from "../lib/get-started";
 import type { Reading, ServerState, Step, StepId } from "../lib/get-started";
 import { backUpStep, daysNote } from "../lib/backup-status";
-import { certificatesOffCause, certificatesOffContact, certificatesOffOn, plain, renewalCause, renewalNotice, renewalRetry } from "../lib/dns-help";
+import { certificatesOffCause, certificatesOffContact, certificatesOffNone, certificatesOffOn, certificatesSetUp, customerServer, plain, renewalCause, renewalNotice, renewalRetry } from "../lib/dns-help";
+import type { InstallerStep } from "../lib/dns-help";
 import { formatWhen } from "../lib/site-backups-api";
-import { awaitsFirstNightly, backupDaysOld, lastBackupAge, notBackedUpFor, siteTab } from "../lib/site-page";
+import { awaitsFirstNightly, backupDaysOld, folderChanged, lastBackupAge, notBackedUpFor, siteTab } from "../lib/site-page";
 import { diskUse, monthLabel } from "../lib/site-tools-api";
 import type { ApiToken, TokenList } from "../lib/tokens-api";
 import { limitsSummary } from "../lib/websites-api";
@@ -51,6 +52,9 @@ export interface Attention {
   detail: string;
   // hash: a part of the page to land on ("alerts" on Settings).
   action: { label: string; to: string; hash?: string };
+  // The installer's step, shown under detail with its command in a block
+  // (Home.tsx): certificates not set up on this server.
+  install?: InstallerStep;
   // What it puts at risk, which orders the list (attentionOrder).
   impact: Impact;
   // Where it came from: Home's own readings, or the server's checks
@@ -190,15 +194,19 @@ export function certificateOf(site: Pick<Website, "https">, now: Date): { state:
 // A certificate not renewed (certificateOf, state "ending"), in the words
 // of the website's Domains and SSL tab (renewalNotice in dns-help.ts): its
 // cause, and what follows. certificatesOff: certificates are not set up on
-// this server, as the list shows it (certificatesOffOn: any website's alias
+// this server, as the list shows it (certificatesOffOn: the server's
+// certificates_set_up, or from a server before it any website's alias
 // with https "off"; the setting is the server's, so one website tells it
-// for all; where none has such an alias, Home cannot tell). Otherwise the
+// for all; where an older server's websites have no such alias, Home
+// cannot tell). Otherwise the
 // list says whether the website's folder was changed, so that cause is
 // named; otherwise the notice's own: the panel does not show why, and DNS
 // is the most common cause. Home lists it only for a website that runs.
-function notRenewed(site: Website, until: Date, now: Date, admin: boolean, certificatesOff: boolean, hostName?: string) {
+// canFiles: a customer's login may open the website's Files, its step for
+// a changed folder.
+function notRenewed(site: Website, until: Date, now: Date, admin: boolean, certificatesOff: boolean, hostName?: string, canFiles = false) {
   return renewalNotice({ domain: site.domain, day: day(until.toISOString()), daysLeft: Math.ceil((until.getTime() - now.getTime()) / dayMs), copied: site.https.source === "copied",
-    canCheck: false, address: { state: "unknown" }, admin, hostName, certificatesOff, folderChanged: site.site_folder_changed, state: site.state });
+    canCheck: false, address: { state: "unknown" }, admin, hostName, certificatesOff, folderChanged: site.site_folder_changed, state: site.state, canFiles });
 }
 
 // A website's last backup as the list carries it (last_backup, the panel's
@@ -344,12 +352,15 @@ export function homeModel(input: HomeInput): HomeModel {
   for (const site of sites.filter((s) => siteState(s.state).tone === "danger")) {
     add({ id: `site-${site.account_id}`, tone: "danger", impact: "visitors", title: `${site.domain} ${siteState(site.state).word.toLowerCase()}`, detail: "Its page says what to do.", action: { label: "Open it", to: sitePage(site) } });
   }
-  for (const c of expired) add({ id: `cert-${c.site.account_id}`, tone: "danger", impact: "visitors", title: `${c.site.domain}: certificate expired`, detail: `Ended ${day(c.until!.toISOString())}`, action: { label: "Open Domains and SSL", to: sitePage(c.site, "domains") } }, `certificate:${c.site.account_id}`);
+  // Certificates not set up on this server (certificatesOffOn): an expired
+  // certificate is not renewed and a missing one never comes, so Home says
+  // why instead of promising one.
+  const certificatesOff = certificatesOffOn(sites);
+  for (const c of expired) add({ id: `cert-${c.site.account_id}`, tone: "danger", impact: "visitors", title: `${c.site.domain}: certificate expired`, detail: certificatesOff ? `Ended ${day(c.until!.toISOString())}. ${certificatesOffCause()}` : `Ended ${day(c.until!.toISOString())}`, action: { label: "Open Domains and SSL", to: sitePage(c.site, "domains") } }, `certificate:${c.site.account_id}`);
   // A certificate not renewed: why, as its Domains and SSL tab says it.
   // Certificates not set up: the step, with Domains and SSL, which shows
   // the installer's command. A changed folder is fixed on the website's
   // Settings tab; otherwise the domain is checked on Domains and SSL.
-  const certificatesOff = certificatesOffOn(sites);
   for (const c of ending) {
     const notice = notRenewed(c.site, c.until!, now, true, certificatesOff);
     const folder = notice.why === "folder-changed";
@@ -398,9 +409,15 @@ export function homeModel(input: HomeInput): HomeModel {
       detail: never.length === 1 ? `${noBackupRecord} ${backUpStep(1)}` : `${nameList(never.map((site) => site.domain))}. ${backUpStep(never.length)}`,
       action: never.length === 1 ? one(never[0]) : { label: "Open Backups", to: "/server/backups" } });
   }
+  // No certificate: it comes once the domain points here, unless
+  // certificates are not set up on this server; then why, and the
+  // installer's step as the Domains and SSL tab shows it (certificatesSetUp),
+  // its command in a block of its own.
   const none = certs.filter((c) => c.state === "none").map((c) => c.site);
   if (none.length) add({ id: "no-certificate", tone: "warning", impact: "soon", title: none.length === 1 ? `${none[0].domain} has no certificate` : `${none.length} websites have no certificate`,
-    detail: "It comes once the domain points here.", action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : { label: "Open Websites", to: "/websites" } });
+    detail: certificatesOff ? certificatesOffNone("this server", none.length) : "It comes once the domain points here.",
+    ...(certificatesOff ? { install: certificatesSetUp } : {}),
+    action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : { label: "Open Websites", to: "/websites" } });
   // An API token about to end, or ended and still listed: one item each,
   // with its name and day. Only for a viewer that reads the tokens.
   const tokens = input.tokens && !input.restricted ? data(input.tokens)?.items ?? [] : [];
@@ -684,39 +701,52 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
       add(0, site, { id: `state-${site.account_id}`, tone: "warning", title: `${name} has a state the panel does not know`, detail: "The panel cannot tell whether visitors reach the website.", next: contactYourHost });
     }
     if (site.state === "active" && site.site_folder_changed) {
-      // The file manager does not rename or replace public_html, so no link to Files.
+      // A public_html that was only renamed or moved goes back in Files; the
+      // rest is its host's (folderChanged in site-page.ts, as the website's
+      // Overview says).
+      const hostCan = onlyYourHostCan(folderChanged.hostCan, host);
       add(1, site, { id: `folder-${site.account_id}`, tone: "danger", title: `${name}: the website's folder was changed`, detail: "public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load.",
-        next: `Put public_html back as it was. If you cannot, contact ${yourHost}.` });
+        next: link(site, "files") ? `${folderChanged.renameBack} ${hostCan}` : `${hostCan} ${contactYourHost}`, ...openTab(site, "files") });
     }
     if (site.state === "active") {
       const certificate = certificateOf(site, now);
       const renews = `The panel asks for a new certificate every few hours. If none comes within a day, contact ${yourHost}.`;
       const check = link(site, "domains") ? `Check in ${siteTab("domains").label} that ${name} still points at your website. ${renews}` : contactYourHost;
+      // Certificates not set up: none comes, and only its host can set them
+      // up, so there is no link. Said of "your website's server", as the
+      // website's tabs say it to a customer (customerServer).
+      const here = customerServer;
+      const hostSetsUp = `${contactYourHost} ${onlyYourHostCan(`set up certificates on ${here}`, host)}`;
       if (certificate.state === "expired") {
-        add(1, site, { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired`, detail: `It ended ${day(certificate.until!.toISOString())}, so browsers warn visitors who open the website over https://.`, next: check, ...openTab(site, "domains") });
+        const ended = `It ended ${day(certificate.until!.toISOString())}, so browsers warn visitors who open the website over https://.`;
+        add(1, site, certificatesOff
+          ? { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired`, detail: `${ended} ${certificatesOffCause(here)}`, next: hostSetsUp }
+          : { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired`, detail: ended, next: check, ...openTab(site, "domains") });
       } else if (certificate.state === "ending") {
-        // Why, as its Domains and SSL tab says it, said of "your website"
-        // where the tab says "this server": Home names no server.
-        // Certificates not set up, and a changed folder: its host acts, so
-        // there is no link (Files does not change public_html itself, as the
-        // folder's own item says). Otherwise the domain is checked on
-        // Domains and SSL.
-        const notice = notRenewed(site, certificate.until!, now, false, certificatesOff, host);
+        // Why, as its Domains and SSL tab says it; the most common cause is
+        // said of "your website". Certificates not set up: its host acts,
+        // so there is no link. A changed folder: the folder's own step
+        // (folderBack in dns-help.ts, the folder item's words), with Files
+        // when this login may open it, else its host. Otherwise the domain
+        // is checked on Domains and SSL.
+        const notice = notRenewed(site, certificate.until!, now, false, certificatesOff, host, Boolean(link(site, "files")));
         const title = `${name}: certificate not renewed`;
         const ends = `It ends ${day(certificate.until!.toISOString())}.`;
         if (notice.why === "certificates-off") {
-          const here = "your website's server";
           const contact = certificatesOffContact(host, here);
           add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${certificatesOffCause(here)}`, next: `${contact[0].toUpperCase()}${contact.slice(1)}` });
         } else if (notice.why === "folder-changed") {
-          add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${plain(notice.cause)}`, next: `${plain(notice.next)} ${notice.after}` });
+          add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${plain(notice.cause)}`, next: `${plain(notice.next)} ${notice.after}`, ...(notice.go?.to === "files" ? openTab(site, "files") : {}) });
         } else {
           add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${plain(renewalCause(name, site.https.source === "copied", "your website"))}`,
             next: link(site, "domains") ? `Check in ${siteTab("domains").label} that ${name} still points at your website. ${notice.after}` : contactYourHost, ...openTab(site, "domains") });
         }
       } else if (certificate.state === "none") {
-        add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate`, detail: "Visitors cannot open the website over https:// without a security warning.",
-          next: link(site, "domains") ? `Point ${name} at your website with the DNS record shown in ${siteTab("domains").label}. A certificate then comes by itself; if none comes within a day, contact ${yourHost}.` : contactYourHost, ...openTab(site, "domains") });
+        const warns = "Visitors cannot open the website over https:// without a security warning.";
+        add(2, site, certificatesOff
+          ? { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate`, detail: `${warns} ${certificatesOffNone(here)}`, next: hostSetsUp }
+          : { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate`, detail: warns,
+            next: link(site, "domains") ? `Point ${name} at your website with the DNS record shown in ${siteTab("domains").label}. A certificate then comes by itself; if none comes within a day, contact ${yourHost}.` : contactYourHost, ...openTab(site, "domains") });
       }
     }
     if (site.usage && site.usage.disk_limit_bytes > 0 && quotaShare(site.usage) >= quotaWarnPercent) {

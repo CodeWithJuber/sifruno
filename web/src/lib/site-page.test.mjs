@@ -194,18 +194,23 @@ test("HTTPS: a renewal missed says why in Domains and SSL's words, for an admin 
       assert.equal(folder.detail, `${valid} ${whenOf(folderNotice)} ${dns.plain(folderNotice.cause)} ${stepOf(folderNotice.next)} ${dns.folderRetry}`);
       assert.ok(folderNotice.after.startsWith(dns.folderRetry));
     } else {
-      // A customer's step is its host, by name: the Domains tab's notice
-      // says it, and this line opens that tab. Files is no step: it does
-      // not rename, delete or re-permission public_html.
-      assert.deepEqual([folder.fix, folder.host], ["domains", undefined]);
-      assert.equal(folder.detail, `${valid} ${whenOf(folderNotice)} ${dns.plain(folderNotice.cause)}`);
-      assert.equal(folderNotice.go, undefined);
+      // A customer's step is the folder's own, as the Domains tab's notice
+      // says it to a login that can open Files: put a public_html that was
+      // only renamed or moved back in Files; the rest only its host can do
+      // (the screen adds "Only <host> can …"). One cause, one step, the
+      // same as the Serving visitors line and Home.
+      const filesNotice = notice({ admin, folderChanged: true, canFiles: true });
+      assert.deepEqual([folder.fix, folder.host], ["files", page.folderChanged.hostCan]);
+      assert.equal(folder.detail, `${valid} ${whenOf(filesNotice)} ${dns.plain(filesNotice.cause)} ${dns.folderBack} ${filesNotice.after}`);
+      assert.ok(stepOf(filesNotice.next).startsWith(`${dns.folderBack} Otherwise, contact `), stepOf(filesNotice.next));
+      assert.equal(page.folderChanged.renameBack, dns.folderBack);
+      assert.deepEqual(filesNotice.go, { label: "Go to Files", to: "files" });
     }
   }
   assert.equal(httpsOf({ https: ending, site_folder_changed: true }).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab. Then the panel tries again by itself, within a week.`);
-  assert.equal(httpsOf({ https: ending, site_folder_changed: true }, true).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate.`);
-  // A customer is never sent to Settings or Files for it, and nothing names the server's insides.
-  assert.doesNotMatch(httpsOf({ https: ending, site_folder_changed: true }, true).detail, /Settings|\bFiles\b|journalctl|on the server/);
+  assert.equal(httpsOf({ https: ending, site_folder_changed: true }, true).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Then the panel tries again by itself, within a week.`);
+  // A customer is never sent to Settings for it, and nothing names the server's insides.
+  assert.doesNotMatch(httpsOf({ https: ending, site_folder_changed: true }, true).detail, /Settings|journalctl|on the server/);
   // An expired certificate keeps its own words; the folder does not change them.
   assert.match(httpsOf({ https: { on: true, not_after: "2026-11-20T00:00:00Z" }, site_folder_changed: true }).detail, /^The certificate expired on /);
 });
@@ -244,6 +249,64 @@ test("HTTPS: certificates not set up on this server are the cause, when an alias
     assert.equal(page.certificatesOff({ aliases }), domainsApi.certificatesNotSetUp({ aliases }), `${a} ${b}`);
   }
   assert.equal(page.certificatesOff({ aliases: [] }), false);
+});
+
+// The server says whether it has a certificate manager
+// (certificates_set_up in GET /api/v1/websites/sites/{account_id}, the
+// same for every website), so a website with no other domain is told too.
+// A server before the field is read by its aliases, as before.
+test("HTTPS: certificates not set up, as the server says it, for any website; an older server by its aliases", () => {
+  const off = { https: ending, certificates_set_up: false };
+  const admin = httpsOf(off);
+  const notice = renewalNotice({ certificatesOff: true });
+  assert.deepEqual([admin.state, admin.fix, admin.host], ["attention", "domains", undefined]);
+  assert.equal(admin.detail, `${validFor} ${dns.plain(notice.cause)} ${stepOf(notice.next)}`);
+  const customer = httpsOf(off, true);
+  // A customer's words name "your website's server", as the notice and its Home do.
+  assert.deepEqual([customer.state, customer.fix, customer.host], ["attention", undefined, "set up certificates on your website's server"]);
+  assert.equal(customer.detail, `${validFor} Certificates are not set up on your website's server, so the panel cannot renew it.`);
+  assert.equal(customer.detail, `${validFor} ${dns.plain(renewalNotice({ certificatesOff: true, admin: false }).cause)}`);
+  // The server's word wins over the aliases: set up, an alias that says off is not the cause.
+  assert.match(httpsOf({ https: ending, aliases: offAlias, certificates_set_up: true }).detail, /The most common cause is that example\.com no longer points at this server\./);
+  // One rule, the Domains tab's and Home's (certificatesOffFor in dns-help.ts).
+  for (const setUp of [undefined, true, false]) for (const aliases of [[], offAlias, [{ name: "www.example.com", https: "on" }], [{ name: "www.example.com", https: "pending" }]]) {
+    const read = { aliases, ...(setUp === undefined ? {} : { certificates_set_up: setUp }) };
+    const want = setUp === undefined ? aliases.some((a) => a.https === "off") : !setUp;
+    assert.equal(page.certificatesOff(read), want, JSON.stringify(read));
+    assert.equal(page.certificatesOff(read), domainsApi.certificatesNotSetUp(read), JSON.stringify(read));
+    assert.equal(page.certificatesOff(read), dns.certificatesOffFor(read), JSON.stringify(read));
+  }
+});
+
+// No certificate at all, on a server without a certificate manager: the
+// panel will never get one, so the line does not say "yet". The admin's
+// step is the Domains tab's (alwaysHttps there shows the installer's
+// command); a customer's is its host's.
+test("HTTPS: no certificate while certificates are not set up says why, and who sets them up", () => {
+  const none = { on: false, not_after: "" };
+  const admin = httpsOf({ https: none, certificates_set_up: false });
+  assert.deepEqual([admin.state, admin.fix, admin.host], ["problem", "domains", undefined]);
+  assert.equal(admin.detail, "No certificate: visitors reach the website over http. Certificates are not set up on this server, so the panel cannot get one. Set up certificates on this server; websites then get certificates by themselves.");
+  const customer = httpsOf({ https: none, certificates_set_up: false }, true);
+  assert.deepEqual([customer.state, customer.fix, customer.host], ["problem", undefined, "set up certificates on your website's server"]);
+  assert.equal(customer.detail, "No certificate: visitors reach the website over http. Certificates are not set up on your website's server, so the panel cannot get one.");
+  // The cause in the words Home and the Domains tab use (dns-help.ts).
+  assert.ok(admin.detail.includes(dns.certificatesOffNone()), admin.detail);
+  assert.ok(customer.detail.includes(dns.certificatesOffNone(dns.customerServer)), customer.detail);
+  assert.equal(dns.certificatesOffNone(), "Certificates are not set up on this server, so the panel cannot get one.");
+  // An older server: an alias that says off tells it as well.
+  assert.equal(httpsOf({ https: none, aliases: offAlias }).detail, admin.detail);
+  // Certificates set up, or a server that cannot tell: the certificate comes once the domain points here.
+  for (const change of [{ certificates_set_up: true }, {}, { certificates_set_up: true, aliases: offAlias }]) {
+    assert.equal(httpsOf({ https: none, ...change }).detail, "No certificate yet: visitors reach the website over http.", JSON.stringify(change));
+  }
+  // An expired certificate is not renewed either.
+  const expired = { on: true, not_after: "2026-11-20T00:00:00Z" };
+  const ended = `The certificate expired on ${websites.dayLabel(new Date(expired.not_after))}. Visitors see a security warning.`;
+  assert.equal(httpsOf({ https: expired, certificates_set_up: false }).detail, `${ended} ${dns.certificatesOffCause()} Set up certificates on this server; the panel then gets a new one by itself.`);
+  const expiredCustomer = httpsOf({ https: expired, certificates_set_up: false }, true);
+  assert.deepEqual([expiredCustomer.detail, expiredCustomer.fix, expiredCustomer.host], [`${ended} ${dns.certificatesOffCause(dns.customerServer)}`, undefined, "set up certificates on your website's server"]);
+  assert.equal(httpsOf({ https: expired, certificates_set_up: true }).detail, ended);
 });
 
 // Finding 2: the renewal loop skips an account that is not active (Run in
@@ -462,6 +525,9 @@ test("no line of a customer's checklist sends it to Settings or names an admin's
     // A certificate that missed its renewal, for every cause the line can name.
     { https: ending }, { https: { ...ending, source: "copied" } }, { https: ending, site_folder_changed: true }, { https: ending, aliases: offAlias },
     { https: ending, state: "suspended" }, { https: ending, state: "recovery_required" },
+    // Certificates not set up on this server, as the server says it.
+    { https: { on: false, not_after: "" }, certificates_set_up: false }, { https: { on: true, not_after: "2026-11-20T00:00:00Z" }, certificates_set_up: false },
+    { https: ending, certificates_set_up: false }, { https: ending, certificates_set_up: false, site_folder_changed: true },
   ];
   const backupReads = [ok, { failed: true }, { data: backups({ configured: false }), failed: false }, { data: backups({ ready: false }), failed: false }, { data: backups(), failed: false },
     { data: backups({ last_backup: job("backup", "failed", "2026-11-24T02:31:00Z") }), failed: false }];
@@ -483,10 +549,10 @@ test("a customer's lines say what only its host can do, and where it can act its
   const serving = (change) => line(customerLines(change), "serving");
   assert.deepEqual([serving({ state: "recovery_required" }).fix, serving({ state: "recovery_required" }).host], [undefined, "run that check"]);
   assert.deepEqual([serving({ state: "partly_deleted" }).fix, serving({ state: "partly_deleted" }).host], [undefined, "delete the rest"]);
-  // Its own folder is its own to put back, in Files.
+  // A renamed folder is its own to put back, in Files; the rest is its host's.
   const folder = serving({ site_folder_changed: true });
-  assert.deepEqual([folder.state, folder.fix, folder.host], ["problem", "files", undefined]);
-  assert.match(folder.detail, /Put the old public_html back in Files\.$/);
+  assert.deepEqual([folder.state, folder.fix, folder.host], ["problem", "files", "make the website use public_html as it is now"]);
+  assert.ok(folder.detail.endsWith(" If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html."), folder.detail);
   const php = line(customerLines({ php_version: "8.1" }), "php");
   assert.deepEqual([php.state, php.fix, php.host], ["problem", undefined, "change the website's PHP version"]);
   assert.equal(php.detail, "PHP 8.1 is not one of the versions installed on this server (8.2, 8.3).");
@@ -496,6 +562,32 @@ test("a customer's lines say what only its host can do, and where it can act its
   // The disk: free space in Files; only the host raises the limit.
   const disk = line(customerLines({}, { data: usage(8.5 * gib, 10 * gib), failed: false }), "disk");
   assert.deepEqual([disk.state, disk.fix, disk.host], ["attention", "files", "raise the disk limit"]);
+});
+
+// A changed folder (site_folder_changed) for the website's customer: Files
+// renames another folder to public_html, so a public_html that was only
+// renamed or moved goes back, the same folder, and the website serves
+// again; Files never renames, deletes or re-permissions public_html itself
+// or the home (TestWebsiteFilesPutARenamedSiteFolderBack in
+// internal/api/website_files_test.go). Using public_html as it is now is
+// the admin's folder action (adminOnly), on Settings.
+// Files' Rename takes a name only (checkName in files-api.ts refuses "/"),
+// and its Move keeps the name, so a folder moved into another folder takes
+// both: a Move to the home folder, then a Rename.
+test("the serving line of a changed folder: a customer puts it back in Files, and only its host can use the folder as it is now", () => {
+  const customer = line(customerLines({ site_folder_changed: true }), "serving");
+  assert.deepEqual([customer.state, customer.fix, customer.host], ["problem", "files", "make the website use public_html as it is now"]);
+  assert.equal(customer.detail, "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html.");
+  const files = read("./files-api.ts");
+  assert.match(files, /if \(name\.includes\("\/"\)\) return "A name cannot hold a slash/);
+  assert.match(files, /a move is a rename that keeps the name and changes\n\/\/ the folder/);
+  assert.equal(`${customer.detail} ${host.onlyYourHostCan(customer.host)}`, `${page.folderChanged.cause} ${page.folderChanged.renameBack} Only your host can make the website use public_html as it is now.`);
+  assert.doesNotMatch(`${customer.detail} ${customer.host}`, adminWords);
+  // Nothing promises Files can change public_html itself, its permissions or the home.
+  assert.doesNotMatch(customer.detail, /Put the old public_html back|permissions (in|back)|chmod/i);
+  // The admin is sent to the folder action on Settings, as before.
+  const admin = line(page.healthChecklist(site({ site_folder_changed: true }), ok, ok, now), "serving");
+  assert.deepEqual([admin.state, admin.fix, admin.host, admin.detail], ["problem", "settings", undefined, "The website's folder was changed from inside the hosting account, so the website may not load."]);
 });
 
 test("backups for a customer: only its host sets up storage, repairs or runs a backup; the tool's name is technical", () => {

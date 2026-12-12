@@ -7,8 +7,13 @@ import test from "node:test";
 
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
-// get-started.ts takes the words for a customer's host from your-host.ts.
-const gs = await import(moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(moduleURL(read("./your-host.ts"))))));
+// get-started.ts takes the words for a customer's host from your-host.ts,
+// and the installer's step and whether certificates are set up from
+// dns-help.ts, as the Domains tab and Home say them.
+const hostURL = moduleURL(read("./your-host.ts"));
+const dnsURL = moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(hostURL)));
+const dns = await import(dnsURL);
+const gs = await import(moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(hostURL)).replaceAll('"./dns-help"', JSON.stringify(dnsURL))));
 
 const id = (n) => n.toString(16).padStart(32, "0");
 const site = (change = {}) => ({
@@ -41,7 +46,14 @@ test("the panel's address: trusted, no name, wrong place, name without a certifi
   const none = gs.panelAddressStep(ok({ available: false, detail: "no name" }), "http://127.0.0.1:8080");
   assert.equal(none.state, "todo");
   assert.equal(none.action.kind, "how");
-  assert.ok(none.action.lines.some((line) => line.includes("--panel-host panel.example.com --acme-email")));
+  // The installer again, as the guide runs it (dns-help.ts): the get.sh on
+  // the server, with the options it was installed with, the name and an
+  // address the admin reads; never ./install.sh, which a server installed
+  // the main way does not have, nor an address Let's Encrypt refuses.
+  const install = none.action.lines.filter((line) => typeof line !== "string");
+  assert.deepEqual(install, [dns.panelNameSetUp]);
+  assert.match(install[0].command, /^sudo bash \/usr\/local\/lib\/sifruno\/bin\/get\.sh --version RELEASE -- OPTIONS --panel-host PANEL-NAME --acme-email YOUR-ADDRESS$/);
+  assert.doesNotMatch(JSON.stringify(none.action.lines), /\.\/install\.sh|you@example\.com|as root/);
 
   const elsewhere = gs.panelAddressStep(ok({ available: false, address: origin }), "http://127.0.0.1:8080");
   assert.equal(elsewhere.state, "todo");
@@ -147,6 +159,41 @@ test("Always use HTTPS: after a certificate, every certified site on", () => {
   const done = gs.alwaysHttpsStep(ok([site(), site({ account_id: id(2), https: { on: false, not_after: "" } }), site({ account_id: id(3), state: "suspended", always_https: false })]));
   assert.equal(done.state, "done");
   assert.equal(done.status, "1 website sends visitors to https://. 1 website follows once its certificate comes.");
+  // The server says certificates are set up: as before.
+  assert.deepEqual(gs.alwaysHttpsStep(ok([site({ certificates_set_up: true }), site({ account_id: id(2), https: { on: false, not_after: "" }, certificates_set_up: true })])).status, done.status);
+});
+
+// Certificates not set up on this server (certificates_set_up false, or on
+// an older server an alias that says off: certificatesOffOn in
+// dns-help.ts, the rule Home's own items use): a website without a
+// certificate gets none, so the step is not done and never says one comes.
+// It opens that website's Domains and SSL tab, which shows the installer's
+// step.
+test("Always use HTTPS while certificates are not set up: a website without one gets none, and the step says so", () => {
+  const off = { certificates_set_up: false };
+  const noCert = { https: { on: false, not_after: "" } };
+  const one = gs.alwaysHttpsStep(ok([site({ ...noCert, ...off })]));
+  assert.equal(one.state, "todo");
+  assert.equal(one.status, "No website has a certificate. Certificates are not set up on this server, so the panel cannot get one.");
+  assert.ok(one.status.endsWith(dns.certificatesOffNone()));
+  assert.deepEqual(one.action, { kind: "page", label: "Open Domains and SSL", to: `/websites/sites/${id(1)}/domains` });
+  const two = gs.alwaysHttpsStep(ok([site({ ...noCert, ...off }), site({ account_id: id(2), ...noCert, ...off })]));
+  assert.equal(two.status, "No website has a certificate. Certificates are not set up on this server, so the panel cannot get any.");
+  // Some have one: they send visitors to https://, and the rest get none.
+  const some = gs.alwaysHttpsStep(ok([site(off), site({ account_id: id(2), domain: "bare.example", ...noCert, ...off }), site({ account_id: id(3), state: "suspended", always_https: false, ...off })]));
+  assert.equal(some.state, "todo");
+  assert.equal(some.status, "1 website sends visitors to https://. 1 website has no certificate. Certificates are not set up on this server, so the panel cannot get one.");
+  assert.deepEqual(some.action, { kind: "page", label: "Open Domains and SSL", to: `/websites/sites/${id(2)}/domains` });
+  const many = gs.alwaysHttpsStep(ok([site(off), site({ account_id: id(2), ...noCert, ...off }), site({ account_id: id(4), ...noCert, ...off })]));
+  assert.equal(many.status, "1 website sends visitors to https://. 2 websites have no certificate. Certificates are not set up on this server, so the panel cannot get any.");
+  // An older server: any website's alias that says off tells it for all.
+  const older = gs.alwaysHttpsStep(ok([site({ aliases: [{ name: "www.example.com", https: "off" }] }), site({ account_id: id(2), domain: "bare.example", ...noCert })]));
+  assert.deepEqual([older.state, older.status], [some.state, some.status]);
+  // Every certified website on, and none without: done, as before.
+  assert.equal(gs.alwaysHttpsStep(ok([site(off)])).state, "done");
+  // A website that still answers on plain http:// is the step to take first.
+  assert.equal(gs.alwaysHttpsStep(ok([site({ ...off, always_https: false }), site({ account_id: id(2), ...noCert, ...off })])).status, "example.com still answers on plain http://.");
+  for (const step of [one, two, some, many, older]) assert.doesNotMatch(step.status, /once its certificate comes|by itself|points at/);
 });
 
 test("progress counts the required steps, and the next step is the first one the owner can act on", () => {

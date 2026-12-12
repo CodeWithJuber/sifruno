@@ -12,7 +12,9 @@ import test from "node:test";
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const yourHostURL = moduleURL(read("./your-host.ts"));
-const getStartedURL = moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(yourHostURL)));
+// get-started.ts takes the installer's step and whether certificates are set up from dns-help.ts.
+const dnsURL = moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(yourHostURL)));
+const getStartedURL = moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(yourHostURL)).replaceAll('"./dns-help"', JSON.stringify(dnsURL)));
 const formatURL = moduleURL(read("./format.ts"));
 // The customer's Home takes each tab's label, address and routes from
 // site-page.ts, and the words for disk space and limits from the API modules.
@@ -30,7 +32,6 @@ const alertsURL = moduleURL(read("./alerts-api.ts"));
 // A certificate not renewed is said in Domains and SSL's words (dns-help.ts
 // renewalNotice), and a website's old or missing backup in the Backups
 // page's (backup-status.ts).
-const dnsURL = moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(yourHostURL)));
 const backupStatusURL = moduleURL(read("./backup-status.ts").replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)).replaceAll('"./site-page"', JSON.stringify(sitePageURL)));
 const home = await import(moduleURL(read("../shell/home-model.ts").replace('"../lib/get-started"', JSON.stringify(getStartedURL)).replace('"../lib/format"', JSON.stringify(formatURL))
   .replace('"../lib/site-page"', JSON.stringify(sitePageURL)).replace('"../lib/site-tools-api"', JSON.stringify(toolsURL)).replaceAll('"../lib/websites-api"', JSON.stringify(websitesURL))
@@ -439,8 +440,10 @@ test("a link shows only when this login may open its tab, and never leads to an 
   assert.equal(item(`check-${id(3)}`).next, "Only your host can check this website. Contact your host.");
   assert.equal(item(`deleted-${id(4)}`).next, "Only your host can finish deleting this website.");
   assert.equal(item(`state-${id(5)}`).next, "Contact your host.");
-  for (const key of [`suspended-${id(2)}`, `check-${id(3)}`, `deleted-${id(4)}`, `state-${id(5)}`, `folder-${id(6)}`]) assert.equal(item(key).action, undefined, key);
-  assert.match(item(`folder-${id(6)}`).next, /^Put public_html back as it was\. If you cannot, contact your host\.$/);
+  for (const key of [`suspended-${id(2)}`, `check-${id(3)}`, `deleted-${id(4)}`, `state-${id(5)}`]) assert.equal(item(key).action, undefined, key);
+  // A renamed folder is the customer's to rename back, in Files; the rest is its host's.
+  assert.equal(item(`folder-${id(6)}`).next, "If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Only your host can make the website use public_html as it is now.");
+  assert.deepEqual(item(`folder-${id(6)}`).action, { label: "Open Files", to: `/websites/sites/${id(6)}/files` });
   // Where the customer can act, the button opens the tab that does it.
   assert.deepEqual(item(`cert-${id(1)}`).action, { label: "Open Domains and SSL", to: `/websites/sites/${id(1)}/domains` });
   assert.equal(item(`cert-${id(1)}`).tone, "danger");
@@ -720,27 +723,36 @@ test("a customer's certificate not renewed: the most common cause, where to chec
   assert.equal(noTab.attention.find((a) => a.id === `cert-${id(8)}`).next, "Contact your host.");
 });
 
-// Finding 7: Files does not rename, delete or change the permissions of
-// public_html (lockedFile in internal/api/website_files.go), and only an
-// admin can use the folder as it is now, so a customer is told to contact
-// its host and what to tell them, with no Files link, as the folder's own
-// item gives none.
-test("a customer's certificate not renewed while the website's folder is changed: the folder is the cause, and its host is told", () => {
-  const m = customer([own(6, "atelier.example.com", { site_folder_changed: true, https: { on: true, not_after: "2026-12-10T00:00:00Z" } })]);
+// One cause, one step: a changed folder stops the certificate as well, and
+// what puts the folder back is the folder's own item's step (folderChanged
+// in site-page.ts): Files renames or moves another folder to public_html,
+// so one that was only renamed or moved goes back, and the panel then
+// tries again. Files never changes public_html itself, and only an admin
+// can use the folder as it is now, so otherwise the customer contacts its
+// host and tells them what changed. The Domains tab's notice says the same.
+test("a customer's certificate not renewed while the website's folder is changed: the folder is the cause, with the folder's step", () => {
+  const ending = { site_folder_changed: true, https: { on: true, not_after: "2026-12-10T00:00:00Z" } };
+  const m = customer([own(6, "atelier.example.com", ending)]);
   const item = m.attention.find((a) => a.id === `cert-${id(6)}`);
   assert.equal(item.tone, "warning");
   assert.equal(item.detail, `It ends ${dateOf("2026-12-10T00:00:00Z")}. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate.`);
   assert.ok(item.detail.endsWith(dns.plain(renewal({ folderChanged: true }).cause)));
-  assert.equal(item.next, "Next step: contact your host before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week.");
-  assert.equal(item.next, `${dns.plain(renewal({ folderChanged: true }).next)} ${renewal({ folderChanged: true }).after}`);
-  assert.equal(item.action, undefined, "no Files link");
-  assert.doesNotMatch(`${item.detail} ${item.next}`, /points at|6 hours|Settings|\bFiles\b/);
-  // The folder's own item is still there, first, with no Files link either.
+  assert.equal(item.next, "Next step: if it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Otherwise, contact your host before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week.");
+  assert.equal(item.next, `${dns.plain(renewal({ folderChanged: true, canFiles: true }).next)} ${renewal({ folderChanged: true, canFiles: true }).after}`);
+  assert.ok(item.next.includes(dns.folderBack.replace(/^I/, "i")));
+  assert.equal(pageModule.folderChanged.renameBack, dns.folderBack, "the folder item's words");
+  assert.deepEqual(item.action, { label: "Open Files", to: `/websites/sites/${id(6)}/files` });
+  assert.doesNotMatch(`${item.detail} ${item.next}`, /points at|6 hours|Settings/);
+  // The folder's own item is still there, first, with Files, where a renamed folder goes back.
   assert.deepEqual(m.attention.map((a) => a.id), [`folder-${id(6)}`, `cert-${id(6)}`]);
-  assert.equal(m.attention[0].action, undefined);
+  assert.deepEqual(m.attention[0].action, { label: "Open Files", to: `/websites/sites/${id(6)}/files` });
   // The host by its name.
-  const named = customer([own(6, "atelier.example.com", { site_folder_changed: true, https: { on: true, not_after: "2026-12-10T00:00:00Z" } })], { hostName: "HostLelo" }).attention.find((a) => a.id === `cert-${id(6)}`);
-  assert.match(named.next, /^Next step: contact HostLelo \(your host\) before then, and tell them/);
+  const named = customer([own(6, "atelier.example.com", ending)], { hostName: "HostLelo" }).attention.find((a) => a.id === `cert-${id(6)}`);
+  assert.match(named.next, /Otherwise, contact HostLelo \(your host\) before then, and tell them/);
+  // A login that cannot open Files: only its host, with no link.
+  const noFiles = customer([own(6, "atelier.example.com", ending)], { can: (route) => can(route) && route !== "GET /api/v1/websites/sites/{account_id}/files" }).attention.find((a) => a.id === `cert-${id(6)}`);
+  assert.equal(noFiles.next, "Next step: contact your host before then, and tell them the website's folder, public_html, was changed. Then the panel tries again by itself, within a week.");
+  assert.equal(noFiles.action, undefined);
 });
 
 test("the admin's certificate not renewed: the folder is the cause when it changed, with the website's Settings; otherwise DNS, with Domains and SSL", () => {
@@ -797,12 +809,12 @@ test("a customer's certificate not renewed: certificates not set up, said of its
   const m = customer([own(8, "forge.example.com", ending), own(9, "deli.example.com", { aliases: offAlias })]);
   const item = m.attention.find((a) => a.id === `cert-${id(8)}`);
   assert.equal(item.title, "forge.example.com: certificate not renewed");
-  // The notice's words; Home names no server, so "this server" is "your website's server".
+  // The notice's words: a customer's name "your website's server", on its Home as on the tab.
   assert.equal(item.detail, `It ends ${dateOf("2026-12-10T00:00:00Z")}. Certificates are not set up on your website's server, so the panel cannot renew it.`);
-  assert.equal(dns.certificatesOffCause(), dns.plain(renewal({ certificatesOff: true }).cause));
+  assert.equal(dns.certificatesOffCause(dns.customerServer), dns.plain(renewal({ certificatesOff: true }).cause));
   assert.ok(item.detail.endsWith(dns.certificatesOffCause("your website's server")));
   assert.equal(item.next, "Contact your host before then. Only your host can set up certificates on your website's server.");
-  assert.equal(`Next step: ${dns.certificatesOffContact()}`, dns.plain(renewal({ certificatesOff: true }).next), "the notice's step");
+  assert.equal(`Next step: ${dns.certificatesOffContact(undefined, dns.customerServer)}`, dns.plain(renewal({ certificatesOff: true }).next), "the notice's step");
   assert.equal(item.action, undefined, "only its host can act: no link");
   assert.doesNotMatch(words(m), adminScreens);
   assert.doesNotMatch(`${item.detail} ${item.next}`, /6 hours|most common cause|points at|install/);
@@ -810,6 +822,98 @@ test("a customer's certificate not renewed: certificates not set up, said of its
   assert.equal(named.next, "Contact HostLelo (your host) before then. Only HostLelo (your host) can set up certificates on your website's server.");
   // No alias that says so: the most common cause stays.
   assert.match(customer([own(8, "forge.example.com", ending)]).attention[0].detail, /The most common cause is that forge\.example\.com no longer points at your website\./);
+});
+
+// The server says whether it has a certificate manager
+// (certificates_set_up in the Websites list, the same for every website),
+// so a website with no certificate is not promised one that will never
+// come: the admin is told to set certificates up, with the installer; a
+// customer, that only its host can. A server before the field is read by
+// its aliases, as above.
+const noCertificate = { https: { on: false, not_after: "" } };
+const coveredAlias = (domain) => [{ name: `www.${domain}`, https: "on" }];
+test("the admin's website with no certificate while certificates are not set up on this server: why, and the installer, not a promise", () => {
+  // One website has every alias covered, the other none; the server says certificates are not set up.
+  const m = home.homeModel({ ...ready, websites: ok([site(1, { certificates_set_up: false, aliases: coveredAlias("site1.example.com") }), site(2, { ...noCertificate, certificates_set_up: false })]) });
+  const item = m.attention.find((a) => a.id === "no-certificate");
+  assert.equal(item.title, "site2.example.com has no certificate");
+  // Why, then the installer's step as the Domains tab's notice shows it,
+  // its command in a block of its own (Home.tsx).
+  assert.equal(item.detail, "Certificates are not set up on this server, so the panel cannot get one.");
+  assert.equal(item.detail, dns.certificatesOffNone());
+  assert.deepEqual(item.install, dns.certificatesSetUp);
+  assert.deepEqual(item.action, { label: "Open Domains and SSL", to: `/websites/sites/${id(2)}/domains` });
+  assert.doesNotMatch(item.detail, /comes once|points here/);
+  // Several websites: "any", not "one", and the list.
+  const many = home.homeModel({ ...ready, websites: ok([site(1, { ...noCertificate, certificates_set_up: false }), site(2, { ...noCertificate, certificates_set_up: false })]) }).attention.find((a) => a.id === "no-certificate");
+  assert.deepEqual([many.title, many.detail, many.install, many.action], ["2 websites have no certificate", "Certificates are not set up on this server, so the panel cannot get any.", dns.certificatesSetUp, { label: "Open Websites", to: "/websites" }]);
+  assert.equal(many.detail, dns.certificatesOffNone("this server", 2));
+  // Get started's Always use HTTPS agrees: it promises no certificate either.
+  const step = m.setup.steps.find((s) => s.id === "always-https");
+  assert.equal(step.state, "todo");
+  assert.match(step.status, /Certificates are not set up on this server, so the panel cannot get one\.$/);
+  assert.doesNotMatch(step.status, /once its certificate comes|by itself/);
+  // Certificates set up, or an older server that cannot tell: it comes once the domain points here.
+  for (const change of [{ certificates_set_up: true }, {}]) {
+    const set = home.homeModel({ ...ready, websites: ok([site(2, { ...noCertificate, ...change })]) }).attention.find((a) => a.id === "no-certificate");
+    assert.equal(set.detail, "It comes once the domain points here.", JSON.stringify(change));
+    assert.equal(set.install, undefined, JSON.stringify(change));
+  }
+  // An older server: another website's alias that says off tells it.
+  const older = home.homeModel({ ...ready, websites: ok([site(1, { aliases: offAlias }), site(2, noCertificate)]) }).attention.find((a) => a.id === "no-certificate");
+  assert.deepEqual([older.detail, older.install], [item.detail, item.install]);
+  // A certificate not renewed, on a website with no alias: the server's word is enough.
+  const ending = home.homeModel({ ...ready, websites: ok([site(3, { https: { on: true, not_after: "2026-12-10T00:00:00Z" }, certificates_set_up: false })]) }).attention.find((a) => a.id === `cert-${id(3)}`);
+  assert.match(ending.detail, /Certificates are not set up on this server, so the panel cannot renew it\./);
+  // An expired certificate is not renewed either.
+  const expired = home.homeModel({ ...ready, websites: ok([site(2, { https: { on: true, not_after: "2026-11-20T00:00:00Z" }, certificates_set_up: false })]) }).attention.find((a) => a.id === `cert-${id(2)}`);
+  assert.equal(expired.detail, `Ended ${dateOf("2026-11-20T00:00:00Z")}. ${dns.certificatesOffCause()}`);
+  assert.equal(home.homeModel({ ...ready, websites: ok([site(2, { https: { on: true, not_after: "2026-11-20T00:00:00Z" }, certificates_set_up: true })]) }).attention.find((a) => a.id === `cert-${id(2)}`).detail, `Ended ${dateOf("2026-11-20T00:00:00Z")}`);
+});
+
+test("a customer's website with no certificate while certificates are not set up: why, and only its host can act", () => {
+  const off = { ...noCertificate, certificates_set_up: false };
+  const m = customer([own(7, "depot.example.com", off), own(8, "forge.example.com", { certificates_set_up: false, aliases: coveredAlias("forge.example.com") })]);
+  const item = m.attention.find((a) => a.id === `cert-${id(7)}`);
+  assert.equal(item.title, "depot.example.com has no certificate");
+  assert.equal(item.detail, "Visitors cannot open the website over https:// without a security warning. Certificates are not set up on your website's server, so the panel cannot get one.");
+  assert.ok(item.detail.endsWith(dns.certificatesOffNone("your website's server")));
+  assert.equal(item.next, "Contact your host. Only your host can set up certificates on your website's server.");
+  assert.equal(item.action, undefined, "only its host can act: no link");
+  assert.doesNotMatch(`${item.detail} ${item.next}`, /comes by itself|within a day|Point |install/);
+  assert.doesNotMatch(words(m), adminScreens);
+  // The website whose certificate covers it all has no item.
+  assert.equal(m.attention.some((a) => a.id === `cert-${id(8)}`), false);
+  assert.equal(customer([own(7, "depot.example.com", off)], { hostName: "HostLelo" }).attention[0].next, "Contact HostLelo (your host). Only HostLelo (your host) can set up certificates on your website's server.");
+  // Set up, or an older server that cannot tell: as before.
+  for (const change of [{ certificates_set_up: true }, {}]) {
+    assert.match(customer([own(7, "depot.example.com", { ...noCertificate, ...change })]).attention[0].next, /^Point depot\.example\.com at your website/, JSON.stringify(change));
+  }
+  // An expired certificate is not renewed either.
+  const expired = customer([own(7, "depot.example.com", { https: { on: true, not_after: "2026-11-20T00:00:00Z" }, certificates_set_up: false })]).attention[0];
+  assert.equal(expired.detail, `It ended ${dateOf("2026-11-20T00:00:00Z")}, so browsers warn visitors who open the website over https://. ${dns.certificatesOffCause("your website's server")}`);
+  assert.deepEqual([expired.next, expired.action], [item.next, undefined]);
+  assert.doesNotMatch(expired.next, /every few hours/);
+});
+
+// A changed folder (site_folder_changed): Files renames another folder to
+// public_html, so one that was only renamed or moved goes back; Files never
+// changes public_html itself or the home, and using the folder as it is
+// now is the admin's. The website's Overview says the same
+// (folderChanged in site-page.ts).
+test("a customer's changed folder: rename it back in Files if it was only renamed; only its host can use the folder as it is now", () => {
+  const m = customer([own(6, "atelier.example.com", { site_folder_changed: true })]);
+  const item = m.attention.find((a) => a.id === `folder-${id(6)}`);
+  assert.equal(item.detail, "public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load.");
+  assert.equal(item.next, "If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Only your host can make the website use public_html as it is now.");
+  assert.equal(item.next, `${pageModule.folderChanged.renameBack} ${yourHost.onlyYourHostCan(pageModule.folderChanged.hostCan)}`);
+  assert.deepEqual(item.action, { label: "Open Files", to: tabs(6)[0] });
+  const named = customer([own(6, "atelier.example.com", { site_folder_changed: true })], { hostName: "HostLelo" }).attention[0];
+  assert.match(named.next, /Only HostLelo \(your host\) can make the website use public_html as it is now\.$/);
+  // A login without Files: only its host.
+  const noFiles = customer([own(6, "atelier.example.com", { site_folder_changed: true })], { can: (route) => can(route) && route !== "GET /api/v1/websites/sites/{account_id}/files" }).attention[0];
+  assert.deepEqual([noFiles.action, noFiles.next], [undefined, "Only your host can make the website use public_html as it is now. Contact your host."]);
+  assert.doesNotMatch(words(m), adminScreens);
 });
 
 // Finding 5: the nightly backup takes only active and suspended websites

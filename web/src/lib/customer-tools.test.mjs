@@ -16,7 +16,9 @@ const noIcons = (source) => source.replace(/^import \{([^}]+)\} from "lucide-rea
 const tools = await import(moduleURL(noIcons(read("../shell/tools.ts"))));
 const pages = await import(moduleURL(noIcons(read("../shell/pages.ts"))));
 const yourHostURL = moduleURL(read("./your-host.ts"));
-const getStartedURL = moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(yourHostURL)));
+// get-started.ts takes the installer's step and whether certificates are set up from dns-help.ts.
+const dnsURL = moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(yourHostURL)));
+const getStartedURL = moduleURL(read("./get-started.ts").replace('"./your-host"', JSON.stringify(yourHostURL)).replaceAll('"./dns-help"', JSON.stringify(dnsURL)));
 const formatURL = moduleURL(read("./format.ts"));
 const sitesURL = moduleURL(read("./sites-api.ts"));
 const websitesURL = moduleURL(read("./websites-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL)));
@@ -31,7 +33,6 @@ const viewURL = moduleURL(read("./website-view.ts")
 // The admin's Home folds in the server's checks (alerts-api.ts: a finding's words, order and fix).
 const alertsURL = moduleURL(read("./alerts-api.ts"));
 // A certificate not renewed in Domains and SSL's words; an old or missing backup in the Backups page's.
-const dnsURL = moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(yourHostURL)));
 const backupStatusURL = moduleURL(read("./backup-status.ts").replaceAll('"./site-backups-api"', JSON.stringify(backupsURL)).replaceAll('"./site-page"', JSON.stringify(sitePageURL)));
 const home = await import(moduleURL(read("../shell/home-model.ts").replace('"../lib/get-started"', JSON.stringify(getStartedURL)).replace('"../lib/format"', JSON.stringify(formatURL))
   .replace('"../lib/site-page"', JSON.stringify(sitePageURL)).replace('"../lib/site-tools-api"', JSON.stringify(siteToolsURL)).replaceAll('"../lib/websites-api"', JSON.stringify(websitesURL))

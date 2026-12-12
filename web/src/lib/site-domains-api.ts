@@ -1,5 +1,5 @@
-import { parsePointTo } from "./dns-help";
-import type { PointTo } from "./dns-help";
+import { certificatesOffFor, certificatesSetUp, customerServer, parsePointTo } from "./dns-help";
+import type { InstallerStep, PointTo } from "./dns-help";
 import { validSession } from "./sites-api";
 import { dayLabel } from "./websites-api";
 import { hostLabel, onlyYourHostCan } from "./your-host";
@@ -37,6 +37,10 @@ export interface SiteDomains {
   // Always use HTTPS: true unless the site's owner turned it off. It sends
   // plain http to https only while a valid certificate is in force.
   always_https: boolean;
+  // Whether this server gets and renews websites' certificates: false when
+  // it was installed without --acme-email. Left out by a server from
+  // before it (certificatesNotSetUp reads the aliases then).
+  certificates_set_up?: boolean;
   aliases: WebsiteAlias[];
   // How many redirects the site has. The server lists them in redirects; if
   // it could not read them, redirects is shorter than this.
@@ -181,20 +185,23 @@ export function certificateOrigin(site: Pick<SiteDomains, "domain" | "https">, l
 }
 
 // Whether this server has no certificate manager (installed without
-// --acme-email): the server then marks every alias its certificate does
-// not cover "off" (websiteAliases in internal/api/websites_domains.go),
-// the read's only sign of it. A website without aliases, or whose
-// certificate covers them all, cannot tell.
-export const certificatesNotSetUp = (site: Pick<SiteDomains, "aliases">): boolean => site.aliases.some((alias) => alias.https === "off");
+// --acme-email): the read says it (certificates_set_up). A server before
+// that field marks every alias its certificate does not cover "off" only
+// then (websiteAliases in internal/api/websites_domains.go); there, a
+// website without aliases, or whose certificate covers them all, cannot
+// tell. One rule with Home and the Overview (certificatesOffFor).
+export const certificatesNotSetUp = (site: Pick<SiteDomains, "aliases" | "certificates_set_up">): boolean => certificatesOffFor(site);
 
 export const statusLabel = (status: 301 | 302) => status === 301 ? "301, moved for good" : "302, moved for now";
 
 // What "Always use HTTPS" can do now. ready: the switch works, and while it
 // is on it is in force. Otherwise the switch shows the setting but cannot
-// change, with why and what to do next.
+// change, with why and what to do next. install: for the admin while
+// certificates are not set up, the installer's step that sets them up,
+// shown after next with its command in a block (SiteDomains.tsx).
 export type AlwaysHttps =
   | { kind: "ready" }
-  | { kind: "not-live" | "no-certificates-here" | "no-certificate" | "expired"; why: string; next: string };
+  | { kind: "not-live" | "no-certificates-here" | "no-certificate" | "expired"; why: string; next: string; install?: InstallerStep };
 
 // admin: the reader runs this server and gets what to check on it, and
 // where. Anyone else is a customer (the default, as before): it gets a step
@@ -202,7 +209,7 @@ export type AlwaysHttps =
 // customer is never sent to the website's Settings actions, Hosting
 // accounts or the server. hostName names the host in a customer's words
 // (Settings, Your business); without it they say "your host".
-export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https" | "aliases">, now: Date = new Date(), admin = false, hostName?: string): AlwaysHttps {
+export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https" | "aliases" | "certificates_set_up">, now: Date = new Date(), admin = false, hostName?: string): AlwaysHttps {
   if (site.state !== "active") {
     if (site.state === "suspended") {
       return admin
@@ -214,9 +221,11 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
       : { kind: "not-live", why: "The hosting account needs a check before this can change.", next: onlyYourHostCan("run that check", hostName) };
   }
   if (!site.https.on) {
-    // An alias says "off" only when this server has no certificate manager.
+    // This server has no certificate manager: none comes until it is set up.
     if (certificatesNotSetUp(site)) {
-      return { kind: "no-certificates-here", why: "Certificates are not set up on this server, so the website has none and stays on http://.", next: admin ? "On the server, as root, run the installer again with your email address: ./install.sh --acme-email you@example.com. Websites then get certificates by themselves." : onlyYourHostCan("set up certificates on this server", hostName) };
+      return admin
+        ? { kind: "no-certificates-here", why: "Certificates are not set up on this server, so the website has none and stays on http://.", next: "Set up certificates on this server; websites then get certificates by themselves.", install: certificatesSetUp }
+        : { kind: "no-certificates-here", why: `Certificates are not set up on ${customerServer}, so the website has none and stays on http://.`, next: onlyYourHostCan(`set up certificates on ${customerServer}`, hostName) };
     }
     // The panel asks for one by itself once the domain points here, but
     // one may still not come (the certificate authority refuses or limits
@@ -227,13 +236,20 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
   }
   const until = site.https.not_after ? new Date(site.https.not_after) : undefined;
   if (until && !Number.isNaN(until.getTime()) && until.getTime() <= now.getTime()) {
-    return { kind: "expired", why: "This website's certificate has expired, so visitors stay on http:// until a new one is in force.", next: `Check on this tab that ${site.domain} still points at this server as shown below. The panel asks for a new certificate every few hours.` };
+    const why = "This website's certificate has expired, so visitors stay on http:// until a new one is in force.";
+    // Without a certificate manager no new one comes: say who sets it up.
+    if (certificatesNotSetUp(site)) {
+      return admin
+        ? { kind: "expired", why: `${why} Certificates are not set up on this server, so the panel cannot renew it.`, next: "Set up certificates on this server; the panel then gets a new certificate by itself.", install: certificatesSetUp }
+        : { kind: "expired", why: `${why} Certificates are not set up on ${customerServer}, so the panel cannot renew it.`, next: onlyYourHostCan(`set up certificates on ${customerServer}`, hostName) };
+    }
+    return { kind: "expired", why, next: `Check on this tab that ${site.domain} still points at this server as shown below. The panel asks for a new certificate every few hours.` };
   }
   return { kind: "ready" };
 }
 
 // What a change of the switch did, said once the server has saved it.
-export function alwaysHttpsOutcome(next: Pick<SiteDomains, "domain" | "state" | "https" | "aliases" | "always_https">, now: Date = new Date()): string {
+export function alwaysHttpsOutcome(next: Pick<SiteDomains, "domain" | "state" | "https" | "aliases" | "certificates_set_up" | "always_https">, now: Date = new Date()): string {
   if (!next.always_https) return "Always use HTTPS is off. Visitors can use both http:// and https://.";
   return alwaysHttps(next, now).kind === "ready"
     ? "Always use HTTPS is on. Visitors on http:// now go to https://."
@@ -276,11 +292,13 @@ export function parseSiteDomains(v: unknown): SiteDomains | undefined {
   const count = v.redirect_count;
   if (!aliases || !redirects || !Number.isSafeInteger(count) || (count as number) < redirects.length || (count as number) > maxRedirects) return undefined;
   if (typeof v.always_https !== "boolean") return undefined;
+  if (v.certificates_set_up !== undefined && typeof v.certificates_set_up !== "boolean") return undefined;
   const pointTo = v.point_to === undefined ? undefined : parsePointTo(v.point_to);
   if (v.point_to !== undefined && !pointTo) return undefined;
   return {
     account_id: v.account_id, domain: v.domain, username: v.username, state: v.state, revision: v.revision as number, site_folder_changed: v.site_folder_changed,
-    https: { on: https.on, not_after: https.not_after, ...(https.source === "copied" ? { source: "copied" as const } : {}) }, always_https: v.always_https, aliases, redirect_count: count as number, redirects,
+    https: { on: https.on, not_after: https.not_after, ...(https.source === "copied" ? { source: "copied" as const } : {}) }, always_https: v.always_https,
+    ...(typeof v.certificates_set_up === "boolean" ? { certificates_set_up: v.certificates_set_up } : {}), aliases, redirect_count: count as number, redirects,
     ...(pointTo ? { point_to: pointTo } : {}),
   };
 }

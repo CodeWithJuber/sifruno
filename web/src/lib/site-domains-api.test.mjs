@@ -79,6 +79,53 @@ test("certificates are not set up on this server when an alias says off", () => 
   assert.equal(api.certificatesNotSetUp({ ...site, aliases: [] }), false);
 });
 
+// The server says whether it has a certificate manager
+// (certificates_set_up, Website in internal/api/websites.go), the same for
+// every website, so a website with no other domain is told too. A server
+// before the field sends none: its aliases tell it, as above.
+test("certificates not set up, as the server says it, with the aliases of an older server as the fallback", async () => {
+  const site = api.parseSiteDomains(detail());
+  assert.equal("certificates_set_up" in site, false, "an older server sends none");
+  assert.equal(api.parseSiteDomains(detail({ certificates_set_up: false })).certificates_set_up, false);
+  assert.equal(api.parseSiteDomains(detail({ certificates_set_up: true })).certificates_set_up, true);
+  for (const bad of [null, "false", 0, 1, {}]) assert.equal(api.parseSiteDomains(detail({ certificates_set_up: bad })), undefined, JSON.stringify(bad));
+  const off = api.parseSiteDomains(detail({ certificates_set_up: false, aliases: [] }));
+  assert.equal(api.certificatesNotSetUp(off), true, "no alias, and the server says so");
+  assert.equal(api.certificatesNotSetUp({ ...off, certificates_set_up: true, aliases: [{ name: "www.example.com", https: "off" }] }), false, "the server's word wins");
+  assert.equal(api.certificatesNotSetUp({ ...site, aliases: [{ name: "www.example.com", https: "off" }] }), true, "an older server: its alias");
+  // Always use HTTPS: no certificate, and none coming, for a website with no other domain.
+  const now = new Date("2026-11-26T12:00:00Z");
+  const none = { ...off, https: { on: false, not_after: "" } };
+  const admin = api.alwaysHttps(none, now, true);
+  assert.equal(admin.kind, "no-certificates-here");
+  assert.equal(admin.why, "Certificates are not set up on this server, so the website has none and stays on http://.");
+  const dns = await import(dnsURL);
+  // The step in a sentence, then the installer's own step as the tab's
+  // notice shows it: its command in a block of its own (SiteDomains.tsx).
+  assert.equal(admin.next, "Set up certificates on this server; websites then get certificates by themselves.");
+  assert.deepEqual(admin.install, dns.certificatesSetUp);
+  // A customer's words name "your website's server", as its Home does.
+  const customer = api.alwaysHttps(none, now, false, "HostLelo");
+  assert.equal(customer.why, "Certificates are not set up on your website's server, so the website has none and stays on http://.");
+  assert.equal(customer.next, "Only HostLelo (your host) can set up certificates on your website's server.");
+  assert.equal(customer.install, undefined);
+  // An expired certificate is not renewed either: no promise of a new one.
+  const expired = { ...off, https: { on: true, not_after: "2026-11-20T00:00:00Z" } };
+  const ended = api.alwaysHttps(expired, now, true);
+  assert.equal(ended.kind, "expired");
+  assert.equal(ended.why, "This website's certificate has expired, so visitors stay on http:// until a new one is in force. Certificates are not set up on this server, so the panel cannot renew it.");
+  assert.equal(ended.next, "Set up certificates on this server; the panel then gets a new certificate by itself.");
+  assert.deepEqual(ended.install, dns.certificatesSetUp);
+  const endedCustomer = api.alwaysHttps(expired, now, false);
+  assert.equal(endedCustomer.why, "This website's certificate has expired, so visitors stay on http:// until a new one is in force. Certificates are not set up on your website's server, so the panel cannot renew it.");
+  assert.equal(endedCustomer.next, host.onlyYourHostCan("set up certificates on your website's server"));
+  assert.equal(endedCustomer.install, undefined);
+  for (const words of [ended, endedCustomer]) assert.doesNotMatch(`${words.why} ${words.next}`, /every few hours|points at/);
+  for (const words of [customer, endedCustomer]) assert.doesNotMatch(`${words.why} ${words.next}`, /this server/);
+  assert.match(api.alwaysHttps({ ...expired, certificates_set_up: true }, now, true).next, /every few hours/);
+  assert.equal(api.alwaysHttps({ ...expired, certificates_set_up: true }, now, true).install, undefined);
+});
+
 // The setting is the server's, so Home asks it of every website it lists
 // (certificatesOffOn in dns-help.ts): one website's "off" alias tells it for
 // a website without aliases too. The same rule as the Domains tab's.
@@ -106,8 +153,11 @@ test("the Domains tab's not-renewed notice is told when certificates are off and
   // (Run in internal/acme/acme.go skips an account that is not active), so
   // the notice is told the website's state.
   assert.match(notice, /renewalNotice\(\{[^}]*state: site\.state/);
-  // The customer's step for a changed folder is its host: no Files button.
-  assert.doesNotMatch(notice, /\/files"/);
+  // A customer's step for a changed folder is Files when its login can
+  // open Files (siteTab's needs, as Home links it), else its host.
+  assert.match(notice, /renewalNotice\(\{[^}]*canFiles\b/);
+  assert.match(screen, /const canFiles = siteTab\("files"\)\.needs\.every\(viewer\.can\)/);
+  assert.match(notice, /go\?\.to === "files" && <Link to="\/websites\/sites\/\$accountId\/files"/);
   // Always use HTTPS reads certificates being off by the same rule.
   assert.match(readFileSync(new URL("./site-domains-api.ts", import.meta.url), "utf8"), /function alwaysHttps[^]*?if \(certificatesNotSetUp\(site\)\)/);
 });
@@ -272,7 +322,7 @@ test("Always use HTTPS says when the switch can change, why not, and what to do 
 
   const noManager = api.alwaysHttps({ ...site, https: { on: false, not_after: "" }, aliases: [{ name: "www.example.com", https: "off" }] }, now);
   assert.equal(noManager.kind, "no-certificates-here");
-  assert.equal(noManager.next, "Only your host can set up certificates on this server.");
+  assert.equal(noManager.next, "Only your host can set up certificates on your website's server.");
 
   // A customer's suspended website: its host suspended it, and only its
   // host can resume it. Nothing sends the customer to Settings.
@@ -303,7 +353,9 @@ test("Always use HTTPS says when the switch can change, why not, and what to do 
   const forAdmin = states(true);
   for (const state of forAdmin) assert.doesNotMatch(`${state.why} ${state.next}`, /your host|whoever runs this server/i, state.kind);
   assert.match(forAdmin[0].next, /keep port 80 open.*journalctl -u sifruno \| grep acme$/);
-  assert.match(forAdmin[1].next, /\.\/install\.sh --acme-email/);
+  assert.equal(forAdmin[1].next, "Set up certificates on this server; websites then get certificates by themselves.");
+  assert.match(forAdmin[1].install.command, /^sudo bash \/usr\/local\/lib\/sifruno\/bin\/get\.sh .* --acme-email YOUR-ADDRESS$/);
+  for (const state of states(false)) assert.equal(state.install, undefined, state.kind);
   assert.match(forAdmin[2].next, /Hosting accounts, under Advanced/);
   assert.equal(forAdmin[3].why, "This website is suspended, so its domains answer with an error page.");
   assert.equal(forAdmin[3].next, "Resume the website in its Settings tab to change this.");

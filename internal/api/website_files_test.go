@@ -561,6 +561,67 @@ func TestWebsiteFilesExplainTheAccountService(t *testing.T) {
 	}
 }
 
+// What the website's customer can put back in Files after the hosting
+// account changed public_html (site_folder_changed): a public_html that was
+// only renamed or moved goes back under its name, the same folder, so the
+// web server serves it again. Files cannot re-permission public_html or the
+// home, cannot replace public_html, and cannot make the website use the
+// folder as it is now: that is the admin's folder action.
+func TestWebsiteFilesPutARenamedSiteFolderBack(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	customer, customerCSRF := customerSession(t, f, cookie, csrf, "bakery", loopback(f), site.AccountID)
+	post := func(action string, body any) *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "POST", filesURL(site, "/"+action), body, customer, customerCSRF)
+	}
+	home := broker.home(site.AccountID)
+	if err := os.MkdirAll(filepath.Join(home, "old_html"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "old_html", "index.php"), []byte("<?php"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inode := func(name string) uint64 {
+		t.Helper()
+		var st syscall.Stat_t
+		if err := syscall.Lstat(filepath.Join(home, name), &st); err != nil {
+			t.Fatal(err)
+		}
+		return st.Ino
+	}
+	renamed := inode("old_html")
+	if e := decodeFile(t, post("rename", map[string]string{"path": "old_html", "to": "public_html"})); e.Name != "public_html" || e.Type != "folder" {
+		t.Fatalf("renamed back %+v", e)
+	}
+	if inode("public_html") != renamed {
+		t.Fatal("public_html is not the folder that was renamed")
+	}
+	// Another folder does not take its name while it is there.
+	if err := os.Mkdir(filepath.Join(home, "new_html"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if w := post("rename", map[string]string{"path": "new_html", "to": "public_html"}); w.Code != 409 || !strings.Contains(problemDetail(t, w), "already there") || inode("public_html") != renamed {
+		t.Fatalf("rename onto public_html: %d %s", w.Code, w.Body.String())
+	}
+	// public_html itself, and the home, do not change in Files.
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"delete public_html":         post("delete", map[string]string{"path": "public_html"}),
+		"rename public_html":         post("rename", map[string]string{"path": "public_html", "to": "old_html"}),
+		"permissions of public_html": post("mode", map[string]string{"path": "public_html", "mode": "0750"}),
+	} {
+		if w.Code != 409 || problemDetail(t, w) != filesSiteFolder {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	if w := post("mode", map[string]string{"path": "", "mode": "0750"}); w.Code != 422 || problemDetail(t, w) != filesBadPath {
+		t.Errorf("permissions of the home: %d %s", w.Code, w.Body.String())
+	}
+	// Using public_html as it is now is the admin's.
+	if w := websiteRequest(f.handler, "POST", sitePath(site, "folder"), map[string]any{"expected_revision": site.Revision}, customer, customerCSRF); w.Code != 403 {
+		t.Errorf("folder action by the customer: %d %s", w.Code, w.Body.String())
+	}
+}
+
 // archive is a zip of name: body pairs, in order; a name that ends in
 // "->" plus a target is a symbolic link.
 func archive(t *testing.T, entries ...string) []byte {

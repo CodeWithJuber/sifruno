@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { FocusEvent, FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Info, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { CommandLine, InstallerSteps } from "@/components/command-line";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { alwaysHttps, certificateOrigin, certificatesNotSetUp, checkDomain, checkRedirectFrom, checkRedirectTo, exampleOtherDomain, maxAliases, maxRedirects, normalizeDomain, redirectKind } from "@/lib/site-domains-api";
 import type { SiteDomains as Domains, WebsiteRedirect } from "@/lib/site-domains-api";
 import { addressFrom, recordNames, renewalMissed, renewalNotice, startsOpen } from "@/lib/dns-help";
+import { siteTab } from "@/lib/site-page";
 import { aliasFact, certificateFact } from "@/lib/website-view";
 import { dayLabel } from "@/lib/websites-api";
 import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
@@ -60,18 +62,21 @@ function PointDomain({ site, admin, hostName, canCheck }: { site: Domains; admin
 // domain's card below, under Domains (it starts open in this state), and
 // moves focus to the check, or to the card's title when the card offers
 // none. Where it is the website's folder, "Go to" opens an admin's
-// Settings; a customer's step there is its host, so there is no button.
-// With certificates not set up on this server, nothing on the panel does
-// it, so there is no button. The tab shows it only while the website runs
-// (live, below); its state goes in all the same, so the notice never gives
-// a running website's cause to one that is suspended or needs a check.
+// Settings, and a customer's Files when its login may open it (canFiles:
+// the Files tab's needs, as Home links it); otherwise its step is its
+// host, with no button. With certificates not set up on this server,
+// nothing on the panel does it, so there is no button. A command for the
+// server is shown in a block of its own (CommandLine). The tab shows it
+// only while the website runs (live, below); its state goes in all the
+// same, so the notice never gives a running website's cause to one that
+// is suspended or needs a check.
 const goClass = "w-fit pointer-coarse:min-h-11";
-function RenewalMissed({ site, admin, hostName, canCheck }: { site: Domains; admin: boolean; hostName?: string; canCheck: boolean }) {
+function RenewalMissed({ site, admin, hostName, canCheck, canFiles }: { site: Domains; admin: boolean; hostName?: string; canCheck: boolean; canFiles: boolean }) {
   const missed = renewalMissed(site.https);
   if (!missed) return null;
   const check = offersCheck(site, canCheck);
   const words = renewalNotice({ domain: site.domain, day: dayLabel(missed.until), daysLeft: missed.daysLeft, copied: site.https.source === "copied", canCheck: check, address: addressFrom(site.point_to), admin, hostName,
-    certificatesOff: certificatesNotSetUp(site), folderChanged: site.site_folder_changed, state: site.state });
+    certificatesOff: certificatesNotSetUp(site), folderChanged: site.site_folder_changed, state: site.state, canFiles });
   const toCard = () => {
     const card = document.getElementById(pointDomainCard);
     if (!(card instanceof HTMLDetailsElement)) return;
@@ -90,7 +95,10 @@ function RenewalMissed({ site, admin, hostName, canCheck }: { site: Domains; adm
       <div className="font-medium" data-testid="certificate-not-renewed-next"><DnsWords words={words.next} /></div>
       {go?.to === "card" && <Button type="button" variant="outline" size="sm" className={goClass} onClick={toCard} data-testid="certificate-not-renewed-go">{go.label}</Button>}
       {go?.to === "settings" && <Link to="/websites/sites/$accountId/settings" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
-      {words.after && <div className="text-muted-foreground" data-testid="certificate-not-renewed-after">{words.after}{words.command && <> <code className="font-mono text-xs text-foreground" dir="ltr" translate="no" data-testid="certificate-not-renewed-command">{words.command}</code></>}</div>}
+      {go?.to === "files" && <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} className={buttonVariants({ variant: "outline", size: "sm", className: goClass })} data-testid="certificate-not-renewed-go">{go.label}</Link>}
+      {words.after && <div className="text-muted-foreground" data-testid="certificate-not-renewed-after">{words.after}</div>}
+      {words.command && <CommandLine command={words.command} testId="certificate-not-renewed-command" />}
+      {words.fill && <div className="text-muted-foreground" data-testid="certificate-not-renewed-fill">{words.fill}</div>}
     </AlertDescription>
   </Alert>;
 }
@@ -265,6 +273,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   // A login that may not change the switch does not see it.
   const canHttps = viewer.can("POST /api/v1/websites/sites/{account_id}/always-https");
   const canCheckDns = viewer.can("GET /api/v1/websites/sites/{account_id}/dns-check");
+  const canFiles = siteTab("files").needs.every(viewer.can);
   const d = useSiteDomains(accountId);
   const [adding, setAdding] = useState<"domain" | "redirect">();
   const [removing, setRemoving] = useState<string>();
@@ -316,7 +325,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
         : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings tab says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
     </Alert>}
     {/* Home lists certificates of live websites only, as here. */}
-    {live && <RenewalMissed site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} />}
+    {live && <RenewalMissed site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} canFiles={canFiles} />}
 
     {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}
       status={d.busy === undefined ? d.said("always-https") : ""} failure={d.failed("always-https")} onChange={(on) => void d.setHttps(on)} />}
@@ -335,7 +344,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
         <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid="domain-row" data-domain={site.domain}>
           <bdi translate="no" className="min-w-0 grow basis-48 font-medium wrap-anywhere text-foreground rtl:text-right">{site.domain}</bdi>
           <Badge variant="outline">Main domain</Badge>
-          <span className="shrink-0" data-testid="domain-https" data-https={site.https.on ? "on" : "off"}><StatusLight fact={site.https.on ? { tone: "ok", text: "HTTPS" } : { tone: "attention", text: "No certificate yet" }} /></span>
+          <span className="shrink-0" data-testid="domain-https" data-https={site.https.on ? "on" : "off"}><StatusLight fact={site.https.on ? { tone: "ok", text: "HTTPS" } : certificateFact(site.https, new Date(), certificatesNotSetUp(site))} /></span>
           {certificateOrigin(site) && <span className="basis-full text-sm wrap-anywhere text-muted-foreground" data-testid="domain-certificate-origin">{certificateOrigin(site)}</span>}
         </li>
         {site.aliases.map((alias) => <li key={alias.name} className="flex flex-col gap-1 px-3 py-2" data-testid="domain-row" data-domain={alias.name} data-https={alias.https}>
@@ -438,7 +447,7 @@ function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onCh
   const state = alwaysHttps(site, new Date(), admin, hostName);
   const blocked = state.kind !== "ready";
   const checked = saving ?? site.always_https;
-  const cert = certificateFact(site.https);
+  const cert = certificateFact(site.https, new Date(), certificatesNotSetUp(site));
   const describedBy = ["always-https-hint", blocked ? "always-https-blocked" : "", status ? "always-https-status" : ""].filter(Boolean).join(" ");
   return <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="always-https-heading" data-testid="always-https-section" data-state={state.kind} data-on={String(site.always_https)}>
     <h3 id="always-https-heading" className="sr-only">Certificate and HTTPS</h3>
@@ -460,9 +469,11 @@ function AlwaysHttpsSection({ site, admin, locked, saving, status, failure, onCh
       <progress className="wizard-spinner" aria-hidden="true" />{saving ? "Turning Always use HTTPS on…" : "Turning Always use HTTPS off…"}
     </div>}
     {status && <div id="always-https-status"><Outcome text={status} testId="always-https-status" /></div>}
-    {blocked && <div id="always-https-blocked" className="flex flex-col gap-2 text-sm wrap-anywhere" data-testid="always-https-blocked">
+    {blocked && <div className="flex flex-col gap-2 text-sm wrap-anywhere" data-testid="always-https-blocked">
       {/* "As shown below": the Main domain's card under Domains, open in these states. */}
-      <span className="text-foreground">{state.why} <span className="text-muted-foreground">{state.next}</span></span>
+      <span id="always-https-blocked" className="text-foreground">{state.why} <span className="text-muted-foreground">{state.next}</span></span>
+      {/* The installer's step, apart from what the switch's description reads out. */}
+      {state.install && <InstallerSteps step={state.install} testId="always-https-install" className="text-foreground" />}
     </div>}
     {failure && <ProblemAlert problem={failure} testId="always-https-problem" />}
   </section>;

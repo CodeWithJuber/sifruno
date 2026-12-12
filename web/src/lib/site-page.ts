@@ -194,6 +194,28 @@ export function renewalOverdue(until: Date, now: Date): boolean {
   return left > 0 && left <= certificateWarningDays * day;
 }
 
+// A changed folder (site_folder_changed), for the website's customer:
+// what happened, what it can put back itself, and what only its host can
+// do. Files renames or moves another folder to public_html, so a
+// public_html that was only renamed or moved goes back, the same folder,
+// and the server then finds it as it recorded it (VerifySiteFiles in
+// internal/hostaccounts). Its Rename takes a name only (checkName in
+// files-api.ts) and its Move keeps the name, so a folder moved into
+// another one is moved to the home folder first, then renamed. Files
+// never renames, deletes or re-permissions public_html itself or the home
+// (lockedFile and checkFilePath in internal/api/website_files.go;
+// TestWebsiteFilesPutARenamedSiteFolderBack), so a replaced or removed
+// public_html, or changed permissions, are its host's: the admin's folder
+// action on Settings (adminOnly in internal/api/customer_routes.go) uses
+// public_html as it is now and puts back the permissions. Home's folder
+// item, and the certificate's notice on Domains and SSL (folderBack in
+// dns-help.ts, held equal by the tests), say the same.
+export const folderChanged = {
+  cause: "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load.",
+  renameBack: "If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html.",
+  hostCan: "make the website use public_html as it is now",
+} as const;
+
 // restricted is the shell's viewer.restricted: a customer, or an admin
 // viewing as one. A customer's login cannot open a website's Settings
 // actions (PHP, the folder, suspend, delete), so its lines never send it
@@ -205,7 +227,7 @@ function servingLine(site: WebsiteDetail, restricted: boolean): HealthLine {
       // From the account's state: the panel does not fetch the website itself.
       if (!site.site_folder_changed) return line("ok", "The web server is set to serve this website.");
       return restricted
-        ? line("problem", "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load. Put the old public_html back in Files.", { fix: "files" })
+        ? line("problem", `${folderChanged.cause} ${folderChanged.renameBack}`, { fix: "files", host: folderChanged.hostCan })
         : line("problem", "The website's folder was changed from inside the hosting account, so the website may not load.", { fix: "settings" });
     case "suspended": {
       const reason = site.suspension?.reason ? { reason: site.suspension.reason } : {};
@@ -220,14 +242,17 @@ function servingLine(site: WebsiteDetail, restricted: boolean): HealthLine {
 }
 
 // Whether certificates are not set up on this server, by the website's
-// read: the server marks an alias its certificate does not cover "off"
-// only when it has no certificate manager (websiteAliases in
-// internal/api/websites_domains.go). The Overview reads the same answer as
-// the Domains tab (GET /api/v1/websites/sites/{account_id}), so this is the
-// Domains tab's rule (certificatesNotSetUp in site-domains-api.ts, which
-// this module cannot import; site-page.test.mjs holds the two equal). A
-// website without such an alias cannot tell.
-export const certificatesOff = (site: Pick<WebsiteDetail, "aliases">): boolean => site.aliases.some((alias) => alias.https === "off");
+// read: the server says it (certificates_set_up, the same for every
+// website). A server before that field marks an alias its certificate does
+// not cover "off" only when it has no certificate manager (websiteAliases
+// in internal/api/websites_domains.go), and there a website without such
+// an alias cannot tell. The Overview reads the same answer as the Domains
+// tab (GET /api/v1/websites/sites/{account_id}), so this is the Domains
+// tab's rule (certificatesNotSetUp in site-domains-api.ts and
+// certificatesOffFor in dns-help.ts, which this module cannot import;
+// site-page.test.mjs holds the three equal).
+export const certificatesOff = (site: Pick<WebsiteDetail, "aliases" | "certificates_set_up">): boolean =>
+  site.certificates_set_up === undefined ? site.aliases.some((alias) => alias.https === "off") : !site.certificates_set_up;
 
 // Why a certificate missed its renewal, in the words of Domains and SSL's
 // notice (renewalNotice in dns-help.ts), which this module cannot import:
@@ -235,16 +260,23 @@ export const certificatesOff = (site: Pick<WebsiteDetail, "aliases">): boolean =
 // every sentence equal to the notice's, so the two cannot drift. Only the
 // step loses the notice's "Next step: ", as the checklist's other lines
 // say theirs; a customer's step that names its host is the screen's
-// "Only <host> can …" (host), or, for the folder, the notice itself on
-// Domains and SSL, which the line opens.
+// "Only <host> can …" (host). A customer's words name "your website's
+// server" (customerServer in dns-help.ts), as its Home does.
 const renewal = {
   tries: "The panel tries to renew from 30 days before the end, so every try since then has failed.",
   copied: "It is the certificate copied from the old server, and the panel has not replaced it yet.",
   dnsCause: (domain: string, copied: boolean) => `The panel does not show why. The most common cause is that ${domain} ${copied ? "still points at the old server." : "no longer points at this server."}`,
   retry: "If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate.",
-  offCause: "Certificates are not set up on this server, so the panel cannot renew it.",
+  offCause: (restricted: boolean) => `Certificates are not set up on ${restricted ? "your website's server" : "this server"}, so the panel cannot renew it.`,
   offStep: "Set up certificates on this server before then. The panel then renews it by itself.",
-  offHost: "set up certificates on this server",
+  offHost: "set up certificates on your website's server",
+  // No certificate, or an expired one, while certificates are not set up:
+  // none comes, so the line says why (certificatesOffNone and
+  // certificatesOffCause in dns-help.ts) and who sets them up. The admin's
+  // Domains and SSL tab shows the installer's command (alwaysHttps).
+  offNone: (restricted: boolean) => `Certificates are not set up on ${restricted ? "your website's server" : "this server"}, so the panel cannot get one.`,
+  offNoneStep: "Set up certificates on this server; websites then get certificates by themselves.",
+  offExpiredStep: "Set up certificates on this server; the panel then gets a new one by itself.",
   // The renewal loop skips an account that is not active (Run in
   // internal/acme/acme.go): no try was made, and none is until it runs.
   suspended: {
@@ -265,15 +297,26 @@ const renewal = {
 };
 
 // restricted: a customer, who is never sent to Settings: where only its
-// host can act, the line says what (host); for a changed folder it opens
-// Domains and SSL, whose notice names the host and what to tell them.
-// Files is no step there: it does not rename, delete or change the
-// permissions of public_html (lockedFile in internal/api/website_files.go).
+// host can act, the line says what (host). For a changed folder its step
+// is the folder's own (folderChanged above): Files puts back a public_html
+// that was only renamed or moved, and only its host can use the folder as
+// it is now. Files never changes public_html itself (lockedFile in
+// internal/api/website_files.go).
 function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthLine {
   const line = (state: HealthState, detail: string, act: Act = { fix: "domains" }): HealthLine => ({ id: "https", label: "HTTPS certificate", state, detail, ...(state === "ok" ? {} : act) });
   const https = httpsState(site.https, now);
-  if (https.kind === "off") return line("problem", "No certificate yet: visitors reach the website over http.");
-  if (https.kind === "expired") return line("problem", `The certificate expired on ${dayLabel(https.since)}. Visitors see a security warning.`);
+  if (https.kind === "off") {
+    if (!certificatesOff(site)) return line("problem", "No certificate yet: visitors reach the website over http.");
+    const none = `No certificate: visitors reach the website over http. ${renewal.offNone(restricted)}`;
+    return restricted ? line("problem", none, { host: renewal.offHost }) : line("problem", `${none} ${renewal.offNoneStep}`);
+  }
+  if (https.kind === "expired") {
+    const ended = `The certificate expired on ${dayLabel(https.since)}. Visitors see a security warning.`;
+    if (!certificatesOff(site)) return line("problem", ended);
+    return restricted
+      ? line("problem", `${ended} ${renewal.offCause(true)}`, { host: renewal.offHost })
+      : line("problem", `${ended} ${renewal.offCause(false)} ${renewal.offExpiredStep}`);
+  }
   if (!https.until) return line("ok", "On.");
   // Rounded up, as Domains and SSL counts them: the last day is 1.
   const left = Math.ceil((https.until.getTime() - now.getTime()) / day);
@@ -283,8 +326,8 @@ function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthL
     // that does not run, its folder, then the most common cause.
     if (certificatesOff(site)) {
       return restricted
-        ? line("attention", `${valid} ${renewal.offCause}`, { host: renewal.offHost })
-        : line("attention", `${valid} ${renewal.offCause} ${renewal.offStep}`);
+        ? line("attention", `${valid} ${renewal.offCause(true)}`, { host: renewal.offHost })
+        : line("attention", `${valid} ${renewal.offCause(false)} ${renewal.offStep}`);
     }
     const idle = site.state === "suspended" ? renewal.suspended : site.state === "recovery_required" ? renewal.needsCheck : undefined;
     if (idle) {
@@ -294,7 +337,7 @@ function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthL
     }
     if (site.site_folder_changed) {
       return restricted
-        ? line("attention", `${valid} ${renewal.tries} ${renewal.folderCause(true)}`)
+        ? line("attention", `${valid} ${renewal.tries} ${renewal.folderCause(true)} ${folderChanged.renameBack} ${renewal.folderRetry}`, { fix: "files", host: folderChanged.hostCan })
         : line("attention", `${valid} ${renewal.tries} ${renewal.folderCause(false)} ${renewal.folderStep} ${renewal.folderRetry}`, { fix: "settings" });
     }
     const copied = site.https.source === "copied";

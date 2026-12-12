@@ -17,10 +17,10 @@
 // - www: a record for www.<domain> only when that name is one of the
 //   website's own domains (an alias), as Cutover names www only when the
 //   old site answered for it;
-// - how an admin sets the address: install.sh --public-ip, with the
-//   server's public IPv4 address, which the installer passes to the panel
-//   as --dns-ip and itself advises when it could not find a public
-//   address; it refuses an IPv6 one;
+// - how an admin sets the address: the installer again with --public-ip
+//   and the server's public IPv4 address (publicIpSetUp), which it passes
+//   to the panel as --dns-ip and itself advises when it could not find a
+//   public address; it refuses an IPv6 one;
 // - email: the reviewed advice is on the Email page (email-page.ts,
 //   sections email-dns and email-dns-admin). This card says only that the
 //   MX record can carry email here and that this server receives none, and
@@ -67,7 +67,9 @@ export const plain = (words: Words): string => words.map((part) => typeof part =
 // server: none given, not read yet, or an IPv6 one (addressProblem).
 export interface DnsRecord { type: "A"; name: string; value?: string }
 
-export interface AddressProblem { why: string; next: string }
+// install: the installer's step that gives the panel the address, for
+// the admin (publicIpSetUp), shown after next with its command apart.
+export interface AddressProblem { why: string; next: string; install?: InstallerStep }
 
 export interface DnsHelpView {
   title: Words;
@@ -111,7 +113,7 @@ const ipv4Only = (count: number): string => count > 1
 // customer, who is never sent to the server, asks its host.
 function ipv6Problem(admin: boolean, hostName?: string): AddressProblem {
   return admin
-    ? { why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here.", next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10." }
+    ? { why: "This server's recorded public address is IPv6, and websites are served over IPv4 only, so no record with that address can send visitors here.", next: "Give the panel this server's public IPv4 address with the installer, on the server.", install: publicIpSetUp }
     : { why: `${hostLabelStart(hostName)} has not set this server's IPv4 address, so the panel cannot show the value to enter.`, next: `Ask ${hostLabel(hostName)} for the address to use.` };
 }
 
@@ -125,7 +127,7 @@ export function addressProblem(address: Address, admin: boolean, hostName?: stri
       ? { why: "The panel could not read this server's address just now.", next: "Open the website's Domains and SSL tab to see it there." }
       : { why: "The panel could not read this server's address just now.", next: "Reload the page to try again." };
     case "unknown": return admin
-      ? { why: "The panel was not given this server's public IPv4 address, so it cannot show the value to enter.", next: "On the server, as root, run install.sh again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10." }
+      ? { why: "The panel was not given this server's public IPv4 address, so it cannot show the value to enter.", next: "Give the panel the address with the installer, on the server.", install: publicIpSetUp }
       : { why: "The panel does not know this server's public IPv4 address, so it cannot show the value to enter.", next: `Ask ${hostLabel(hostName)} for the address to use.` };
   }
 }
@@ -206,10 +208,11 @@ export function renewalMissed(https: { on: boolean; not_after: string }, now: Da
 // (the certificate manager keeps its errors to the server's log), so the
 // notice names a cause only where the read shows one, in this order:
 // - certificatesOff: this server has no certificate manager (installed
-//   without --acme-email), so the panel never renews; the read says so
-//   only through an alias's https "off" (certificatesNotSetUp in
-//   site-domains-api.ts). The admin sets them up with the installer; a
-//   customer is told only its host can.
+//   without --acme-email), so the panel never renews; the read says so in
+//   certificates_set_up, and a server before that field through an
+//   alias's https "off" (certificatesOffFor, which certificatesNotSetUp
+//   in site-domains-api.ts uses). The admin sets them up with the
+//   installer (certificatesSetUp); a customer is told only its host can.
 // - state: the renewal loop skips an account that is not active (Run in
 //   internal/acme/acme.go), and the account service installs a
 //   certificate only on an active one, so a suspended website, or one
@@ -221,11 +224,13 @@ export function renewalMissed(https: { on: boolean; not_after: string }, now: Da
 // - folderChanged: the website's folder was changed from inside the
 //   hosting account, so the account service refuses the new certificate
 //   and the panel tries again a week later (installRetryEvery in
-//   internal/acme/acme.go). The admin fixes the folder in Settings. Files
-//   does not rename, delete or change the permissions of public_html
-//   (lockedFile in internal/api/website_files.go), and only an admin can
-//   use the folder as it is now, so a customer is told to contact its
-//   host, and what to tell them.
+//   internal/acme/acme.go). The admin fixes the folder in Settings. A
+//   customer who may open Files is given the folder's own step
+//   (folderBack): one that was only renamed or moved goes back there.
+//   Files does not rename, delete or change the permissions of
+//   public_html itself (lockedFile in internal/api/website_files.go), and
+//   only an admin can use the folder as it is now, so otherwise a
+//   customer contacts its host, and is told what to tell them.
 // - otherwise the most common cause, said as that: the domain does not
 //   point here. The step is the check on the Main domain's card below;
 //   the panel tries again 6 hours after a failed try (retryEvery in
@@ -251,12 +256,15 @@ export interface RenewalNotice {
   cause: Words;
   next: Words;
   // Where the next step is taken: the check or the record on the Main
-  // domain's card below (card), or the website's Settings tab. None where
-  // nothing on the panel does it, or only the host can.
-  go?: { label: string; to: "card" | "settings" };
-  // What follows the step; for an admin, with the command it ends with.
+  // domain's card below (card), the website's Settings tab, or its Files
+  // tab for a customer who may open it. None where nothing on the panel
+  // does it, or only the host can.
+  go?: { label: string; to: "card" | "settings" | "files" };
+  // What follows the step; for an admin, with the command it ends with,
+  // and what to put in place of its capitalised words (fill).
   after?: string;
   command?: string;
+  fill?: string;
 }
 
 // The most common cause of a failed renewal: the domain does not point
@@ -275,18 +283,91 @@ export const renewalRetry = "If it points elsewhere, point it here; the panel tr
 export const folderRetry = "Then the panel tries again by itself, within a week.";
 
 // Certificates not set up: why, and a customer's step, as the notice says
-// them. here: "this server" on the tab; a customer's Home, which names no
-// server, says "your website's server".
+// them. here: "this server" for the admin; a customer's words name
+// "your website's server" (customerServer), on its Home as on the
+// website's tabs. certificatesOffNone is why a website with no
+// certificate gets none: the website's Overview, Home and Get started say
+// it, "any" for more than one.
+export const customerServer = "your website's server";
 export const certificatesOffCause = (here = "this server") => `Certificates are not set up on ${here}, so the panel cannot renew it.`;
+export const certificatesOffNone = (here = "this server", count = 1) => `Certificates are not set up on ${here}, so the panel cannot get ${count > 1 ? "any" : "one"}.`;
 export const certificatesOffContact = (hostName?: string, here = "this server") => `contact ${hostLabel(hostName)} before then. ${onlyYourHostCan(`set up certificates on ${here}`, hostName)}`;
 
-// Whether certificates are not set up on this server, by the websites the
-// panel read: the setting is the server's, and an alias's https "off" is
-// the read's only sign of it (certificatesNotSetUp in site-domains-api.ts,
-// the same rule), so one website's alias tells it for all. Where no
-// website has such an alias, it cannot be told.
-export const certificatesOffOn = (sites: readonly { aliases: readonly { https: string }[] }[]): boolean =>
-  sites.some((site) => site.aliases.some((alias) => alias.https === "off"));
+// ---- Running the installer again -----------------------------------------------
+
+// How an admin changes what the server was installed with: the installer
+// again, as the guide updates from the command line (docs/installation.md,
+// Update Sifruno): the get.sh the installer leaves on the server, with the
+// release it runs and install.sh's options after "--". A server installed
+// the main way has no install.sh to run: the one-line installer runs it
+// from a folder it then removes (get.sh), and installs get.sh, not
+// install.sh (PROGRAMS in install.sh); sifruno-update runs the same get.sh
+// the same way. A run without the options the server was installed with
+// turns them off, the panel's name and port 8443 among them, so OPTIONS
+// stands for them: /etc/sifruno/install-options keeps them as key=value
+// lines (write_install_options in install.sh, read_options in
+// sifruno-update), on a server installed since that file. The step adds
+// only the option that changes, so a copy as shown changes nothing else;
+// the last of an option given twice wins. Each capitalised word is said in
+// fill, and copied as shown the command stops before it changes anything:
+// get.sh finds no release named RELEASE, and install.sh refuses
+// YOUR-ADDRESS and PUBLIC-IP. Let's Encrypt refuses an address at
+// example.com, and the installer stops on one, so there is no example
+// address. The guide runs it with sudo.
+//
+// Shown as after, then command in a block of its own, then fill
+// (InstallerSteps in components/command-line.tsx): on the Domains tab's
+// notice, under Always use HTTPS, in the address note, on Home and in Get
+// started.
+export interface InstallerStep { after: string; command: string; fill: string }
+
+const installer = "/usr/local/lib/sifruno/bin/get.sh";
+const rerun = (option: string) => `sudo bash ${installer} --version RELEASE -- OPTIONS ${option}`;
+const rerunFill = "RELEASE: the release this server runs, as Updates shows it, such as v1.3.0. OPTIONS: the options it was installed with, or nothing if there were none. sudo cat /etc/sifruno/install-options shows them, one key=value line each: panel_host=NAME is --panel-host NAME, acme_email=ADDRESS is --acme-email ADDRESS, public_ip=ADDRESS is --public-ip ADDRESS, firewall=no is --no-firewall. A server installed before that file has none: give the options you installed it with.";
+const yourAddress = "YOUR-ADDRESS: an email address you read, at a domain you own. Let's Encrypt refuses addresses at example.com.";
+
+// Website certificates: --acme-email turns them on (install.sh).
+export const certificatesSetUp: InstallerStep = {
+  after: "On the server, run the installer again with the options it was installed with, adding an email address for certificates:",
+  command: rerun("--acme-email YOUR-ADDRESS"),
+  fill: `${rerunFill} ${yourAddress}`,
+};
+
+// The address visitors reach this server at, for the DNS card's record:
+// its public IPv4 address (IPv4 only, at the top of this file). Given
+// again after OPTIONS, it wins over an IPv6 public_ip an older installer
+// recorded (install.sh keeps the last --public-ip and checks it after
+// reading every option), which is how the IPv6 note's step works.
+export const publicIpSetUp: InstallerStep = {
+  after: "On the server, run the installer again with the options it was installed with, adding this server's public IPv4 address:",
+  command: rerun("--public-ip PUBLIC-IP"),
+  fill: `${rerunFill} PUBLIC-IP: this server's public IPv4 address, such as 203.0.113.10. The installer refuses an IPv6 address, as websites are served over IPv4 only.`,
+};
+
+// The panel's own name, with the address its certificate needs (Get
+// started's "Give the panel its own address").
+export const panelNameSetUp: InstallerStep = {
+  after: "On the server, run the installer again with the options it was installed with, adding the panel's name and an email address for its certificate:",
+  command: rerun("--panel-host PANEL-NAME --acme-email YOUR-ADDRESS"),
+  fill: `${rerunFill} PANEL-NAME: the name you chose. ${yourAddress}`,
+};
+
+// Whether certificates are not set up on this server, by a website's read
+// or its entry in the list: the server says it (certificates_set_up, the
+// same for every website). A server before that field marks an alias its
+// certificate does not cover "off" only then (websiteAliases in
+// internal/api/websites_domains.go), so its aliases tell it; one without
+// such an alias cannot tell. The one rule for the Domains tab
+// (certificatesNotSetUp in site-domains-api.ts), the website's Overview
+// (certificatesOff in site-page.ts, a copy held equal by its tests) and
+// Home.
+export const certificatesOffFor = (site: { certificates_set_up?: boolean; aliases: readonly { https: string }[] }): boolean =>
+  site.certificates_set_up === undefined ? site.aliases.some((alias) => alias.https === "off") : !site.certificates_set_up;
+
+// The same over the websites the panel read: the setting is the server's,
+// so one website tells it for all.
+export const certificatesOffOn = (sites: readonly { certificates_set_up?: boolean; aliases: readonly { https: string }[] }[]): boolean =>
+  sites.some(certificatesOffFor);
 
 // A website the panel does not renew, as it is not running: why, the
 // admin's step on Settings, what only the host can do for a customer, and
@@ -308,17 +389,28 @@ const notRunning = {
 // days: each starts "acme: " and the website's domain (internal/acme).
 export const renewalLogCommand = (domain: string) => `journalctl -u sifruno --since -2d | grep 'acme: ${domain}'`;
 
-export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address, admin, hostName, certificatesOff = false, folderChanged = false, state = "active" }: { domain: string; day: string; daysLeft: number; copied: boolean; canCheck: boolean; address: Address; admin: boolean; hostName?: string; certificatesOff?: boolean; folderChanged?: boolean; state?: string }): RenewalNotice {
+// A customer's step for a changed folder: put back in Files one that was
+// only renamed or moved. Files renames or moves another folder to
+// public_html, but its Rename takes a name only (checkName in
+// files-api.ts), so a folder moved into another one is moved to the home
+// folder first. Files never changes public_html itself (lockedFile in
+// internal/api/website_files.go). The website's Overview and Home say the
+// same (folderChanged in site-page.ts, a copy held equal by its tests).
+export const folderBack = "If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html.";
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+// canFiles: a customer's session may open the website's Files tab
+// (siteTab("files").needs in site-page.ts), which then is its step for a
+// changed folder, with the host for the rest.
+export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address, admin, hostName, certificatesOff = false, folderChanged = false, state = "active", canFiles = false }: { domain: string; day: string; daysLeft: number; copied: boolean; canCheck: boolean; address: Address; admin: boolean; hostName?: string; certificatesOff?: boolean; folderChanged?: boolean; state?: string; canFiles?: boolean }): RenewalNotice {
   const left = daysLeft <= 1 ? "1 day" : `${daysLeft} days`;
   const name = { name: domain };
   const title: Words = ["The certificate for ", name, " has not renewed"];
   const ends = `It ends on ${day}, ${left} from now.`;
   if (certificatesOff) {
-    const cause: Words = [certificatesOffCause()];
     return admin
-      ? { why: "certificates-off", title, when: ends, cause, next: ["Next step: set up certificates on this server before then. The panel then renews it by itself."],
-        after: "On the server, as root, run the installer again with your email address:", command: "./install.sh --acme-email you@example.com" }
-      : { why: "certificates-off", title, when: ends, cause, next: [`Next step: ${certificatesOffContact(hostName)}`] };
+      ? { why: "certificates-off", title, when: ends, cause: [certificatesOffCause()], next: ["Next step: set up certificates on this server before then. The panel then renews it by itself."], ...certificatesSetUp }
+      : { why: "certificates-off", title, when: ends, cause: [certificatesOffCause(customerServer)], next: [`Next step: ${certificatesOffContact(hostName, customerServer)}`] };
   }
   const idle = state === "suspended" ? "suspended" : state === "recovery_required" ? "needs-check" : undefined;
   if (idle) {
@@ -329,11 +421,16 @@ export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address
   }
   const tries = `${ends} The panel tries to renew from 30 days before the end, so every try since then has failed.`;
   if (folderChanged) {
-    return admin
-      ? { why: "folder-changed", title, when: tries, cause: ["The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate."],
-        next: ["Next step: fix the folder on the website's Settings tab."], go: { label: "Go to Settings", to: "settings" }, after: folderRetry }
-      : { why: "folder-changed", title, when: tries, cause: ["The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate."],
-        next: [`Next step: contact ${hostLabel(hostName)} before then, and tell them the website's folder, public_html, was changed.`], after: folderRetry };
+    if (admin) {
+      return { why: "folder-changed", title, when: tries, cause: ["The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate."],
+        next: ["Next step: fix the folder on the website's Settings tab."], go: { label: "Go to Settings", to: "settings" }, after: folderRetry };
+    }
+    const contact = `contact ${hostLabel(hostName)} before then, and tell them the website's folder, public_html, was changed.`;
+    return { why: "folder-changed", title, when: tries, cause: ["The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate."],
+      ...(canFiles
+        ? { next: [`Next step: ${lowerFirst(folderBack)} Otherwise, ${contact}`], go: { label: "Go to Files", to: "files" as const } }
+        : { next: [`Next step: ${contact}`] }),
+      after: folderRetry };
   }
   const noValue = addressProblem(address, admin, hostName);
   const next: Words = canCheck

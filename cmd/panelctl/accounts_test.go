@@ -85,6 +85,8 @@ func TestAccountsCLIResourceRequests(t *testing.T) {
 			`{"plan":"gold","expected_revision":7,"reason":"rename"}`, 200},
 		{"plan name starts with dash", "plan --plan=-trial --reason rename", planPath,
 			`{"plan":"-trial","expected_revision":7,"reason":"rename"}`, 200},
+		{"explicit flag-shaped reason", "plan --plan gold --reason=--help", planPath,
+			`{"plan":"gold","expected_revision":7,"reason":"--help"}`, 200},
 		{"minimum limits", "plan --plan gold --reason resize --processes 32 --memory 256 --cpu 10", planPath,
 			`{"plan":"gold","expected_revision":7,"reason":"resize","limits":{"processes":32,"memory_mib":256,"cpu_percent":10}}`, 200},
 		{"maximum limits", "plan --plan gold --reason resize --processes=4096 --memory=65536 --cpu=6400", planPath,
@@ -172,6 +174,13 @@ func TestAccountsCLIRejectsInvalidResourceFlagsBeforeLogin(t *testing.T) {
 		"plan --id " + id + " --plan gold --revision 7 " + limits,
 		"plan --id " + id + " --plan gold --revision 7 --reason --disk=2048",
 		"plan --id " + id + " --plan --cpu=100 --revision 7 --reason resize",
+		"plan --id " + id + " --plan gold --revision 7 --reason --help",
+		"plan --id " + id + " --plan --bogus --revision 7 --reason resize",
+		"plan --id " + id + " --plan gold --revision 7 --reason -h " + limits,
+		"plan --id " + id + " --plan -trial --revision 7 --reason resize",
+		"plan --id " + id + " --plan gold --revision 7 --reason --unknown=value",
+		"plan --id " + id + " --plan gold --revision 7 --reason",
+		plan + "--plan=silver", plan + "--reason=again", plan + "--disk=2048",
 		"plan --id " + strings.ToUpper(id) + " --plan gold --revision 7 --reason rename",
 		"plan --id " + id + " --plan " + strings.Repeat("a", 65) + " --revision 7 --reason resize",
 		"plan --id " + id + " --plan gold --revision 7 --reason " + strings.Repeat("a", 501),
@@ -190,6 +199,28 @@ func TestAccountsCLIRejectsInvalidResourceFlagsBeforeLogin(t *testing.T) {
 		if err == nil || calls.Swap(0) != 0 || out.Len() != 0 || errs.Len() != 0 {
 			t.Errorf("%q was not rejected before login: %v", flags, err)
 		}
+	}
+}
+
+func TestAccountsCLIDiskConflictGuidance(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+	}))
+	defer server.Close()
+	client, err := newSiteClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "0123456789abcdef0123456789abcdef"
+	_, err = client.request(http.MethodPost, "/api/v1/websites/sites/"+id+"/disk", nil)
+	for _, want := range []string{"disk", "active", "folder", "current revision", "panelctl accounts list", "HTTP 409"} {
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "hash") {
+			t.Fatalf("disk conflict should mention %q and no hash: %v", want, err)
+		}
+	}
+	_, err = client.request(http.MethodPut, "/api/v1/sites/"+id+"/file", nil)
+	if err == nil || !strings.Contains(err.Error(), "file hash") || strings.Contains(err.Error(), "accounts list") {
+		t.Fatalf("unexpected file conflict guidance: %v", err)
 	}
 }
 

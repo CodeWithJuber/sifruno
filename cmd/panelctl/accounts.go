@@ -93,6 +93,13 @@ func runAccounts(args []string, state, base string, out, errs io.Writer) error {
 }
 
 func accountResourceFlags(args []string) (map[string]string, error) {
+	// Every option takes a value. flag.Parse would consume the next option
+	// as text, even for --reason --help. Dash-leading text needs an explicit =.
+	for i := 1; i+1 < len(args); i++ {
+		if strings.HasPrefix(args[i], "-") && !strings.Contains(args[i], "=") && strings.HasPrefix(args[i+1], "-") {
+			return nil, errors.New("missing flag value; use = for text starting with a dash, for example --plan=-trial")
+		}
+	}
 	names := []string{"id", "revision", "disk"}
 	if args[0] == "plan" {
 		names = []string{"id", "revision", "plan", "reason", "processes", "memory", "cpu"}
@@ -104,13 +111,6 @@ func accountResourceFlags(args []string) (map[string]string, error) {
 		flags.Func(name, "", func(value string) error {
 			if value == "" || values[name] != "" {
 				return errors.New("missing or repeated flag")
-			}
-			// A missing plan or reason must not swallow the next limit flag.
-			if strings.HasPrefix(value, "-") {
-				key, _, _ := strings.Cut(strings.TrimLeft(value, "-"), "=")
-				if key == "disk" || flags.Lookup(key) != nil {
-					return errors.New("flag supplied instead of a value")
-				}
 			}
 			values[name] = value
 			return nil

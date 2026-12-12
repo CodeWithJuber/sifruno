@@ -403,12 +403,12 @@ test("a failed backup or restore: the reason for both readers, a step for each, 
   assert.deepEqual(read.last_backup, { snapshot: undefined, what: undefined, ...backup });
   assert.deepEqual(read.last_restore, restore);
 
-  const failed = api.jobFailure(read.last_backup, "HostLelo (your host)", "backups");
+  const failed = api.jobFailure(read.last_backup, "HostLelo (your host)");
   assert.equal(failed.why, backup.message);
   assert.equal(failed.adminNext, "Open Technical details to see what to check, then back up again.");
   assert.equal(failed.customerNext, "Ask HostLelo (your host) to check the failure and run another backup.");
   assert.equal(failed.technical, `step: connect\n${backup.detail}`);
-  const restored = api.jobFailure(read.last_restore, undefined, "backups");
+  const restored = api.jobFailure(read.last_restore);
   assert.equal(restored.adminNext, "Open Technical details to see what to check, then restore the backup again.");
   assert.equal(restored.customerNext, "Ask your host to restore the backup again.");
   assert.equal(restored.technical, `step: import\n${restore.detail}\nbackup id: ${snapshotId}`);

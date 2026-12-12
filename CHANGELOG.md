@@ -194,6 +194,22 @@
   the line and the `AllowOverride` line that held, and asks for a
   check before cutover. What the move carries is unchanged.
 
+- Certificate renewal no longer orders a certificate for a website the
+  web server does not serve (its PHP is off or its folder was changed).
+  Such an order ended in a refused install and held the website back a
+  week; the panel now logs once why it waits, and renews at the first
+  check after the website is served again.
+
+- An alias the certificate authority refuses (a CAA record for another
+  authority, a name it will not issue for) no longer lets the website's
+  own certificate run out. When a renewal for the domain and its aliases
+  fails for any reason other than a rate limit, a refused install or no
+  answer from the authority, the panel asks for the main domain alone
+  and logs which alias stopped it.
+
+- Resuming a suspended website on its page asks for its certificate at
+  once, instead of waiting up to 12 hours for the next renewal check.
+
 ## [0.2.0] - 2026-12-12
 
 ### Changed

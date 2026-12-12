@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"sifruno/internal/acme"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/olsweb"
 	"sifruno/internal/suspendnote"
@@ -412,6 +413,14 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, websiteChangeError(err, rejected)
 		}
 		site.State, site.Revision = changed.State, changed.Revision
+		// A resumed website's certificate is brought up to date now: the
+		// renewal check left it alone while it was suspended, and the next
+		// one may be 12 hours away. The state change's answer does not say
+		// whether the site folder changed; a resume does not change it.
+		if account.State != "active" && changed.State == "active" && o.Certificates != nil {
+			changed.SiteFolderChanged = account.SiteFolderChanged
+			refreshCertificate(ctx, o.Certificates, changed)
+		}
 		// The state changed; from here the answer says so whatever happens
 		// to the note.
 		warning := keepSuspension(ctx, o, site, account.State == "suspended", given)
@@ -520,6 +529,33 @@ func websiteRemoveError(err error) error {
 	default:
 		return huma.Error503ServiceUnavailable(failure.Why, technical...)
 	}
+}
+
+// refreshCertificate asks the certificate manager in the background, as a
+// domain change does, to bring the account's certificate up to date: a new
+// one when it runs out within 30 days or does not name the site's domains
+// that reach this server. It asks only while the web server serves the
+// site (the account is active, its PHP is on and its site folder is as the
+// account service recorded it): the account service refuses a certificate
+// for any other site, and that refusal holds the site back a week. The
+// renewal check asks once the site is served.
+func refreshCertificate(ctx context.Context, certs SiteCertificates, a hostaccounts.Account) {
+	if a.State != "active" || a.Web.PHPVersion == "" || a.SiteFolderChanged {
+		return
+	}
+	site := acme.Site{AccountID: a.ID, Domain: a.Domain, Covered: certificateNames(a.Certificate), Revision: a.Revision, Active: true, Live: true}
+	if a.SiteDomains != nil {
+		site.Aliases = slices.Clone(a.SiteDomains.Aliases)
+	}
+	if a.Certificate.NotAfter > 0 {
+		site.NotAfter = time.Unix(a.Certificate.NotAfter, 0)
+	}
+	go func() {
+		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), certificateRefreshLimit)
+		defer cancel()
+		// The manager logs the outcome and records it for the page.
+		_ = certs.Refresh(refreshCtx, site)
+	}()
 }
 
 // listWebsites joins the broker's accounts with the wizard's succeeded jobs,

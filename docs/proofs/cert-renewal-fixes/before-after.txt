@@ -1,0 +1,153 @@
+
+===== before-1.txt =====
+=== RUN   TestRenewalCheck
+--- PASS: TestRenewalCheck (0.02s)
+=== RUN   TestAlongsideRenewsASiteThatIsNoHostingAccount
+--- PASS: TestAlongsideRenewsASiteThatIsNoHostingAccount (0.00s)
+=== RUN   TestRefreshWaitsForTheSitesLastAttempt
+--- PASS: TestRefreshWaitsForTheSitesLastAttempt (0.01s)
+=== RUN   TestRenewalCheckFollowsTheAliases
+--- PASS: TestRenewalCheckFollowsTheAliases (0.01s)
+=== RUN   TestRenewalWaitsForTheWebsiteToBeServed
+    backoff_test.go:55: a website that is not served: asked for ["shop.example"], installed ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rev=4 chain shop.example"]
+    backoff_test.go:58: record {AccountID:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa Domain:shop.example NotAfter:2026-12-03 10:00:00 +0000 UTC LastAttempt:2026-11-23 10:00:00 +0000 UTC LastResult:acme: the certificate could not be installed Waiting:[] Copied:false}
+    backoff_test.go:62: log ["acme: shop.example (account aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa): certificate issued but not installed: acme: the certificate could not be installed: account service: conflict"]
+    backoff_test.go:72: served again: asked for [], installed []
+--- FAIL: TestRenewalWaitsForTheWebsiteToBeServed (0.00s)
+=== RUN   TestRenewalCheckAsksAFirstCertificateForALiveSite
+--- PASS: TestRenewalCheckAsksAFirstCertificateForALiveSite (0.00s)
+FAIL
+FAIL	sifruno/internal/acme	0.050s
+FAIL
+
+===== before-1-panel-regression.txt =====
+=== RUN   TestRenewalCheck
+--- PASS: TestRenewalCheck (0.01s)
+=== RUN   TestAlongsideRenewsASiteThatIsNoHostingAccount
+    acme_test.go:617: the panel's certificate: asked for [], installed []
+        acme: panel.example.com (account panel): the certificate runs out on 2026-12-03 and is not renewed: the website is not served (its PHP is off or its site folder changed), and the account service installs a certificate only on a website it serves; the panel asks for none until the website is served again, and renews it at the first check after that
+--- FAIL: TestAlongsideRenewsASiteThatIsNoHostingAccount (0.00s)
+=== RUN   TestRefreshWaitsForTheSitesLastAttempt
+--- PASS: TestRefreshWaitsForTheSitesLastAttempt (0.01s)
+=== RUN   TestRenewalCheckFollowsTheAliases
+--- PASS: TestRenewalCheckFollowsTheAliases (0.01s)
+=== RUN   TestRenewalWaitsForTheWebsiteToBeServed
+--- PASS: TestRenewalWaitsForTheWebsiteToBeServed (0.00s)
+=== RUN   TestRenewalCheckAsksAFirstCertificateForALiveSite
+--- PASS: TestRenewalCheckAsksAFirstCertificateForALiveSite (0.00s)
+FAIL
+FAIL	sifruno/internal/acme	0.046s
+FAIL
+
+===== after-1.txt =====
+=== RUN   TestRenewalCheck
+--- PASS: TestRenewalCheck (0.01s)
+=== RUN   TestAlongsideRenewsASiteThatIsNoHostingAccount
+--- PASS: TestAlongsideRenewsASiteThatIsNoHostingAccount (0.00s)
+=== RUN   TestRefreshWaitsForTheSitesLastAttempt
+--- PASS: TestRefreshWaitsForTheSitesLastAttempt (0.00s)
+=== RUN   TestRenewalCheckFollowsTheAliases
+--- PASS: TestRenewalCheckFollowsTheAliases (0.00s)
+=== RUN   TestRenewalWaitsForTheWebsiteToBeServed
+--- PASS: TestRenewalWaitsForTheWebsiteToBeServed (0.00s)
+=== RUN   TestRenewalCheckAsksAFirstCertificateForALiveSite
+--- PASS: TestRenewalCheckAsksAFirstCertificateForALiveSite (0.00s)
+PASS
+ok  	sifruno/internal/acme	0.030s
+
+===== before-2.txt =====
+=== RUN   TestExpiringCertificateFallsBackToTheDomain
+--- PASS: TestExpiringCertificateFallsBackToTheDomain (0.01s)
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record
+    aliases_test.go:359: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+        acme: example.com, shop.example.net, www.example.com (account 99999999999999999999999999999999): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_name_the_authority_refuses
+    aliases_test.go:359: acme: the certificate authority did not issue a certificate: acme: error: 403 :: urn:ietf:params:acme:error:rejectedIdentifier :: Cannot issue for "shop.example.net": The ACME server refuses to issue a certificate for this domain name, because it is forbidden by policy
+        acme: example.com, shop.example.net, www.example.com (account 99999999999999999999999999999999): no certificate: acme: the certificate authority did not issue a certificate: acme: error: 403 :: urn:ietf:params:acme:error:rejectedIdentifier :: Cannot issue for "shop.example.net": The ACME server refuses to issue a certificate for this domain name, because it is forbidden by policy
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record,_then_a_refused_port
+    aliases_test.go:359: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance]
+        invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:connection :: www.example.com: Fetching http://www.example.com/.well-known/acme-challenge/x: Connection refused
+        acme: example.com, shop.example.net, www.example.com (account 99999999999999999999999999999999): no certificate: acme: the certificate authority did not issue a certificate: resolver: one or more domains had a problem: [shop.example.net: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:caa :: CAA record for shop.example.net prevents issuance] invalid challenge: acme: error: 403 :: urn:ietf:par...
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_refused_port,_then_a_CAA_record
+    aliases_test.go:374: log ["acme: example.com, shop.example.net, www.example.com (account 99999999999999999999999999999999): no certificate: acme: the certificate authority could not validate the domain: invalid challenge: acme: error: 403 :: urn:ietf:params:acme:error:connection :: www.example.com: Fetching http://www.example.com/.well-known/acme-challenge/x: Connection refused resolver: one or more domains had a problem: [shop.example...." "acme: example.com (account 99999999999999999999999999999999): certificate installed, valid until 2027-02-21"]
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/another_refusal
+    aliases_test.go:359: acme: the certificate authority did not issue a certificate: acme: error: 403 :: urn:ietf:params:acme:error:serverInternal :: internal error
+        acme: example.com, shop.example.net, www.example.com (account 99999999999999999999999999999999): no certificate: acme: the certificate authority did not issue a certificate: acme: error: 403 :: urn:ietf:params:acme:error:serverInternal :: internal error
+--- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem (0.02s)
+    --- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record (0.00s)
+    --- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_name_the_authority_refuses (0.00s)
+    --- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record,_then_a_refused_port (0.00s)
+    --- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_refused_port,_then_a_CAA_record (0.00s)
+    --- FAIL: TestExpiringCertificateFallsBackWhateverTheAliasProblem/another_refusal (0.00s)
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_rate_limit
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_rate_limit_lego_names
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/no_answer
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/no_answer_in_time
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_refused_install
+--- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp (0.01s)
+    --- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_rate_limit (0.00s)
+    --- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_rate_limit_lego_names (0.00s)
+    --- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/no_answer (0.00s)
+    --- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/no_answer_in_time (0.00s)
+    --- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_refused_install (0.00s)
+FAIL
+FAIL	sifruno/internal/acme	0.042s
+FAIL
+exit=1
+
+===== after-2.txt =====
+=== RUN   TestExpiringCertificateFallsBackToTheDomain
+--- PASS: TestExpiringCertificateFallsBackToTheDomain (0.01s)
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_name_the_authority_refuses
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record,_then_a_refused_port
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_refused_port,_then_a_CAA_record
+=== RUN   TestExpiringCertificateFallsBackWhateverTheAliasProblem/another_refusal
+--- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem (0.01s)
+    --- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record (0.00s)
+    --- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_name_the_authority_refuses (0.00s)
+    --- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_CAA_record,_then_a_refused_port (0.00s)
+    --- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem/a_refused_port,_then_a_CAA_record (0.00s)
+    --- PASS: TestExpiringCertificateFallsBackWhateverTheAliasProblem/another_refusal (0.00s)
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_rate_limit
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_rate_limit_lego_names
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/no_answer
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/no_answer_in_time
+=== RUN   TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_refused_install
+--- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp (0.01s)
+    --- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_rate_limit (0.00s)
+    --- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_rate_limit_lego_names (0.00s)
+    --- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/no_answer (0.00s)
+    --- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/no_answer_in_time (0.00s)
+    --- PASS: TestExpiringCertificateDoesNotFallBackWhenItCannotHelp/a_refused_install (0.00s)
+PASS
+ok  	sifruno/internal/acme	0.036s
+exit=0
+
+===== before-3.txt =====
+=== RUN   TestWebsiteSuspendAndResume
+--- PASS: TestWebsiteSuspendAndResume (0.14s)
+=== RUN   TestResumingAWebsiteAsksForItsCertificate
+    websites_test.go:585: no certificate refresh after a domain change
+--- FAIL: TestResumingAWebsiteAsksForItsCertificate (5.31s)
+FAIL
+FAIL	sifruno/internal/api	5.499s
+FAIL
+exit=1
+
+===== after-3.txt =====
+=== RUN   TestWebsiteSuspendAndResume
+--- PASS: TestWebsiteSuspendAndResume (0.09s)
+=== RUN   TestResumingAWebsiteAsksForItsCertificate
+--- PASS: TestResumingAWebsiteAsksForItsCertificate (1.10s)
+PASS
+ok  	sifruno/internal/api	1.225s
+exit=0
+=== RUN   TestRefreshRenewsAResumedSiteThatIsDue
+--- PASS: TestRefreshRenewsAResumedSiteThatIsDue (0.00s)
+PASS
+ok  	sifruno/internal/acme	0.008s

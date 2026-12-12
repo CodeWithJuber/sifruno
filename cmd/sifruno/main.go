@@ -729,19 +729,14 @@ func splitHosts(value string) []string {
 	return out
 }
 
-// panelLetsEncrypt answers the --panel-host names the panel asks Let's
+// panelLetsEncryptWhy answers the --panel-host names the panel asks Let's
 // Encrypt for, or, when it asks for none, why it keeps its self-signed
-// certificate, for the startup lines. --tls-cert and --tls-key win: with
-// them it answers neither. websites says the website certificate manager
-// runs: the panel's shares its account, and the broker it talks to serves
-// the panel's names on port 80 for the challenge.
-func panelLetsEncrypt(hosts []string, selfSigned bool, acmeEmail string, websites bool) ([]string, string) {
-	names, why := panelLetsEncryptWhy(hosts, selfSigned, acmeEmail, websites)
-	return names, panelWhyNotLine[why]
-}
-
-// panelLetsEncryptWhy is panelLetsEncrypt with the reason as one of the
-// api.PanelNo... codes the Panel address page puts into words.
+// certificate: one of the api.PanelNo... codes, which the Panel address
+// page puts into words and panelWhyNotLine into the startup line's.
+// --tls-cert and --tls-key win: with them it answers neither. websites says
+// the website certificate manager runs: the panel's shares its account,
+// and the broker it talks to serves the panel's names on port 80 for the
+// challenge.
 func panelLetsEncryptWhy(hosts []string, selfSigned bool, acmeEmail string, websites bool) ([]string, string) {
 	if !selfSigned {
 		return nil, ""

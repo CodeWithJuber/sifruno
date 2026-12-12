@@ -33,9 +33,8 @@ func TestPanelLetsEncryptWhyCodes(t *testing.T) {
 		if !slices.Equal(names, tc.names) || why != tc.why {
 			t.Errorf("%s: names %q, why %q", name, names, why)
 		}
-		// The startup line's words are the same reason.
-		_, line := panelLetsEncrypt(tc.hosts, tc.selfSigned, tc.email, tc.websites)
-		if (line == "") != (why == "") || line != panelWhyNotLine[why] {
+		// The startup line has words for every reason, and none for none.
+		if line, ok := panelWhyNotLine[why]; ok == (why == "") || (line == "") != (why == "") {
 			t.Errorf("%s: line %q for %q", name, line, why)
 		}
 	}

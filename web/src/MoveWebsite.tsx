@@ -32,7 +32,9 @@ import { MoveFromServer } from "@/MoveFromServer";
 import { acts, cutoverActs, storedQueue, useCPanelMove, useCutover, useMoveAddress, useMoveJob, useMoveQueue, useStaleKeys } from "@/move-state";
 import { filterAccounts, listCount, maxQueue, selectionProblem, shownState, toggleShown } from "@/lib/move-queue";
 import type { QueueItem } from "@/lib/move-queue";
+import { MoveBusyNote, MoveHistory, useRecentMoves } from "@/move/MoveHistory";
 import { QueueReview, QueueRun } from "@/move/MoveQueue";
+import { useShell } from "@/shell/context";
 import type { MoveFrom } from "@/move-state";
 import { Explanation, TechnicalDetails } from "@/NewWebsite";
 
@@ -81,6 +83,12 @@ const sources: { value: MoveFrom; title: string; what: string; icon: typeof Serv
 
 export function MoveWebsite() {
   const { from, source, go } = useMoveAddress();
+  // The first question's page also lists the recent moves, from the
+  // server's own list of jobs (admin only), so a move started earlier is
+  // found again here; the steps of each kind of move do not read it.
+  const { viewer } = useShell();
+  const readsMoves = !from && !viewer.restricted && viewer.can("GET /api/v1/websites/jobs");
+  const recent = useRecentMoves(readsMoves);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (!from) headingRef.current?.focus(); }, [from]);
   const back = () => go({});
@@ -93,6 +101,7 @@ export function MoveWebsite() {
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="move-website" data-stage="from">
     <StaleKeys />
     <PendingQueue onOpen={() => go({ from: "cpanel" })} />
+    {readsMoves && <MoveBusyNote jobs={recent.jobs} />}
     <section className="flex flex-col gap-4" aria-labelledby="move-from-heading" data-testid="move-from">
       <div className="flex flex-col gap-1">
         <h2 id="move-from-heading" ref={headingRef} tabIndex={-1} className="outline-none">Where is the website now?</h2>
@@ -110,6 +119,7 @@ export function MoveWebsite() {
         </li>)}
       </ul>
     </section>
+    {readsMoves && <MoveHistory recent={recent} />}
   </div>;
 }
 

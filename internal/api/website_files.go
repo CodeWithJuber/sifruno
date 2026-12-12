@@ -105,7 +105,7 @@ type WebsiteFileCompress struct {
 
 // WebsiteFileCompressed says what a compress made.
 type WebsiteFileCompressed struct {
-	Path     string `json:"path" doc:"The new .zip, relative to the home. Only the website's own user can read it (0600), as it may hold the site's settings and passwords; change its permissions in the file manager to let the web server serve it."`
+	Path     string `json:"path" doc:"The new .zip, relative to the home. Only the website's own user can read it (0600), as it may hold the website's settings and passwords; change its permissions in the file manager to let the web server serve it."`
 	Files    int    `json:"files" doc:"Files in the .zip."`
 	Folders  int    `json:"folders" doc:"Folders in the .zip."`
 	Bytes    int64  `json:"bytes" doc:"The size of those files before compressing."`
@@ -247,7 +247,7 @@ var extractErrorText = map[string]struct {
 // compress writes the .zip into a hidden file and removes it on any
 // failure, its own time limit included.
 const (
-	filesNotAZip       = "Nothing was compressed: a compress makes a .zip archive, so the new file's name must end in .zip. Choose a name such as site.zip."
+	filesNotAZip       = "Nothing was compressed: a compress makes a .zip archive, so the new file's name must end in .zip. Choose a name such as blog.zip."
 	filesZipBeside     = "Nothing was compressed: the .zip is made in the folder that holds what it compresses (beside a folder, or among the ticked names). Choose a name for it in that folder."
 	filesCompressHome  = "Nothing was compressed: the home folder itself cannot be packed into a .zip inside it. Open the home folder, tick the files and folders to compress, and choose Compress."
 	filesNoneTicked    = "Nothing was compressed: no file or folder was ticked. Tick at least one, or compress the folder itself from its menu."

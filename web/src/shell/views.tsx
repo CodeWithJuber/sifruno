@@ -13,6 +13,7 @@ import { AlertsSettings } from "@/shell/Alerts";
 import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
 import { YourBusiness } from "@/shell/HostContact";
+import { PanelAddress } from "@/shell/PanelAddress";
 import { pageById, serverTabs } from "@/shell/pages";
 import { SettingsNav, useSectionJump } from "@/shell/SettingsNav";
 import { sectionsFor } from "@/lib/settings-sections";
@@ -150,6 +151,7 @@ export function SettingsView() {
     <div className="flex min-w-0 flex-col gap-8">
       <YourBusiness />
       <AlertsSettings />
+      <PanelAddress />
       <section id="ai-spending" aria-labelledby="ai-spending-heading" className="flex scroll-mt-20 flex-col gap-3">
         <div><h2 id="ai-spending-heading" tabIndex={-1} className="outline-none">AI spending</h2><div className="mt-1 text-sm text-muted-foreground">Paid AI work stops at this month's limit.</div></div>
         <DataState resource={budget} retry={shell.refresh}>{budget.data && <Budget report={budget.data} />}</DataState>

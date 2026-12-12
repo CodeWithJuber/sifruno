@@ -24,6 +24,7 @@
   "GET /api/v1/session/sessions": "customerOpen",
   "GET /api/v1/session/setup": "customerOpen",
   "GET /api/v1/session/tokens": "adminOnly",
+  "GET /api/v1/settings/panel-address": "adminOnly",
   "GET /api/v1/sites": "adminOnly",
   "GET /api/v1/sites/{id}": "adminOnly",
   "GET /api/v1/sites/{id}/backup-schedule": "adminOnly",

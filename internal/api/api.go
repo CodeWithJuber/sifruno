@@ -66,6 +66,10 @@ type Options struct {
 	// PanelHosts are the panel's own --panel-host names, which no website
 	// may take as a domain.
 	PanelHosts []string
+	// PanelAddress is how people reach the panel, for Settings, Panel
+	// address (panel_address.go); its Let's Encrypt part is read at each
+	// request. Nil answers 503 on its route.
+	PanelAddress *PanelAddress
 	// ServerAddress is this server's public address (--dns-ip), which a
 	// website's domains point at. A website's page shows it only when it
 	// is one visitors can reach (websitePointTo).
@@ -134,6 +138,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerHostContact(api, o)
 	registerAlerts(api, o)
 	registerActivity(api, o)
+	registerPanelAddress(api, o)
 	registerWebsiteDomains(api, o)
 	registerDNSCheck(api, o)
 	registerWebsitePHPSettings(api, o)
@@ -307,7 +312,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !origins[origin] && !(remote && origin == "https://"+r.Host) {
-			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isActivityPath(r.URL.Path) {
+			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) {
 				operator.WriteError(w, 403, "origin_not_allowed", "Origin not allowed")
 				return
 			}
@@ -357,7 +362,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
-		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isActivityPath(r.URL.Path) {
+		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) {
 			if o.Operator == nil {
 				operator.WriteError(w, 503, "operator_unavailable", "Operator authentication unavailable")
 				return
@@ -524,6 +529,14 @@ func build(o Options) (http.Handler, *routeMux) {
 			// An admin's own session reads it; the customer table refuses a
 			// restricted one (adminOnly) and the token check above a token.
 			// There is no change to it (405 above).
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+		}
+		if isPanelAddressPath(r.URL.Path) {
+			// Settings, Panel address: an admin's own session reads it; the
+			// customer table refuses a restricted one (adminOnly) and the
+			// token check above a token. There is no change to it (405 above).
 			if r, ok = admit(w, r, mutation); !ok {
 				return
 			}

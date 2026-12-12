@@ -1,0 +1,792 @@
+PASS  le-in-place 1440: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-in-place 1440: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-in-place 1440: "Where it answers" is the https kind
+PASS  le-in-place 1440: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-in-place 1440: it names the address on the server itself
+PASS  le-in-place 1440: the certificate is the lets_encrypt kind, tone success  [lets_encrypt success]
+PASS  le-in-place 1440: its title is "Let's Encrypt certificate"  [Let's Encrypt certificate]
+PASS  le-in-place 1440: its status reads "In place"  [In place]
+PASS  le-in-place 1440: it says "Browsers trust it. It covers panel.example.com."  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 1440: it says "The panel renews it by itself from"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 1440: it says "30 days before it ends."  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 1440: it says "www.panel.example.com is not on it yet"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 1440: it says "At 203.0.113.9 the panel shows its self-signed certificate"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 1440: it says "Sifruno asks Let's Encrypt only for host names, so an IP add"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 1440: it says "The self-signed certificate ends on"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 1440: it gives an end date  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds i]
+PASS  le-in-place 1440: 0 certificate problem(s) shown, in order none
+PASS  le-in-place 1440: "In place" only where Let's Encrypt's or the admin's own certificate is served at the first name
+PASS  le-in-place 1440: no "Why not Let's Encrypt" is shown
+PASS  le-in-place 1440: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-in-place 1440: the download step is get.hostlelo.com's
+PASS  le-in-place 1440: it says this page cannot change them
+PASS  le-in-place 1440: it points at the recorded options
+PASS  le-in-place 1440: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-in-place 1440: no note about --tls-cert when the panel has no file of its own
+PASS  le-in-place 1440: Technical details are closed until asked for
+PASS  le-in-place 1440: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2027-03-12T08:00:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-in-place 1440: the fingerprint is shown only under Technical details
+PASS  le-in-place 1440: nothing in the section looks like key material or a key's file
+PASS  le-in-place 1440: no "undefined" or "NaN" in the section
+PASS  le-in-place 1440: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-in-place 1440: no page overflow
+PASS  le-in-place 1440: nothing sticks out of the section sideways
+PASS  le-in-place 390: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-in-place 390: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-in-place 390: "Where it answers" is the https kind
+PASS  le-in-place 390: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-in-place 390: it names the address on the server itself
+PASS  le-in-place 390: the certificate is the lets_encrypt kind, tone success  [lets_encrypt success]
+PASS  le-in-place 390: its title is "Let's Encrypt certificate"  [Let's Encrypt certificate]
+PASS  le-in-place 390: its status reads "In place"  [In place]
+PASS  le-in-place 390: it says "Browsers trust it. It covers panel.example.com."  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 390: it says "The panel renews it by itself from"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 390: it says "30 days before it ends."  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 390: it says "www.panel.example.com is not on it yet"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 390: it says "At 203.0.113.9 the panel shows its self-signed certificate"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 390: it says "Sifruno asks Let's Encrypt only for host names, so an IP add"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 390: it says "The self-signed certificate ends on"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place 390: it gives an end date  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds i]
+PASS  le-in-place 390: 0 certificate problem(s) shown, in order none
+PASS  le-in-place 390: "In place" only where Let's Encrypt's or the admin's own certificate is served at the first name
+PASS  le-in-place 390: no "Why not Let's Encrypt" is shown
+PASS  le-in-place 390: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-in-place 390: the download step is get.hostlelo.com's
+PASS  le-in-place 390: it says this page cannot change them
+PASS  le-in-place 390: it points at the recorded options
+PASS  le-in-place 390: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-in-place 390: no note about --tls-cert when the panel has no file of its own
+PASS  le-in-place 390: Technical details are closed until asked for
+PASS  le-in-place 390: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2027-03-12T08:00:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-in-place 390: the fingerprint is shown only under Technical details
+PASS  le-in-place 390: nothing in the section looks like key material or a key's file
+PASS  le-in-place 390: no "undefined" or "NaN" in the section
+PASS  le-in-place 390: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-in-place 390: no page overflow
+PASS  le-in-place 390: nothing sticks out of the section sideways
+PASS  le-in-place 390 rtl: commands and addresses stay left to right  [ltr,ltr,ltr,ltr,ltr]
+PASS  le-in-place 390 rtl: the heading sits at the start (right) edge  [{"right":374,"width":390}]
+PASS  le-in-place 390 rtl: no page overflow
+PASS  le-in-place 390 rtl: nothing sticks out of the section sideways
+PASS  le-pending 1440: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-pending 1440: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-pending 1440: "Where it answers" is the https kind
+PASS  le-pending 1440: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-pending 1440: it names the address on the server itself
+PASS  le-pending 1440: the certificate is the self_signed kind, tone warning  [self_signed warning]
+PASS  le-pending 1440: its title is "Self-signed certificate, until Let's Encrypt's arrives"  [Self-signed certificate, until Let's Encrypt's arrives]
+PASS  le-pending 1440: its status reads "Waiting for Let's Encrypt"  [Waiting for Let's Encrypt]
+PASS  le-pending 1440: it says "The panel has asked Let's Encrypt for a certificate for pane"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The panel ]
+PASS  le-pending 1440: it says "The panel asks within a few minutes of starting, unless it a"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The panel ]
+PASS  le-pending 1440: it says "After a try that gets no certificate, the panel asks again 6"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The panel ]
+PASS  le-pending 1440: it gives an end date  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its ]
+PASS  le-pending 1440: 1 certificate problem(s) shown, in order warning  [warning: Let's Encrypt gave the panel no certificateLet's Encrypt cou]
+PASS  le-pending 1440: problem 1 (warning) says "Let's Encrypt gave the panel no certificate"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 1440: problem 1 (warning) says "Let's Encrypt could not find panel.example.com in DNS."  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 1440: problem 1 (warning) says "This was the panel's request at"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 1440: problem 1 (warning) says "Add an A record for panel.example.com"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 1440: problem 1 (warning) says "The panel asks again 6 hours after that try."  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 1440: problem 1 (warning) says "shows each try since"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 1440: problem 1 has "Next step:"
+PASS  le-pending 1440: problem 1 has role none, never status  [null]
+PASS  le-pending 1440: no "Why not Let's Encrypt" is shown
+PASS  le-pending 1440: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-pending 1440: the download step is get.hostlelo.com's
+PASS  le-pending 1440: it says this page cannot change them
+PASS  le-pending 1440: it points at the recorded options
+PASS  le-pending 1440: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-pending 1440: no note about --tls-cert when the panel has no file of its own
+PASS  le-pending 1440: Technical details are closed until asked for
+PASS  le-pending 1440: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt request at start: dns, 2026-12-12T08:03:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-pending 1440: the fingerprint is shown only under Technical details
+PASS  le-pending 1440: nothing in the section looks like key material or a key's file
+PASS  le-pending 1440: no "undefined" or "NaN" in the section
+PASS  le-pending 1440: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-pending 1440: no page overflow
+PASS  le-pending 1440: nothing sticks out of the section sideways
+PASS  le-pending 390: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-pending 390: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-pending 390: "Where it answers" is the https kind
+PASS  le-pending 390: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-pending 390: it names the address on the server itself
+PASS  le-pending 390: the certificate is the self_signed kind, tone warning  [self_signed warning]
+PASS  le-pending 390: its title is "Self-signed certificate, until Let's Encrypt's arrives"  [Self-signed certificate, until Let's Encrypt's arrives]
+PASS  le-pending 390: its status reads "Waiting for Let's Encrypt"  [Waiting for Let's Encrypt]
+PASS  le-pending 390: it says "The panel has asked Let's Encrypt for a certificate for pane"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The panel ]
+PASS  le-pending 390: it says "The panel asks within a few minutes of starting, unless it a"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The panel ]
+PASS  le-pending 390: it says "After a try that gets no certificate, the panel asks again 6"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The panel ]
+PASS  le-pending 390: it gives an end date  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its ]
+PASS  le-pending 390: 1 certificate problem(s) shown, in order warning  [warning: Let's Encrypt gave the panel no certificateLet's Encrypt cou]
+PASS  le-pending 390: problem 1 (warning) says "Let's Encrypt gave the panel no certificate"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 390: problem 1 (warning) says "Let's Encrypt could not find panel.example.com in DNS."  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 390: problem 1 (warning) says "This was the panel's request at"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 390: problem 1 (warning) says "Add an A record for panel.example.com"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 390: problem 1 (warning) says "The panel asks again 6 hours after that try."  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 390: problem 1 (warning) says "shows each try since"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not find panel.example.com in DNS. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Add an A record for panel.example.com with this server's IP address at your DNS provider. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account pan]
+PASS  le-pending 390: problem 1 has "Next step:"
+PASS  le-pending 390: problem 1 has role none, never status  [null]
+PASS  le-pending 390: no "Why not Let's Encrypt" is shown
+PASS  le-pending 390: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-pending 390: the download step is get.hostlelo.com's
+PASS  le-pending 390: it says this page cannot change them
+PASS  le-pending 390: it points at the recorded options
+PASS  le-pending 390: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-pending 390: no note about --tls-cert when the panel has no file of its own
+PASS  le-pending 390: Technical details are closed until asked for
+PASS  le-pending 390: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt request at start: dns, 2026-12-12T08:03:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-pending 390: the fingerprint is shown only under Technical details
+PASS  le-pending 390: nothing in the section looks like key material or a key's file
+PASS  le-pending 390: no "undefined" or "NaN" in the section
+PASS  le-pending 390: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-pending 390: no page overflow
+PASS  le-pending 390: nothing sticks out of the section sideways
+PASS  le-pending 390 rtl: commands and addresses stay left to right  [ltr,ltr,ltr,ltr,ltr]
+PASS  le-pending 390 rtl: the heading sits at the start (right) edge  [{"right":374,"width":390}]
+PASS  le-pending 390 rtl: no page overflow
+PASS  le-pending 390 rtl: nothing sticks out of the section sideways
+PASS  le-expired 1440: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-expired 1440: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-expired 1440: "Where it answers" is the https kind
+PASS  le-expired 1440: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-expired 1440: it names the address on the server itself
+PASS  le-expired 1440: the certificate is the self_signed kind, tone danger  [self_signed danger]
+PASS  le-expired 1440: its title is "Self-signed certificate, since Let's Encrypt's ended"  [Self-signed certificate, since Let's Encrypt's ended]
+PASS  le-expired 1440: its status reads "Let's Encrypt's has ended"  [Let's Encrypt's has ended]
+PASS  le-expired 1440: it says "Browsers warn about it: compare its fingerprint"  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The self-signed certificate ends on Jan 13, 2028; the panel makes a new one when it starts on or after Dec 14, 2027.]
+PASS  le-expired 1440: it gives an end date  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The self-signed certificate ends on Jan 13, 2028; the panel makes a new on]
+PASS  le-expired 1440: 1 certificate problem(s) shown, in order danger  [danger: The panel's Let's Encrypt certificate has endedIt ended on D]
+PASS  le-expired 1440: problem 1 (danger) says "The panel's Let's Encrypt certificate has ended"  [The panel's Let's Encrypt certificate has endedIt ended on Dec 1, 2026 without being renewed, so browsers get the panel's self-signed certificate and warn.Next step: On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account panel)' shows each try and why it failed. Fix what the latest one names. After a try that gets no certificate, the panel asks again 6 hours later, or a w]
+PASS  le-expired 1440: problem 1 (danger) says "without being renewed, so browsers get the panel's self-sign"  [The panel's Let's Encrypt certificate has endedIt ended on Dec 1, 2026 without being renewed, so browsers get the panel's self-signed certificate and warn.Next step: On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account panel)' shows each try and why it failed. Fix what the latest one names. After a try that gets no certificate, the panel asks again 6 hours later, or a w]
+PASS  le-expired 1440: problem 1 (danger) says "journalctl -u sifruno"  [The panel's Let's Encrypt certificate has endedIt ended on Dec 1, 2026 without being renewed, so browsers get the panel's self-signed certificate and warn.Next step: On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account panel)' shows each try and why it failed. Fix what the latest one names. After a try that gets no certificate, the panel asks again 6 hours later, or a w]
+PASS  le-expired 1440: problem 1 (danger) says "Fix what the latest one names."  [The panel's Let's Encrypt certificate has endedIt ended on Dec 1, 2026 without being renewed, so browsers get the panel's self-signed certificate and warn.Next step: On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account panel)' shows each try and why it failed. Fix what the latest one names. After a try that gets no certificate, the panel asks again 6 hours later, or a w]
+PASS  le-expired 1440: problem 1 (danger) says "After a try that gets no certificate, the panel asks again 6"  [The panel's Let's Encrypt certificate has endedIt ended on Dec 1, 2026 without being renewed, so browsers get the panel's self-signed certificate and warn.Next step: On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account panel)' shows each try and why it failed. Fix what the latest one names. After a try that gets no certificate, the panel asks again 6 hours later, or a w]
+PASS  le-expired 1440: problem 1 has "Next step:"
+PASS  le-expired 1440: problem 1 has role alert, never status  [alert]
+PASS  le-expired 1440: no "Why not Let's Encrypt" is shown
+PASS  le-expired 1440: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-expired 1440: the download step is get.hostlelo.com's
+PASS  le-expired 1440: it says this page cannot change them
+PASS  le-expired 1440: it points at the recorded options
+PASS  le-expired 1440: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-expired 1440: no note about --tls-cert when the panel has no file of its own
+PASS  le-expired 1440: Technical details are closed until asked for
+PASS  le-expired 1440: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2026-12-01T08:00:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-expired 1440: the fingerprint is shown only under Technical details
+PASS  le-expired 1440: nothing in the section looks like key material or a key's file
+PASS  le-expired 1440: no "undefined" or "NaN" in the section
+PASS  le-expired 1440: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-expired 1440: no page overflow
+PASS  le-expired 1440: nothing sticks out of the section sideways
+PASS  le-expired 390: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-expired 390: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-expired 390: "Where it answers" is the https kind
+PASS  le-expired 390: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-expired 390: it names the address on the server itself
+PASS  le-expired 390: the certificate is the self_signed kind, tone danger  [self_signed danger]
+PASS  le-expired 390: its title is "Self-signed certificate, since Let's Encrypt's ended"  [Self-signed certificate, since Let's Encrypt's ended]
+PASS  le-expired 390: its status reads "Let's Encrypt's has ended"  [Let's Encrypt's has ended]
+PASS  le-expired 390: it says "Browsers warn about it: compare its fingerprint"  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The self-signed certificate ends on Jan 13, 2028; the panel makes a new one when it starts on or after Dec 14, 2027.]
+PASS  le-expired 390: it gives an end date  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The self-signed certificate ends on Jan 13, 2028; the panel makes a new on]
+PASS  le-expired 390: 1 certificate problem(s) shown, in order danger  [danger: The panel's Let's Encrypt certificate has endedIt ended on D]
+PASS  le-expired 390: problem 1 (danger) says "The panel's Let's Encrypt certificate has ended"  [The panel's Let's Encrypt certificate has endedIt ended on Dec 1, 2026 without being renewed, so browsers get the panel's self-signed certificate and warn.Next step: On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account panel)' shows each try and why it failed. Fix what the latest one names. After a try that gets no certificate, the panel asks again 6 hours later, or a w]
+PASS  le-expired 390: problem 1 (danger) says "without being renewed, so browsers get the panel's self-sign"  [The panel's Let's Encrypt certificate has endedIt ended on Dec 1, 2026 without being renewed, so browsers get the panel's self-signed certificate and warn.Next step: On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account panel)' shows each try and why it failed. Fix what the latest one names. After a try that gets no certificate, the panel asks again 6 hours later, or a w]
+PASS  le-expired 390: problem 1 (danger) says "journalctl -u sifruno"  [The panel's Let's Encrypt certificate has endedIt ended on Dec 1, 2026 without being renewed, so browsers get the panel's self-signed certificate and warn.Next step: On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account panel)' shows each try and why it failed. Fix what the latest one names. After a try that gets no certificate, the panel asks again 6 hours later, or a w]
+PASS  le-expired 390: problem 1 (danger) says "Fix what the latest one names."  [The panel's Let's Encrypt certificate has endedIt ended on Dec 1, 2026 without being renewed, so browsers get the panel's self-signed certificate and warn.Next step: On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account panel)' shows each try and why it failed. Fix what the latest one names. After a try that gets no certificate, the panel asks again 6 hours later, or a w]
+PASS  le-expired 390: problem 1 (danger) says "After a try that gets no certificate, the panel asks again 6"  [The panel's Let's Encrypt certificate has endedIt ended on Dec 1, 2026 without being renewed, so browsers get the panel's self-signed certificate and warn.Next step: On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e '(account panel)' shows each try and why it failed. Fix what the latest one names. After a try that gets no certificate, the panel asks again 6 hours later, or a w]
+PASS  le-expired 390: problem 1 has "Next step:"
+PASS  le-expired 390: problem 1 has role alert, never status  [alert]
+PASS  le-expired 390: no "Why not Let's Encrypt" is shown
+PASS  le-expired 390: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-expired 390: the download step is get.hostlelo.com's
+PASS  le-expired 390: it says this page cannot change them
+PASS  le-expired 390: it points at the recorded options
+PASS  le-expired 390: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-expired 390: no note about --tls-cert when the panel has no file of its own
+PASS  le-expired 390: Technical details are closed until asked for
+PASS  le-expired 390: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2026-12-01T08:00:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-expired 390: the fingerprint is shown only under Technical details
+PASS  le-expired 390: nothing in the section looks like key material or a key's file
+PASS  le-expired 390: no "undefined" or "NaN" in the section
+PASS  le-expired 390: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-expired 390: no page overflow
+PASS  le-expired 390: nothing sticks out of the section sideways
+PASS  le-expired 390 rtl: commands and addresses stay left to right  [ltr,ltr,ltr,ltr,ltr]
+PASS  le-expired 390 rtl: the heading sits at the start (right) edge  [{"right":374,"width":390}]
+PASS  le-expired 390 rtl: no page overflow
+PASS  le-expired 390 rtl: nothing sticks out of the section sideways
+PASS  operator 1440: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  operator 1440: the section was read once, with GET  [1 reads, 0 changes]
+PASS  operator 1440: "Where it answers" is the https kind
+PASS  operator 1440: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  operator 1440: it names the address on the server itself
+PASS  operator 1440: the certificate is the operator kind, tone success  [operator success]
+PASS  operator 1440: its title is "Your own certificate"  [Your own certificate]
+PASS  operator 1440: its status reads "In place"  [In place]
+PASS  operator 1440: it says "The panel shows the certificate file it was started with (--"  [The panel shows the certificate file it was started with (--tls-cert and --tls-key).It ends on Jun 1, 2027. Sifruno does not renew it: put a renewed certificate in the same files before then, and restart the panel.]
+PASS  operator 1440: it says "Sifruno does not renew it: put a renewed certificate in the "  [The panel shows the certificate file it was started with (--tls-cert and --tls-key).It ends on Jun 1, 2027. Sifruno does not renew it: put a renewed certificate in the same files before then, and restart the panel.]
+PASS  operator 1440: it gives an end date  [The panel shows the certificate file it was started with (--tls-cert and --tls-key).It ends on Jun 1, 2027. Sifruno does not renew it: put a renewed certificate in the same files before then, and rest]
+PASS  operator 1440: 0 certificate problem(s) shown, in order none
+PASS  operator 1440: "In place" only where Let's Encrypt's or the admin's own certificate is served at the first name
+PASS  operator 1440: no "Why not Let's Encrypt" is shown
+PASS  operator 1440: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  operator 1440: the download step is get.hostlelo.com's
+PASS  operator 1440: it says this page cannot change them
+PASS  operator 1440: it points at the recorded options
+PASS  operator 1440: a note explains --preserve-env=SSH_CONNECTION
+PASS  operator 1440: a note says "The installer does not take a certificate file, and a run rewrites the panel's service file."
+PASS  operator 1440: a note says "If the panel was started with --tls-cert and --tls-key from that file"
+PASS  operator 1440: a note says "such as a systemd drop-in, that file still applies after the run"
+PASS  operator 1440: a note says "sudo systemctl restart sifruno"
+PASS  operator 1440: Technical details are closed until asked for
+PASS  operator 1440: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Your certificate file: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2027-06-01T00:00:00Z]
+PASS  operator 1440: the fingerprint is shown only under Technical details
+PASS  operator 1440: nothing in the section looks like key material or a key's file
+PASS  operator 1440: no "undefined" or "NaN" in the section
+PASS  operator 1440: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  operator 1440: no page overflow
+PASS  operator 1440: nothing sticks out of the section sideways
+PASS  operator 390: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  operator 390: the section was read once, with GET  [1 reads, 0 changes]
+PASS  operator 390: "Where it answers" is the https kind
+PASS  operator 390: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  operator 390: it names the address on the server itself
+PASS  operator 390: the certificate is the operator kind, tone success  [operator success]
+PASS  operator 390: its title is "Your own certificate"  [Your own certificate]
+PASS  operator 390: its status reads "In place"  [In place]
+PASS  operator 390: it says "The panel shows the certificate file it was started with (--"  [The panel shows the certificate file it was started with (--tls-cert and --tls-key).It ends on Jun 1, 2027. Sifruno does not renew it: put a renewed certificate in the same files before then, and restart the panel.]
+PASS  operator 390: it says "Sifruno does not renew it: put a renewed certificate in the "  [The panel shows the certificate file it was started with (--tls-cert and --tls-key).It ends on Jun 1, 2027. Sifruno does not renew it: put a renewed certificate in the same files before then, and restart the panel.]
+PASS  operator 390: it gives an end date  [The panel shows the certificate file it was started with (--tls-cert and --tls-key).It ends on Jun 1, 2027. Sifruno does not renew it: put a renewed certificate in the same files before then, and rest]
+PASS  operator 390: 0 certificate problem(s) shown, in order none
+PASS  operator 390: "In place" only where Let's Encrypt's or the admin's own certificate is served at the first name
+PASS  operator 390: no "Why not Let's Encrypt" is shown
+PASS  operator 390: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  operator 390: the download step is get.hostlelo.com's
+PASS  operator 390: it says this page cannot change them
+PASS  operator 390: it points at the recorded options
+PASS  operator 390: a note explains --preserve-env=SSH_CONNECTION
+PASS  operator 390: a note says "The installer does not take a certificate file, and a run rewrites the panel's service file."
+PASS  operator 390: a note says "If the panel was started with --tls-cert and --tls-key from that file"
+PASS  operator 390: a note says "such as a systemd drop-in, that file still applies after the run"
+PASS  operator 390: a note says "sudo systemctl restart sifruno"
+PASS  operator 390: Technical details are closed until asked for
+PASS  operator 390: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Your certificate file: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2027-06-01T00:00:00Z]
+PASS  operator 390: the fingerprint is shown only under Technical details
+PASS  operator 390: nothing in the section looks like key material or a key's file
+PASS  operator 390: no "undefined" or "NaN" in the section
+PASS  operator 390: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  operator 390: no page overflow
+PASS  operator 390: nothing sticks out of the section sideways
+PASS  operator 390 rtl: commands and addresses stay left to right  [ltr,ltr,ltr,ltr,ltr]
+PASS  operator 390 rtl: the heading sits at the start (right) edge  [{"right":374,"width":390}]
+PASS  operator 390 rtl: no page overflow
+PASS  operator 390 rtl: nothing sticks out of the section sideways
+PASS  self-signed 1440: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  self-signed 1440: the section was read once, with GET  [1 reads, 0 changes]
+PASS  self-signed 1440: "Where it answers" is the https kind
+PASS  self-signed 1440: it lists the 1 https:// address(es)  [https://203.0.113.9:8443]
+PASS  self-signed 1440: it names the address on the server itself
+PASS  self-signed 1440: the certificate is the self_signed kind, tone warning  [self_signed warning]
+PASS  self-signed 1440: its title is "Self-signed certificate"  [Self-signed certificate]
+PASS  self-signed 1440: its status reads "Browsers warn"  [Browsers warn]
+PASS  self-signed 1440: it says "Browsers warn about it: compare its fingerprint, under Techn"  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.It ends on Jan 13, 2028; the panel makes a new one when it starts on or after Dec 14, 2027.]
+PASS  self-signed 1440: it says "the panel makes a new one when it starts on or after"  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.It ends on Jan 13, 2028; the panel makes a new one when it starts on or after Dec 14, 2027.]
+PASS  self-signed 1440: it gives an end date  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.It ends on Jan 13, 2028; the panel makes a new one when it starts on or af]
+PASS  self-signed 1440: 0 certificate problem(s) shown, in order none
+PASS  self-signed 1440: "Why not Let's Encrypt" says "Why not Let's Encrypt"  [Why not Let's EncryptNone of the panel's names is a public domain name. Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.Next step: Point a domain name you own at this server, then run the installer again with that name in --panel-host, as shown below.]
+PASS  self-signed 1440: "Why not Let's Encrypt" says "None of the panel's names is a public domain name."  [Why not Let's EncryptNone of the panel's names is a public domain name. Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.Next step: Point a domain name you own at this server, then run the installer again with that name in --panel-host, as shown below.]
+PASS  self-signed 1440: "Why not Let's Encrypt" says "Sifruno asks Let's Encrypt only for host names in public DNS"  [Why not Let's EncryptNone of the panel's names is a public domain name. Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.Next step: Point a domain name you own at this server, then run the installer again with that name in --panel-host, as shown below.]
+PASS  self-signed 1440: "Why not Let's Encrypt" says "run the installer again"  [Why not Let's EncryptNone of the panel's names is a public domain name. Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.Next step: Point a domain name you own at this server, then run the installer again with that name in --panel-host, as shown below.]
+PASS  self-signed 1440: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host 203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  self-signed 1440: the download step is get.hostlelo.com's
+PASS  self-signed 1440: it says this page cannot change them
+PASS  self-signed 1440: it points at the recorded options
+PASS  self-signed 1440: a note explains --preserve-env=SSH_CONNECTION
+PASS  self-signed 1440: no note about --tls-cert when the panel has no file of its own
+PASS  self-signed 1440: Technical details are closed until asked for
+PASS  self-signed 1440: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  self-signed 1440: the fingerprint is shown only under Technical details
+PASS  self-signed 1440: nothing in the section looks like key material or a key's file
+PASS  self-signed 1440: no "undefined" or "NaN" in the section
+PASS  self-signed 1440: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  self-signed 1440: no page overflow
+PASS  self-signed 1440: nothing sticks out of the section sideways
+PASS  self-signed 390: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  self-signed 390: the section was read once, with GET  [1 reads, 0 changes]
+PASS  self-signed 390: "Where it answers" is the https kind
+PASS  self-signed 390: it lists the 1 https:// address(es)  [https://203.0.113.9:8443]
+PASS  self-signed 390: it names the address on the server itself
+PASS  self-signed 390: the certificate is the self_signed kind, tone warning  [self_signed warning]
+PASS  self-signed 390: its title is "Self-signed certificate"  [Self-signed certificate]
+PASS  self-signed 390: its status reads "Browsers warn"  [Browsers warn]
+PASS  self-signed 390: it says "Browsers warn about it: compare its fingerprint, under Techn"  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.It ends on Jan 13, 2028; the panel makes a new one when it starts on or after Dec 14, 2027.]
+PASS  self-signed 390: it says "the panel makes a new one when it starts on or after"  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.It ends on Jan 13, 2028; the panel makes a new one when it starts on or after Dec 14, 2027.]
+PASS  self-signed 390: it gives an end date  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.It ends on Jan 13, 2028; the panel makes a new one when it starts on or af]
+PASS  self-signed 390: 0 certificate problem(s) shown, in order none
+PASS  self-signed 390: "Why not Let's Encrypt" says "Why not Let's Encrypt"  [Why not Let's EncryptNone of the panel's names is a public domain name. Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.Next step: Point a domain name you own at this server, then run the installer again with that name in --panel-host, as shown below.]
+PASS  self-signed 390: "Why not Let's Encrypt" says "None of the panel's names is a public domain name."  [Why not Let's EncryptNone of the panel's names is a public domain name. Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.Next step: Point a domain name you own at this server, then run the installer again with that name in --panel-host, as shown below.]
+PASS  self-signed 390: "Why not Let's Encrypt" says "Sifruno asks Let's Encrypt only for host names in public DNS"  [Why not Let's EncryptNone of the panel's names is a public domain name. Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.Next step: Point a domain name you own at this server, then run the installer again with that name in --panel-host, as shown below.]
+PASS  self-signed 390: "Why not Let's Encrypt" says "run the installer again"  [Why not Let's EncryptNone of the panel's names is a public domain name. Sifruno asks Let's Encrypt only for host names in public DNS, so an IP address or a name such as panel.test keeps the self-signed certificate.Next step: Point a domain name you own at this server, then run the installer again with that name in --panel-host, as shown below.]
+PASS  self-signed 390: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host 203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  self-signed 390: the download step is get.hostlelo.com's
+PASS  self-signed 390: it says this page cannot change them
+PASS  self-signed 390: it points at the recorded options
+PASS  self-signed 390: a note explains --preserve-env=SSH_CONNECTION
+PASS  self-signed 390: no note about --tls-cert when the panel has no file of its own
+PASS  self-signed 390: Technical details are closed until asked for
+PASS  self-signed 390: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  self-signed 390: the fingerprint is shown only under Technical details
+PASS  self-signed 390: nothing in the section looks like key material or a key's file
+PASS  self-signed 390: no "undefined" or "NaN" in the section
+PASS  self-signed 390: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  self-signed 390: no page overflow
+PASS  self-signed 390: nothing sticks out of the section sideways
+PASS  self-signed 390 rtl: commands and addresses stay left to right  [ltr,ltr,ltr]
+PASS  self-signed 390 rtl: the heading sits at the start (right) edge  [{"right":374,"width":390}]
+PASS  self-signed 390 rtl: no page overflow
+PASS  self-signed 390 rtl: nothing sticks out of the section sideways
+PASS  self-signed-no-email 1440: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  self-signed-no-email 1440: the section was read once, with GET  [1 reads, 0 changes]
+PASS  self-signed-no-email 1440: "Where it answers" is the https kind
+PASS  self-signed-no-email 1440: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  self-signed-no-email 1440: it names the address on the server itself
+PASS  self-signed-no-email 1440: the certificate is the self_signed kind, tone warning  [self_signed warning]
+PASS  self-signed-no-email 1440: its title is "Self-signed certificate"  [Self-signed certificate]
+PASS  self-signed-no-email 1440: its status reads "Browsers warn"  [Browsers warn]
+PASS  self-signed-no-email 1440: it says "Browsers warn about it"  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.It ends on Jan 13, 2028; the panel makes a new one when it starts on or after Dec 14, 2027.]
+PASS  self-signed-no-email 1440: it gives an end date  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.It ends on Jan 13, 2028; the panel makes a new one when it starts on or af]
+PASS  self-signed-no-email 1440: 0 certificate problem(s) shown, in order none
+PASS  self-signed-no-email 1440: "Why not Let's Encrypt" says "Why not Let's Encrypt"  [Why not Let's EncryptThe panel was installed without a contact address for Let's Encrypt (--acme-email), which it needs before it asks for a certificate.Next step: Run the installer again with --acme-email set to an address you read, as shown below.]
+PASS  self-signed-no-email 1440: "Why not Let's Encrypt" says "without a contact address for Let's Encrypt (--acme-email)"  [Why not Let's EncryptThe panel was installed without a contact address for Let's Encrypt (--acme-email), which it needs before it asks for a certificate.Next step: Run the installer again with --acme-email set to an address you read, as shown below.]
+PASS  self-signed-no-email 1440: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION ./install.sh --…  [sudo --preserve-env=SSH_CONNECTION ./install.sh --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy the command]
+PASS  self-signed-no-email 1440: it says this page cannot change them
+PASS  self-signed-no-email 1440: it points at the recorded options
+PASS  self-signed-no-email 1440: a note explains --preserve-env=SSH_CONNECTION
+PASS  self-signed-no-email 1440: no note about --tls-cert when the panel has no file of its own
+PASS  self-signed-no-email 1440: Technical details are closed until asked for
+PASS  self-signed-no-email 1440: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  self-signed-no-email 1440: the fingerprint is shown only under Technical details
+PASS  self-signed-no-email 1440: nothing in the section looks like key material or a key's file
+PASS  self-signed-no-email 1440: no "undefined" or "NaN" in the section
+PASS  self-signed-no-email 1440: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  self-signed-no-email 1440: no page overflow
+PASS  self-signed-no-email 1440: nothing sticks out of the section sideways
+PASS  self-signed-no-email 390: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  self-signed-no-email 390: the section was read once, with GET  [1 reads, 0 changes]
+PASS  self-signed-no-email 390: "Where it answers" is the https kind
+PASS  self-signed-no-email 390: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  self-signed-no-email 390: it names the address on the server itself
+PASS  self-signed-no-email 390: the certificate is the self_signed kind, tone warning  [self_signed warning]
+PASS  self-signed-no-email 390: its title is "Self-signed certificate"  [Self-signed certificate]
+PASS  self-signed-no-email 390: its status reads "Browsers warn"  [Browsers warn]
+PASS  self-signed-no-email 390: it says "Browsers warn about it"  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.It ends on Jan 13, 2028; the panel makes a new one when it starts on or after Dec 14, 2027.]
+PASS  self-signed-no-email 390: it gives an end date  [Browsers warn about it: compare its fingerprint, under Technical details, with the one your browser shows before you continue.It ends on Jan 13, 2028; the panel makes a new one when it starts on or af]
+PASS  self-signed-no-email 390: 0 certificate problem(s) shown, in order none
+PASS  self-signed-no-email 390: "Why not Let's Encrypt" says "Why not Let's Encrypt"  [Why not Let's EncryptThe panel was installed without a contact address for Let's Encrypt (--acme-email), which it needs before it asks for a certificate.Next step: Run the installer again with --acme-email set to an address you read, as shown below.]
+PASS  self-signed-no-email 390: "Why not Let's Encrypt" says "without a contact address for Let's Encrypt (--acme-email)"  [Why not Let's EncryptThe panel was installed without a contact address for Let's Encrypt (--acme-email), which it needs before it asks for a certificate.Next step: Run the installer again with --acme-email set to an address you read, as shown below.]
+PASS  self-signed-no-email 390: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION ./install.sh --…  [sudo --preserve-env=SSH_CONNECTION ./install.sh --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy the command]
+PASS  self-signed-no-email 390: it says this page cannot change them
+PASS  self-signed-no-email 390: it points at the recorded options
+PASS  self-signed-no-email 390: a note explains --preserve-env=SSH_CONNECTION
+PASS  self-signed-no-email 390: no note about --tls-cert when the panel has no file of its own
+PASS  self-signed-no-email 390: Technical details are closed until asked for
+PASS  self-signed-no-email 390: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  self-signed-no-email 390: the fingerprint is shown only under Technical details
+PASS  self-signed-no-email 390: nothing in the section looks like key material or a key's file
+PASS  self-signed-no-email 390: no "undefined" or "NaN" in the section
+PASS  self-signed-no-email 390: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  self-signed-no-email 390: no page overflow
+PASS  self-signed-no-email 390: nothing sticks out of the section sideways
+PASS  self-signed-no-email 390 rtl: commands and addresses stay left to right  [ltr,ltr,ltr,ltr]
+PASS  self-signed-no-email 390 rtl: the heading sits at the start (right) edge  [{"right":374,"width":390}]
+PASS  self-signed-no-email 390 rtl: no page overflow
+PASS  self-signed-no-email 390 rtl: nothing sticks out of the section sideways
+PASS  loopback 1440: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  loopback 1440: the section was read once, with GET  [1 reads, 0 changes]
+PASS  loopback 1440: "Where it answers" is the loopback kind
+PASS  loopback 1440: it says the panel answers on this server only  [The panel answers on this server onlyIt was started without an HTTPS listener, so it answers only at http://127.0.0.1:8080 on the server itself, and nobody can open it from another computer by name.To]
+PASS  loopback 1440: it gives the SSH tunnel to open it from outside, as YOUR-USER@SERVER
+PASS  loopback 1440: it says what to put in place of YOUR-USER and SERVER  [The panel answers on this server onlyIt was started without an HTTPS listener, so it answers only at http://127.0.0.1:8080 on the server itself, and nobody can open it from another computer by name.To open it from your computer now, forward the port over SSH, putting the user you sign in to the serv]
+PASS  loopback 1440: there is no certificate part
+PASS  loopback 1440: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host PANEL-NAME --acme-email YOUR-ADDRESSCopy command 2]
+PASS  loopback 1440: the download step is get.hostlelo.com's
+PASS  loopback 1440: it says this page cannot change them
+PASS  loopback 1440: it points at the recorded options
+PASS  loopback 1440: a note explains --preserve-env=SSH_CONNECTION
+PASS  loopback 1440: no note about --tls-cert when the panel has no file of its own
+PASS  loopback 1440: Technical details are closed until asked for
+PASS  loopback 1440: Technical details say there is no HTTPS listener  [On this server: http://127.0.0.1:8080 No HTTPS listener (--https-listen is not set)]
+PASS  loopback 1440: the fingerprint is shown only under Technical details
+PASS  loopback 1440: nothing in the section looks like key material or a key's file
+PASS  loopback 1440: no "undefined" or "NaN" in the section
+PASS  loopback 1440: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  loopback 1440: no page overflow
+PASS  loopback 1440: nothing sticks out of the section sideways
+PASS  loopback 390: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  loopback 390: the section was read once, with GET  [1 reads, 0 changes]
+PASS  loopback 390: "Where it answers" is the loopback kind
+PASS  loopback 390: it says the panel answers on this server only  [The panel answers on this server onlyIt was started without an HTTPS listener, so it answers only at http://127.0.0.1:8080 on the server itself, and nobody can open it from another computer by name.To]
+PASS  loopback 390: it gives the SSH tunnel to open it from outside, as YOUR-USER@SERVER
+PASS  loopback 390: it says what to put in place of YOUR-USER and SERVER  [The panel answers on this server onlyIt was started without an HTTPS listener, so it answers only at http://127.0.0.1:8080 on the server itself, and nobody can open it from another computer by name.To open it from your computer now, forward the port over SSH, putting the user you sign in to the serv]
+PASS  loopback 390: there is no certificate part
+PASS  loopback 390: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host PANEL-NAME --acme-email YOUR-ADDRESSCopy command 2]
+PASS  loopback 390: the download step is get.hostlelo.com's
+PASS  loopback 390: it says this page cannot change them
+PASS  loopback 390: it points at the recorded options
+PASS  loopback 390: a note explains --preserve-env=SSH_CONNECTION
+PASS  loopback 390: no note about --tls-cert when the panel has no file of its own
+PASS  loopback 390: Technical details are closed until asked for
+PASS  loopback 390: Technical details say there is no HTTPS listener  [On this server: http://127.0.0.1:8080 No HTTPS listener (--https-listen is not set)]
+PASS  loopback 390: the fingerprint is shown only under Technical details
+PASS  loopback 390: nothing in the section looks like key material or a key's file
+PASS  loopback 390: no "undefined" or "NaN" in the section
+PASS  loopback 390: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  loopback 390: no page overflow
+PASS  loopback 390: nothing sticks out of the section sideways
+PASS  loopback 390 rtl: commands and addresses stay left to right  [ltr,ltr,ltr]
+PASS  loopback 390 rtl: the heading sits at the start (right) edge  [{"right":374,"width":390}]
+PASS  loopback 390 rtl: no page overflow
+PASS  loopback 390 rtl: nothing sticks out of the section sideways
+PASS  le-other-names 1440: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-other-names 1440: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-other-names 1440: "Where it answers" is the https kind
+PASS  le-other-names 1440: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-other-names 1440: it names the address on the server itself
+PASS  le-other-names 1440: the certificate is the self_signed kind, tone warning  [self_signed warning]
+PASS  le-other-names 1440: its title is "Self-signed certificate, until Let's Encrypt's arrives"  [Self-signed certificate, until Let's Encrypt's arrives]
+PASS  le-other-names 1440: its status reads "Waiting for Let's Encrypt"  [Waiting for Let's Encrypt]
+PASS  le-other-names 1440: it says "The panel has asked Let's Encrypt for a certificate for pane"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 1440: it says "the self-signed certificate it shows there"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 1440: it says "The Let's Encrypt certificate it has is for old.example.com "  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 1440: it says "It still shows that one at www.panel.example.com, until"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 1440: it says "and does not renew it."  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 1440: it says "The panel asks within a few minutes of starting, unless it a"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 1440: it gives an end date  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate ]
+PASS  le-other-names 1440: 1 certificate problem(s) shown, in order warning  [warning: Let's Encrypt gave the panel no certificateLet's Encrypt cou]
+PASS  le-other-names 1440: problem 1 (warning) says "Let's Encrypt gave the panel no certificate"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not check panel.example.com over http on port 80 of this server. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Point the name's DNS at this server and open TCP port 80 to the internet. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e]
+PASS  le-other-names 1440: problem 1 (warning) says "Let's Encrypt could not check panel.example.com over http on"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not check panel.example.com over http on port 80 of this server. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Point the name's DNS at this server and open TCP port 80 to the internet. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e]
+PASS  le-other-names 1440: problem 1 (warning) says "The panel asks again 6 hours after that try."  [Let's Encrypt gave the panel no certificateLet's Encrypt could not check panel.example.com over http on port 80 of this server. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Point the name's DNS at this server and open TCP port 80 to the internet. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e]
+PASS  le-other-names 1440: problem 1 has "Next step:"
+PASS  le-other-names 1440: problem 1 has role none, never status  [null]
+PASS  le-other-names 1440: no "Why not Let's Encrypt" is shown
+PASS  le-other-names 1440: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-other-names 1440: the download step is get.hostlelo.com's
+PASS  le-other-names 1440: it says this page cannot change them
+PASS  le-other-names 1440: it points at the recorded options
+PASS  le-other-names 1440: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-other-names 1440: no note about --tls-cert when the panel has no file of its own
+PASS  le-other-names 1440: Technical details are closed until asked for
+PASS  le-other-names 1440: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate for old.example.com, www.panel.example.com: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2027-03-02T08:00:00Z Let's Encrypt request at start: connection, 2026-12-12T08:03:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-other-names 1440: Technical details say "Let's Encrypt certificate for old.example.com, www.panel.exa"  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate for old.example.com, www.panel.example.com: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2027-03-02T08:00:00Z Let's Encrypt request at start: connection, 2026-12-12T08:03:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-other-names 1440: the fingerprint is shown only under Technical details
+PASS  le-other-names 1440: nothing in the section looks like key material or a key's file
+PASS  le-other-names 1440: no "undefined" or "NaN" in the section
+PASS  le-other-names 1440: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-other-names 1440: no page overflow
+PASS  le-other-names 1440: nothing sticks out of the section sideways
+PASS  le-other-names 390: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-other-names 390: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-other-names 390: "Where it answers" is the https kind
+PASS  le-other-names 390: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-other-names 390: it names the address on the server itself
+PASS  le-other-names 390: the certificate is the self_signed kind, tone warning  [self_signed warning]
+PASS  le-other-names 390: its title is "Self-signed certificate, until Let's Encrypt's arrives"  [Self-signed certificate, until Let's Encrypt's arrives]
+PASS  le-other-names 390: its status reads "Waiting for Let's Encrypt"  [Waiting for Let's Encrypt]
+PASS  le-other-names 390: it says "The panel has asked Let's Encrypt for a certificate for pane"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 390: it says "the self-signed certificate it shows there"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 390: it says "The Let's Encrypt certificate it has is for old.example.com "  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 390: it says "It still shows that one at www.panel.example.com, until"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 390: it says "and does not renew it."  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 390: it says "The panel asks within a few minutes of starting, unless it a"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate it shows there: compare its fingerprint, under Technical details, with the one your browser shows be]
+PASS  le-other-names 390: it gives an end date  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none for panel.example.com yet. Until then browsers warn about the self-signed certificate ]
+PASS  le-other-names 390: 1 certificate problem(s) shown, in order warning  [warning: Let's Encrypt gave the panel no certificateLet's Encrypt cou]
+PASS  le-other-names 390: problem 1 (warning) says "Let's Encrypt gave the panel no certificate"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not check panel.example.com over http on port 80 of this server. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Point the name's DNS at this server and open TCP port 80 to the internet. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e]
+PASS  le-other-names 390: problem 1 (warning) says "Let's Encrypt could not check panel.example.com over http on"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not check panel.example.com over http on port 80 of this server. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Point the name's DNS at this server and open TCP port 80 to the internet. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e]
+PASS  le-other-names 390: problem 1 (warning) says "The panel asks again 6 hours after that try."  [Let's Encrypt gave the panel no certificateLet's Encrypt could not check panel.example.com over http on port 80 of this server. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Point the name's DNS at this server and open TCP port 80 to the internet. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e]
+PASS  le-other-names 390: problem 1 has "Next step:"
+PASS  le-other-names 390: problem 1 has role none, never status  [null]
+PASS  le-other-names 390: no "Why not Let's Encrypt" is shown
+PASS  le-other-names 390: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-other-names 390: the download step is get.hostlelo.com's
+PASS  le-other-names 390: it says this page cannot change them
+PASS  le-other-names 390: it points at the recorded options
+PASS  le-other-names 390: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-other-names 390: no note about --tls-cert when the panel has no file of its own
+PASS  le-other-names 390: Technical details are closed until asked for
+PASS  le-other-names 390: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate for old.example.com, www.panel.example.com: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2027-03-02T08:00:00Z Let's Encrypt request at start: connection, 2026-12-12T08:03:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-other-names 390: Technical details say "Let's Encrypt certificate for old.example.com, www.panel.exa"  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate for old.example.com, www.panel.example.com: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2027-03-02T08:00:00Z Let's Encrypt request at start: connection, 2026-12-12T08:03:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-other-names 390: the fingerprint is shown only under Technical details
+PASS  le-other-names 390: nothing in the section looks like key material or a key's file
+PASS  le-other-names 390: no "undefined" or "NaN" in the section
+PASS  le-other-names 390: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-other-names 390: no page overflow
+PASS  le-other-names 390: nothing sticks out of the section sideways
+PASS  le-other-names 390 rtl: commands and addresses stay left to right  [ltr,ltr,ltr,ltr,ltr]
+PASS  le-other-names 390 rtl: the heading sits at the start (right) edge  [{"right":374,"width":390}]
+PASS  le-other-names 390 rtl: no page overflow
+PASS  le-other-names 390 rtl: nothing sticks out of the section sideways
+PASS  le-in-window-too-soon 1440: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-in-window-too-soon 1440: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-in-window-too-soon 1440: "Where it answers" is the https kind
+PASS  le-in-window-too-soon 1440: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-in-window-too-soon 1440: it names the address on the server itself
+PASS  le-in-window-too-soon 1440: the certificate is the lets_encrypt kind, tone warning  [lets_encrypt warning]
+PASS  le-in-window-too-soon 1440: its title is "Let's Encrypt certificate"  [Let's Encrypt certificate]
+PASS  le-in-window-too-soon 1440: its status reads "In place"  [In place]
+PASS  le-in-window-too-soon 1440: it says "Browsers trust it. It covers panel.example.com."  [Browsers trust it. It covers panel.example.com.It ends on Dec 22, 2026. The panel renews it by itself from Nov 22, 2026, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-window-too-soon 1440: it says "The panel renews it by itself from"  [Browsers trust it. It covers panel.example.com.It ends on Dec 22, 2026. The panel renews it by itself from Nov 22, 2026, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-window-too-soon 1440: it gives an end date  [Browsers trust it. It covers panel.example.com.It ends on Dec 22, 2026. The panel renews it by itself from Nov 22, 2026, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds i]
+PASS  le-in-window-too-soon 1440: 1 certificate problem(s) shown, in order warning  [warning: The panel's certificate was not renewed on timeThe panel sho]
+PASS  le-in-window-too-soon 1440: problem 1 (warning) says "The panel's certificate was not renewed on time"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 1440: problem 1 (warning) says "The panel should have renewed it from"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 1440: problem 1 (warning) says "it did not ask Let's Encrypt for panel.example.com: it had a"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 1440: problem 1 (warning) says "How that earlier try went is in the panel's log, not on this"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 1440: problem 1 (warning) says "shows each try and why it failed"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 1440: problem 1 (warning) says "when browsers start to warn"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 1440: problem 1 (warning) says "After a try that gets no certificate, the panel asks again 6"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 1440: problem 1 has "Next step:"
+PASS  le-in-window-too-soon 1440: problem 1 has role none, never status  [null]
+PASS  le-in-window-too-soon 1440: "In place" only where Let's Encrypt's or the admin's own certificate is served at the first name
+PASS  le-in-window-too-soon 1440: no "Why not Let's Encrypt" is shown
+PASS  le-in-window-too-soon 1440: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-in-window-too-soon 1440: the download step is get.hostlelo.com's
+PASS  le-in-window-too-soon 1440: it says this page cannot change them
+PASS  le-in-window-too-soon 1440: it points at the recorded options
+PASS  le-in-window-too-soon 1440: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-in-window-too-soon 1440: no note about --tls-cert when the panel has no file of its own
+PASS  le-in-window-too-soon 1440: Technical details are closed until asked for
+PASS  le-in-window-too-soon 1440: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2026-12-22T08:00:00Z Let's Encrypt request at start: too_soon, 2026-12-12T08:55:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-in-window-too-soon 1440: the fingerprint is shown only under Technical details
+PASS  le-in-window-too-soon 1440: nothing in the section looks like key material or a key's file
+PASS  le-in-window-too-soon 1440: no "undefined" or "NaN" in the section
+PASS  le-in-window-too-soon 1440: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-in-window-too-soon 1440: no page overflow
+PASS  le-in-window-too-soon 1440: nothing sticks out of the section sideways
+PASS  le-in-window-too-soon 390: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-in-window-too-soon 390: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-in-window-too-soon 390: "Where it answers" is the https kind
+PASS  le-in-window-too-soon 390: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-in-window-too-soon 390: it names the address on the server itself
+PASS  le-in-window-too-soon 390: the certificate is the lets_encrypt kind, tone warning  [lets_encrypt warning]
+PASS  le-in-window-too-soon 390: its title is "Let's Encrypt certificate"  [Let's Encrypt certificate]
+PASS  le-in-window-too-soon 390: its status reads "In place"  [In place]
+PASS  le-in-window-too-soon 390: it says "Browsers trust it. It covers panel.example.com."  [Browsers trust it. It covers panel.example.com.It ends on Dec 22, 2026. The panel renews it by itself from Nov 22, 2026, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-window-too-soon 390: it says "The panel renews it by itself from"  [Browsers trust it. It covers panel.example.com.It ends on Dec 22, 2026. The panel renews it by itself from Nov 22, 2026, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-window-too-soon 390: it gives an end date  [Browsers trust it. It covers panel.example.com.It ends on Dec 22, 2026. The panel renews it by itself from Nov 22, 2026, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds i]
+PASS  le-in-window-too-soon 390: 1 certificate problem(s) shown, in order warning  [warning: The panel's certificate was not renewed on timeThe panel sho]
+PASS  le-in-window-too-soon 390: problem 1 (warning) says "The panel's certificate was not renewed on time"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 390: problem 1 (warning) says "The panel should have renewed it from"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 390: problem 1 (warning) says "it did not ask Let's Encrypt for panel.example.com: it had a"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 390: problem 1 (warning) says "How that earlier try went is in the panel's log, not on this"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 390: problem 1 (warning) says "shows each try and why it failed"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 390: problem 1 (warning) says "when browsers start to warn"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 390: problem 1 (warning) says "After a try that gets no certificate, the panel asks again 6"  [The panel's certificate was not renewed on timeThe panel should have renewed it from Nov 22, 2026, and it still serves the one that ends on Dec 22, 2026. When the panel started, at Dec 12, 2026, 8:55 AM, it did not ask Let's Encrypt for panel.example.com: it had asked less than an hour before (or less than a week before, after a certificate it could not save), and it does not ask again that soon. ]
+PASS  le-in-window-too-soon 390: problem 1 has "Next step:"
+PASS  le-in-window-too-soon 390: problem 1 has role none, never status  [null]
+PASS  le-in-window-too-soon 390: "In place" only where Let's Encrypt's or the admin's own certificate is served at the first name
+PASS  le-in-window-too-soon 390: no "Why not Let's Encrypt" is shown
+PASS  le-in-window-too-soon 390: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-in-window-too-soon 390: the download step is get.hostlelo.com's
+PASS  le-in-window-too-soon 390: it says this page cannot change them
+PASS  le-in-window-too-soon 390: it points at the recorded options
+PASS  le-in-window-too-soon 390: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-in-window-too-soon 390: no note about --tls-cert when the panel has no file of its own
+PASS  le-in-window-too-soon 390: Technical details are closed until asked for
+PASS  le-in-window-too-soon 390: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2026-12-22T08:00:00Z Let's Encrypt request at start: too_soon, 2026-12-12T08:55:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2028-01-13T10:00:00Z]
+PASS  le-in-window-too-soon 390: the fingerprint is shown only under Technical details
+PASS  le-in-window-too-soon 390: nothing in the section looks like key material or a key's file
+PASS  le-in-window-too-soon 390: no "undefined" or "NaN" in the section
+PASS  le-in-window-too-soon 390: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-in-window-too-soon 390: no page overflow
+PASS  le-in-window-too-soon 390: nothing sticks out of the section sideways
+PASS  le-in-window-too-soon 390 rtl: commands and addresses stay left to right  [ltr,ltr,ltr,ltr,ltr]
+PASS  le-in-window-too-soon 390 rtl: the heading sits at the start (right) edge  [{"right":374,"width":390}]
+PASS  le-in-window-too-soon 390 rtl: no page overflow
+PASS  le-in-window-too-soon 390 rtl: nothing sticks out of the section sideways
+PASS  le-pending-self-ended 1440: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-pending-self-ended 1440: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-pending-self-ended 1440: "Where it answers" is the https kind
+PASS  le-pending-self-ended 1440: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-pending-self-ended 1440: it names the address on the server itself
+PASS  le-pending-self-ended 1440: the certificate is the self_signed kind, tone danger  [self_signed danger]
+PASS  le-pending-self-ended 1440: its title is "Self-signed certificate, until Let's Encrypt's arrives"  [Self-signed certificate, until Let's Encrypt's arrives]
+PASS  le-pending-self-ended 1440: its status reads "Waiting for Let's Encrypt"  [Waiting for Let's Encrypt]
+PASS  le-pending-self-ended 1440: it says "and has none yet."  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The panel ]
+PASS  le-pending-self-ended 1440: it says "The self-signed certificate ended on"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The panel ]
+PASS  le-pending-self-ended 1440: it gives an end date  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its ]
+PASS  le-pending-self-ended 1440: 2 certificate problem(s) shown, in order danger, warning  [danger: The panel's self-signed certificate has endedIt ended on Dec | warning: Let's Encrypt gave the panel no certificateLet's Encrypt cou]
+PASS  le-pending-self-ended 1440: problem 1 (danger) says "The panel's self-signed certificate has ended"  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-pending-self-ended 1440: problem 1 (danger) says "and the panel makes a new one only when it starts."  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-pending-self-ended 1440: problem 1 (danger) says "On the server, run sudo systemctl restart sifruno."  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-pending-self-ended 1440: problem 1 has "Next step:"
+PASS  le-pending-self-ended 1440: problem 1 has role alert, never status  [alert]
+PASS  le-pending-self-ended 1440: problem 2 (warning) says "Let's Encrypt gave the panel no certificate"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not check panel.example.com over http on port 80 of this server. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Point the name's DNS at this server and open TCP port 80 to the internet. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e]
+PASS  le-pending-self-ended 1440: problem 2 (warning) says "Let's Encrypt could not check panel.example.com over http on"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not check panel.example.com over http on port 80 of this server. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Point the name's DNS at this server and open TCP port 80 to the internet. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e]
+PASS  le-pending-self-ended 1440: problem 2 has "Next step:"
+PASS  le-pending-self-ended 1440: problem 2 has role none, never status  [null]
+PASS  le-pending-self-ended 1440: no "Why not Let's Encrypt" is shown
+PASS  le-pending-self-ended 1440: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-pending-self-ended 1440: the download step is get.hostlelo.com's
+PASS  le-pending-self-ended 1440: it says this page cannot change them
+PASS  le-pending-self-ended 1440: it points at the recorded options
+PASS  le-pending-self-ended 1440: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-pending-self-ended 1440: no note about --tls-cert when the panel has no file of its own
+PASS  le-pending-self-ended 1440: Technical details are closed until asked for
+PASS  le-pending-self-ended 1440: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt request at start: connection, 2026-12-12T08:03:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2026-12-09T08:00:00Z]
+PASS  le-pending-self-ended 1440: the fingerprint is shown only under Technical details
+PASS  le-pending-self-ended 1440: nothing in the section looks like key material or a key's file
+PASS  le-pending-self-ended 1440: no "undefined" or "NaN" in the section
+PASS  le-pending-self-ended 1440: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-pending-self-ended 1440: no page overflow
+PASS  le-pending-self-ended 1440: nothing sticks out of the section sideways
+PASS  le-pending-self-ended 390: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-pending-self-ended 390: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-pending-self-ended 390: "Where it answers" is the https kind
+PASS  le-pending-self-ended 390: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-pending-self-ended 390: it names the address on the server itself
+PASS  le-pending-self-ended 390: the certificate is the self_signed kind, tone danger  [self_signed danger]
+PASS  le-pending-self-ended 390: its title is "Self-signed certificate, until Let's Encrypt's arrives"  [Self-signed certificate, until Let's Encrypt's arrives]
+PASS  le-pending-self-ended 390: its status reads "Waiting for Let's Encrypt"  [Waiting for Let's Encrypt]
+PASS  le-pending-self-ended 390: it says "and has none yet."  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The panel ]
+PASS  le-pending-self-ended 390: it says "The self-signed certificate ended on"  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its fingerprint, under Technical details, with the one your browser shows before you continue.The panel ]
+PASS  le-pending-self-ended 390: it gives an end date  [The panel has asked Let's Encrypt for a certificate for panel.example.com and www.panel.example.com, and has none yet. Until then browsers warn about the self-signed certificate it shows: compare its ]
+PASS  le-pending-self-ended 390: 2 certificate problem(s) shown, in order danger, warning  [danger: The panel's self-signed certificate has endedIt ended on Dec | warning: Let's Encrypt gave the panel no certificateLet's Encrypt cou]
+PASS  le-pending-self-ended 390: problem 1 (danger) says "The panel's self-signed certificate has ended"  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-pending-self-ended 390: problem 1 (danger) says "and the panel makes a new one only when it starts."  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-pending-self-ended 390: problem 1 (danger) says "On the server, run sudo systemctl restart sifruno."  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-pending-self-ended 390: problem 1 has "Next step:"
+PASS  le-pending-self-ended 390: problem 1 has role alert, never status  [alert]
+PASS  le-pending-self-ended 390: problem 2 (warning) says "Let's Encrypt gave the panel no certificate"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not check panel.example.com over http on port 80 of this server. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Point the name's DNS at this server and open TCP port 80 to the internet. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e]
+PASS  le-pending-self-ended 390: problem 2 (warning) says "Let's Encrypt could not check panel.example.com over http on"  [Let's Encrypt gave the panel no certificateLet's Encrypt could not check panel.example.com over http on port 80 of this server. This was the panel's request at Dec 12, 2026, 8:03 AM, after it started.Next step: Point the name's DNS at this server and open TCP port 80 to the internet. The panel asks again 6 hours after that try. On the server, journalctl -u sifruno | grep -e 'Panel certificate:' -e]
+PASS  le-pending-self-ended 390: problem 2 has "Next step:"
+PASS  le-pending-self-ended 390: problem 2 has role none, never status  [null]
+PASS  le-pending-self-ended 390: no "Why not Let's Encrypt" is shown
+PASS  le-pending-self-ended 390: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-pending-self-ended 390: the download step is get.hostlelo.com's
+PASS  le-pending-self-ended 390: it says this page cannot change them
+PASS  le-pending-self-ended 390: it points at the recorded options
+PASS  le-pending-self-ended 390: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-pending-self-ended 390: no note about --tls-cert when the panel has no file of its own
+PASS  le-pending-self-ended 390: Technical details are closed until asked for
+PASS  le-pending-self-ended 390: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt request at start: connection, 2026-12-12T08:03:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2026-12-09T08:00:00Z]
+PASS  le-pending-self-ended 390: the fingerprint is shown only under Technical details
+PASS  le-pending-self-ended 390: nothing in the section looks like key material or a key's file
+PASS  le-pending-self-ended 390: no "undefined" or "NaN" in the section
+PASS  le-pending-self-ended 390: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-pending-self-ended 390: no page overflow
+PASS  le-pending-self-ended 390: nothing sticks out of the section sideways
+PASS  le-pending-self-ended 390 rtl: commands and addresses stay left to right  [ltr,ltr,ltr,ltr,ltr]
+PASS  le-pending-self-ended 390 rtl: the heading sits at the start (right) edge  [{"right":374,"width":390}]
+PASS  le-pending-self-ended 390 rtl: no page overflow
+PASS  le-pending-self-ended 390 rtl: nothing sticks out of the section sideways
+PASS  le-in-place-self-ended 1440: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-in-place-self-ended 1440: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-in-place-self-ended 1440: "Where it answers" is the https kind
+PASS  le-in-place-self-ended 1440: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-in-place-self-ended 1440: it names the address on the server itself
+PASS  le-in-place-self-ended 1440: the certificate is the lets_encrypt kind, tone danger  [lets_encrypt danger]
+PASS  le-in-place-self-ended 1440: its title is "Let's Encrypt certificate"  [Let's Encrypt certificate]
+PASS  le-in-place-self-ended 1440: its status reads "In place"  [In place]
+PASS  le-in-place-self-ended 1440: it says "Browsers trust it. It covers panel.example.com."  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place-self-ended 1440: it says "Sifruno asks Let's Encrypt only for host names, so an IP add"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place-self-ended 1440: it says "The self-signed certificate ended on"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place-self-ended 1440: it gives an end date  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds i]
+PASS  le-in-place-self-ended 1440: 1 certificate problem(s) shown, in order danger  [danger: The panel's self-signed certificate has endedIt ended on Dec]
+PASS  le-in-place-self-ended 1440: problem 1 (danger) says "The panel's self-signed certificate has ended"  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts. It is what the panel shows at www.panel.example.com and 203.0.113.9.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-in-place-self-ended 1440: problem 1 (danger) says "It is what the panel shows at www.panel.example.com and 203."  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts. It is what the panel shows at www.panel.example.com and 203.0.113.9.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-in-place-self-ended 1440: problem 1 (danger) says "On the server, run sudo systemctl restart sifruno."  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts. It is what the panel shows at www.panel.example.com and 203.0.113.9.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-in-place-self-ended 1440: problem 1 has "Next step:"
+PASS  le-in-place-self-ended 1440: problem 1 has role alert, never status  [alert]
+PASS  le-in-place-self-ended 1440: "In place" only where Let's Encrypt's or the admin's own certificate is served at the first name
+PASS  le-in-place-self-ended 1440: no "Why not Let's Encrypt" is shown
+PASS  le-in-place-self-ended 1440: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-in-place-self-ended 1440: the download step is get.hostlelo.com's
+PASS  le-in-place-self-ended 1440: it says this page cannot change them
+PASS  le-in-place-self-ended 1440: it points at the recorded options
+PASS  le-in-place-self-ended 1440: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-in-place-self-ended 1440: no note about --tls-cert when the panel has no file of its own
+PASS  le-in-place-self-ended 1440: Technical details are closed until asked for
+PASS  le-in-place-self-ended 1440: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2027-03-12T08:00:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2026-12-09T08:00:00Z]
+PASS  le-in-place-self-ended 1440: the fingerprint is shown only under Technical details
+PASS  le-in-place-self-ended 1440: nothing in the section looks like key material or a key's file
+PASS  le-in-place-self-ended 1440: no "undefined" or "NaN" in the section
+PASS  le-in-place-self-ended 1440: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-in-place-self-ended 1440: no page overflow
+PASS  le-in-place-self-ended 1440: nothing sticks out of the section sideways
+PASS  le-in-place-self-ended 390: Settings has the heading "Panel address" after "Alerts"  [Your business | Alerts | Panel address | AI spending | December 2026 | Other settings]
+PASS  le-in-place-self-ended 390: the section was read once, with GET  [1 reads, 0 changes]
+PASS  le-in-place-self-ended 390: "Where it answers" is the https kind
+PASS  le-in-place-self-ended 390: it lists the 3 https:// address(es)  [https://panel.example.com:8443 | https://www.panel.example.com:8443 | https://203.0.113.9:8443]
+PASS  le-in-place-self-ended 390: it names the address on the server itself
+PASS  le-in-place-self-ended 390: the certificate is the lets_encrypt kind, tone danger  [lets_encrypt danger]
+PASS  le-in-place-self-ended 390: its title is "Let's Encrypt certificate"  [Let's Encrypt certificate]
+PASS  le-in-place-self-ended 390: its status reads "In place"  [In place]
+PASS  le-in-place-self-ended 390: it says "Browsers trust it. It covers panel.example.com."  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place-self-ended 390: it says "Sifruno asks Let's Encrypt only for host names, so an IP add"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place-self-ended 390: it says "The self-signed certificate ended on"  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds it once the name points at this server.At 203.0.113.9 the panel shows its self-signed certificate, wh]
+PASS  le-in-place-self-ended 390: it gives an end date  [Browsers trust it. It covers panel.example.com.It ends on Mar 12, 2027. The panel renews it by itself from Feb 10, 2027, 30 days before it ends.www.panel.example.com is not on it yet: the panel adds i]
+PASS  le-in-place-self-ended 390: 1 certificate problem(s) shown, in order danger  [danger: The panel's self-signed certificate has endedIt ended on Dec]
+PASS  le-in-place-self-ended 390: problem 1 (danger) says "The panel's self-signed certificate has ended"  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts. It is what the panel shows at www.panel.example.com and 203.0.113.9.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-in-place-self-ended 390: problem 1 (danger) says "It is what the panel shows at www.panel.example.com and 203."  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts. It is what the panel shows at www.panel.example.com and 203.0.113.9.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-in-place-self-ended 390: problem 1 (danger) says "On the server, run sudo systemctl restart sifruno."  [The panel's self-signed certificate has endedIt ended on Dec 9, 2026, and the panel makes a new one only when it starts. It is what the panel shows at www.panel.example.com and 203.0.113.9.Next step: On the server, run sudo systemctl restart sifruno.]
+PASS  le-in-place-self-ended 390: problem 1 has "Next step:"
+PASS  le-in-place-self-ended 390: problem 1 has role alert, never status  [alert]
+PASS  le-in-place-self-ended 390: "In place" only where Let's Encrypt's or the admin's own certificate is served at the first name
+PASS  le-in-place-self-ended 390: no "Why not Let's Encrypt" is shown
+PASS  le-in-place-self-ended 390: the change command is the installer's: sudo --preserve-env=SSH_CONNECTION bash get.sh --v…  [sudo --preserve-env=SSH_CONNECTION bash get.sh --version v0.2.0 -- --panel-host panel.example.com,www.panel.example.com,203.0.113.9 --acme-email YOUR-ADDRESSCopy command 2]
+PASS  le-in-place-self-ended 390: the download step is get.hostlelo.com's
+PASS  le-in-place-self-ended 390: it says this page cannot change them
+PASS  le-in-place-self-ended 390: it points at the recorded options
+PASS  le-in-place-self-ended 390: a note explains --preserve-env=SSH_CONNECTION
+PASS  le-in-place-self-ended 390: no note about --tls-cert when the panel has no file of its own
+PASS  le-in-place-self-ended 390: Technical details are closed until asked for
+PASS  le-in-place-self-ended 390: Technical details hold the SHA-256 fingerprint  [HTTPS listener: 0.0.0.0:8443 On this server: http://127.0.0.1:8080 Let's Encrypt certificate: SHA-256 C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3:C3, ends 2027-03-12T08:00:00Z Self-signed certificate: SHA-256 5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A:5A, ends 2026-12-09T08:00:00Z]
+PASS  le-in-place-self-ended 390: the fingerprint is shown only under Technical details
+PASS  le-in-place-self-ended 390: nothing in the section looks like key material or a key's file
+PASS  le-in-place-self-ended 390: no "undefined" or "NaN" in the section
+PASS  le-in-place-self-ended 390: none of the old words (IP issuance, root@SERVER, "within 12 hours", "every 6 hours", "nothing needs changing")
+PASS  le-in-place-self-ended 390: no page overflow
+PASS  le-in-place-self-ended 390: nothing sticks out of the section sideways
+PASS  le-in-place-self-ended 390 rtl: commands and addresses stay left to right  [ltr,ltr,ltr,ltr,ltr]
+PASS  le-in-place-self-ended 390 rtl: the heading sits at the start (right) edge  [{"right":374,"width":390}]
+PASS  le-in-place-self-ended 390 rtl: no page overflow
+PASS  le-in-place-self-ended 390 rtl: nothing sticks out of the section sideways
+PASS  read fails 1440: what happened: "The panel's address could not be loaded"  [The panel's address could not be loaded The panel was started without the details of how it is reached, so the server cannot show them. Next step: On the server, run sudo systemctl restart sifruno. If it keeps happening, read the Sifruno service log: journalctl -u sifruno. Technical details Try again]
+PASS  read fails 1440: why, in the panel's words  [The panel's address could not be loaded The panel was started without the details of how it is reached, so the server cannot show them. Next step: On the server, run sudo systemctl restart sifruno. If it keeps happening, read the Sifruno service log: journalctl -u sifruno. Technical details Try again]
+PASS  read fails 1440: what to do next, which agrees with why  [The panel's address could not be loaded The panel was started without the details of how it is reached, so the server cannot show them. Next step: On the server, run sudo systemctl restart sifruno. If it keeps happening, read the Sifruno service log: journalctl -u sifruno. Technical details Try again]
+PASS  read fails 1440: the server's own text is not in why or next  [The panel's address could not be loaded The panel was started without the details of how it is reached, so the server cannot show them. Next step: On the server, run sudo systemctl restart sifruno. If it keeps happening, read the Sifruno service log: journalctl -u sifruno. Technical details Try again]
+PASS  read fails 1440: the request and the server's text are under Technical details
+PASS  read fails 1440: "Try again" reads again  [2]
+PASS  another origin 1440: why, in the panel's words  [The panel's address could not be loaded The server refused the request because this page was opened at an address the panel does not take requests from. Next step: Open the panel at the address you use for it, sign in, and try again. Technical details Try again]
+PASS  another origin 1440: what to do next  [The panel's address could not be loaded The server refused the request because this page was opened at an address the panel does not take requests from. Next step: Open the panel at the address you use for it, sign in, and try again. Technical details Try again]
+PASS  another origin 1440: the server's "Origin not allowed" is not in why or next  [The panel's address could not be loaded The server refused the request because this page was opened at an address the panel does not take requests from. Next step: Open the panel at the address you use for it, sign in, and try again. Technical details Try again]
+PASS  another origin 1440: the request, code and server's text are under Technical details
+PASS  menu 1440: the admin's menu has "Settings"
+PASS  menu 1440: Settings opens with the Panel address section
+PASS  menu 390: the admin's menu has "Settings"
+PASS  menu 390: Settings opens with the Panel address section
+PASS  customer 1440: the customer's menu has no Settings entry  [0]
+PASS  customer 1440: no menu names "Panel address"
+PASS  customer 1440: /settings shows no Panel address section
+PASS  customer 1440: the page never asked for the panel's address  [0]
+PASS  customer 1440: nothing was sent
+PASS  customer 1440: no page overflow
+PASS  customer 390: the customer's menu has no Settings entry  [0]
+PASS  customer 390: no menu names "Panel address"
+PASS  customer 390: /settings shows no Panel address section
+PASS  customer 390: the page never asked for the panel's address  [0]
+PASS  customer 390: nothing was sent
+PASS  customer 390: no page overflow
+PASS  viewing as 1440: no menu names "Panel address"
+PASS  viewing as 1440: /settings shows no Panel address section
+PASS  viewing as 1440: the page never asked for the panel's address  [0]
+PASS  viewing as 1440: nothing was sent
+PASS  viewing as 1440: no page overflow
+PASS  viewing as 390: no menu names "Panel address"
+PASS  viewing as 390: /settings shows no Panel address section
+PASS  viewing as 390: the page never asked for the panel's address  [0]
+PASS  viewing as 390: nothing was sent
+PASS  viewing as 390: no page overflow
+NOTE  ctrl+k 1440: Ctrl+K "panel address" shows: Close searchActionsNew websiteActionMove a website hereActionGive a customer a loginActionSuspend or resume a customer's websitesActionCreate an API tokenActionSet up or check backupsActionSwitch to d
+
+788 PASS, 0 FAIL, 0 page errors
+rc=0

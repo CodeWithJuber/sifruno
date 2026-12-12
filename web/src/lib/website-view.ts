@@ -2,7 +2,7 @@ import { dayLabel, httpsState } from "./websites-api";
 import type { WebsiteDetail, WebsiteHttps } from "./websites-api";
 import { formatWhen, jobFailure } from "./site-backups-api";
 import type { JobResult, SiteBackups } from "./site-backups-api";
-import { lastBackupAt, recentBackupHours, renewalOverdue, tabsFor } from "./site-page";
+import { backupDaysOld, lastBackupAt, recentBackupHours, renewalOverdue, tabsFor } from "./site-page";
 import type { HealthLine, SiteTab, SiteTabId } from "./site-page";
 import type { AliasHttps } from "./site-domains-api";
 
@@ -36,11 +36,20 @@ export function certificateFact(https: WebsiteHttps, now: Date = new Date()): Fa
 }
 
 // A website made less than recentBackupHours ago has had no night yet, so
-// having no backup is expected, not a problem.
-const isNew = (createdAt: string | undefined, now: Date) => {
+// having no backup is expected, not a problem. Home (shell/home-model.ts)
+// names a website with no backup by this rule too.
+export const isNew = (createdAt: string | undefined, now: Date) => {
   const made = createdAt ? Date.parse(createdAt) : NaN;
   return Number.isFinite(made) && now.getTime() - made < recentBackupHours * 60 * 60 * 1000;
 };
+
+// Said of a website the backups were listed for and none was found.
+export const noBackupYet = "There is no backup of the website yet.";
+// Said on Home of a website the panel has no backup record of: Home reads
+// only the list's last_backup, the panel's own record of its backup jobs,
+// which "says nothing of the backups kept" (Website.LastBackup in
+// internal/api/websites.go). The website's Backups tab lists those.
+export const noBackupRecord = "The panel has no record of a backup of it.";
 
 // What is known of a website's backups. Its page reads them all
 // (SiteBackups); a customer's Home has only the last backup the Websites
@@ -84,7 +93,7 @@ export function backupNote(backups: BackupRecord, host = "your host"): BackupNot
   const listed = listedBackups(backups);
   const newestAt = listed ? lastBackupAt(listed) : undefined;
   const newest = newestAt === undefined ? undefined : formatWhen(new Date(newestAt).toISOString(), backups.timezone);
-  const kept = !listed ? "" : newest ? `The newest backup is from ${newest}.` : "There is no backup of the website yet.";
+  const kept = !listed ? "" : newest ? `The newest backup is from ${newest}.` : noBackupYet;
   return { failed: { when, why: failure.why, next: failure.customerNext, ...(newest === undefined ? {} : { newest }),
     detail: [`It failed ${when}.`, failure.why.trim(), kept].filter(Boolean).join(" ") } };
 }
@@ -102,7 +111,7 @@ export function backupFact(backups: SiteBackups | undefined, failed: boolean, no
   if (last === undefined && backups.snapshots_error) return { id: "backup", tone: "neutral", text: "Backups not listed" };
   if (last === undefined) return isNew(createdAt, now) ? { id: "backup", tone: "neutral", text: `First backup tonight at ${backups.nightly_at || "02:30"}` } : { id: "backup", tone: "attention", text: "No backup yet" };
   const when = formatWhen(new Date(last).toISOString(), backups.timezone);
-  return { id: "backup", tone: now.getTime() - last > recentBackupHours * 60 * 60 * 1000 ? "attention" : "ok", text: "Backed up", when };
+  return { id: "backup", tone: backupDaysOld(last, now) === undefined ? "ok" : "attention", text: "Backed up", when };
 }
 
 // The header's lights, in reading order. A partly deleted website has no

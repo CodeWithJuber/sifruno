@@ -14,8 +14,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusLight } from "@/components/ui/status-light";
-import { backupStatus, failedHeading, neverLine, oldLine } from "@/lib/backup-status";
-import type { BackupStatus, FailedBackup } from "@/lib/backup-status";
+import { backupStatus, failedHeading, neverParts, oldParts } from "@/lib/backup-status";
+import type { BackupStatus, FailedBackup, NamedLine } from "@/lib/backup-status";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { nightlyInstant } from "@/lib/people";
@@ -174,14 +174,29 @@ function FailedBackups({ items }: { items: FailedBackup[] }) {
   </section>;
 }
 
+// A line of named websites, each a link to its Backups tab, where it can
+// be backed up; past three, how many more (they are in the Websites list).
+function NamedWebsites({ line, className, testId }: { line: NamedLine; className: string; testId: string }) {
+  return <span className={`${className} wrap-anywhere`} data-testid={testId}>
+    {line.lead}
+    {line.names.map((name, i) => <span key={name.accountId}>
+      {i > 0 && ", "}
+      <Link to="/websites/sites/$accountId/backups" params={{ accountId: name.accountId }} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid={`${testId}-link`}><bdi translate="no">{name.domain}</bdi><span className="sr-only">, Backups tab</span></Link>
+      {name.note}
+    </span>)}
+    {line.more}{line.tail}
+  </span>;
+}
+
 // The websites' last backups in one line of the storage's facts, and the
-// websites not backed up for over two days or not yet, named.
+// websites not backed up for over two days or not yet, named, each a link
+// to its Backups tab.
 function LastBackupsFact({ status }: { status: BackupStatus }) {
   return <><dt className="text-muted-foreground">Last backups</dt>
     <dd className="flex min-w-0 flex-col gap-1" data-testid="last-backups" data-tone={status.tone}>
       <StatusLight tone={status.tone} label={status.line} />
-      {status.old.length > 0 && <span className="text-foreground wrap-anywhere" data-testid="last-backups-old">{oldLine(status.old)}</span>}
-      {status.never.length > 0 && <span className="text-muted-foreground wrap-anywhere" data-testid="last-backups-never">{neverLine(status.never)}</span>}
+      {status.old.length > 0 && <NamedWebsites line={oldParts(status.old)} className="text-foreground" testId="last-backups-old" />}
+      {status.never.length > 0 && <NamedWebsites line={neverParts(status.never)} className="text-muted-foreground" testId="last-backups-never" />}
     </dd></>;
 }
 

@@ -23,6 +23,13 @@ const reasons = await import(reasonURL);
 const tools = await import(toolsURL);
 const websites = await import(websitesURL);
 const host = await import(hostURL);
+// Domains and SSL's notice (dns-help.ts renewalNotice), whose words the
+// Overview's HTTPS line keeps a copy of: held equal below.
+const dns = await import(moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(hostURL))));
+// The Domains tab's rule for certificates not set up (certificatesNotSetUp),
+// which the Overview's copy (certificatesOff) is held to.
+const dnsURL = moduleURL(read("./dns-help.ts").replace('"./your-host"', JSON.stringify(hostURL)));
+const domainsApi = await import(moduleURL(read("./site-domains-api.ts").replace('"./dns-help"', JSON.stringify(dnsURL)).replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./your-host"', JSON.stringify(hostURL)).replace('"./websites-api"', JSON.stringify(websitesURL))));
 // state.ts holds the screens' hooks too; the checks need problemFrom only,
 // so React and the shell are stand-ins that are never called.
 const hooksURL = moduleURL("export const useCallback = (f) => f, useEffect = () => {}, useMemo = (f) => f(), useRef = (v) => ({ current: v }), useState = (v) => [v, () => {}];");
@@ -147,6 +154,144 @@ test("HTTPS: missing and expired are problems, near its end needs attention", ()
   assert.equal(https({ on: true, not_after: "2026-12-08T10:01:00Z" }).state, "ok", "a minute over 14 days");
 });
 
+// A certificate that missed its renewal says why, as Domains and SSL's
+// notice does (renewalNotice in dns-help.ts), word for word: certificates
+// not set up on this server, when an alias of the read says so; a website
+// that is not running (suspended, or its hosting account needs a check),
+// which the panel does not renew; the folder when it was changed, with the
+// step that fixes it (Settings for an admin; a customer's step is its host,
+// which the Domains tab's notice names); otherwise that the panel does not
+// show why, the most common cause, and when the panel tries again.
+// site-page.ts cannot import dns-help.ts (the tests that load it give it
+// no such module), so this test is what keeps the two the same.
+const ending = { on: true, not_after: "2026-12-01T10:00:00Z" };
+const httpsOf = (change, restricted = false) => line(page.healthChecklist(site(change), ok, ok, now, restricted), "https");
+const renewalNotice = (change) => dns.renewalNotice({ domain: "example.com", day: "unused", daysLeft: 7, copied: false, canCheck: false, address: { state: "unknown" }, admin: true, ...change });
+const validFor = `Valid until ${websites.dayLabel(new Date(ending.not_after))}, 7 days from now.`;
+const whenOf = (notice) => notice.when.replace(/^It ends on unused, 7 days from now\.( |$)/, "");
+// Lower case after "Next step: " in the notice; a sentence of its own here.
+const stepOf = (words) => dns.plain(words).replace(/^Next step: (.)/, (_, c) => c.toUpperCase());
+const offAlias = [{ name: "www.example.com", https: "on" }, { name: "example.net", https: "off" }];
+
+test("HTTPS: a renewal missed says why in Domains and SSL's words, for an admin and a customer", () => {
+  const notice = renewalNotice;
+  const valid = validFor;
+  for (const restricted of [false, true]) {
+    const admin = !restricted;
+    const dnsLine = httpsOf({ https: ending }, restricted);
+    assert.deepEqual([dnsLine.state, dnsLine.fix], ["attention", "domains"]);
+    assert.equal(dnsLine.detail, `${valid} ${whenOf(notice({ admin }))} ${dns.plain(notice({ admin }).cause)} ${dns.renewalRetry}`);
+    assert.equal(dnsLine.detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The panel does not show why. The most common cause is that example.com no longer points at this server. If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate.`);
+    const copied = httpsOf({ https: { ...ending, source: "copied" } }, restricted);
+    assert.equal(copied.detail, `${valid} ${whenOf(notice({ admin, copied: true }))} ${dns.plain(notice({ admin, copied: true }).cause)} ${dns.renewalRetry}`);
+    assert.match(copied.detail, /still points at the old server\./);
+    const folder = httpsOf({ https: ending, site_folder_changed: true }, restricted);
+    const folderNotice = notice({ admin, folderChanged: true });
+    assert.equal(folder.state, "attention");
+    assert.doesNotMatch(`${dnsLine.detail} ${folder.detail}`, /renews certificates 30 days before they end|renewal has not worked yet|every few hours/);
+    if (admin) {
+      assert.equal(folder.fix, "settings");
+      assert.equal(folder.detail, `${valid} ${whenOf(folderNotice)} ${dns.plain(folderNotice.cause)} ${stepOf(folderNotice.next)} ${dns.folderRetry}`);
+      assert.ok(folderNotice.after.startsWith(dns.folderRetry));
+    } else {
+      // A customer's step is its host, by name: the Domains tab's notice
+      // says it, and this line opens that tab. Files is no step: it does
+      // not rename, delete or re-permission public_html.
+      assert.deepEqual([folder.fix, folder.host], ["domains", undefined]);
+      assert.equal(folder.detail, `${valid} ${whenOf(folderNotice)} ${dns.plain(folderNotice.cause)}`);
+      assert.equal(folderNotice.go, undefined);
+    }
+  }
+  assert.equal(httpsOf({ https: ending, site_folder_changed: true }).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab. Then the panel tries again by itself, within a week.`);
+  assert.equal(httpsOf({ https: ending, site_folder_changed: true }, true).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate.`);
+  // A customer is never sent to Settings or Files for it, and nothing names the server's insides.
+  assert.doesNotMatch(httpsOf({ https: ending, site_folder_changed: true }, true).detail, /Settings|\bFiles\b|journalctl|on the server/);
+  // An expired certificate keeps its own words; the folder does not change them.
+  assert.match(httpsOf({ https: { on: true, not_after: "2026-11-20T00:00:00Z" }, site_folder_changed: true }).detail, /^The certificate expired on /);
+});
+
+// Finding 1: with no certificate manager (installed without --acme-email)
+// the panel never renews. The Overview reads the same answer as the
+// Domains tab (GET /api/v1/websites/sites/{account_id}), whose aliases say
+// https "off" only then (websiteAliases in internal/api/websites_domains.go),
+// so it says so, in the notice's words. A website without such an alias
+// cannot tell, and keeps the most common cause.
+test("HTTPS: certificates not set up on this server are the cause, when an alias of the read says so", () => {
+  const admin = httpsOf({ https: ending, aliases: offAlias });
+  const notice = renewalNotice({ certificatesOff: true });
+  assert.deepEqual([admin.state, admin.fix, admin.host], ["attention", "domains", undefined]);
+  assert.equal(admin.detail, `${validFor} ${dns.plain(notice.cause)} ${stepOf(notice.next)}`);
+  assert.equal(admin.detail, `${validFor} Certificates are not set up on this server, so the panel cannot renew it. Set up certificates on this server before then. The panel then renews it by itself.`);
+  const customer = httpsOf({ https: ending, aliases: offAlias }, true);
+  const customerNotice = renewalNotice({ certificatesOff: true, admin: false });
+  assert.deepEqual([customer.state, customer.fix], ["attention", undefined]);
+  assert.equal(customer.detail, `${validFor} ${dns.plain(customerNotice.cause)}`);
+  // The screen adds "Only <host> can …" (WebsiteLayout.tsx): the notice's own sentence.
+  assert.ok(dns.plain(customerNotice.next).endsWith(host.onlyYourHostCan(customer.host)), host.onlyYourHostCan(customer.host));
+  assert.ok(dns.plain(renewalNotice({ certificatesOff: true, admin: false, hostName: "HostLelo" }).next).endsWith(host.onlyYourHostCan(customer.host, "HostLelo")));
+  for (const l of [admin, customer]) assert.doesNotMatch(l.detail, /6 hours|most common cause|every try|points at/);
+  // Whatever else is true, certificates being off is the cause.
+  for (const change of [{ site_folder_changed: true }, { state: "suspended" }, { state: "recovery_required" }, { https: { ...ending, source: "copied" } }]) {
+    assert.match(httpsOf({ https: ending, aliases: offAlias, ...change }).detail, /Certificates are not set up on this server/, JSON.stringify(change));
+  }
+  // Without an alias that says so, the read cannot tell: the most common cause stays.
+  for (const aliases of [[], [{ name: "www.example.com", https: "on" }], [{ name: "www.example.com", https: "waiting_for_dns" }, { name: "x.example.com", https: "pending" }]]) {
+    assert.match(httpsOf({ https: ending, aliases }).detail, /The most common cause is that example\.com no longer points at this server\./, JSON.stringify(aliases));
+  }
+  // The Overview's rule is the Domains tab's (certificatesNotSetUp in site-domains-api.ts).
+  for (const a of ["on", "pending", "waiting_for_dns", "off"]) for (const b of ["on", "off"]) {
+    const aliases = [{ name: "www.example.com", https: a }, { name: "example.net", https: b }];
+    assert.equal(page.certificatesOff({ aliases }), domainsApi.certificatesNotSetUp({ aliases }), `${a} ${b}`);
+  }
+  assert.equal(page.certificatesOff({ aliases: [] }), false);
+});
+
+// Finding 2: the renewal loop skips an account that is not active (Run in
+// internal/acme/acme.go) and the account service installs a certificate
+// only on an active one (store_certificate.go), so a suspended website, or
+// one whose hosting account needs a check, gets no DNS cause and no 6
+// hours: the panel tries once it runs again. An admin acts in Settings; a
+// customer's host does (WebsiteLayout.tsx adds "Only <host> can …").
+test("HTTPS: a suspended website, or one that needs a check, is renewed once it runs again", () => {
+  for (const [state, why, hostCan] of [["suspended", "suspended", "resume it"], ["recovery_required", "needs-check", "run that check"]]) {
+    const notice = renewalNotice({ state });
+    assert.equal(notice.why, why);
+    const admin = httpsOf({ https: ending, state });
+    assert.deepEqual([admin.state, admin.fix, admin.host], ["attention", "settings", undefined], state);
+    assert.equal(admin.detail, `${validFor} ${dns.plain(notice.cause)} ${stepOf(notice.next)} ${notice.after}`);
+    assert.equal(whenOf(notice), "", "no try has failed: none was made");
+    const customer = httpsOf({ https: ending, state }, true);
+    const customerNotice = renewalNotice({ state, admin: false });
+    assert.deepEqual([customer.state, customer.fix, customer.host], ["attention", undefined, hostCan], state);
+    assert.equal(customer.detail, `${validFor} ${dns.plain(customerNotice.cause)} ${customerNotice.after}`);
+    assert.ok(dns.plain(customerNotice.next).endsWith(host.onlyYourHostCan(hostCan)), state);
+    for (const l of [admin, customer]) {
+      assert.doesNotMatch(l.detail, /6 hours|most common cause|every try|points at|public_html/, `${state}: ${l.detail}`);
+    }
+    // The folder changed as well: the website is not renewed while it does not run, whatever its folder.
+    assert.equal(httpsOf({ https: ending, state, site_folder_changed: true }).detail, admin.detail);
+  }
+  assert.equal(httpsOf({ https: ending, state: "suspended" }).detail, `${validFor} The website is suspended, and the panel renews certificates only for websites that are running. Resume the website on its Settings tab before then. Once it runs again, the panel tries to renew it by itself.`);
+  assert.equal(httpsOf({ https: ending, state: "recovery_required" }, true).detail, `${validFor} The hosting account needs a check, and until then the panel does not renew the website's certificate. Once it is checked, the panel tries to renew it by itself.`);
+  // A certificate that is not near its end is fine whatever the state.
+  assert.equal(httpsOf({ state: "suspended" }).state, "ok");
+});
+
+// Backups run every night, so a last backup older than recentBackupHours
+// means nights were missed. One rule for the Overview, its header light,
+// the Backups page and Home.
+test("a backup more than 48 hours old: whole days since it, by one rule", () => {
+  const hour = 60 * 60 * 1000;
+  assert.equal(page.recentBackupHours, 48);
+  for (const [age, days] of [[0, undefined], [47 * hour, undefined], [48 * hour, undefined], [48 * hour + 60_000, 2], [72 * hour, 3], [95 * hour, 3], [10 * 24 * hour, 10]]) {
+    assert.equal(page.backupDaysOld(now.getTime() - age, now), days, `${age / hour} hours`);
+  }
+  assert.equal(page.backupDaysOld(Number.NaN, now), undefined);
+  assert.equal(page.lastBackupAge(1, "24 Nov 2026, 02:31"), "The last backup is 1 day old, 24 Nov 2026, 02:31.");
+  assert.equal(page.lastBackupAge(3, "21 Nov 2026, 02:31"), "The last backup is 3 days old, 21 Nov 2026, 02:31.");
+  assert.equal(page.notBackedUpFor, "not backed up for over 2 days");
+});
+
 test("renewal overdue: more than 0 and at most 14 days left", () => {
   const day = 24 * 60 * 60 * 1000;
   for (const [ms, overdue] of [[14 * day, true], [13.5 * day, true], [1, true], [14 * day + 1, false], [0, false], [-day, false], [40 * day, false]]) {
@@ -225,6 +370,9 @@ test("no line of a customer's checklist sends it to Settings or names an admin's
   const states = [
     {}, { state: "suspended" }, { state: "recovery_required" }, { state: "partly_deleted" }, { state: "something_new" }, { site_folder_changed: true },
     { php_version: "8.1" }, { https: { on: false, not_after: "" } }, { https: { on: true, not_after: "2026-11-20T00:00:00Z" } },
+    // A certificate that missed its renewal, for every cause the line can name.
+    { https: ending }, { https: { ...ending, source: "copied" } }, { https: ending, site_folder_changed: true }, { https: ending, aliases: offAlias },
+    { https: ending, state: "suspended" }, { https: ending, state: "recovery_required" },
   ];
   const backupReads = [ok, { failed: true }, { data: backups({ configured: false }), failed: false }, { data: backups({ ready: false }), failed: false }, { data: backups(), failed: false },
     { data: backups({ last_backup: job("backup", "failed", "2026-11-24T02:31:00Z") }), failed: false }];

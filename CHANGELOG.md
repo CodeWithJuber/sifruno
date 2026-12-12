@@ -196,10 +196,12 @@
   up on this server, an admin is told to run the installer again with
   `--acme-email` and a customer to contact the host. When the website's
   folder was changed, an admin is sent to the website's Settings tab and
-  a customer to Files to put `public_html` back. Otherwise the most
-  common cause is named as that (the domain does not point here), the
-  step is Check now on the Main domain's card, which then starts open,
-  and the panel tries again within 6 hours; if the domain already
+  a customer is told to contact the host and say that `public_html` was
+  changed, since Files cannot change that folder itself. Otherwise the
+  most common cause is named as that (the domain does not point here),
+  the step is Check now on the Main domain's card, which then starts
+  open, and the panel tries again within 6 hours, or within a week if it
+  could not install the last certificate; if the domain already
   points here, an admin gets the log command for that domain and a
   customer is told to contact the host now. A certificate copied from
   the old server gets its own words. The Overview's checklist, its
@@ -213,6 +215,36 @@
   admin email field says what the address is for and that the email may
   not arrive, in two sentences and without a link that would leave the
   form.
+
+- Home names a website not backed up for over 2 days, with how old the
+  last backup is and when it ran, and a website older than 2 days that
+  the panel has no record of a backup of. An admin sees them while backup
+  storage is set up: one website links to its Backups tab, several to the
+  Backups page. A customer sees them for their own websites, with a link
+  to the website's Backups tab and the words that only the host can back
+  it up now; for one with no record, the customer is told to check that
+  tab and to contact the host if no backup is listed there. A customer's
+  Home no longer says "Nothing needs attention" while nothing is backed
+  up. A website whose hosting account needs a check is left out, as the
+  nightly backup skips it and it has its own item. The Backups page links
+  each website it names as not backed up yet, or not for over 2 days, to
+  its Backups tab, as it does the failed ones.
+
+- Home's "certificate not renewed" item and the HTTPS line on a
+  website's Overview give the cause in the Domains and SSL notice's
+  words. They no longer say the panel renews a month before the end or
+  tries every few hours. The causes are, in order: certificates not set
+  up on the server, which any website's alias shows (an admin is pointed
+  to Domains and SSL, which shows the installer's command; a customer is
+  told only the host can set them up); a suspended website, or one whose
+  hosting account needs a check, which the panel does not renew until it
+  runs again or is checked (shown on the Overview, with Settings for an
+  admin and what only the host can do for a customer); the website's
+  folder; and otherwise the most common cause, that the domain does not
+  point here. A website whose own aliases cannot show that certificates
+  are off gets the usual cause on its Overview. The Main domain's card on
+  Domains and SSL starts closed when certificates are not set up, since
+  pointing the domain does not renew it then.
 
 ### Fixed
 

@@ -26,6 +26,7 @@ type Input struct {
 	AdminEmail    string
 	AdminPassword string
 	PHPVersion    string
+	QuotaMiB      int // zero means the caller omitted the disk limit
 	Database      bool
 	DBPassword    string
 }
@@ -68,8 +69,14 @@ var deniedNames = map[string]bool{"root": true, "daemon": true, "bin": true, "sy
 // Validate checks every field the way the broker will, so a request it
 // would refuse is refused here, before anything is created. It returns the
 // input with the title's outer spaces removed (the broker refuses them) and
-// Kind set.
+// the defaults for Kind and QuotaMiB filled in.
 func Validate(in Input) (Input, error) {
+	if in.QuotaMiB == 0 {
+		in.QuotaMiB = quotaMiB
+	}
+	if in.QuotaMiB < quotaMiB || in.QuotaMiB > 1<<20 {
+		return in, refuse(ErrInvalid, "quota_mib must be a whole number from 1024 to 1048576 MiB.")
+	}
 	if in.Kind == "" {
 		in.Kind = KindWordPress
 	}

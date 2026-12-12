@@ -23,6 +23,7 @@ type wizardBrokerSpy struct {
 	mu       sync.Mutex
 	calls    int
 	accounts []hostaccounts.Account
+	web      []hostaccounts.WebInput
 }
 
 func (s *wizardBrokerSpy) List(context.Context) ([]hostaccounts.Account, error) {
@@ -46,6 +47,9 @@ func (s *wizardBrokerSpy) SetState(context.Context, string, hostaccounts.StateIn
 	return hostaccounts.Account{}, nil
 }
 func (s *wizardBrokerSpy) SetWeb(_ context.Context, id string, in hostaccounts.WebInput, _ string) (hostaccounts.WebResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.web = append(s.web, in)
 	return hostaccounts.WebResult{Account: hostaccounts.Account{ID: id, Revision: in.ExpectedRevision + 1}}, nil
 }
 func (s *wizardBrokerSpy) InstallWordPress(context.Context, string, hostaccounts.WordPressInput, string) (hostaccounts.WordPressResult, error) {
@@ -230,6 +234,84 @@ func TestWordPressWizardAdmission(t *testing.T) {
 	}
 	if spy.calls != 0 || len(runner.List()) != 0 {
 		t.Fatal("a refused request reached the broker or the job store")
+	}
+}
+
+func TestWizardCreateQuota(t *testing.T) {
+	for kind, body := range map[string]string{"wordpress": wizardBody(nil), "php": phpBody(nil)} {
+		for _, tc := range []struct {
+			name, field string
+			want        int
+		}{
+			{"omitted", "", 1024},
+			{"minimum", `"quota_mib":1024,`, 1024},
+			{"custom", `"quota_mib":3073,`, 3073},
+			{"maximum", `"quota_mib":1048576,`, 1048576},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				f, runner, spy := wizardFixture(t)
+				cookie, csrf := websiteSignIn(t, f)
+				raw := strings.Replace(body, "{", "{"+tc.field, 1)
+				w := websiteRequest(f.handler, "POST", "/api/v1/websites/"+kind, raw, cookie, csrf)
+				if w.Code != 202 {
+					t.Fatalf("start status %d", w.Code)
+				}
+				runner.Wait()
+				if len(spy.web) != 1 || spy.web[0].QuotaMiB != tc.want || spy.web[0].ExpectedRevision != 1 {
+					t.Fatalf("expected one initial web change with %d MiB, got %+v", tc.want, spy.web)
+				}
+			})
+		}
+	}
+}
+
+func TestWizardCreateRejectsInvalidQuotaBeforeStarting(t *testing.T) {
+	f, runner, spy := wizardFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	for kind, body := range map[string]string{"wordpress": wizardBody(nil), "php": phpBody(nil)} {
+		for _, fields := range []string{
+			`"quota_mib":null`, `"quota_mib":0`, `"quota_mib":-1`, `"quota_mib":1023`,
+			`"quota_mib":1048577`, `"quota_mib":18446744073709551615`, `"quota_mib":1024.0`,
+			`"quota_mib":2048.5`, `"quota_mib":2e3`, `"quota_mib":"2048"`, `"quota_mib":true`,
+			`"quota_mib":2048,"quota_mib":4096`, `"Quota_MiB":2048`, `"quota_mib":2048,"extra":1`,
+		} {
+			raw := strings.Replace(body, "{", "{"+fields+",", 1)
+			w := websiteRequest(f.handler, "POST", "/api/v1/websites/"+kind, raw, cookie, csrf)
+			if strings.Contains(w.Body.String(), wizardPassword) || strings.Contains(w.Body.String(), phpDBPassword) {
+				t.Fatal("request echoed in quota error")
+			}
+			if w.Code != 422 || !strings.Contains(problemDetail(t, w), "quota_mib") {
+				t.Errorf("%s %s: expected a quota error, status %d", kind, fields, w.Code)
+			}
+		}
+	}
+	runner.Wait()
+	if spy.calls != 0 || len(runner.List()) != 0 {
+		t.Fatal("a refused quota reached the broker or the job store")
+	}
+}
+
+func TestWizardCreateQuotaSchema(t *testing.T) {
+	f := websiteFixture(t)
+	w := websiteRequest(f.handler, "GET", "/openapi.json", nil, nil, "")
+	var spec struct {
+		Components struct {
+			Schemas map[string]struct {
+				Required   []string
+				Properties map[string]map[string]any
+			}
+		}
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &spec) != nil {
+		t.Fatal("OpenAPI unavailable")
+	}
+	for _, name := range []string{"WordPressCreateBody", "PHPSiteCreateBody"} {
+		schema := spec.Components.Schemas[name]
+		quota := schema.Properties["quota_mib"]
+		if slices.Contains(schema.Required, "quota_mib") || quota["type"] != "integer" ||
+			quota["minimum"] != float64(1024) || quota["maximum"] != float64(1048576) || quota["default"] != float64(1024) {
+			t.Errorf("%s: expected optional quota_mib with bounds and default, got %v", name, quota)
+		}
 	}
 }
 

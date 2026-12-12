@@ -9,7 +9,7 @@ import { StatusLight } from "@/components/ui/status-light";
 import { checkDns, whatFailed } from "@/lib/dns-check-api";
 import type { DnsCheck } from "@/lib/dns-check-api";
 import { checkedWhen, checkIntro, checkLabel, checkingLabel, checkNamesChanged, checkResult, checkSummary, checkTiming, dnsHelp, unknownValue } from "@/lib/dns-help";
-import type { Address, CheckedName, Words } from "@/lib/dns-help";
+import type { Address, CheckedName, PointTo, Words } from "@/lib/dns-help";
 import { formatDateTime } from "@/lib/format";
 import { BusyButton } from "@/websites/busy-button";
 import { problemFrom } from "@/websites/state";
@@ -81,7 +81,7 @@ function useDnsCheck(accountId: string | undefined, admin: boolean, hostName?: s
     try {
       const check = await checkDns(accountId, { signal: controller.signal });
       setAnswer({ accountId, check });
-      setSaid(checkSummary(check.names));
+      setSaid(checkSummary(check.names, check.point_to));
     } catch (error) {
       if (controller.signal.aborted) return;
       setProblem(problemFrom(error, whatFailed, !admin, hostName));
@@ -96,9 +96,10 @@ function useDnsCheck(accountId: string | undefined, admin: boolean, hostName?: s
   return { check: answer && answer.accountId === accountId ? answer.check : undefined, problem, busy, said, run };
 }
 
-// What the check found for one record's name, under the record.
-function CheckedLine({ name, admin, hostName, testId }: { name: CheckedName; admin: boolean; hostName?: string; testId: string }) {
-  const result = checkResult(name, admin, hostName);
+// What the check found for one record's name, under the record. pointTo:
+// the address the server compared with.
+function CheckedLine({ name, pointTo, admin, hostName, testId }: { name: CheckedName; pointTo: PointTo; admin: boolean; hostName?: string; testId: string }) {
+  const result = checkResult(name, admin, hostName, pointTo);
   return <div className="mt-3 flex min-w-0 flex-col gap-1 border-t border-border pt-3" data-testid={testId} data-state={name.state}>
     <StatusLight tone={result.tone} label={result.label} />
     {result.addresses.length > 0 && <p className="min-w-0 text-muted-foreground" data-testid={`${testId}-addresses`}>
@@ -130,7 +131,7 @@ export function DnsHelp({ id, domain, names, address, admin, hostName, check }: 
         return <li key={record.name} className="rounded-lg border border-border bg-card p-3" data-testid="dns-record" data-name={record.name} data-type={record.type}>
           <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-4 gap-y-2">
             <dt className="text-muted-foreground">Type</dt>
-            <dd className="text-foreground" data-testid="dns-record-type"><span className="font-medium" translate="no">{record.type}</span>{record.typeNote && <span className="text-muted-foreground"> ({record.typeNote})</span>}</dd>
+            <dd className="text-foreground" data-testid="dns-record-type"><span className="font-medium" translate="no">{record.type}</span></dd>
             <dt className="text-muted-foreground">Name</dt>
             <dd className="min-w-0"><CopyValue value={record.name} label="name" testId={`${id}-name-${index}`} /></dd>
             <dt className="text-muted-foreground">Value</dt>
@@ -138,7 +139,7 @@ export function DnsHelp({ id, domain, names, address, admin, hostName, check }: 
               ? <CopyValue value={record.value} label="address" testId={`${id}-value-${index}`} />
               : <span className="text-foreground" data-testid={`${id}-value-${index}`}>{unknownValue}</span>}</dd>
           </dl>
-          {answer && <CheckedLine name={answer} admin={admin} hostName={hostName} testId={`${id}-check-${index}`} />}
+          {answer && dns.check && <CheckedLine name={answer} pointTo={dns.check.point_to} admin={admin} hostName={hostName} testId={`${id}-check-${index}`} />}
         </li>;
       })}
     </ul>

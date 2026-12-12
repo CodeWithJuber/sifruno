@@ -1,0 +1,275 @@
+TAP version 13
+# Subtest: no IPv4 default route: the failed lookup is not fatal, and the check refuses with what, why and what to do
+ok 1 - no IPv4 default route: the failed lookup is not fatal, and the check refuses with what, why and what to do
+  ---
+  duration_ms: 18.013407
+  type: 'test'
+  ...
+# Subtest: the lookup prints no source address: the same refusal
+ok 2 - the lookup prints no source address: the same refusal
+  ---
+  duration_ms: 23.789426
+  type: 'test'
+  ...
+# Subtest: a public source address on the default route is the public address
+ok 3 - a public source address on the default route is the public address
+  ---
+  duration_ms: 17.453279
+  type: 'test'
+  ...
+# Subtest: behind NAT (a private source address): no public address, no refusal, the install goes on and the end says what to do
+ok 4 - behind NAT (a private source address): no public address, no refusal, the install goes on and the end says what to do
+  ---
+  duration_ms: 63.918082
+  type: 'test'
+  ...
+# Subtest: --public-ip given: the route is not read and nothing is refused
+ok 5 - --public-ip given: the route is not read and nothing is refused
+  ---
+  duration_ms: 14.110034
+  type: 'test'
+  ...
+# Subtest: the check is part of the preflight, which runs before anything changes
+ok 6 - the check is part of the preflight, which runs before anything changes
+  ---
+  duration_ms: 0.530706
+  type: 'test'
+  ...
+# Subtest: an IPv6 --public-ip is refused while the options are read: what, why and what to do, and the route is not read
+not ok 7 - an IPv6 --public-ip is refused while the options are read: what, why and what to do, and the route is not read
+  ---
+  duration_ms: 16.21438
+  type: 'test'
+  location: '/home/user/sifruno-ag/scripts/install-public-ip.test.mjs:223:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    2001:db8::10
+
+    0 !== 1
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/scripts/install-public-ip.test.mjs:226:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: an empty --public-ip is refused while the options are read, so no empty address is recorded
+not ok 8 - an empty --public-ip is refused while the options are read, so no empty address is recorded
+  ---
+  duration_ms: 18.196913
+  type: 'test'
+  location: '/home/user/sifruno-ag/scripts/install-public-ip.test.mjs:235:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    0 !== 1
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/scripts/install-public-ip.test.mjs:238:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: a --public-ip that is not a public IPv4 address is refused, in IPv4 words
+not ok 9 - a --public-ip that is not a public IPv4 address is refused, in IPv4 words
+  ---
+  duration_ms: 15.361941
+  type: 'test'
+  location: '/home/user/sifruno-ag/scripts/install-public-ip.test.mjs:249:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    10.0.0.5
+    + actual - expected
+
+      '\n' +
+    +   'install.sh: --public-ip is not a public IP address: 10.0.0.5\n' +
+    -   'install.sh: --public-ip is not a public IPv4 address: 10.0.0.5\n' +
+        "  Why: It becomes the panel's --dns-ip option: the address DNS records point at when a moved website is ready for cutover, so a loopback, private or unspecified address would send visitors nowhere.\n" +
+    +   "  What to do: Give this server's public IPv4 address, such as 203.0.113.10, or its public IPv6 address.\n"
+    -   "  What to do: Give this server's public IPv4 address, such as --public-ip 203.0.113.10.\n"
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: |-
+
+    install.sh: --public-ip is not a public IPv4 address: 10.0.0.5
+      Why: It becomes the panel's --dns-ip option: the address DNS records point at when a moved website is ready for cutover, so a loopback, private or unspecified address would send visitors nowhere.
+      What to do: Give this server's public IPv4 address, such as --public-ip 203.0.113.10.
+
+  actual: |-
+
+    install.sh: --public-ip is not a public IP address: 10.0.0.5
+      Why: It becomes the panel's --dns-ip option: the address DNS records point at when a moved website is ready for cutover, so a loopback, private or unspecified address would send visitors nowhere.
+      What to do: Give this server's public IPv4 address, such as 203.0.113.10, or its public IPv6 address.
+
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/scripts/install-public-ip.test.mjs:253:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: a public IPv4 --public-ip is taken as it is
+ok 10 - a public IPv4 --public-ip is taken as it is
+  ---
+  duration_ms: 41.544095
+  type: 'test'
+  ...
+# Subtest: the usage says --public-ip is this server's public IPv4 address and an IPv6 one is refused
+not ok 11 - the usage says --public-ip is this server's public IPv4 address and an IPv6 one is refused
+  ---
+  duration_ms: 14.622173
+  type: 'test'
+  location: '/home/user/sifruno-ag/scripts/install-public-ip.test.mjs:270:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /--public-ip ADDR this server's public IPv4 address\. DNS records the panel writes point at it/. Input:
+
+    "usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--no-start] [--no-firewall] [--dry-run] --panel-host NAME also serve the panel over HTTPS on 0.0.0.0:8443 for this host name or IP (several: comma-separated), and phpMyAdmin on 0.0.0.0:8444. Without it the panel answers on 127.0.0.1:8080 only, without phpMyAdmin. --acme-email ADDR contact address for Let's Encrypt. It turns on website certificates and accepts the certificate authority's terms of service. --public-ip ADDR this server's public IP address. DNS records the panel writes point at it, and a moved website can be marked ready for cutover only once the panel knows it. Without it the installer uses the address of the default route when that address is public, leaves it unset behind NAT, and stops when the server has no IPv4 address on its default route: websites are served over IPv4 only. --no-start install everything, but do not enable or start the two Sifruno units. --no-firewall leave firewalld as it is. Without it, when firewalld runs, the installer opens http and https (TCP 80 and 443) in its default zone, and with --panel-host the panel's port 8443, for good, then reloads firewalld. --dry-run check the server and print the plan; change nothing. "
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: "usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--no-start] [--no-firewall] [--dry-run] --panel-host NAME also serve the panel over HTTPS on 0.0.0.0:8443 for this host name or IP (several: comma-separated), and phpMyAdmin on 0.0.0.0:8444. Without it the panel answers on 127.0.0.1:8080 only, without phpMyAdmin. --acme-email ADDR contact address for Let's Encrypt. It turns on website certificates and accepts the certificate authority's terms of service. --public-ip ADDR this server's public IP address. DNS records the panel writes point at it, and a moved website can be marked ready for cutover only once the panel knows it. Without it the installer uses the address of the default route when that address is public, leaves it unset behind NAT, and stops when the server has no IPv4 address on its default route: websites are served over IPv4 only. --no-start install everything, but do not enable or start the two Sifruno units. --no-firewall leave firewalld as it is. Without it, when firewalld runs, the installer opens http and https (TCP 80 and 443) in its default zone, and with --panel-host the panel's port 8443, for good, then reloads firewalld. --dry-run check the server and print the plan; change nothing. "
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/scripts/install-public-ip.test.mjs:276:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: no ip command and no --public-ip: refused, naming the missing command and the package, not the route
+not ok 12 - no ip command and no --public-ip: refused, naming the missing command and the package, not the route
+  ---
+  duration_ms: 16.014448
+  type: 'test'
+  location: '/home/user/sifruno-ag/scripts/install-public-ip.test.mjs:295:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    'no-ipv4' !== 'no-ip'
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'no-ip'
+  actual: 'no-ipv4'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/scripts/install-public-ip.test.mjs:299:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: main: a public IPv4 --public-ip, or a public route, goes on to the release check and every step
+ok 13 - main: a public IPv4 --public-ip, or a public route, goes on to the release check and every step
+  ---
+  duration_ms: 37.447488
+  type: 'test'
+  ...
+# Subtest: main behind NAT: no refusal, every step runs, and the end says what to do
+ok 14 - main behind NAT: no refusal, every step runs, and the end says what to do
+  ---
+  duration_ms: 23.380546
+  type: 'test'
+  ...
+# Subtest: main: an IPv6 or empty --public-ip, or no ip command, stops before the release check and every step
+not ok 15 - main: an IPv6 or empty --public-ip, or no ip command, stops before the release check and every step
+  ---
+  duration_ms: 19.037796
+  type: 'test'
+  location: '/home/user/sifruno-ag/scripts/install-public-ip.test.mjs:333:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    ["--public-ip","2001:db8::10"]
+
+    0 !== 1
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/scripts/install-public-ip.test.mjs:340:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: an update from the panel passes the recorded options to install.sh unchanged
+ok 16 - an update from the panel passes the recorded options to install.sh unchanged
+  ---
+  duration_ms: 0.27132
+  type: 'test'
+  ...
+# Subtest: an update on a server installed with an IPv6 --public-ip stops before it changes anything, and says to record the IPv4 address once
+not ok 17 - an update on a server installed with an IPv6 --public-ip stops before it changes anything, and says to record the IPv4 address once
+  ---
+  duration_ms: 19.314548
+  type: 'test'
+  location: '/home/user/sifruno-ag/scripts/install-public-ip.test.mjs:377:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    0 !== 1
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///home/user/sifruno-ag/scripts/install-public-ip.test.mjs:379:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: an update on a server installed with an IPv4 --public-ip goes on as before
+ok 18 - an update on a server installed with an IPv4 --public-ip goes on as before
+  ---
+  duration_ms: 18.64083
+  type: 'test'
+  ...
+1..18
+# tests 18
+# suites 0
+# pass 11
+# fail 7
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 461.615755
+exit=1

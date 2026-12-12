@@ -1,0 +1,35 @@
+== mutation 1: the move sent to a customer's session
+--- FAIL: TestWebsitesListCarriesTheMoveThatMadeIt (0.23s)
+    websites_test.go:857: customer: map[acc00000000000000000000000000001:map[gate:open job_id:59862ff8a9bc2bbf56b97da62f7d59c2 state:copied]]
+FAIL
+FAIL	sifruno/internal/api	0.324s
+FAIL
+exit=1
+== mutation 2: the verify step's own running state ignored
+--- FAIL: TestWebsitesListCarriesTheMoveThatMadeIt (0.07s)
+    websites_test.go:813: comparing: move map[gate:closed job_id:021ef3870b7d5585712fa95b4698a305 state:finishing], want comparing with gate closed
+--- FAIL: TestWebsiteMoveFollowsTheMovePage (0.00s)
+    websites_test.go:999: its own comparison: &{JobID:cccccccccccccccccccccccccccccccc State:finishing Gate:closed}, want comparing
+FAIL
+FAIL	sifruno/internal/api	0.160s
+FAIL
+exit=1
+== mutation 3: a key step not yet ended ignored
+--- FAIL: TestWebsiteMoveFollowsTheMovePage (0.00s)
+    websites_test.go:999: compared, the last step not begun: &{JobID:cccccccccccccccccccccccccccccccc State:copied Gate:open}, want finishing
+FAIL
+FAIL	sifruno/internal/api	0.330s
+FAIL
+exit=1
+== mutation 4: gate ready read as copied
+--- FAIL: TestWebsitesListCarriesTheMoveThatMadeIt (0.25s)
+    websites_test.go:873: ready: move map[gate:ready job_id:9c15794699eca14b34405a9fadf8c06f state:copied], want ready with gate ready
+--- FAIL: TestWebsitesListMoveFromTheStoredRecord (0.06s)
+    websites_test.go:969: moves map[00000000000000000000000000000001:map[] 00000000000000000000000000000002:map[gate:closed job_id:00000000000000000000000000000a02 state:copied] 00000000000000000000000000000003:map[gate:accepted job_id:00000000000000000000000000000a03 state:copied] 00000000000000000000000000000004:map[gate:ready job_id:00000000000000000000000000000a04 state:copied] 00000000000000000000000000000005:map[gate:closed job_id:00000000000000000000000000000a05 state:copied] 00000000000000000000000000000006:map[] 00000000000000000000000000000008:map[]]
+        want map[00000000000000000000000000000001:map[] 00000000000000000000000000000002:map[gate:closed job_id:00000000000000000000000000000a02 state:copied] 00000000000000000000000000000003:map[gate:accepted job_id:00000000000000000000000000000a03 state:copied] 00000000000000000000000000000004:map[gate:ready job_id:00000000000000000000000000000a04 state:ready] 00000000000000000000000000000005:map[gate:closed job_id:00000000000000000000000000000a05 state:copied] 00000000000000000000000000000006:map[] 00000000000000000000000000000008:map[]]
+--- FAIL: TestWebsiteMoveFollowsTheMovePage (0.00s)
+    websites_test.go:999: marked ready: &{JobID:cccccccccccccccccccccccccccccccc State:copied Gate:ready}, want ready
+FAIL
+FAIL	sifruno/internal/api	0.332s
+FAIL
+exit=1

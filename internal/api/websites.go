@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"sifruno/internal/acme"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/olsweb"
 	"sifruno/internal/sitebackups"
@@ -62,6 +63,18 @@ type Website struct {
 	// WaitsFirstNightly comes from the same record
 	// (sitebackups.Manager.WaitsFirstNightly), in the list only.
 	WaitsFirstNightly *bool `json:"waits_first_nightly,omitempty" doc:"True when the website is waiting for its first nightly backup: the nightly backup takes it (its hosting account is active or suspended and the account service reports its PHP version), no backup of it has ended yet, nightly or Back up now, and the nightly backups are on time, so the next one backs it up. False once a backup of it has ended, for a website the nightly backup does not take, after a night that found no backup storage set up (until it is set up), and while the nightly backups are late (neither the night due last nor the one before it has finished): then the website has no backup and none is sure to come. In the list only; left out for a partly deleted website and when the panel runs without backups."`
+	// Move comes from the job that made the website (websiteMove), in the
+	// list only.
+	Move *WebsiteMove `json:"move,omitempty" doc:"The move that brought the website here from another server, read from the move's own record, so it is there however many websites were created or moved since. In the list only, and only for an admin: left out for a customer's session and for an admin viewing the panel as a customer, whose list never shows moves. Left out for a website made with New website and for a partly deleted website."`
+}
+
+// WebsiteMove is where the move that made a website is, in the words the
+// Move page uses (web/src/lib/move-history.ts MoveState, and the Cutover
+// gate of migrate.go).
+type WebsiteMove struct {
+	JobID string `json:"job_id" doc:"The move's ID: its page is /websites/move/{job_id}, and GET /api/v1/websites/jobs/{id} reads it."`
+	State string `json:"state" enum:"comparing,finishing,copied,ready" doc:"Where the move is. comparing: the copy is being compared with the old website. finishing: copied, and its last step runs (it removes the move's key from the old server, or deletes the uploaded backup file). copied: copied, and waiting for the admin to check the differences with the old website or to mark it ready for Cutover. ready: marked ready for Cutover, so only the domain's DNS change is left."`
+	Gate  string `json:"gate" enum:"closed,open,accepted,ready" doc:"The move's Cutover gate. closed: Cutover waits until the comparison finds no difference and nothing is left to check, or an admin accepts the differences. open: nothing is left to check. accepted: an admin accepted the differences, with a reason. ready: the website is marked ready for Cutover."`
 }
 
 // WebsiteSuspension is what the panel kept when the website was suspended.
@@ -423,6 +436,7 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, websiteChangeError(err, rejected)
 		}
 		site.State, site.Revision = changed.State, changed.Revision
+		refreshResumed(ctx, o.Certificates, account, changed)
 		// The state changed; from here the answer says so whatever happens
 		// to the note.
 		warning := keepSuspension(ctx, o, site, account.State == "suspended", given)
@@ -533,6 +547,49 @@ func websiteRemoveError(err error) error {
 	}
 }
 
+// refreshResumed brings a resumed account's certificate up to date now
+// (refreshCertificate), from the website's page and the Hosting accounts
+// screen alike: the renewal check left the account alone while it was
+// suspended, and the next one may be 12 hours away. It asks only when the
+// state change took the account from another state to active: before is the
+// account as the account list showed it at the revision the change expected,
+// changed the change's answer. That answer does not say whether the site
+// folder changed, so before says it; a resume does not change it.
+func refreshResumed(ctx context.Context, certs SiteCertificates, before, changed hostaccounts.Account) {
+	if certs == nil || before.State == "active" || changed.State != "active" {
+		return
+	}
+	changed.SiteFolderChanged = before.SiteFolderChanged
+	refreshCertificate(ctx, certs, changed)
+}
+
+// refreshCertificate asks the certificate manager in the background, as a
+// domain change does, to bring the account's certificate up to date: a new
+// one when it runs out within 30 days or does not name the site's domains
+// that reach this server. It asks only while the web server serves the
+// site (the account is active, its PHP is on and its site folder is as the
+// account service recorded it): the account service refuses a certificate
+// for any other site, and that refusal holds the site back a week. The
+// renewal check asks once the site is served.
+func refreshCertificate(ctx context.Context, certs SiteCertificates, a hostaccounts.Account) {
+	if a.State != "active" || a.Web.PHPVersion == "" || a.SiteFolderChanged {
+		return
+	}
+	site := acme.Site{AccountID: a.ID, Domain: a.Domain, Covered: certificateNames(a.Certificate), Revision: a.Revision, Active: true, Live: true}
+	if a.SiteDomains != nil {
+		site.Aliases = slices.Clone(a.SiteDomains.Aliases)
+	}
+	if a.Certificate.NotAfter > 0 {
+		site.NotAfter = time.Unix(a.Certificate.NotAfter, 0)
+	}
+	go func() {
+		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), certificateRefreshLimit)
+		defer cancel()
+		// The manager logs the outcome and records it for the page.
+		_ = certs.Refresh(refreshCtx, site)
+	}()
+}
+
 // listWebsites joins the broker's accounts with the wizard's succeeded jobs,
 // newest job first, one entry per account. An account the broker no longer
 // has is left out, unless a delete from the site's page removed it and the
@@ -557,7 +614,12 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 			continue
 		}
 		if a, ok := byID[id]; ok {
-			sites = append(sites, website(a, j, o.Certificates))
+			site := website(a, j, o.Certificates)
+			// The move is the admin's: a customer's list never shows it.
+			if mayNameOthers(ctx) {
+				site.Move = websiteMove(j)
+			}
+			sites = append(sites, site)
 		} else if j.DeleteRevision > 0 {
 			sites = append(sites, partlyDeletedWebsite(j, o.Certificates))
 		} else {
@@ -642,6 +704,48 @@ func partlyDeletedWebsite(j wizard.Job, certs SiteCertificates) Website {
 		WordPressVersion: j.Result.WordPressVersion, URL: j.Result.URL, AdminURL: j.Result.AdminURL, CreatedAt: j.CreatedAt, Revision: j.DeleteRevision,
 		Aliases: []WebsiteDomain{}, CertificatesSetUp: certs != nil,
 	}
+}
+
+// websiteMove is where the move that made the website is, read from its
+// job, or nil for a website the move did not make (New website made it) or
+// whose job has no move record. The job is the one the list names the
+// website by, so it is "succeeded" with its copy done (migrate.go saves
+// that before it compares the copy and removes the key). The order is the
+// Move page's (move-history.ts moveLine): a comparison that runs, the move
+// again or the move's own, says comparing; a step that still runs, or the
+// key step not yet ended, says finishing (move-queue.ts holdsSlot); then
+// the gate, which ReadyMigration sets to ready, v1's Cutover. A panel
+// restart closes a comparison and a last step it cut short (job.go
+// closedAfterRestart), so neither reads as running after one.
+func websiteMove(j wizard.Job) *WebsiteMove {
+	m := j.Migration
+	if j.Kind != wizard.KindMigration || m == nil {
+		return nil
+	}
+	running := func(name string) bool {
+		for _, s := range j.Steps {
+			if (name == "" || s.Name == name) && s.State == wizard.StepRunning {
+				return true
+			}
+		}
+		return false
+	}
+	keyOpen := false
+	for _, s := range j.Steps {
+		if s.Name == wizard.StepKey {
+			keyOpen = s.State != wizard.StepDone && s.State != wizard.StepFailed
+		}
+	}
+	state := "copied"
+	switch {
+	case m.Verify != nil && m.Verify.Running, running(wizard.StepVerify):
+		state = "comparing"
+	case running(""), keyOpen:
+		state = "finishing"
+	case m.Gate == wizard.GateReady:
+		state = "ready"
+	}
+	return &WebsiteMove{JobID: j.ID, State: state, Gate: m.Gate}
 }
 
 func website(a hostaccounts.Account, j wizard.Job, certs SiteCertificates) Website {

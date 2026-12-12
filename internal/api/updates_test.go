@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -56,6 +55,21 @@ func githubStandIn(t *testing.T, status int, tag string) string {
 	return srv.URL
 }
 
+// githubNoAnswer is a GitHub stand-in that closes each connection before
+// it answers, so the panel's request gets no answer. A port listened on and
+// then closed would not do: any listener started after it, in this test or
+// another package's, may be given the same port and answer.
+func githubNoAnswer(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			conn.Close()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
 // updatesFixture is the actions fixture's panel with a release feed and
 // this panel stamped as installed.
 func updatesFixture(t *testing.T, installed, feed string) (siteFixture, *sitesBroker, Website) {
@@ -79,12 +93,7 @@ func readUpdates(t *testing.T, w *httptest.ResponseRecorder) UpdatesReport {
 }
 
 func TestUpdatesSaysWhatIsInstalledAndWhatIsPublished(t *testing.T) {
-	closed, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	unreachable := "http://" + closed.Addr().String()
-	closed.Close()
+	unreachable := githubNoAnswer(t)
 	for _, c := range []struct {
 		name, installed, feed string
 		state, tag            string

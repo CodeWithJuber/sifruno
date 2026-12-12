@@ -158,6 +158,17 @@ export function holdsSlot(job: Pick<WebsiteJob, "state" | "steps"> & { error?: {
   return !(job.state === "failed" && job.error?.what === restartWhat);
 }
 
+// A move that failed but still says "running": the server saves the failed
+// step, the later steps skipped and the error first, then removes what the
+// move made here (runner.go fail and undo, up to 3 minutes), and only then
+// saves "failed". The same rule as move-page.ts undoing, which the move's
+// page uses: this file keeps no runtime import, so the node tests can load
+// it alone (move-history.test.mjs does), and move-queue.test.mjs checks the
+// two agree. It still holds the server's one slot (holdsSlot).
+export function undoingMove(job: Pick<WebsiteJob, "state" | "steps"> & { error?: unknown }): boolean {
+  return job.state === "running" && (Boolean(job.error) || job.steps.some((s) => s.state === "failed"));
+}
+
 export type LineState = "waiting" | "copying" | "copied" | "failed" | "skipped" | "stopped" | "unknown";
 export interface QueueLine { state: LineState; label: string; detail: string; tone: "info" | "success" | "warning" | "danger" | "neutral" }
 
@@ -166,6 +177,9 @@ export function queueLine(item: QueueItem, job: JobRead | undefined, current = f
     if (job === "missing") return { state: "unknown", label: "Not known", detail: "The server no longer keeps this move's record: it keeps the newest 50 that did not succeed and up to 2000 that did.", tone: "warning" };
     if (!job) return { state: "unknown", label: "Reading…", detail: "", tone: "neutral" };
     const busy = holdsSlot(job);
+    // Failed, while the server removes what the move made here: in the
+    // recent moves list's words (move-history.ts moveLine).
+    if (undoingMove(job)) return { state: "failed", label: "Failed", detail: `${job.error?.why || job.error?.what || "The move stopped."} The server is removing what the move made here.`, tone: "danger" };
     if (busy && job.state !== "failed") {
       const at = job.steps.findIndex((s) => s.state === "running" || s.state === "pending");
       const step = job.steps[at >= 0 ? at : job.steps.length - 1];

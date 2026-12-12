@@ -1,0 +1,18 @@
+== Websites view as customer 1440
+PASS Websites view as customer 1440: as the admin, the running move's line shows above the table
+  after the switch: /websites; arriving 1, marks 0, moves problem 0; reads of the moves since: 0
+PASS Websites view as customer 1440: the panel views as alice, on Websites
+FAIL Websites view as customer 1440: no move line, no mark and no problem about moves in the customer's view
+PASS Websites view as customer 1440: the customer's view does not read the server's moves
+PASS Websites view as customer 1440: no page errors
+PASS Websites view as customer 1440: every request answered, none refused
+== Websites view as customer 390
+PASS Websites view as customer 390: as the admin, the running move's line shows above the table
+  after the switch: /websites; arriving 1, marks 0, moves problem 0; reads of the moves since: 0
+PASS Websites view as customer 390: the panel views as alice, on Websites
+FAIL Websites view as customer 390: no move line, no mark and no problem about moves in the customer's view
+PASS Websites view as customer 390: the customer's view does not read the server's moves
+PASS Websites view as customer 390: no page errors
+PASS Websites view as customer 390: every request answered, none refused
+
+10 PASS, 2 FAIL

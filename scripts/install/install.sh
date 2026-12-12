@@ -154,12 +154,14 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
   --acme-email ADDR   contact address for Let's Encrypt. It turns on website
                       certificates and accepts the certificate authority's
                       terms of service.
-  --public-ip ADDR    this server's public IP address. DNS records the panel
+  --public-ip ADDR    this server's public IPv4 address. DNS records the panel
                       writes point at it, and a moved website can be marked
-                      ready for cutover only once the panel knows it. Without
-                      it the installer uses the address of the default route
-                      when that address is public, and leaves it unset behind
-                      NAT.
+                      ready for cutover only once the panel knows it.
+                      Websites are served over IPv4 only, so an IPv6 address
+                      is refused. Without it the installer uses the address
+                      of the default route when that address is public,
+                      leaves it unset behind NAT, and stops when the server
+                      has no IPv4 address on its default route.
   --no-start          install everything, but do not enable or start the two
                       Sifruno units.
   --no-firewall       leave firewalld as it is. Without it, when firewalld
@@ -237,10 +239,26 @@ parse_args() {
       "It becomes the contact address of the panel's Let's Encrypt account, so it must be one plain address." \
       "Type an address you read, at a domain you own, such as the one you use for your business. Put nothing else in it."
   fi
+  # --public-ip is this server's public IPv4 address: websites are served
+  # over IPv4 only (preflight_public_ip says why). An empty one would be
+  # recorded in install-options, which sifruno-update refuses. An update
+  # from the panel runs this with the --public-ip recorded at the last
+  # install, so on a server installed with an IPv6 one it stops here, before
+  # anything changes, and the words say how to record an IPv4 one.
+  if [ "$PUBLIC_IP_FROM" = option ] && [ -z "$PUBLIC_IP" ]; then
+    die "--public-ip was given with no address." \
+      "It is the public IPv4 address that DNS records and a moved website's cutover point at, and the installer records it for updates from the panel, which refuse an empty one." \
+      "Run this again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10, or leave --public-ip out to use the address of the default route."
+  fi
+  if [[ "$PUBLIC_IP" == *:* && "$PUBLIC_IP" =~ ^[0-9A-Fa-f:.]+$ ]]; then
+    die "--public-ip is an IPv6 address: $PUBLIC_IP" \
+      "Sifruno serves websites over IPv4 only, so DNS records must point at this server's public IPv4 address. An update from the panel passes the --public-ip recorded at the last install, so on a server installed with an IPv6 address it stops here too, before it changes anything." \
+      "Run the installer once from the command line, as root, with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10, and the other options you use (an update's command and options are in docs/installation.md, \"Update Sifruno\"). That run records the address, so updates from the panel use it from then on. If the server has no IPv4 address, ask your provider for one first."
+  fi
   if [ -n "$PUBLIC_IP" ] && ! public_ip_literal "$PUBLIC_IP"; then
-    die "--public-ip is not a public IP address: $PUBLIC_IP" \
+    die "--public-ip is not a public IPv4 address: $PUBLIC_IP" \
       "It becomes the panel's --dns-ip option: the address DNS records point at when a moved website is ready for cutover, so a loopback, private or unspecified address would send visitors nowhere." \
-      "Give this server's public IPv4 address, such as 203.0.113.10, or its public IPv6 address."
+      "Give this server's public IPv4 address, such as --public-ip 203.0.113.10."
   fi
   local refused
   refused="$(acme_email_refused)"
@@ -620,6 +638,7 @@ preflight() {
   fi
   preflight_firewall
   preflight_panel_host
+  preflight_public_ip
 }
 
 # What the installer opens in firewalld, one "KIND NAME" per line, as
@@ -2258,6 +2277,9 @@ print_public_ip() {
   case "$PUBLIC_IP_FROM" in
     option) printf '\nPublic address: %s (from --public-ip). DNS records and a moved website'"'"'s cutover use it.\n' "$PUBLIC_IP" ;;
     route) printf '\nPublic address: %s (the default route'"'"'s address). DNS records and a moved website'"'"'s cutover use it.\n  If visitors reach this server at another address, run install.sh again with --public-ip ADDR.\n' "$PUBLIC_IP" ;;
+    # Only a dry run gets here: a real run stops at preflight_public_ip.
+    no-ipv4) printf '\nPublic address: none. This server has no IPv4 address on its default route, so a real run stops at the refused check above.\n' ;;
+    no-ip) printf '\nPublic address: not read. The ip command is not installed, so a real run stops at the refused check above.\n' ;;
     *) printf '\nPublic address: not set. This server'"'"'s own address is private (behind NAT?), so the panel cannot name DNS records,\n  and a moved website cannot be marked ready for cutover. Run install.sh again with --public-ip and the address visitors reach.\n' ;;
   esac
 }
@@ -2423,7 +2445,10 @@ TEXT
 
 # public_ip_literal ADDR succeeds for an IPv4 or IPv6 literal that the
 # internet can reach: not loopback, unspecified, link-local, private
-# (RFC 1918), shared (RFC 6598) or IPv6 unique-local.
+# (RFC 1918), shared (RFC 6598) or IPv6 unique-local. The panel's
+# websitePointTo (internal/api/websites_domains.go) keeps the same rule.
+# parse_args refuses an IPv6 --public-ip before it asks, as websites are
+# served over IPv4 only.
 public_ip_literal() {
   local a="$1" o1 o2 o3 o4
   # No leading zeros: Go's net.ParseIP, which reads --dns-ip, refuses them.
@@ -2450,15 +2475,47 @@ public_ip_literal() {
 # find_public_ip sets PUBLIC_IP from the default route's source address
 # when --public-ip was not given and that address is public. Behind NAT the
 # address on the server is private, so PUBLIC_IP stays empty and the end of
-# the run says what to do.
+# the run says what to do. Without ip (the iproute package) nothing can be
+# read: PUBLIC_IP_FROM is then no-ip. With no IPv4 default route, ip fails
+# (under pipefail that would end the run with no word) or names no source
+# address: PUBLIC_IP_FROM is then no-ipv4. preflight_public_ip refuses both.
 find_public_ip() {
   [ -z "$PUBLIC_IP" ] || return 0
   local src
-  src="$(ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
-  if [ -n "$src" ] && public_ip_literal "$src"; then
+  if ! command -v ip >/dev/null 2>&1; then
+    PUBLIC_IP_FROM=no-ip
+    return 0
+  fi
+  src="$(ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')" || src=""
+  if [ -z "$src" ]; then
+    PUBLIC_IP_FROM=no-ipv4
+  elif public_ip_literal "$src"; then
     PUBLIC_IP="$src"
     PUBLIC_IP_FROM=route
   fi
+}
+
+# preflight_public_ip refuses, when --public-ip was not given, a server
+# with no IPv4 address on its default route, and one where the installer
+# cannot look (no ip command). Sifruno serves websites over IPv4 only:
+# OpenLiteSpeed's listeners on 80 and 443 are "*", which binds IPv4 only, as
+# an IPv6 listener would see IPv4 visitors as ::ffff: addresses that a
+# folder's deny list misses (internal/olsweb/access.go), and the Compat
+# tier's Apache listens on one IPv4 address. Such a server could not serve
+# a website, and the panel would have no address to name.
+preflight_public_ip() {
+  case "$PUBLIC_IP_FROM" in
+    no-ip)
+      refuse "The ip command is not installed, so the installer cannot read this server's address, and --public-ip was not given." \
+        "Sifruno serves websites over IPv4 only, and without --public-ip the installer reads the public IPv4 address from the default route with ip, from the iproute package." \
+        "Install it with dnf install iproute, then run this again, or run this again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10."
+      ;;
+    no-ipv4)
+      refuse "This server has no IPv4 address on its default route, and --public-ip was not given." \
+        "Sifruno serves websites over IPv4 only, so it needs the public IPv4 address visitors reach this server at." \
+        "Run this again with --public-ip and that address, such as --public-ip 203.0.113.10. If the server has no IPv4 address at all, ask your provider for one first."
+      ;;
+  esac
 }
 
 main() {

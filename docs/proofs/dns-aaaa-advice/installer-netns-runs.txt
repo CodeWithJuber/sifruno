@@ -1,0 +1,63 @@
+### installer: /home/user/sifruno-ag/scripts/install/install.sh at aed304b; real ip: /usr/sbin/ip
+
+--- empty netns (unshare -n): install.sh
+opts: ehuB  pipefail=on
+PUBLIC_IP= PUBLIC_IP_FROM=no-ipv4
+REFUSED: This server has no IPv4 address on its default route, and --public-ip was not given.
+  Why: Sifruno serves websites over IPv4 only, so it needs the public IPv4 address visitors reach this server at.
+  What to do: Run this again with --public-ip and that address, such as --public-ip 203.0.113.10. If the server has no IPv4 address at all, ask your provider for one first.
+REFUSALS=1
+
+Public address: none. This server has no IPv4 address on its default route, so a real run stops at the refused check above.
+reached the end
+exit=0
+
+--- empty netns (unshare -n): install.sh --public-ip 2001:db8::10
+opts: ehuB  pipefail=on
+
+install.sh: --public-ip is an IPv6 address: 2001:db8::10
+  Why: Sifruno serves websites over IPv4 only, so DNS records must point at this server's public IPv4 address. An update from the panel passes the --public-ip recorded at the last install, so on a server installed with an IPv6 address it stops here too, before it changes anything.
+  What to do: Run the installer once from the command line, as root, with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10, and the other options you use (an update's command and options are in docs/installation.md, "Update Sifruno"). That run records the address, so updates from the panel use it from then on. If the server has no IPv4 address, ask your provider for one first.
+exit=1
+
+--- empty netns (unshare -n): install.sh --public-ip 2606:4700::1111
+opts: ehuB  pipefail=on
+
+install.sh: --public-ip is an IPv6 address: 2606:4700::1111
+  Why: Sifruno serves websites over IPv4 only, so DNS records must point at this server's public IPv4 address. An update from the panel passes the --public-ip recorded at the last install, so on a server installed with an IPv6 address it stops here too, before it changes anything.
+  What to do: Run the installer once from the command line, as root, with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10, and the other options you use (an update's command and options are in docs/installation.md, "Update Sifruno"). That run records the address, so updates from the panel use it from then on. If the server has no IPv4 address, ask your provider for one first.
+exit=1
+
+--- empty netns (unshare -n): install.sh --public-ip ''
+opts: ehuB  pipefail=on
+
+install.sh: --public-ip was given with no address.
+  Why: It is the public IPv4 address that DNS records and a moved website's cutover point at, and the installer records it for updates from the panel, which refuse an empty one.
+  What to do: Run this again with --public-ip and this server's public IPv4 address, such as --public-ip 203.0.113.10, or leave --public-ip out to use the address of the default route.
+exit=1
+
+--- empty netns (unshare -n): install.sh --public-ip 203.0.113.10
+opts: ehuB  pipefail=on
+PUBLIC_IP=203.0.113.10 PUBLIC_IP_FROM=option
+REFUSALS=0
+
+Public address: 203.0.113.10 (from --public-ip). DNS records and a moved website's cutover use it.
+reached the end
+exit=0
+
+--- empty netns (unshare -n): install.sh --public-ip 10.0.0.5
+opts: ehuB  pipefail=on
+
+install.sh: --public-ip is not a public IPv4 address: 10.0.0.5
+  Why: It becomes the panel's --dns-ip option: the address DNS records point at when a moved website is ready for cutover, so a loopback, private or unspecified address would send visitors nowhere.
+  What to do: Give this server's public IPv4 address, such as --public-ip 203.0.113.10.
+exit=1
+
+--- this container's own netns: install.sh (no --public-ip)
+PUBLIC_IP=192.0.2.2 PUBLIC_IP_FROM=route
+REFUSALS=0
+
+Public address: 192.0.2.2 (the default route's address). DNS records and a moved website's cutover use it.
+  If visitors reach this server at another address, run install.sh again with --public-ip ADDR.
+reached the end
+exit=0

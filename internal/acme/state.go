@@ -21,6 +21,12 @@ const (
 	recordsVersion  = 1
 	maxRecordsBytes = 4 << 20
 	privateFileMode = 0o600
+	// holdsFile keeps the aliases left out of the sites' certificates
+	// (aliasHold) beside recordsFile, not in it: versions 0.1.0 and 0.2.0
+	// read recordsFile refusing any field they do not know, and would set
+	// the whole list aside.
+	holdsFile    = "certificates-left-out.json"
+	holdsVersion = 1
 )
 
 // record is one site the panel has tried to get a certificate for.
@@ -38,6 +44,39 @@ type record struct {
 	// one copied from the site's old server when it moved here; the next
 	// certificate the panel installs clears it.
 	Copied bool `json:"copied,omitempty"`
+	// Hold are the site's aliases left out of its certificate for a while;
+	// it is saved in holdsFile, never in recordsFile.
+	Hold aliasHold `json:"-"`
+}
+
+// aliasHold is a site's aliases the panel leaves out of its certificate
+// for a while, because an order that named them failed: a CAA record for
+// another authority, a name the authority refuses, a domain whose
+// validation fails. Until then the site's certificate is asked for without
+// them, so they do not fail an order at every look. It stands only while
+// the site's domain and aliases are those it was made for.
+type aliasHold struct {
+	AccountID string `json:"account_id"`
+	Domain    string `json:"domain"`
+	// Aliases are the aliases left out, in the site's order.
+	Aliases []string `json:"aliases"`
+	// SiteAliases are all of the site's aliases when it was made, sorted.
+	SiteAliases []string `json:"site_aliases"`
+	// Reason is what stopped the order (ReasonOf), At when.
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
+	// Until: from then all of the site's domains are asked for again.
+	Until time.Time `json:"until"`
+}
+
+// held reports whether h leaves any alias out.
+func (h aliasHold) held() bool {
+	return len(h.Aliases) > 0 && !h.Until.IsZero()
+}
+
+type holdsData struct {
+	Version int         `json:"version"`
+	Sites   []aliasHold `json:"sites"`
 }
 
 type recordsData struct {
@@ -54,6 +93,10 @@ type records struct {
 	log  io.Writer
 	mu   sync.Mutex
 	list []record
+	// holdsPath is holdsFile; savedHolds what it holds, as written last,
+	// so it is written only when a hold changes.
+	holdsPath  string
+	savedHolds []byte
 }
 
 // openRecords reads the list. A file that cannot be used is renamed to
@@ -61,13 +104,22 @@ type records struct {
 // starts empty: the sites are found again when the wizard or a person adds
 // them.
 func openRecords(dir string, log io.Writer) (*records, error) {
-	r := &records{path: filepath.Join(dir, recordsFile), log: log}
+	r := &records{path: filepath.Join(dir, recordsFile), holdsPath: filepath.Join(dir, holdsFile), log: log}
 	if err := securestate.CheckPath(r.path); err != nil {
 		return nil, err
 	}
+	if err := r.load(); err != nil {
+		return nil, err
+	}
+	r.loadHolds()
+	return r, nil
+}
+
+// load reads recordsFile into the list.
+func (r *records) load() error {
 	raw, err := readPrivate(r.path, maxRecordsBytes)
 	if errors.Is(err, os.ErrNotExist) {
-		return r, nil
+		return nil
 	}
 	var data recordsData
 	if err == nil {
@@ -85,13 +137,58 @@ func openRecords(dir string, log io.Writer) (*records, error) {
 			rerr = os.Rename(r.path, aside)
 		}
 		if rerr != nil {
-			return nil, fmt.Errorf("acme: %s could not be used (%v), and moving it aside failed: %w", r.path, err, rerr)
+			return fmt.Errorf("acme: %s could not be used (%v), and moving it aside failed: %w", r.path, err, rerr)
 		}
-		fmt.Fprintf(log, "acme: %s could not be used (%v); moved it to %s and started with no certificates on record\n", r.path, err, aside)
-		return r, nil
+		fmt.Fprintf(r.log, "acme: %s could not be used (%v); moved it to %s and started with no certificates on record\n", r.path, err, aside)
+		return nil
 	}
 	r.list = data.Sites
-	return r, nil
+	return nil
+}
+
+// loadHolds reads holdsFile onto the records of the same account and
+// domain. The file is a hint: without it, as an older panel leaves the
+// state, or with one that cannot be used, each site's aliases are asked for
+// again at its next look, which costs at most one failed order per site. An
+// unusable file is said once and replaced at the next change. Fields a
+// newer panel added are ignored.
+func (r *records) loadHolds() {
+	r.savedHolds = r.holdsJSON()
+	raw, err := readPrivate(r.holdsPath, maxRecordsBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	var data holdsData
+	if err == nil {
+		if err = json.Unmarshal(raw, &data); err == nil && data.Version != holdsVersion {
+			err = fmt.Errorf("not a version %d list", holdsVersion)
+		}
+	}
+	if err != nil {
+		fmt.Fprintf(r.log, "acme: %s could not be used (%v); each site's aliases are asked for again at its next look, and the file is replaced at the next change\n", r.holdsPath, err)
+		r.savedHolds = nil
+		return
+	}
+	for _, h := range data.Sites {
+		for i := range r.list {
+			if h.held() && r.list[i].AccountID == h.AccountID && r.list[i].Domain == h.Domain {
+				r.list[i].Hold = h
+			}
+		}
+	}
+	r.savedHolds = r.holdsJSON()
+}
+
+// holdsJSON is holdsFile's content for the list as it is.
+func (r *records) holdsJSON() []byte {
+	holds := []aliasHold{}
+	for _, x := range r.list {
+		if x.Hold.held() {
+			holds = append(holds, x.Hold)
+		}
+	}
+	raw, _ := json.Marshal(holdsData{Version: holdsVersion, Sites: holds})
+	return append(raw, '\n')
 }
 
 func (r *records) get(accountID string) (record, bool) {
@@ -136,7 +233,7 @@ func (r *records) change(accountID string, fn func(*record)) {
 func (r *records) attempt(accountID, domain string, now time.Time) {
 	r.change(accountID, func(x *record) {
 		if x.Domain != domain {
-			x.NotAfter = time.Time{}
+			x.NotAfter, x.Hold = time.Time{}, aliasHold{}
 		}
 		x.Domain, x.LastAttempt, x.LastResult = domain, now.UTC(), "trying"
 	})
@@ -150,13 +247,31 @@ func (r *records) waiting(accountID, domain string, waiting []string) {
 	}
 	r.change(accountID, func(x *record) {
 		if x.Domain != domain {
-			x.Domain, x.NotAfter = domain, time.Time{}
+			x.Domain, x.NotAfter, x.Hold = domain, time.Time{}, aliasHold{}
 		}
 		x.Waiting = slices.Clone(waiting)
 		if len(x.Waiting) == 0 {
 			x.Waiting = nil
 		}
 	})
+}
+
+// hold records the aliases left out of the site's certificate (aliasHold).
+func (r *records) hold(accountID string, h aliasHold) {
+	r.change(accountID, func(x *record) { x.Hold = h })
+}
+
+// release ends the site's hold, when it has one.
+func (r *records) release(accountID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.list {
+		if r.list[i].AccountID == accountID && r.list[i].Hold.held() {
+			r.list[i].Hold = aliasHold{}
+			r.saveLocked()
+			return
+		}
+	}
 }
 
 func (r *records) failed(accountID string, err error) {
@@ -179,7 +294,7 @@ func (r *records) installed(accountID string, notAfter time.Time) {
 func (r *records) copied(accountID, domain string, notAfter time.Time) {
 	r.change(accountID, func(x *record) {
 		if x.Domain != domain {
-			x.Waiting = nil
+			x.Waiting, x.Hold = nil, aliasHold{}
 		}
 		x.Domain, x.NotAfter, x.LastResult, x.Copied = domain, notAfter.UTC(), "copied", true
 	})
@@ -208,6 +323,15 @@ func (r *records) saveLocked() {
 	}
 	if err != nil {
 		fmt.Fprintf(r.log, "acme: saving %s failed: %v\n", r.path, err)
+	}
+	// The holds after the list: a panel stopped between the two writes
+	// keeps the holds from before this change, which end within a day.
+	if holds := r.holdsJSON(); !bytes.Equal(holds, r.savedHolds) {
+		if err := writePrivate(r.holdsPath, holds); err != nil {
+			fmt.Fprintf(r.log, "acme: saving %s failed: %v\n", r.holdsPath, err)
+			return
+		}
+		r.savedHolds = holds
 	}
 }
 

@@ -1,0 +1,285 @@
+## Mutations: break one rule at a time, run the tests that cover it, put the file back
+base: the uncommitted change on 3361e2e, committed unchanged afterwards as 4ff929d
+
+### 1. root lines go with the folders' lines
+mutated internal/htaccess/convert.go:
+  - 			case g.FolderPHP != nil && g.FolderPHP.Path == "/":
+  - 				out.RootLines = append(out.RootLines, *g.FolderPHP)
+go test -count=1 ./internal/htaccess/: exit 1
+    --- FAIL: TestConvertSiteKeepsTheRootPHPLines (0.00s)
+        convert_test.go:741: root lines
+    --- FAIL: TestConvertSiteGathersFolderLines (0.00s)
+        folderphp_test.go:347: {Native:true Rules:[] Refused:[] Warnings:[] PHP:[] Redirects:[] ErrorPages:[] PHPSettings:[{File:.htaccess Line:1 Name:memory_limit Value:256M Flag:false Admin:false}] PHPFolders:[] FolderLines:[{Path:/ File:.htaccess Line:1 Dir
+    --- FAIL: TestPHPLinesCarryFromTheRootTopLevelOnly (0.00s)
+        --- FAIL: TestPHPLinesCarryFromTheRootTopLevelOnly/top_level (0.00s)
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    --- FAIL: TestServerPlanCarriesTheMainServersPHPLines (0.00s)
+        migrate_mainphpvalue_test.go:83: not carried lacks "php .htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: ":
+        migrate_mainphpvalue_test.go:83: not carried lacks "is not carried: Apache on the old server sets it for the website with a php_admin line (/etc/apache2/conf-enabled/php-settings.conf line 1), which a .htaccess line cannot change, so the line did nothi
+    --- FAIL: TestModPHPSettingsLieUnderTheRootHtaccess (0.00s)
+        migrate_modphp_test.go:70: settings
+    --- FAIL: TestModPHPLocksFollowTheLineThatWon (0.00s)
+-> CAUGHT
+restored with cp from the saved copy of internal/htaccess/convert.go: every changed file matches its saved copy: yes
+
+### 2. a conversion that is not Native keeps its root lines
+mutated internal/htaccess/convert.go:
+  - out.PHPSettings, out.FolderLines, out.RootLines = []FolderRule{}, nil, nil, nil, nil, nil
+  + out.PHPSettings, out.FolderLines = []FolderRule{}, nil, nil, nil, nil
+go test -count=1 ./internal/htaccess/: exit 1
+    --- FAIL: TestConvertSiteKeepsTheRootPHPLines (0.00s)
+        convert_test.go:750: not Native: {Native:false Rules:[] Refused:[{File:.htaccess Line:6 Directive:php_value foo_bar 1 Cause:not_converted Reason:a PHP setting this server does not carry, as it carries only memory and upload sizes, time and input limits
+-> CAUGHT
+restored with cp from the saved copy of internal/htaccess/convert.go: every changed file matches its saved copy: yes
+
+### 3. convertPHP returns no root line (first try did not compile; not counted, see 3b)
+mutated internal/htaccess/phpsettings.go:
+  - &carried, l
+  - }
+  + &carried, nil
+  + }
+go test -count=1 ./internal/htaccess/: exit 1
+    internal/htaccess/phpsettings.go:309:2: declared and not used: l
+    FAIL	sifruno/internal/htaccess [build failed]
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    internal/htaccess/phpsettings.go:309:2: declared and not used: l
+    FAIL	sifruno/internal/hostaccounts [build failed]
+-> BUILD FAILED (not a valid mutation)
+restored with cp from the saved copy of internal/htaccess/phpsettings.go: every changed file matches its saved copy: yes
+
+### 4. RootPHPSettings: the earlier line wins
+mutated internal/htaccess/phpsettings.go:
+  - 			out[i] = s
+  + 			_ = i
+go test -count=1 ./internal/htaccess/: exit 1
+    --- FAIL: TestRootPHPSettingsFromTheLinesApplied (0.00s)
+        phpsettings_test.go:533: all lines: [{File:.htaccess Line:1 Name:max_input_vars Value:3001 Flag:false Admin:false} {File:.htaccess Line:2 Name:display_errors Value:on Flag:true Admin:false} {File:.htaccess Line:6 Name:memory_limit Value:128M Flag:false
+-> CAUGHT
+restored with cp from the saved copy of internal/htaccess/phpsettings.go: every changed file matches its saved copy: yes
+
+### 5. the root file note names a folder
+mutated internal/htaccess/folderphp.go:
+  - 		if l.Path == "/" {
+  + 		if l.Path == "" {
+go test -count=1 ./internal/htaccess/: exit 1
+    --- FAIL: TestFolderPHPFileNotesForTheRoot (0.00s)
+        phpsettings_test.go:559: [{File:.htaccess Line:1 Text:The PHP settings in the .htaccess of the folder / (.htaccess line 1, and 1 more line) are not carried: they did nothing there.}]
+go test -count=1 ./internal/sitesource/: exit 1
+    --- FAIL: TestHtaccessRootPHPUnderPHPFPM (0.00s)
+        apachefolderphp_test.go:462: PHP-FPM with a PHP module: applied [] warnings [] notes
+        apachefolderphp_test.go:483: no module, no handler: applied [] warnings [] notes
+    --- FAIL: TestHtaccessRootPHPElsewhere (0.00s)
+        apachefolderphp_test.go:529: nginx: applied [] warnings [] notes
+        apachefolderphp_test.go:529: openlitespeed: applied [] warnings [] notes
+-> CAUGHT
+restored with cp from the saved copy of internal/htaccess/folderphp.go: every changed file matches its saved copy: yes
+
+### 3b. convertPHP returns no root line (the text matched the folder line too, so nothing was changed; not counted, see 3c)
+mutated internal/htaccess/phpsettings.go:
+  - 	l := &FolderPHPLine{Path: c.urlPath,
+  + 	l := (*FolderPHPLine)(nil)
+  + 	_ = &FolderPHPLine{Path: c.urlPath,
+APPLY FAILED
+
+### 6. a root line whose handler is not known no longer carries (decision 1)
+mutated internal/sitesource/apachefolderphp.go:
+  - if site.PHPValue.ModPHP || root && !fpm && !unreadable {
+  + if site.PHPValue.ModPHP {
+go test -count=1 ./internal/sitesource/: exit 1
+    --- FAIL: TestHtaccessRootPHPWithAHandlerNotKnown (0.00s)
+        apachefolderphp_test.go:497: nothing read: applied [] warnings [] notes
+        apachefolderphp_test.go:509: main server read: applied [] warnings [] notes
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    --- FAIL: TestServerPHPSettingsLayAsPHPFPMAppliesThem (0.00s)
+        migrate_server_test.go:478: apache with PHP-FPM: [{File:.user.ini Line:1 Name:memory_limit Value:512M Flag:false Admin:false}] [{Part:php Text:The PHP settings in the website's .htaccess (.htaccess line 1, and 1 more line) are not carried: the old serv
+    --- FAIL: TestServerPHPSettingsOnlyWherePHPFPMReadThem (0.00s)
+        migrate_server_test.go:499: settings = []
+-> CAUGHT
+restored with cp from the saved copy of internal/sitesource/apachefolderphp.go: every changed file matches its saved copy: yes
+
+### 7. PHP-FPM not told from its handler
+mutated internal/sitesource/apachefolderphp.go:
+  - fpm := strings.Contains(strings.ToLower(site.PHPPass), "proxy:")
+  + fpm := strings.Contains(strings.ToLower(site.PHPPass), "proxy:") && false
+go test -count=1 ./internal/sitesource/: exit 1
+    --- FAIL: TestHtaccessFolderPHPUnderPHPFPM (0.00s)
+        apachefolderphp_test.go:328: notes
+        apachefolderphp_test.go:340: lsapi_module: applied [] warnings [] notes
+        apachefolderphp_test.go:340: no list: applied [] warnings [] notes
+        apachefolderphp_test.go:340: php_module: applied [] warnings [] notes
+    --- FAIL: TestHtaccessRootPHPUnderPHPFPM (0.00s)
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    --- FAIL: TestPHPFPMFolderHtaccessIsANote (0.00s)
+        migrate_modphp_test.go:292: folders [] warnings [] notes
+    --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt (0.01s)
+        --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt/PHP-FPM_with_mod_php_loaded (0.00s)
+            migrate_modphp_test.go:416: max_input_vars carried "3001", want ""
+            migrate_modphp_test.go:429: notes lack "php .htaccess line 1: The PHP settings in the website's .htaccess (.htaccess line 1) are not carried: the website's PHP ran in PHP-FPM on the old server (proxy:unix:/run/php/php8.3-fpm.sock|fcgi://localhost),
+-> CAUGHT
+restored with cp from the saved copy of internal/sitesource/apachefolderphp.go: every changed file matches its saved copy: yes
+
+### 8. no PHP module: the root warning says folder
+mutated internal/sitesource/apachefolderphp.go:
+  - case unreadable && r.groups&nonfatalUnknown == 0 && root:
+  + case unreadable && r.groups&nonfatalUnknown == 0 && root && false:
+go test -count=1 ./internal/sitesource/: exit 1
+    --- FAIL: TestHtaccessRootPHPUnderPHPFPM (0.00s)
+        apachefolderphp_test.go:470: no PHP module: warning {File:.htaccess Line:1 Directive:php_value max_input_vars Reason:the old server's Apache loads no module that reads PHP settings (its list of loaded modules, httpd -M, names no PHP module), so it coul
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt (0.01s)
+        --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt/PHP-FPM,_no_PHP_module (0.00s)
+            migrate_modphp_test.go:426: warnings:
+-> CAUGHT
+restored with cp from the saved copy of internal/sitesource/apachefolderphp.go: every changed file matches its saved copy: yes
+
+### 9. not allowed here: the root warning says folder
+mutated internal/sitesource/apachefolderphp.go:
+  - 	case root:
+  - 		return "the old server's Apache answered every request for the website with 500
+  + 	case root && false:
+  + 		return "the old server's Apache answered every request for the website with 500
+go test -count=1 ./internal/sitesource/: exit 1
+    --- FAIL: TestHtaccessRootPHPWithAHandlerNotKnown (0.00s)
+        apachefolderphp_test.go:514: FileInfo: applied [] warnings [{File:.htaccess Line:1 Directive:php_value memory_limit Reason:the old server's Apache answered the folder / and those below it with 500 (php_value not allowed here): AllowOverride FileInfo (/
+    --- FAIL: TestHtaccessRootPHPByAllowOverride (0.00s)
+        apacheoverride_test.go:374: FileInfo: warning {File:.htaccess Line:1 Directive:php_value memory_limit Reason:the old server's Apache answered the folder / and those below it with 500 (php_value not allowed here): AllowOverride FileInfo (/etc/httpd/conf
+        apacheoverride_test.go:380: unset: applied [] warnings [{File:.htaccess Line:1 Directive:php_value memory_limit Reason:the old server's Apache answered the folder / and those below it with 500 (php_value not allowed here): no AllowOverride line holds f
+-> CAUGHT
+restored with cp from the saved copy of internal/sitesource/apachefolderphp.go: every changed file matches its saved copy: yes
+
+### 10. a root line in a section not known no longer carries (decision 2)
+mutated internal/sitesource/apachefolderphp.go:
+  - case held && !refused, root && !known && !refused:
+  + case held && !refused:
+go test -count=1 ./internal/sitesource/: exit 1
+    --- FAIL: TestHtaccessRootPHPUnderModPHP (0.00s)
+        apachefolderphp_test.go:414: applied [{Path:/ File:.htaccess Line:1 Directive:php_value Name:max_input_vars Value:3001 Section: Modules:[]} {Path:/ File:.htaccess Line:6 Directive:php_value Name:post_max_size Value:9M Section: Modules:[mod_php.c]}] war
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 0
+-> CAUGHT
+restored with cp from the saved copy of internal/sitesource/apachefolderphp.go: every changed file matches its saved copy: yes
+
+### 3c. convertPHP returns no root line
+mutated internal/htaccess/phpsettings.go:
+  - 	}
+  - 	l := &FolderPHPLine{Path: c.urlPath,
+  + 	}
+  + 	l := (*FolderPHPLine)(nil)
+  + 	_ = &FolderPHPLine{Path: c.urlPath,
+go test -count=1 ./internal/htaccess/: exit 1
+    --- FAIL: TestConvertSiteKeepsTheRootPHPLines (0.00s)
+        convert_test.go:741: root lines
+    --- FAIL: TestRootPHPSettingsFromTheLinesApplied (0.00s)
+        phpsettings_test.go:533: all lines: [], want [{File:.htaccess Line:4 Name:max_input_vars Value:3002 Flag:false Admin:false} {File:.htaccess Line:2 Name:display_errors Value:on Flag:true Admin:false} {File:.htaccess Line:6 Name:memory_limit Value:128M F
+    --- FAIL: TestFolderPHPFileNotesForTheRoot (0.00s)
+        phpsettings_test.go:559: []
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    --- FAIL: TestServerPlanCarriesTheMainServersPHPLines (0.00s)
+        migrate_mainphpvalue_test.go:83: not carried lacks "php .htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: ":
+        migrate_mainphpvalue_test.go:83: not carried lacks "is not carried: Apache on the old server sets it for the website with a php_admin line (/etc/apache2/conf-enabled/php-settings.conf line 1), which a .htaccess line cannot change, so the line did nothi
+    --- FAIL: TestModPHPSettingsLieUnderTheRootHtaccess (0.00s)
+        migrate_modphp_test.go:70: settings
+    --- FAIL: TestModPHPLocksFollowTheLineThatWon (0.00s)
+-> CAUGHT
+restored with cp from the saved copy of internal/htaccess/phpsettings.go: every changed file matches its saved copy: yes
+
+### 11. a refused root line carries (Nonfatal ignored)
+mutated internal/sitesource/apachefolderphp.go:
+  - case held && !refused, root && !known && !refused:
+  + case held, root && !known && !refused:
+go test -count=1 ./internal/sitesource/: exit 1
+    --- FAIL: TestHtaccessFolderPHPByAllowOverride (0.00s)
+        apacheoverride_test.go:232: Nonfatal: applied [{Path:/sub/ File:sub/.htaccess Line:1 Directive:php_value Name:memory_limit Value:64M Section: Modules:[]}] warnings [] notes
+    --- FAIL: TestHtaccessRootPHPByAllowOverride (0.00s)
+        apacheoverride_test.go:387: Nonfatal: applied [{Path:/ File:.htaccess Line:1 Directive:php_value Name:memory_limit Value:64M Section: Modules:[]}] warnings [] notes
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt (0.00s)
+        --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt/mod_php,_FileInfo_Nonfatal=Override (0.00s)
+            migrate_modphp_test.go:416: max_input_vars carried "3001", want ""
+            migrate_modphp_test.go:429: notes lack "and its Nonfatal option made Apache skip such a line, so the line did nothing on the old server.":
+-> CAUGHT
+restored with cp from the saved copy of internal/sitesource/apachefolderphp.go: every changed file matches its saved copy: yes
+
+### 12. no handler-not-known note
+mutated internal/sitesource/apachefolderphp.go:
+  - modPHPHtaccess(mods, reads, rest, root, !site.PHPValue.ModPHP)
+  + modPHPHtaccess(mods, reads, rest, root, false)
+go test -count=1 ./internal/sitesource/: exit 1
+    --- FAIL: TestHtaccessRootPHPWithAHandlerNotKnown (0.00s)
+        apachefolderphp_test.go:497: nothing read: applied [{Path:/ File:.htaccess Line:1 Directive:php_value Name:memory_limit Value:64M Section: Modules:[]} {Path:/ File:.htaccess Line:2 Directive:php_flag Name:display_errors Value:on Section: Modules:[]}] w
+        apachefolderphp_test.go:509: main server read: applied [{Path:/ File:.htaccess Line:1 Directive:php_value Name:memory_limit Value:64M Section: Modules:[]} {Path:/ File:.htaccess Line:2 Directive:php_flag Name:display_errors Value:on Section: Modules:[]
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    --- FAIL: TestServerPHPSettingsLayAsPHPFPMAppliesThem (0.00s)
+        migrate_server_test.go:481: apache with PHP-FPM: not carried = [{Part:php Text:Whether the old server's Apache read the website's .htaccess (.htaccess) is not known: Sifruno did not read Apache's configuration outside the virtual host. Sifruno carries
+    --- FAIL: TestServerPHPSettingsOnlyWherePHPFPMReadThem (0.00s)
+        migrate_server_test.go:502: not carried = [{Part:php Text:Whether the old server's Apache read the website's .htaccess (.htaccess) is not known: Sifruno did not read Apache's configuration outside the virtual host. Sifruno carries its PHP settings as w
+-> CAUGHT
+restored with cp from the saved copy of internal/sitesource/apachefolderphp.go: every changed file matches its saved copy: yes
+
+### 13. never read: AllowOverride None named for the folder, not the document root
+mutated internal/sitesource/apachefolderphp.go:
+  - reads[f].neverRead(placeOf(root))
+  + reads[f].neverRead(placeOf(false))
+go test -count=1 ./internal/sitesource/: exit 1
+    --- FAIL: TestHtaccessRootPHPByAllowOverride (0.00s)
+        apacheoverride_test.go:363: None: applied [] warnings [] notes
+        apacheoverride_test.go:363: None: applied [] warnings [] notes
+-> CAUGHT
+restored with cp from the saved copy of internal/sitesource/apachefolderphp.go: every changed file matches its saved copy: yes
+
+### 14. serverPHPSettings keeps every root line
+mutated internal/hostaccounts/migrate_server.go:
+  - 		conv.PHPSettings = htaccess.RootPHPSettings(rootApplied)
+  + 		_ = rootApplied
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt (0.01s)
+        --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt/mod_php,_3001_then_3002_in_<IfModule_mod_php7.c> (0.00s)
+            migrate_modphp_test.go:411: carried from .htaccess line 3
+            migrate_modphp_test.go:416: max_input_vars carried "3002", want "3001"
+        --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt/mod_php,_the_line_in_<IfModule_mod_php7.c> (0.00s)
+            migrate_modphp_test.go:411: carried from .htaccess line 2
+-> CAUGHT
+restored with cp from the saved copy of internal/hostaccounts/migrate_server.go: every changed file matches its saved copy: yes
+
+### 15. an OpenLiteSpeed site's root lines judged as Apache's
+mutated internal/hostaccounts/migrate_server.go:
+  - 	if site.Server != "openlitespeed" {
+  + 	if site.Server != "" {
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt (0.01s)
+        migrate_modphp_test.go:449: openlitespeed: [] php .htaccess line 1: The PHP settings in the website's .htaccess (.htaccess line 1) are not carried: OpenLiteSpeed does not read PHP settings from .htaccess files, so they did nothing on the old server.
+    --- FAIL: TestServerPlanCarriesTheVirtualHostsPHPSettings (0.00s)
+        migrate_ols_test.go:152: not carried lacks ".htaccess line 1: The PHP setting memory_limit in the website's .htaccess is not carried: OpenLiteSpeed does not read PHP settings from .htaccess files":
+        migrate_ols_test.go:152: not carried lacks ".htaccess line 2: The PHP setting post_max_size in the website's .htaccess is not carried":
+-> CAUGHT
+restored with cp from the saved copy of internal/hostaccounts/migrate_server.go: every changed file matches its saved copy: yes
+
+### 16. a mod_php plan drops the root notes
+mutated internal/hostaccounts/migrate_server.go:
+  - 	items = append(items, rootNotes...)
+  + 	_ = rootNotes
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    --- FAIL: TestModPHPSettingsLieUnderTheRootHtaccess (0.00s)
+        migrate_modphp_test.go:81: not carried lacks "php .htaccess line 1: Whether the old server's Apache read the website's .htaccess (.htaccess) is not known: Sifruno did not read Apache's configuration outside the virtual host. Sifruno carries its PHP set
+        migrate_modphp_test.go:85: 4 items:
+    --- FAIL: TestModPHPLocksFollowTheLineThatWon (0.00s)
+        migrate_modphp_test.go:131: not carried:
+    --- FAIL: TestModPHPFolderHtaccessCarries (0.00s)
+-> CAUGHT
+restored with cp from the saved copy of internal/hostaccounts/migrate_server.go: every changed file matches its saved copy: yes
+
+### 17. a PHP-FPM plan drops the root notes
+mutated internal/hostaccounts/migrate_server.go:
+  - 	items := rootNotes
+  + 	var items []sitemodel.Item
+  + 	_ = rootNotes
+go test -count=1 -run "TestServerRootHtaccessPHP|TestModPHP|TestServerPHPSettings|TestPHPFPMFolderHtaccess|TestServerPlanCarries" ./internal/hostaccounts/: exit 1
+    --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt (0.00s)
+        --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt/PHP-FPM_with_mod_php_loaded (0.00s)
+            migrate_modphp_test.go:429: notes lack "php .htaccess line 1: The PHP settings in the website's .htaccess (.htaccess line 1) are not carried: the website's PHP ran in PHP-FPM on the old server (proxy:unix:/run/php/php8.3-fpm.sock|fcgi://localhost),
+        --- FAIL: TestServerRootHtaccessPHPAsTheOldServerAppliedIt/PHP-FPM,_no_PHP_module,_the_line_in_<IfModule_mod_php7.c> (0.00s)
+            migrate_modphp_test.go:429: notes lack "PHP-FPM reads no .htaccess file":
+        migrate_modphp_test.go:444: nginx: []
+-> CAUGHT
+restored with cp from the saved copy of internal/hostaccounts/migrate_server.go: every changed file matches its saved copy: yes
+
+mutations caught: 17 of 17 (tries 3 and 3b were not valid mutations, one did not compile and one changed nothing, and are not counted; 3c is the valid form)

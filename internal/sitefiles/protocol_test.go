@@ -298,6 +298,8 @@ func TestParseAnswerChecksTheExtractCounts(t *testing.T) {
 		{extract, `{"error":"unsafe_entry"}`},
 		{extract, `{"error":"not_archive"}`},
 		{extract, `{"error":"too_many"}`},
+		{extract, `{"error":"locked"}`},
+		{replace, `{"extract":{"new_folder":false,"files":3,"folders":0,"replaced":1,"bytes":0,"links":0,"special":0,"unusable":0,"not_placed":1,"denied":4}}`},
 	}
 	for _, g := range good {
 		if _, err := ParseAnswer(g.r, []byte(g.line)); err != nil {
@@ -319,6 +321,8 @@ func TestParseAnswerChecksTheExtractCounts(t *testing.T) {
 		{extract, `{"extract":{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":4294967297,"links":0,"special":0,"unusable":0,"not_placed":0}}`},
 		{extract, `{"extract":{"new_folder":true,"files":100001,"folders":0,"replaced":0,"bytes":0,"links":0,"special":0,"unusable":0,"not_placed":0}}`},
 		{extract, `{"extract":{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":0,"links":100001,"special":0,"unusable":0,"not_placed":0}}`},
+		{extract, `{"extract":{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":0,"links":0,"special":0,"unusable":0,"not_placed":0,"denied":-1}}`},
+		{extract, `{"extract":{"new_folder":true,"files":50000,"folders":0,"replaced":0,"bytes":0,"links":0,"special":0,"unusable":0,"not_placed":0,"denied":50001}}`},
 		{extract, `{"extract":{"new_folder":true,` + counts + `,"extra":1}}`},
 		{extract, `{"error":"not_archive","extract":{"new_folder":true,` + counts + `}}`},
 		{read, `{"extract":{"new_folder":true,` + counts + `}}`},

@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -32,18 +33,23 @@ import (
 // folder), and names the file manager cannot show (ValidName, or a path
 // over MaxPathBytes or MaxDepth), as a list skips them.
 //
-// What refuses the whole archive, before anything is written: an entry
-// whose name is empty, holds a NUL, is absolute, has a ".." name, or would
-// land outside the destination once cleaned (unsafe_entry); one path named
-// twice, or as a file and a folder (unsafe_entry); more entries, bigger
-// files or a higher packing ratio than extractLimits allow (too_many,
-// too_large); a password, a compression other than store and deflate, or
-// an archive that does not read (not_archive); and, in a folder that is
-// already there, any name the archive would write over that is a link
-// (is_link), of the other kind (is_a_folder, not_a_folder, not_a_file), or
-// a file while Overwrite is off (exists). zip's directory gives all of
-// this up front; a tar is read twice, once to check and once to write, and
-// the second read must match the first (changed).
+// What refuses the whole archive, before anything is written: a
+// destination in the home's .lsns, or an entry that would land there
+// through the home (locked: LockedFolder, which the file manager never
+// changes); an entry whose name is empty, holds a NUL, is absolute, has a
+// ".." name, or would land outside the destination once cleaned
+// (unsafe_entry); one path named twice, or as a file and a folder
+// (unsafe_entry); more entries, longer names, bigger files or a higher
+// packing ratio than extractLimits allow (too_many, too_large); a
+// password, a compression other than store and deflate, or an archive that
+// does not read (not_archive); in a folder that is already there, any name
+// the archive would write over that is a link (is_link), of the other kind
+// (is_a_folder, not_a_folder, not_a_file), or a file while Overwrite is
+// off (exists), and any folder the archive adds names to that the user may
+// not write (permission); and less free room on the destination's disk,
+// for the user, than the archive unpacks to and a margin (no_space). zip's
+// directory gives all of this up front; a tar is read twice, once to check
+// and once to write, and the second read must match the first (changed).
 //
 // A failure leaves nothing. The archive is unpacked into a hidden folder
 // (.sifruno-<random>.tmp, 0700): beside the destination when the extract
@@ -51,12 +57,14 @@ import (
 // Any failure while unpacking (a damaged entry, the quota, a full disk)
 // removes the hidden folder and answers the error. Then a new destination
 // is the hidden folder renamed into place, all at once, never over a name
-// that appeared meanwhile; in a destination that was there, each name is
-// moved into place without following a link and without replacing a name
-// that appeared meanwhile, and what could not be moved is counted
-// (NotPlaced) and removed with the hidden folder. A helper ended by its
-// time limit while unpacking leaves the hidden folder behind; the file
-// manager lists it, and delete removes it.
+// that appeared meanwhile, and only then opened to others (0755); in a
+// destination that was there, each name is moved into place without
+// following a link and without replacing a name that appeared meanwhile,
+// and what could not be moved is counted, as Denied when the user's
+// permissions refused it (a folder made read-only meanwhile) and as
+// NotPlaced when the folder changed, and removed with the hidden folder. A
+// helper ended by its time limit while unpacking leaves the hidden folder
+// behind; the file manager lists it, and delete removes it.
 //
 // Paths are opened one name at a time from a folder already held, each
 // with O_NOFOLLOW, as everywhere in this package: the destination from the
@@ -69,14 +77,22 @@ type extractBounds struct {
 	file      int64 // one file, unpacked
 	ratio     int64 // unpacked bytes per byte of archive, past floor
 	floor     int64 // unpacked bytes below which the ratio is not checked
-	directory int64 // bytes of a zip's central directory read
+	directory int64 // bytes of a zip's central directory read, and of the entries' names kept
 }
 
 // maxZipDirectoryBytes bounds the zip central directory, which Go's reader
 // reads whole, one record per entry, before it can be counted. 100 000
 // entries with paths of 300 bytes take 32 MiB; past that the archive is
 // refused as too_many while it is read, before its records fill memory.
+// A tar has no directory, but its first read keeps every entry's name for
+// the second, and a PAX name may be a MiB long, so the names kept take the
+// same bound, also refused as too_many.
 const maxZipDirectoryBytes = 32 << 20
+
+// extractSpare is the free room an extract leaves on the destination's disk
+// beyond what it writes, so that one extract does not take the last of it
+// from every other site on the disk (room).
+const extractSpare = 64 << 20
 
 var extractLimits = extractBounds{
 	entries: MaxExtractEntries, bytes: MaxExtractBytes, file: MaxExtractFileBytes,
@@ -85,11 +101,12 @@ var extractLimits = extractBounds{
 
 // Test seams: writeTo writes a file's bytes, betweenPasses runs between a
 // tar's two reads, foldersMade after the folders are made and before the
-// files are written.
+// files are written, fstatfs reads the free room of the destination's disk.
 var (
 	writeTo       = func(f *os.File, p []byte) (int, error) { return f.Write(p) }
 	betweenPasses = func() {}
 	foldersMade   = func() {}
+	fstatfs       = unix.Fstatfs
 )
 
 // The kinds of archive entry.
@@ -130,9 +147,11 @@ type plan struct {
 	steps   []step
 	nodes   int
 	bytes   int64
-	archive int64 // the archive's own size, for the ratio
-	prefix  int   // bytes of the destination's path, with the slash after it
-	depth   int   // names in the destination's path
+	names   int64    // bytes of the entries' names the steps keep
+	archive int64    // the archive's own size, for the ratio
+	dest    []string // the destination's names under the home
+	prefix  int      // bytes of the destination's path, with the slash after it
+	depth   int      // names in the destination's path
 	skipped ExtractResult
 }
 
@@ -158,6 +177,15 @@ func entryNames(raw string) ([]string, string) {
 	return names, ""
 }
 
+// lockedAt reports whether names, under the folder at dest (both from the
+// home), land in the home's LockedFolder.
+func lockedAt(dest, names []string) bool {
+	if len(dest) > 0 {
+		return dest[0] == LockedFolder
+	}
+	return len(names) > 0 && names[0] == LockedFolder
+}
+
 // usable reports whether the file manager can show the path the names make
 // under the destination.
 func (p *plan) usable(names []string) bool {
@@ -175,9 +203,15 @@ func (p *plan) usable(names []string) bool {
 }
 
 // add takes the archive's next entry and checks it against the bounds and
-// the entries before it.
+// the entries before it. Every step keeps the entry's name, which a tar
+// reads a second time, so the names are bounded in all. An entry that
+// would land in the home's LockedFolder refuses the archive, whatever it
+// is: even one of the links or names that are never made.
 func (p *plan) add(raw string, kind int, size int64, exec bool) string {
 	if len(p.steps) >= extractLimits.entries {
+		return ErrTooMany
+	}
+	if p.names += int64(len(raw)); p.names > extractLimits.directory {
 		return ErrTooMany
 	}
 	s := step{name: raw, kind: kind, size: size, exec: exec}
@@ -188,6 +222,9 @@ func (p *plan) add(raw string, kind int, size int64, exec bool) string {
 	names, code := entryNames(raw)
 	if code != "" {
 		return code
+	}
+	if lockedAt(p.dest, names) {
+		return ErrLocked
 	}
 	switch {
 	case names == nil:
@@ -295,6 +332,9 @@ type extractor struct {
 }
 
 func (s *server) extract(r Request, names, to []string) error {
+	if lockedAt(to, nil) {
+		return s.fail(ErrLocked)
+	}
 	x := &extractor{s: s, req: r, kind: ArchiveKind(names[len(names)-1]), dest: -1, parent: -1, hidden: -1, cacheFd: -1}
 	defer x.close()
 	if code := x.open(names); code != "" {
@@ -303,7 +343,7 @@ func (s *server) extract(r Request, names, to []string) error {
 	if code := x.destination(to); code != "" {
 		return s.fail(code)
 	}
-	x.plan = plan{root: &node{folder: true}, archive: x.size, depth: len(to)}
+	x.plan = plan{root: &node{folder: true}, archive: x.size, dest: to, depth: len(to)}
 	if len(to) > 0 {
 		x.plan.prefix = len(r.To) + 1
 	}
@@ -314,15 +354,18 @@ func (s *server) extract(r Request, names, to []string) error {
 			code = ErrExists
 		}
 	}
+	x.hiddenIn = x.parent
+	if x.existing {
+		x.hiddenIn = x.dest
+	}
+	if code == "" {
+		code = x.room()
+	}
 	if code != "" {
 		return s.fail(code)
 	}
 	x.plan.root.count()
 	betweenPasses()
-	x.hiddenIn = x.parent
-	if x.existing {
-		x.hiddenIn = x.dest
-	}
 	if x.hiddenAt, x.hidden, code = hiddenFolder(x.hiddenIn); code != "" {
 		return s.fail(code)
 	}
@@ -583,8 +626,15 @@ func (x *extractor) checkTar() string {
 
 // precheck walks the tree against a destination that is there already,
 // without writing: a link, or a name of the other kind, in the archive's
-// way refuses the extract; it counts the files the archive would replace.
+// way refuses the extract, and so does a folder the archive adds names to
+// that the user may not write; it counts the files the archive would
+// replace.
 func precheck(dst int, n *node) (int, string) {
+	if len(n.names) > 0 {
+		if err := writable(dst); err != nil {
+			return 0, errorCode(err)
+		}
+	}
 	conflicts := 0
 	for _, name := range n.names {
 		c := n.children[name]
@@ -626,6 +676,38 @@ func precheck(dst int, n *node) (int, string) {
 		}
 	}
 	return conflicts, ""
+}
+
+// writable reports whether the user may add and remove names in the folder
+// held by dir: write and search permission, as the kernel checks them for
+// the user (access(2), on that very folder through /proc/self/fd).
+func writable(dir int) error {
+	return unix.Faccessat(unix.AT_FDCWD, "/proc/self/fd/"+strconv.Itoa(dir), unix.W_OK|unix.X_OK, 0)
+}
+
+// room checks, before anything is written, that the disk the hidden folder
+// goes on has room for the user (Bavail, what a user who is not root may
+// still take) for every file the archive unpacks to, a block more for each
+// file and folder (a file's last block is whole, a folder takes one), and
+// extractSpare. Another write may take room meanwhile; a full disk while
+// unpacking is still answered no_space, with nothing left behind.
+func (x *extractor) room() string {
+	var st unix.Statfs_t
+	if err := fstatfs(x.hiddenIn, &st); err != nil {
+		return errorCode(err)
+	}
+	unit := int64(st.Frsize) // Bavail counts these
+	if unit <= 0 {
+		unit = int64(st.Bsize)
+	}
+	if unit <= 0 {
+		return "" // a disk that gives no block size; the writes still answer no_space
+	}
+	need := x.plan.bytes + int64(x.plan.nodes+1)*min(unit, 64<<10) + extractSpare
+	if st.Bavail < uint64(math.MaxInt64/unit) && int64(st.Bavail)*unit < need {
+		return ErrNoSpace
+	}
+	return ""
 }
 
 // hiddenFolder makes a new folder only the user can open, under a name no
@@ -827,14 +909,20 @@ func (x *extractor) commit() (ExtractResult, string) {
 	r := x.plan.skipped
 	root := x.plan.root
 	if !x.existing {
-		if err := unix.Fchmod(x.hidden, 0o755); err != nil {
-			return r, errorCode(err)
-		}
 		if err := renameNoReplace(x.hiddenIn, x.hiddenAt, x.parent, x.name); err != nil {
 			return r, errorCode(err)
 		}
+		// In place: the folder is the user's now, not the hidden folder to
+		// remove on a failure. It is opened to others only now, through the
+		// handle held since it was made, whatever its name is meanwhile.
+		err := unix.Fchmod(x.hidden, 0o755)
 		unix.Close(x.hidden)
 		x.hidden = -1
+		if err != nil {
+			// Nothing to undo safely: the folder stays, the user's alone,
+			// and the answer says the extract did not finish.
+			return r, ErrFailed
+		}
 		r.NewFolder, r.Files, r.Folders, r.Bytes = true, root.files, root.folders-1, root.bytes
 		return r, ""
 	}
@@ -851,7 +939,8 @@ func (x *extractor) commit() (ExtractResult, string) {
 // destination: a name the destination lacks is moved whole, never over a
 // name that appeared meanwhile; a folder it has is merged into; a file it
 // has is replaced when the request allows, keeping that file's permission
-// bits. What the destination no longer takes is counted, not forced.
+// bits. What the destination no longer takes is counted (missed), not
+// forced.
 func (x *extractor) merge(src, dst int, n *node, r *ExtractResult) {
 	for _, name := range n.names {
 		c := n.children[name]
@@ -859,15 +948,15 @@ func (x *extractor) merge(src, dst int, n *node, r *ExtractResult) {
 		err := unix.Fstatat(dst, name, &st, unix.AT_SYMLINK_NOFOLLOW)
 		switch {
 		case errors.Is(err, unix.ENOENT):
-			if renameNoReplace(src, name, dst, name) == nil {
+			if err = renameNoReplace(src, name, dst, name); err == nil {
 				r.Files, r.Folders, r.Bytes = r.Files+c.files, r.Folders+c.folders, r.Bytes+c.bytes
 				continue
 			}
 		case err == nil && c.folder && st.Mode&unix.S_IFMT == unix.S_IFDIR:
 			flags := unix.O_PATH | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
-			if from, err := unix.Openat(src, name, flags, 0); err == nil {
-				to, err := unix.Openat(dst, name, flags, 0)
-				if err == nil {
+			var from, to int
+			if from, err = unix.Openat(src, name, flags, 0); err == nil {
+				if to, err = unix.Openat(dst, name, flags, 0); err == nil {
 					x.merge(from, to, c, r)
 					unix.Close(to)
 				}
@@ -877,25 +966,39 @@ func (x *extractor) merge(src, dst int, n *node, r *ExtractResult) {
 				}
 			}
 			// The folder is there; what it should have held is not.
-			r.NotPlaced += c.files + c.folders - 1
+			missed(r, err, c.files+c.folders-1)
 			continue
 		case err == nil && !c.folder && st.Mode&unix.S_IFMT == unix.S_IFREG && x.req.Overwrite:
-			if keepMode(src, name, st.Mode&0o777) && unix.Renameat(src, name, dst, name) == nil {
-				r.Files, r.Replaced, r.Bytes = r.Files+1, r.Replaced+1, r.Bytes+c.size
-				continue
+			if err = keepMode(src, name, st.Mode&0o777); err == nil {
+				if err = unix.Renameat(src, name, dst, name); err == nil {
+					r.Files, r.Replaced, r.Bytes = r.Files+1, r.Replaced+1, r.Bytes+c.size
+					continue
+				}
 			}
 		}
-		r.NotPlaced += c.files + c.folders
+		missed(r, err, c.files+c.folders)
 	}
+}
+
+// missed counts n files and folders that were not put in place: as Denied
+// when the user's own permissions refused it, and otherwise as NotPlaced,
+// the folder having changed (a name appeared, or turned into a link or a
+// name of the other kind; err is nil when a name stood in the way).
+func missed(r *ExtractResult, err error, n int) {
+	if err != nil && errorCode(err) == ErrPermission {
+		r.Denied += n
+		return
+	}
+	r.NotPlaced += n
 }
 
 // keepMode gives the unpacked file at name the bits of the file it
 // replaces.
-func keepMode(dir int, name string, mode uint32) bool {
+func keepMode(dir int, name string, mode uint32) error {
 	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return false
+		return err
 	}
 	defer unix.Close(fd)
-	return unix.Fchmod(fd, mode) == nil
+	return unix.Fchmod(fd, mode)
 }

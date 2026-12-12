@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -640,4 +641,238 @@ func TestExtractNeverFollowsALinkMadeMeanwhile(t *testing.T) {
 		}
 		sameTree(t, dir, "public_html folder rwxr-xr-x", "public_html/shop.zip file rw-r--r--")
 	}
+}
+
+// archiveOf packs items as kind: "zip", "tar" or "tar.gz".
+func archiveOf(t *testing.T, kind string, items []item) []byte {
+	t.Helper()
+	switch kind {
+	case "zip":
+		return makeZip(t, items)
+	case "tar":
+		return makeTar(t, items, false)
+	}
+	return makeTar(t, items, true)
+}
+
+// TestExtractRefusesTheLockedFolder: the home's .lsns (LockedFolder) is the
+// web server's, and the file manager changes nothing in it. An archive with
+// any entry that would land there, when it is extracted into the home, is
+// refused whole before anything is written: .lsns is not made when it is
+// missing, and what is in it stays, with Overwrite too. A destination in
+// it is refused the same way. A .lsns anywhere else is an ordinary name.
+func TestExtractRefusesTheLockedFolder(t *testing.T) {
+	for _, kind := range []string{"zip", "tar.gz"} {
+		for _, name := range []string{".lsns/tmp/x.php", "./.lsns/tmp/sess_x", ".lsns/", ".lsns"} {
+			dir, home := newHome(t)
+			file := "pack." + kind
+			write(t, filepath.Join(dir, "public_html", file), string(archiveOf(t, kind, []item{{name: "index.php", body: "ok"}, {name: name, body: "planted"}})), 0o644)
+			wantError(t, extract(t, home, "public_html/"+file, "", false), ErrLocked)
+			sameTree(t, dir, "public_html folder rwxr-xr-x", "public_html/"+file+" file rw-r--r--")
+			write(t, filepath.Join(dir, ".lsns", "tmp", "sess_x"), "php's own", 0o600)
+			for _, overwrite := range []bool{false, true} {
+				wantError(t, extract(t, home, "public_html/"+file, "", overwrite), ErrLocked)
+			}
+			sameTree(t, dir, ".lsns folder rwxr-xr-x", ".lsns/tmp folder rwxr-xr-x", ".lsns/tmp/sess_x file rw-------",
+				"public_html folder rwxr-xr-x", "public_html/"+file+" file rw-r--r--")
+			if readFile(t, filepath.Join(dir, ".lsns", "tmp", "sess_x")) != "php's own" {
+				t.Fatalf("%s %s: a file in .lsns changed", kind, name)
+			}
+		}
+	}
+	// A link named .lsns is never made, but the archive is refused all the
+	// same: no entry may name a path there.
+	dir, home := newHome(t)
+	write(t, filepath.Join(dir, "a.tar"), string(makeTar(t, []item{{name: "ok.txt", body: "ok"}, {name: ".lsns", mode: fs.ModeSymlink | 0o777, link: "/tmp"}}, false)), 0o644)
+	wantError(t, extract(t, home, "a.tar", "", false), ErrLocked)
+	// The destination itself.
+	write(t, filepath.Join(dir, "ok.zip"), string(makeZip(t, []item{{name: "ok.txt", body: "ok"}})), 0o644)
+	for _, to := range []string{".lsns", ".lsns/tmp", ".lsns/new"} {
+		wantError(t, extract(t, home, "ok.zip", to, false), ErrLocked)
+	}
+	sameTree(t, dir, "a.tar file rw-r--r--", "ok.zip file rw-r--r--")
+	// Not in the home's own .lsns: extracted as any folder is.
+	write(t, filepath.Join(dir, "public_html", "keep.txt"), "keep", 0o644)
+	write(t, filepath.Join(dir, "nested.zip"), string(makeZip(t, []item{{name: ".lsns/a.txt", body: "a"}})), 0o644)
+	wantResult(t, extract(t, home, "nested.zip", "public_html", false), ExtractResult{Files: 1, Folders: 1, Bytes: 1})
+	if readFile(t, filepath.Join(dir, "public_html", ".lsns", "a.txt")) != "a" {
+		t.Fatal("public_html/.lsns/a.txt is not the archive's")
+	}
+}
+
+// longNameTar is a tar.gz of n regular files, each named with about a MiB
+// that the file manager cannot show (one name over MaxNameBytes): each is
+// skipped, but its whole name is read.
+func longNameTar(t *testing.T, n int) []byte {
+	t.Helper()
+	long := strings.Repeat("n", (1<<20)-4096)
+	var b bytes.Buffer
+	gz, _ := gzip.NewWriterLevel(&b, gzip.BestSpeed)
+	w := tar.NewWriter(gz)
+	for i := range n {
+		if err := w.WriteHeader(&tar.Header{Name: long + strconv.Itoa(i), Typeflag: tar.TypeReg, Mode: 0o644, Format: tar.FormatPAX}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// TestExtractBoundsTheNamesItKeeps: a tar is read twice, and the first read
+// keeps every entry's name for the second. A PAX name may be up to a MiB,
+// so the names kept are bounded in all, by the same 32 MiB as a zip's
+// directory, and past that the archive is refused as too_many before
+// anything is written. 40 names of a MiB pack to well under a MiB.
+func TestExtractBoundsTheNamesItKeeps(t *testing.T) {
+	dir, home := newHome(t)
+	archive := longNameTar(t, 40)
+	if len(archive) > 1<<20 {
+		t.Fatalf("the crafted archive is %d bytes", len(archive))
+	}
+	write(t, filepath.Join(dir, "names.tgz"), string(archive), 0o644)
+	wantError(t, extract(t, home, "names.tgz", "x", false), ErrTooMany)
+	wantError(t, extract(t, home, "names.tgz", "", false), ErrTooMany)
+	sameTree(t, dir, "names.tgz file rw-r--r--")
+
+	// The bound counts the names' bytes, whatever their number.
+	items := []item{{name: strings.Repeat("a", 200) + "/1.txt", body: "1"}, {name: strings.Repeat("a", 200) + "/2.txt", body: "2"}}
+	write(t, filepath.Join(dir, "two.tar"), string(makeTar(t, items, false)), 0o644)
+	withLimits(t, extractBounds{entries: 100, bytes: 1 << 20, file: 1 << 20, ratio: 100, floor: 1 << 20, directory: 400})
+	wantError(t, extract(t, home, "two.tar", "two", false), ErrTooMany)
+	withLimits(t, extractBounds{entries: 100, bytes: 1 << 20, file: 1 << 20, ratio: 100, floor: 1 << 20, directory: 420})
+	wantResult(t, extract(t, home, "two.tar", "two", false), ExtractResult{NewFolder: true, Files: 2, Folders: 1, Bytes: 2})
+}
+
+// TestExtractKeepsTheNewFolderPrivateUntilItIsInPlace: a new destination
+// is the hidden folder renamed into place, and only then opened to others
+// (0755). When the rename fails (a folder of that name appeared meanwhile)
+// the hidden folder was never opened, and nothing of it stays.
+func TestExtractKeepsTheNewFolderPrivateUntilItIsInPlace(t *testing.T) {
+	dir, home := newHome(t)
+	write(t, filepath.Join(dir, "a.zip"), string(makeZip(t, []item{{name: "secret.php", body: "x"}})), 0o644)
+	var held *os.File
+	old := foldersMade
+	foldersMade = func() {
+		found, _ := filepath.Glob(filepath.Join(dir, ".sifruno-*.tmp"))
+		if len(found) != 1 {
+			t.Errorf("hidden folders: %v", found)
+			return
+		}
+		var err error
+		if held, err = os.Open(found[0]); err != nil {
+			t.Error(err)
+		}
+		os.Mkdir(filepath.Join(dir, "x"), 0o700)
+	}
+	defer func() { foldersMade = old }()
+	wantError(t, extract(t, home, "a.zip", "x", false), ErrExists)
+	if held == nil {
+		t.Fatal("the hidden folder was not seen")
+	}
+	defer held.Close()
+	st, err := held.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o700 {
+		t.Fatalf("the hidden folder was opened to others (%v) before it was in place", st.Mode().Perm())
+	}
+	sameTree(t, dir, "a.zip file rw-r--r--", "x folder rwx------")
+}
+
+// TestExtractRefusesAFolderTheUserCannotWrite: the destination, and every
+// folder already there that the archive adds names to, must take new names
+// from the site's user; one that does not refuses the extract as
+// permission before anything is written. Root writes anywhere, so this
+// runs as an ordinary user (as CI does).
+func TestExtractRefusesAFolderTheUserCannotWrite(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores permission bits")
+	}
+	dir, home := newHome(t)
+	site := filepath.Join(dir, "site")
+	write(t, filepath.Join(site, "sub", "old.txt"), "old", 0o644)
+	write(t, filepath.Join(dir, "a.zip"), string(makeZip(t, []item{{name: "top.txt", body: "t"}, {name: "sub/a.txt", body: "a"}, {name: "sub/b/c.txt", body: "c"}})), 0o644)
+	// The temporary folder's removal needs them writable again.
+	t.Cleanup(func() { os.Chmod(site, 0o755); os.Chmod(filepath.Join(site, "sub"), 0o755) })
+	for _, mode := range []os.FileMode{0o555, 0o655, 0} {
+		os.Chmod(filepath.Join(site, "sub"), mode)
+		wantError(t, extract(t, home, "a.zip", "site", false), ErrPermission)
+		os.Chmod(filepath.Join(site, "sub"), 0o755)
+		sameTree(t, site, "sub folder rwxr-xr-x", "sub/old.txt file rw-r--r--")
+	}
+	// A folder the archive only names, and adds nothing to, need not be
+	// writable.
+	write(t, filepath.Join(dir, "names.zip"), string(makeZip(t, []item{{name: "sub/", mode: fs.ModeDir | 0o755}, {name: "new.txt", body: "n"}})), 0o644)
+	os.Chmod(filepath.Join(site, "sub"), 0o555)
+	wantResult(t, extract(t, home, "names.zip", "site", false), ExtractResult{Files: 1, Bytes: 1})
+	// The folder that would hold a new destination.
+	os.Chmod(site, 0o555)
+	wantError(t, extract(t, home, "a.zip", "site/new", false), ErrPermission)
+	os.Chmod(site, 0o755)
+	noTemporaries(t, site)
+}
+
+// TestExtractTellsAPermissionFailureFromAChange: what the website's
+// permissions refuse while the extract puts names in place (a folder made
+// read-only meanwhile) is counted as Denied, apart from what the folder's
+// changes stopped (a name that appeared meanwhile: NotPlaced). Neither is
+// left behind.
+func TestExtractTellsAPermissionFailureFromAChange(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores permission bits")
+	}
+	dir, home := newHome(t)
+	site := filepath.Join(dir, "site")
+	write(t, filepath.Join(site, "sub", "old.txt"), "old", 0o644)
+	write(t, filepath.Join(dir, "a.zip"), string(makeZip(t, []item{{name: "top.txt", body: "t"}, {name: "new.txt", body: "n"}, {name: "sub/a.txt", body: "a"}, {name: "sub/b/c.txt", body: "c"}})), 0o644)
+	t.Cleanup(func() { os.Chmod(filepath.Join(site, "sub"), 0o755) })
+	old := foldersMade
+	foldersMade = func() {
+		os.Chmod(filepath.Join(site, "sub"), 0o555)
+		write(t, filepath.Join(site, "new.txt"), "theirs", 0o644)
+	}
+	defer func() { foldersMade = old }()
+	wantResult(t, extract(t, home, "a.zip", "site", false), ExtractResult{Files: 1, Bytes: 1, NotPlaced: 1, Denied: 3})
+	os.Chmod(filepath.Join(site, "sub"), 0o755)
+	sameTree(t, site, "new.txt file rw-r--r--", "sub folder rwxr-xr-x", "sub/old.txt file rw-r--r--", "top.txt file rw-r--r--")
+	if readFile(t, filepath.Join(site, "new.txt")) != "theirs" {
+		t.Fatal("a name that appeared meanwhile was replaced")
+	}
+}
+
+// TestExtractChecksTheFreeSpaceFirst: the destination's filesystem must
+// have room, for the site's user (Bavail), for what the archive unpacks to
+// and a margin; without it the extract is refused as no_space before
+// anything is written.
+func TestExtractChecksTheFreeSpaceFirst(t *testing.T) {
+	dir, home := newHome(t)
+	write(t, filepath.Join(dir, "public_html", "keep.txt"), "keep", 0o644)
+	body := strings.Repeat("x", 3<<20)
+	write(t, filepath.Join(dir, "big.zip"), string(makeZip(t, []item{{name: "a.bin", body: body}, {name: "d/b.bin", body: body}})), 0o644)
+	write(t, filepath.Join(dir, "big.tgz"), string(makeTar(t, []item{{name: "a.bin", body: body}, {name: "d/b.bin", body: body}}, true)), 0o644)
+	free := uint64(0)
+	old := fstatfs
+	fstatfs = func(fd int, st *unix.Statfs_t) error {
+		if err := old(fd, st); err != nil {
+			return err
+		}
+		st.Bsize, st.Frsize, st.Bavail = 4096, 4096, free/4096
+		return nil
+	}
+	defer func() { fstatfs = old }()
+	for _, file := range []string{"big.zip", "big.tgz"} {
+		// Exactly what the files take is not enough: there is no margin.
+		free = 6 << 20
+		wantError(t, extract(t, home, file, "public_html/new", false), ErrNoSpace)
+		wantError(t, extract(t, home, file, "public_html", false), ErrNoSpace)
+		sameTree(t, dir, "public_html folder rwxr-xr-x", "public_html/keep.txt file rw-r--r--", "big.zip file rw-r--r--", "big.tgz file rw-r--r--")
+	}
+	free = 1 << 30
+	wantResult(t, extract(t, home, "big.zip", "public_html/new", false), ExtractResult{NewFolder: true, Files: 2, Folders: 1, Bytes: 6 << 20})
 }

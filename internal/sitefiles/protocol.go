@@ -74,8 +74,12 @@ const (
 //   - MaxExtractEntries: the archive's entries, and the files and folders
 //     an extract makes (a folder an entry only implies counts too). A
 //     WordPress site with many plugins has 20 000 to 40 000 files and a
-//     Magento store with its vendor folder about 80 000; the helper keeps
-//     one small record per entry, so 100 000 stays within tens of MiB.
+//     Magento store with its vendor folder about 80 000. The helper keeps
+//     one record per entry, small but for the entry's name, which a tar can
+//     make up to a MiB long (PAX). So the names it keeps are bounded too,
+//     32 MiB in all, as a zip's directory is (extract_linux.go); past
+//     either bound the archive is refused as too_many before anything is
+//     written. 100 000 entries with paths of 300 bytes take under 32 MiB.
 //   - MaxExtractBytes: the files' total size once unpacked, 4 GiB.
 //   - MaxExtractFileBytes: one file, the same 1 GiB a download may be.
 //   - MaxExtractRatio: an archive whose files total more than
@@ -155,8 +159,10 @@ type Answer struct {
 // holds a control character, or makes a path over the bounds) are entries
 // it skipped; none of them is ever made. NotPlaced is files and folders it
 // unpacked but could not put in place because the destination changed
-// while it did (a name appeared, or a folder became a link); they are
-// removed, not left behind.
+// while it did (a name appeared, or a folder became a link), and Denied
+// those the user's own permissions kept out of a folder (one made
+// read-only meanwhile: a folder that is so before the extract starts
+// refuses it as permission); both are removed, not left behind.
 type ExtractResult struct {
 	NewFolder bool  `json:"new_folder"`
 	Files     int   `json:"files"`
@@ -167,6 +173,23 @@ type ExtractResult struct {
 	Special   int   `json:"special"`
 	Unusable  int   `json:"unusable"`
 	NotPlaced int   `json:"not_placed"`
+	Denied    int   `json:"denied"`
+}
+
+// LockedFolder is OpenLiteSpeed's working folder in each website's home:
+// the PHP of a site in its own namespace has .lsns/tmp as its /tmp, and the
+// web server makes the folder again whenever it is gone (seen on a real
+// server on 2026-11-27, where nothing else was in a new site's home). None
+// of it is the owner's, so the file manager changes nothing in it: the
+// panel refuses a change to a path there (Locked), and an extract refuses
+// an archive any entry of which would land there (locked).
+const LockedFolder = ".lsns"
+
+// Locked reports whether path, relative to the home, is LockedFolder or a
+// path inside it. Only the home's own .lsns is locked: public_html/.lsns is
+// an ordinary name.
+func Locked(path string) bool {
+	return path == LockedFolder || strings.HasPrefix(path, LockedFolder+"/")
 }
 
 // The error codes an answer can carry.
@@ -189,15 +212,19 @@ const (
 	ErrUnsupported = "unsupported"  // the filesystem cannot do it
 	// An extract's own refusals. It also answers too_large (a file, the
 	// total, or the packing ratio over its bound), exists (a file of the
-	// same name without Overwrite), is_link, not_a_folder, is_a_folder and
-	// not_a_file (a name in the destination in the archive's way), and
+	// same name without Overwrite, or the new folder's name taken while it
+	// ran), is_link, not_a_folder, is_a_folder and not_a_file (a name in the
+	// destination in the archive's way), permission (a folder it would write
+	// into that the user may not), no_space (less room than the archive
+	// unpacks to, before it starts, or a full disk while it runs) and
 	// changed (a tar that differed the second time it was read).
 	ErrNotArchive = "not_archive"  // damaged, empty, password-protected, or a compression Go cannot read
 	ErrUnsafe     = "unsafe_entry" // an entry's name leaves the folder, or the archive names one path twice
-	ErrTooMany    = "too_many"     // over MaxExtractEntries entries, files and folders
+	ErrTooMany    = "too_many"     // over MaxExtractEntries entries, files and folders, or a zip's directory or a tar's names over 32 MiB
+	ErrLocked     = "locked"       // the destination, or an entry's place, is in LockedFolder
 )
 
-var errorCodes = map[string]bool{ErrInvalid: true, ErrNotFound: true, ErrExists: true, ErrNotAFolder: true, ErrIsAFolder: true, ErrNotAFile: true, ErrIsLink: true, ErrTooLarge: true, ErrBinary: true, ErrChanged: true, ErrPermission: true, ErrQuota: true, ErrNoSpace: true, ErrTooDeep: true, ErrFailed: true, ErrUnsupported: true, ErrNotArchive: true, ErrUnsafe: true, ErrTooMany: true}
+var errorCodes = map[string]bool{ErrInvalid: true, ErrNotFound: true, ErrExists: true, ErrNotAFolder: true, ErrIsAFolder: true, ErrNotAFile: true, ErrIsLink: true, ErrTooLarge: true, ErrBinary: true, ErrChanged: true, ErrPermission: true, ErrQuota: true, ErrNoSpace: true, ErrTooDeep: true, ErrFailed: true, ErrUnsupported: true, ErrNotArchive: true, ErrUnsafe: true, ErrTooMany: true, ErrLocked: true}
 
 // ErrorCode reports whether code is one an answer may carry.
 func ErrorCode(code string) bool { return errorCodes[code] }
@@ -475,15 +502,15 @@ func ParseAnswer(r Request, line []byte) (Answer, error) {
 }
 
 // validExtract bounds an extract's counts: none below zero, the entries it
-// made or skipped each within MaxExtractEntries, a file replaced only when
-// the request let it, and the bytes within MaxExtractBytes.
+// made, left out or skipped each within MaxExtractEntries, a file replaced
+// only when the request let it, and the bytes within MaxExtractBytes.
 func validExtract(x ExtractResult, overwrite bool) bool {
-	for _, n := range []int{x.Files, x.Folders, x.Replaced, x.Links, x.Special, x.Unusable, x.NotPlaced} {
+	for _, n := range []int{x.Files, x.Folders, x.Replaced, x.Links, x.Special, x.Unusable, x.NotPlaced, x.Denied} {
 		if n < 0 || n > MaxExtractEntries {
 			return false
 		}
 	}
-	return x.Files+x.Folders+x.NotPlaced <= MaxExtractEntries && x.Links+x.Special+x.Unusable <= MaxExtractEntries &&
+	return x.Files+x.Folders+x.NotPlaced+x.Denied <= MaxExtractEntries && x.Links+x.Special+x.Unusable <= MaxExtractEntries &&
 		x.Replaced <= x.Files && (overwrite || x.Replaced == 0) && x.Bytes >= 0 && x.Bytes <= MaxExtractBytes
 }
 

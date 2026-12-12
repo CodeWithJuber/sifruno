@@ -387,9 +387,27 @@ test("the request, and its errors in words", async () => {
   assert.equal(e.why, "Only an admin of this server can see how the panel is reached.");
   e = await failure(async () => json({ status: 401, error: "login_required" }, 401));
   assert.equal(e.why, "Your sign-in has ended.");
-  e = await failure(async () => json({ status: 503, detail: "The panel was started without what this page reads." }, 503));
-  assert.equal(e.why, "The panel was started without what this page reads.");
-  assert.match(e.technical, /GET \/api\/v1\/settings\/panel-address returned HTTP 503/);
+  // The server's own words go under Technical details; why and next are
+  // the panel's, and agree.
+  const unknown = "This panel was started without the details of how it is reached, so they cannot be shown. Restart Sifruno; if it keeps happening, check the Sifruno service log.";
+  e = await failure(async () => json({ status: 503, title: "Service Unavailable", detail: unknown }, 503));
+  assert.equal(e.why, "The panel was started without the details of how it is reached, so the server cannot show them.");
+  assert.equal(e.next, "On the server, run sudo systemctl restart sifruno. If it keeps happening, read the Sifruno service log: journalctl -u sifruno.");
+  assert.equal(e.technical, `GET /api/v1/settings/panel-address returned HTTP 503: ${unknown}`);
+  e = await failure(async () => json({ status: 503, error: "operator_unavailable", detail: "Operator authentication unavailable" }, 503));
+  assert.equal(e.why, "The panel's sign-in service is not available, so the server could not check who is asking.");
+  assert.equal(e.next, "On the server, run sudo systemctl restart sifruno. If it keeps happening, read the Sifruno service log: journalctl -u sifruno.");
+  assert.equal(e.technical, "GET /api/v1/settings/panel-address returned HTTP 503 (operator_unavailable): Operator authentication unavailable");
+  // The real answer for another origin (review: err-origin).
+  e = await failure(async () => new Response('{"type":"about:blank","title":"Forbidden","status":403,"detail":"Origin not allowed","error":"origin_not_allowed","authenticated":false}\n', { status: 403, headers: { "Content-Type": "application/json" } }));
+  assert.equal(e.why, "The server refused the request because this page was opened at an address the panel does not take requests from.");
+  assert.equal(e.next, "Open the panel at the address you use for it, sign in, and try again.");
+  assert.equal(e.technical, "GET /api/v1/settings/panel-address returned HTTP 403 (origin_not_allowed): Origin not allowed");
+  for (const [status, code, detail] of [[403, "origin_not_allowed", "Origin not allowed"], [503, "", unknown], [403, "something_new", "Refused"], [500, "", "boom"]]) {
+    const w = pa.explain(status, code);
+    assert.ok(!w.why.includes(detail) && !w.next.includes(detail), `${status} ${code}`);
+    assert.doesNotMatch(`${w.why} ${w.next}`, /Try again in a minute.*[Rr]estart|[Rr]estart.*Try again in a minute/, `${status} ${code}`);
+  }
   e = await failure(async () => json({ loopback: "http://127.0.0.1:8080" }));
   assert.equal(e.why, "The server's answer was not in the form the panel expects.");
   e = await failure(async () => { throw new TypeError("offline"); });

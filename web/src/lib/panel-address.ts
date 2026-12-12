@@ -486,14 +486,20 @@ export class PanelAddressError extends Error {
   }
 }
 
-export function explain(status: number, code: string, detail: string): Words {
+// The panel's own words for an error answer, why and next agreeing; the
+// server's text goes under Technical details.
+export function explain(status: number, code: string): Words {
+  const restart = `On the server, run ${restartPanel}. If it keeps happening, read the Sifruno service log: journalctl -u sifruno.`;
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again." };
-    case 403: return code === "customer_not_allowed" || code === "token_not_allowed"
-      ? { why: "Only an admin of this server can see how the panel is reached.", next: "Sign in as an admin." }
-      : { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
-    case 503: return { why: detail || "The panel cannot read how it is reached right now.", next: "Try again in a minute. If it keeps failing, check the Sifruno service log." };
-    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
+    case 403:
+      if (code === "customer_not_allowed" || code === "token_not_allowed") return { why: "Only an admin of this server can see how the panel is reached.", next: "Sign in as an admin." };
+      if (code === "origin_not_allowed") return { why: "The server refused the request because this page was opened at an address the panel does not take requests from.", next: "Open the panel at the address you use for it, sign in, and try again." };
+      return { why: "The server refused the request for this browser session.", next: "Reload the page, sign in if asked, and try again." };
+    case 503:
+      if (code === "operator_unavailable") return { why: "The panel's sign-in service is not available, so the server could not check who is asking.", next: restart };
+      return { why: "The panel was started without the details of how it is reached, so the server cannot show them.", next: restart };
+    default: return { why: `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
   }
 }
 
@@ -528,8 +534,9 @@ export async function getPanelAddress(options: { signal?: AbortSignal } = {}): P
     if (!response.ok) {
       const problem = object(value) ? value : {};
       const code = typeof problem.error === "string" && /^[a-z_]+$/.test(problem.error) ? problem.error : "";
-      const { why, next } = explain(response.status, code, serverText(problem.detail, 900));
-      throw new PanelAddressError(response.status, why, next, `${where} returned HTTP ${response.status}${code ? ` (${code})` : ""}`);
+      const { why, next } = explain(response.status, code);
+      const detail = serverText(problem.detail, 900);
+      throw new PanelAddressError(response.status, why, next, `${where} returned HTTP ${response.status}${code ? ` (${code})` : ""}${detail ? `: ${detail}` : ""}`);
     }
     const report = parsePanelAddress(value);
     if (!report) throw new PanelAddressError(0, "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the panel address contract`);

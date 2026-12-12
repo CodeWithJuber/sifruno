@@ -564,8 +564,13 @@ test("Nothing needs attention: from the one answer of the website list, when it 
 // The rule is the Backups page's and the website Overview's (backupDaysOld
 // in site-page.ts: the last backup ended more than recentBackupHours ago),
 // and their words: "not backed up for over 2 days", "The last backup is 3
-// days old, …", "No backup yet". A new website (isNew in website-view.ts:
-// made less than recentBackupHours ago) has had no night yet.
+// days old, …", "No backup yet". A website with no backup waits for its
+// first nightly backup by their one rule (awaitsFirstNightly in
+// site-page.ts): no nightly backup has ended yet, or it was made after the
+// last one began. The admin's Home reads when that was from the backup
+// storage answer (last_nightly_started_at); a customer's Home reads only
+// the Websites list, which does not carry it, so it keeps the rule an
+// older server's answer keeps: made less than recentBackupHours ago.
 
 const view = await import(viewURL);
 const pageModule = await import(sitePageURL);
@@ -628,11 +633,13 @@ test("a customer's website the panel has no backup record of is named once it is
   // Backup storage not set up: every website is named, not "Nothing needs attention".
   const off = customer([none(1, "bakery.example.com"), none(2, "shop.example.com")]);
   assert.deepEqual([off.attention.map((a) => a.id), off.allClear], [[`backup-${id(1)}`, `backup-${id(2)}`], false]);
-  // A new website has had no night yet: by isNew's rule (website-view.ts), the Overview's.
-  assert.equal(view.isNew("2026-11-29T12:00:01Z", now), true);
+  // A new website waits for its first nightly backup: by the one rule
+  // (site-page.ts), without the last nightly backup's time, which the
+  // Websites list does not carry: made less than recentBackupHours ago.
+  assert.equal(pageModule.awaitsFirstNightly("2026-11-29T12:00:01Z", undefined, now), true);
   assert.deepEqual(customer([none(4, "new.example.com", { created_at: "2026-11-29T12:00:01Z" })]).attention, []);
   assert.deepEqual(customer([none(4, "new.example.com", { created_at: "2026-11-29T12:00:01Z" })]).allClear, true);
-  assert.equal(view.isNew("2026-11-29T11:59:00Z", now), false);
+  assert.equal(pageModule.awaitsFirstNightly("2026-11-29T11:59:00Z", undefined, now), false);
   assert.deepEqual(customer([none(4, "new.example.com", { created_at: "2026-11-29T11:59:00Z" })]).attention.map((a) => a.id), [`backup-${id(4)}`]);
   // The host by its name, in every sentence.
   const named = backupItem(customer([none(3, "cafe.example.com")], { hostName: "HostLelo" }), 3);
@@ -652,7 +659,7 @@ test("Home, the website Overview and the Backups page name the same old backups,
   const named = customer(websites).attention.filter((a) => a.id.startsWith("backup-")).map((a) => a.title.split(":")[0]);
   // The Backups page's list (GET /api/v1/backups/storage websites), from the same record.
   const storageAnswer = storage({ websites: websites.map((w) => ({ account_id: w.account_id, domain: w.domain, status: "succeeded", finished_at: w.last_backup.finished_at, actor: "scheduler", reason: "", next: "", technical: "" })) });
-  const page = backupStatus.backupStatus(storageAnswer, now, view.isNew);
+  const page = backupStatus.backupStatus(storageAnswer, now);
   assert.deepEqual(named, page.old.map((o) => o.domain));
   assert.deepEqual(named, ["w3.example.com", "w4.example.com", "w5.example.com"]);
   assert.match(page.line, /not backed up for over 2 days/);
@@ -869,6 +876,72 @@ test("the admin's Home and a customer's say the same of the same website's backu
   assert.equal(named(3), itemIn(admin, "backup-never").title);
   assert.equal(named(1), undefined);
   assert.equal(named(4), undefined);
+});
+
+// The admin's Home reads when the last nightly backup that ended began
+// from the backup storage answer it already reads (last_nightly_started_at),
+// and names a website with no backup only when that night should have
+// taken it: one made after it began waits for its first nightly backup;
+// right after backup storage is set up (null: none has ended) every one
+// waits. The rule is site-page.ts's awaitsFirstNightly.
+test("the admin's Home names a website with no backup only when the last nightly backup should have taken it", () => {
+  const lastBegan = "2026-12-01T02:30:00Z";
+  const never = (n, created_at) => site(n, { last_backup: undefined, created_at });
+  const neverIn = (m) => {
+    const item = itemIn(m, "backup-never");
+    if (!item) return [];
+    return item.action.to === "/server/backups" ? item.detail.split(". ")[0].split(/, | and /) : [item.title.split(":")[0]];
+  };
+  const websites = [site(1), never(2, "2026-11-27T00:00:00Z"), never(3, "2026-12-01T05:00:00Z"), never(4, "2026-11-30T06:00:00Z"), never(5, lastBegan)];
+  const m = home.homeModel({ ...ready, backups: ok(storage({ last_nightly_started_at: lastBegan })), websites: ok(websites) });
+  // Made before last night began: named. Made after it, or as it began: waiting.
+  // Made 30 hours ago, before last night began: that night did not take it, so it is named.
+  assert.deepEqual(neverIn(m), ["site2.example.com", "site4.example.com"]);
+  assert.equal(itemIn(m, "backup-never").title, "2 websites have no backup yet");
+  // Without the field (an older server) the 48-hour rule: the 30-hour-old one waits.
+  assert.deepEqual(neverIn(home.homeModel({ ...ready, websites: ok(websites) })), ["site2.example.com"]);
+  // Right after backup storage is set up no nightly backup has ended: every one waits, none is named.
+  const fresh = home.homeModel({ ...ready, backups: ok(storage({ last_nightly_started_at: null, last_drill: null })), websites: ok(websites) });
+  assert.deepEqual(idsOf(fresh).filter((key) => key.startsWith("backup")), []);
+  // An old backup is still old: the rule is only for a website with none.
+  const old = site(6, { last_backup: { ...lastNight, finished_at: "2026-11-28T02:31:00Z" } });
+  assert.ok(itemIn(home.homeModel({ ...ready, backups: ok(storage({ last_nightly_started_at: null })), websites: ok([old]) }), "backup-old"));
+  // backupAge takes the answer's field, and leaves it out for a customer's Home.
+  assert.equal(home.backupAge(never(4, "2026-11-30T06:00:00Z"), now, lastBegan)?.state, "none");
+  assert.equal(home.backupAge(never(4, "2026-11-30T06:00:00Z"), now), undefined);
+  assert.equal(home.backupAge(never(3, "2026-12-01T05:00:00Z"), now, lastBegan), undefined);
+  assert.equal(home.backupAge(never(2, "2026-11-27T00:00:00Z"), now, null), undefined);
+  const source = read("../shell/home-model.ts");
+  assert.match(source, /awaitsFirstNightly\(site\.created_at, lastNightly, now\)/);
+  assert.match(source, /backupAge\(site, now, storage\.last_nightly_started_at\)/);
+  assert.doesNotMatch(source, /isNew/);
+});
+
+// One rule in three places: the admin's Home, the Backups page and the
+// website's Overview (its header light and its health checklist) name the
+// same websites with no backup, from the same last nightly backup.
+test("Home, the Backups page and the website Overview agree on which websites with no backup wait for their first nightly backup", () => {
+  const readerZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const made = ["2026-10-01T00:00:00Z", "2026-11-30T06:00:00Z", "2026-12-01T02:29:00Z", "2026-12-01T02:30:00Z", "2026-12-01T09:00:00Z"];
+  for (const lastBegan of ["2026-12-01T02:30:00Z", null, undefined]) {
+    const websites = made.map((created_at, i) => site(i + 1, { last_backup: undefined, created_at }));
+    const answer = storage({ last_nightly_started_at: lastBegan, websites: websites.map((w) => ({ account_id: w.account_id, domain: w.domain, state: "active", nightly: true, created_at: w.created_at, status: "never", finished_at: null, actor: "", reason: "", next: "", technical: "" })) });
+    if (lastBegan === undefined) { delete answer.last_nightly_started_at; for (const w of answer.websites) delete w.nightly; }
+    const parsed = backupsApi.parseBackupStorage(answer);
+    assert.ok(parsed, String(lastBegan));
+    const page = backupStatus.backupStatus(parsed, now).never.map((w) => w.domain);
+    const admin = home.homeModel({ ...ready, backups: ok(parsed), websites: ok(websites) });
+    const homeNamed = admin.attention.filter((a) => a.id === "backup-never").flatMap((a) => a.action.to === "/server/backups" ? a.detail.split(". ")[0].split(/, | and /) : [a.title.split(":")[0]]);
+    const overview = websites.filter((w) => {
+      const backups = { configured: true, ready: true, domain: w.domain, revision: 1, nightly_at: "02:30", timezone: readerZone, running: null, last_backup: null, last_restore: null, last_drill: null, snapshots: [], snapshots_error: "", ...(lastBegan === undefined ? {} : { last_nightly_started_at: lastBegan }) };
+      const line = pageModule.healthChecklist({ ...w, php_versions: ["8.3"] }, { failed: true }, { data: backups, failed: false }, now).find((l) => l.id === "backups");
+      const fact = view.backupFact(backups, false, now, w.created_at);
+      assert.equal(line.state === "attention", fact.tone === "attention", `${w.domain} ${lastBegan}`);
+      return fact.tone === "attention";
+    }).map((w) => w.domain);
+    assert.deepEqual(homeNamed, page, String(lastBegan));
+    assert.deepEqual(overview, page, String(lastBegan));
+  }
 });
 
 test("the admin's Home is not a restricted viewer's: no Get started steps, hidden or not", () => {

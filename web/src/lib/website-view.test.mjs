@@ -48,18 +48,17 @@ test("the certificate light says until when, and warns when renewal is late", ()
   assert.equal(view.certificateFact({ on: true }, now).text, "HTTPS");
 });
 
-// Home names a website with no backup by the same rule as this light
-// (shell/home-model.ts), so isNew is shared: a website made less than
-// recentBackupHours ago has had no night yet. The light warns of an old
-// backup by site-page.ts's backupDaysOld, as the checklist, the Backups
-// page and Home do.
-test("a new website, and an old backup, by the rules Home shares", () => {
+// A website waiting for its first nightly backup is told by site-page.ts's
+// awaitsFirstNightly, which the Backups page and Home call too (its cases
+// are in site-page.test.mjs); the 48-hour rule is not copied here. The
+// light warns of an old backup by site-page.ts's backupDaysOld, as the
+// checklist, the Backups page and Home do.
+test("a website waiting for its first nightly backup, and an old backup, by the rules Home shares", () => {
+  const source = read("./website-view.ts");
+  assert.match(source, /awaitsFirstNightly\(createdAt, backups\.last_nightly_started_at, now\)/);
+  assert.doesNotMatch(source, /\bisNew\b|recentBackupHours/);
+  assert.equal(view.isNew, undefined);
   const hour = 60 * 60 * 1000;
-  for (const [age, fresh] of [[0, true], [47 * hour, true], [48 * hour - 1000, true], [48 * hour, false], [72 * hour, false]]) {
-    assert.equal(view.isNew(new Date(now.getTime() - age).toISOString(), now), fresh, `${age / hour} hours`);
-  }
-  assert.equal(view.isNew(undefined, now), false);
-  assert.equal(view.isNew("not a date", now), false);
   for (const age of [47 * hour, 48 * hour, 48 * hour + 60_000, 100 * hour]) {
     const at = new Date(now.getTime() - age).toISOString();
     const fact = view.backupFact(backups({ snapshots: [snapshot(at)] }), false, now);
@@ -78,7 +77,11 @@ test("the backup light says when the website was last backed up, or why not", ()
   assert.equal(view.backupFact(backups({ configured: false }), false, now).tone, "problem");
   assert.equal(view.backupFact(backups({ ready: false }), false, now).text, "Backups cannot run");
   assert.deepEqual(view.backupFact(backups(), false, now), { id: "backup", tone: "attention", text: "No backup yet" });
-  assert.deepEqual(view.backupFact(backups(), false, now, "2026-11-24T08:00:00Z"), { id: "backup", tone: "neutral", text: "First backup tonight at 02:30" }, "a website made today has had no night yet");
+  // An answer without last_nightly_started_at (an older server): the
+  // 48-hour rule it had.
+  const first = { id: "backup", tone: "neutral", text: "First backup at the next nightly backup", when: "02:30 server time" };
+  assert.deepEqual(view.backupFact(backups(), false, now, "2026-11-24T08:00:00Z"), first, "a website made today");
+  assert.deepEqual(view.backupFact(backups(), false, now, "2026-11-23T04:00:00Z"), first, "a website made 30 hours ago");
   assert.equal(view.backupFact(backups(), false, now, "2026-11-20T08:00:00Z").tone, "attention");
   const fresh = view.backupFact(backups({ snapshots: [snapshot("2026-11-24T02:30:00Z")] }), false, now);
   assert.equal(fresh.tone, "ok");
@@ -225,9 +228,40 @@ test("only the checklist lines that need the person are kept", () => {
     { id: "backups", label: "Recent backup", state: "attention", detail: "", fix: "backups" },
   ];
   assert.deepEqual(view.needsAttention(lines).map((line) => line.id), ["https", "backups"]);
+  // The checklist's own line says whether a missing backup needs a look
+  // (site-page.ts): needsAttention takes it as it is.
   const noBackup = [{ id: "backups", label: "Recent backup", state: "attention", detail: "No backup yet. Backups run every night at 02:30.", fix: "backups" }];
-  assert.deepEqual(view.needsAttention(noBackup, "2026-11-24T08:00:00Z", now), [], "a new website's first backup is not due yet");
-  assert.equal(view.needsAttention(noBackup, "2026-11-20T08:00:00Z", now).length, 1);
+  assert.equal(view.needsAttention(noBackup).length, 1);
+  assert.equal(view.needsAttention.length, 1, "it takes the lines alone");
+});
+
+// The Overview's header light and its "needs a look" list say the same of
+// a website with no backup, for an admin and a customer, by the one rule
+// (site-page.ts awaitsFirstNightly): waiting for its first nightly backup,
+// with when it comes, or never backed up, which needs a look. The answer
+// is the website's own backups (GET /api/v1/websites/sites/{account_id}/
+// backups), which carries last_nightly_started_at.
+test("the Overview's light and its needs-a-look list agree on a website with no backup", () => {
+  const lastNight = "2026-11-24T02:30:00Z";
+  const cases = [
+    ["right after backup storage is set up", "2026-11-01T10:00:00Z", null, true],
+    ["made after the last nightly backup began", "2026-11-24T08:00:00Z", lastNight, true],
+    ["made before it, never backed up", "2026-11-20T10:00:00Z", lastNight, false],
+    ["made 30 hours ago: a night did not take it", "2026-11-23T04:00:00Z", lastNight, false],
+    ["an older server: made 30 hours ago", "2026-11-23T04:00:00Z", undefined, true],
+    ["an older server: made 4 days ago", "2026-11-20T10:00:00Z", undefined, false],
+  ];
+  for (const [name, made, last, waits] of cases) {
+    const answer = backups(last === undefined ? {} : { last_nightly_started_at: last });
+    const site = { state: "active", https: { on: true, not_after: "2027-02-21T12:30:00Z" }, created_at: made };
+    const fact = view.headerFacts(site, answer, false, now).find((f) => f.id === "backup");
+    assert.deepEqual(fact, waits ? { id: "backup", tone: "neutral", text: "First backup at the next nightly backup", when: "02:30 server time" } : { id: "backup", tone: "attention", text: "No backup yet" }, name);
+    for (const restricted of [false, true]) {
+      const detail = { account_id: "a".repeat(32), username: "example", domain: "example.com", kind: "wordpress", php_version: "8.3", php_versions: ["8.3"], revision: 4, site_folder_changed: false, aliases: [], redirect_count: 0, ...site };
+      const lines = page.healthChecklist(detail, { failed: false }, { data: answer, failed: false }, now, restricted);
+      assert.equal(view.needsAttention(lines).some((l) => l.id === "backups"), !waits, `${name} (${restricted ? "customer" : "admin"})`);
+    }
+  }
 });
 
 // ---- The websites list: search, filters, the address and the Customer column ----

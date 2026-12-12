@@ -142,6 +142,21 @@ test("answers are read strictly", () => {
   assert.equal(api.parseBackupStorageSaved({ ...storage(), initialized: true }).password, undefined);
 });
 
+// When the last nightly backup that ended began (last_nightly_started_at,
+// internal/api/backups.go): a time in RFC 3339, or null before any has
+// ended. Both answers carry it; a server older than it sends neither, and
+// the field is left out, so the panel keeps the 48-hour rule.
+test("both answers read when the last nightly backup began: a time, null, or nothing from an older server", () => {
+  const began = "2026-11-23T22:30:00Z";
+  for (const [name, parse, answer] of [["BackupStorage", api.parseBackupStorage, storage], ["SiteBackups", api.parseSiteBackups, site]]) {
+    assert.equal(parse(answer({ last_nightly_started_at: began })).last_nightly_started_at, began, name);
+    assert.equal(parse(answer({ last_nightly_started_at: null })).last_nightly_started_at, null, name);
+    assert.equal("last_nightly_started_at" in parse(answer()), false, `${name}: nothing made up for an older server`);
+    for (const bad of ["", "last night", 7, false, {}, "x".repeat(65)]) assert.equal(parse(answer({ last_nightly_started_at: bad })), undefined, `${name} ${JSON.stringify(bad).slice(0, 20)}`);
+  }
+  assert.equal(api.parseBackupStorageSaved({ ...storage({ last_nightly_started_at: null }), initialized: true }).last_nightly_started_at, null);
+});
+
 test("saving the target sends the CSRF token and the exact body, and returns the password once", async () => {
   const { calls, mock } = server(() => json({ ...storage(), initialized: true, password: "p".repeat(43) }));
   await withFetch(mock, async () => {

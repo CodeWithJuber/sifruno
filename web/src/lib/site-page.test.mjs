@@ -292,6 +292,64 @@ test("a backup more than 48 hours old: whole days since it, by one rule", () => 
   assert.equal(page.notBackedUpFor, "not backed up for over 2 days");
 });
 
+// A website with no backup waits for its first nightly backup while no
+// nightly backup has ended since backup storage was set up
+// (last_nightly_started_at null), or when it was made after the last one
+// that ended began: that night listed the websites as it began. One made
+// before it was there that night and was not taken: never backed up. An
+// answer from a server older than last_nightly_started_at keeps the rule
+// it had: made less than recentBackupHours ago. The one rule for the
+// Backups page, Home and the website's Overview.
+const lastNight = "2026-11-24T02:30:00Z"; // now is 10:00 that day
+const firstNightlyCases = [
+  ["no nightly backup yet, made 4 days ago", "2026-11-20T10:00:00Z", null, true],
+  ["no nightly backup yet, made when not known", undefined, null, true],
+  ["made after the last nightly backup began", "2026-11-24T08:00:00Z", lastNight, true],
+  ["made as it began", lastNight, lastNight, true],
+  ["made before it, never backed up", "2026-11-20T10:00:00Z", lastNight, false],
+  ["made 30 hours ago: a night did not take it", "2026-11-23T04:00:00Z", lastNight, false],
+  ["made when not known, after a night", undefined, lastNight, false],
+  ["older server: made 2 hours ago", "2026-11-24T08:00:00Z", undefined, true],
+  ["older server: made 30 hours ago", "2026-11-23T04:00:00Z", undefined, true],
+  ["older server: made 48 hours ago", "2026-11-22T10:00:00Z", undefined, false],
+  ["older server: made when not known", undefined, undefined, false],
+];
+test("a website with no backup waits for its first nightly backup, by one rule", () => {
+  for (const [name, made, last, waits] of firstNightlyCases) assert.equal(page.awaitsFirstNightly(made, last, now), waits, name);
+  // The older server's edge is recentBackupHours, not a copy of it.
+  const hour = 60 * 60 * 1000;
+  for (const [age, waits] of [[47 * hour, true], [48 * hour - 1000, true], [48 * hour, false]]) {
+    assert.equal(page.awaitsFirstNightly(new Date(now.getTime() - age).toISOString(), undefined, now), waits, `${age / hour} hours`);
+  }
+  assert.equal(page.awaitsFirstNightly("not a date", lastNight, now), false);
+  assert.equal(page.awaitsFirstNightly("2026-11-24T08:00:00Z", "not a date", now), false);
+  assert.equal(page.firstNightly("02:30"), "First backup at the next nightly backup, 02:30 server time.");
+  assert.equal(page.firstNightly(""), "First backup at the next nightly backup, 02:30 server time.");
+});
+
+// The Overview's checklist: a website waiting for its first nightly backup
+// needs no look, and the line says when that backup comes; one never backed
+// up needs a look, with its Backups tab (an admin) or its host (a customer).
+test("the backup line: waiting for the first nightly backup is fine; never backed up needs a look", () => {
+  for (const [name, made, last, waits] of firstNightlyCases) {
+    const read = { data: backups(last === undefined ? {} : { last_nightly_started_at: last }), failed: false };
+    for (const restricted of [false, true]) {
+      const got = line(page.healthChecklist(site({ created_at: made }), ok, read, now, restricted), "backups");
+      if (waits) {
+        assert.deepEqual([got.state, got.detail, got.fix, got.host], ["ok", "First backup at the next nightly backup, 02:30 server time.", undefined, undefined], name);
+      } else {
+        assert.deepEqual([got.state, got.detail], ["attention", "No backup yet. Backups run every night at 02:30."], name);
+        assert.deepEqual([got.fix, got.host], restricted ? [undefined, "run a backup now"] : ["backups", undefined], name);
+      }
+    }
+  }
+  // A backup made, or a failed one, is said as before, whenever it was made.
+  const made = backups({ last_nightly_started_at: null, last_backup: job("backup", "succeeded", "2026-11-24T02:31:00Z") });
+  assert.equal(line(page.healthChecklist(site({ created_at: "2026-11-24T08:00:00Z" }), ok, { data: made, failed: false }, now), "backups").state, "ok");
+  const failed = backups({ last_nightly_started_at: null, last_backup: job("backup", "failed", "2026-11-24T02:31:00Z") });
+  assert.equal(line(page.healthChecklist(site({ created_at: "2026-11-24T08:00:00Z" }), ok, { data: failed, failed: false }, now), "backups").state, "problem");
+});
+
 test("renewal overdue: more than 0 and at most 14 days left", () => {
   const day = 24 * 60 * 60 * 1000;
   for (const [ms, overdue] of [[14 * day, true], [13.5 * day, true], [1, true], [14 * day + 1, false], [0, false], [-day, false], [40 * day, false]]) {
@@ -424,7 +482,7 @@ test("backups for a customer: only its host sets up storage, repairs or runs a b
   assert.deepEqual([backup(failed, false).fix, backup(failed, false).host], ["backups", undefined]);
   const none = backup(backups(), true);
   assert.deepEqual([none.state, none.fix, none.host], ["attention", undefined, "run a backup now"]);
-  assert.match(none.detail, /^No backup yet\. /, "the words website-view.ts tells a new website by");
+  assert.match(none.detail, /^No backup yet\. /);
 });
 
 // ---- An error's next step, by who reads it --------------------------------------

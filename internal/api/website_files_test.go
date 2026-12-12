@@ -1,16 +1,19 @@
 package api
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -144,6 +147,13 @@ func (b *filesBroker) DeleteFile(_ context.Context, id, path, actor string) (hos
 }
 func (b *filesBroker) SetFileMode(_ context.Context, id, path, mode, actor string) (hostaccounts.FileEntry, error) {
 	return b.entry(id, actor, sitefiles.Request{Op: sitefiles.OpMode, Path: path, Mode: mode})
+}
+func (b *filesBroker) ExtractArchive(_ context.Context, id string, in hostaccounts.FileExtractInput, actor string) (hostaccounts.FileExtract, error) {
+	a, _, err := b.serve(id, actor, sitefiles.Request{Op: sitefiles.OpExtract, Path: in.Path, To: in.To, Overwrite: in.Overwrite}, nil)
+	if err != nil {
+		return hostaccounts.FileExtract{}, err
+	}
+	return *a.Extract, nil
 }
 func (b *filesBroker) entry(id, actor string, req sitefiles.Request) (hostaccounts.FileEntry, error) {
 	a, _, err := b.serve(id, actor, req, nil)
@@ -548,5 +558,294 @@ func TestWebsiteFilesExplainTheAccountService(t *testing.T) {
 	}
 	if len(broker.calls) != calls {
 		t.Fatal("a change to a suspended site reached the account service")
+	}
+}
+
+// archive is a zip of name: body pairs, in order; a name that ends in
+// "->" plus a target is a symbolic link.
+func archive(t *testing.T, entries ...string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for i := 0; i+1 < len(entries); i += 2 {
+		h := &zip.FileHeader{Name: entries[i], Method: zip.Deflate}
+		body := entries[i+1]
+		if name, target, ok := strings.Cut(entries[i], " -> "); ok {
+			h.Name, body = name, target
+			h.SetMode(fs.ModeSymlink | 0o777)
+		}
+		w, err := z.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write([]byte(body))
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func decodeExtracted(t *testing.T, w *httptest.ResponseRecorder) WebsiteFileExtracted {
+	t.Helper()
+	var x WebsiteFileExtracted
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &x) != nil {
+		t.Fatalf("extract answer %d: %s", w.Code, w.Body.String())
+	}
+	return x
+}
+
+// An extract unpacks an archive the owner uploaded, as the site's user,
+// and answers what it wrote and what it skipped. Each refusal says what
+// happened, why and what to do, with the helper's code under the
+// technical details.
+func TestWebsiteFilesExtractArchives(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	post := func(body any) *httptest.ResponseRecorder {
+		return websiteRequest(f.handler, "POST", filesURL(site, "/extract"), body, cookie, csrf)
+	}
+	home := broker.home(site.AccountID)
+	os.MkdirAll(filepath.Join(home, "public_html"), 0o755)
+	os.WriteFile(filepath.Join(home, "public_html", "shop.zip"), archive(t, "index.php", "<?php echo 1;", "css/site.css", "body{}", "evil -> /etc/passwd", ""), 0o644)
+	x := decodeExtracted(t, post(map[string]any{"path": "public_html/shop.zip", "to": "public_html/shop", "overwrite": false}))
+	if x != (WebsiteFileExtracted{Path: "public_html/shop", NewFolder: true, Files: 2, Folders: 1, Bytes: 19, Links: 1}) {
+		t.Fatalf("extract %+v", x)
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "public_html", "shop", "css", "site.css")); string(b) != "body{}" {
+		t.Fatalf("site.css %q", b)
+	}
+	if _, err := os.Lstat(filepath.Join(home, "public_html", "shop", "evil")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the archive's link was made")
+	}
+	w := post(map[string]any{"path": "public_html/shop.zip", "to": "public_html/shop", "overwrite": false})
+	if w.Code != 409 || problemDetail(t, w) != extractErrorText[sitefiles.ErrExists].detail || problemTechnical(t, w) != "account service: file operation failed: exists" {
+		t.Fatalf("extract over files %d %s", w.Code, w.Body.String())
+	}
+	if x := decodeExtracted(t, post(map[string]any{"path": "public_html/shop.zip", "to": "public_html/shop", "overwrite": true})); x.Replaced != 2 || x.NewFolder {
+		t.Fatalf("extract with overwrite %+v", x)
+	}
+	// Into the folder the archive is in, and into the home.
+	os.WriteFile(filepath.Join(home, "public_html", "more.zip"), archive(t, "more.txt", "more"), 0o644)
+	if x := decodeExtracted(t, post(map[string]any{"path": "public_html/more.zip", "to": "public_html", "overwrite": false})); x.Files != 1 || x.NewFolder || x.Path != "public_html" {
+		t.Fatalf("extract beside %+v", x)
+	}
+	if x := decodeExtracted(t, post(map[string]any{"path": "public_html/more.zip", "to": "", "overwrite": false})); x.Files != 1 || x.Path != "" {
+		t.Fatalf("extract into the home %+v", x)
+	}
+
+	// The helper's refusals, explained for an extract.
+	os.WriteFile(filepath.Join(home, "slip.zip"), archive(t, "ok.txt", "ok", "../../evil.php", "evil"), 0o644)
+	os.WriteFile(filepath.Join(home, "noise.zip"), []byte("not a zip"), 0o644)
+	os.Symlink(t.TempDir(), filepath.Join(home, "elsewhere"))
+	for name, tc := range map[string]struct {
+		body   map[string]any
+		status int
+		code   string
+	}{
+		"zip slip":     {map[string]any{"path": "slip.zip", "to": "slip", "overwrite": false}, 422, sitefiles.ErrUnsafe},
+		"damaged":      {map[string]any{"path": "noise.zip", "to": "noise", "overwrite": false}, 422, sitefiles.ErrNotArchive},
+		"through link": {map[string]any{"path": "slip.zip", "to": "elsewhere/slip", "overwrite": false}, 422, sitefiles.ErrIsLink},
+		"missing":      {map[string]any{"path": "gone.zip", "to": "gone", "overwrite": false}, 404, sitefiles.ErrNotFound},
+	} {
+		w := post(tc.body)
+		if w.Code != tc.status || problemDetail(t, w) != extractErrorText[tc.code].detail || problemTechnical(t, w) != "account service: file operation failed: "+tc.code {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	for code, text := range extractErrorText {
+		if text.detail == "" || !strings.Contains(text.detail, ".") || !sitefiles.ErrorCode(code) {
+			t.Errorf("%s: %+v", code, text)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "slip")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a refused extract left its folder")
+	}
+
+	// Refused by the panel before the account service is asked.
+	before := len(broker.calls)
+	for name, tc := range map[string]struct {
+		body   any
+		status int
+	}{
+		"not an archive":     {map[string]any{"path": "public_html/index.php", "to": "x", "overwrite": false}, 422},
+		"into itself":        {map[string]any{"path": "shop.zip", "to": "shop.zip/x", "overwrite": false}, 422},
+		"onto itself":        {map[string]any{"path": "shop.zip", "to": "shop.zip", "overwrite": false}, 422},
+		"outside":            {map[string]any{"path": "shop.zip", "to": "../x", "overwrite": false}, 422},
+		"empty archive path": {map[string]any{"path": "", "to": "x", "overwrite": false}, 422},
+		"into .lsns":         {map[string]any{"path": "shop.zip", "to": ".lsns/tmp", "overwrite": false}, 409},
+		"overwrite a word":   {map[string]any{"path": "shop.zip", "to": "x", "overwrite": "yes"}, 422},
+		"unknown key":        {map[string]any{"path": "shop.zip", "to": "x", "overwrite": false, "mode": "0777"}, 422},
+	} {
+		if w := post(tc.body); w.Code != tc.status {
+			t.Errorf("%s: %d, want %d: %s", name, w.Code, tc.status, w.Body.String())
+		}
+	}
+	if len(broker.calls) != before {
+		t.Fatalf("a refused extract reached the account service: %q", broker.calls[before:])
+	}
+
+	// A suspended website's files are not changed.
+	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "suspended" })
+	if w := post(map[string]any{"path": "public_html/more.zip", "to": "public_html/new", "overwrite": false}); w.Code != 409 || problemDetail(t, w) != filesSuspended {
+		t.Fatalf("suspended extract %d %s", w.Code, w.Body.String())
+	}
+	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "active" })
+	broker.fmu.Lock()
+	defer broker.fmu.Unlock()
+	if broker.calls[0] != "extract public_html/shop.zip actor=local-operator" || broker.calls[4] != "extract public_html/more.zip actor=local-operator" {
+		t.Fatalf("calls %q", broker.calls)
+	}
+}
+
+// A customer extracts on its own website, through the same route and
+// checks as an admin; a website that is not its own is refused like one
+// that does not exist.
+func TestWebsiteFilesExtractForACustomer(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	home := broker.home(site.AccountID)
+	os.MkdirAll(filepath.Join(home, "public_html"), 0o755)
+	os.WriteFile(filepath.Join(home, "public_html", "shop.zip"), archive(t, "index.php", "<?php echo 1;"), 0o644)
+	customer, customerCSRF := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
+	w := websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/shop.zip", "to": "public_html/shop", "overwrite": false}, customer, customerCSRF)
+	if x := decodeExtracted(t, w); x.Files != 1 || !x.NewFolder {
+		t.Fatalf("customer extract %+v", x)
+	}
+	w = websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/shop.zip", "to": "public_html/shop", "overwrite": false}, customer, customerCSRF)
+	if w.Code != 409 || problemDetail(t, w) != extractErrorText[sitefiles.ErrExists].detail {
+		t.Fatalf("customer extract over files %d %s", w.Code, w.Body.String())
+	}
+	w = websiteRequest(f.handler, "POST", "/api/v1/websites/sites/"+strings.Repeat("d", 32)+"/files/extract", map[string]any{"path": "a.zip", "to": "a", "overwrite": false}, customer, customerCSRF)
+	if w.Code != 404 || problem(w) != "website_not_found" {
+		t.Fatalf("customer extract elsewhere %d %s", w.Code, w.Body.String())
+	}
+	if w := websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/shop.zip", "to": "x", "overwrite": false}, customer, ""); w.Code != 403 {
+		t.Fatalf("customer extract without CSRF: %d", w.Code)
+	}
+}
+
+// TestWebsiteFilesExtractKeepsOutOfTheLockedFolder: upload, save, new
+// folder and rename refuse a path in .lsns; so does an extract, whether
+// the folder to extract into is there or an entry of the archive would
+// land there through the home. Nothing is written, .lsns is not made, and
+// what PHP keeps there stays. The rule is the helper's own
+// (sitefiles.Locked), so the panel and the helper agree on it.
+func TestWebsiteFilesExtractKeepsOutOfTheLockedFolder(t *testing.T) {
+	f, broker, site := filesFixture(t)
+	cookie, csrf := websiteSignIn(t, f)
+	home := broker.home(site.AccountID)
+	os.MkdirAll(filepath.Join(home, "public_html"), 0o755)
+	os.WriteFile(filepath.Join(home, "public_html", "pack.zip"), archive(t, "index.php", "<?php echo 1;", ".lsns/tmp/x.php", "<?php echo 2;"), 0o644)
+	customer, customerCSRF := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
+	refused := func(name string, w *httptest.ResponseRecorder) {
+		t.Helper()
+		if w.Code != 409 || problemDetail(t, w) != extractErrorText[sitefiles.ErrLocked].detail || problemTechnical(t, w) != "account service: file operation failed: locked" {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	nothing := func(name string) {
+		t.Helper()
+		if entries, _ := os.ReadDir(home); len(entries) != 1 || entries[0].Name() != "public_html" {
+			t.Fatalf("%s: the home holds %v", name, entries)
+		}
+		if entries, _ := os.ReadDir(filepath.Join(home, "public_html")); len(entries) != 1 {
+			t.Fatalf("%s: public_html holds %v", name, entries)
+		}
+	}
+	for _, overwrite := range []bool{false, true} {
+		refused("admin", websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/pack.zip", "to": "", "overwrite": overwrite}, cookie, csrf))
+		nothing("admin")
+		refused("customer", websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/pack.zip", "to": "", "overwrite": overwrite}, customer, customerCSRF))
+		nothing("customer")
+	}
+	os.MkdirAll(filepath.Join(home, ".lsns", "tmp"), 0o755)
+	os.WriteFile(filepath.Join(home, ".lsns", "tmp", "x.php"), []byte("php's own"), 0o600)
+	refused("into a home with .lsns", websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/pack.zip", "to": "", "overwrite": true}, cookie, csrf))
+	if b, _ := os.ReadFile(filepath.Join(home, ".lsns", "tmp", "x.php")); string(b) != "php's own" {
+		t.Fatalf(".lsns/tmp/x.php now %q", b)
+	}
+	if _, err := os.Lstat(filepath.Join(home, "index.php")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a refused extract wrote index.php")
+	}
+	// The destination check stays the panel's own, before the account
+	// service is asked, with the words every other change uses.
+	before := len(broker.calls)
+	w := websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/pack.zip", "to": ".lsns", "overwrite": false}, cookie, csrf)
+	if w.Code != 409 || problemDetail(t, w) != filesLsns || len(broker.calls) != before {
+		t.Fatalf("into .lsns: %d %s", w.Code, w.Body.String())
+	}
+	// The panel's lock is the helper's.
+	for path, want := range map[string]bool{".lsns": true, ".lsns/tmp": true, ".lsns/tmp/x": true, ".lsnsx": false, "public_html/.lsns": false, "": false} {
+		if (lockedFile(path, false) == filesLsns) != want || sitefiles.Locked(path) != want {
+			t.Errorf("%q: locked %v, want %v", path, sitefiles.Locked(path), want)
+		}
+	}
+	// An archive whose .lsns is not the home's extracts as any other.
+	w = websiteRequest(f.handler, "POST", filesURL(site, "/extract"), map[string]any{"path": "public_html/pack.zip", "to": "public_html/pack", "overwrite": false}, cookie, csrf)
+	if x := decodeExtracted(t, w); x.Files != 2 || !strings.Contains(w.Body.String(), `"denied":0`) {
+		t.Fatalf("into public_html/pack: %s", w.Body.String())
+	}
+}
+
+// TestWebsiteFilesExtractWordsFitEveryCause: a refusal's words are true
+// for each cause the helper answers it for.
+func TestWebsiteFilesExtractWordsFitEveryCause(t *testing.T) {
+	for code, causes := range map[string][]string{
+		// Over the entries, or a zip's directory or a tar's names over 32 MiB.
+		sitefiles.ErrTooMany: {"100,000 files and folders", "32 MiB"},
+		// A file of the archive in the folder, or the new folder's name
+		// taken while it extracted.
+		sitefiles.ErrExists: {"files in the archive are already there", "the new folder's name"},
+		// Not enough room, with the spare an extract leaves, before it
+		// starts; or the disk filled while it ran.
+		sitefiles.ErrNoSpace: {"enough free space to unpack the archive safely", "space free for the server's other websites", "anything already unpacked was removed"},
+		// The archive; the folder to extract into, a folder in it the
+		// archive adds or replaces files in, or the folder a new folder
+		// would be made in.
+		sitefiles.ErrPermission: {"cannot read the archive", "the folder to extract into", "a folder in it where the archive adds or replaces files", "for a new folder, the folder it would be made in"},
+		// An entry for .lsns, or a folder to extract into in it.
+		sitefiles.ErrLocked: {"the archive holds files or folders for it", "the folder to extract into is in it"},
+	} {
+		text, ok := extractErrorText[code]
+		if !ok {
+			t.Errorf("%s: no words", code)
+			continue
+		}
+		for _, cause := range causes {
+			if !strings.Contains(text.detail, cause) {
+				t.Errorf("%s: %q does not say %q", code, text.detail, cause)
+			}
+		}
+	}
+	if extractErrorText[sitefiles.ErrLocked].status != 409 || fileErrorText[sitefiles.ErrLocked].detail != filesLsns {
+		t.Error("locked is a conflict with the lock's own words")
+	}
+}
+
+// TestWebsiteFilesExtractedSaysWhatCanStay: names that were not put in
+// place are removed, but the hidden folder they were in stays, empty, in a
+// folder to extract into whose own permissions changed while the archive
+// was extracted; the answer's description says so instead of promising
+// nothing is left. A folder read-only from the start refuses the extract
+// only when the archive adds or replaces names in it.
+func TestWebsiteFilesExtractedSaysWhatCanStay(t *testing.T) {
+	doc := func(field string) string {
+		f, ok := reflect.TypeFor[WebsiteFileExtracted]().FieldByName(field)
+		if !ok {
+			t.Fatalf("no field %s", field)
+		}
+		return f.Tag.Get("doc")
+	}
+	for _, field := range []string{"NotPlaced", "Denied"} {
+		if d := doc(field); strings.Contains(d, "not left behind") || !strings.Contains(d, "They were removed.") {
+			t.Errorf("%s: %q", field, d)
+		}
+	}
+	if d := doc("Path"); !strings.Contains(d, "an empty hidden folder") || !strings.Contains(d, "made read-only while the archive was extracted") {
+		t.Errorf("Path: %q", doc("Path"))
+	}
+	if d := doc("Denied"); !strings.Contains(d, "adds or replaces names in") {
+		t.Errorf("Denied: %q", d)
 	}
 }

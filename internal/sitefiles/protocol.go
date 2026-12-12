@@ -36,6 +36,10 @@ const (
 	OpRename   = "rename"
 	OpDelete   = "delete"
 	OpMode     = "mode"
+	// OpExtract unpacks the archive at Path (.zip, .tar, .tar.gz or .tgz,
+	// read with Go's standard library only) into the folder at To. See
+	// extract_linux.go for what it writes and what it refuses.
+	OpExtract = "extract"
 	// OpAccess is not the file manager's: the broker asks it for the access
 	// rules of the .htaccess files in a site's folder, as a website applies
 	// them (htaccess.LiveRules), so that root reads none of the tenant's
@@ -61,12 +65,57 @@ const (
 	MaxAnswerLine  = 4 << 20
 )
 
+// Extract bounds. The helper runs in the account's slice, so its memory and
+// time are the account's own, and the disk quota bounds what it can write;
+// these bounds refuse an archive that would only fail there, before
+// anything is written, and keep one extract from filling the disk of an
+// account without a quota.
+//
+//   - MaxExtractEntries: the archive's entries, and the files and folders
+//     an extract makes (a folder an entry only implies counts too). A
+//     WordPress site with many plugins has 20 000 to 40 000 files and a
+//     Magento store with its vendor folder about 80 000. The helper keeps
+//     one record per entry and the entry's name, which a tar can make up
+//     to a MiB long (PAX). So the names it keeps are bounded too, 32 MiB
+//     in all, as the bytes of a zip's directory are (extract_linux.go);
+//     past either bound the archive is refused as too_many before anything
+//     is written. 100 000 entries with paths of 300 bytes take under
+//     32 MiB. The helper's memory is a few times those 32 MiB, not within
+//     them: Go's zip reader keeps a record of about 200 bytes for every
+//     entry of the directory before they can be counted, so a zip whose
+//     directory is just under 32 MiB of the smallest records (625 113 of
+//     them) took 134 to 140 MiB resident (125 MiB of heap) before it was
+//     refused as too_many, and a tar of 600 names of a MiB 55 to 63 MiB
+//     (sifruno-files, two runs on 2026-12-12). That is about half the
+//     least memory an account may have (256 MiB), which the helper shares
+//     with the website's own processes; a helper the account's slice ends
+//     for memory while it reads the directory or the names has written
+//     nothing yet.
+//   - MaxExtractBytes: the files' total size once unpacked, 4 GiB.
+//   - MaxExtractFileBytes: one file, the same 1 GiB a download may be.
+//   - MaxExtractRatio: an archive whose files total more than
+//     ExtractRatioFloor (16 MiB) may unpack to at most 200 times its own
+//     size. Site files and SQL dumps pack 3 to 20 times; deflate cannot
+//     pack past about 1 000 times, and a zip bomb is built near that, so
+//     200 refuses the bomb from its directory alone and keeps every real
+//     site. Small archives are left alone: a few KiB of repeated text may
+//     pack far better, and it cannot fill a disk.
+const (
+	MaxExtractEntries   = 100_000
+	MaxExtractBytes     = 4 << 30
+	MaxExtractFileBytes = MaxDownloadBytes
+	MaxExtractRatio     = 200
+	ExtractRatioFloor   = 16 << 20
+)
+
 // Request is one operation. Path names the file or folder, relative to the
 // home ("" is the home itself, for list only). To is a rename's new path.
-// Size is how many bytes follow the line for write and upload. Mode is the
+// For extract, Path is the archive and To the folder it unpacks into: ""
+// is the home; a folder that is not there yet is made, in a folder that
+// is. Size is how many bytes follow the line for write and upload. Mode is the
 // permission bits for mode, as three or four octal digits ("0644");
-// setuid, setgid and sticky are refused. Overwrite lets an upload replace a
-// file. A write's ExpectedVersion is the Version the editor opened: the
+// setuid, setgid and sticky are refused. Overwrite lets an upload, or an
+// extract, replace a file. A write's ExpectedVersion is the Version the editor opened: the
 // write fails with "changed" unless the file still has it. Empty makes a
 // new file only: the write fails with "exists" if the name is taken.
 type Request struct {
@@ -100,8 +149,8 @@ type Entry struct {
 // Answer is the helper's reply. Error is empty on success, or one of the
 // codes below. A list fills Entries (sorted by name), Skipped (names the
 // file manager cannot show: not UTF-8, control characters, too long) and
-// Truncated (more than MaxEntries names). An access request fills Access.
-// Every other success fills File.
+// Truncated (more than MaxEntries names). An access request fills Access,
+// an extract Extract. Every other success fills File.
 type Answer struct {
 	Error     string                   `json:"error,omitempty"`
 	Entries   []Entry                  `json:"entries,omitempty"`
@@ -109,6 +158,55 @@ type Answer struct {
 	Truncated bool                     `json:"truncated,omitempty"`
 	File      *Entry                   `json:"file,omitempty"`
 	Access    *htaccess.LiveConversion `json:"access,omitempty"`
+	Extract   *ExtractResult           `json:"extract,omitempty"`
+}
+
+// ExtractResult says what an extract did. NewFolder is whether it made the
+// destination folder. Files and Folders are the files and folders it put
+// in place (a folder that was there already is not counted), Replaced how
+// many of those files took the place of a file of the same name, and Bytes
+// the size of the files it put in place. Links (symbolic and hard links),
+// Special (devices, pipes, sockets) and Unusable (a name that is not UTF-8,
+// holds a control character, or makes a path over the bounds) are entries
+// it skipped; none of them is ever made. NotPlaced is files and folders it
+// unpacked but could not put in place because the destination changed
+// while it did (a name appeared, or a folder became a link), and Denied
+// those the user's own permissions kept out of a folder (one made
+// read-only meanwhile: a folder that is so before the extract starts, and
+// that the archive adds or replaces a name in, refuses it as permission).
+// Both are removed with the hidden folder they were unpacked in; that
+// folder itself (.sifruno-<random>.tmp, empty by then) stays in the
+// destination when the destination's own permissions changed while the
+// archive was extracted (made read-only), as the user may no longer
+// remove a name there; the file manager lists it, and delete removes it
+// once the destination is writable again.
+type ExtractResult struct {
+	NewFolder bool  `json:"new_folder"`
+	Files     int   `json:"files"`
+	Folders   int   `json:"folders"`
+	Replaced  int   `json:"replaced"`
+	Bytes     int64 `json:"bytes"`
+	Links     int   `json:"links"`
+	Special   int   `json:"special"`
+	Unusable  int   `json:"unusable"`
+	NotPlaced int   `json:"not_placed"`
+	Denied    int   `json:"denied"`
+}
+
+// LockedFolder is OpenLiteSpeed's working folder in each website's home:
+// the PHP of a site in its own namespace has .lsns/tmp as its /tmp, and the
+// web server makes the folder again whenever it is gone (seen on a real
+// server on 2026-11-27, where nothing else was in a new site's home). None
+// of it is the owner's, so the file manager changes nothing in it: the
+// panel refuses a change to a path there (Locked), and an extract refuses
+// an archive any entry of which would land there (locked).
+const LockedFolder = ".lsns"
+
+// Locked reports whether path, relative to the home, is LockedFolder or a
+// path inside it. Only the home's own .lsns is locked: public_html/.lsns is
+// an ordinary name.
+func Locked(path string) bool {
+	return path == LockedFolder || strings.HasPrefix(path, LockedFolder+"/")
 }
 
 // The error codes an answer can carry.
@@ -129,9 +227,25 @@ const (
 	ErrTooDeep     = "too_deep"     // a folder too deep to delete
 	ErrFailed      = "failed"       // anything else
 	ErrUnsupported = "unsupported"  // the filesystem cannot do it
+	// An extract's own refusals. It also answers too_large (a file, the
+	// total, or the packing ratio over its bound), exists (a file of the
+	// same name without Overwrite, or the new folder's name taken while it
+	// ran), is_link, not_a_folder, is_a_folder and not_a_file (a name in the
+	// destination in the archive's way), permission (the archive is not
+	// readable, or a folder it would add or replace a name in, or the one a
+	// new destination would be made in, is not writable by the user),
+	// no_space (less free room than the archive unpacks to and a margin,
+	// before it starts, or a full disk while it runs: the check before is
+	// no reservation, so other writes, other extracts among them, may take
+	// the room meanwhile, and each extract the disk fills under is undone)
+	// and changed (a tar that differed the second time it was read).
+	ErrNotArchive = "not_archive"  // damaged, empty, password-protected, or a compression Go cannot read
+	ErrUnsafe     = "unsafe_entry" // an entry's name leaves the folder, or the archive names one path twice
+	ErrTooMany    = "too_many"     // over MaxExtractEntries entries, files and folders, or a zip's directory or a tar's names over 32 MiB
+	ErrLocked     = "locked"       // the destination, or an entry's place, is in LockedFolder
 )
 
-var errorCodes = map[string]bool{ErrInvalid: true, ErrNotFound: true, ErrExists: true, ErrNotAFolder: true, ErrIsAFolder: true, ErrNotAFile: true, ErrIsLink: true, ErrTooLarge: true, ErrBinary: true, ErrChanged: true, ErrPermission: true, ErrQuota: true, ErrNoSpace: true, ErrTooDeep: true, ErrFailed: true, ErrUnsupported: true}
+var errorCodes = map[string]bool{ErrInvalid: true, ErrNotFound: true, ErrExists: true, ErrNotAFolder: true, ErrIsAFolder: true, ErrNotAFile: true, ErrIsLink: true, ErrTooLarge: true, ErrBinary: true, ErrChanged: true, ErrPermission: true, ErrQuota: true, ErrNoSpace: true, ErrTooDeep: true, ErrFailed: true, ErrUnsupported: true, ErrNotArchive: true, ErrUnsafe: true, ErrTooMany: true, ErrLocked: true}
 
 // ErrorCode reports whether code is one an answer may carry.
 func ErrorCode(code string) bool { return errorCodes[code] }
@@ -182,6 +296,22 @@ func ParseMode(s string) (uint32, bool) {
 	return m, m <= 0o777
 }
 
+// ArchiveKind names the format extract reads a file as, from its name's
+// ending in any case: "zip", "tar" or "tar.gz" (also .tgz); "" for any
+// other name.
+func ArchiveKind(name string) string {
+	lower := strings.ToLower(name)
+	switch {
+	case strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"):
+		return "tar.gz"
+	case strings.HasSuffix(lower, ".tar"):
+		return "tar"
+	case strings.HasSuffix(lower, ".zip"):
+		return "zip"
+	}
+	return ""
+}
+
 // Validate checks a request against its operation: each operation takes
 // exactly its own fields.
 func Validate(r Request) error {
@@ -210,6 +340,10 @@ func Validate(r Request) error {
 		ok = target && valid && r.To == "" && r.Size == 0 && !r.Overwrite && r.ExpectedVersion == ""
 	case OpAccess:
 		ok = plain && target
+	case OpExtract:
+		_, valid := SplitPath(r.To)
+		ok = target && valid && ArchiveKind(names[len(names)-1]) != "" && r.Size == 0 && r.Mode == "" && r.ExpectedVersion == "" &&
+			r.To != r.Path && !strings.HasPrefix(r.To, r.Path+"/")
 	default:
 		ok = false
 	}
@@ -317,13 +451,19 @@ func ParseAnswer(r Request, line []byte) (Answer, error) {
 		return Answer{}, errInvalid
 	}
 	if a.Error != "" {
-		if !ErrorCode(a.Error) || a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil {
+		if !ErrorCode(a.Error) || a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil || a.Extract != nil {
 			return Answer{}, errInvalid
 		}
 		return a, nil
 	}
-	if (r.Op == OpAccess) != (a.Access != nil) {
+	if (r.Op == OpAccess) != (a.Access != nil) || (r.Op == OpExtract) != (a.Extract != nil) {
 		return Answer{}, errInvalid
+	}
+	if r.Op == OpExtract {
+		if a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || !validExtract(*a.Extract, r.Overwrite) {
+			return Answer{}, errInvalid
+		}
+		return a, nil
 	}
 	if r.Op == OpAccess {
 		if a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || !validAccess(*a.Access) {
@@ -380,6 +520,19 @@ func ParseAnswer(r Request, line []byte) (Answer, error) {
 		}
 	}
 	return a, nil
+}
+
+// validExtract bounds an extract's counts: none below zero, the entries it
+// made, left out or skipped each within MaxExtractEntries, a file replaced
+// only when the request let it, and the bytes within MaxExtractBytes.
+func validExtract(x ExtractResult, overwrite bool) bool {
+	for _, n := range []int{x.Files, x.Folders, x.Replaced, x.Links, x.Special, x.Unusable, x.NotPlaced, x.Denied} {
+		if n < 0 || n > MaxExtractEntries {
+			return false
+		}
+	}
+	return x.Files+x.Folders+x.NotPlaced+x.Denied <= MaxExtractEntries && x.Links+x.Special+x.Unusable <= MaxExtractEntries &&
+		x.Replaced <= x.Files && (overwrite || x.Replaced == 0) && x.Bytes >= 0 && x.Bytes <= MaxExtractBytes
 }
 
 // validAccess bounds an access answer: its counts, and every word in it a

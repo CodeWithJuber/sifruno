@@ -3,11 +3,13 @@
 package hostaccounts
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -464,5 +466,309 @@ func TestFilesClientChecks(t *testing.T) {
 	}
 	if _, err := answer(422, "application/json", `{"error":"file_failed","reason":"something new"}`).MakeFolder(ctx, id, "a", "op"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("an unknown reason: %v", err)
+	}
+}
+
+func extractFixture(t *testing.T, home string) {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for name, body := range map[string]string{"index.php": "<?php echo 1;", "css/site.css": "body{}"} {
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write([]byte(body))
+	}
+	h := &zip.FileHeader{Name: "passwd"}
+	h.SetMode(fs.ModeSymlink | 0o777)
+	f, _ := w.CreateHeader(h)
+	f.Write([]byte("/etc/passwd"))
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, "public_html"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "public_html", "shop.zip"), b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestFilesExtractThroughTheBroker: the broker passes extract as a change
+// of the tenant's files: active accounts only, not during an install, on
+// the transfer time limit, and its answer is the helper's checked counts.
+func TestFilesExtractThroughTheBroker(t *testing.T) {
+	if !fileWrites(sitefiles.OpExtract) || fileLimit(sitefiles.OpExtract) != fileTransferTimeout {
+		t.Fatal("an extract must be a change on the transfer time limit")
+	}
+	s, f := webStore(t)
+	a := createFixture(t, s)
+	extractFixture(t, a.Home)
+	ctx := context.Background()
+	extract := sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "public_html/shop"}
+	run := func(req sitefiles.Request) (sitefiles.Answer, error) {
+		return s.runFile(ctx, a.ID, "test operator", req, nil, nil)
+	}
+	// Suspended, or with an install writing into the home: refused before
+	// the helper runs.
+	suspended, err := s.setState(ctx, a.ID, StateInput{State: "suspended", ExpectedRevision: a.Revision, Reason: "Unpaid"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(extract); !errors.Is(err, ErrConflict) {
+		t.Fatalf("an extract in a suspended site: %v", err)
+	}
+	if _, err := s.setState(ctx, a.ID, StateInput{State: "active", ExpectedRevision: suspended.Revision, Reason: "Paid"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.installing = map[string]bool{a.ID: true}
+	s.mu.Unlock()
+	if _, err := run(extract); !errors.Is(err, ErrConflict) {
+		t.Fatalf("an extract during an install: %v", err)
+	}
+	s.mu.Lock()
+	s.installing = nil
+	s.mu.Unlock()
+	if f.fileRuns() != 0 {
+		t.Fatal("a refused extract reached the helper")
+	}
+	before := recordFor(t, s, a.ID)
+	// A request that breaks extract's rules never reaches the helper.
+	for _, bad := range []sitefiles.Request{
+		{Op: sitefiles.OpExtract, Path: "public_html/notes.txt", To: "public_html/notes"},
+		{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "../shop"},
+		{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "x", Mode: "0644"},
+	} {
+		if _, err := run(bad); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+
+	a2, err := run(extract)
+	if err != nil || a2.Extract == nil || a2.File != nil {
+		t.Fatalf("extract %+v %v", a2, err)
+	}
+	if got := *a2.Extract; got != (FileExtract{NewFolder: true, Files: 2, Folders: 1, Bytes: 19, Links: 1}) {
+		t.Fatalf("extract counts %+v", got)
+	}
+	if b, err := os.ReadFile(filepath.Join(a.Home, "public_html", "shop", "css", "site.css")); err != nil || string(b) != "body{}" {
+		t.Fatalf("site.css %q %v", b, err)
+	}
+	if _, err := os.Lstat(filepath.Join(a.Home, "public_html", "shop", "passwd")); !os.IsNotExist(err) {
+		t.Fatal("the archive's link was made")
+	}
+	_, err = run(extract)
+	fileError(t, err, sitefiles.ErrExists)
+
+	// Over the broker's socket: the route takes exactly path, to and
+	// overwrite, and answers the counts or the helper's reason.
+	h := handler(s)
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "http://unix/v1/accounts/"+a.ID+"/files/extract", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	rec := post(`{"input":{"path":"public_html/shop.zip","to":"public_html/shop","overwrite":true},"actor":"op"}`)
+	var counts FileExtract
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &counts) != nil || counts != (FileExtract{Files: 2, Replaced: 2, Bytes: 19, Links: 1}) {
+		t.Fatalf("extract over HTTP %d %s", rec.Code, rec.Body)
+	}
+	rec = post(`{"input":{"path":"public_html/shop.zip","to":"public_html/shop","overwrite":false},"actor":"op"}`)
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"reason":"exists"`) {
+		t.Fatalf("refused extract %d %s", rec.Code, rec.Body)
+	}
+	for _, body := range []string{
+		`{"input":{"path":"public_html/shop.zip","to":"public_html/x","overwrite":false,"mode":"0755"},"actor":"op"}`,
+		`{"input":{"path":"public_html/shop.zip","to":"public_html/x","overwrite":false},"actor":"op","extra":1}`,
+		`{"input":{"path":"public_html/shop.zip","to":"/tmp/x","overwrite":false},"actor":"op"}`,
+	} {
+		if rec := post(body); rec.Code != 400 {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if after := recordFor(t, s, a.ID); after != before {
+		t.Fatalf("an extract changed the account record: %+v", after.Account)
+	}
+	if len(s.fileRuns) != 0 {
+		t.Fatalf("runs left counted: %v", s.fileRuns)
+	}
+}
+
+// TestFilesExtractClient: the client sends exactly extract's keys, waits on
+// its long limit, and passes on only counts that check.
+func TestFilesExtractClient(t *testing.T) {
+	s, _ := webStore(t)
+	a := createFixture(t, s)
+	extractFixture(t, a.Home)
+	c := brokerClient(t, s)
+	ctx := context.Background()
+	got, err := c.ExtractArchive(ctx, a.ID, FileExtractInput{Path: "public_html/shop.zip", To: "public_html"}, "test operator")
+	if err != nil || got != (FileExtract{Files: 2, Folders: 1, Bytes: 19, Links: 1}) {
+		t.Fatalf("extract %+v %v", got, err)
+	}
+	_, err = c.ExtractArchive(ctx, a.ID, FileExtractInput{Path: "public_html/shop.zip", To: "public_html"}, "test operator")
+	fileError(t, err, sitefiles.ErrExists)
+	got, err = c.ExtractArchive(ctx, a.ID, FileExtractInput{Path: "public_html/shop.zip", To: "public_html", Overwrite: true}, "test operator")
+	if err != nil || got.Replaced != 2 {
+		t.Fatalf("extract over %+v %v", got, err)
+	}
+
+	id := strings.Repeat("a", 32)
+	for name, in := range map[string]FileExtractInput{
+		"not an archive": {Path: "notes.txt", To: "notes"},
+		"outside":        {Path: "a.zip", To: "../a"},
+		"into itself":    {Path: "a.zip", To: "a.zip/x"},
+		"absolute":       {Path: "/tmp/a.zip", To: "a"},
+	} {
+		if _, err := c.ExtractArchive(ctx, id, in, "operator"); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	var sent string
+	answer := func(body string) *client {
+		h := &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+			b, _ := io.ReadAll(r.Body)
+			sent = string(b)
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), ContentLength: -1, Request: r}, nil
+		})}
+		// Only the long client answers: an extract may run 15 minutes,
+		// past the slow client's limit.
+		return &client{configured: true, long: h}
+	}
+	ok := `{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":1,"links":0,"special":0,"unusable":0,"not_placed":0}`
+	if got, err := answer(ok).ExtractArchive(ctx, id, FileExtractInput{Path: "a.zip", To: "a"}, "op"); err != nil || got.Files != 1 {
+		t.Fatalf("a good answer: %+v %v", got, err)
+	}
+	if sent != `{"input":{"overwrite":false,"path":"a.zip","to":"a"},"actor":"op"}` {
+		t.Fatalf("sent %s", sent)
+	}
+	for _, bad := range []string{
+		`{"new_folder":true,"files":-1,"folders":0,"replaced":0,"bytes":1,"links":0,"special":0,"unusable":0,"not_placed":0}`,
+		`{"new_folder":true,"files":1,"folders":0,"replaced":1,"bytes":1,"links":0,"special":0,"unusable":0,"not_placed":0}`,
+		`{"new_folder":true,"files":1,"folders":0,"replaced":0,"bytes":1,"links":0,"special":0,"unusable":0,"not_placed":0,"extra":1}`,
+		`{"name":"a","type":"folder","size":0,"mode":"0755","modified":"2026-11-24T10:00:00Z"}`,
+	} {
+		if _, err := answer(bad).ExtractArchive(ctx, id, FileExtractInput{Path: "a.zip", To: "a"}, "op"); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+}
+
+// TestFilesExtractWakesTheHtaccessWatcher: an extract puts folders in place
+// by renaming them, and the .htaccess watcher does not see a .htaccess that
+// comes in inside a folder (htaccess_watch_linux.go). So after an extract
+// that may have put folders in place on a live site, the broker asks the
+// watcher for a restart, as for a site that starts using another
+// public_html: one that succeeded, one that failed for a reason the helper
+// did not name, and one whose helper ended badly after its answer. A
+// refused extract, another file operation, or a site that is not live asks
+// for none.
+func TestFilesExtractWakesTheHtaccessWatcher(t *testing.T) {
+	s, f := webStore(t)
+	r := liveFixture(t, s)
+	wakes := 0
+	s.htaccessWake = func() { wakes++ }
+	extractFixture(t, r.Account.Home)
+	ctx := context.Background()
+	run := func(id string, req sitefiles.Request) error {
+		_, err := s.runFile(ctx, id, "test operator", req, nil, nil)
+		return err
+	}
+	extract := sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "public_html/shop"}
+	if err := run(r.Account.ID, sitefiles.Request{Op: sitefiles.OpMkdir, Path: "public_html/other"}); err != nil || wakes != 0 {
+		t.Fatalf("a new folder: %v, %d wakes", err, wakes)
+	}
+	if err := run(r.Account.ID, extract); err != nil {
+		t.Fatal(err)
+	}
+	if wakes != 1 {
+		t.Fatalf("an extract: %d wakes", wakes)
+	}
+	fileError(t, run(r.Account.ID, extract), sitefiles.ErrExists)
+	if wakes != 1 {
+		t.Fatalf("a refused extract: %d wakes", wakes)
+	}
+	if err := run(r.Account.ID, sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "public_html/shop", Overwrite: true}); err != nil || wakes != 2 {
+		t.Fatalf("an extract over files: %v, %d wakes", err, wakes)
+	}
+	// "failed" may come after a new folder is in place (sitefiles commit);
+	// a refusal comes before anything is.
+	f.files.reply = `{"error":"failed"}` + "\n"
+	fileError(t, run(r.Account.ID, extract), sitefiles.ErrFailed)
+	if wakes != 3 {
+		t.Fatalf("a failed extract: %d wakes", wakes)
+	}
+	f.files.reply = `{"error":"locked"}` + "\n"
+	fileError(t, run(r.Account.ID, extract), sitefiles.ErrLocked)
+	f.files.reply = ""
+	if wakes != 3 {
+		t.Fatalf("a refused extract: %d wakes", wakes)
+	}
+	f.files.badEnd = true
+	if err := run(r.Account.ID, sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: "public_html/shop-2"}); !errors.Is(err, ErrUnavailable) || wakes != 4 {
+		t.Fatalf("an extract whose helper ended badly after its answer: %v, %d wakes", err, wakes)
+	}
+	f.files.badEnd = false
+	if _, err := os.Stat(filepath.Join(r.Account.Home, "public_html", "shop-2", "index.php")); err != nil {
+		t.Fatalf("the extract that ended badly put nothing in place: %v", err)
+	}
+	other := createFixtureNamed(t, s, "otheracct", "other.test")
+	extractFixture(t, other.Home)
+	if err := run(other.ID, extract); err != nil || wakes != 4 {
+		t.Fatalf("an extract on a site that is not live: %v, %d wakes", err, wakes)
+	}
+}
+
+// TestFilesExtractWakesTheWatcherWhenTheHelperDies: a helper ended by its
+// time limit or by the memory limit while it puts folders in place, or
+// after that and before its answer, gives the broker no answer it can
+// read, yet folders may be in place. So an extract on a live site that
+// does not end in a refusal the broker read asks for a restart, however
+// else it ends. A refusal read whole, and a request the broker refuses
+// before any helper runs, ask for none.
+func TestFilesExtractWakesTheWatcherWhenTheHelperDies(t *testing.T) {
+	s, f := webStore(t)
+	r := liveFixture(t, s)
+	wakes := 0
+	s.htaccessWake = func() { wakes++ }
+	extractFixture(t, r.Account.Home)
+	ctx := context.Background()
+	run := func(req sitefiles.Request) error {
+		_, err := s.runFile(ctx, r.Account.ID, "test operator", req, nil, nil)
+		return err
+	}
+	extract := func(to string) sitefiles.Request {
+		return sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/shop.zip", To: to}
+	}
+	f.files.mute = true
+	if err := run(extract("public_html/shop")); !errors.Is(err, ErrUnavailable) || wakes != 1 {
+		t.Fatalf("a helper that died after its work, before its answer: %v, %d wakes", err, wakes)
+	}
+	f.files.mute = false
+	if _, err := os.Stat(filepath.Join(r.Account.Home, "public_html", "shop", "index.php")); err != nil {
+		t.Fatalf("the helper that died put nothing in place: %v", err)
+	}
+	for i, reply := range []string{
+		`{"extract":{"new_folder":tr`,    // cut off
+		"{\"extract\":7}\n",              // not an answer
+		"{\"error\":\"no_such_code\"}\n", // not a code
+	} {
+		f.files.reply = reply
+		if err := run(extract("public_html/shop-2")); !errors.Is(err, ErrUnavailable) || wakes != 2+i {
+			t.Fatalf("an answer the broker cannot read (%q): %v, %d wakes", reply, err, wakes)
+		}
+	}
+	f.files.reply = `{"error":"exists"}` + "\n"
+	fileError(t, run(extract("public_html/shop")), sitefiles.ErrExists)
+	f.files.reply = ""
+	if wakes != 4 {
+		t.Fatalf("a refusal: %d wakes", wakes)
+	}
+	if err := run(sitefiles.Request{Op: sitefiles.OpExtract, Path: "public_html/../shop.zip", To: "x"}); !errors.Is(err, ErrInvalid) || wakes != 4 {
+		t.Fatalf("a request refused before the helper ran: %v, %d wakes", err, wakes)
 	}
 }

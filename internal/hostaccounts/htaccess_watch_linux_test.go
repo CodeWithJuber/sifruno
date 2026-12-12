@@ -8,7 +8,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -259,6 +261,43 @@ func TestHtaccessEventsFromTheKernel(t *testing.T) {
 			t.Fatalf("%s: seen %d, missed %d", step.what, seen, missed)
 		}
 	}
+}
+
+// TestHtaccessWatchWakeIsARequest: the wake startHtaccessWatch gives the
+// broker restarts as a request and is logged as one, apart from the
+// restart for changes made while no watcher ran; so too where fanotify
+// cannot start (here a homes folder the broker would not trust).
+func TestHtaccessWatchWakeIsARequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		log := captureRecoveryLog(t)
+		f := &fakeRestarts{}
+		ctx, cancel := context.WithCancel(t.Context())
+		wake := startHtaccessWatch(ctx, "/nonexistent-homes-of-a-test", f.restart)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		wake()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		if f.count() != 2 {
+			t.Fatalf("%d restarts", f.count())
+		}
+		lines := strings.Split(strings.TrimSuffix(logged(log), "\n"), "\n")
+		want := []string{
+			"the .htaccess watcher could not start",
+			"restarted gracefully for 0 .htaccess changes and 1 times changes may have gone unseen (the watcher started, or its event queue was full)",
+			"restarted gracefully for 0 .htaccess changes and 1 requests from the broker (an extract that may have put folders in place, or a site that started using another public_html)",
+		}
+		if len(lines) != len(want) {
+			t.Fatalf("log %q", logged(log))
+		}
+		for i, w := range want {
+			if !strings.Contains(lines[i], w) {
+				t.Fatalf("line %d %q lacks %q", i, lines[i], w)
+			}
+		}
+	})
 }
 
 // TestRootOnlyHtaccessWatchRestartsOnceForAWrite marks the filesystem of

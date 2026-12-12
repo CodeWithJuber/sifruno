@@ -5,8 +5,8 @@
 1. Scope: the Admin role's jobs, words and workflows (not visual style), read from origin/main 195ae50. I ran nothing on the dev VM, so every finding comes from code and docs.
 2. The biggest Phase 1 gap: no single "New customer" job. Today the Admin creates a website in Websites, then a login in Customers, then pastes a 24-hour link into their own email. WHM, Plesk and DirectAdmin each do this on one form.
 3. A Customer is only a username plus websites. There is no name and no contact email, so the panel cannot hold who the customer is or email them.
-4. Disk limits are a dead end. Every new website gets a fixed 1 GiB disk quota. The error says "raise the website's quota", but no screen or API route can raise it.
-5. Plans exist only as a hidden text label (panelctl or the API). That is correct for Phase 2, but Phase 1 needs per-website editing of the disk, process, memory and CPU limits.
+4. Phase 1 update: new websites start at 1 GiB. Admins can increase an active website's existing disk limit in Settings → Disk space (W4).
+5. Settings → Limits changes processes, memory and CPU separately. Named plans remain Phase 2.
 6. Suspend works per website only, with a fixed reason ("Suspended on the website's page"), so suspending a non-paying customer takes about 4 clicks per website plus a separate "Turn off" of their login.
 7. The Websites list has no search, no filter and no Customer column. The website page does not say whose site it is and has no "View as customer" button.
 8. Nothing is ever sent: no welcome email, no setup-link email, and no alerts for backup, certificate or disk trouble. Home shows problems only while someone is looking at it.
@@ -60,7 +60,7 @@ The Admin's sidebar today:
 | Route / API | `/websites/new` → `POST /api/v1/websites/wordpress` (wizard job `/websites/jobs/$jobId`), then `/customers` → `POST /api/v1/session/customers` (`web/src/lib/customers-api.ts:8-19`) |
 | Steps today [E] | (1) Websites → New website. (2) Fill "Website type", "Domain", "Site title", "PHP version", "Database" (plus "Database password"), and "WordPress sign-in" (Username, Email address, Password) (`NewWebsite.tsx:110-112, 314-395`). (3) Wait on the job page; one build runs at a time (`internal/wizard/runner.go:235, 238`). (4) Customers → "New customer login" (`Customers.tsx:392`). (5) Enter "Username" and tick websites (`:225-245`). (6) "Create login". (7) A dialog shows a setup link: "It works once, until …. Send it privately." (`:172`). (8) The Admin copies it into their own email or chat. |
 | Count [I] | 2 screens, about 10 fields, about 8 actions, plus an email the Admin writes by hand. Nothing records the customer's real name or email. |
-| Hidden choices [E] | The hosting-account username is derived from the domain (`runner.go:397`). The disk quota is fixed at 1024 MiB (`runner.go:85`, applied by SetWeb at `:516`). There is no plan or limits choice. |
+| Hidden choices [E] | The hosting-account username is derived from the domain (`runner.go:397`). The initial disk quota is 1024 MiB (`runner.go:85`, applied by SetWeb at `:516`). There is no plan or limits choice during creation. |
 | Dead-ends [E] | With no website yet, the login form says "Make a website first, then give a login to it." (`Customers.tsx:134`) and the submit button is disabled (`:241`). Limits: 500 customer logins (`internal/operator/customers.go:30`), 64 websites each (`:33`). |
 | WHM [E] | One form: "Domain", "Username", "Password", "Email" (contact), "Choose a Package", optional manual resources, settings, DNS (docs.cpanel.net/whm/account-functions/create-a-new-account/). |
 
@@ -69,9 +69,9 @@ The Admin's sidebar today:
 | | |
 |---|---|
 | Model [E] | `Plan` is "reserved package metadata" (`internal/hostaccounts/types.go:109`). `PlanInput.Limits` (`:118-124`) are `AccountLimits{Processes, MemoryMiB, CPUPercent}`, defaulting to 100 / 1024 / 100 (`internal/hostaccounts/limits.go:17-38`). The disk quota is a separate field, `WebInput.QuotaMiB` (`internal/hostaccounts/web.go:40-51`), from 64 MiB to 1 TiB (`:63-66`). |
-| API [E] | `POST /api/v1/accounts/{id}/plan` (`internal/api/accounts.go:146`, adminOnly at `customer_routes.go:160`). Nothing in `web/src` calls it; only `cmd/panelctl/accounts.go:26, 63-68` does ("Reserved package/plan metadata"). No API route sets the disk quota. |
-| UI [E] | The website Overview shows "Resource limits" read-only (`WebsiteLayout.tsx:292-293`). The type comment reads "The plan sets them; the site page only shows them." (`websites-api.ts:18-19`). |
-| Dead-end [E] | When the quota is full, the file API says: "The website's disk quota is full… Delete files the site does not need, or raise the website's quota, then try again." (`internal/api/website_files.go:151`). Nothing can raise it. Changing PHP keeps the quota (`websites.go:174, 324`). A moved website takes its quota from the source (`internal/wizard/migrate.go:869-881`). |
+| API (Phase 1 update) | `POST /api/v1/websites/sites/{account_id}/disk` takes `quota_mib` and `expected_revision`. Processes, memory and CPU use `POST /api/v1/accounts/{id}/plan`. |
+| UI (Phase 1 update) | Website Settings separates **Disk space** from **Limits** (`web/src/WebsiteLayout.tsx`, `web/src/websites/LimitsSection.tsx`). |
+| Full disk (Phase 1 update) | Increase the disk limit if available, or remove unneeded files in Files. Changing the limit keeps the current PHP version. |
 | Roadmap [E] | "Resellers and plans (Phase 2)." (`internal/operator/README.md:120`). The README status claims "per-account limits" for Phase 1 (`README.md:9`). |
 | Search (ux-batch-q) | The Admin's search finds nothing for "plan" or "package", and says so: "Sifruno has no hosting plans or packages. Each website has its own limits, on its Settings tab, under Limits." "limits" (or a domain and "limits") opens that part of the website's Settings tab (`web/src/shell/palette.ts` asksForPlans, plansHelp; `web/src/shell/CommandPalette.tsx`). |
 
@@ -205,7 +205,7 @@ The ranking is my judgement [I]. Phase 1 is "WordPress and PHP sites… customer
 | # | Gap | WHM [E] | Peers [E] | Sifruno [E] | Pain for the Admin [I] |
 |---|---|---|---|---|---|
 | G1 | **No single "new customer" job, and no customer contact record** | Create a New Account: Domain, Username, Password, Email, Package on one form (docs.cpanel.net/…/create-a-new-account/) | Plesk "Add a Customer": contact info, panel username and password, "Create subscription for the customer", domain, "Service plan" (docs.plesk.com …/subscribing-customers-to-plans.70727/). DirectAdmin: Username, E-mail, Password, Domain, User Package, "Send Email Notification" (KnownHost KB). Enhance: "Organisation name", "Owner's email account" (enhance.com/docs/customers/). Virtualmin: `--email --plan --pass` (virtualmin.com create-domain). | Two screens in the wrong order (website first, `Customers.tsx:134`). The login has only a username and websites (`customers-api.ts:8-19`). | Every sale takes 2 screens, about 10 fields and a hand-written email. The panel cannot say who a customer is or how to reach them. |
-| G2 | **Disk quota and limits cannot be changed** | Modify an Account: "Disk Space Quota (MB)" and the other limits; List Accounts: "Change Quota" | HestiaCP: package per user via Edit (hestiacp.com/docs/user-guide/users), quota per package (…/packages). CyberPanel Modify Website: "Select Package" (KB, via search summary). Plesk: "Proceed to customizing the subscription". | Fixed 1024 MiB (`runner.go:85`). An error tells the Admin to raise it (`website_files.go:151`), but no route exists. Limits are visible but read-only (`WebsiteLayout.tsx:292`). | The first customer to pass 1 GiB is stuck. The Admin needs SSH or code to fix it. |
+| G2 | **Per-website limits (Phase 1 update)** | Modify an Account: "Disk Space Quota (MB)" and the other limits; List Accounts: "Change Quota" | HestiaCP: package per user via Edit (hestiacp.com/docs/user-guide/users), quota per package (…/packages). CyberPanel Modify Website: "Select Package" (KB, via search summary). Plesk: "Proceed to customizing the subscription". | Website Settings supports disk increases and separate process, memory and CPU changes. | Disk reductions and named plans are outside W4. |
 | G3 | **Suspend is per website, without a reason, and separate from the login** | Reason box plus "Prevent resellers from unsuspending"; filter Suspended | DirectAdmin: reasons such as `abuse`, `billing`, `inactive` (docs.directadmin.com …/domains-users-resellers.html). HestiaCP: Suspend per user. Enhance: Delete (soft) "disables their websites and emails", restorable (enhance.com/docs/customers/). | Fixed reason (`websites.go:179`). "Turn off" keeps sites running (`Customers.tsx:251`). | Non-payment means about 4 clicks per site plus the login, and no record of why. A second Admin, or the same one a month later, cannot tell billing from abuse. |
 | G4 | **No search, filter or owner on the lists** | List Accounts "Search By" (owner, package, IP…) and "Filter By" Suspended | HestiaCP per-user actions Login as, Edit, Suspend, Delete (…/users) | Websites: 6 columns, no search (`WebsitesPage.tsx:212-217`). Customers: no usage (`Customers.tsx:335-337`). | Past about 30 sites the Admin scrolls. "Whose site is this?" means opening Customers and reading each row. |
 | G5 | **Login details are not sent** | Contact Manager "Account Creation" notice (to the admin) | DirectAdmin "Send Email Notification"; Virtualmin signup mail to "Contact email address" | Setup link copied by hand; 24 h (`customers.go:36`). | The link expires overnight, the customer is stuck, and the Admin makes a new link. |
@@ -327,11 +327,11 @@ UI only, with two calls. [I] The two calls are not atomic; the UI must say what 
 
 **W4. Raise a website's disk limit (G2)**
 
-- Website page → Settings tab → **Limits**: Disk (MiB/GiB), Processes, Memory, CPU, each with **Change…**.
-- The dialog shows usage against the limit, the new value and the allowed range (64 MiB – 1 TiB, `web.go:63-66`).
-- Save.
+1. As an admin, open the website's **Settings → Disk space**. Near-full (80%) and full disk alerts link to Settings.
+2. Check the current limit. Enter the **new total** in whole MiB, greater than the current limit and at most 1048576 MiB (1 TiB). Choose **Increase disk limit**. You cannot reduce it here.
+3. If the website changed, choose **Reload this website**, review the current limit and enter the total again.
 
-Link it from the quota-full error (`website_files.go:151`, "Raise the disk limit") and from a Home attention item when a site is at 90% or more.
+The control requires an active website, a confirmed folder, a supported PHP version and an existing limit of at least 64 MiB and less than 1 TiB. Customers and admins viewing as customers cannot change it. If an increase is unavailable, free space in **Files**.
 
 **W5. Reset a customer's sign-in (J9)**
 

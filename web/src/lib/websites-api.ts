@@ -610,13 +610,17 @@ function changedSite(operation: Operation, site: Website, action: string, value:
 
 export const maxDiskMiB = 1048576;
 
-export function canIncreaseDisk(site: WebsiteDetail): boolean {
-  return site.state === "active" && positive(site.quota_mib) && site.quota_mib < maxDiskMiB;
+// validateDiskIncrease checks olsweb.PHPVersions, not the installed versions.
+const diskPHP = ["7.4", "8.0", "8.1", "8.2", "8.3", "8.4"];
+
+export function canIncreaseDisk(site: WebsiteDetail): site is WebsiteDetail & { quota_mib: number } {
+  return site.state === "active" && !site.site_folder_changed && diskPHP.includes(site.php_version)
+    && count(site.quota_mib) && site.quota_mib >= 64 && site.quota_mib < maxDiskMiB;
 }
 
 export function diskProblem(site: WebsiteDetail, value: string): string | undefined {
   if (!canIncreaseDisk(site)) return "This website has no disk limit that can be increased.";
-  if (!/^\d+$/.test(value) || Number(value) <= site.quota_mib! || Number(value) > maxDiskMiB)
+  if (!/^\d+$/.test(value) || Number(value) <= site.quota_mib || Number(value) > maxDiskMiB)
     return `Enter a whole number greater than ${site.quota_mib} and at most ${maxDiskMiB} MiB.`;
 }
 
@@ -625,7 +629,8 @@ export async function increaseDisk(site: WebsiteDetail, value: string): Promise<
   if (problem) throw new WebsitesApiError(422, whatFailed.disk, problem, rejectedNext.disk!, "Invalid disk limit; nothing was sent");
   const quota_mib = Number(value);
   const next = changedSite("disk", site, "disk", await change("disk", site, "disk", { quota_mib }));
-  if (next.quota_mib !== quota_mib || next.revision <= site.revision) throw unexpected("disk", `POST /api/v1/websites/sites/${site.account_id}/disk`);
+  if (next.quota_mib !== quota_mib || next.revision <= site.revision || next.php_version !== site.php_version)
+    throw unexpected("disk", `POST /api/v1/websites/sites/${site.account_id}/disk`);
   return next;
 }
 

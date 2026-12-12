@@ -245,7 +245,13 @@ test("disk increases require an active website with a positive existing quota an
   for (const quota_mib of [-1, null, 1.5, "10", 2 ** 60]) assert.equal(api.parseWebsiteDetail(detail({ quota_mib })), undefined);
   let requests = 0;
   await withFetch(async () => { requests++; }, async () => {
-    for (const quota_mib of [undefined, 0, 1048576, 1048577]) assert.equal(api.canIncreaseDisk(detail({ quota_mib })), false);
+    for (const quota_mib of [undefined, 0, 63, 1048576, 1048577]) assert.equal(api.canIncreaseDisk(detail({ quota_mib })), false);
+    for (const invalid of [{ site_folder_changed: true }, { quota_mib: 63 }, { php_version: "" }, { php_version: "8.5", php_versions: ["8.5"] }]) {
+      assert.equal(api.canIncreaseDisk({ ...current, ...invalid }), false);
+      await assert.rejects(api.increaseDisk({ ...current, ...invalid }, "2048"));
+    }
+    for (const php_version of ["7.4", "8.0", "8.1", "8.2", "8.3", "8.4"])
+      assert.equal(api.canIncreaseDisk(detail({ quota_mib: 64, php_version })), true);
     for (const state of ["suspended", "recovery_required", "partly_deleted"]) await assert.rejects(api.increaseDisk({ ...current, state }, "2048"));
     for (const value of ["", "1023", "1024", "1024.5", "1e4", "0x1000", "1048577"]) await assert.rejects(api.increaseDisk(current, value));
   });
@@ -263,9 +269,9 @@ test("disk posts the new total and revision, checks the response and offers relo
     assert.deepEqual(JSON.parse(init.body), { quota_mib: 1048576, expected_revision: 7 });
     return json(updated);
   }, async () => assert.deepEqual(await api.increaseDisk(current, "1048576"), updated));
-  for (const bad of [current, detail(), { ...updated, account_id: "a".repeat(32) }]) {
+  for (const bad of [current, detail(), { ...updated, account_id: "a".repeat(32) }, { ...updated, php_version: "8.2" }, { ...updated, revision: 7 }]) {
     await withFetch(async url => json(url === "/api/v1/session" ? session : bad),
-      async () => assert.rejects(api.increaseDisk(current, "1025"), error => error.status === 0));
+      async () => assert.rejects(api.increaseDisk(current, "1048576"), error => error.status === 0));
   }
   await withFetch(async url => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409 }, 409),
     async () => assert.rejects(api.increaseDisk(current, "1025"), error => error.status === 409 && /Reload/.test(error.next)));

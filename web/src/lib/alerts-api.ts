@@ -63,8 +63,7 @@ export type FixLink =
 
 // The screen that fixes the finding, or undefined when the finding names
 // no website it could open, or is of a kind this page does not know.
-// A website near or at its disk limit: its Files tab, as its Limits (on
-// its Settings tab) are processes, memory and CPU, not disk space. A
+// A website near or at its disk limit: Settings > Disk space. A
 // hosting account that needs a check: a website's Settings tab, where Use
 // current public_html is, or the Hosting accounts list for another
 // account. The restore test is the server's: Server, Backups.
@@ -72,7 +71,7 @@ export function fixLink(f: Pick<Finding, "kind" | "website">): FixLink | undefin
   switch (f.kind) {
     case "web-service": case "database-service": case "broker-service": return { page: "server", label: "Open Server health" };
     case "disk": return { page: "storage", label: "Open Server, Storage" };
-    case "website-disk": return f.website ? { page: "site-files", accountId: f.website, label: "Open its Files tab" } : undefined;
+    case "website-disk": return f.website ? { page: "site-settings", accountId: f.website, label: "Open its Settings tab" } : undefined;
     case "certificate": return f.website ? { page: "site-domains", accountId: f.website, label: "Open its Domains and SSL tab" } : undefined;
     case "backup": return f.website ? { page: "site-backups", accountId: f.website, label: "Open its Backups tab" } : undefined;
     case "recovery": return f.website ? { page: "site-settings", accountId: f.website, label: "Open its Settings tab" } : { page: "accounts", label: "Open Hosting accounts" };

@@ -108,7 +108,8 @@ A read of the first version against the Go server found:
   backed up, and names a website whose hosting account needs a check among
   the old backups (the transcript's NOTE lines): its list
   (`internal/api/backup_websites.go`) carries no state or creation time.
-  That needs a server change.
+  That needs a server change. (Built since: backups-list-state, in
+  `docs/proofs/backups-list-state/`.)
 - A website whose own aliases are all covered cannot tell on its Overview
   that certificates are off, so it still shows the DNS cause there (the
   transcript's NOTE lines for `covered.example.com`). Home tells it from the

@@ -652,7 +652,7 @@ test("Home, the website Overview and the Backups page name the same old backups,
   const named = customer(websites).attention.filter((a) => a.id.startsWith("backup-")).map((a) => a.title.split(":")[0]);
   // The Backups page's list (GET /api/v1/backups/storage websites), from the same record.
   const storageAnswer = storage({ websites: websites.map((w) => ({ account_id: w.account_id, domain: w.domain, status: "succeeded", finished_at: w.last_backup.finished_at, actor: "scheduler", reason: "", next: "", technical: "" })) });
-  const page = backupStatus.backupStatus(storageAnswer, now);
+  const page = backupStatus.backupStatus(storageAnswer, now, view.isNew);
   assert.deepEqual(named, page.old.map((o) => o.domain));
   assert.deepEqual(named, ["w3.example.com", "w4.example.com", "w5.example.com"]);
   assert.match(page.line, /not backed up for over 2 days/);

@@ -230,6 +230,21 @@
   each website it names as not backed up yet, or not for over 2 days, to
   its Backups tab, as it does the failed ones.
 
+- The Backups page names only the websites the nightly backup takes. A
+  website made less than 2 days ago and not backed up yet is counted as
+  "new (first backup tonight)", the rule Home and the website's Overview
+  use, instead of being named as not backed up. One made earlier and
+  never backed up is named in warning tone, with "Back it up from its
+  Backups tab". A website whose hosting account needs a check is left out
+  of the failed, old and not-backed-up lines and named on its own line,
+  "Waiting for a check", which links to its Settings tab: until it is
+  checked the panel does not back it up and Back up now refuses it. A
+  state the panel does not know is counted, not named. The Backup storage
+  answer's websites carry each website's `state` and `created_at`, as the
+  Websites list sends them; a partly deleted website stays off that list.
+  An answer from an older server, without those fields, names the same
+  websites as before.
+
 - Home's "certificate not renewed" item and the HTTPS line on a
   website's Overview give the cause in the Domains and SSL notice's
   words. They no longer say the panel renews a month before the end or

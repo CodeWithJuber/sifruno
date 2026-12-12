@@ -98,6 +98,32 @@ func TestCertificateCheckAdvice(t *testing.T) {
 	}
 }
 
+func TestCertificateCheckChangedFolderAdvice(t *testing.T) {
+	src := AccountWebsites{Accounts: fakeAccounts{list: []hostaccounts.Account{
+		{ID: "a1", Domain: "soon.example.com", State: "active", SiteFolderChanged: true, Certificate: hostaccounts.CertificateState{NotAfter: now.Add(time.Hour).Unix()}},
+		{ID: "a2", Domain: "expired.example.com", State: "active", SiteFolderChanged: true, Certificate: hostaccounts.CertificateState{NotAfter: now.Add(-time.Hour).Unix()}},
+	}}, Jobs: fakeJobs{"a1", "a2"}}
+	for _, off := range []bool{false, true} {
+		got, err := (CertificateCheck{Websites: src, CertificatesOff: off}).Run(context.Background(), now)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("certificates off=%t: %+v %v", off, got, err)
+		}
+		for _, finding := range got {
+			detail := finding.Detail
+			if strings.Contains(detail, "point at this server") {
+				t.Errorf("misleading DNS advice: %s", detail)
+			}
+			if off {
+				if !strings.Contains(detail, "Certificates are not set up") || strings.Contains(detail, "Settings") {
+					t.Errorf("setup should take precedence: %s", detail)
+				}
+			} else if !strings.Contains(detail, "public_html") || !strings.Contains(detail, "Settings") {
+				t.Errorf("missing folder advice: %s", detail)
+			}
+		}
+	}
+}
+
 func TestCertificateCheck(t *testing.T) {
 	src := &fakeWebsites{sites: []Website{
 		{ID: "a1", Domain: "fine.example.com", CertificateEnds: now.Add(60 * 24 * time.Hour)},

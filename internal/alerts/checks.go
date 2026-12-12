@@ -84,7 +84,8 @@ type Website struct {
 	// Suspended: its certificate is not renewed on purpose (the account
 	// service renews an active website's only), but the nightly backup
 	// still backs it up (sitebackups' liveSites).
-	Suspended bool
+	Suspended         bool
+	SiteFolderChanged bool
 	// CertificateEnds is when the certificate in force ends; zero when the
 	// website has none (no certificate is not this check's finding: the
 	// Domains tab says why one is missing).
@@ -133,7 +134,7 @@ func (s AccountWebsites) Websites(ctx context.Context) ([]Website, error) {
 		if !made[a.ID] || a.State != "active" && a.State != "suspended" {
 			continue
 		}
-		w := Website{ID: a.ID, Domain: a.Domain, Suspended: a.State == "suspended"}
+		w := Website{ID: a.ID, Domain: a.Domain, Suspended: a.State == "suspended", SiteFolderChanged: a.SiteFolderChanged}
 		if a.Certificate.NotAfter > 0 {
 			w.CertificateEnds = time.Unix(a.Certificate.NotAfter, 0).UTC()
 		}
@@ -181,6 +182,8 @@ func (c CertificateCheck) Run(ctx context.Context, now time.Time) ([]Finding, er
 		}
 		if c.CertificatesOff {
 			f.Detail += " Certificates are not set up on this server, so the panel cannot renew this certificate. Open the website's Domains and SSL tab for setup instructions."
+		} else if w.SiteFolderChanged {
+			f.Detail += " The website's folder, public_html, changed, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab."
 		} else {
 			f.Detail += " Open the website's Domains and SSL tab and check that its domains still point at this server."
 		}

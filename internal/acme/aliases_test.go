@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	legoacme "github.com/go-acme/lego/v5/acme"
 )
 
 // TestRefreshAsksForTheAliasesThatReachHere: one certificate names the
@@ -321,5 +324,90 @@ func TestProbesRunTogetherWithoutHoldingTheManager(t *testing.T) {
 	}
 	if got := f.issuer.domains; len(got) != 2 || got[0] != "other.example" || !strings.HasPrefix(got[1], "slow.example,a0.slow.example,a1.slow.example") {
 		t.Fatalf("asked for %q", got)
+	}
+}
+
+// TestExpiringCertificateFallsBackWhateverTheAliasProblem: an alias that
+// stops the certificate for every domain of the site, whatever the
+// certificate authority's reason (a CAA record that allows another
+// authority, a name it refuses, or several problems at once, which lego
+// reports in map order), does not let the site's own certificate run out:
+// the site's domain is asked for alone, and the aliases left out are
+// recorded as waiting.
+func TestExpiringCertificateFallsBackWhateverTheAliasProblem(t *testing.T) {
+	problem := func(kind, detail string) *legoacme.ProblemDetails {
+		return &legoacme.ProblemDetails{Type: kind, Detail: detail, HTTPStatus: 403}
+	}
+	caa := fmt.Errorf("resolver: one or more domains had a problem: [shop.example.net: invalid challenge: %w]", problem(legoacme.CaaErrorType, "CAA record for shop.example.net prevents issuance"))
+	connection := fmt.Errorf("invalid challenge: %w", problem(legoacme.ConnectionErrorType, "www.example.com: Fetching http://www.example.com/.well-known/acme-challenge/x: Connection refused"))
+	for name, tc := range map[string]struct {
+		failMany error
+		stopped  string // what the log line says stopped it
+	}{
+		"a CAA record":                      {caa, "shop.example.net stopped the certificate"},
+		"a name the authority refuses":      {problem(legoacme.RejectedIdentifierErrorType, `Cannot issue for "shop.example.net": The ACME server refuses to issue a certificate for this domain name, because it is forbidden by policy`), "shop.example.net stopped the certificate"},
+		"a CAA record, then a refused port": {errors.Join(caa, connection), "shop.example.net, www.example.com stopped the certificate"},
+		"a refused port, then a CAA record": {errors.Join(connection, caa), "shop.example.net, www.example.com stopped the certificate"},
+		"another refusal":                   {problem(legoacme.ServerInternalErrorType, "internal error"), "the certificate authority refused the certificate"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newManagerFixture(t)
+			id := strings.Repeat("9", 32)
+			f.issuer.failMany = tc.failMany
+			site := Site{AccountID: id, Domain: "example.com", Aliases: []string{"shop.example.net", "www.example.com"}, Covered: []string{"example.com", "shop.example.net", "www.example.com"}, NotAfter: f.now.Add(10 * 24 * time.Hour), Revision: 7, Active: true, Live: true}
+			if err := f.m.Refresh(context.Background(), site); err != nil {
+				t.Fatalf("%v\n%s", err, f.log)
+			}
+			if !slices.Equal(f.issuer.domains, []string{"example.com,shop.example.net,www.example.com", "example.com"}) || !slices.Equal(f.installer.calls, []string{id + " rev=7 chain example.com"}) {
+				t.Fatalf("asked %q, installed %q", f.issuer.domains, f.installer.calls)
+			}
+			if got := f.m.Waiting(id); !slices.Equal(got, []string{"shop.example.net", "www.example.com"}) {
+				t.Fatalf("waiting %q", got)
+			}
+			if r, _ := f.m.records.get(id); r.LastResult != "installed" || !r.NotAfter.Equal(f.installer.notAfter) {
+				t.Fatalf("record %+v", r)
+			}
+			// Three lines: the refusal with the authority's reason, the
+			// fallback naming the alias that stopped it, the install.
+			want := "acme: example.com (account " + id + "): " + tc.stopped + " for all of the site's domains (the reason is on the line before), and its certificate runs out on 2026-12-03, so the panel asks for example.com alone; the aliases left out (shop.example.net, www.example.com) are served over http until a later check gets a certificate that names them"
+			if lines := f.lines(); len(lines) != 3 || lines[1] != want || !strings.HasPrefix(lines[2], "acme: example.com (account "+id+"): certificate installed") {
+				t.Fatalf("log %q", lines)
+			}
+		})
+	}
+}
+
+// TestExpiringCertificateDoesNotFallBackWhenItCannotHelp: a rate limit, an
+// authority that did not answer, and a refused install would only happen
+// again for the site's domain alone, so nothing more is asked for.
+func TestExpiringCertificateDoesNotFallBackWhenItCannotHelp(t *testing.T) {
+	unreachable := &url.Error{Op: "Post", URL: LetsEncrypt, Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("i/o timeout")}}
+	for _, tc := range []struct {
+		name       string
+		failMany   error
+		installErr error
+		want       error
+	}{
+		{"a rate limit", &legoacme.ProblemDetails{Type: legoacme.RateLimitedErrorType, Detail: "too many new orders recently", HTTPStatus: 429}, nil, ErrRateLimited},
+		{"a rate limit lego names", &legoacme.RateLimitedError{ProblemDetails: &legoacme.ProblemDetails{Type: legoacme.RateLimitedErrorType, HTTPStatus: 429}}, nil, ErrRateLimited},
+		{"no answer", fmt.Errorf("get directory: %w", unreachable), nil, ErrAuthority},
+		{"no answer in time", context.DeadlineExceeded, nil, ErrAuthority},
+		{"a refused install", nil, errors.New("account service: conflict"), ErrInstall},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newManagerFixture(t)
+			id := strings.Repeat("8", 32)
+			f.issuer.failMany, f.installer.err = tc.failMany, tc.installErr
+			site := Site{AccountID: id, Domain: "example.com", Aliases: []string{"shop.example.net"}, Covered: []string{"example.com", "shop.example.net"}, NotAfter: f.now.Add(10 * 24 * time.Hour), Revision: 7, Active: true, Live: true}
+			if err := f.m.Refresh(context.Background(), site); !errors.Is(err, tc.want) {
+				t.Fatalf("error %v, want %v", err, tc.want)
+			}
+			if !slices.Equal(f.issuer.domains, []string{"example.com,shop.example.net"}) {
+				t.Fatalf("asked %q", f.issuer.domains)
+			}
+			if got := f.m.Waiting(id); len(got) != 0 {
+				t.Fatalf("waiting %q", got)
+			}
+		})
 	}
 }

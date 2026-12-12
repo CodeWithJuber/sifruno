@@ -3,10 +3,13 @@ package acme
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	legoacme "github.com/go-acme/lego/v5/acme"
 )
 
 // A refused install takes two rows of the account's journal, so the panel
@@ -74,4 +77,91 @@ func TestRenewalWaitsForTheWebsiteToBeServed(t *testing.T) {
 	if r, _ := f.m.records.get(id); r.LastResult != "installed" || !r.NotAfter.Equal(f.installer.notAfter) {
 		t.Fatalf("record %+v", r)
 	}
+}
+
+// brokerFake stands in for the account broker behind the installer and the
+// site list: it refuses a certificate for a site that is not live, as the
+// account service does, and after an install reports the new certificate's
+// expiry and names in the list, as the account list does.
+type brokerFake struct {
+	sites *sitesFake
+	next  *installerFake
+}
+
+func (b brokerFake) Install(ctx context.Context, id string, revision uint64, certPEM, keyPEM []byte) (uint64, time.Time, error) {
+	i := slices.IndexFunc(b.sites.sites, func(s Site) bool { return s.AccountID == id })
+	if i < 0 || !b.sites.sites[i].Live {
+		return 0, time.Time{}, errors.New("account service: conflict")
+	}
+	newRevision, notAfter, err := b.next.Install(ctx, id, revision, certPEM, keyPEM)
+	if err == nil {
+		s := &b.sites.sites[i]
+		s.Revision, s.NotAfter, s.Covered = newRevision, notAfter, strings.Split(strings.TrimPrefix(string(certPEM), "chain "), ",")
+	}
+	return newRevision, notAfter, err
+}
+
+// TestLoopTranscript drives the renewal loop as Run does (each check
+// answers the wait before the next one), over the fake issuer, broker and
+// clock, and logs every check and every line the manager writes: run it
+// with -v for the transcript. No real certificate authority is used. One
+// website is not served (its site folder changed) and its certificate runs
+// out in 10 days; another's alias has a CAA record for another authority.
+func TestLoopTranscript(t *testing.T) {
+	f := newManagerFixture(t)
+	broker := brokerFake{sites: f.sites, next: f.installer}
+	f.m.installer = broker
+	day := 24 * time.Hour
+	folder, aliased := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	f.issuer.failMany = fmt.Errorf("resolver: one or more domains had a problem: [shop.example.net: invalid challenge: %w]", &legoacme.ProblemDetails{Type: legoacme.CaaErrorType, Detail: "CAA record for shop.example.net prevents issuance", HTTPStatus: 403})
+	for _, s := range []Site{
+		{AccountID: folder, Domain: "folder.example", Covered: []string{"folder.example"}, Revision: 4, Active: true, NotAfter: f.now.Add(10 * day)},
+		{AccountID: aliased, Domain: "example.com", Aliases: []string{"shop.example.net"}, Covered: []string{"example.com", "shop.example.net"}, Revision: 7, Active: true, Live: true, NotAfter: f.now.Add(10 * day)},
+	} {
+		f.sites.sites = append(f.sites.sites, s)
+		f.m.records.change(s.AccountID, func(r *record) {
+			r.Domain, r.NotAfter, r.LastAttempt, r.LastResult = s.Domain, s.NotAfter, f.now.Add(-80*day), "installed"
+		})
+	}
+	t.Log("No real certificate authority: the issuer, the broker and the clock are fakes.")
+	run := func(note string) time.Duration {
+		t.Helper()
+		t.Logf("--- check at %s: %s", f.now.UTC().Format(time.RFC3339), note)
+		f.log.Reset()
+		ordered := len(f.issuer.domains)
+		wait := f.m.check(context.Background())
+		for _, line := range f.lines() {
+			if line != "" {
+				t.Log(line)
+			}
+		}
+		t.Logf("orders this check: %q; next check in %v", f.issuer.domains[ordered:], wait)
+		return wait
+	}
+
+	wait := run("folder.example is not served; example.com's alias has a CAA record for another authority")
+	if wait != checkEvery || !slices.Equal(f.issuer.domains, []string{"example.com,shop.example.net", "example.com"}) {
+		t.Fatalf("first check: next in %v, orders %q", wait, f.issuer.domains)
+	}
+	if got := f.m.Waiting(aliased); !slices.Equal(got, []string{"shop.example.net"}) {
+		t.Fatalf("waiting %q", got)
+	}
+	f.now = f.now.Add(wait)
+	wait = run("nothing changed")
+	if wait != checkEvery || slices.Contains(f.issuer.domains, "folder.example") {
+		t.Fatalf("second check: next in %v, orders %q", wait, f.issuer.domains)
+	}
+	f.now = f.now.Add(wait)
+	f.sites.sites[0].Live = true
+	run("folder.example's folder was put back, so it is served again")
+	if !slices.Contains(f.issuer.domains, "folder.example") {
+		t.Fatalf("orders %q", f.issuer.domains)
+	}
+	if r, _ := f.m.records.get(folder); r.LastResult != "installed" || !r.NotAfter.Equal(f.installer.notAfter) {
+		t.Fatalf("folder.example record %+v", r)
+	}
+	if r, _ := f.m.records.get(aliased); !r.NotAfter.Equal(f.installer.notAfter) {
+		t.Fatalf("example.com record %+v", r)
+	}
+	t.Logf("installs: %q", f.installer.calls)
 }

@@ -335,12 +335,13 @@ func (m *Manager) Waiting(accountID string) []string {
 // or does not name one of those. A certificate that names more, an alias
 // since removed, stays: an extra name is harmless, the next renewal of an
 // expiring certificate drops it, and asking again on every removal would
-// let a site that adds and removes an alias spend an order each time. A
-// failed validation of an expiring certificate with aliases is tried once
-// more for the site's own domain alone, so an alias the certificate
-// authority cannot reach does not let the site's certificate run out. For
-// a refresh (Refresh) the site's last attempt must be refreshWait old; for
-// a first certificate the site must still have no record.
+// let a site that adds and removes an alias spend an order each time. An
+// expiring certificate with aliases that the certificate authority did not
+// issue is asked once more for the site's own domain alone (fallsBack), so
+// an alias it cannot reach or will not name does not let the site's
+// certificate run out. For a refresh (Refresh) the site's last attempt must
+// be refreshWait old; for a first certificate the site must still have no
+// record.
 func (m *Manager) renew(ctx context.Context, s Site, expiring bool, by renewal) error {
 	// The probes run before the manager is taken, all at once: a domain
 	// that answers slowly holds up neither another site's certificate nor
@@ -374,11 +375,63 @@ func (m *Manager) renew(ctx context.Context, s Site, expiring bool, by renewal) 
 		}
 	}
 	_, _, err := m.secure(ctx, s.AccountID, names, s.Revision)
-	if errors.Is(err, ErrValidation) && expiring && len(names) > 1 {
+	if expiring && len(names) > 1 && fallsBack(err) && ctx.Err() == nil {
 		m.records.waiting(s.AccountID, s.Domain, append(waiting, names[1:]...))
+		m.logf("acme: %s (account %s): %s for all of the site's domains (the reason is on the line before), and %s, so the panel asks for %s alone; the aliases left out (%s) are served over http until a later check gets a certificate that names them", s.Domain, s.AccountID, stoppedBy(err, names[1:]), m.expiry(s), s.Domain, strings.Join(names[1:], ", "))
 		_, _, err = m.secure(ctx, s.AccountID, names[:1], s.Revision)
 	}
 	return err
+}
+
+// fallsBack reports whether a certificate the authority did not issue for
+// a site's domain and its aliases is asked again for the domain alone: on
+// any failure but three, where asking again cannot help. A rate limit
+// (ErrRateLimited) would only be hit again. A refused install (ErrInstall)
+// is the broker's answer for the site, not for a name. And an authority
+// the panel could not reach, or that did not answer in time, would not
+// answer the next request either: lego's network errors and the attempt's
+// time running out, which classify counts as ErrAuthority with no problem
+// from the authority, and ReasonOf as ReasonNoAnswer.
+func fallsBack(err error) bool {
+	return err != nil && !errors.Is(err, ErrRateLimited) && !errors.Is(err, ErrInstall) && ReasonOf(err) != ReasonNoAnswer
+}
+
+// stoppedBy says what stopped a certificate, for a log line: the aliases
+// err names, as the authority's problem and lego's error for each domain
+// ("[shop.example.net: ...]") do, or the authority when it names none.
+func stoppedBy(err error, aliases []string) string {
+	words := strings.FieldsFunc(strings.ToLower(err.Error()), func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '.' && r != '-'
+	})
+	var named []string
+	for _, alias := range aliases {
+		for _, w := range words {
+			if strings.TrimRight(w, ".") == alias {
+				named = append(named, alias)
+				break
+			}
+		}
+	}
+	if len(named) == 0 {
+		return "the certificate authority refused the certificate"
+	}
+	return strings.Join(named, ", ") + " stopped the certificate"
+}
+
+// expiry says when the site's certificate runs out, for a log line.
+func (m *Manager) expiry(s Site) string {
+	notAfter := s.NotAfter
+	if notAfter.IsZero() {
+		r, _ := m.records.get(s.AccountID)
+		notAfter = r.NotAfter
+	}
+	switch {
+	case notAfter.IsZero():
+		return "the site has no certificate"
+	case m.now().Before(notAfter):
+		return "its certificate runs out on " + notAfter.UTC().Format(time.DateOnly)
+	}
+	return "its certificate ran out on " + notAfter.UTC().Format(time.DateOnly)
 }
 
 // renewal says who asks renew for a certificate.
